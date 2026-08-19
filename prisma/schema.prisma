@@ -1,0 +1,97 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Role {
+  id          Int      @id @default(autoincrement())
+  code        String   @unique @db.VarChar(50)
+  name        String   @db.VarChar(100)
+  description String?
+  permissions Json?    @default("[]")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  users       User[]
+
+  @@map("roles")
+}
+
+model User {
+  id               Int           @id @default(autoincrement())
+  name             String        @db.VarChar(255)
+  email            String        @unique @db.VarChar(255)
+  phone            String?       @db.VarChar(50)
+  avatarUrl        String?       @map("avatar_url")
+  role             String        @default("volunteer") @db.VarChar(50)
+  roleId           Int?          @map("role_id")
+  roleRef          Role?         @relation(fields: [roleId], references: [id])
+  campaignId       Int?          @map("campaign_id")
+  constituencyName String?       @map("constituency_name") @db.VarChar(150)
+  boothNumber      Int?          @map("booth_number")
+  status           String        @default("active") @db.VarChar(50)
+  lastLoginAt      DateTime?     @map("last_login_at")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+  constituencyId   Int?          @map("constituency_id")
+  constituency     Constituency? @relation(fields: [constituencyId], references: [id])
+  projects         Project[]
+
+  @@map("users")
+}
+
+model Constituency {
+  id                 Int       @id @default(autoincrement())
+  name               String    @db.VarChar(255)
+  state              String    @db.VarChar(150)
+  constituencyMP     String?   @map("constituency_mp") @db.VarChar(255)
+  mpConstituency     String?   @map("mp_constituency") @db.VarChar(255)
+  constituencyMLA    String?   @map("constituency_mla") @db.VarChar(255)
+  mlaConstituency    String?   @map("mla_constituency") @db.VarChar(255)
+  population         Int       @default(100000)
+  electoralVoters    Int?      @default(80000) @map("electoral_voters")
+  totalBooths        Int?      @default(100) @map("total_booths")
+  genderRatio        Int       @default(950) @map("gender_ratio")
+  literacyRate       Decimal?  @default(78.50) @map("literacy_rate") @db.Decimal(5, 2)
+  urbanPct           Int?      @default(50) @map("urban_pct")
+  ruralPct           Int?      @default(50) @map("rural_pct")
+  youthPct           Int?      @default(35) @map("youth_pct")
+  agriculturePct     Int?      @default(25) @map("agriculture_pct")
+  workingClassPct    Int?      @default(40) @map("working_class_pct")
+  urbanRuralMix      Json?     @default("{\"urbanPct\": 65, \"ruralPct\": 35}") @map("urban_rural_mix")
+  pastWinnerName     String?   @map("past_winner_name") @db.VarChar(255)
+  pastWinnerParty    String?   @map("past_winner_party") @db.VarChar(150)
+  victoryMarginVotes Int?      @default(12500) @map("victory_margin_votes")
+  victoryMarginPct   Decimal?  @default(8.50) @map("victory_margin_pct") @db.Decimal(5, 2)
+  topKeyLocalIssues  Json?     @default("[]") @map("top_key_local_issues")
+  demographicsData   Json?     @default("{}") @map("demographics_data")
+  electionHistory    Json?     @default("[]") @map("election_history")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+  users              User[]
+  projects           Project[]
+
+  @@unique([name, state], name: "constituency_name_state_idx")
+  @@map("constituencies")
+}
+
+model Project {
+  id             Int           @id @default(autoincrement())
+  title          String        @db.VarChar(255)
+  description    String?
+  status         String        @default("Active") @db.VarChar(50)
+  category       String        @default("Campaign") @db.VarChar(100)
+  budget         Decimal       @default(0) @db.Decimal(14, 2)
+  startDate      DateTime?     @map("start_date")
+  endDate        DateTime?     @map("end_date")
+  ownerId        Int?          @map("owner_id")
+  owner          User?         @relation(fields: [ownerId], references: [id])
+  constituencyId Int?          @map("constituency_id")
+  constituency   Constituency? @relation(fields: [constituencyId], references: [id])
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  @@map("projects")
+}
