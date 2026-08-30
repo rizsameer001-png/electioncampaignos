@@ -1,9 +1,20 @@
-import React, { useState } from 'react';
-import { Users, TrendingUp, ChevronRight, UserCheck, PhoneCall, MapPin } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Users, TrendingUp, ChevronRight, UserCheck, PhoneCall, MapPin, BatteryWarning } from 'lucide-react';
 import { AreaChart, Area, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
+import { useAuth } from '../../../context/AuthContext.jsx';
+import { subscribeToBatteryAlerts } from '../../../services/batteryNotificationService.js';
 
 export function ActiveVolunteersWidget({ count = 1420, growth = 14.2, onNavigate }) {
+  const { hasPermission } = useAuth();
   const [activeTab, setActiveTab] = useState('trend'); // 'trend' or 'roles'
+  const [batteryAlertCount, setBatteryAlertCount] = useState(0);
+
+  useEffect(() => {
+    const unsub = subscribeToBatteryAlerts((alerts) => {
+      setBatteryAlertCount(alerts.length);
+    });
+    return () => unsub();
+  }, []);
 
   const trendData = [
     { day: 'Mon', active: 1100 },
@@ -99,8 +110,15 @@ export function ActiveVolunteersWidget({ count = 1420, growth = 14.2, onNavigate
 
       {/* Footer link */}
       <div className="pt-2 border-t border-slate-100 flex justify-between items-center text-xs">
-        <span className="text-[11px] text-slate-500 font-medium">Assigned across 320 Booths</span>
-        {onNavigate && (
+        {batteryAlertCount > 0 ? (
+          <span className="text-[10px] font-black text-rose-600 bg-rose-50 px-2 py-0.5 rounded-md border border-rose-200 flex items-center space-x-1 animate-pulse">
+            <BatteryWarning className="w-3 h-3 text-rose-600" />
+            <span>{batteryAlertCount} Low Battery (&lt;15%)</span>
+          </span>
+        ) : (
+          <span className="text-[11px] text-slate-500 font-medium">Assigned across 320 Booths</span>
+        )}
+        {onNavigate && hasPermission('volunteer_roster') && (
           <button
             onClick={() => onNavigate('volunteers')}
             className="text-blue-600 font-bold text-[11px] hover:underline flex items-center space-x-1"

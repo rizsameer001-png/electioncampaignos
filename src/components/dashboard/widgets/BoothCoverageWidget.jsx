@@ -1,8 +1,10 @@
 import React from 'react';
 import { MapPin, AlertTriangle, ChevronRight, CheckCircle2 } from 'lucide-react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
+import { useAuth } from '../../../context/AuthContext.jsx';
 
 export function BoothCoverageWidget({ covered = 283, total = 320, onNavigate }) {
+  const { hasPermission } = useAuth();
   const percentage = Math.round((covered / total) * 100);
   const unassigned = total - covered;
 
@@ -70,9 +72,9 @@ export function BoothCoverageWidget({ covered = 283, total = 320, onNavigate }) 
 
       <div className="pt-2 border-t border-slate-100 flex justify-between items-center text-xs">
         <span className="text-[11px] text-slate-500 font-medium">ECI Polling Ward Data</span>
-        {onNavigate && (
+        {onNavigate && hasPermission('booth_map_intel') && (
           <button
-            onClick={() => onNavigate('constituency')}
+            onClick={() => onNavigate('constituency-intel')}
             className="text-purple-600 font-bold text-[11px] hover:underline flex items-center space-x-1"
           >
             <span>GIS Map</span>

@@ -13,7 +13,12 @@ import {
   Sliders,
   BarChart3,
   Shield,
-  Clock
+  Clock,
+  Vote,
+  CheckSquare,
+  Navigation,
+  Flame,
+  Radio
 } from 'lucide-react';
 
 // Comprehensive catalog of all main navigation dashboard sections
@@ -25,6 +30,62 @@ export const DASHBOARD_SECTIONS_CATALOG = {
     icon: LayoutDashboard,
     category: 'Core Telemetry',
     description: 'Real-time campaign telemetry, war-room alert feed, and key metrics dashboard.'
+  },
+  'gps-tracking': {
+    id: 'gps-tracking',
+    label: 'Volunteer GPS Tracking',
+    shortLabel: 'GPS Tracking',
+    icon: Navigation,
+    category: 'Field Operations',
+    description: 'Real-time volunteer GPS coordinates, active movement paths, booth check-ins, and ground telemetry logs.'
+  },
+  'electoral-heatmap': {
+    id: 'electoral-heatmap',
+    label: 'Electoral District Heatmap',
+    shortLabel: 'Electoral Heatmap',
+    icon: Flame,
+    category: 'Analytics',
+    description: 'Interactive D3 geospatial voting margin density, turn-out simulations, and booth swing heatmaps.'
+  },
+  'financial-dashboard': {
+    id: 'financial-dashboard',
+    label: 'Campaign Financial Dashboard',
+    shortLabel: 'Financials',
+    icon: DollarSign,
+    category: 'Finance',
+    description: 'Comprehensive campaign expenditure ledgers, donor inflow breakdown, statutory compliance, and budget projections.'
+  },
+  'field-telemetry': {
+    id: 'field-telemetry',
+    label: 'Field Telemetry & Heatmap',
+    shortLabel: 'Field Telemetry',
+    icon: Radio,
+    category: 'Field Operations',
+    description: 'Interactive field worker deployment map, booth attendance telemetry, and live area coverage.'
+  },
+  'volunteer-tasks': {
+    id: 'volunteer-tasks',
+    label: 'Action & Task Assignments',
+    shortLabel: 'Task Management',
+    icon: CheckSquare,
+    category: 'Field Operations',
+    description: 'Assign specific campaign actions (door knocking, phone banking, rally logistics) to individual volunteers and track completion metrics.'
+  },
+  'voters': {
+    id: 'voters',
+    label: 'Voter Database & Categorization',
+    shortLabel: 'Voter Database',
+    icon: Vote,
+    category: 'Field Operations',
+    description: 'Categorize constituents by geography hierarchy (State, Ward, Booth) and key issue interests with status tags.'
+  },
+  'campaign-roadmap': {
+    id: 'campaign-roadmap',
+    label: 'Electoral Roadmap & Timeline',
+    shortLabel: 'Roadmap Timeline',
+    icon: Calendar,
+    category: 'Strategy & AI',
+    description: 'Interactive visual timeline for statutory filing deadlines, candidate debates, and key campaign milestones.'
   },
   'campaign-planner': {
     id: 'campaign-planner',
@@ -68,11 +129,19 @@ export const DASHBOARD_SECTIONS_CATALOG = {
   },
   'constituency-intel': {
     id: 'constituency-intel',
-    label: 'Constituency Intel',
-    shortLabel: 'Constituency Intel',
+    label: 'Booth Map & Intel',
+    shortLabel: 'Booth & Intel',
     icon: MapPin,
     category: 'Demographics & Intel',
     description: 'Voter demographic breakdowns, swing booth maps, and sentiment heatmaps.'
+  },
+  'booth-map-intel': {
+    id: 'booth-map-intel',
+    label: 'Booth Map & Intel',
+    shortLabel: 'Booth & Intel',
+    icon: MapPin,
+    category: 'Demographics & Intel',
+    description: 'Precinct booth GIS mapping, voter demographics, swing booth indicators, and coverage logs.'
   },
   'user-management': {
     id: 'user-management',

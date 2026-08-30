@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { CampaignBudgetModule } from '../budget/CampaignBudgetModule.jsx';
+import CampaignFinancialDashboard from '../finance/CampaignFinancialDashboard.jsx';
 import {
   DollarSign,
   TrendingUp,
@@ -18,7 +20,9 @@ import {
   ArrowUpRight,
   PieChart,
   ShieldCheck,
-  Zap
+  Zap,
+  Receipt,
+  Layers
 } from 'lucide-react';
 
 const INITIAL_DONATIONS = [
@@ -102,9 +106,11 @@ const INITIAL_DONATIONS = [
 ];
 
 export const FundraisingTracker = ({ compact = false }) => {
+  const [activeFinanceTab, setActiveFinanceTab] = useState('donations'); // 'donations' or 'budget'
   const [goalAmount, setGoalAmount] = useState(2500000); // ₹25,000,000 INR campaign target
   const [donations, setDonations] = useState(INITIAL_DONATIONS);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showTopForm, setShowTopForm] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [toastMessage, setToastMessage] = useState('');
@@ -248,8 +254,60 @@ export const FundraisingTracker = ({ compact = false }) => {
         </div>
       )}
 
-      {/* Main Title Banner */}
-      <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white p-6 rounded-2xl border border-slate-800 shadow-md relative overflow-hidden">
+      {/* Sub-Navigation Module Selector */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2 print:hidden">
+        <button
+          onClick={() => setActiveFinanceTab('donations')}
+          className={`px-4 py-2.5 rounded-xl text-xs font-black flex items-center space-x-2 transition-all cursor-pointer ${
+            activeFinanceTab === 'donations'
+              ? 'bg-emerald-600 text-white shadow-xs'
+              : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+          }`}
+        >
+          <DollarSign className="w-4 h-4" />
+          <span>1. Fundraising & Donor Progress Tracker</span>
+        </button>
+
+        <button
+          onClick={() => setActiveFinanceTab('budget')}
+          className={`px-4 py-2.5 rounded-xl text-xs font-black flex items-center space-x-2 transition-all cursor-pointer ${
+            activeFinanceTab === 'budget'
+              ? 'bg-blue-600 text-white shadow-xs'
+              : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+          }`}
+        >
+          <Layers className="w-4 h-4" />
+          <span>2. Campaign Budget & Expense Alerts</span>
+          <span className="px-1.5 py-0.5 rounded text-[10px] font-black bg-rose-500 text-white shadow-xs animate-pulse">
+            🚨 80%+/95%+
+          </span>
+        </button>
+
+        <button
+          onClick={() => setActiveFinanceTab('recharts_finance')}
+          className={`px-4 py-2.5 rounded-xl text-xs font-black flex items-center space-x-2 transition-all cursor-pointer ${
+            activeFinanceTab === 'recharts_finance'
+              ? 'bg-indigo-600 text-white shadow-xs'
+              : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+          }`}
+        >
+          <TrendingUp className="w-4 h-4" />
+          <span>3. Election Cycle Financial Dashboard (Recharts)</span>
+          <span className="px-1.5 py-0.5 rounded text-[10px] font-black bg-emerald-500 text-white shadow-xs">
+            ECI Runway
+          </span>
+        </button>
+      </div>
+
+      {/* Render Selected View */}
+      {activeFinanceTab === 'recharts_finance' ? (
+        <CampaignFinancialDashboard />
+      ) : activeFinanceTab === 'budget' ? (
+        <CampaignBudgetModule />
+      ) : (
+        <>
+          {/* Main Title Banner */}
+          <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white p-6 rounded-2xl border border-slate-800 shadow-md relative overflow-hidden">
         <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-emerald-500/20 via-transparent to-transparent pointer-events-none" />
 
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
@@ -271,21 +329,159 @@ export const FundraisingTracker = ({ compact = false }) => {
 
           <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={() => setShowAddModal(true)}
-              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs flex items-center space-x-2 transition-all active:scale-95"
+              onClick={() => setShowTopForm(!showTopForm)}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs flex items-center space-x-2 transition-all active:scale-95 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>Record Contribution</span>
+              <span>{showTopForm ? 'Minimize Top Form' : 'Record Contribution'}</span>
             </button>
             <button
               onClick={() => window.print()}
-              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold rounded-xl border border-slate-700 flex items-center space-x-2 transition-colors"
+              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold rounded-xl border border-slate-700 flex items-center space-x-2 transition-colors cursor-pointer"
             >
               <Download className="w-4 h-4" />
               <span>Export Audit Report</span>
             </button>
           </div>
         </div>
+      </div>
+
+      {/* 🚀 TOP INLINE RECORD CAMPAIGN CONTRIBUTION FORM (ZERO SCROLLING REQUIRED) */}
+      <div className="bg-white p-5 rounded-2xl border border-emerald-200 shadow-xs space-y-4 print:hidden">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div className="flex items-center space-x-2.5">
+            <div className="p-2.5 bg-emerald-100 text-emerald-700 rounded-xl shrink-0">
+              <DollarSign className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center space-x-2">
+                <h3 className="text-sm font-black text-slate-900">
+                  Record Campaign Contribution Form
+                </h3>
+                <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded text-[10px] font-extrabold uppercase">
+                  Top Form (Zero Scroll)
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Log new verified campaign micro-donations and major patron contributions immediately into the live financial ledger.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowTopForm(!showTopForm)}
+            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs cursor-pointer shrink-0"
+          >
+            {showTopForm ? 'Minimize Form' : 'Expand Form'}
+          </button>
+        </div>
+
+        {showTopForm && (
+          <form onSubmit={handleAddDonation} className="space-y-4 pt-1 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Donor / Association Name *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Varanasi Traders Guild / Rajesh Sharma"
+                  value={newDonor.donorName}
+                  onChange={(e) => setNewDonor({ ...newDonor, donorName: e.target.value })}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900 focus:ring-2 focus:ring-emerald-500 outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Amount (₹ INR) *</label>
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  placeholder="e.g. 5000"
+                  value={newDonor.amount}
+                  onChange={(e) => setNewDonor({ ...newDonor, amount: e.target.value })}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900 focus:ring-2 focus:ring-emerald-500 outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Category</label>
+                <select
+                  value={newDonor.category}
+                  onChange={(e) => setNewDonor({ ...newDonor, category: e.target.value })}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900 focus:ring-2 focus:ring-emerald-500 outline-hidden"
+                >
+                  <option value="Grassroots Supporter">Grassroots Supporter</option>
+                  <option value="Mid-Tier Community">Mid-Tier Community</option>
+                  <option value="Major Patron">Major Patron</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Payment Method</label>
+                <select
+                  value={newDonor.paymentMethod}
+                  onChange={(e) => setNewDonor({ ...newDonor, paymentMethod: e.target.value })}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900 focus:ring-2 focus:ring-emerald-500 outline-hidden"
+                >
+                  <option value="UPI (GPay/PhonePe)">UPI (GPay / PhonePe / Paytm)</option>
+                  <option value="Bank Transfer (NEFT)">Bank Transfer (NEFT / RTGS)</option>
+                  <option value="Cheque">Cheque</option>
+                  <option value="Cash (Sabha Collection)">Cash (Sabha Collection)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Ward / Booth Location</label>
+                <input
+                  type="text"
+                  value={newDonor.ward}
+                  onChange={(e) => setNewDonor({ ...newDonor, ward: e.target.value })}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900 focus:ring-2 focus:ring-emerald-500 outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Optional Note / Message</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Support for handloom weaver insurance promise"
+                  value={newDonor.note}
+                  onChange={(e) => setNewDonor({ ...newDonor, note: e.target.value })}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900 focus:ring-2 focus:ring-emerald-500 outline-hidden"
+                />
+              </div>
+            </div>
+
+            {/* Amount Presets & Action Buttons */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 border-t border-slate-100">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-bold text-slate-500 mr-1">Quick Add Presets:</span>
+                {[500, 1000, 5000, 11000, 25000, 50000].map((preset) => (
+                  <button
+                    type="button"
+                    key={preset}
+                    onClick={() => setNewDonor({ ...newDonor, amount: String(preset) })}
+                    className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/60 font-bold rounded-lg text-[11px] transition-colors cursor-pointer"
+                  >
+                    +₹{preset.toLocaleString('en-IN')}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center space-x-2 shrink-0">
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl shadow-xs transition-all cursor-pointer flex items-center space-x-1.5"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Save & Log Contribution</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
       </div>
 
       {/* Primary Goal Progress Card */}
@@ -522,6 +718,8 @@ export const FundraisingTracker = ({ compact = false }) => {
           onClose={() => setShowAddModal(false)}
         />
       )}
+    </>
+  )}
     </div>
   );
 };

@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { TrendingUp, MessageSquare, ChevronRight, ThumbsUp, HelpCircle, ThumbsDown } from 'lucide-react';
 import { BarChart, Bar, XAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts';
+import { useAuth } from '../../../context/AuthContext.jsx';
 
 export function SentimentScoreWidget({ score = 68, weeklyGain = 8.4, onNavigate }) {
+  const { hasPermission } = useAuth();
   const [activeView, setActiveView] = useState('topics'); // 'topics' or 'ratio'
 
   const topicData = [
@@ -94,9 +96,9 @@ export function SentimentScoreWidget({ score = 68, weeklyGain = 8.4, onNavigate 
 
       <div className="pt-2 border-t border-slate-100 flex justify-between items-center text-xs">
         <span className="text-[11px] text-slate-500 font-medium">1,420 Survey Logs</span>
-        {onNavigate && (
+        {onNavigate && hasPermission('booth_map_intel') && (
           <button
-            onClick={() => onNavigate('constituency')}
+            onClick={() => onNavigate('constituency-intel')}
             className="text-amber-600 font-bold text-[11px] hover:underline flex items-center space-x-1"
           >
             <span>Intel Hub</span>

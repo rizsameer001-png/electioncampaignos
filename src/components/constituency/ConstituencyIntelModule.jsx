@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   MapPin,
   Search,
@@ -21,19 +21,45 @@ import {
   Vote,
   Briefcase,
   HelpCircle,
-  Info
+  Info,
+  FileSpreadsheet,
+  FileDown,
+  Layers,
+  Check,
+  Filter,
+  SlidersHorizontal,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  AlertTriangle,
+  ShieldAlert,
+  CheckSquare,
+  Square,
+  RotateCcw
 } from 'lucide-react';
 import {
   getConstituenciesApi,
   createConstituencyApi,
   updateConstituencyApi,
   deleteConstituencyApi,
+  bulkDeleteConstituenciesApi,
   bulkUploadConstituenciesApi,
   clearConstituenciesCacheApi
 } from '../../services/api';
+import {
+  parseConstituencyFile,
+  parseConstituencyCsvText,
+  downloadConstituencyTemplate
+} from '../../services/constituencyService';
+import { useAuth } from '../../context/AuthContext.jsx';
 import VotersManagementModule from '../voters/VotersManagementModule';
 
 export default function ConstituencyIntelModule() {
+  const { role, currentUser, authorizedConstituency, authorizedState, hasPermission } = useAuth();
+  const isCandidate = role === 'candidate';
+  const effectiveAuthConstituency = authorizedConstituency || currentUser?.constituencyName || 'Varanasi';
+
   const [constituencies, setConstituencies] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -86,10 +112,132 @@ export default function ConstituencyIntelModule() {
     topKeyLocalIssues: 'Ganga Ghat Cleanliness, Handloom Traders Welfare, Youth Employment, Traffic Infrastructure'
   });
 
-  // Bulk Upload Modal state
+  // Admin Master Data Directory Filters & Pagination State
+  const [adminFilterName, setAdminFilterName] = useState('');
+  const [adminFilterState, setAdminFilterState] = useState('All');
+  const [adminFilterMP, setAdminFilterMP] = useState('');
+  const [adminFilterMLA, setAdminFilterMLA] = useState('');
+  const [adminPageSize, setAdminPageSize] = useState(10); // 10, 25, 50, 100
+  const [adminCurrentPage, setAdminCurrentPage] = useState(1);
+
+  // Admin Master Data Bulk Selection & Deletion with Precaution
+  const [selectedAdminIds, setSelectedAdminIds] = useState([]);
+  const [showBulkDeleteModal, setShowBulkDeleteModal] = useState(false);
+  const [bulkDeleteConfirmText, setBulkDeleteConfirmText] = useState('');
+  const [bulkDeleteAcknowledged, setBulkDeleteAcknowledged] = useState(false);
+  const [isDeletingBulk, setIsDeletingBulk] = useState(false);
+
+  // Single Item Delete Precaution Modal
+  const [itemToDelete, setItemToDelete] = useState(null);
+  const [isDeletingSingle, setIsDeletingSingle] = useState(false);
+
+  // Bulk Upload Modal & Top Form State
   const [showBulkModal, setShowBulkModal] = useState(false);
-  const [bulkCsvText, setBulkCsvText] = useState('');
+  const [showTopBulkForm, setShowTopBulkForm] = useState(true);
+  const [bulkUploadTab, setBulkUploadTab] = useState('file'); // 'file' or 'paste'
+  const [selectedUploadFile, setSelectedUploadFile] = useState(null);
+  const [isParsingFile, setIsParsingFile] = useState(false);
+  const [fileParsedRecords, setFileParsedRecords] = useState([]);
+  const [bulkCsvText, setBulkCsvText] = useState('name,state,constituencymp,constituencymla,population,voters,booths,winner,party\nVaranasi North,Uttar Pradesh,Varanasi Lok Sabha,Varanasi North MLA,420000,340000,310,Ravindra Jaiswal,BJP\nKalyan West,Maharashtra,Kalyan Lok Sabha,Kalyan West MLA,610000,480000,410,Vishwanath Bhoir,SHS');
   const [bulkResult, setBulkResult] = useState(null);
+
+  // File Select Handler for CSV / XLSX / XLS
+  const handleFileSelect = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    setSelectedUploadFile(file);
+    setIsParsingFile(true);
+    setError('');
+
+    try {
+      const records = await parseConstituencyFile(file);
+      setFileParsedRecords(records);
+      setSuccessMsg(`Parsed ${records.length} records from ${file.name}!`);
+    } catch (err) {
+      setError(`Failed to read file: ${err.message}`);
+      setFileParsedRecords([]);
+    } finally {
+      setIsParsingFile(false);
+    }
+  };
+
+  // Top Bulk Import Processor
+  const handleExecuteTopBulkImport = async () => {
+    setBulkResult(null);
+    setError('');
+
+    try {
+      let itemsToImport = [];
+
+      if (bulkUploadTab === 'file') {
+        if (fileParsedRecords.length === 0) {
+          setError('Please select a valid CSV or Excel file first.');
+          return;
+        }
+        itemsToImport = fileParsedRecords.map((r, idx) => ({
+          name: r.name || `Constituency ${idx + 1}`,
+          state: r.state || 'Uttar Pradesh',
+          constituencyMP: r.constituencyMP || `${r.name} MP`,
+          constituencyMLA: r.constituencyMLA || `${r.name} MLA`,
+          population: r.population || 400000,
+          voterCount: r.voterCount || r.electoralVoters || 320000,
+          totalBooths: r.totalBooths || 300,
+          pastWinnerName: r.pastWinnerName || 'Candidate',
+          pastWinnerParty: r.pastWinnerParty || 'BJP',
+          literacyRate: r.literacyRate || 80,
+          genderRatio: r.genderRatio || 920,
+          urbanPct: r.urbanPct || 60,
+          ruralPct: r.ruralPct || 40,
+          youthPct: r.youthPct || 35,
+          topKeyLocalIssues: Array.isArray(r.topKeyLocalIssues) ? r.topKeyLocalIssues.join(', ') : (r.topKeyLocalIssues || '')
+        }));
+      } else {
+        const lines = bulkCsvText.trim().split('\n');
+        if (lines.length < 2) {
+          setError('Please enter a header row and at least 1 data row in CSV format.');
+          return;
+        }
+
+        const header = lines[0].split(',').map(h => h.trim().toLowerCase());
+        for (let i = 1; i < lines.length; i++) {
+          if (!lines[i].trim()) continue;
+          const values = lines[i].split(',').map(v => v.trim());
+
+          const nameIdx = header.indexOf('name');
+          const stateIdx = header.indexOf('state');
+          const mpIdx = header.indexOf('constituencymp');
+          const mlaIdx = header.indexOf('constituencymla');
+          const popIdx = header.indexOf('population');
+          const voterIdx = header.indexOf('voters');
+          const boothIdx = header.indexOf('booths');
+          const winnerIdx = header.indexOf('winner');
+          const partyIdx = header.indexOf('party');
+
+          itemsToImport.push({
+            name: values[nameIdx !== -1 ? nameIdx : 0] || `Ward ${i}`,
+            state: values[stateIdx !== -1 ? stateIdx : 1] || 'Uttar Pradesh',
+            constituencyMP: values[mpIdx !== -1 ? mpIdx : 2] || 'Varanasi MP',
+            constituencyMLA: values[mlaIdx !== -1 ? mlaIdx : 3] || 'Varanasi MLA',
+            population: parseInt(values[popIdx !== -1 ? popIdx : 4] || '400000', 10),
+            voterCount: parseInt(values[voterIdx !== -1 ? voterIdx : 5] || '320000', 10),
+            totalBooths: parseInt(values[boothIdx !== -1 ? boothIdx : 6] || '300', 10),
+            pastWinnerName: values[winnerIdx !== -1 ? winnerIdx : 7] || 'Candidate',
+            pastWinnerParty: values[partyIdx !== -1 ? partyIdx : 8] || 'BJP'
+          });
+        }
+      }
+
+      const res = await bulkUploadConstituenciesApi(itemsToImport);
+      setBulkResult(res);
+      setSuccessMsg(`✅ Bulk Import Executed Successfully! Processed ${itemsToImport.length} constituency records.`);
+      setFileParsedRecords([]);
+      setSelectedUploadFile(null);
+      fetchConstituencies();
+    } catch (err) {
+      setError(err.message || 'Bulk upload failed');
+    }
+  };
 
   // Initial Fetch
   useEffect(() => {
@@ -109,7 +257,20 @@ export default function ConstituencyIntelModule() {
       if (maxPopulation) params.maxPop = maxPopulation;
 
       const res = await getConstituenciesApi(params);
-      const dataList = res.data || [];
+      let dataList = res.data || [];
+
+      // Enforce candidate scope to authorized constituency only
+      if (isCandidate) {
+        const targetAuth = effectiveAuthConstituency.toLowerCase().trim();
+        const candidateFiltered = dataList.filter(c => 
+          c.name.toLowerCase().includes(targetAuth) || 
+          targetAuth.includes(c.name.toLowerCase()) ||
+          (c.constituencyMP && c.constituencyMP.toLowerCase().includes(targetAuth)) ||
+          (c.constituencyMLA && c.constituencyMLA.toLowerCase().includes(targetAuth))
+        );
+        dataList = candidateFiltered.length > 0 ? candidateFiltered : dataList.slice(0, 1);
+      }
+
       setConstituencies(dataList);
       setCacheStatus(res.cached ? 'HIT' : 'MISS');
       setQueryTimeMs(res.queryTimeMs || 12);
@@ -302,19 +463,152 @@ export default function ConstituencyIntelModule() {
     }
   };
 
-  const handleDeleteConstituency = async (id, name) => {
-    if (!window.confirm(`Are you sure you want to delete constituency "${name}" (ID: ${id})?`)) return;
+  // Admin Master Data Filtered Records (Name, State, Constituency MP, Constituency MLA)
+  const uniqueStatesList = useMemo(() => {
+    const states = Array.from(new Set(constituencies.map(c => c.state).filter(Boolean)));
+    return states.sort((a, b) => a.localeCompare(b));
+  }, [constituencies]);
+
+  const adminFilteredConstituencies = useMemo(() => {
+    return constituencies.filter(c => {
+      // 1. Name Filter
+      if (adminFilterName && adminFilterName.trim()) {
+        const query = adminFilterName.trim().toLowerCase();
+        if (!c.name || !c.name.toLowerCase().includes(query)) return false;
+      }
+      // 2. State Filter
+      if (adminFilterState && adminFilterState !== 'All') {
+        if (!c.state || c.state.toLowerCase() !== adminFilterState.trim().toLowerCase()) return false;
+      }
+      // 3. MP Filter
+      if (adminFilterMP && adminFilterMP.trim()) {
+        const mpQuery = adminFilterMP.trim().toLowerCase();
+        const mpVal = (c.constituencyMP || `${c.name} MP` || '').toLowerCase();
+        if (!mpVal.includes(mpQuery)) return false;
+      }
+      // 4. MLA Filter
+      if (adminFilterMLA && adminFilterMLA.trim()) {
+        const mlaQuery = adminFilterMLA.trim().toLowerCase();
+        const mlaVal = (c.constituencyMLA || `${c.name} MLA` || '').toLowerCase();
+        if (!mlaVal.includes(mlaQuery)) return false;
+      }
+      return true;
+    });
+  }, [constituencies, adminFilterName, adminFilterState, adminFilterMP, adminFilterMLA]);
+
+  // Reset page to 1 whenever filters change
+  useEffect(() => {
+    setAdminCurrentPage(1);
+  }, [adminFilterName, adminFilterState, adminFilterMP, adminFilterMLA, adminPageSize]);
+
+  // Pagination calculation
+  const totalAdminPages = Math.max(1, Math.ceil(adminFilteredConstituencies.length / adminPageSize));
+  const validAdminCurrentPage = Math.min(Math.max(1, adminCurrentPage), totalAdminPages);
+  const adminStartIndex = (validAdminCurrentPage - 1) * adminPageSize;
+  const adminEndIndex = Math.min(adminStartIndex + adminPageSize, adminFilteredConstituencies.length);
+  const paginatedAdminConstituencies = adminFilteredConstituencies.slice(adminStartIndex, adminEndIndex);
+
+  // Bulk Selection Handlers
+  const handleToggleSelectAllVisible = () => {
+    const visibleIds = paginatedAdminConstituencies.map(c => String(c.id));
+    const allVisibleSelected = visibleIds.length > 0 && visibleIds.every(id => selectedAdminIds.includes(id));
+    if (allVisibleSelected) {
+      setSelectedAdminIds(prev => prev.filter(id => !visibleIds.includes(id)));
+    } else {
+      setSelectedAdminIds(prev => Array.from(new Set([...prev, ...visibleIds])));
+    }
+  };
+
+  const handleSelectAllFiltered = () => {
+    const allFilteredIds = adminFilteredConstituencies.map(c => String(c.id));
+    setSelectedAdminIds(allFilteredIds);
+  };
+
+  const handleToggleSelectOne = (id) => {
+    const strId = String(id);
+    setSelectedAdminIds(prev =>
+      prev.includes(strId) ? prev.filter(i => i !== strId) : [...prev, strId]
+    );
+  };
+
+  const handleClearSelection = () => {
+    setSelectedAdminIds([]);
+  };
+
+  const handleResetAdminFilters = () => {
+    setAdminFilterName('');
+    setAdminFilterState('All');
+    setAdminFilterMP('');
+    setAdminFilterMLA('');
+    setAdminCurrentPage(1);
+  };
+
+  // Bulk Delete with Precaution Modal
+  const handleOpenBulkDeleteModal = () => {
+    if (selectedAdminIds.length === 0) return;
+    setBulkDeleteConfirmText('');
+    setBulkDeleteAcknowledged(false);
+    setShowBulkDeleteModal(true);
+  };
+
+  const handleExecuteBulkDelete = async () => {
+    if (selectedAdminIds.length === 0) return;
+    if (bulkDeleteConfirmText.trim().toUpperCase() !== 'DELETE' || !bulkDeleteAcknowledged) {
+      setError('Precaution verification not satisfied. Please type DELETE and check the acknowledgement box.');
+      return;
+    }
+
+    setIsDeletingBulk(true);
+    setError('');
     try {
-      await deleteConstituencyApi(id);
-      setSuccessMsg(`Deleted constituency "${name}".`);
-      if (selectedConstituency && String(selectedConstituency.id) === String(id)) {
+      const res = await bulkDeleteConstituenciesApi(selectedAdminIds);
+      const count = res.deletedCount || selectedAdminIds.length;
+      setSuccessMsg(`✅ Permanently deleted ${count} constituency records with full safety precautions.`);
+      
+      if (selectedConstituency && selectedAdminIds.includes(String(selectedConstituency.id))) {
         setSelectedConstituency(null);
       }
+      
+      setSelectedAdminIds([]);
+      setShowBulkDeleteModal(false);
+      fetchConstituencies();
+      setTimeout(() => setSuccessMsg(''), 4000);
+    } catch (err) {
+      setError(err.message || 'Failed to delete selected constituencies');
+    } finally {
+      setIsDeletingBulk(false);
+    }
+  };
+
+  // Single Item Delete Precaution
+  const handleOpenSingleDeleteModal = (c) => {
+    setItemToDelete(c);
+  };
+
+  const handleConfirmSingleDelete = async () => {
+    if (!itemToDelete) return;
+    setIsDeletingSingle(true);
+    setError('');
+    try {
+      await deleteConstituencyApi(itemToDelete.id);
+      setSuccessMsg(`Deleted constituency "${itemToDelete.name}".`);
+      if (selectedConstituency && String(selectedConstituency.id) === String(itemToDelete.id)) {
+        setSelectedConstituency(null);
+      }
+      setSelectedAdminIds(prev => prev.filter(id => String(id) !== String(itemToDelete.id)));
+      setItemToDelete(null);
       fetchConstituencies();
       setTimeout(() => setSuccessMsg(''), 4000);
     } catch (err) {
       setError(err.message || 'Failed to delete constituency');
+    } finally {
+      setIsDeletingSingle(false);
     }
+  };
+
+  const handleDeleteConstituency = (id, name) => {
+    const target = constituencies.find(c => String(c.id) === String(id)) || { id, name };
+    handleOpenSingleDeleteModal(target);
   };
 
   // Bulk Upload Processing
@@ -409,50 +703,73 @@ export default function ConstituencyIntelModule() {
 
         {/* Redis Cache & Quick Actions */}
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <div className="flex items-center space-x-2 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl">
-            <Zap className={`w-4 h-4 ${cacheStatus === 'HIT' ? 'text-emerald-500 fill-emerald-500' : 'text-amber-500'}`} />
-            <div>
-              <span className="font-bold text-slate-800">Redis Cache: </span>
-              <span className={cacheStatus === 'HIT' ? 'text-emerald-600 font-bold' : 'text-amber-600 font-bold'}>
-                {cacheStatus}
-              </span>
-              <span className="text-[10px] text-slate-400 block">{queryTimeMs}ms execution time</span>
+          {isCandidate ? (
+            <div className="flex items-center space-x-2 px-3.5 py-2 bg-indigo-50 border border-indigo-200 rounded-xl text-indigo-900 font-bold">
+              <span className="w-2 h-2 rounded-full bg-indigo-600 animate-pulse"></span>
+              <span>Authorized Constituency: <strong className="text-indigo-800">{effectiveAuthConstituency}</strong> ({authorizedState || 'Uttar Pradesh'})</span>
+              <span className="px-2 py-0.5 bg-indigo-200/80 text-indigo-900 rounded-md text-[10px] uppercase font-black tracking-wider">Candidate Scope</span>
             </div>
-            <button
-              onClick={handleClearCache}
-              title="Flush 1-hour Redis Cache Buffer"
-              className="p-1 hover:bg-slate-200 rounded text-slate-500 transition-colors"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-            </button>
-          </div>
+          ) : (
+            <>
+              <div className="flex items-center space-x-2 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl">
+                <Zap className={`w-4 h-4 ${cacheStatus === 'HIT' ? 'text-emerald-500 fill-emerald-500' : 'text-amber-500'}`} />
+                <div>
+                  <span className="font-bold text-slate-800">Redis Cache: </span>
+                  <span className={cacheStatus === 'HIT' ? 'text-emerald-600 font-bold' : 'text-amber-600 font-bold'}>
+                    {cacheStatus}
+                  </span>
+                  <span className="text-[10px] text-slate-400 block">{queryTimeMs}ms execution time</span>
+                </div>
+                <button
+                  onClick={handleClearCache}
+                  title="Flush 1-hour Redis Cache Buffer"
+                  className="p-1 hover:bg-slate-200 rounded text-slate-500 transition-colors"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                </button>
+              </div>
 
-          <button
-            onClick={handleOpenCreateModal}
-            className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition-all shadow-xs flex items-center space-x-1"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Create New Constituency</span>
-          </button>
+              <button
+                onClick={handleOpenCreateModal}
+                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition-all shadow-xs flex items-center space-x-1 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Create New Constituency</span>
+              </button>
 
-          <button
-            onClick={() => {
-              setBulkCsvText('name,state,constituencymp,constituencymla,population,voters,booths,winner,party\nVaranasi North,Uttar Pradesh,Varanasi Lok Sabha,Varanasi North MLA,420000,340000,310,Ravindra Jaiswal,BJP\nKalyan West,Maharashtra,Kalyan Lok Sabha,Kalyan West MLA,610000,480000,410,Vishwanath Bhoir,SHS');
-              setShowBulkModal(true);
-            }}
-            className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition-all flex items-center space-x-1"
-          >
-            <Upload className="w-4 h-4" />
-            <span>Bulk CSV</span>
-          </button>
+              <button
+                onClick={() => {
+                  downloadConstituencyTemplate('csv');
+                  setSuccessMsg('Downloaded Default CSV Template!');
+                }}
+                className="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-extrabold rounded-xl transition-all flex items-center space-x-1 cursor-pointer shadow-2xs"
+                title="Download Default CSV Template"
+              >
+                <FileText className="w-4 h-4 text-emerald-600" />
+                <span>Default CSV Template</span>
+              </button>
 
-          <button
-            onClick={handlePrintReport}
-            className="px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl transition-all flex items-center space-x-1"
-          >
-            <Download className="w-4 h-4" />
-            <span>PDF Report</span>
-          </button>
+              <button
+                onClick={() => {
+                  downloadConstituencyTemplate('xlsx');
+                  setSuccessMsg('Downloaded Default Excel (.xlsx) Template!');
+                }}
+                className="px-3 py-2 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 font-extrabold rounded-xl transition-all flex items-center space-x-1 cursor-pointer shadow-2xs"
+                title="Download Default XLSX Spreadsheet Template"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-purple-600" />
+                <span>Default XLSX Template</span>
+              </button>
+
+              <button
+                onClick={() => setShowTopBulkForm(!showTopBulkForm)}
+                className="px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl transition-all flex items-center space-x-1 cursor-pointer"
+              >
+                <Upload className="w-4 h-4" />
+                <span>{showTopBulkForm ? 'Hide Top Upload' : 'Bulk Data Upload'}</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -463,7 +780,7 @@ export default function ConstituencyIntelModule() {
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
             <span>{successMsg}</span>
           </div>
-          <button onClick={() => setSuccessMsg('')}><X className="w-4 h-4 text-emerald-600" /></button>
+          <button onClick={() => setSuccessMsg('')} className="cursor-pointer"><X className="w-4 h-4 text-emerald-600" /></button>
         </div>
       )}
 
@@ -473,9 +790,195 @@ export default function ConstituencyIntelModule() {
             <AlertCircle className="w-4 h-4 text-rose-600" />
             <span>{error}</span>
           </div>
-          <button onClick={() => setError('')}><X className="w-4 h-4 text-rose-600" /></button>
+          <button onClick={() => setError('')} className="cursor-pointer"><X className="w-4 h-4 text-rose-600" /></button>
         </div>
       )}
+
+      {/* 🚀 TOP BULK CSV / EXCEL DATA UPLOAD CARD (NO SCROLLING REQUIRED) */}
+      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4 print:hidden">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div className="flex items-center space-x-2.5">
+            <div className="p-2.5 bg-blue-100 text-blue-700 rounded-xl shrink-0">
+              <Upload className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center space-x-2">
+                <h3 className="text-sm font-black text-slate-900">
+                  Bulk CSV / Excel Data Ingestion & Default Template Downloads
+                </h3>
+                <span className="px-2 py-0.5 bg-blue-100 text-blue-800 rounded text-[10px] font-extrabold uppercase">
+                  Top Form (Zero Scroll)
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Download pre-configured CSV or Excel sample templates with required 20-field headers, or upload bulk files directly on top.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                downloadConstituencyTemplate('csv');
+                setSuccessMsg('Downloaded Default CSV Template!');
+              }}
+              className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-extrabold rounded-xl text-xs flex items-center space-x-1 transition-all cursor-pointer shadow-2xs"
+            >
+              <FileText className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Download CSV Template</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                downloadConstituencyTemplate('xlsx');
+                setSuccessMsg('Downloaded Default Excel (.xlsx) Template!');
+              }}
+              className="px-3 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 font-extrabold rounded-xl text-xs flex items-center space-x-1 transition-all cursor-pointer shadow-2xs"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-purple-600" />
+              <span>Download Excel Template</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowTopBulkForm(!showTopBulkForm)}
+              className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs cursor-pointer"
+            >
+              {showTopBulkForm ? 'Minimize Form' : 'Expand Form'}
+            </button>
+          </div>
+        </div>
+
+        {showTopBulkForm && (
+          <div className="space-y-4 pt-1">
+            <div className="flex items-center space-x-2 text-xs">
+              <span className="font-extrabold text-slate-700 mr-1">Ingestion Mode:</span>
+              <button
+                type="button"
+                onClick={() => setBulkUploadTab('file')}
+                className={`px-3.5 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${
+                  bulkUploadTab === 'file'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                📁 Upload CSV / XLSX File
+              </button>
+              <button
+                type="button"
+                onClick={() => setBulkUploadTab('paste')}
+                className={`px-3.5 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${
+                  bulkUploadTab === 'paste'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                📝 Direct Raw CSV Paste
+              </button>
+            </div>
+
+            {bulkUploadTab === 'file' ? (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                <div className="md:col-span-2 p-5 bg-slate-50/80 border-2 border-dashed border-slate-300 hover:border-blue-400 rounded-2xl flex flex-col items-center justify-center text-center space-y-2 transition-all">
+                  <Upload className="w-8 h-8 text-blue-600 animate-bounce" />
+                  <div>
+                    <p className="font-bold text-slate-800">Select or Drag & Drop your CSV / Excel File</p>
+                    <p className="text-[10px] text-slate-500 mt-0.5">Supported Formats: .csv, .xlsx, .xls</p>
+                  </div>
+                  <input
+                    type="file"
+                    accept=".csv, .xlsx, .xls"
+                    onChange={handleFileSelect}
+                    className="hidden"
+                    id="constituency-top-file-input"
+                  />
+                  <label
+                    htmlFor="constituency-top-file-input"
+                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-extrabold rounded-xl cursor-pointer shadow-2xs transition-all inline-block mt-1"
+                  >
+                    Browse Local File
+                  </label>
+                  {selectedUploadFile && (
+                    <span className="text-[11px] font-extrabold text-blue-900 bg-blue-100 px-3 py-1 rounded-full mt-2">
+                      📄 {selectedUploadFile.name} ({(selectedUploadFile.size / 1024).toFixed(1)} KB)
+                    </span>
+                  )}
+                </div>
+
+                <div className="p-4 bg-blue-50/80 border border-blue-200 rounded-2xl flex flex-col justify-between space-y-3">
+                  <div>
+                    <h4 className="font-extrabold text-slate-900 text-xs flex items-center space-x-1.5">
+                      <Check className="w-4 h-4 text-emerald-600" />
+                      <span>Validation Summary</span>
+                    </h4>
+
+                    {isParsingFile ? (
+                      <p className="text-slate-600 mt-2 font-bold animate-pulse text-[11px]">Reading file data...</p>
+                    ) : fileParsedRecords.length > 0 ? (
+                      <div className="mt-2 space-y-1.5">
+                        <span className="px-2.5 py-1 bg-emerald-100 text-emerald-900 font-black rounded-lg text-[11px] block w-fit">
+                          ✅ {fileParsedRecords.length} Verified Records
+                        </span>
+                        <p className="text-[10px] text-slate-600 font-medium">
+                          Found columns: {Object.keys(fileParsedRecords[0] || {}).slice(0, 4).join(', ')}...
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-500 mt-2 leading-relaxed">
+                        No file uploaded yet. Choose a CSV/Excel file or download the default template to prepare your constituency dataset.
+                      </p>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isParsingFile || fileParsedRecords.length === 0}
+                    onClick={handleExecuteTopBulkImport}
+                    className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-extrabold rounded-xl text-xs transition-all shadow-xs cursor-pointer flex items-center justify-center space-x-1.5"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Process Bulk Import ({fileParsedRecords.length})</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3 text-xs">
+                <div className="flex justify-between items-center">
+                  <span className="font-bold text-slate-700">Paste CSV Content Below (Header Row Required):</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBulkCsvText('name,state,constituencymp,constituencymla,population,voters,booths,winner,party\nVaranasi North,Uttar Pradesh,Varanasi Lok Sabha,Varanasi North MLA,420000,340000,310,Ravindra Jaiswal,BJP\nKalyan West,Maharashtra,Kalyan Lok Sabha,Kalyan West MLA,610000,480000,410,Vishwanath Bhoir,SHS');
+                    }}
+                    className="text-[11px] font-bold text-blue-600 hover:text-blue-800 underline cursor-pointer"
+                  >
+                    Load Sample Preset Data
+                  </button>
+                </div>
+                <textarea
+                  rows={4}
+                  value={bulkCsvText}
+                  onChange={(e) => setBulkCsvText(e.target.value)}
+                  placeholder="name,state,constituencymp,constituencymla,population,voters,booths,winner,party..."
+                  className="w-full p-3 font-mono text-[11px] bg-slate-900 text-emerald-400 rounded-xl border border-slate-800 focus:outline-none"
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={handleExecuteTopBulkImport}
+                    className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold rounded-xl text-xs shadow-xs transition-all cursor-pointer flex items-center space-x-1.5"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Process CSV Paste Import</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* Search & Filter Bar */}
       <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3 print:hidden">
@@ -593,12 +1096,14 @@ export default function ConstituencyIntelModule() {
             >
               Compare Matrix ({comparisonList.length}/3)
             </button>
-            <button
-              onClick={() => setActiveTab('admin')}
-              className={`px-3 py-1.5 rounded-lg transition-all ${activeTab === 'admin' ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
-            >
-              Admin Master Data ({constituencies.length})
-            </button>
+            {!isCandidate && (
+              <button
+                onClick={() => setActiveTab('admin')}
+                className={`px-3 py-1.5 rounded-lg transition-all ${activeTab === 'admin' ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
+              >
+                Admin Master Data ({constituencies.length})
+              </button>
+            )}
           </div>
 
           {selectedConstituency && (
@@ -1108,27 +1613,221 @@ export default function ConstituencyIntelModule() {
         </div>
       )}
 
-      {/* Admin Master Data Table with full 20-Field support */}
+      {/* Admin Master Data Table with full 20-Field support, Filters, Pagination, and Bulk Actions */}
       {activeTab === 'admin' && (
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+        <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+          {/* Top Header */}
           <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 border-b border-slate-100 pb-3">
             <div>
-              <h3 className="text-base font-bold text-slate-900">Admin Master Data Directory (20-Field Spec)</h3>
-              <p className="text-xs text-slate-500">Complete Create, Read, Update, Delete (CRUD) operations for all registered constituencies</p>
+              <div className="flex items-center space-x-2">
+                <h3 className="text-base font-bold text-slate-900">Admin Master Data Directory</h3>
+                <span className="px-2 py-0.5 bg-blue-50 text-blue-700 font-bold text-[10px] rounded-full border border-blue-200">
+                  20-Field Spec
+                </span>
+                <span className="px-2 py-0.5 bg-slate-100 text-slate-700 font-semibold text-[10px] rounded-full">
+                  Total: {constituencies.length}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Complete Create, Read, Update, and Filter Directory with pagination and precautionary bulk deletion
+              </p>
             </div>
-            <button
-              onClick={handleOpenCreateModal}
-              className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition-all shadow-xs flex items-center space-x-1"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Create New Constituency</span>
-            </button>
+            <div className="flex items-center space-x-2">
+              {(adminFilterName || (adminFilterState && adminFilterState !== 'All') || adminFilterMP || adminFilterMLA) && (
+                <button
+                  onClick={handleResetAdminFilters}
+                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all flex items-center space-x-1"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset Filters</span>
+                </button>
+              )}
+              <button
+                onClick={handleOpenCreateModal}
+                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition-all shadow-xs flex items-center space-x-1"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Create New Constituency</span>
+              </button>
+            </div>
           </div>
 
-          <div className="overflow-x-auto text-xs">
-            <table className="w-full text-left border-collapse min-w-[1200px]">
+          {/* 4 Dedicated Filters Bar */}
+          <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-1.5 text-xs font-bold text-slate-800">
+                <SlidersHorizontal className="w-4 h-4 text-blue-600" />
+                <span>Filters & Search Directory</span>
+              </div>
+              <div className="text-[11px] font-medium text-slate-500">
+                Showing <strong className="text-slate-900">{adminFilteredConstituencies.length}</strong> of{' '}
+                <strong className="text-slate-900">{constituencies.length}</strong> records
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              {/* Filter 1: Name */}
+              <div className="space-y-1">
+                <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider">
+                  Constituency Name
+                </label>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={adminFilterName}
+                    onChange={(e) => setAdminFilterName(e.target.value)}
+                    placeholder="Filter by Name (e.g. Varanasi)..."
+                    className="w-full pl-8 pr-7 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                  {adminFilterName && (
+                    <button
+                      onClick={() => setAdminFilterName('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Filter 2: State */}
+              <div className="space-y-1">
+                <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider">
+                  State
+                </label>
+                <div className="relative">
+                  <MapPin className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <select
+                    value={adminFilterState}
+                    onChange={(e) => setAdminFilterState(e.target.value)}
+                    className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="All">All States ({uniqueStatesList.length})</option>
+                    {uniqueStatesList.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Filter 3: Constituency (MP) */}
+              <div className="space-y-1">
+                <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider">
+                  Constituency (MP)
+                </label>
+                <div className="relative">
+                  <Vote className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={adminFilterMP}
+                    onChange={(e) => setAdminFilterMP(e.target.value)}
+                    placeholder="Filter by MP seat..."
+                    className="w-full pl-8 pr-7 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                  {adminFilterMP && (
+                    <button
+                      onClick={() => setAdminFilterMP('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Filter 4: Constituency (MLA) */}
+              <div className="space-y-1">
+                <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider">
+                  Constituency (MLA)
+                </label>
+                <div className="relative">
+                  <Compass className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={adminFilterMLA}
+                    onChange={(e) => setAdminFilterMLA(e.target.value)}
+                    placeholder="Filter by MLA seat..."
+                    className="w-full pl-8 pr-7 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                  {adminFilterMLA && (
+                    <button
+                      onClick={() => setAdminFilterMLA('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Bulk Selection Action Toolbar (when items selected) */}
+          {selectedAdminIds.length > 0 && (
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 animate-in fade-in">
+              <div className="flex items-center space-x-2 text-xs text-amber-900 font-bold">
+                <CheckSquare className="w-4 h-4 text-amber-700" />
+                <span>
+                  {selectedAdminIds.length} {selectedAdminIds.length === 1 ? 'record' : 'records'} selected for batch operation
+                </span>
+                <span className="text-amber-600 text-[11px] font-normal">
+                  ({Math.round((selectedAdminIds.length / (adminFilteredConstituencies.length || 1)) * 100)}% of filtered view)
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={handleToggleSelectAllVisible}
+                  className="px-2.5 py-1 bg-white hover:bg-slate-100 border border-amber-200 text-slate-700 font-semibold rounded-lg text-[11px] transition-colors"
+                >
+                  {paginatedAdminConstituencies.every(c => selectedAdminIds.includes(String(c.id)))
+                    ? 'Deselect Page'
+                    : `Select Page (${paginatedAdminConstituencies.length})`}
+                </button>
+                {adminFilteredConstituencies.length > paginatedAdminConstituencies.length && (
+                  <button
+                    onClick={handleSelectAllFiltered}
+                    className="px-2.5 py-1 bg-white hover:bg-slate-100 border border-amber-200 text-slate-700 font-semibold rounded-lg text-[11px] transition-colors"
+                  >
+                    Select All {adminFilteredConstituencies.length} Filtered
+                  </button>
+                )}
+                <button
+                  onClick={handleClearSelection}
+                  className="px-2.5 py-1 bg-white hover:bg-slate-100 border border-amber-200 text-slate-700 font-semibold rounded-lg text-[11px] transition-colors"
+                >
+                  Clear Selection
+                </button>
+                <button
+                  onClick={handleOpenBulkDeleteModal}
+                  className="px-3.5 py-1 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-lg text-xs transition-colors flex items-center space-x-1.5 shadow-xs"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete Selected ({selectedAdminIds.length})</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Table Directory with 20-Field Spec and Selection */}
+          <div className="overflow-x-auto text-xs border border-slate-200 rounded-xl">
+            <table className="w-full text-left border-collapse min-w-[1300px]">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 font-bold text-slate-700 uppercase text-[10px]">
+                <tr className="bg-slate-50 border-b border-slate-200 font-bold text-slate-700 uppercase text-[10px] tracking-wider">
+                  <th className="p-3 w-10 text-center">
+                    <input
+                      type="checkbox"
+                      checked={
+                        paginatedAdminConstituencies.length > 0 &&
+                        paginatedAdminConstituencies.every(c => selectedAdminIds.includes(String(c.id)))
+                      }
+                      onChange={handleToggleSelectAllVisible}
+                      className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300 cursor-pointer"
+                      title="Select all on this page"
+                    />
+                  </th>
                   <th className="p-2.5">ID</th>
                   <th className="p-2.5">Name</th>
                   <th className="p-2.5">State</th>
@@ -1143,75 +1842,218 @@ export default function ConstituencyIntelModule() {
                   <th className="p-2.5">Gender Ratio</th>
                   <th className="p-2.5">Urban/Rural %</th>
                   <th className="p-2.5">Demographics (Youth/Agri/Work)</th>
-                  <th className="p-2.5">Actions</th>
+                  <th className="p-2.5">Top Local Issues</th>
+                  <th className="p-2.5 text-center">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-800 font-medium">
-                {constituencies.map((c) => (
-                  <tr key={c.id} className="hover:bg-slate-50">
-                    <td className="p-2.5 font-bold text-slate-500">{c.id}</td>
-                    <td className="p-2.5 font-bold text-slate-900">{c.name}</td>
-                    <td className="p-2.5">{c.state}</td>
-                    <td className="p-2.5 font-semibold text-blue-700">{c.constituencyMP || `${c.name} MP`}</td>
-                    <td className="p-2.5 font-semibold text-indigo-700">{c.constituencyMLA || `${c.name} MLA`}</td>
-                    <td className="p-2.5">{(c.population || c.totalPopulation || 0).toLocaleString()}</td>
-                    <td className="p-2.5">{(c.voterCount || c.electoralVoters || 0).toLocaleString()}</td>
-                    <td className="p-2.5 font-bold text-emerald-700">{c.totalBooths || 0}</td>
-                    <td className="p-2.5">
-                      <span className="font-semibold">{c.pastWinnerName || 'N/A'}</span>{' '}
-                      <span className="px-1.5 py-0.5 bg-blue-100 text-blue-800 font-bold rounded text-[9px]">
-                        {c.pastWinnerParty || 'IND'}
-                      </span>
-                    </td>
-                    <td className="p-2.5 text-emerald-700 font-bold">
-                      +{c.victoryMarginVotes?.toLocaleString()} ({c.victoryMarginPct}%)
-                    </td>
-                    <td className="p-2.5">{c.literacyRate}%</td>
-                    <td className="p-2.5">{c.genderRatio}</td>
-                    <td className="p-2.5 font-semibold">
-                      {c.urbanPct || c.urbanRuralMix?.urbanPct || 50}% U / {c.ruralPct || c.urbanRuralMix?.ruralPct || 50}% R
-                    </td>
-                    <td className="p-2.5 text-[10px] font-semibold text-slate-600">
-                      Y: {c.youthPct || 35}% | A: {c.agriculturePct || 25}% | W: {c.workingClassPct || 40}%
-                    </td>
-                    <td className="p-2.5">
-                      <div className="flex items-center space-x-1.5">
+                {paginatedAdminConstituencies.length > 0 ? (
+                  paginatedAdminConstituencies.map((c) => {
+                    const isSelected = selectedAdminIds.includes(String(c.id));
+                    return (
+                      <tr
+                        key={c.id}
+                        className={`transition-colors ${
+                          isSelected ? 'bg-amber-50/70 hover:bg-amber-100/70' : 'hover:bg-slate-50'
+                        }`}
+                      >
+                        <td className="p-3 text-center">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => handleToggleSelectOne(c.id)}
+                            className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300 cursor-pointer"
+                          />
+                        </td>
+                        <td className="p-2.5 font-bold text-slate-500 font-mono text-[11px]">{c.id}</td>
+                        <td className="p-2.5 font-bold text-slate-900">{c.name}</td>
+                        <td className="p-2.5">
+                          <span className="px-2 py-0.5 bg-slate-100 text-slate-700 rounded-md font-semibold text-[11px]">
+                            {c.state}
+                          </span>
+                        </td>
+                        <td className="p-2.5 font-semibold text-blue-700">{c.constituencyMP || `${c.name} MP`}</td>
+                        <td className="p-2.5 font-semibold text-indigo-700">{c.constituencyMLA || `${c.name} MLA`}</td>
+                        <td className="p-2.5 font-semibold">{(c.population || c.totalPopulation || 0).toLocaleString()}</td>
+                        <td className="p-2.5 font-semibold text-slate-700">{(c.voterCount || c.electoralVoters || 0).toLocaleString()}</td>
+                        <td className="p-2.5 font-bold text-emerald-700">{c.totalBooths || 0}</td>
+                        <td className="p-2.5">
+                          <span className="font-semibold">{c.pastWinnerName || 'N/A'}</span>{' '}
+                          <span className="px-1.5 py-0.5 bg-blue-100 text-blue-800 font-bold rounded text-[9px]">
+                            {c.pastWinnerParty || 'IND'}
+                          </span>
+                        </td>
+                        <td className="p-2.5 text-emerald-700 font-bold whitespace-nowrap">
+                          +{c.victoryMarginVotes?.toLocaleString()} ({c.victoryMarginPct}%)
+                        </td>
+                        <td className="p-2.5">{c.literacyRate}%</td>
+                        <td className="p-2.5">{c.genderRatio}</td>
+                        <td className="p-2.5 font-semibold whitespace-nowrap">
+                          {c.urbanPct || c.urbanRuralMix?.urbanPct || 50}% U / {c.ruralPct || c.urbanRuralMix?.ruralPct || 50}% R
+                        </td>
+                        <td className="p-2.5 text-[10px] font-semibold text-slate-600 whitespace-nowrap">
+                          Y: {c.youthPct || 35}% | A: {c.agriculturePct || 25}% | W: {c.workingClassPct || 40}%
+                        </td>
+                        <td className="p-2.5 max-w-[200px] truncate text-[11px] text-slate-600" title={c.topKeyLocalIssues}>
+                          {c.topKeyLocalIssues || 'N/A'}
+                        </td>
+                        <td className="p-2.5">
+                          <div className="flex items-center justify-center space-x-1.5">
+                            <button
+                              onClick={() => { setSelectedConstituency(c); setActiveTab('overview'); }}
+                              className="px-2 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded font-bold text-[10px]"
+                            >
+                              Select
+                            </button>
+                            <button
+                              onClick={() => toggleComparison(c)}
+                              className={`px-2 py-1 rounded font-bold text-[10px] ${
+                                comparisonList.some(item => String(item.id) === String(c.id))
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                              }`}
+                            >
+                              {comparisonList.some(item => String(item.id) === String(c.id)) ? 'Comparing' : '+ Compare'}
+                            </button>
+                            <button
+                              onClick={() => handleOpenEditModal(c)}
+                              className="p-1.5 hover:bg-slate-200 text-slate-600 rounded-lg transition-colors"
+                              title="Edit Record"
+                            >
+                              <Edit className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => handleOpenSingleDeleteModal(c)}
+                              className="p-1.5 hover:bg-rose-100 text-rose-600 rounded-lg transition-colors"
+                              title="Delete Record with Precaution"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                ) : (
+                  <tr>
+                    <td colSpan={17} className="p-8 text-center text-slate-500 text-xs">
+                      <div className="flex flex-col items-center justify-center space-y-2">
+                        <AlertCircle className="w-6 h-6 text-slate-400" />
+                        <span className="font-semibold text-slate-700">No constituencies matched the selected filter criteria</span>
+                        <p className="text-slate-400 text-[11px]">
+                          Try adjusting your name, state, MP, or MLA search terms.
+                        </p>
                         <button
-                          onClick={() => { setSelectedConstituency(c); setActiveTab('overview'); }}
-                          className="px-2 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded font-bold text-[10px]"
+                          onClick={handleResetAdminFilters}
+                          className="mt-2 px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-bold text-xs transition-colors"
                         >
-                          Select
-                        </button>
-                        <button
-                          onClick={() => toggleComparison(c)}
-                          className={`px-2 py-1 rounded font-bold text-[10px] ${
-                            comparisonList.some(item => String(item.id) === String(c.id))
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                          }`}
-                        >
-                          {comparisonList.some(item => String(item.id) === String(c.id)) ? 'Comparing' : '+ Compare'}
-                        </button>
-                        <button
-                          onClick={() => handleOpenEditModal(c)}
-                          className="p-1.5 hover:bg-slate-200 text-slate-600 rounded-lg transition-colors"
-                          title="Edit Record"
-                        >
-                          <Edit className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => handleDeleteConstituency(c.id, c.name)}
-                          className="p-1.5 hover:bg-rose-100 text-rose-600 rounded-lg transition-colors"
-                          title="Delete Record"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          Clear All Filters
                         </button>
                       </div>
                     </td>
                   </tr>
-                ))}
+                )}
               </tbody>
             </table>
+          </div>
+
+          {/* Pagination Controls Bar (10 / 25 / 50 / 100) */}
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
+            {/* Left: Page Size Selector & Count info */}
+            <div className="flex items-center space-x-3 text-xs text-slate-600">
+              <div className="flex items-center space-x-1.5">
+                <span className="font-medium">Rows per page:</span>
+                <select
+                  value={adminPageSize}
+                  onChange={(e) => setAdminPageSize(Number(e.target.value))}
+                  className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value={10}>10</option>
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                </select>
+              </div>
+              <span className="text-slate-300">|</span>
+              <div>
+                Showing <strong className="text-slate-900">{adminFilteredConstituencies.length > 0 ? adminStartIndex + 1 : 0}</strong> to{' '}
+                <strong className="text-slate-900">{adminEndIndex}</strong> of{' '}
+                <strong className="text-slate-900">{adminFilteredConstituencies.length}</strong> records
+              </div>
+            </div>
+
+            {/* Right: Pagination Navigation Buttons */}
+            <div className="flex items-center space-x-1">
+              {/* First Page */}
+              <button
+                onClick={() => setAdminCurrentPage(1)}
+                disabled={validAdminCurrentPage === 1}
+                className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                title="First Page"
+              >
+                <ChevronsLeft className="w-4 h-4" />
+              </button>
+
+              {/* Prev Page */}
+              <button
+                onClick={() => setAdminCurrentPage(prev => Math.max(1, prev - 1))}
+                disabled={validAdminCurrentPage === 1}
+                className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                title="Previous Page"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+
+              {/* Page Number Buttons */}
+              <div className="flex items-center space-x-1 px-1">
+                {Array.from({ length: totalAdminPages }, (_, i) => i + 1)
+                  .filter(page => {
+                    if (totalAdminPages <= 7) return true;
+                    if (page === 1 || page === totalAdminPages) return true;
+                    return Math.abs(page - validAdminCurrentPage) <= 1;
+                  })
+                  .map((page, idx, array) => {
+                    const prevPage = array[idx - 1];
+                    const showEllipsis = prevPage && page - prevPage > 1;
+
+                    return (
+                      <React.Fragment key={page}>
+                        {showEllipsis && <span className="px-1 text-slate-400 font-bold">...</span>}
+                        <button
+                          onClick={() => setAdminCurrentPage(page)}
+                          className={`min-w-[32px] h-8 px-2 rounded-lg font-bold text-xs transition-colors ${
+                            validAdminCurrentPage === page
+                              ? 'bg-blue-600 text-white shadow-xs'
+                              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          {page}
+                        </button>
+                      </React.Fragment>
+                    );
+                  })}
+              </div>
+
+              {/* Next Page */}
+              <button
+                onClick={() => setAdminCurrentPage(prev => Math.min(totalAdminPages, prev + 1))}
+                disabled={validAdminCurrentPage === totalAdminPages || totalAdminPages === 0}
+                className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                title="Next Page"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+
+              {/* Last Page */}
+              <button
+                onClick={() => setAdminCurrentPage(totalAdminPages)}
+                disabled={validAdminCurrentPage === totalAdminPages || totalAdminPages === 0}
+                className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                title="Last Page"
+              >
+                <ChevronsRight className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1564,6 +2406,202 @@ export default function ConstituencyIntelModule() {
                 className="px-4 py-2 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-700"
               >
                 Process Bulk Import
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 3: Precautionary Bulk Delete Confirmation Modal */}
+      {showBulkDeleteModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+          <div className="bg-white rounded-2xl border border-rose-200 shadow-2xl max-w-lg w-full p-6 space-y-4 text-xs">
+            {/* Modal Header */}
+            <div className="flex items-start justify-between border-b border-rose-100 pb-3">
+              <div className="flex items-center space-x-2.5">
+                <div className="p-2 bg-rose-100 text-rose-700 rounded-xl">
+                  <ShieldAlert className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Precaution: Permanent Bulk Deletion</h3>
+                  <p className="text-rose-600 font-semibold text-[11px]">
+                    {selectedAdminIds.length} {selectedAdminIds.length === 1 ? 'Constituency' : 'Constituencies'} targeted for removal
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowBulkDeleteModal(false)}
+                className="text-slate-400 hover:text-slate-600 p-1"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Warning Box */}
+            <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl space-y-2">
+              <div className="flex items-start space-x-2 text-rose-900">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <div className="text-[11px] leading-relaxed">
+                  <strong>CRITICAL WARNING:</strong> This action will permanently delete{' '}
+                  <strong className="underline font-bold text-rose-700">{selectedAdminIds.length} constituency records</strong>{' '}
+                  from the master database. All 20-field demographic specs, electoral voter figures, and polling booth mappings
+                  will be purged.
+                </div>
+              </div>
+            </div>
+
+            {/* Targeted Constituencies Chip Preview */}
+            <div className="space-y-1.5">
+              <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider">
+                Target Records ({selectedAdminIds.length}):
+              </label>
+              <div className="max-h-28 overflow-y-auto p-2 bg-slate-50 border border-slate-200 rounded-xl flex flex-wrap gap-1.5">
+                {selectedAdminIds.slice(0, 12).map(id => {
+                  const item = constituencies.find(c => String(c.id) === String(id));
+                  return (
+                    <span
+                      key={id}
+                      className="px-2 py-1 bg-white border border-slate-200 rounded-md text-[10px] font-bold text-slate-800 shadow-2xs"
+                    >
+                      {item ? item.name : `ID: ${id}`} {item?.state ? `(${item.state})` : ''}
+                    </span>
+                  );
+                })}
+                {selectedAdminIds.length > 12 && (
+                  <span className="px-2 py-1 bg-rose-100 text-rose-800 rounded-md text-[10px] font-bold">
+                    +{selectedAdminIds.length - 12} more...
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Verification Step 1: Checkbox */}
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
+              <label className="flex items-start space-x-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={bulkDeleteAcknowledged}
+                  onChange={(e) => setBulkDeleteAcknowledged(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded text-rose-600 focus:ring-rose-500 border-slate-300 cursor-pointer"
+                />
+                <span className="text-[11px] text-slate-700 font-medium leading-tight select-none">
+                  I understand that this deletion is irreversible and I take full responsibility for permanently purging these records.
+                </span>
+              </label>
+            </div>
+
+            {/* Verification Step 2: Typed Word Confirmation */}
+            <div className="space-y-1.5">
+              <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wider">
+                Type <span className="font-mono text-rose-600 bg-rose-50 px-1 py-0.5 rounded">DELETE</span> to confirm:
+              </label>
+              <input
+                type="text"
+                value={bulkDeleteConfirmText}
+                onChange={(e) => setBulkDeleteConfirmText(e.target.value)}
+                placeholder="Type DELETE here..."
+                className="w-full p-2 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-500"
+              />
+            </div>
+
+            {/* Action Buttons */}
+            <div className="flex items-center justify-end space-x-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowBulkDeleteModal(false)}
+                disabled={isDeletingBulk}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition-colors text-xs"
+              >
+                Cancel / Keep Data
+              </button>
+              <button
+                type="button"
+                onClick={handleExecuteBulkDelete}
+                disabled={
+                  !bulkDeleteAcknowledged ||
+                  bulkDeleteConfirmText.trim().toUpperCase() !== 'DELETE' ||
+                  isDeletingBulk
+                }
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white font-bold rounded-xl transition-all shadow-xs text-xs flex items-center space-x-1.5"
+              >
+                {isDeletingBulk ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Purging Records...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Permanently Purge {selectedAdminIds.length} Records</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 4: Precautionary Single Item Deletion Modal */}
+      {itemToDelete && (
+        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+          <div className="bg-white rounded-2xl border border-rose-200 shadow-2xl max-w-md w-full p-5 space-y-3.5 text-xs">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-2.5">
+              <div className="flex items-center space-x-2">
+                <div className="p-1.5 bg-rose-100 text-rose-700 rounded-lg">
+                  <AlertTriangle className="w-4 h-4" />
+                </div>
+                <h3 className="text-sm font-bold text-slate-900">Delete Constituency</h3>
+              </div>
+              <button
+                onClick={() => setItemToDelete(null)}
+                className="text-slate-400 hover:text-slate-600 p-1"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 bg-rose-50 border border-rose-100 rounded-xl space-y-1.5 text-slate-800">
+              <p className="font-semibold text-rose-900">
+                Are you sure you want to delete <strong className="underline">{itemToDelete.name}</strong>?
+              </p>
+              <div className="text-[11px] text-slate-600 space-y-0.5">
+                <div>• State: <strong>{itemToDelete.state}</strong></div>
+                <div>• Constituency (MP): <strong>{itemToDelete.constituencyMP || 'N/A'}</strong></div>
+                <div>• Constituency (MLA): <strong>{itemToDelete.constituencyMLA || 'N/A'}</strong></div>
+                <div>• Registered Voters: <strong>{(itemToDelete.voterCount || itemToDelete.electoralVoters || 0).toLocaleString()}</strong></div>
+              </div>
+            </div>
+
+            <p className="text-[11px] text-slate-500 leading-tight">
+              This will remove all demographic metrics, polling booth mappings, and past election figures for this constituency.
+            </p>
+
+            <div className="flex items-center justify-end space-x-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setItemToDelete(null)}
+                disabled={isDeletingSingle}
+                className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-lg transition-colors text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmSingleDelete}
+                disabled={isDeletingSingle}
+                className="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-lg transition-all shadow-xs text-xs flex items-center space-x-1.5"
+              >
+                {isDeletingSingle ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Record</span>
+                  </>
+                )}
               </button>
             </div>
           </div>

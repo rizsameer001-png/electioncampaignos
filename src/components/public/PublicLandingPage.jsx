@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { DynamicLogo } from '../common/DynamicLogo.jsx';
 import { ServicesCatalog } from './ServicesCatalog.jsx';
@@ -10,6 +10,18 @@ import { AiCampaignPlanner } from '../planner/AiCampaignPlanner.jsx';
 import { HeroSection } from './HeroSection.jsx';
 import { ElectionReadinessCalculator } from './ElectionReadinessCalculator.jsx';
 import { getStoredVoters } from '../../services/voterService.js';
+import {
+  getStoredBlogs,
+  fetchBlogsApi,
+  getStoredPolicies,
+  fetchPoliciesApi,
+  getStoredFaqs,
+  fetchFaqsApi
+} from '../../services/cmsService.js';
+import {
+  submitContactMessage,
+  subscribeToNewsletter
+} from '../../services/contactAndSubscriptionService.js';
 
 import {
   Vote,
@@ -51,7 +63,11 @@ import {
   Share2,
   Gauge,
   ExternalLink,
-  AlertCircle
+  AlertCircle,
+  Copy,
+  Calendar,
+  Clock,
+  User
 } from 'lucide-react';
 
 export const PublicLandingPage = ({
@@ -82,7 +98,18 @@ export const PublicLandingPage = ({
   // Hero Election Type Selector State (Section 2.1)
   const [heroElectionType, setHeroElectionType] = useState('Assembly');
 
-  // Dynamic Active Hero Preset from System Settings CRUD
+  // Dynamic Hero Presets / Banners from System Settings CRUD
+  const [heroPresets, setHeroPresets] = useState(() => {
+    try {
+      const saved = localStorage.getItem('campaign_os_hero_presets');
+      if (saved) {
+        const presets = JSON.parse(saved);
+        if (Array.isArray(presets) && presets.length > 0) return presets;
+      }
+    } catch (e) {}
+    return null;
+  });
+
   const [activeHeroPreset, setActiveHeroPreset] = useState(() => {
     try {
       const saved = localStorage.getItem('campaign_os_hero_presets');
@@ -101,15 +128,35 @@ export const PublicLandingPage = ({
         const saved = localStorage.getItem('campaign_os_hero_presets');
         if (saved) {
           const presets = JSON.parse(saved);
-          const active = presets.find(p => p.active);
-          if (active) {
-            setActiveHeroPreset(active);
+          if (Array.isArray(presets) && presets.length > 0) {
+            setHeroPresets(presets);
+            const active = presets.find(p => p.active) || presets[0];
+            setActiveHeroPreset(active || null);
             return;
           }
         }
       } catch (e) {}
       setActiveHeroPreset(null);
     };
+
+    // Initial server fetch for fresh clients
+    fetch('/api/system-settings')
+      .then(res => res.ok ? res.json() : null)
+      .then(json => {
+        if (json && json.success && json.data) {
+          if (Array.isArray(json.data.hero_presets) && json.data.hero_presets.length > 0) {
+            setHeroPresets(json.data.hero_presets);
+            const active = json.data.hero_presets.find(p => p.active) || json.data.hero_presets[0];
+            if (active) {
+              setActiveHeroPreset(active);
+            }
+            try {
+              localStorage.setItem('campaign_os_hero_presets', JSON.stringify(json.data.hero_presets));
+            } catch (e) {}
+          }
+        }
+      })
+      .catch(err => console.warn('Could not sync hero preset from server:', err));
 
     window.addEventListener('campaign_os_hero_updated', syncActiveHero);
     window.addEventListener('storage', syncActiveHero);
@@ -227,74 +274,148 @@ export const PublicLandingPage = ({
     ? caseStudies
     : caseStudies.filter(c => c.tag === caseStudyFilter);
 
-  // Blog Engine State (Section 2.8)
+  // Blog Engine State (Section 2.8 - CMS Connected)
   const [blogCategory, setBlogCategory] = useState('All');
   const [blogSearch, setBlogSearch] = useState('');
   const [selectedArticleModal, setSelectedArticleModal] = useState(null);
+  const [copiedArticleId, setCopiedArticleId] = useState(null);
+  const [cmsBlogs, setCmsBlogs] = useState(() => getStoredBlogs());
+  const [cmsPolicies, setCmsPolicies] = useState(() => getStoredPolicies());
+  const [cmsFaqs, setCmsFaqs] = useState(() => getStoredFaqs());
 
-  const blogArticles = [
-    {
-      id: 'art-1',
-      category: 'Election Strategy',
-      tag: '#MicroTargeting',
-      title: '5 Data-Driven Micro-Targeting Strategies for Assembly Elections 2026',
-      date: 'Aug 2026',
-      readTime: '5 min read',
-      excerpt: 'Learn how segmenting swing polling booths and customizing volunteer canvassing scripts boosts turnout by up to 18%.',
-      content: `In modern Indian elections, blanket messaging no longer secures victories. Micro-targeting at the polling booth level allows candidates to identify swing voters and deliver messages tailored specifically to their ward's economic and social concerns.\n\nKey Execution Pillars:\n1. Polling Booth Categorization (Stronghold, Swing, Opposition)\n2. Tailored Dialect Speeches for Ward Rallies\n3. Volunteer Captain Assignment per 100 Households\n4. Real-time Door Touch Verification via GPS Canvassing App.`
-    },
-    {
-      id: 'art-2',
-      category: 'Booth Management',
-      tag: '#BoothWarRoom',
-      title: 'How to Build an Unbeatable Booth Management System with 10 Captains',
-      date: 'Jul 2026',
-      readTime: '7 min read',
-      excerpt: 'A step-by-step breakdown of assigning booth captains, managing voter slip distribution, and monitoring turnout on polling day.',
-      content: `The polling booth is where elections are won or lost. Having an organized network of booth captains ensures that every registered supporter turns out to cast their vote on polling day.\n\nBooth Captain Checklist:\n- Maintain verified 2026 Electoral Roll per booth\n- Assign 1 volunteer for every 30 voter households\n- Distribute voter slips 3 days prior to polling day\n- Conduct hourly turnout tracking on voting day.`
-    },
-    {
-      id: 'art-3',
-      category: 'Digital Campaigning',
-      tag: '#AIInElections',
-      title: 'Leveraging AI Speech & Manifesto Generators for Multi-Lingual Rallies',
-      date: 'Jul 2026',
-      readTime: '6 min read',
-      excerpt: 'How generative AI helps political leaders craft high-impact speeches in local dialects while ensuring ECI compliance.',
-      content: `With AI speech technology, political candidates can generate rally speeches customized for specific ward issues in seconds. By inputting local constituency statistics, the AI outputs speech drafts with authentic local proverbs and policy solutions.`
-    },
-    {
-      id: 'art-4',
-      category: 'Legal Rules',
-      tag: '#ECICompliance',
-      title: 'Mastering ECI Model Code of Conduct & Expense Audit Safeguards',
-      date: 'Jun 2026',
-      readTime: '8 min read',
-      excerpt: 'A compliance handbook for campaign managers to log rally expenses, media ads, and volunteer stipends accurately.',
-      content: `The Election Commission of India (ECI) maintains strict caps on campaign spending. Utilizing an automated expense audit log prevents non-compliance penalties and keeps campaign treasurers fully prepared for ECI audits.`
+  const handleCopyArticleLink = (art) => {
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(window.location.href);
     }
-  ];
+    setCopiedArticleId(art.id || 'current');
+    setTimeout(() => setCopiedArticleId(null), 2500);
+  };
+
+  useEffect(() => {
+    // Initial fetch from API
+    fetchBlogsApi().then(data => { if (data && data.length > 0) setCmsBlogs(data); });
+    fetchPoliciesApi().then(data => { if (data && data.length > 0) setCmsPolicies(data); });
+    fetchFaqsApi().then(data => { if (data && data.length > 0) setCmsFaqs(data); });
+
+    const handleBlogsUpdate = () => setCmsBlogs(getStoredBlogs());
+    const handlePoliciesUpdate = () => setCmsPolicies(getStoredPolicies());
+    const handleFaqsUpdate = () => setCmsFaqs(getStoredFaqs());
+
+    window.addEventListener('campaign_os_blogs_updated', handleBlogsUpdate);
+    window.addEventListener('campaign_os_policies_updated', handlePoliciesUpdate);
+    window.addEventListener('campaign_os_faqs_updated', handleFaqsUpdate);
+
+    return () => {
+      window.removeEventListener('campaign_os_blogs_updated', handleBlogsUpdate);
+      window.removeEventListener('campaign_os_policies_updated', handlePoliciesUpdate);
+      window.removeEventListener('campaign_os_faqs_updated', handleFaqsUpdate);
+    };
+  }, []);
+
+  const blogArticles = cmsBlogs.filter(b => b.isPublished !== false);
 
   const filteredArticles = blogArticles.filter(art => {
     const matchesCat = blogCategory === 'All' || art.category === blogCategory;
     const matchesSearch = art.title.toLowerCase().includes(blogSearch.toLowerCase()) ||
-                          art.excerpt.toLowerCase().includes(blogSearch.toLowerCase()) ||
-                          art.tag.toLowerCase().includes(blogSearch.toLowerCase());
+                          (art.excerpt && art.excerpt.toLowerCase().includes(blogSearch.toLowerCase())) ||
+                          (art.tag && art.tag.toLowerCase().includes(blogSearch.toLowerCase())) ||
+                          (art.author && art.author.toLowerCase().includes(blogSearch.toLowerCase()));
     return matchesCat && matchesSearch;
   });
 
-  // Contact / Demo Form State
-  const [demoSubmitted, setDemoSubmitted] = useState(false);
-  const [demoForm, setDemoForm] = useState({ name: '', email: '', phone: '', constituency: '', message: '' });
+  // Contact Form State (Connected to Super Admin Incoming Messages CRUD & PostgreSQL)
+  const [contactForm, setContactForm] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    subject: 'Parliamentary & Assembly War Room Inquiry',
+    message: ''
+  });
+  const [isSubmittingContact, setIsSubmittingContact] = useState(false);
+  const [submittedContactRecord, setSubmittedContactRecord] = useState(null);
+  const [contactError, setContactError] = useState('');
 
-  const handleDemoSubmit = (e) => {
+  const handleContactSubmit = async (e) => {
     e.preventDefault();
-    if (!demoForm.name || !demoForm.phone) return;
-    setDemoSubmitted(true);
-    setTimeout(() => {
-      setDemoSubmitted(false);
-      if (onRequestDemo) onRequestDemo(demoForm);
-    }, 3000);
+    if (!contactForm.name.trim() || !contactForm.email.trim() || !contactForm.message.trim()) {
+      setContactError('Please fill in your Full Name, Email Address, and Message.');
+      return;
+    }
+    setContactError('');
+    setIsSubmittingContact(true);
+
+    try {
+      const res = await submitContactMessage({
+        name: contactForm.name.trim(),
+        email: contactForm.email.trim(),
+        phone: contactForm.phone.trim(),
+        subject: contactForm.subject.trim() || 'General Campaign Inquiry',
+        message: contactForm.message.trim(),
+        source: 'Website Contact Us Form'
+      });
+
+      if (res.success) {
+        setSubmittedContactRecord(res.data);
+        setContactForm({
+          name: '',
+          email: '',
+          phone: '',
+          subject: 'Parliamentary & Assembly War Room Inquiry',
+          message: ''
+        });
+      } else {
+        setContactError(res.error || 'Failed to submit message. Please try again.');
+      }
+    } catch (err) {
+      console.error('Contact submission error:', err);
+      setContactError('Submission error. Your inquiry has been stored locally.');
+    } finally {
+      setIsSubmittingContact(false);
+    }
+  };
+
+  // Newsletter Subscription State (Connected to Super Admin Subscribers CRUD & PostgreSQL)
+  const [newsletterEmail, setNewsletterEmail] = useState('');
+  const [newsletterName, setNewsletterName] = useState('');
+  const [isSubscribing, setIsSubscribing] = useState(false);
+  const [newsletterFeedback, setNewsletterFeedback] = useState(null);
+
+  const handleNewsletterSubmit = async (e, source = 'Website Newsletter Section') => {
+    e.preventDefault();
+    if (!newsletterEmail.trim() || !newsletterEmail.includes('@')) {
+      setNewsletterFeedback({ type: 'error', message: 'Please enter a valid email address.' });
+      return;
+    }
+    setIsSubscribing(true);
+    setNewsletterFeedback(null);
+
+    try {
+      const res = await subscribeToNewsletter({
+        email: newsletterEmail.trim(),
+        name: newsletterName.trim(),
+        source,
+        tags: ['Weekly Intel', 'Electoral Trends', 'Public Newsletter']
+      });
+
+      if (res.success) {
+        setNewsletterFeedback({
+          type: 'success',
+          message: res.message || 'Thank you for subscribing to our campaign intelligence newsletter!'
+        });
+        setNewsletterEmail('');
+        setNewsletterName('');
+      } else {
+        setNewsletterFeedback({
+          type: 'error',
+          message: res.error || 'Subscription failed. Please try again.'
+        });
+      }
+    } catch (err) {
+      console.error('Newsletter subscription error:', err);
+      setNewsletterFeedback({ type: 'error', message: 'Subscription request failed.' });
+    } finally {
+      setIsSubscribing(false);
+    }
   };
 
   // Citizen Portal State & SuperAdmin Booth Search Configuration
@@ -401,10 +522,77 @@ export const PublicLandingPage = ({
     setTimeout(() => setIssueSubmitted(false), 3000);
   };
 
-  const brandName = platformBranding?.brandName || 'AI Election Campaign';
-  const tagline = platformBranding?.tagline || 'Empowering Democratic Elections';
+  const brandName = platformBranding?.brandName || 'AI Campaign OS';
+  const tagline = platformBranding?.tagline || 'Empowering Leader';
   const phone = platformBranding?.phone || '+91 (800) 246-8800';
   const email = platformBranding?.email || 'contact@aielection.in';
+  const address = platformBranding?.address || '12th Floor, Express Towers, Nariman Point, Mumbai - 400021, India';
+  const [activePolicyModal, setActivePolicyModal] = useState(null); // 'privacy' | 'cookies' | 'terms' | 'faq' | null
+  const [isMoreDropdownOpen, setIsMoreDropdownOpen] = useState(false);
+  const moreDropdownRef = useRef(null);
+  const policyModalOverlayRef = useRef(null);
+  const policyModalBodyRef = useRef(null);
+  const policyTitleRef = useRef(null);
+
+  // Helper to open policy modal and immediately scroll to top on policy page title
+  const handleOpenPolicyModal = (policySlug) => {
+    setActivePolicyModal(policySlug);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+
+    // Smooth scroll modal overlay and content body to top
+    setTimeout(() => {
+      if (policyModalOverlayRef.current) {
+        policyModalOverlayRef.current.scrollTop = 0;
+      }
+      if (policyModalBodyRef.current) {
+        policyModalBodyRef.current.scrollTop = 0;
+      }
+      const titleEl = document.getElementById('policy-page-title');
+      if (titleEl) {
+        titleEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        titleEl.focus?.();
+      }
+    }, 40);
+  };
+
+  // Automatically scroll window to top whenever tab or view switches
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [activeTab]);
+
+  // When policy modal opens or selected policy changes, scroll window, modal overlay and modal body to top
+  useEffect(() => {
+    if (activePolicyModal) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      if (policyModalOverlayRef.current) {
+        policyModalOverlayRef.current.scrollTop = 0;
+      }
+      if (policyModalBodyRef.current) {
+        policyModalBodyRef.current.scrollTop = 0;
+      }
+      setTimeout(() => {
+        const titleEl = document.getElementById('policy-page-title');
+        if (titleEl) {
+          titleEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }, 50);
+    }
+  }, [activePolicyModal]);
+
+  // Close More dropdown when clicking outside
+  useEffect(() => {
+    const handleOutsideClick = (e) => {
+      if (moreDropdownRef.current && !moreDropdownRef.current.contains(e.target)) {
+        setIsMoreDropdownOpen(false);
+      }
+    };
+    if (isMoreDropdownOpen) {
+      document.addEventListener('mousedown', handleOutsideClick);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+    };
+  }, [isMoreDropdownOpen]);
 
   // Open Onboarding Modal helper
   const openOnboardingModal = (elecType = 'Assembly', tier = 'Premium') => {
@@ -421,113 +609,206 @@ export const PublicLandingPage = ({
       {/* PUBLIC HEADER NAVIGATION BAR WITH SAFFRON & BLUE ACCENTS                   */}
       {/* ======================================================================== */}
       <nav className="sticky top-0 z-40 bg-white/95 backdrop-blur-md text-slate-900 border-b border-slate-200 shadow-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16">
+        <div className="w-full max-w-[96rem] mx-auto px-3 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between min-h-[4.25rem] py-1.5 sm:py-2 gap-2">
             
             {/* Logo */}
-            <div className="flex items-center space-x-3 cursor-pointer" onClick={() => setActiveTab('home')}>
+            <div className="flex items-center space-x-2 cursor-pointer shrink-0 pr-2 lg:pr-3" onClick={() => setActiveTab('home')}>
               <DynamicLogo
                 logoIcon={platformBranding?.logoIcon}
                 logoUrl={platformBranding?.logoUrl}
+                navbarLogoUrl={platformBranding?.navbarLogoUrl}
                 brandName={brandName}
                 tagline={tagline}
-                size="md"
+                showBrandName={platformBranding?.showNavBrandName !== false}
+                showTagline={platformBranding?.showNavTagline !== false}
+                size="nav"
                 dark={false}
               />
             </div>
 
             {/* Desktop Navigation Links */}
-            <div className="hidden xl:flex items-center space-x-1 text-xs font-bold">
+            <div className="hidden xl:flex items-center space-x-0.5 2xl:space-x-1 text-sm font-bold shrink">
               <button
                 onClick={() => setActiveTab('home')}
-                className={`px-3 py-2 rounded-lg transition-colors cursor-pointer ${
-                  activeTab === 'home' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-700 hover:text-blue-600 hover:bg-slate-100'
+                className={`px-2 xl:px-2.5 2xl:px-3 py-1.5 rounded-lg text-xs xl:text-sm font-bold tracking-tight whitespace-nowrap transition-colors cursor-pointer ${
+                  activeTab === 'home' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-900 hover:text-blue-600 hover:bg-slate-100'
                 }`}
               >
                 Home
               </button>
               <button
                 onClick={() => setActiveTab('readiness')}
-                className={`px-3 py-2 rounded-lg transition-colors cursor-pointer ${
-                  activeTab === 'readiness' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-700 hover:text-blue-600 hover:bg-slate-100'
+                className={`px-2 xl:px-2.5 2xl:px-3 py-1.5 rounded-lg text-xs xl:text-sm font-bold tracking-tight whitespace-nowrap transition-colors cursor-pointer ${
+                  activeTab === 'readiness' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-900 hover:text-blue-600 hover:bg-slate-100'
                 }`}
               >
                 Readiness Calculator
               </button>
               <button
                 onClick={() => setActiveTab('planner')}
-                className={`px-3 py-2 rounded-lg transition-colors cursor-pointer ${
-                  activeTab === 'planner' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-700 hover:text-blue-600 hover:bg-slate-100'
+                className={`px-2 xl:px-2.5 2xl:px-3 py-1.5 rounded-lg text-xs xl:text-sm font-bold tracking-tight whitespace-nowrap transition-colors cursor-pointer ${
+                  activeTab === 'planner' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-900 hover:text-blue-600 hover:bg-slate-100'
                 }`}
               >
                 AI Planner
               </button>
               <button
                 onClick={() => setActiveTab('services')}
-                className={`px-3 py-2 rounded-lg transition-colors cursor-pointer ${
-                  activeTab === 'services' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-700 hover:text-blue-600 hover:bg-slate-100'
+                className={`px-2 xl:px-2.5 2xl:px-3 py-1.5 rounded-lg text-xs xl:text-sm font-bold tracking-tight whitespace-nowrap transition-colors cursor-pointer ${
+                  activeTab === 'services' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-900 hover:text-blue-600 hover:bg-slate-100'
                 }`}
               >
                 Services
               </button>
               <button
                 onClick={() => setActiveTab('case-studies')}
-                className={`px-3 py-2 rounded-lg transition-colors cursor-pointer ${
-                  activeTab === 'case-studies' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-700 hover:text-blue-600 hover:bg-slate-100'
+                className={`px-2 xl:px-2.5 2xl:px-3 py-1.5 rounded-lg text-xs xl:text-sm font-bold tracking-tight whitespace-nowrap transition-colors cursor-pointer ${
+                  activeTab === 'case-studies' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-900 hover:text-blue-600 hover:bg-slate-100'
                 }`}
               >
                 Success Stories
               </button>
               <button
                 onClick={() => setActiveTab('pricing')}
-                className={`px-3 py-2 rounded-lg transition-colors cursor-pointer ${
-                  activeTab === 'pricing' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-700 hover:text-blue-600 hover:bg-slate-100'
+                className={`px-2 xl:px-2.5 2xl:px-3 py-1.5 rounded-lg text-xs xl:text-sm font-bold tracking-tight whitespace-nowrap transition-colors cursor-pointer ${
+                  activeTab === 'pricing' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-900 hover:text-blue-600 hover:bg-slate-100'
                 }`}
               >
                 Pricing
               </button>
-              <button
-                onClick={() => setActiveTab('blog')}
-                className={`px-3 py-2 rounded-lg transition-colors cursor-pointer ${
-                  activeTab === 'blog' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-700 hover:text-blue-600 hover:bg-slate-100'
-                }`}
-              >
-                Political Blog
-              </button>
-              <button
-                onClick={() => setActiveTab('citizen')}
-                className={`px-2.5 py-2 rounded-lg transition-colors flex items-center space-x-1 cursor-pointer ${
-                  activeTab === 'citizen' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-700 hover:text-emerald-700 hover:bg-emerald-50'
-                }`}
-              >
-                <Users className="w-3.5 h-3.5 text-emerald-600 group-hover:text-emerald-700" />
-                <span>Citizen Portal</span>
-              </button>
+
+              {/* More Dropdown Menu */}
+              <div className="relative" ref={moreDropdownRef}>
+                <button
+                  type="button"
+                  onClick={() => setIsMoreDropdownOpen(!isMoreDropdownOpen)}
+                  className={`px-2.5 xl:px-3 py-1.5 rounded-lg text-xs xl:text-sm font-bold tracking-tight whitespace-nowrap transition-colors cursor-pointer flex items-center space-x-1.5 ${
+                    ['citizen', 'blog', 'contact', 'policies', 'faq'].includes(activeTab)
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'text-slate-900 hover:text-blue-600 hover:bg-slate-100'
+                  }`}
+                  aria-expanded={isMoreDropdownOpen}
+                >
+                  <span>More</span>
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${isMoreDropdownOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {isMoreDropdownOpen && (
+                  <div className="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-slate-200 py-1.5 z-50 animate-in fade-in zoom-in-95">
+                    {/* 1. Citizen Portal - Public */}
+                    <button
+                      onClick={() => {
+                        setActiveTab('citizen');
+                        setIsMoreDropdownOpen(false);
+                      }}
+                      className={`w-full text-left px-4 py-2.5 text-xs xl:text-sm font-bold flex items-center justify-between transition-colors cursor-pointer ${
+                        activeTab === 'citizen'
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : 'text-slate-700 hover:bg-slate-50 hover:text-emerald-700'
+                      }`}
+                    >
+                      <div className="flex items-center space-x-2.5">
+                        <Users className="w-4 h-4 text-emerald-600" />
+                        <span>Citizen Portal</span>
+                      </div>
+                      <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-black">Public</span>
+                    </button>
+
+                    {/* 2. Blogs */}
+                    <button
+                      onClick={() => {
+                        setActiveTab('blog');
+                        setIsMoreDropdownOpen(false);
+                      }}
+                      className={`w-full text-left px-4 py-2.5 text-xs xl:text-sm font-bold flex items-center space-x-2.5 transition-colors cursor-pointer ${
+                        activeTab === 'blog'
+                          ? 'bg-blue-50 text-blue-700'
+                          : 'text-slate-700 hover:bg-slate-50 hover:text-blue-600'
+                      }`}
+                    >
+                      <BookOpen className="w-4 h-4 text-blue-600" />
+                      <span>Blogs</span>
+                    </button>
+
+                    {/* 3. Contact */}
+                    <button
+                      onClick={() => {
+                        setActiveTab('contact');
+                        setIsMoreDropdownOpen(false);
+                      }}
+                      className={`w-full text-left px-4 py-2.5 text-xs xl:text-sm font-bold flex items-center space-x-2.5 transition-colors cursor-pointer ${
+                        activeTab === 'contact'
+                          ? 'bg-blue-50 text-blue-700'
+                          : 'text-slate-700 hover:bg-slate-50 hover:text-blue-600'
+                      }`}
+                    >
+                      <Mail className="w-4 h-4 text-amber-600" />
+                      <span>Contact</span>
+                    </button>
+
+                    {/* 4. Policies & Compliance */}
+                    <button
+                      onClick={() => {
+                        setActiveTab('policies');
+                        setIsMoreDropdownOpen(false);
+                      }}
+                      className={`w-full text-left px-4 py-2.5 text-xs xl:text-sm font-bold flex items-center space-x-2.5 transition-colors cursor-pointer ${
+                        activeTab === 'policies'
+                          ? 'bg-blue-50 text-blue-700'
+                          : 'text-slate-700 hover:bg-slate-50 hover:text-blue-600'
+                      }`}
+                    >
+                      <ShieldCheck className="w-4 h-4 text-blue-600" />
+                      <span>Policies & Compliance</span>
+                    </button>
+
+                    {/* 5. FAQs */}
+                    <button
+                      onClick={() => {
+                        setActiveTab('faq');
+                        setIsMoreDropdownOpen(false);
+                      }}
+                      className={`w-full text-left px-4 py-2.5 text-xs xl:text-sm font-bold flex items-center space-x-2.5 transition-colors cursor-pointer ${
+                        activeTab === 'faq'
+                          ? 'bg-blue-50 text-blue-700'
+                          : 'text-slate-700 hover:bg-slate-50 hover:text-blue-600'
+                      }`}
+                    >
+                      <HelpCircle className="w-4 h-4 text-purple-600" />
+                      <span>FAQs</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Header Right Action Buttons */}
-            <div className="flex items-center space-x-2 shrink-0">
+            <div className="flex items-center space-x-1.5 2xl:space-x-2 shrink-0 pl-1 lg:pl-3">
               <button
                 onClick={() => openOnboardingModal(heroElectionType, 'Premium')}
-                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 via-amber-600 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white text-xs font-black shadow-md transition-all cursor-pointer flex items-center space-x-1.5 transform hover:-translate-y-0.5"
+                className="px-2.5 2xl:px-3 py-1.5 sm:py-2 rounded-xl bg-gradient-to-r from-amber-500 via-amber-600 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white text-xs font-black shadow-md transition-all cursor-pointer whitespace-nowrap transform hover:-translate-y-0.5"
+                style={{ fontWeight: 900 }}
               >
-                <Sparkles className="w-3.5 h-3.5" />
                 <span>Get Campaign Proposal</span>
               </button>
 
               <button
                 onClick={() => openAuthModal && openAuthModal('candidate-signin')}
-                className="hidden sm:inline-flex px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors shadow-xs cursor-pointer items-center space-x-1"
+                className="hidden sm:inline-flex px-2.5 2xl:px-3 py-1.5 sm:py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black transition-colors shadow-xs cursor-pointer items-center space-x-1 whitespace-nowrap"
+                style={{ fontWeight: 800 }}
               >
                 <UserCheck className="w-3.5 h-3.5" />
-                <span>Sign In</span>
+                <span>SignIn / SignUp</span>
               </button>
 
               <button
                 onClick={() => openAuthModal && openAuthModal('system')}
-                className="hidden md:inline-flex px-2.5 py-2 rounded-xl text-slate-700 hover:text-slate-900 text-[11px] font-semibold transition-colors border border-slate-200 hover:border-slate-400 cursor-pointer"
+                className="hidden lg:inline-flex px-2 2xl:px-2.5 py-1.5 sm:py-2 rounded-xl text-slate-800 hover:text-purple-700 hover:border-purple-300 text-xs font-black transition-colors border border-slate-300 hover:bg-slate-50 cursor-pointer whitespace-nowrap items-center space-x-1"
+                style={{ fontWeight: 800 }}
               >
-                System Login
+                <Lock className="w-3 h-3 text-purple-600" />
+                <span>System Login</span>
               </button>
 
               {/* Mobile Hamburger */}
@@ -547,77 +828,109 @@ export const PublicLandingPage = ({
 
         {/* Mobile Dropdown Navigation */}
         {isNavMobileOpen && (
-          <div className="xl:hidden bg-white border-b border-slate-200 px-4 pt-2 pb-5 space-y-1.5 text-xs font-bold animate-in fade-in duration-200 shadow-lg">
+          <div className="xl:hidden bg-white border-b border-slate-200 px-4 pt-2 pb-5 space-y-1.5 text-sm font-bold animate-in fade-in duration-200 shadow-lg">
             <button
               onClick={() => { setActiveTab('home'); setIsNavMobileOpen(false); }}
-              className={`w-full text-left px-3 py-2 rounded-lg ${activeTab === 'home' ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'}`}
+              className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-bold tracking-tight transition-colors ${activeTab === 'home' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
             >
-              Home Page
+              Home
             </button>
             <button
               onClick={() => { setActiveTab('readiness'); setIsNavMobileOpen(false); }}
-              className={`w-full text-left px-3 py-2 rounded-lg ${activeTab === 'readiness' ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'}`}
+              className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-bold tracking-tight transition-colors ${activeTab === 'readiness' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
             >
               Readiness Calculator
             </button>
             <button
               onClick={() => { setActiveTab('planner'); setIsNavMobileOpen(false); }}
-              className={`w-full text-left px-3 py-2 rounded-lg ${activeTab === 'planner' ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'}`}
+              className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-bold tracking-tight transition-colors ${activeTab === 'planner' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
             >
-              AI Campaign Planner
+              AI Planner
             </button>
             <button
               onClick={() => { setActiveTab('services'); setIsNavMobileOpen(false); }}
-              className={`w-full text-left px-3 py-2 rounded-lg ${activeTab === 'services' ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'}`}
+              className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-bold tracking-tight transition-colors ${activeTab === 'services' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
             >
-              Services Catalog
+              Services
             </button>
             <button
               onClick={() => { setActiveTab('case-studies'); setIsNavMobileOpen(false); }}
-              className={`w-full text-left px-3 py-2 rounded-lg ${activeTab === 'case-studies' ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'}`}
+              className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-bold tracking-tight transition-colors ${activeTab === 'case-studies' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
             >
               Success Stories
             </button>
             <button
               onClick={() => { setActiveTab('pricing'); setIsNavMobileOpen(false); }}
-              className={`w-full text-left px-3 py-2 rounded-lg ${activeTab === 'pricing' ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'}`}
+              className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-bold tracking-tight transition-colors ${activeTab === 'pricing' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
             >
               Pricing
             </button>
-            <button
-              onClick={() => { setActiveTab('blog'); setIsNavMobileOpen(false); }}
-              className={`w-full text-left px-3 py-2 rounded-lg ${activeTab === 'blog' ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'}`}
-            >
-              Political Blog
-            </button>
-            <button
-              onClick={() => { setActiveTab('citizen'); setIsNavMobileOpen(false); }}
-              className={`w-full text-left px-3 py-2 rounded-lg flex items-center space-x-1.5 ${activeTab === 'citizen' ? 'bg-emerald-600 text-white' : 'text-slate-700 hover:bg-slate-100'}`}
-            >
-              <Users className="w-4 h-4 text-emerald-600" />
-              <span>Citizen Portal</span>
-            </button>
-            <button
-              onClick={() => { setActiveTab('contact'); setIsNavMobileOpen(false); }}
-              className={`w-full text-left px-3 py-2 rounded-lg ${activeTab === 'contact' ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'}`}
-            >
-              Contact Us
-            </button>
+
+            <div className="pt-2 mt-1 border-t border-slate-100">
+              <span className="px-3 text-[10px] font-black uppercase tracking-wider text-slate-400 block mb-1">More Resources</span>
+              <button
+                onClick={() => { setActiveTab('citizen'); setIsNavMobileOpen(false); }}
+                className={`w-full text-left px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-colors flex items-center justify-between ${activeTab === 'citizen' ? 'bg-emerald-600 text-white' : 'text-emerald-950 hover:bg-emerald-50'}`}
+              >
+                <div className="flex items-center space-x-2">
+                  <Users className="w-4 h-4 text-emerald-600" />
+                  <span>Citizen Portal</span>
+                </div>
+                <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-black">Public</span>
+              </button>
+              <button
+                onClick={() => { setActiveTab('blog'); setIsNavMobileOpen(false); }}
+                className={`w-full text-left px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-colors flex items-center space-x-2 ${activeTab === 'blog' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
+              >
+                <BookOpen className="w-4 h-4 text-blue-600" />
+                <span>Blogs</span>
+              </button>
+              <button
+                onClick={() => { setActiveTab('contact'); setIsNavMobileOpen(false); }}
+                className={`w-full text-left px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-colors flex items-center space-x-2 ${activeTab === 'contact' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
+              >
+                <Mail className="w-4 h-4 text-amber-600" />
+                <span>Contact</span>
+              </button>
+              <button
+                onClick={() => { setActiveTab('policies'); setIsNavMobileOpen(false); }}
+                className={`w-full text-left px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-colors flex items-center space-x-2 ${activeTab === 'policies' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
+              >
+                <ShieldCheck className="w-4 h-4 text-blue-600" />
+                <span>Policies & Compliance</span>
+              </button>
+              <button
+                onClick={() => { setActiveTab('faq'); setIsNavMobileOpen(false); }}
+                className={`w-full text-left px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-colors flex items-center space-x-2 ${activeTab === 'faq' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
+              >
+                <HelpCircle className="w-4 h-4 text-purple-600" />
+                <span>FAQs</span>
+              </button>
+            </div>
 
             <div className="pt-2 border-t border-slate-200 space-y-2">
               <button
                 onClick={() => { setIsNavMobileOpen(false); openOnboardingModal(heroElectionType); }}
-                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 text-white font-extrabold flex items-center justify-center space-x-2 shadow-xs cursor-pointer"
+                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 text-white font-black flex items-center justify-center shadow-xs cursor-pointer"
+                style={{ fontWeight: 900 }}
               >
-                <Sparkles className="w-4 h-4" />
                 <span>Get Campaign Proposal</span>
               </button>
               <button
                 onClick={() => { setIsNavMobileOpen(false); openAuthModal && openAuthModal('candidate-signin'); }}
-                className="w-full py-2 rounded-xl bg-blue-600 text-white font-bold flex items-center justify-center space-x-2 cursor-pointer"
+                className="w-full py-2 rounded-xl bg-blue-600 text-white font-black flex items-center justify-center space-x-2 cursor-pointer"
+                style={{ fontWeight: 800 }}
               >
                 <UserCheck className="w-4 h-4" />
-                <span>Candidate Sign In / Sign Up</span>
+                <span>SignIn / SignUp</span>
+              </button>
+              <button
+                onClick={() => { setIsNavMobileOpen(false); openAuthModal && openAuthModal('system'); }}
+                className="w-full py-2 rounded-xl text-slate-800 hover:text-purple-700 bg-slate-50 border border-slate-300 font-black flex items-center justify-center space-x-2 cursor-pointer"
+                style={{ fontWeight: 800 }}
+              >
+                <Lock className="w-4 h-4 text-purple-600" />
+                <span>System Login (Admin & Staff)</span>
               </button>
             </div>
           </div>
@@ -637,6 +950,7 @@ export const PublicLandingPage = ({
             
             {/* PREMIUM HERO SECTION COMPONENT (SAFFRON, BLUE & WHITE THEME) */}
             <HeroSection
+              heroPresets={heroPresets}
               activeHeroPreset={activeHeroPreset}
               onOpenOnboarding={(type, tier) => openOnboardingModal(type, tier)}
               onCalculateReadiness={() => setActiveTab('readiness')}
@@ -1063,61 +1377,236 @@ export const PublicLandingPage = ({
 
             {/* Articles Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {filteredArticles.map((art) => (
-                <article
-                  key={art.id}
-                  onClick={() => setSelectedArticleModal(art)}
-                  className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs hover:shadow-md transition-all cursor-pointer flex flex-col justify-between space-y-4"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-[11px] font-bold">
-                      <span className="text-blue-600 bg-blue-50 px-2.5 py-0.5 rounded-md border border-blue-200">
-                        {art.category}
-                      </span>
-                      <span className="text-slate-400">{art.date} • {art.readTime}</span>
+              {filteredArticles.length === 0 ? (
+                <div className="col-span-full py-16 text-center bg-white rounded-3xl border border-slate-200 p-8 space-y-3">
+                  <BookOpen className="w-10 h-10 text-slate-300 mx-auto" />
+                  <h4 className="text-base font-bold text-slate-700">No blog articles found</h4>
+                  <p className="text-xs text-slate-400">Try adjusting your search query or selected category filter.</p>
+                </div>
+              ) : (
+                filteredArticles.map((art) => (
+                  <article
+                    key={art.id}
+                    onClick={() => setSelectedArticleModal(art)}
+                    className="bg-white rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-lg transition-all cursor-pointer flex flex-col justify-between overflow-hidden group hover:border-blue-300"
+                  >
+                    {/* Featured Image (Cloudinary or Default) */}
+                    {art.imageUrl && (
+                      <div className="relative h-48 w-full overflow-hidden bg-slate-100">
+                        <img
+                          src={art.imageUrl}
+                          alt={art.title}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        />
+                        {art.isFeatured && (
+                          <div className="absolute top-3 left-3 bg-amber-500 text-white text-[10px] font-black px-2.5 py-1 rounded-lg uppercase tracking-wider shadow-sm flex items-center space-x-1">
+                            <Sparkles className="w-3 h-3" />
+                            <span>Featured</span>
+                          </div>
+                        )}
+                        <div className="absolute bottom-3 right-3 bg-slate-900/80 backdrop-blur-xs text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
+                          {art.readTime || '5 min read'}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="p-6 space-y-3 flex-1 flex flex-col justify-between">
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between text-[11px] font-bold">
+                          <span className="text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-md border border-blue-200">
+                            {art.category}
+                          </span>
+                          <span className="text-slate-400">{art.date} {!art.imageUrl && `• ${art.readTime}`}</span>
+                        </div>
+
+                        <h3 className="text-lg font-extrabold text-slate-900 leading-snug group-hover:text-blue-600 transition-colors">
+                          {art.title}
+                        </h3>
+                        <p className="text-xs text-slate-600 leading-relaxed line-clamp-3">
+                          {art.excerpt}
+                        </p>
+                      </div>
+
+                      <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-xs font-bold">
+                        <div className="flex items-center space-x-2">
+                          <div className="w-6 h-6 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center text-[10px] font-black">
+                            {art.author ? art.author.charAt(0) : 'A'}
+                          </div>
+                          <span className="text-slate-600 text-[11px] truncate max-w-[120px]">{art.author || 'Campaign Desk'}</span>
+                        </div>
+
+                        <span className="text-blue-600 flex items-center space-x-1 group-hover:translate-x-1 transition-transform">
+                          <span>Read Article</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </span>
+                      </div>
                     </div>
-
-                    <h3 className="text-lg font-extrabold text-slate-900 leading-snug">{art.title}</h3>
-                    <p className="text-xs text-slate-600 leading-relaxed">{art.excerpt}</p>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs font-bold text-blue-600">
-                    <span>{art.tag}</span>
-                    <span className="flex items-center space-x-1 hover:underline">
-                      <span>Read Article</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </span>
-                  </div>
-                </article>
-              ))}
+                  </article>
+                ))
+              )}
             </div>
 
-            {/* Modal for viewing Article */}
+            {/* Modal for viewing Article - Top-aligned, wide, editorial layout */}
             {selectedArticleModal && (
-              <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-                <div className="bg-white rounded-3xl border border-slate-200 max-w-2xl w-full p-6 sm:p-8 space-y-4 shadow-2xl relative animate-in zoom-in-95 duration-200">
-                  <button
-                    onClick={() => setSelectedArticleModal(null)}
-                    className="absolute top-4 right-4 p-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
+              <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-start justify-center p-2 sm:p-4 md:p-6 overflow-y-auto pt-3 sm:pt-6">
+                <div className="bg-white rounded-3xl border border-slate-200/90 max-w-5xl lg:max-w-6xl w-full shadow-2xl relative animate-in fade-in zoom-in-95 duration-200 overflow-hidden my-2 sm:my-4 flex flex-col">
+                  
+                  {/* Top Bar with Navigation & Actions */}
+                  <div className="bg-slate-900 text-white px-5 sm:px-8 py-3.5 flex items-center justify-between border-b border-slate-800 shrink-0">
+                    <div className="flex items-center space-x-3 text-xs">
+                      <span className="px-3 py-1 bg-blue-600 text-white font-bold rounded-lg uppercase tracking-wider text-[11px]">
+                        {selectedArticleModal.category}
+                      </span>
+                      <span className="text-slate-400 hidden sm:inline">•</span>
+                      <span className="text-slate-300 hidden sm:inline flex items-center space-x-1">
+                        <Clock className="w-3.5 h-3.5 inline mr-1 text-slate-400" />
+                        {selectedArticleModal.readTime || '5 min read'}
+                      </span>
+                    </div>
 
-                  <span className="text-xs font-bold text-blue-600 uppercase tracking-wider">{selectedArticleModal.category}</span>
-                  <h2 className="text-2xl font-black text-slate-900">{selectedArticleModal.title}</h2>
-                  <p className="text-xs text-slate-400">{selectedArticleModal.date} • {selectedArticleModal.readTime}</p>
+                    <div className="flex items-center space-x-2">
+                      <button
+                        onClick={() => handleCopyArticleLink(selectedArticleModal)}
+                        className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center space-x-1.5 transition-colors cursor-pointer border border-slate-700"
+                        title="Copy article link"
+                      >
+                        {copiedArticleId === (selectedArticleModal.id || 'current') ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                            <span className="text-emerald-400">Copied Link!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5 text-slate-300" />
+                            <span className="hidden sm:inline">Share / Copy</span>
+                          </>
+                        )}
+                      </button>
 
-                  <div className="text-xs text-slate-700 whitespace-pre-line leading-relaxed border-t border-slate-100 pt-4 font-medium">
-                    {selectedArticleModal.content}
+                      <button
+                        onClick={() => setSelectedArticleModal(null)}
+                        className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer border border-slate-700"
+                        aria-label="Close article"
+                      >
+                        <X className="w-5 h-5" />
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="pt-4 border-t border-slate-200 flex justify-end">
-                    <button
-                      onClick={() => setSelectedArticleModal(null)}
-                      className="px-6 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs cursor-pointer"
-                    >
-                      Close Article
-                    </button>
+                  {/* Header Cover Image (Wide Hero Format) */}
+                  {selectedArticleModal.imageUrl && (
+                    <div className="relative w-full h-64 sm:h-80 md:h-96 bg-slate-900 overflow-hidden shrink-0">
+                      <img
+                        src={selectedArticleModal.imageUrl}
+                        alt={selectedArticleModal.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-transparent" />
+                      {selectedArticleModal.isFeatured && (
+                        <div className="absolute top-4 left-4 bg-amber-500 text-white text-xs font-black px-3 py-1.5 rounded-xl uppercase tracking-wider shadow-lg flex items-center space-x-1.5">
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>Featured Intelligence Report</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Main Article Content Container */}
+                  <div className="p-6 sm:p-10 lg:p-12 space-y-6 max-h-[75vh] overflow-y-auto">
+                    
+                    {/* Meta Info Header */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                      <div className="flex items-center space-x-3">
+                        <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white font-black flex items-center justify-center text-sm shadow-md">
+                          {selectedArticleModal.author ? selectedArticleModal.author.charAt(0) : 'A'}
+                        </div>
+                        <div>
+                          <div className="text-sm font-bold text-slate-900">
+                            {selectedArticleModal.author || 'Campaign Desk'}
+                          </div>
+                          <div className="text-xs text-slate-500">
+                            {selectedArticleModal.authorRole || 'Political Strategy & War Room Intelligence'}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center space-x-3 text-xs text-slate-500 font-medium">
+                        <span className="flex items-center space-x-1">
+                          <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                          <span>Published {selectedArticleModal.date || 'Aug 2026'}</span>
+                        </span>
+                        <span>•</span>
+                        <span className="flex items-center space-x-1">
+                          <Clock className="w-3.5 h-3.5 text-slate-400" />
+                          <span>{selectedArticleModal.readTime || '5 min read'}</span>
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Article Title */}
+                    <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black text-slate-900 leading-tight tracking-tight">
+                      {selectedArticleModal.title}
+                    </h1>
+
+                    {/* Executive Summary / Excerpt Pullout */}
+                    {selectedArticleModal.excerpt && (
+                      <div className="p-5 sm:p-6 bg-gradient-to-r from-blue-50/80 via-indigo-50/40 to-slate-50 border-l-4 border-blue-600 rounded-2xl text-slate-800 text-sm sm:text-base font-medium leading-relaxed shadow-xs">
+                        <span className="text-xs font-bold uppercase tracking-wider text-blue-700 block mb-1">
+                          Executive Brief:
+                        </span>
+                        "{selectedArticleModal.excerpt}"
+                      </div>
+                    )}
+
+                    {/* Article Content Body */}
+                    <div className="text-base sm:text-lg text-slate-700 whitespace-pre-line leading-relaxed sm:leading-loose font-normal pt-2 space-y-4">
+                      {selectedArticleModal.content}
+                    </div>
+
+                    {/* Tags Section */}
+                    {selectedArticleModal.tags && selectedArticleModal.tags.length > 0 && (
+                      <div className="pt-6 border-t border-slate-100 flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-bold text-slate-500 mr-1">Topics:</span>
+                        {selectedArticleModal.tags.map((t, idx) => (
+                          <span
+                            key={idx}
+                            className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition-colors"
+                          >
+                            #{t}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Article Footer & Action Bar */}
+                  <div className="p-4 sm:p-6 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
+                    <div className="text-xs text-slate-500 font-medium flex items-center space-x-1.5">
+                      <ShieldCheck className="w-4 h-4 text-blue-600" />
+                      <span>Verified Electoral Intelligence Publication</span>
+                    </div>
+
+                    <div className="flex items-center space-x-3 w-full sm:w-auto justify-end">
+                      <button
+                        onClick={() => {
+                          setSelectedArticleModal(null);
+                          setShowOnboardingModal(true);
+                        }}
+                        className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition-colors shadow-xs cursor-pointer flex items-center space-x-1.5"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>Get Strategy Proposal</span>
+                      </button>
+
+                      <button
+                        onClick={() => setSelectedArticleModal(null)}
+                        className="px-6 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs transition-colors shadow-xs cursor-pointer"
+                      >
+                        Close
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1410,67 +1899,335 @@ export const PublicLandingPage = ({
               <div className="p-6 bg-white rounded-3xl border border-slate-200 text-center space-y-2 shadow-xs">
                 <Building className="w-6 h-6 text-amber-600 mx-auto" />
                 <h3 className="font-bold text-slate-900 text-sm">War Room Headquarters</h3>
-                <p className="text-xs text-slate-500">New Delhi & Varanasi, India</p>
+                <p className="text-xs text-slate-500">{address}</p>
               </div>
             </div>
 
-            <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200 max-w-xl mx-auto shadow-xs">
-              <h3 className="text-lg font-black text-slate-900 mb-4 text-center">Send Us an Inquiry</h3>
+            <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200 max-w-2xl mx-auto shadow-xs">
+              <div className="text-center mb-6">
+                <div className="inline-flex items-center space-x-2 px-3 py-1 bg-blue-50 text-blue-700 rounded-full text-xs font-bold mb-2">
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Direct War Room Hotline</span>
+                </div>
+                <h3 className="text-xl font-black text-slate-900">Send Us an Inquiry</h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Inquiries are logged automatically into our Super Admin War Room dispatch queue.
+                </p>
+              </div>
+
+              {contactError && (
+                <div className="mb-4 p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs flex items-center space-x-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                  <span>{contactError}</span>
+                </div>
+              )}
               
-              {demoSubmitted ? (
-                <div className="p-6 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-2xl text-center space-y-2">
-                  <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
-                  <h4 className="font-bold text-sm">Inquiry Stored as Lead!</h4>
-                  <p className="text-xs text-emerald-700">Thank you, {demoForm.name}. A campaign strategist will call you shortly.</p>
+              {submittedContactRecord ? (
+                <div className="p-6 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-2xl text-left space-y-3">
+                  <div className="flex items-center space-x-2">
+                    <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
+                    <h4 className="font-black text-base">Inquiry Submitted Successfully!</h4>
+                  </div>
+                  <p className="text-xs text-emerald-800">
+                    Thank you, <strong>{submittedContactRecord.name}</strong>. Your message has been stored in the database and assigned to a Super Admin strategist.
+                  </p>
+                  
+                  <div className="bg-white/80 p-3.5 rounded-xl border border-emerald-200 space-y-1.5 text-xs text-slate-700">
+                    <div className="flex justify-between">
+                      <span className="font-semibold text-slate-500">Ticket / Ingest ID:</span>
+                      <span className="font-mono font-bold text-blue-700">{submittedContactRecord.id}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="font-semibold text-slate-500">Full Name:</span>
+                      <span className="font-bold text-slate-900">{submittedContactRecord.name}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="font-semibold text-slate-500">Email Address:</span>
+                      <span className="text-slate-900">{submittedContactRecord.email}</span>
+                    </div>
+                    {submittedContactRecord.phone && (
+                      <div className="flex justify-between">
+                        <span className="font-semibold text-slate-500">Phone Number:</span>
+                        <span className="text-slate-900">{submittedContactRecord.phone}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between">
+                      <span className="font-semibold text-slate-500">Submitted Date/Time:</span>
+                      <span className="text-slate-900 font-medium">
+                        {submittedContactRecord.submittedAt || new Date().toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center pt-1 border-t border-emerald-100">
+                      <span className="font-semibold text-slate-500">Status:</span>
+                      <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full font-bold text-[10px] uppercase">
+                        {submittedContactRecord.status || 'New'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 text-center">
+                    <button
+                      onClick={() => setSubmittedContactRecord(null)}
+                      className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl font-bold text-xs shadow-xs transition-colors cursor-pointer"
+                    >
+                      Send Another Message
+                    </button>
+                  </div>
                 </div>
               ) : (
-                <form onSubmit={handleDemoSubmit} className="space-y-3 text-xs">
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">Your Full Name *</label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Rajesh Sharma"
-                      value={demoForm.name}
-                      onChange={(e) => setDemoForm({ ...demoForm, name: e.target.value })}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
-                    />
+                <form onSubmit={handleContactSubmit} className="space-y-4 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">
+                        Full Name <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. Rajesh Sharma"
+                        value={contactForm.name}
+                        onChange={(e) => setContactForm({ ...contactForm, name: e.target.value })}
+                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">
+                        Email Address <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        placeholder="rajesh.sharma@example.com"
+                        value={contactForm.email}
+                        onChange={(e) => setContactForm({ ...contactForm, email: e.target.value })}
+                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">Phone Number *</label>
-                    <input
-                      type="tel"
-                      required
-                      placeholder="+91 98765 43210"
-                      value={demoForm.phone}
-                      onChange={(e) => setDemoForm({ ...demoForm, phone: e.target.value })}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
-                    />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">
+                        Phone Number <span className="text-slate-400 font-normal">(optional)</span>
+                      </label>
+                      <input
+                        type="tel"
+                        placeholder="+91 98765 43210"
+                        value={contactForm.phone}
+                        onChange={(e) => setContactForm({ ...contactForm, phone: e.target.value })}
+                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">
+                        Subject / Topic
+                      </label>
+                      <select
+                        value={contactForm.subject}
+                        onChange={(e) => setContactForm({ ...contactForm, subject: e.target.value })}
+                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
+                      >
+                        <option value="Parliamentary & Assembly War Room Inquiry">Parliamentary & Assembly War Room</option>
+                        <option value="Booth-Level Intel & Voter Micro-Targeting">Booth-Level Intel & Voter Micro-Targeting</option>
+                        <option value="AI Rally Speech & Dialect Generator">AI Rally Speech & Dialect Generator</option>
+                        <option value="Volunteer GPS Tracking & Canvassing">Volunteer GPS Tracking & Canvassing</option>
+                        <option value="Pricing & Enterprise Custom Deployment">Pricing & Enterprise Custom Deployment</option>
+                        <option value="General Question / Partnership">General Question / Partnership</option>
+                      </select>
+                    </div>
                   </div>
+
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">Message / Requirements</label>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Message <span className="text-rose-500">*</span>
+                    </label>
                     <textarea
-                      rows={3}
-                      placeholder="Tell us about your campaign..."
-                      value={demoForm.message}
-                      onChange={(e) => setDemoForm({ ...demoForm, message: e.target.value })}
+                      rows={4}
+                      required
+                      placeholder="Please specify your constituency, upcoming election timeline, or requirements..."
+                      value={contactForm.message}
+                      onChange={(e) => setContactForm({ ...contactForm, message: e.target.value })}
                       className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
                     />
                   </div>
-                  <button
-                    type="submit"
-                    className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-xs transition-colors flex items-center justify-center space-x-2 cursor-pointer"
-                  >
-                    <Send className="w-4 h-4" />
-                    <span>Send Inquiry & Store Lead</span>
-                  </button>
+
+                  <div className="pt-1">
+                    <button
+                      type="submit"
+                      disabled={isSubmittingContact}
+                      className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white font-bold rounded-xl text-xs shadow-xs transition-colors flex items-center justify-center space-x-2 cursor-pointer"
+                    >
+                      {isSubmittingContact ? (
+                        <span>Logging Inquiry to Super Admin...</span>
+                      ) : (
+                        <>
+                          <Send className="w-4 h-4" />
+                          <span>Submit Contact Inquiry</span>
+                        </>
+                      )}
+                    </button>
+                    <p className="text-[11px] text-slate-400 text-center mt-2">
+                      🔒 Secure submission. Information is treated strictly under NDA and DPDP 2023 guidelines.
+                    </p>
+                  </div>
                 </form>
               )}
             </div>
           </div>
         )}
 
+        {/* ------------------------------------------------------------------------ */}
+        {/* POLICIES & STATUTORY COMPLIANCE PUBLIC PAGE                              */}
+        {/* ------------------------------------------------------------------------ */}
+        {activeTab === 'policies' && (
+          <div className="py-12 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 animate-in fade-in duration-300">
+            <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white p-8 rounded-3xl shadow-md space-y-2">
+              <span className="px-3 py-1 bg-blue-500/20 text-blue-300 rounded-full text-xs font-bold border border-blue-400/30">
+                Official Legal Repository
+              </span>
+              <h2 className="text-3xl font-black">Statutory Policies & Data Governance</h2>
+              <p className="text-xs sm:text-sm text-slate-300">
+                Comprehensive governance protocols, DPDP Act 2023 adherence, and ECI Model Code of Conduct operating standards.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {cmsPolicies.map((pol) => (
+                <div
+                  key={pol.id}
+                  onClick={() => setActivePolicyModal(pol.slug || pol.id)}
+                  className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs hover:shadow-md transition-all cursor-pointer space-y-3 flex flex-col justify-between"
+                >
+                  <div className="space-y-2">
+                    <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+                      {pol.badge || 'Official Legal Document'}
+                    </span>
+                    <h3 className="text-lg font-bold text-slate-900">{pol.title}</h3>
+                    <p className="text-xs text-slate-500">{pol.subtitle || 'Statutory legal framework governing candidate data handling and privacy.'}</p>
+                  </div>
+                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-blue-600">
+                    <span>Last Updated: {pol.lastUpdated || 'Aug 2026'}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ------------------------------------------------------------------------ */}
+        {/* FREQUENTLY ASKED QUESTIONS (FAQ) PUBLIC PAGE                             */}
+        {/* ------------------------------------------------------------------------ */}
+        {(activeTab === 'faq' || activeTab === 'faqs') && (
+          <div className="py-12 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 animate-in fade-in duration-300">
+            <div className="bg-gradient-to-r from-purple-950 via-slate-900 to-indigo-950 text-white p-8 rounded-3xl shadow-md space-y-2">
+              <span className="px-3 py-1 bg-purple-500/20 text-purple-300 rounded-full text-xs font-bold border border-purple-400/30">
+                Help & Knowledge Center
+              </span>
+              <h2 className="text-3xl font-black">Frequently Asked Questions</h2>
+              <p className="text-xs sm:text-sm text-slate-300">
+                Find clear answers regarding platform capabilities, onboarding procedures, booth intelligence, and data security.
+              </p>
+            </div>
+
+            <div className="space-y-4">
+              {cmsFaqs.map((faq, idx) => (
+                <div key={faq.id || idx} className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-2">
+                  <div className="flex items-center space-x-2 text-[11px] font-bold text-purple-700">
+                    <span className="px-2.5 py-0.5 bg-purple-50 rounded-md border border-purple-200">{faq.category || 'General Overview'}</span>
+                    <span className="text-slate-400">Audience: {faq.audience || 'All'}</span>
+                  </div>
+                  <h4 className="text-base font-bold text-slate-900">{faq.question}</h4>
+                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed pt-1 whitespace-pre-line">{faq.answer}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
       </main>
+
+      {/* ======================================================================== */}
+      {/* NEWSLETTER & ELECTION INTEL SUBSCRIPTION BANNER (SECTION 2.10)           */}
+      {/* ======================================================================== */}
+      <section className="bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white py-12 px-4 sm:px-6 lg:px-8 border-t border-slate-800">
+        <div className="max-w-4xl mx-auto text-center space-y-6">
+          <div className="inline-flex items-center space-x-2 px-3 py-1 bg-blue-500/20 text-blue-300 rounded-full text-xs font-bold border border-blue-400/30">
+            <Mail className="w-3.5 h-3.5" />
+            <span>Weekly Political Intelligence & Swing Booth Bulletins</span>
+          </div>
+          
+          <div className="space-y-2">
+            <h3 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
+              Subscribe to Election War Room Insights
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-300 max-w-xl mx-auto leading-relaxed">
+              Get confidential booth-level strategies, voter turnout trends, and AI campaign playbook updates delivered straight to your inbox every Thursday.
+            </p>
+          </div>
+
+          {newsletterFeedback && (
+            <div className={`p-3.5 rounded-2xl max-w-md mx-auto text-xs font-bold flex items-center justify-center space-x-2 animate-in fade-in ${
+              newsletterFeedback.type === 'success'
+                ? 'bg-emerald-950/80 border border-emerald-500/50 text-emerald-300'
+                : 'bg-rose-950/80 border border-rose-500/50 text-rose-300'
+            }`}>
+              {newsletterFeedback.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+              )}
+              <span>{newsletterFeedback.message}</span>
+            </div>
+          )}
+
+          <form
+            onSubmit={(e) => handleNewsletterSubmit(e, 'Website Main Newsletter Section')}
+            className="flex flex-col sm:flex-row items-center justify-center gap-2.5 max-w-xl mx-auto"
+          >
+            <input
+              type="text"
+              placeholder="Your Name (optional)"
+              value={newsletterName}
+              onChange={(e) => setNewsletterName(e.target.value)}
+              className="w-full sm:w-1/3 px-4 py-3 bg-slate-800/90 border border-slate-700 rounded-xl text-xs text-white placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+            />
+            <input
+              type="email"
+              required
+              placeholder="Enter your email address..."
+              value={newsletterEmail}
+              onChange={(e) => setNewsletterEmail(e.target.value)}
+              className="w-full sm:w-2/3 px-4 py-3 bg-slate-800/90 border border-slate-700 rounded-xl text-xs text-white placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+            />
+            <button
+              type="submit"
+              disabled={isSubscribing}
+              className="w-full sm:w-auto px-6 py-3 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-700 text-white font-bold rounded-xl text-xs shadow-md transition-all shrink-0 cursor-pointer flex items-center justify-center space-x-1.5"
+            >
+              {isSubscribing ? (
+                <span>Subscribing...</span>
+              ) : (
+                <>
+                  <span>Subscribe</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </>
+              )}
+            </button>
+          </form>
+          
+          <div className="flex flex-wrap items-center justify-center gap-4 text-[11px] text-slate-400 font-medium pt-1">
+            <span className="flex items-center space-x-1">
+              <Check className="w-3.5 h-3.5 text-emerald-400" />
+              <span>No spam, strictly election research</span>
+            </span>
+            <span className="flex items-center space-x-1">
+              <Check className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Instant 1-click unsubscribe</span>
+            </span>
+          </div>
+        </div>
+      </section>
 
       {/* ======================================================================== */}
       {/* CANDIDATE ONBOARDING FORM MODAL (SECTION 2.9)                             */}
@@ -1491,82 +2248,376 @@ export const PublicLandingPage = ({
       )}
 
       {/* ======================================================================== */}
-      {/* PUBLIC FOOTER WITH BRANDING & COMPLIANCE BADGES                          */}
+      {/* PUBLIC FOOTER WITH BRANDING, DYNAMIC CONTACT & LEGAL POLICIES             */}
       {/* ======================================================================== */}
-      <footer className="bg-slate-900 text-slate-400 py-12 border-t border-slate-800 text-xs mt-auto">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-4 gap-8">
-          <div className="space-y-3">
+      <footer className="bg-slate-900 text-slate-300 py-14 border-t border-slate-800 text-sm mt-auto">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10">
+          
+          {/* Column 1: Platform Brand & Mission */}
+          <div className="space-y-4">
             <DynamicLogo
               logoIcon={platformBranding?.logoIcon}
               logoUrl={platformBranding?.logoUrl}
+              navbarLogoUrl={platformBranding?.navbarLogoUrl}
+              footerLogoUrl={platformBranding?.footerLogoUrl}
               brandName={brandName}
               tagline={tagline}
-              size="md"
+              size="w-36-h-12"
               dark={true}
+              isFooter={true}
+              layout="vertical"
+              showLogo={platformBranding?.showFooterLogo !== false}
+              showBrandName={true}
+              showTagline={true}
             />
-            <div className="text-[10px] text-slate-500 pt-1">
-              ECI Model Code of Conduct Engine v2026.1
+            <p className="text-xs text-slate-400 leading-relaxed font-medium">
+              Next-generation election intelligence operating system empowering political candidates with booth analytics, speech generation, and volunteer management.
+            </p>
+            <div className="inline-flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-300 font-semibold">
+              <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>ECI Model Code & DPDP 2023 Compliant</span>
             </div>
           </div>
 
+          {/* Column 2: Public Navigation Links */}
           <div>
-            <h4 className="text-white font-bold mb-3 text-xs uppercase tracking-wider">Public Navigation</h4>
-            <ul className="space-y-2 text-[11px]">
-              <li><button onClick={() => setActiveTab('home')} className="hover:text-white transition-colors cursor-pointer">Home Page</button></li>
-              <li><button onClick={() => setActiveTab('readiness')} className="hover:text-white transition-colors cursor-pointer">Readiness Calculator</button></li>
-              <li><button onClick={() => setActiveTab('planner')} className="hover:text-white transition-colors cursor-pointer">AI Campaign Planner</button></li>
-              <li><button onClick={() => setActiveTab('services')} className="hover:text-white transition-colors cursor-pointer">Services Catalog</button></li>
+            <h4 className="text-white font-black mb-4 text-sm uppercase tracking-wider">Public Navigation</h4>
+            <ul className="space-y-2.5 text-sm font-medium">
+              <li>
+                <button onClick={() => { setActiveTab('home'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-blue-400 transition-colors cursor-pointer">
+                  Home
+                </button>
+              </li>
+              <li>
+                <button onClick={() => { setActiveTab('readiness'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-blue-400 transition-colors cursor-pointer">
+                  Readiness Calculator
+                </button>
+              </li>
+              <li>
+                <button onClick={() => { setActiveTab('planner'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-blue-400 transition-colors cursor-pointer">
+                  AI Campaign Planner
+                </button>
+              </li>
+              <li>
+                <button onClick={() => { setActiveTab('services'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-blue-400 transition-colors cursor-pointer">
+                  Services
+                </button>
+              </li>
+              <li>
+                <button onClick={() => { setActiveTab('case-studies'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-blue-400 transition-colors cursor-pointer">
+                  Success Stories
+                </button>
+              </li>
+              <li>
+                <button onClick={() => { setActiveTab('pricing'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-blue-400 transition-colors cursor-pointer">
+                  Pricing
+                </button>
+              </li>
+              <li>
+                <button onClick={() => { setActiveTab('blog'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-blue-400 transition-colors cursor-pointer">
+                  Blogs
+                </button>
+              </li>
+              <li>
+                <button onClick={() => { setActiveTab('citizen'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-emerald-400 hover:text-emerald-300 transition-colors cursor-pointer font-bold">
+                  Citizen Portal
+                </button>
+              </li>
+              <li>
+                <button onClick={() => { setActiveTab('contact'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-amber-400 hover:text-amber-300 transition-colors cursor-pointer font-bold">
+                  Contact Us
+                </button>
+              </li>
             </ul>
           </div>
 
+          {/* Column 3: Dynamic Contact Details */}
           <div>
-            <h4 className="text-white font-bold mb-3 text-xs uppercase tracking-wider">Campaign Onboarding</h4>
-            <ul className="space-y-2 text-[11px]">
+            <h4 className="text-white font-black mb-4 text-sm uppercase tracking-wider">Contact & Headquarters</h4>
+            <div className="space-y-3.5 text-sm">
+              <div className="flex items-start space-x-2.5">
+                <MapPin className="w-4 h-4 text-amber-400 mt-1 shrink-0" />
+                <div>
+                  <span className="text-xs text-slate-400 block font-semibold uppercase tracking-wider">Headquarters</span>
+                  <span className="text-slate-200 font-medium leading-snug">{address}</span>
+                </div>
+              </div>
+
+              <div className="flex items-start space-x-2.5">
+                <Mail className="w-4 h-4 text-blue-400 mt-1 shrink-0" />
+                <div>
+                  <span className="text-xs text-slate-400 block font-semibold uppercase tracking-wider">Official Inquiries</span>
+                  <a href={`mailto:${email}`} className="text-slate-200 hover:text-blue-400 transition-colors font-medium break-all">
+                    {email}
+                  </a>
+                </div>
+              </div>
+
+              <div className="flex items-start space-x-2.5">
+                <Phone className="w-4 h-4 text-emerald-400 mt-1 shrink-0" />
+                <div>
+                  <span className="text-xs text-slate-400 block font-semibold uppercase tracking-wider">Helpline / Contact No</span>
+                  <a href={`tel:${phone}`} className="text-amber-400 hover:text-amber-300 transition-colors font-bold text-base">
+                    {phone}
+                  </a>
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-slate-800">
+                <button
+                  onClick={() => openOnboardingModal(heroElectionType, 'Premium')}
+                  className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white text-xs font-black shadow-md transition-all cursor-pointer text-center"
+                  style={{ fontWeight: 900 }}
+                >
+                  ⚡ Get Campaign Proposal
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Column 4: Legal Policies, Cookies, Terms & FAQ */}
+          <div>
+            <h4 className="text-white font-black mb-4 text-sm uppercase tracking-wider">Policies, Terms & FAQ</h4>
+            <ul className="space-y-2.5 text-sm font-medium">
               <li>
                 <button
-                  onClick={() => openOnboardingModal('Assembly')}
-                  className="text-amber-400 hover:underline font-bold cursor-pointer"
+                  type="button"
+                  onClick={() => handleOpenPolicyModal('privacy')}
+                  className="hover:text-blue-400 transition-colors cursor-pointer flex items-center space-x-2"
                 >
-                  ⚡ Start Candidate Onboarding Form
+                  <ShieldCheck className="w-4 h-4 text-blue-400 shrink-0" />
+                  <span>Privacy Policy</span>
                 </button>
               </li>
               <li>
                 <button
-                  onClick={() => openAuthModal && openAuthModal('candidate-signin')}
-                  className="text-blue-400 hover:underline font-bold cursor-pointer"
+                  type="button"
+                  onClick={() => handleOpenPolicyModal('cookies')}
+                  className="hover:text-blue-400 transition-colors cursor-pointer flex items-center space-x-2"
                 >
-                  Candidate Sign In / Sign Up
+                  <Layers className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>Cookies Policy</span>
                 </button>
               </li>
               <li>
                 <button
-                  onClick={() => openAuthModal && openAuthModal('system')}
-                  className="text-slate-400 hover:text-white transition-colors cursor-pointer"
+                  type="button"
+                  onClick={() => handleOpenPolicyModal('terms')}
+                  className="hover:text-blue-400 transition-colors cursor-pointer flex items-center space-x-2"
                 >
-                  System Login (Admin & Volunteer)
+                  <FileText className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>Terms & Conditions</span>
                 </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => handleOpenPolicyModal('faq')}
+                  className="hover:text-blue-400 transition-colors cursor-pointer flex items-center space-x-2"
+                >
+                  <HelpCircle className="w-4 h-4 text-purple-400 shrink-0" />
+                  <span>Frequently Asked Questions (FAQ)</span>
+                </button>
+              </li>
+              <li className="pt-2 border-t border-slate-800 text-xs text-slate-400 space-y-1.5">
+                <div className="flex items-center space-x-1.5 text-emerald-400 font-semibold">
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>AES-256 Voter Encryption</span>
+                </div>
+                <div className="flex items-center space-x-1.5 text-slate-400">
+                  <Check className="w-3.5 h-3.5 text-blue-400" />
+                  <span>ISO 27001 Security Standard</span>
+                </div>
               </li>
             </ul>
           </div>
 
-          <div>
-            <h4 className="text-white font-bold mb-3 text-xs uppercase tracking-wider">Security & Compliance</h4>
-            <ul className="space-y-2 text-[11px]">
-              <li className="flex items-center space-x-1.5 text-emerald-400 font-semibold">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>ECI Guidelines Compliant</span>
-              </li>
-              <li><span className="text-slate-400">AES-256 Voter Data Encryption</span></li>
-              <li><span className="text-slate-400">ISO 27001 Security Standard</span></li>
-            </ul>
-          </div>
         </div>
 
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 mt-8 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-500">
+        {/* Footer Bottom Bar */}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 mt-10 border-t border-slate-800 flex flex-col md:flex-row items-center justify-between text-xs text-slate-400 gap-4">
           <p>© 2026 {brandName}. All rights reserved. Empowering Democratic Elections.</p>
-          <p className="mt-2 sm:mt-0 font-mono">Dynamic Logo & Role-Based Control System</p>
+          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 font-medium text-slate-400">
+            <button
+              type="button"
+              onClick={() => handleOpenPolicyModal('privacy')}
+              className="hover:text-blue-400 transition-colors cursor-pointer"
+            >
+              Privacy Policy
+            </button>
+            <span className="text-slate-700">·</span>
+            <button
+              type="button"
+              onClick={() => handleOpenPolicyModal('cookies')}
+              className="hover:text-blue-400 transition-colors cursor-pointer"
+            >
+              Cookies Policy
+            </button>
+            <span className="text-slate-700">·</span>
+            <button
+              type="button"
+              onClick={() => handleOpenPolicyModal('terms')}
+              className="hover:text-blue-400 transition-colors cursor-pointer"
+            >
+              Terms & Conditions
+            </button>
+            <span className="text-slate-700">·</span>
+            <button
+              type="button"
+              onClick={() => handleOpenPolicyModal('faq')}
+              className="hover:text-blue-400 transition-colors cursor-pointer"
+            >
+              FAQ
+            </button>
+          </div>
         </div>
       </footer>
+
+      {/* ======================================================================== */}
+      {/* POLICIES, COOKIES, TERMS & FAQ INTERACTIVE MODAL                          */}
+      {/* ======================================================================== */}
+      {activePolicyModal && (
+        <div 
+          ref={policyModalOverlayRef}
+          id="policy-modal-container"
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-start justify-center p-2 sm:p-4 md:p-6 overflow-y-auto pt-3 sm:pt-6"
+        >
+          <div className="relative w-full max-w-5xl lg:max-w-6xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 my-2 sm:my-4 flex flex-col">
+            
+            {/* Modal Header with Navigation Tabs */}
+            <div id="policy-page-header" className="bg-slate-900 text-white p-5 sm:p-6 border-b border-slate-800 shrink-0">
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center space-x-2">
+                  <ShieldCheck className="w-6 h-6 text-blue-400" />
+                  <h3 className="text-lg sm:text-xl font-black">{brandName} Compliance & Information</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActivePolicyModal(null)}
+                  className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
+                  aria-label="Close modal"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Policy Tabs */}
+              <div className="flex flex-wrap gap-2 text-xs font-bold">
+                {cmsPolicies.map((pol) => (
+                  <button
+                    key={pol.id}
+                    type="button"
+                    onClick={() => handleOpenPolicyModal(pol.slug || pol.id)}
+                    className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                      activePolicyModal === (pol.slug || pol.id) ? 'bg-blue-600 text-white shadow-xs' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {pol.title}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => handleOpenPolicyModal('faq')}
+                  className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                    activePolicyModal === 'faq' ? 'bg-blue-600 text-white shadow-xs' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                  }`}
+                >
+                  FAQ
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Body Content */}
+            <div 
+              ref={policyModalBodyRef}
+              className="p-6 sm:p-8 lg:p-10 max-h-[75vh] overflow-y-auto space-y-6 text-slate-700 text-sm leading-relaxed"
+            >
+              
+              {/* DYNAMIC CMS POLICIES */}
+              {cmsPolicies.filter(p => (p.slug === activePolicyModal || p.id === activePolicyModal)).map((policy) => (
+                <div key={policy.id} className="space-y-5 animate-in fade-in duration-200">
+                  <div className="border-b border-slate-100 pb-3">
+                    <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+                      {policy.badge || 'Official Legal Document'}
+                    </span>
+                    <h4 
+                      id="policy-page-title" 
+                      ref={policyTitleRef}
+                      tabIndex={-1}
+                      className="text-2xl font-black text-slate-900 mt-2 focus:outline-none scroll-mt-6"
+                    >
+                      {policy.title}
+                    </h4>
+                    <p className="text-xs text-slate-500 mt-1">Last Updated: {policy.lastUpdated || 'August 2026'} | Compliant with DPDP Act 2023 & ECI Mandates</p>
+                  </div>
+
+                  {policy.sections && policy.sections.length > 0 ? (
+                    policy.sections.map((sec, sIdx) => (
+                      <div key={sIdx} className="space-y-2">
+                        <h5 className="font-bold text-slate-900 text-base">{sec.heading}</h5>
+                        <p className="text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line">{sec.body}</p>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="text-xs sm:text-sm text-slate-600 whitespace-pre-line leading-relaxed">
+                      {policy.content}
+                    </div>
+                  )}
+
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl text-xs space-y-1 mt-4">
+                    <p className="font-bold text-slate-900">Official Data Privacy Officer & Compliance Desk:</p>
+                    <p>Email: <a href={`mailto:${email}`} className="text-blue-600 font-semibold">{email}</a> | Phone: {phone}</p>
+                    <p>Address: {address}</p>
+                  </div>
+                </div>
+              ))}
+
+              {/* DYNAMIC FAQ */}
+              {activePolicyModal === 'faq' && (
+                <div className="space-y-4 animate-in fade-in duration-200">
+                  <div className="border-b border-slate-100 pb-3">
+                    <h4 
+                      id="policy-page-title" 
+                      ref={policyTitleRef}
+                      tabIndex={-1}
+                      className="text-2xl font-black text-slate-900 focus:outline-none scroll-mt-6"
+                    >
+                      Frequently Asked Questions (FAQ)
+                    </h4>
+                    <p className="text-xs text-slate-500 mt-1">Super Admin Managed FAQ Knowledge Base</p>
+                  </div>
+
+                  {cmsFaqs.map((faq, idx) => (
+                    <div key={faq.id || idx} className="space-y-2 p-4 bg-slate-50 border border-slate-200 rounded-2xl">
+                      <div className="flex items-center space-x-2 text-[10px] font-bold text-blue-700">
+                        <span className="px-2 py-0.5 bg-blue-100 rounded">{faq.category || 'General'}</span>
+                        <span className="text-slate-400">Audience: {faq.audience || 'All'}</span>
+                      </div>
+                      <h5 className="font-bold text-slate-900 text-sm">{faq.question}</h5>
+                      <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-line">
+                        {faq.answer}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+            </div>
+
+            {/* Modal Footer */}
+            <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500 shrink-0">
+              <span>{brandName} Legal & Compliance Engine</span>
+              <button
+                onClick={() => setActivePolicyModal(null)}
+                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl transition-colors cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+
+          </div>
+        </div>
+      )}
 
     </div>
   );

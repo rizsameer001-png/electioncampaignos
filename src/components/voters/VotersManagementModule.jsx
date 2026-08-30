@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Users,
   Search,
@@ -14,51 +14,140 @@ import {
   Vote,
   X,
   FileSpreadsheet,
+  FileText,
   RefreshCw,
   SlidersHorizontal,
   ChevronRight,
+  ChevronLeft,
+  ChevronsLeft,
+  ChevronsRight,
   ShieldCheck,
   UserCheck,
   Eye,
   ArrowUpDown,
-  Tag
+  Tag,
+  CheckSquare,
+  Square,
+  Sparkles,
+  Heart,
+  HelpCircle,
+  ShieldAlert,
+  Flame,
+  Briefcase,
+  Layers,
+  Phone,
+  Mail,
+  Home,
+  Compass,
+  Award,
+  Archive,
+  Database,
+  Calendar,
+  Filter,
+  GitCompare
 } from 'lucide-react';
 import {
-  getStoredVoters,
-  fetchVotersAsync,
+  fetchVotersPaginated,
+  fetchAllVotersForExport,
   saveVoterRecord,
   deleteVoterRecord,
   bulkDeleteVoterRecords,
-  resetVotersData,
-  processBulkImport,
+  bulkUpdateVoterStatus,
+  bulkAssignGeography,
+  bulkAddInterests,
+  exportVotersToExcel,
+  exportVotersToCsv,
   getVoterImportTemplateCsv,
-  exportVotersToCsv
+  getVoterImportTemplateExcel,
+  fetchVoterHierarchySummary,
+  fetchVoterBackups,
+  KEY_INTERESTS_LIST,
+  STATUS_TAG_OPTIONS
 } from '../../services/voterService';
+import AiVoterSentimentAnalyzer from './AiVoterSentimentAnalyzer';
+import VoterBulkUploadModal from './VoterBulkUploadModal';
+import VoterBackupManagerModal from './VoterBackupManagerModal';
+import ConstituencyHierarchyModal from './ConstituencyHierarchyModal';
+import VoterHierarchySyncModal from './VoterHierarchySyncModal';
+import AdvancedBulkPipelineModal from './AdvancedBulkPipelineModal';
 import VoterDistributionDashboard from './VoterDistributionDashboard';
-import RealtimeVoterSearch from './RealtimeVoterSearch';
+import UniversalDataImporter from '../common/UniversalDataImporter';
+import { useToast } from '../../context/ToastContext.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 
 export default function VotersManagementModule({ selectedConstituencyName }) {
+  const {
+    showSuccess,
+    showError,
+    showInfo,
+    showWarning,
+    startProgressToast,
+    updateProgressToast,
+    completeProgressToast
+  } = useToast();
+
+  const { role, currentUser, authorizedConstituency, authorizedState, isCandidateRestricted } = useAuth();
+  const isCandidate = role === 'candidate' || isCandidateRestricted;
+  const candidateScopeConstituency = authorizedConstituency || currentUser?.constituencyName || 'Varanasi';
+
+  const [moduleTab, setModuleTab] = useState('directory'); // 'directory' | 'sentiment' | 'analytics'
+  const [sentimentTargetVoter, setSentimentTargetVoter] = useState(null);
+
+  // Paginated Voter State
   const [voters, setVoters] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Search & Filter States
+  // Pagination State (Default 10, option for 25 / 50 / 100)
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [totalVotersCount, setTotalVotersCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [serverStats, setServerStats] = useState({
+    total: 0,
+    supporters: 0,
+    undecided: 0,
+    opposition: 0,
+    influencers: 0,
+    firstTime: 0
+  });
+
+  // Search & Targeted Field Search
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchTarget, setSearchTarget] = useState('all'); // 'all' | 'name' | 'epic' | 'booth'
-  const [showDashboard, setShowDashboard] = useState(true);
-  const [constituencyFilter, setConstituencyFilter] = useState('All');
+  const [epicSearch, setEpicSearch] = useState('');
+  const [nameSearch, setNameSearch] = useState('');
+  const [phoneSearch, setPhoneSearch] = useState('');
+  const [emailSearch, setEmailSearch] = useState('');
+  const [showAdvancedSearch, setShowAdvancedSearch] = useState(false);
+
+  // Geographic Filter States
+  const [stateFilter, setStateFilter] = useState(isCandidate ? (authorizedState || 'Uttar Pradesh') : 'All');
+  const [constituencyFilter, setConstituencyFilter] = useState(
+    isCandidate ? candidateScopeConstituency : (selectedConstituencyName || 'All')
+  );
   const [assemblyFilter, setAssemblyFilter] = useState('All');
   const [wardFilter, setWardFilter] = useState('All');
   const [boothFilter, setBoothFilter] = useState('All');
-  const [casteFilter, setCasteFilter] = useState('All');
-  const [supportFilter, setSupportFilter] = useState('All');
-  const [statusFilter, setStatusFilter] = useState('All');
 
-  // View & Table Selection
-  const [viewMode, setViewMode] = useState('table'); // 'table' | 'cards'
+  // Status & Key Interests Filter
+  const [statusTagFilter, setStatusTagFilter] = useState('All');
+  const [selectedInterestFilter, setSelectedInterestFilter] = useState('All');
+  const [genderFilter, setGenderFilter] = useState('All');
+
+  // UI Views & Selection
+  const [showDashboard, setShowDashboard] = useState(true);
   const [selectedVoterIds, setSelectedVoterIds] = useState([]);
-  const [activeVoterDetails, setActiveVoterDetails] = useState(null);
+
+  // Modals
+  const [showBulkUploadModal, setShowBulkUploadModal] = useState(false);
+  const [showBackupModal, setShowBackupModal] = useState(false);
+  const [showHierarchyModal, setShowHierarchyModal] = useState(false);
+  const [showHierarchySyncModal, setShowHierarchySyncModal] = useState(false);
+  const [showAdvancedPipelineModal, setShowAdvancedPipelineModal] = useState(false);
+  const [backupCount, setBackupCount] = useState(0);
+  const [hierarchySummary, setHierarchySummary] = useState(null);
 
   // Single Voter Create / Edit Modal
   const [showVoterModal, setShowVoterModal] = useState(false);
@@ -72,174 +161,191 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
     gender: 'Male',
     phone: '',
     email: '',
+    state: 'Uttar Pradesh',
     constituency_name: selectedConstituencyName || 'Varanasi',
-    assembly_name: 'Varanasi Cantt Assembly 388',
+    assembly_name: 'Varanasi Cantt Assembly (AC-388)',
     ward: 'Ward #14 Dashaswamedh',
     booth_id: 'Booth #42 - Govt Inter College',
+    booth_number: 42,
+    locality: 'Dashaswamedh Market',
+    pincode: '221001',
     caste_community_tag: 'Handloom Artisan / OBC',
+    status_tag: 'Supporter',
     support_likelihood: 'Strong Supporter',
+    key_interests: ['🧵 Handloom & Small Business', '⚡ Power & Solar Subsidy'],
     voter_status: 'Active',
     last_contacted_date: new Date().toISOString().slice(0, 10),
     key_demands: ''
   });
 
-  // Bulk Upload Modal
-  const [showBulkModal, setShowBulkModal] = useState(false);
-  const [bulkStep, setBulkStep] = useState(1); // 1: Paste/Upload, 2: Map Columns, 3: Result Audit
-  const [rawCsvInput, setRawCsvInput] = useState('');
-  const [parsedHeaders, setParsedHeaders] = useState([]);
-  const [parsedRows, setParsedRows] = useState([]);
-  const [columnMap, setColumnMap] = useState({});
-  const [bulkAuditResult, setBulkAuditResult] = useState(null);
+  // Bulk Actions State
+  const [showBulkGeoModal, setShowBulkGeoModal] = useState(false);
+  const [bulkGeoForm, setBulkGeoForm] = useState({
+    ward: 'Ward #14 Dashaswamedh',
+    booth_id: 'Booth #42 - Govt Inter College',
+    locality: '',
+    pincode: '221001'
+  });
 
-  // Sync selectedConstituencyName if passed
+  const [showBulkInterestModal, setShowBulkInterestModal] = useState(false);
+  const [bulkInterestTag, setBulkInterestTag] = useState(KEY_INTERESTS_LIST[0]);
+
+  // Sync selectedConstituencyName if passed from parent
   useEffect(() => {
     if (selectedConstituencyName && selectedConstituencyName !== 'All') {
       setConstituencyFilter(selectedConstituencyName);
     }
   }, [selectedConstituencyName]);
 
-  // Load voters on mount
+  // Load backups count and hierarchy meta on mount
   useEffect(() => {
-    loadVoters();
-  }, []);
+    loadMetaInfo();
+  }, [constituencyFilter]);
 
-  const loadVoters = async () => {
-    setLoading(true);
-    // Instant initial render from cache
-    const initialData = getStoredVoters();
-    setVoters(initialData);
-    setLoading(false);
-
-    // Fetch refreshed list from Neon PostgreSQL
+  const loadMetaInfo = async () => {
     try {
-      const refreshedData = await fetchVotersAsync();
-      if (refreshedData && Array.isArray(refreshedData)) {
-        setVoters(refreshedData);
+      const backups = await fetchVoterBackups();
+      if (Array.isArray(backups)) {
+        setBackupCount(backups.length);
       }
-    } catch (err) {
-      console.warn('Neon DB load error, using cached voters:', err);
+      const hier = await fetchVoterHierarchySummary(constituencyFilter === 'All' ? '' : constituencyFilter);
+      if (hier) {
+        setHierarchySummary(hier);
+      }
+    } catch (e) {
+      console.warn('Meta info loading notice:', e);
     }
   };
 
-  // Extract unique dynamic filter options
-  const constituencyOptions = useMemo(() => {
-    const set = new Set(voters.map(v => v.constituency_name).filter(Boolean));
-    return ['All', ...Array.from(set)];
-  }, [voters]);
+  // Main Data Query Function (Paginated Server-Side)
+  const loadPaginatedVoters = useCallback(async () => {
+    setLoading(true);
+    try {
+      const queryParams = {
+        page: currentPage,
+        limit: pageSize,
+        search: searchQuery.trim(),
+        epicNo: epicSearch.trim(),
+        name: nameSearch.trim(),
+        phone: phoneSearch.trim(),
+        email: emailSearch.trim(),
+        state: stateFilter !== 'All' ? stateFilter : '',
+        constituency: constituencyFilter !== 'All' ? constituencyFilter : '',
+        ac: assemblyFilter !== 'All' ? assemblyFilter : '',
+        ward: wardFilter !== 'All' ? wardFilter : '',
+        booth: boothFilter !== 'All' ? boothFilter : '',
+        statusTag: statusTagFilter !== 'All' ? statusTagFilter : '',
+        gender: genderFilter !== 'All' ? genderFilter : ''
+      };
 
-  const assemblyOptions = useMemo(() => {
-    let filtered = voters;
-    if (constituencyFilter !== 'All') {
-      filtered = filtered.filter(v => v.constituency_name === constituencyFilter);
-    }
-    const set = new Set(filtered.map(v => v.assembly_name).filter(Boolean));
-    return ['All', ...Array.from(set)];
-  }, [voters, constituencyFilter]);
-
-  const wardOptions = useMemo(() => {
-    let filtered = voters;
-    if (constituencyFilter !== 'All') filtered = filtered.filter(v => v.constituency_name === constituencyFilter);
-    if (assemblyFilter !== 'All') filtered = filtered.filter(v => v.assembly_name === assemblyFilter);
-    const set = new Set(filtered.map(v => v.ward).filter(Boolean));
-    return ['All', ...Array.from(set)];
-  }, [voters, constituencyFilter, assemblyFilter]);
-
-  const boothOptions = useMemo(() => {
-    let filtered = voters;
-    if (constituencyFilter !== 'All') filtered = filtered.filter(v => v.constituency_name === constituencyFilter);
-    if (assemblyFilter !== 'All') filtered = filtered.filter(v => v.assembly_name === assemblyFilter);
-    if (wardFilter !== 'All') filtered = filtered.filter(v => v.ward === wardFilter);
-    const set = new Set(filtered.map(v => v.booth_id).filter(Boolean));
-    return ['All', ...Array.from(set)];
-  }, [voters, constituencyFilter, assemblyFilter, wardFilter]);
-
-  const casteOptions = useMemo(() => {
-    const set = new Set(voters.map(v => v.caste_community_tag).filter(Boolean));
-    return ['All', ...Array.from(set)];
-  }, [voters]);
-
-  // Filtered Voters Output
-  const filteredVoters = useMemo(() => {
-    return voters.filter(v => {
-      // Real-Time Search Filtering
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const nameVal = (v.name || '').toLowerCase();
-        const epicVal = (v.epic_No || '').toLowerCase();
-        const cardVal = (v.epic_card_no || '').toLowerCase();
-        const boothVal = (v.booth_id || '').toLowerCase();
-        const wardVal = (v.ward || '').toLowerCase();
-        const phoneVal = (v.phone || '').toLowerCase();
-        const demandsVal = (v.key_demands || '').toLowerCase();
-
-        if (searchTarget === 'name') {
-          if (!nameVal.includes(q)) return false;
-        } else if (searchTarget === 'epic') {
-          if (!epicVal.includes(q) && !cardVal.includes(q)) return false;
-        } else if (searchTarget === 'booth') {
-          if (!boothVal.includes(q)) return false;
-        } else {
-          // 'all'
-          const matchAny =
-            nameVal.includes(q) ||
-            epicVal.includes(q) ||
-            cardVal.includes(q) ||
-            boothVal.includes(q) ||
-            wardVal.includes(q) ||
-            phoneVal.includes(q) ||
-            demandsVal.includes(q);
-          if (!matchAny) return false;
+      const result = await fetchVotersPaginated(queryParams);
+      if (result && Array.isArray(result.voters)) {
+        setVoters(result.voters);
+        setTotalVotersCount(result.total || result.voters.length);
+        setTotalPages(result.totalPages || 1);
+        if (result.stats) {
+          setServerStats(result.stats);
         }
       }
+    } catch (err) {
+      console.error('Failed to load paginated voters:', err);
+      notifyError('Failed to fetch voter records from server.');
+    } finally {
+      setLoading(false);
+    }
+  }, [
+    currentPage,
+    pageSize,
+    searchQuery,
+    epicSearch,
+    nameSearch,
+    phoneSearch,
+    emailSearch,
+    stateFilter,
+    constituencyFilter,
+    assemblyFilter,
+    wardFilter,
+    boothFilter,
+    statusTagFilter,
+    genderFilter
+  ]);
 
-      if (constituencyFilter !== 'All' && v.constituency_name !== constituencyFilter) return false;
-      if (assemblyFilter !== 'All' && v.assembly_name !== assemblyFilter) return false;
-      if (wardFilter !== 'All' && v.ward !== wardFilter) return false;
-      if (boothFilter !== 'All' && v.booth_id !== boothFilter) return false;
-      if (casteFilter !== 'All' && v.caste_community_tag !== casteFilter) return false;
-      if (supportFilter !== 'All' && v.support_likelihood !== supportFilter) return false;
-      if (statusFilter !== 'All' && v.voter_status !== statusFilter) return false;
+  // Debounced auto-load when filters or search query change
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadPaginatedVoters();
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [loadPaginatedVoters]);
 
-      return true;
-    });
-  }, [voters, searchQuery, searchTarget, constituencyFilter, assemblyFilter, wardFilter, boothFilter, casteFilter, supportFilter, statusFilter]);
+  // Reset page to 1 when filters or search change
+  const handleFilterChange = (setter, value) => {
+    setter(value);
+    setCurrentPage(1);
+  };
 
-  // Electorate Stats
-  const stats = useMemo(() => {
-    const total = filteredVoters.length;
-    const strongSupporters = filteredVoters.filter(v => v.support_likelihood === 'Strong Supporter').length;
-    const leanSupporters = filteredVoters.filter(v => v.support_likelihood === 'Lean Supporter').length;
-    const undecided = filteredVoters.filter(v => v.support_likelihood === 'Undecided').length;
-    const opposers = filteredVoters.filter(v => v.support_likelihood === 'Opposer' || v.support_likelihood === 'Strong Opposer').length;
-    const activeVoters = filteredVoters.filter(v => v.voter_status === 'Active' || v.voter_status === 'New Registration').length;
-
-    return {
-      total,
-      strongSupporters,
-      strongPct: total > 0 ? Math.round((strongSupporters / total) * 100) : 0,
-      leanSupporters,
-      leanPct: total > 0 ? Math.round((leanSupporters / total) * 100) : 0,
-      undecided,
-      undecidedPct: total > 0 ? Math.round((undecided / total) * 100) : 0,
-      opposers,
-      opposerPct: total > 0 ? Math.round((opposers / total) * 100) : 0,
-      activeVoters
-    };
-  }, [filteredVoters]);
-
-  // Notification helpers
   const notifySuccess = (msg) => {
     setSuccessMsg(msg);
+    showSuccess('Operation Succeeded', msg);
     setTimeout(() => setSuccessMsg(''), 4000);
   };
 
   const notifyError = (msg) => {
     setErrorMsg(msg);
+    showError('Operation Alert', msg);
     setTimeout(() => setErrorMsg(''), 4000);
   };
 
-  // Open Create Modal
+  // Geographic Hierarchical Options (derived from hierarchySummary or active state)
+  const stateOptions = useMemo(() => {
+    return ['All', 'Uttar Pradesh', 'Delhi NCR', 'Bihar', 'Maharashtra', 'Karnataka', 'West Bengal'];
+  }, []);
+
+  const constituencyOptions = useMemo(() => {
+    return ['All', 'Varanasi', 'South Delhi', 'Lucknow', 'Gorakhpur', 'Patna Sahib', 'Mumbai North'];
+  }, []);
+
+  const assemblyOptions = useMemo(() => {
+    if (hierarchySummary && hierarchySummary.assemblies) {
+      return ['All', ...hierarchySummary.assemblies.map(a => a.name)];
+    }
+    return [
+      'All',
+      'Varanasi Cantt Assembly (AC-388)',
+      'Varanasi South Assembly (AC-389)',
+      'Varanasi North Assembly (AC-390)',
+      'Rohaniya Assembly (AC-387)',
+      'Sevapuri Assembly (AC-391)',
+      'Kalka Ji Assembly (AC-51)'
+    ];
+  }, [hierarchySummary]);
+
+  const wardOptions = useMemo(() => {
+    return [
+      'All',
+      'Ward #14 Dashaswamedh',
+      'Ward #08 Godowlia',
+      'Ward #22 Bhelupur',
+      'Ward #14 Assi',
+      'Ward #35 Sigra',
+      'Ward #67 Chittaranjan Park',
+      'Ward #68 Greater Kailash'
+    ];
+  }, []);
+
+  const boothOptions = useMemo(() => {
+    return [
+      'All',
+      'Booth #42 - Govt Inter College',
+      'Booth #18 - Bengali Tola School',
+      'Booth #09 - Bhelupur Community Hall',
+      'Booth #42 - Govt Primary School, Assi Ghat',
+      'Booth #12 - CR Park Boys School',
+      'Booth #05 - GK Community Hall'
+    ];
+  }, []);
+
+  // Open Create Form
   const handleOpenCreateModal = () => {
     setIsEditing(false);
     setVoterForm({
@@ -251,12 +357,18 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
       gender: 'Male',
       phone: '',
       email: '',
+      state: stateFilter !== 'All' ? stateFilter : 'Uttar Pradesh',
       constituency_name: constituencyFilter !== 'All' ? constituencyFilter : (selectedConstituencyName || 'Varanasi'),
-      assembly_name: assemblyFilter !== 'All' ? assemblyFilter : 'Varanasi Cantt Assembly 388',
+      assembly_name: assemblyFilter !== 'All' ? assemblyFilter : 'Varanasi Cantt Assembly (AC-388)',
       ward: wardFilter !== 'All' ? wardFilter : 'Ward #14 Dashaswamedh',
       booth_id: boothFilter !== 'All' ? boothFilter : 'Booth #42 - Govt Inter College',
-      caste_community_tag: 'Handloom Artisan / OBC',
+      booth_number: 42,
+      locality: '',
+      pincode: '221001',
+      caste_community_tag: 'General / Resident',
+      status_tag: 'Supporter',
       support_likelihood: 'Strong Supporter',
+      key_interests: ['🧵 Handloom & Small Business', '⚡ Power & Solar Subsidy'],
       voter_status: 'Active',
       last_contacted_date: new Date().toISOString().slice(0, 10),
       key_demands: ''
@@ -264,966 +376,1739 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
     setShowVoterModal(true);
   };
 
-  // Open Edit Modal
+  // Open Edit Form
   const handleOpenEditModal = (voter) => {
     setIsEditing(true);
-    setVoterForm({ ...voter });
+    setVoterForm({
+      id: voter.id,
+      name: voter.name || '',
+      epic_No: voter.epic_No || voter.epic_no || '',
+      epic_card_no: voter.epic_card_no || '',
+      age: voter.age || 35,
+      gender: voter.gender || 'Male',
+      phone: voter.phone || '',
+      email: voter.email || '',
+      state: voter.state || 'Uttar Pradesh',
+      constituency_name: voter.constituency_name || 'Varanasi',
+      assembly_name: voter.assembly_name || 'Varanasi Cantt Assembly (AC-388)',
+      ward: voter.ward || 'Ward #14 Dashaswamedh',
+      booth_id: voter.booth_id || 'Booth #42 - Govt Inter College',
+      booth_number: voter.booth_number || 42,
+      locality: voter.locality || '',
+      pincode: voter.pincode || '221001',
+      caste_community_tag: voter.caste_community_tag || 'General / Resident',
+      status_tag: voter.status_tag || 'Undecided',
+      support_likelihood: voter.support_likelihood || 'Strong Supporter',
+      key_interests: Array.isArray(voter.key_interests) ? voter.key_interests : ['🧵 Handloom & Small Business'],
+      voter_status: voter.voter_status || 'Active',
+      last_contacted_date: voter.last_contacted_date || new Date().toISOString().slice(0, 10),
+      key_demands: voter.key_demands || ''
+    });
     setShowVoterModal(true);
   };
 
-  // Save Single Voter
-  const handleSaveVoter = (e) => {
+  // Save single record
+  const handleSaveVoter = async (e) => {
     e.preventDefault();
-    if (!voterForm.name || !voterForm.epic_No) {
-      notifyError('Voter Name and EPIC No. are required.');
+    if (!voterForm.name.trim()) {
+      notifyError('Please enter a constituent name.');
       return;
     }
 
-    try {
-      const { record, isUpdate } = saveVoterRecord(voterForm);
-      loadVoters();
+    const res = saveVoterRecord(voterForm);
+    if (res.success) {
       setShowVoterModal(false);
-      notifySuccess(
-        isUpdate
-          ? `Updated Voter Record: ${record.name} (EPIC: ${record.epic_No})`
-          : `Created New Voter Record: ${record.name} (EPIC: ${record.epic_No})`
-      );
-    } catch (err) {
-      notifyError(`Save failed: ${err.message}`);
+      notifySuccess(isEditing ? `Updated record for ${voterForm.name}` : `Added ${voterForm.name} to voter database.`);
+      await loadPaginatedVoters();
+      loadMetaInfo();
     }
   };
 
-  // Delete Single Voter
-  const handleDeleteVoter = (voterId, voterName) => {
-    if (window.confirm(`Are you sure you want to delete voter ${voterName} (${voterId})?`)) {
-      deleteVoterRecord(voterId);
-      loadVoters();
-      setSelectedVoterIds(prev => prev.filter(id => id !== voterId));
-      notifySuccess(`Deleted voter ${voterName}`);
+  // Delete single record
+  const handleDeleteVoter = async (id, name) => {
+    if (window.confirm(`Are you sure you want to delete constituent "${name}"?`)) {
+      deleteVoterRecord(id);
+      setSelectedVoterIds(prev => prev.filter(vId => vId !== id));
+      notifySuccess(`Deleted record for ${name}`);
+      await loadPaginatedVoters();
+      loadMetaInfo();
     }
   };
 
-  // Bulk Delete
-  const handleBulkDelete = () => {
-    if (selectedVoterIds.length === 0) return;
-    if (window.confirm(`Are you sure you want to delete ${selectedVoterIds.length} selected voter records?`)) {
-      bulkDeleteVoterRecords(selectedVoterIds);
-      loadVoters();
-      setSelectedVoterIds([]);
-      notifySuccess(`Successfully deleted ${selectedVoterIds.length} voter records.`);
-    }
+  // 1-Click Inline Status Switcher (Supporter <-> Undecided <-> Opposition)
+  const handleInlineStatusToggle = async (voter, e) => {
+    e.stopPropagation();
+    const current = voter.status_tag || 'Undecided';
+    let nextStatus = 'Supporter';
+    if (current === 'Supporter') nextStatus = 'Undecided';
+    else if (current === 'Undecided') nextStatus = 'Opposition';
+    else if (current === 'Opposition') nextStatus = 'Supporter';
+
+    bulkUpdateVoterStatus([voter.id], nextStatus);
+    notifySuccess(`Updated ${voter.name} status to "${nextStatus}"`);
+    await loadPaginatedVoters();
   };
 
-  // Selection Checkboxes
-  const handleToggleSelectAll = (e) => {
-    if (e.target.checked) {
-      setSelectedVoterIds(filteredVoters.map(v => v.id));
+  // Toggle Interest Tag in Create/Edit Form
+  const toggleInterestInForm = (interestTag) => {
+    const current = voterForm.key_interests || [];
+    if (current.includes(interestTag)) {
+      setVoterForm({ ...voterForm, key_interests: current.filter(t => t !== interestTag) });
     } else {
-      setSelectedVoterIds([]);
+      setVoterForm({ ...voterForm, key_interests: [...current, interestTag] });
     }
   };
 
-  const handleToggleSelectOne = (id) => {
-    setSelectedVoterIds(prev =>
-      prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]
+  // Selection Checkbox Handlers (Current Page Only)
+  const handleSelectAllOnPage = () => {
+    const pageIds = voters.map(v => v.id);
+    const allSelected = pageIds.every(id => selectedVoterIds.includes(id));
+    if (allSelected) {
+      setSelectedVoterIds(prev => prev.filter(id => !pageIds.includes(id)));
+    } else {
+      setSelectedVoterIds(prev => Array.from(new Set([...prev, ...pageIds])));
+    }
+  };
+
+  const handleToggleSelectOne = (id, e) => {
+    e.stopPropagation();
+    if (selectedVoterIds.includes(id)) {
+      setSelectedVoterIds(prev => prev.filter(vId => vId !== id));
+    } else {
+      setSelectedVoterIds(prev => [...prev, id]);
+    }
+  };
+
+  // Bulk Actions
+  const handleBulkStatusChange = async (newStatus) => {
+    if (selectedVoterIds.length === 0) return;
+    bulkUpdateVoterStatus(selectedVoterIds, newStatus);
+    notifySuccess(`Marked ${selectedVoterIds.length} constituents as "${newStatus}"!`);
+    setSelectedVoterIds([]);
+    await loadPaginatedVoters();
+  };
+
+  const handleBulkGeoSave = async (e) => {
+    e.preventDefault();
+    if (selectedVoterIds.length === 0) return;
+    bulkAssignGeography(selectedVoterIds, bulkGeoForm);
+    setShowBulkGeoModal(false);
+    notifySuccess(`Assigned Geography (Ward: ${bulkGeoForm.ward}) to ${selectedVoterIds.length} constituents.`);
+    setSelectedVoterIds([]);
+    await loadPaginatedVoters();
+  };
+
+  const handleBulkAddInterest = async () => {
+    if (selectedVoterIds.length === 0) return;
+    bulkAddInterests(selectedVoterIds, [bulkInterestTag]);
+    setShowBulkInterestModal(false);
+    notifySuccess(`Tagged "${bulkInterestTag}" to ${selectedVoterIds.length} constituents.`);
+    setSelectedVoterIds([]);
+    await loadPaginatedVoters();
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedVoterIds.length === 0) return;
+    if (window.confirm(`Are you sure you want to delete ${selectedVoterIds.length} selected constituents?`)) {
+      bulkDeleteVoterRecords(selectedVoterIds);
+      setSelectedVoterIds([]);
+      notifySuccess(`Deleted ${selectedVoterIds.length} constituents.`);
+      await loadPaginatedVoters();
+      loadMetaInfo();
+    }
+  };
+
+  // Complete Export Handlers (Excel & CSV)
+  const handleExportFullExcel = async () => {
+    setExporting(true);
+    const toastId = startProgressToast({
+      title: 'Exporting Voter Records (Excel)',
+      stage: 'Querying voters from database...',
+      initialProgress: 20
+    });
+
+    try {
+      const queryParams = {
+        search: searchQuery.trim(),
+        epicNo: epicSearch.trim(),
+        name: nameSearch.trim(),
+        phone: phoneSearch.trim(),
+        email: emailSearch.trim(),
+        state: stateFilter !== 'All' ? stateFilter : '',
+        constituency: constituencyFilter !== 'All' ? constituencyFilter : '',
+        ac: assemblyFilter !== 'All' ? assemblyFilter : '',
+        ward: wardFilter !== 'All' ? wardFilter : '',
+        booth: boothFilter !== 'All' ? boothFilter : '',
+        statusTag: statusTagFilter !== 'All' ? statusTagFilter : ''
+      };
+      
+      updateProgressToast(toastId, {
+        progress: 55,
+        stage: 'Formatting electorate columns and sheets in .xlsx...'
+      });
+
+      const allVoters = await fetchAllVotersForExport(queryParams);
+      exportVotersToExcel(allVoters);
+
+      updateProgressToast(toastId, {
+        progress: 100,
+        stage: 'Excel workbook generated successfully'
+      });
+
+      completeProgressToast(toastId, {
+        title: 'Excel Export Completed',
+        message: `Successfully generated Excel workbook with ${allVoters.length.toLocaleString()} voter records.`,
+        type: 'success'
+      });
+
+      notifySuccess(`Exported ${allVoters.length} voters to Excel (.xlsx) successfully!`);
+    } catch (err) {
+      completeProgressToast(toastId, {
+        title: 'Export Failed',
+        message: err.message,
+        type: 'error'
+      });
+      showError('Export Failed', err.message);
+      notifyError(`Export failed: ${err.message}`);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleExportFullCsv = async () => {
+    setExporting(true);
+    const toastId = startProgressToast({
+      title: 'Exporting Voter Records (CSV)',
+      stage: 'Querying voters from database...',
+      initialProgress: 20
+    });
+
+    try {
+      const queryParams = {
+        search: searchQuery.trim(),
+        epicNo: epicSearch.trim(),
+        name: nameSearch.trim(),
+        phone: phoneSearch.trim(),
+        email: emailSearch.trim(),
+        state: stateFilter !== 'All' ? stateFilter : '',
+        constituency: constituencyFilter !== 'All' ? constituencyFilter : '',
+        ac: assemblyFilter !== 'All' ? assemblyFilter : '',
+        ward: wardFilter !== 'All' ? wardFilter : '',
+        booth: boothFilter !== 'All' ? boothFilter : '',
+        statusTag: statusTagFilter !== 'All' ? statusTagFilter : ''
+      };
+
+      updateProgressToast(toastId, {
+        progress: 60,
+        stage: 'Formatting comma-separated values (.csv)...'
+      });
+
+      const allVoters = await fetchAllVotersForExport(queryParams);
+      exportVotersToCsv(allVoters);
+
+      completeProgressToast(toastId, {
+        title: 'CSV Export Completed',
+        message: `Generated CSV file with ${allVoters.length.toLocaleString()} voter records.`,
+        type: 'success'
+      });
+
+      notifySuccess(`Exported ${allVoters.length} voters to CSV (.csv) successfully!`);
+    } catch (err) {
+      completeProgressToast(toastId, {
+        title: 'Export Failed',
+        message: err.message,
+        type: 'error'
+      });
+      showError('Export Failed', err.message);
+      notifyError(`Export failed: ${err.message}`);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  // Helper for Status Tag styling
+  const getStatusBadge = (tag) => {
+    const normalized = tag || 'Undecided';
+    if (normalized === 'Supporter') {
+      return (
+        <span className="px-2.5 py-1 rounded-md text-[11px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center space-x-1">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
+          <span>Supporter</span>
+        </span>
+      );
+    }
+    if (normalized === 'Undecided') {
+      return (
+        <span className="px-2.5 py-1 rounded-md text-[11px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 flex items-center space-x-1">
+          <HelpCircle className="w-3 h-3 text-amber-600" />
+          <span>Undecided</span>
+        </span>
+      );
+    }
+    if (normalized === 'Opposition') {
+      return (
+        <span className="px-2.5 py-1 rounded-md text-[11px] font-black uppercase tracking-wider bg-rose-100 text-rose-800 border border-rose-300 flex items-center space-x-1">
+          <ShieldAlert className="w-3 h-3 text-rose-600" />
+          <span>Opposition</span>
+        </span>
+      );
+    }
+    if (normalized === 'First-Time Voter') {
+      return (
+        <span className="px-2.5 py-1 rounded-md text-[11px] font-black uppercase tracking-wider bg-purple-100 text-purple-800 border border-purple-300 flex items-center space-x-1">
+          <Sparkles className="w-3 h-3 text-purple-600" />
+          <span>First-Time</span>
+        </span>
+      );
+    }
+    return (
+      <span className="px-2.5 py-1 rounded-md text-[11px] font-black uppercase tracking-wider bg-blue-100 text-blue-800 border border-blue-300 flex items-center space-x-1">
+        <Award className="w-3 h-3 text-blue-600" />
+        <span>Influencer</span>
+      </span>
     );
   };
 
-  // Template Download
-  const handleDownloadTemplate = () => {
-    const csvContent = getVoterImportTemplateCsv();
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', 'Voter_Import_Template_Constituency_Intel.csv');
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    notifySuccess('Downloaded Voter Import Template CSV');
-  };
-
-  // Export Voters
-  const handleExportVoters = () => {
-    const csvContent = exportVotersToCsv(filteredVoters);
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `Voters_Directory_Export_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    notifySuccess(`Exported ${filteredVoters.length} voter records to CSV.`);
-  };
-
-  // Parse Raw CSV Text in Bulk Upload Modal Step 1 -> Step 2
-  const handleParseCsvForMapping = () => {
-    if (!rawCsvInput || !rawCsvInput.trim()) {
-      notifyError('Please paste CSV text or select a CSV/Excel file.');
-      return;
-    }
-
-    try {
-      const lines = rawCsvInput.trim().split(/\r?\n/);
-      if (lines.length < 2) {
-        notifyError('CSV must contain at least a header row and 1 data row.');
-        return;
-      }
-
-      // Simple CSV Line Splitter handling quotes
-      const splitCsvLine = (line) => {
-        const result = [];
-        let cur = '';
-        let inQuotes = false;
-        for (let i = 0; i < line.length; i++) {
-          const char = line[i];
-          if (char === '"') {
-            inQuotes = !inQuotes;
-          } else if (char === ',' && !inQuotes) {
-            result.push(cur.trim());
-            cur = '';
-          } else {
-            cur += char;
-          }
-        }
-        result.push(cur.trim());
-        return result;
-      };
-
-      const headers = splitCsvLine(lines[0]).map(h => h.replace(/^["']|["']$/g, ''));
-      setParsedHeaders(headers);
-
-      const rows = [];
-      for (let i = 1; i < lines.length; i++) {
-        if (!lines[i].trim()) continue;
-        const vals = splitCsvLine(lines[i]).map(v => v.replace(/^["']|["']$/g, ''));
-        const rowObj = {};
-        headers.forEach((h, idx) => {
-          rowObj[h] = vals[idx] !== undefined ? vals[idx] : '';
-        });
-        rows.push(rowObj);
-      }
-      setParsedRows(rows);
-
-      // Auto-detect Column Mapping
-      const initialMap = {};
-      const targetFields = [
-        { key: 'epic_No', matchers: ['epic', 'epic_no', 'epic no', 'epic number', 'voter id', 'card no'] },
-        { key: 'name', matchers: ['name', 'voter name', 'voter_name', 'full name', 'elector name'] },
-        { key: 'epic_card_no', matchers: ['epic card no', 'card_no', 'epic_card', 'physical card'] },
-        { key: 'age', matchers: ['age', 'voter age'] },
-        { key: 'gender', matchers: ['gender', 'sex'] },
-        { key: 'phone', matchers: ['phone', 'mobile', 'contact'] },
-        { key: 'email', matchers: ['email', 'mail'] },
-        { key: 'constituency_name', matchers: ['constituency', 'constituency name', 'constituency_name'] },
-        { key: 'assembly_name', matchers: ['assembly', 'assembly_name', 'assembly name', 'vidhan sabha'] },
-        { key: 'ward', matchers: ['ward', 'ward name', 'ward_no'] },
-        { key: 'booth_id', matchers: ['booth', 'booth_id', 'booth id', 'polling booth', 'booth name'] },
-        { key: 'caste_community_tag', matchers: ['caste', 'community', 'caste_community_tag', 'category'] },
-        { key: 'support_likelihood', matchers: ['support', 'likelihood', 'support_likelihood', 'inclination'] },
-        { key: 'voter_status', matchers: ['status', 'voter_status', 'condition'] },
-        { key: 'last_contacted_date', matchers: ['last_contacted', 'last contacted', 'contact date'] },
-        { key: 'key_demands', matchers: ['demands', 'key_demands', 'issues', 'notes'] }
-      ];
-
-      targetFields.forEach(tf => {
-        const foundHeader = headers.find(h => {
-          const lowerH = h.toLowerCase().trim();
-          return tf.matchers.some(m => lowerH === m || lowerH.includes(m));
-        });
-        if (foundHeader) {
-          initialMap[tf.key] = foundHeader;
-        }
-      });
-
-      setColumnMap(initialMap);
-      setBulkStep(2); // Move to Column Mapping Step
-    } catch (err) {
-      notifyError(`Parsing failed: ${err.message}`);
-    }
-  };
-
-  // Confirm Import Step 2 -> Step 3
-  const handleExecuteBulkImport = () => {
-    if (!columnMap.epic_No && !columnMap.name) {
-      notifyError('Mapping error: Please map at least EPIC No. or Voter Name column.');
-      return;
-    }
-
-    const result = processBulkImport(parsedRows, columnMap);
-    setBulkAuditResult(result);
-    setBulkStep(3);
-    loadVoters();
-    notifySuccess(`Bulk Import Complete: ${result.createdCount} Created, ${result.updatedCount} Updated.`);
-  };
-
-  // Helper colors for support likelihood
-  const getSupportBadgeClass = (likelihood) => {
-    switch (likelihood) {
-      case 'Strong Supporter':
-        return 'bg-emerald-100 text-emerald-800 border-emerald-300 font-extrabold';
-      case 'Lean Supporter':
-        return 'bg-blue-100 text-blue-800 border-blue-300 font-bold';
-      case 'Undecided':
-        return 'bg-amber-100 text-amber-800 border-amber-300 font-bold';
-      case 'Opposer':
-      case 'Strong Opposer':
-        return 'bg-rose-100 text-rose-800 border-rose-300 font-bold';
-      default:
-        return 'bg-slate-100 text-slate-700 border-slate-300';
-    }
-  };
-
-  const getStatusBadgeClass = (status) => {
-    switch (status) {
-      case 'Active':
-        return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-      case 'Shifted / Outstation':
-        return 'bg-purple-50 text-purple-700 border-purple-200';
-      case 'Deceased':
-        return 'bg-slate-200 text-slate-800 border-slate-300 line-through';
-      case 'NRI Voter':
-        return 'bg-indigo-50 text-indigo-700 border-indigo-200';
-      case 'New Registration':
-        return 'bg-blue-50 text-blue-700 border-blue-200';
-      default:
-        return 'bg-slate-100 text-slate-600 border-slate-200';
-    }
-  };
+  const isCurrentPageAllSelected = voters.length > 0 && voters.every(v => selectedVoterIds.includes(v.id));
 
   return (
-    <div className="space-y-5">
-      {/* Notifications */}
+    <div className="space-y-6">
+      {/* Toast Notifications */}
       {successMsg && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs font-bold text-emerald-800 flex items-center space-x-2 animate-in fade-in">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+        <div className="fixed top-4 right-4 z-50 bg-emerald-700 text-white px-5 py-3 rounded-xl shadow-xl flex items-center space-x-3 text-sm font-semibold animate-fade-in border border-emerald-500">
+          <CheckCircle2 className="w-5 h-5 text-emerald-200 shrink-0" />
           <span>{successMsg}</span>
         </div>
       )}
       {errorMsg && (
-        <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs font-bold text-rose-800 flex items-center space-x-2 animate-in fade-in">
-          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+        <div className="fixed top-4 right-4 z-50 bg-rose-700 text-white px-5 py-3 rounded-xl shadow-xl flex items-center space-x-3 text-sm font-semibold animate-fade-in border border-rose-500">
+          <AlertCircle className="w-5 h-5 text-rose-200 shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
 
-      {/* Header Banner */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center space-x-2">
-            <Users className="w-6 h-6 text-blue-600" />
-            <h2 className="text-lg font-black text-slate-900">Voters Management Directory</h2>
-            <span className="px-2.5 py-0.5 bg-blue-100 text-blue-800 text-[10px] font-bold rounded-full uppercase tracking-wider">
-              Constituency Intelligence Engine
-            </span>
+      {/* Main Top Banner */}
+      <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white p-6 rounded-2xl border border-slate-800 shadow-lg relative overflow-hidden">
+        <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-blue-500/20 via-transparent to-transparent pointer-events-none" />
+
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
+          <div className="space-y-2">
+            <div className="inline-flex items-center space-x-2 px-3 py-1 bg-blue-500/20 text-blue-300 rounded-full text-xs font-bold uppercase tracking-wider border border-blue-500/30">
+              <Vote className="w-3.5 h-3.5" />
+              <span>Voters Management & Constituent Intelligence Engine</span>
+            </div>
+            <h1 className="text-2xl lg:text-3xl font-black text-white tracking-tight">
+              Electorate Intelligence & Geographic Canvassing
+            </h1>
+            <p className="text-sm text-slate-300 max-w-2xl">
+              Manage constituency voter rolls with server-side 10/25 pagination, PC/AC/Ward/Booth mapping, date-stamped Excel/CSV backups, and real-time search across EPIC, Name, Email, and Phone.
+            </p>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Bulk import, match voters by EPIC No + Name, map Ward/Booth hierarchy, track community tags & support likelihood
-          </p>
+
+          {/* Action Toolbar */}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Add Constituent */}
+            <button
+              onClick={handleOpenCreateModal}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-md flex items-center space-x-1.5 transition-all cursor-pointer hover:shadow-emerald-500/25"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Constituent</span>
+            </button>
+
+            {/* Bulk Import Excel / CSV */}
+            <button
+              onClick={() => setModuleTab('importer')}
+              className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl shadow-md flex items-center space-x-1.5 transition-all cursor-pointer hover:shadow-indigo-500/25"
+            >
+              <Upload className="w-4 h-4" />
+              <span>Bulk Importer (CSV/JSON/Excel)</span>
+            </button>
+
+            {/* Date Backups Manager */}
+            <button
+              onClick={() => setShowBackupModal(true)}
+              className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl border border-slate-700 flex items-center space-x-1.5 transition-all cursor-pointer relative"
+              title="Manage Date-stamped CSV & Excel Backups"
+            >
+              <Archive className="w-4 h-4 text-amber-400" />
+              <span>Date Backups</span>
+              {backupCount > 0 && (
+                <span className="ml-1 px-1.5 py-0.2 bg-amber-500/30 text-amber-300 rounded-full text-[10px] font-mono font-bold">
+                  {backupCount}
+                </span>
+              )}
+            </button>
+
+            {/* Constituency Mapping Hierarchy */}
+            <button
+              onClick={() => setShowHierarchyModal(true)}
+              className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl border border-slate-700 flex items-center space-x-1.5 transition-all cursor-pointer"
+              title="View PC • AC • Ward • Booth Structure"
+            >
+              <Compass className="w-4 h-4 text-blue-400" />
+              <span>Constituency Mapping</span>
+            </button>
+
+            {/* Voter-to-Hierarchy Live Cross-Referencing & Audit */}
+            <button
+              onClick={() => setShowHierarchySyncModal(true)}
+              className="px-3.5 py-2 bg-indigo-950 hover:bg-indigo-900 text-indigo-200 font-bold text-xs rounded-xl border border-indigo-700/80 flex items-center space-x-1.5 transition-all cursor-pointer shadow-xs"
+              title="Audit and cross-reference active voters with ECI Master Hierarchy"
+            >
+              <GitCompare className="w-4 h-4 text-indigo-400" />
+              <span>Hierarchy Cross-Ref</span>
+            </button>
+
+            {/* Advanced Bulk Pipeline & Statutory Form Exporter */}
+            <button
+              onClick={() => setShowAdvancedPipelineModal(true)}
+              className="px-3.5 py-2 bg-gradient-to-r from-emerald-900 to-teal-950 hover:from-emerald-800 hover:to-teal-900 text-emerald-200 font-bold text-xs rounded-xl border border-emerald-700/80 flex items-center space-x-1.5 transition-all cursor-pointer shadow-xs"
+              title="ECI Statutory Forms (6, 7, 8) & Advanced Batch Pipeline"
+            >
+              <Layers className="w-4 h-4 text-emerald-400" />
+              <span>Bulk & ECI Pipeline</span>
+            </button>
+
+            {/* Export Dropdown */}
+            <div className="relative group">
+              <button
+                disabled={exporting}
+                className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl border border-slate-700 flex items-center space-x-1.5 transition-all cursor-pointer disabled:opacity-50"
+              >
+                {exporting ? (
+                  <RefreshCw className="w-4 h-4 animate-spin text-indigo-400" />
+                ) : (
+                  <Download className="w-4 h-4 text-indigo-400" />
+                )}
+                <span>Export Electorate ▾</span>
+              </button>
+
+              <div className="absolute right-0 top-full mt-1.5 w-60 bg-white text-slate-800 rounded-xl shadow-xl border border-slate-200 py-1.5 z-30 hidden group-hover:block animate-fade-in">
+                <button
+                  onClick={() => setShowAdvancedPipelineModal(true)}
+                  className="w-full text-left px-3.5 py-2 text-xs font-bold hover:bg-emerald-50 flex items-center space-x-2 text-emerald-800 border-b border-slate-100 cursor-pointer"
+                >
+                  <Layers className="w-4 h-4 text-emerald-600" />
+                  <span>ECI Forms (6, 7, 8) & Batch Tools</span>
+                </button>
+                <button
+                  onClick={handleExportFullExcel}
+                  className="w-full text-left px-3.5 py-2 text-xs font-semibold hover:bg-slate-50 flex items-center space-x-2 text-slate-700 hover:text-indigo-600 cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+                  <span>Export to Excel (.xlsx)</span>
+                </button>
+                <button
+                  onClick={handleExportFullCsv}
+                  className="w-full text-left px-3.5 py-2 text-xs font-semibold hover:bg-slate-50 flex items-center space-x-2 text-slate-700 hover:text-blue-600 cursor-pointer"
+                >
+                  <FileText className="w-4 h-4 text-blue-600" />
+                  <span>Export to CSV (.csv)</span>
+                </button>
+                <div className="border-t border-slate-100 my-1" />
+                <button
+                  onClick={() => getVoterImportTemplateExcel()}
+                  className="w-full text-left px-3.5 py-1.5 text-[11px] font-medium hover:bg-slate-50 flex items-center space-x-2 text-slate-500 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download Excel Template</span>
+                </button>
+                <button
+                  onClick={() => {
+                    const template = getVoterImportTemplateCsv();
+                    const blob = new Blob([template], { type: 'text/csv' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = 'Voter_Import_Template.csv';
+                    a.click();
+                  }}
+                  className="w-full text-left px-3.5 py-1.5 text-[11px] font-medium hover:bg-slate-50 flex items-center space-x-2 text-slate-500 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download CSV Template</span>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
 
-        {/* Action Buttons */}
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <button
-            onClick={() => setShowDashboard(!showDashboard)}
-            className={`px-3 py-2 font-bold rounded-xl transition-all flex items-center space-x-1.5 ${
-              showDashboard ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
-          >
-            <BarChart3 className="w-4 h-4 text-blue-600" />
-            <span>{showDashboard ? 'Hide Analytics Charts' : 'Show Recharts Dashboard'}</span>
-          </button>
+        {/* Telemetry Metric Cards */}
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mt-6 pt-6 border-t border-slate-800">
+          {/* Total Electors */}
+          <div className="bg-slate-800/70 p-3 rounded-xl border border-slate-700">
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Total Electors</span>
+            <p className="text-xl font-black text-white font-mono mt-0.5">{serverStats?.total || totalVotersCount || 0}</p>
+            <span className="text-[10px] text-slate-400">In queried zone</span>
+          </div>
 
-          <button
-            onClick={handleDownloadTemplate}
-            className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition-all flex items-center space-x-1.5"
-            title="Download CSV template format"
-          >
-            <Download className="w-4 h-4 text-slate-500" />
-            <span>Import Template</span>
-          </button>
+          {/* Supporters */}
+          <div className="bg-slate-800/70 p-3 rounded-xl border border-emerald-500/30">
+            <div className="flex justify-between items-center">
+              <span className="text-[10px] font-bold text-emerald-300 uppercase tracking-wider">Supporters</span>
+              <span className="text-xs font-mono font-bold text-emerald-400">
+                {Number(serverStats?.total) > 0 ? Math.round(((Number(serverStats?.supporters) || 0) / Number(serverStats.total)) * 100) : 0}%
+              </span>
+            </div>
+            <p className="text-xl font-black text-emerald-400 font-mono mt-0.5">{serverStats?.supporters || 0}</p>
+            <span className="text-[10px] text-emerald-200">Committed base</span>
+          </div>
 
-          <button
-            onClick={() => {
-              setRawCsvInput(getVoterImportTemplateCsv());
-              setBulkStep(1);
-              setShowBulkModal(true);
-            }}
-            className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl transition-all shadow-xs flex items-center space-x-1.5"
-          >
-            <Upload className="w-4 h-4 text-blue-400" />
-            <span>Bulk Upload Voters</span>
-          </button>
+          {/* Undecided / Swing */}
+          <div className="bg-slate-800/70 p-3 rounded-xl border border-amber-500/30">
+            <div className="flex justify-between items-center">
+              <span className="text-[10px] font-bold text-amber-300 uppercase tracking-wider">Undecided</span>
+              <span className="text-xs font-mono font-bold text-amber-400">
+                {Number(serverStats?.total) > 0 ? Math.round(((Number(serverStats?.undecided) || 0) / Number(serverStats.total)) * 100) : 0}%
+              </span>
+            </div>
+            <p className="text-xl font-black text-amber-400 font-mono mt-0.5">{serverStats?.undecided || 0}</p>
+            <span className="text-[10px] text-amber-200">Key swing targets</span>
+          </div>
 
-          <button
-            onClick={handleExportVoters}
-            className="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold rounded-xl transition-all flex items-center space-x-1.5"
-          >
-            <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-            <span>Export CSV</span>
-          </button>
+          {/* Opposition */}
+          <div className="bg-slate-800/70 p-3 rounded-xl border border-rose-500/30">
+            <div className="flex justify-between items-center">
+              <span className="text-[10px] font-bold text-rose-300 uppercase tracking-wider">Opposition</span>
+              <span className="text-xs font-mono font-bold text-rose-400">
+                {Number(serverStats?.total) > 0 ? Math.round(((Number(serverStats?.opposition) || 0) / Number(serverStats.total)) * 100) : 0}%
+              </span>
+            </div>
+            <p className="text-xl font-black text-rose-400 font-mono mt-0.5">{serverStats?.opposition || 0}</p>
+            <span className="text-[10px] text-rose-200">Rival leanings</span>
+          </div>
 
-          <button
-            onClick={handleOpenCreateModal}
-            className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition-all shadow-xs flex items-center space-x-1.5"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add Single Voter</span>
-          </button>
+          {/* First-Time Youth */}
+          <div className="bg-slate-800/70 p-3 rounded-xl border border-purple-500/30">
+            <span className="text-[10px] font-bold text-purple-300 uppercase tracking-wider block">First-Time</span>
+            <p className="text-xl font-black text-purple-400 font-mono mt-0.5">{serverStats?.firstTime || 0}</p>
+            <span className="text-[10px] text-purple-200">18-24 Age Cohort</span>
+          </div>
+
+          {/* Influencers */}
+          <div className="bg-slate-800/70 p-3 rounded-xl border border-blue-500/30">
+            <span className="text-[10px] font-bold text-blue-300 uppercase tracking-wider block">Influencers</span>
+            <p className="text-xl font-black text-blue-400 font-mono mt-0.5">{serverStats?.influencers || 0}</p>
+            <span className="text-[10px] text-blue-200">Community leaders</span>
+          </div>
         </div>
       </div>
 
-      {/* RECHARTS VISUALIZATION DASHBOARD COMPONENT */}
-      {showDashboard && (
+      {/* Mapped Constituency Overview Card */}
+      {hierarchySummary && (
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-center space-x-3.5">
+            <div className="p-3 bg-indigo-50 border border-indigo-100 rounded-xl text-indigo-700">
+              <Compass className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center space-x-2">
+                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Mapped Constituency</span>
+                <span className="text-[10px] px-2 py-0.5 bg-indigo-100 text-indigo-800 rounded-full font-bold">
+                  {hierarchySummary.parliamentaryConstituency || 'PC-77 Varanasi'}
+                </span>
+              </div>
+              <h3 className="text-base font-black text-slate-900">
+                {hierarchySummary.constituency} Electorate Database
+              </h3>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4 text-xs font-semibold text-slate-700 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+            <div>
+              <span className="text-slate-400 text-[10px] block uppercase font-bold">Total Electorate</span>
+              <span className="text-sm font-black text-indigo-700 font-mono">{hierarchySummary.totalVoters} Voters</span>
+            </div>
+            <div className="h-6 w-px bg-slate-300" />
+            <div>
+              <span className="text-slate-400 text-[10px] block uppercase font-bold">Assemblies (AC)</span>
+              <span className="text-sm font-black text-slate-900 font-mono">{hierarchySummary.totalAssemblies} AC Segments</span>
+            </div>
+            <div className="h-6 w-px bg-slate-300" />
+            <div>
+              <span className="text-slate-400 text-[10px] block uppercase font-bold">Wards</span>
+              <span className="text-sm font-black text-slate-900 font-mono">{hierarchySummary.totalWards} Municipal Wards</span>
+            </div>
+            <div className="h-6 w-px bg-slate-300" />
+            <div>
+              <span className="text-slate-400 text-[10px] block uppercase font-bold">Polling Booths</span>
+              <span className="text-sm font-black text-slate-900 font-mono">{hierarchySummary.totalBooths} Polling Stations</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Subview Tabs: Directory / AI Sentiment / Visual Distribution */}
+      <div className="flex items-center space-x-2 bg-slate-200/80 p-1.5 rounded-2xl max-w-fit border border-slate-300 shadow-inner">
+        <button
+          onClick={() => {
+            setModuleTab('directory');
+            setSentimentTargetVoter(null);
+          }}
+          className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center space-x-2 cursor-pointer ${
+            moduleTab === 'directory'
+              ? 'bg-white text-slate-900 shadow-md border border-slate-200'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+          }`}
+        >
+          <Users className="w-4 h-4 text-indigo-600" />
+          <span>Voter Table & Geography</span>
+        </button>
+
+        <button
+          onClick={() => setModuleTab('sentiment')}
+          className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center space-x-2 cursor-pointer ${
+            moduleTab === 'sentiment'
+              ? 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-md'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+          }`}
+        >
+          <Sparkles className="w-4 h-4 text-amber-300 animate-pulse" />
+          <span>AI Sentiment & Transcripts</span>
+        </button>
+
+        <button
+          onClick={() => setModuleTab('analytics')}
+          className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center space-x-2 cursor-pointer ${
+            moduleTab === 'analytics'
+              ? 'bg-white text-slate-900 shadow-md border border-slate-200'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+          }`}
+        >
+          <BarChart3 className="w-4 h-4 text-purple-600" />
+          <span>Distribution Charts</span>
+        </button>
+
+        <button
+          onClick={() => setModuleTab('importer')}
+          className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center space-x-2 cursor-pointer ${
+            moduleTab === 'importer'
+              ? 'bg-emerald-600 text-white shadow-md'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+          }`}
+        >
+          <Upload className="w-4 h-4 text-emerald-500" />
+          <span>Universal Bulk Importer</span>
+          <span className="px-1.5 py-0.2 bg-emerald-100 text-emerald-800 text-[10px] rounded-full font-bold">
+            Schema Validated
+          </span>
+        </button>
+      </div>
+
+      {moduleTab === 'importer' ? (
+        <div className="space-y-4">
+          <UniversalDataImporter
+            defaultEntity="voters"
+            onImportComplete={async () => {
+              await loadPaginatedVoters();
+              notifySuccess('Voter records imported and validated into the database successfully!');
+            }}
+          />
+        </div>
+      ) : moduleTab === 'sentiment' ? (
+        <AiVoterSentimentAnalyzer
+          selectedVoter={sentimentTargetVoter}
+          onVoterUpdated={() => loadPaginatedVoters()}
+          onNavigateToVoter={(voterId) => {
+            setModuleTab('directory');
+            setSearchQuery(voterId);
+          }}
+          candidateName="Rajesh Kumar Sharma"
+          constituency={constituencyFilter !== 'All' ? constituencyFilter : 'Varanasi'}
+        />
+      ) : moduleTab === 'analytics' ? (
         <VoterDistributionDashboard
-          voters={filteredVoters}
-          onFilterSelect={(type, value) => {
-            if (type === 'support') setSupportFilter(value);
-            if (type === 'caste') setCasteFilter(value);
+          voters={voters}
+          onFilterSelect={(type, val) => {
+            if (type === 'support') {
+              setStatusTagFilter(val.includes('Supporter') ? 'Supporter' : val === 'Undecided' ? 'Undecided' : 'Opposition');
+              setModuleTab('directory');
+            }
           }}
         />
-      )}
+      ) : (
+        <>
+          {/* Geography & Categorization Filter Bar */}
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+            {/* Row 1: Geographic Hierarchy Selectors */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center space-x-2 text-xs font-bold text-slate-700 uppercase tracking-wider">
+                  <MapPin className="w-3.5 h-3.5 text-blue-600" />
+                  <span>1. Map & Filter by Geographic Hierarchy:</span>
+                </div>
+                <button
+                  onClick={() => setShowHierarchyModal(true)}
+                  className="text-xs text-indigo-600 hover:text-indigo-800 font-bold flex items-center space-x-1 cursor-pointer"
+                >
+                  <Compass className="w-3.5 h-3.5" />
+                  <span>Explore Hierarchy Tree</span>
+                </button>
+              </div>
 
-      {/* REAL-TIME VOTER SEARCH COMPONENT */}
-      <RealtimeVoterSearch
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        searchTarget={searchTarget}
-        onTargetChange={setSearchTarget}
-        matchCount={filteredVoters.length}
-        totalCount={voters.length}
-        onClear={() => setSearchQuery('')}
-      />
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                {/* State */}
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">State</label>
+                  <select
+                    value={stateFilter}
+                    onChange={e => handleFilterChange(setStateFilter, e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 focus:bg-white focus:outline-hidden"
+                  >
+                    {stateOptions.map(opt => (
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
+                  </select>
+                </div>
 
-      {/* Analytics Summary Stats Banner */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
-        <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs">
-          <span className="text-[10px] text-slate-500 font-bold uppercase block">Total Electorate</span>
-          <p className="text-xl font-black text-slate-900 mt-0.5">{stats.total.toLocaleString()}</p>
-          <span className="text-[10px] text-slate-400 font-medium">Matching Active Filters</span>
-        </div>
+                {/* Constituency */}
+                <div>
+                  <div className="flex items-center justify-between mb-0.5">
+                    <label className="text-[11px] font-semibold text-slate-600">Constituency (PC)</label>
+                    {isCandidate && (
+                      <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 bg-indigo-100 text-indigo-800 rounded">
+                        Authorized Scope
+                      </span>
+                    )}
+                  </div>
+                  {isCandidate ? (
+                    <div className="w-full px-2.5 py-1.5 bg-indigo-50/70 border border-indigo-200 rounded-lg text-xs font-bold text-indigo-900 flex items-center justify-between">
+                      <span className="truncate">{candidateScopeConstituency}</span>
+                      <span className="text-[10px] text-indigo-600 font-extrabold ml-1">🔒 Locked</span>
+                    </div>
+                  ) : (
+                    <select
+                      value={constituencyFilter}
+                      onChange={e => handleFilterChange(setConstituencyFilter, e.target.value)}
+                      className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 focus:bg-white focus:outline-hidden"
+                    >
+                      {constituencyOptions.map(opt => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
 
-        <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs">
-          <span className="text-[10px] text-emerald-700 font-bold uppercase block">Strong Supporters</span>
-          <p className="text-xl font-black text-emerald-600 mt-0.5">{stats.strongSupporters}</p>
-          <div className="w-full bg-slate-100 h-1.5 rounded-full mt-1.5 overflow-hidden">
-            <div className="bg-emerald-500 h-full" style={{ width: `${stats.strongPct}%` }} />
-          </div>
-          <span className="text-[10px] text-emerald-700 font-bold">{stats.strongPct}% of total</span>
-        </div>
+                {/* Assembly */}
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">Assembly Segment (AC)</label>
+                  <select
+                    value={assemblyFilter}
+                    onChange={e => handleFilterChange(setAssemblyFilter, e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 focus:bg-white focus:outline-hidden"
+                  >
+                    {assemblyOptions.map(opt => (
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
+                  </select>
+                </div>
 
-        <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs">
-          <span className="text-[10px] text-blue-700 font-bold uppercase block">Lean Supporters</span>
-          <p className="text-xl font-black text-blue-600 mt-0.5">{stats.leanSupporters}</p>
-          <div className="w-full bg-slate-100 h-1.5 rounded-full mt-1.5 overflow-hidden">
-            <div className="bg-blue-500 h-full" style={{ width: `${stats.leanPct}%` }} />
-          </div>
-          <span className="text-[10px] text-blue-700 font-bold">{stats.leanPct}% of total</span>
-        </div>
+                {/* Ward */}
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">Municipal Ward / Zone</label>
+                  <select
+                    value={wardFilter}
+                    onChange={e => handleFilterChange(setWardFilter, e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 focus:bg-white focus:outline-hidden"
+                  >
+                    {wardOptions.map(opt => (
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
+                  </select>
+                </div>
 
-        <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs">
-          <span className="text-[10px] text-amber-700 font-bold uppercase block">Undecided Voters</span>
-          <p className="text-xl font-black text-amber-600 mt-0.5">{stats.undecided}</p>
-          <div className="w-full bg-slate-100 h-1.5 rounded-full mt-1.5 overflow-hidden">
-            <div className="bg-amber-500 h-full" style={{ width: `${stats.undecidedPct}%` }} />
-          </div>
-          <span className="text-[10px] text-amber-700 font-bold">{stats.undecidedPct}% Target Reach</span>
-        </div>
-
-        <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs">
-          <span className="text-[10px] text-rose-700 font-bold uppercase block">Opposer Base</span>
-          <p className="text-xl font-black text-rose-600 mt-0.5">{stats.opposers}</p>
-          <div className="w-full bg-slate-100 h-1.5 rounded-full mt-1.5 overflow-hidden">
-            <div className="bg-rose-500 h-full" style={{ width: `${stats.opposerPct}%` }} />
-          </div>
-          <span className="text-[10px] text-rose-700 font-bold">{stats.opposerPct}% Opposers</span>
-        </div>
-
-        <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs">
-          <span className="text-[10px] text-indigo-700 font-bold uppercase block">Active Verification</span>
-          <p className="text-xl font-black text-indigo-600 mt-0.5">{stats.activeVoters}</p>
-          <span className="text-[10px] text-slate-500 font-medium">Verified Active / New</span>
-        </div>
-      </div>
-
-      {/* Filter Toolbar Section */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
-        <div className="flex flex-col md:flex-row items-center justify-between gap-3">
-          {/* Active Filter Status */}
-          <div className="flex items-center space-x-2 text-xs">
-            <SlidersHorizontal className="w-4 h-4 text-slate-500" />
-            <span className="font-bold text-slate-800">Directory Filters</span>
-            {(casteFilter !== 'All' || supportFilter !== 'All' || statusFilter !== 'All' || boothFilter !== 'All' || wardFilter !== 'All') && (
-              <span className="px-2 py-0.5 bg-amber-100 text-amber-800 font-extrabold rounded-md text-[10px]">
-                Active Filters Applied
-              </span>
-            )}
-          </div>
-
-          {/* View Switcher & Selection Bar */}
-          <div className="flex items-center space-x-2 text-xs">
-            {selectedVoterIds.length > 0 && (
-              <button
-                onClick={handleBulkDelete}
-                className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-lg transition-colors flex items-center space-x-1"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Delete ({selectedVoterIds.length})</span>
-              </button>
-            )}
-
-            <div className="flex bg-slate-100 p-1 rounded-xl">
-              <button
-                onClick={() => setViewMode('table')}
-                className={`px-3 py-1 rounded-lg font-bold transition-all ${viewMode === 'table' ? 'bg-white text-blue-600 shadow-2xs' : 'text-slate-600'}`}
-              >
-                Table View
-              </button>
-              <button
-                onClick={() => setViewMode('cards')}
-                className={`px-3 py-1 rounded-lg font-bold transition-all ${viewMode === 'cards' ? 'bg-white text-blue-600 shadow-2xs' : 'text-slate-600'}`}
-              >
-                Cards View
-              </button>
+                {/* Polling Booth */}
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">Polling Booth Station</label>
+                  <select
+                    value={boothFilter}
+                    onChange={e => handleFilterChange(setBoothFilter, e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 focus:bg-white focus:outline-hidden"
+                  >
+                    {boothOptions.map(opt => (
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
             </div>
 
-            <button
-              onClick={() => {
-                setSearchQuery('');
-                setConstituencyFilter('All');
-                setAssemblyFilter('All');
-                setWardFilter('All');
-                setBoothFilter('All');
-                setCasteFilter('All');
-                setSupportFilter('All');
-                setStatusFilter('All');
-              }}
-              className="px-2.5 py-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg font-semibold transition-colors"
-              title="Reset Filters"
-            >
-              Reset Filters
-            </button>
-          </div>
-        </div>
+            {/* Row 2: Status Tags & Key Interest Filters */}
+            <div className="space-y-1.5 pt-2 border-t border-slate-100">
+              <div className="flex items-center space-x-2 text-xs font-bold text-slate-700 uppercase tracking-wider">
+                <Tag className="w-3.5 h-3.5 text-indigo-600" />
+                <span>2. Categorize by Status Tags & Key Interests:</span>
+              </div>
 
-        {/* Dropdown Filters Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 pt-2 border-t border-slate-100 text-xs">
-          <div>
-            <label className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Constituency</label>
-            <select
-              value={constituencyFilter}
-              onChange={(e) => setConstituencyFilter(e.target.value)}
-              className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg font-semibold text-slate-800 text-xs"
-            >
-              {constituencyOptions.map(c => <option key={c} value={c}>{c}</option>)}
-            </select>
-          </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {/* Status Tag Pill Buttons */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    onClick={() => handleFilterChange(setStatusTagFilter, 'All')}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      statusTagFilter === 'All'
+                        ? 'bg-slate-900 text-white shadow-2xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    All Tags
+                  </button>
 
-          <div>
-            <label className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Assembly</label>
-            <select
-              value={assemblyFilter}
-              onChange={(e) => setAssemblyFilter(e.target.value)}
-              className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg font-semibold text-slate-800 text-xs"
-            >
-              {assemblyOptions.map(a => <option key={a} value={a}>{a}</option>)}
-            </select>
-          </div>
+                  <button
+                    onClick={() => handleFilterChange(setStatusTagFilter, 'Supporter')}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center space-x-1.5 transition-all cursor-pointer ${
+                      statusTagFilter === 'Supporter'
+                        ? 'bg-emerald-600 text-white shadow-2xs'
+                        : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200'
+                    }`}
+                  >
+                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                    <span>Supporter</span>
+                  </button>
 
-          <div>
-            <label className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Ward</label>
-            <select
-              value={wardFilter}
-              onChange={(e) => setWardFilter(e.target.value)}
-              className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg font-semibold text-slate-800 text-xs"
-            >
-              {wardOptions.map(w => <option key={w} value={w}>{w}</option>)}
-            </select>
-          </div>
+                  <button
+                    onClick={() => handleFilterChange(setStatusTagFilter, 'Undecided')}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center space-x-1.5 transition-all cursor-pointer ${
+                      statusTagFilter === 'Undecided'
+                        ? 'bg-amber-600 text-white shadow-2xs'
+                        : 'bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200'
+                    }`}
+                  >
+                    <HelpCircle className="w-3 h-3 text-amber-600" />
+                    <span>Undecided</span>
+                  </button>
 
-          <div>
-            <label className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Booth ID</label>
-            <select
-              value={boothFilter}
-              onChange={(e) => setBoothFilter(e.target.value)}
-              className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg font-semibold text-slate-800 text-xs"
-            >
-              {boothOptions.map(b => <option key={b} value={b}>{b}</option>)}
-            </select>
-          </div>
+                  <button
+                    onClick={() => handleFilterChange(setStatusTagFilter, 'Opposition')}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center space-x-1.5 transition-all cursor-pointer ${
+                      statusTagFilter === 'Opposition'
+                        ? 'bg-rose-600 text-white shadow-2xs'
+                        : 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200'
+                    }`}
+                  >
+                    <ShieldAlert className="w-3 h-3 text-rose-600" />
+                    <span>Opposition</span>
+                  </button>
 
-          <div>
-            <label className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Caste/Community</label>
-            <select
-              value={casteFilter}
-              onChange={(e) => setCasteFilter(e.target.value)}
-              className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg font-semibold text-slate-800 text-xs"
-            >
-              {casteOptions.map(cg => <option key={cg} value={cg}>{cg}</option>)}
-            </select>
-          </div>
+                  <button
+                    onClick={() => handleFilterChange(setStatusTagFilter, 'First-Time Voter')}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center space-x-1.5 transition-all cursor-pointer ${
+                      statusTagFilter === 'First-Time Voter'
+                        ? 'bg-purple-600 text-white shadow-2xs'
+                        : 'bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200'
+                    }`}
+                  >
+                    <Sparkles className="w-3 h-3 text-purple-600" />
+                    <span>First-Time</span>
+                  </button>
 
-          <div>
-            <label className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Support Likelihood</label>
-            <select
-              value={supportFilter}
-              onChange={(e) => setSupportFilter(e.target.value)}
-              className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg font-semibold text-slate-800 text-xs"
-            >
-              <option value="All">All Likelihoods</option>
-              <option value="Strong Supporter">Strong Supporter</option>
-              <option value="Lean Supporter">Lean Supporter</option>
-              <option value="Undecided">Undecided</option>
-              <option value="Opposer">Opposer</option>
-            </select>
-          </div>
+                  <button
+                    onClick={() => handleFilterChange(setStatusTagFilter, 'Influencer')}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center space-x-1.5 transition-all cursor-pointer ${
+                      statusTagFilter === 'Influencer'
+                        ? 'bg-blue-600 text-white shadow-2xs'
+                        : 'bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200'
+                    }`}
+                  >
+                    <Award className="w-3 h-3 text-blue-600" />
+                    <span>Influencer</span>
+                  </button>
+                </div>
 
-          <div>
-            <label className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Voter Status</label>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg font-semibold text-slate-800 text-xs"
-            >
-              <option value="All">All Statuses</option>
-              <option value="Active">Active</option>
-              <option value="Shifted / Outstation">Shifted / Outstation</option>
-              <option value="Deceased">Deceased</option>
-              <option value="NRI Voter">NRI Voter</option>
-              <option value="New Registration">New Registration</option>
-            </select>
-          </div>
-        </div>
-      </div>
+                {/* Key Interests Dropdown */}
+                <div className="flex items-center space-x-1.5">
+                  <label className="text-xs font-bold text-slate-700">Key Interest:</label>
+                  <select
+                    value={selectedInterestFilter}
+                    onChange={e => handleFilterChange(setSelectedInterestFilter, e.target.value)}
+                    className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 focus:bg-white focus:outline-hidden"
+                  >
+                    <option value="All">All Key Interests ({KEY_INTERESTS_LIST.length})</option>
+                    {KEY_INTERESTS_LIST.map(interest => (
+                      <option key={interest} value={interest}>{interest}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
 
-      {/* Main Voters Directory Rendering */}
-      {viewMode === 'table' ? (
-        /* TABLE VIEW */
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden text-xs">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-extrabold text-slate-600 uppercase tracking-wider">
-                  <th className="p-3 w-8 text-center">
+            {/* Row 3: Real-Time Multi-Field Search (EPIC, Name, Phone, Email) */}
+            <div className="pt-2 border-t border-slate-100 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                {/* Global Search Bar */}
+                <div className="relative flex-1 min-w-[260px] max-w-lg">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="Search across EPIC No., Name, Phone, Email, Locality, Demands..."
+                    value={searchQuery}
+                    onChange={e => {
+                      setSearchQuery(e.target.value);
+                      setCurrentPage(1);
+                    }}
+                    className="w-full pl-9 pr-8 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:border-indigo-600 focus:outline-hidden"
+                  />
+                  {searchQuery && (
+                    <button
+                      onClick={() => {
+                        setSearchQuery('');
+                        setCurrentPage(1);
+                      }}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Toggle Targeted Fields Search */}
+                <div className="flex items-center space-x-2">
+                  <button
+                    onClick={() => setShowAdvancedSearch(!showAdvancedSearch)}
+                    className={`px-3 py-1.5 text-xs font-bold rounded-xl border flex items-center space-x-1.5 transition-all cursor-pointer ${
+                      showAdvancedSearch
+                        ? 'bg-indigo-50 text-indigo-700 border-indigo-300 ring-2 ring-indigo-500/20'
+                        : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span>Specific Field Search</span>
+                    {(epicSearch || nameSearch || phoneSearch || emailSearch) && (
+                      <span className="w-2 h-2 rounded-full bg-indigo-600" />
+                    )}
+                  </button>
+
+                  {(stateFilter !== 'All' || constituencyFilter !== 'All' || assemblyFilter !== 'All' || wardFilter !== 'All' || boothFilter !== 'All' || statusTagFilter !== 'All' || selectedInterestFilter !== 'All' || searchQuery || epicSearch || nameSearch || phoneSearch || emailSearch) && (
+                    <button
+                      onClick={() => {
+                        setStateFilter('All');
+                        setConstituencyFilter('All');
+                        setAssemblyFilter('All');
+                        setWardFilter('All');
+                        setBoothFilter('All');
+                        setStatusTagFilter('All');
+                        setSelectedInterestFilter('All');
+                        setSearchQuery('');
+                        setEpicSearch('');
+                        setNameSearch('');
+                        setPhoneSearch('');
+                        setEmailSearch('');
+                        setCurrentPage(1);
+                      }}
+                      className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center space-x-1"
+                    >
+                      <X className="w-3 h-3" />
+                      <span>Reset Filters</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Advanced Field-Specific Search Inputs (EPIC, Name, Email, Phone) */}
+              {showAdvancedSearch && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 p-3.5 bg-slate-50 rounded-xl border border-slate-200 animate-fade-in">
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Search by EPIC No</label>
                     <input
-                      type="checkbox"
-                      checked={filteredVoters.length > 0 && selectedVoterIds.length === filteredVoters.length}
-                      onChange={handleToggleSelectAll}
-                      className="rounded border-slate-300 text-blue-600"
+                      type="text"
+                      placeholder="e.g. UP/54/218/100001"
+                      value={epicSearch}
+                      onChange={e => {
+                        setEpicSearch(e.target.value);
+                        setCurrentPage(1);
+                      }}
+                      className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-900 focus:outline-hidden focus:border-indigo-600"
                     />
-                  </th>
-                  <th className="p-3">EPIC No. / Card</th>
-                  <th className="p-3">Voter Name & Demographics</th>
-                  <th className="p-3">Constituency & Assembly</th>
-                  <th className="p-3">Ward & Booth Mapping</th>
-                  <th className="p-3">Caste / Community Tag</th>
-                  <th className="p-3">Support Likelihood</th>
-                  <th className="p-3">Status</th>
-                  <th className="p-3">Key Demands / Contact</th>
-                  <th className="p-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredVoters.length === 0 ? (
-                  <tr>
-                    <td colSpan={10} className="p-8 text-center text-slate-400 font-medium">
-                      No voters matching the active criteria. Click "Add Single Voter" or "Bulk Upload Voters" to populate electorate intelligence.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredVoters.map((voter) => {
-                    const isSelected = selectedVoterIds.includes(voter.id);
-                    return (
-                      <tr key={voter.id} className={`hover:bg-slate-50/80 transition-colors ${isSelected ? 'bg-blue-50/40' : ''}`}>
-                        <td className="p-3 text-center">
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => handleToggleSelectOne(voter.id)}
-                            className="rounded border-slate-300 text-blue-600"
-                          />
-                        </td>
-                        <td className="p-3 font-mono">
-                          <span className="px-2 py-0.5 bg-slate-100 text-slate-800 rounded font-bold text-[11px] border border-slate-200 block truncate max-w-[140px]">
-                            {voter.epic_No}
-                          </span>
-                          {voter.epic_card_no && (
-                            <span className="text-[10px] text-slate-400 block mt-0.5 truncate">
-                              Card: {voter.epic_card_no}
-                            </span>
-                          )}
-                        </td>
-                        <td className="p-3">
-                          <strong className="text-slate-900 font-bold block">{voter.name}</strong>
-                          <span className="text-[10px] text-slate-500">
-                            {voter.age} yrs • {voter.gender} {voter.phone ? `• ${voter.phone}` : ''}
-                          </span>
-                        </td>
-                        <td className="p-3">
-                          <span className="font-bold text-slate-800 block truncate">{voter.constituency_name}</span>
-                          <span className="text-[10px] text-blue-700 block truncate">{voter.assembly_name}</span>
-                        </td>
-                        <td className="p-3">
-                          <span className="font-semibold text-slate-800 block truncate">{voter.ward}</span>
-                          <span className="text-[10px] text-emerald-700 block truncate">{voter.booth_id}</span>
-                        </td>
-                        <td className="p-3">
-                          <span className="px-2 py-0.5 bg-purple-50 text-purple-800 border border-purple-200 rounded font-semibold text-[10px] inline-block">
-                            {voter.caste_community_tag}
-                          </span>
-                        </td>
-                        <td className="p-3">
-                          <span className={`px-2 py-0.5 border rounded-full text-[10px] inline-block ${getSupportBadgeClass(voter.support_likelihood)}`}>
-                            {voter.support_likelihood}
-                          </span>
-                        </td>
-                        <td className="p-3">
-                          <span className={`px-2 py-0.5 border rounded text-[10px] font-semibold inline-block ${getStatusBadgeClass(voter.voter_status)}`}>
-                            {voter.voter_status}
-                          </span>
-                        </td>
-                        <td className="p-3 max-w-[180px]">
-                          <p className="text-[11px] text-slate-700 truncate" title={voter.key_demands}>
-                            {voter.key_demands || 'No demands logged'}
-                          </p>
-                          <span className="text-[10px] text-slate-400 block">
-                            Contacted: {voter.last_contacted_date || 'N/A'}
-                          </span>
-                        </td>
-                        <td className="p-3 text-right space-x-1">
-                          <button
-                            onClick={() => setActiveVoterDetails(voter)}
-                            className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                            title="View Full Profile"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => handleOpenEditModal(voter)}
-                            className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
-                            title="Edit Voter Record"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteVoter(voter.id, voter.name)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                            title="Delete"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ) : (
-        /* CARDS GRID VIEW */
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
-          {filteredVoters.map((voter) => (
-            <div key={voter.id} className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3 relative hover:border-blue-300 transition-all">
-              <div className="flex justify-between items-start">
-                <div>
-                  <span className="px-2 py-0.5 bg-slate-100 text-slate-800 font-mono font-bold text-[10px] rounded border border-slate-200">
-                    {voter.epic_No}
-                  </span>
-                  <h3 className="text-sm font-extrabold text-slate-900 mt-1">{voter.name}</h3>
-                  <span className="text-[11px] text-slate-500">
-                    {voter.age} yrs • {voter.gender} • {voter.phone || 'No Phone'}
-                  </span>
-                </div>
-                <span className={`px-2 py-0.5 border rounded-full text-[10px] font-bold ${getSupportBadgeClass(voter.support_likelihood)}`}>
-                  {voter.support_likelihood}
-                </span>
-              </div>
-
-              <div className="p-2.5 bg-slate-50 rounded-xl space-y-1 text-[11px]">
-                <div className="flex justify-between">
-                  <span className="text-slate-500 font-medium">Constituency:</span>
-                  <span className="font-bold text-slate-900">{voter.constituency_name}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500 font-medium">Assembly:</span>
-                  <span className="font-semibold text-blue-700 truncate max-w-[150px]">{voter.assembly_name}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500 font-medium">Ward & Booth:</span>
-                  <span className="font-semibold text-emerald-700 truncate max-w-[150px]">{voter.ward} ({voter.booth_id})</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500 font-medium">Community Tag:</span>
-                  <span className="font-semibold text-purple-700">{voter.caste_community_tag}</span>
-                </div>
-              </div>
-
-              {voter.key_demands && (
-                <div className="p-2 bg-amber-50/60 border border-amber-200/60 rounded-lg text-[10px]">
-                  <strong className="text-amber-900 font-bold block mb-0.5">Key Demands / Local Issue:</strong>
-                  <p className="text-slate-700">{voter.key_demands}</p>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Search by Name</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Rajesh Verma"
+                      value={nameSearch}
+                      onChange={e => {
+                        setNameSearch(e.target.value);
+                        setCurrentPage(1);
+                      }}
+                      className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 focus:outline-hidden focus:border-indigo-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Search by Phone</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. 98123 45671"
+                      value={phoneSearch}
+                      onChange={e => {
+                        setPhoneSearch(e.target.value);
+                        setCurrentPage(1);
+                      }}
+                      className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900 focus:outline-hidden focus:border-indigo-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Search by Email</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. rajesh@example.com"
+                      value={emailSearch}
+                      onChange={e => {
+                        setEmailSearch(e.target.value);
+                        setCurrentPage(1);
+                      }}
+                      className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-hidden focus:border-indigo-600"
+                    />
+                  </div>
                 </div>
               )}
+            </div>
+          </div>
 
-              <div className="flex justify-between items-center pt-2 border-t border-slate-100">
-                <span className="text-[10px] text-slate-400">
-                  Contacted: {voter.last_contacted_date || 'Never'}
+          {/* Bulk Action Toolbar */}
+          {selectedVoterIds.length > 0 && (
+            <div className="bg-indigo-950 text-white p-4 rounded-2xl shadow-xl flex flex-wrap items-center justify-between gap-4 border border-indigo-800 animate-fade-in">
+              <div className="flex items-center space-x-3">
+                <span className="px-3 py-1 bg-indigo-700 text-white font-mono font-bold text-xs rounded-xl shadow-inner">
+                  {selectedVoterIds.length} Selected
                 </span>
-                <div className="space-x-1">
+                <span className="text-xs font-bold text-indigo-200">
+                  Bulk Actions:
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={() => handleBulkStatusChange('Supporter')}
+                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-2xs flex items-center space-x-1 transition-all cursor-pointer"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Set as Supporter</span>
+                </button>
+
+                <button
+                  onClick={() => handleBulkStatusChange('Undecided')}
+                  className="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold rounded-xl shadow-2xs flex items-center space-x-1 transition-all cursor-pointer"
+                >
+                  <HelpCircle className="w-3.5 h-3.5" />
+                  <span>Set as Undecided</span>
+                </button>
+
+                <button
+                  onClick={() => setShowBulkGeoModal(true)}
+                  className="px-3 py-1.5 bg-indigo-700 hover:bg-indigo-600 text-white text-xs font-bold rounded-xl shadow-2xs flex items-center space-x-1 transition-all cursor-pointer"
+                >
+                  <MapPin className="w-3.5 h-3.5" />
+                  <span>Assign Geography</span>
+                </button>
+
+                <button
+                  onClick={() => setShowBulkInterestModal(true)}
+                  className="px-3 py-1.5 bg-indigo-700 hover:bg-indigo-600 text-white text-xs font-bold rounded-xl shadow-2xs flex items-center space-x-1 transition-all cursor-pointer"
+                >
+                  <Tag className="w-3.5 h-3.5" />
+                  <span>Add Interest Tag</span>
+                </button>
+
+                <button
+                  onClick={() => setShowAdvancedPipelineModal(true)}
+                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-2xs flex items-center space-x-1 transition-all cursor-pointer"
+                  title="Open Advanced ECI Forms and Bulk Mutation Pipeline"
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>ECI & Bulk Pipeline</span>
+                </button>
+
+                <button
+                  onClick={handleBulkDelete}
+                  className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-xl shadow-2xs flex items-center space-x-1 transition-all cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete</span>
+                </button>
+
+                <button
+                  onClick={() => setSelectedVoterIds([])}
+                  className="p-1.5 text-indigo-300 hover:text-white rounded-lg cursor-pointer"
+                  title="Deselect all"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Main Paginated Constituents Table */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            {/* Table Top Controls & Pagination Limit Switcher */}
+            <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center space-x-3">
+                <span className="text-xs font-bold text-slate-800">
+                  Showing <strong className="text-slate-900 font-mono">
+                    {totalVotersCount > 0 ? (currentPage - 1) * pageSize + 1 : 0}
+                  </strong> to <strong className="text-slate-900 font-mono">
+                    {Math.min(currentPage * pageSize, totalVotersCount)}
+                  </strong> of <strong className="text-slate-900 font-mono">{totalVotersCount}</strong> registered constituents
+                </span>
+                <span className="text-[11px] text-slate-500 bg-slate-200/80 px-2 py-0.5 rounded-md font-semibold">
+                  Server-Side Stream: 1-Click Status Switcher Enabled
+                </span>
+              </div>
+
+              {/* Items Per Page (10 / 25 / 50 / 100) */}
+              <div className="flex items-center space-x-2">
+                <label className="text-xs font-bold text-slate-600">Rows per page:</label>
+                <div className="flex items-center bg-white border border-slate-300 rounded-lg p-0.5 shadow-2xs">
+                  {[10, 25, 50].map((num) => (
+                    <button
+                      key={num}
+                      onClick={() => {
+                        setPageSize(num);
+                        setCurrentPage(1);
+                      }}
+                      className={`px-2.5 py-1 text-xs font-bold rounded-md transition-all cursor-pointer ${
+                        pageSize === num
+                          ? 'bg-slate-900 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                      }`}
+                    >
+                      {num}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  onClick={loadPaginatedVoters}
+                  className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer ml-1"
+                  title="Refresh Table"
+                >
+                  <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-indigo-600' : ''}`} />
+                </button>
+              </div>
+            </div>
+
+            {loading ? (
+              <div className="py-20 text-center text-slate-400">
+                <RefreshCw className="w-8 h-8 animate-spin mx-auto mb-2 text-indigo-600" />
+                <p className="text-xs font-bold text-slate-600">Streaming paginated voter records from database...</p>
+              </div>
+            ) : voters.length === 0 ? (
+              <div className="p-12 text-center space-y-3">
+                <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 mx-auto flex items-center justify-center">
+                  <Users className="w-6 h-6" />
+                </div>
+                <h3 className="text-sm font-bold text-slate-800">No matching constituents found</h3>
+                <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                  No voter records matched the current geography or search parameters. Try resetting filters or adding new voters.
+                </p>
+                <div className="flex items-center justify-center space-x-2 pt-1">
                   <button
-                    onClick={() => setActiveVoterDetails(voter)}
-                    className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-bold text-[10px]"
+                    onClick={handleOpenCreateModal}
+                    className="px-4 py-2 bg-indigo-600 text-white text-xs font-bold rounded-xl cursor-pointer shadow-md hover:bg-indigo-500"
                   >
-                    View Details
+                    Add Constituent
                   </button>
                   <button
-                    onClick={() => handleOpenEditModal(voter)}
-                    className="px-2.5 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg font-bold text-[10px]"
+                    onClick={() => setShowBulkUploadModal(true)}
+                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl cursor-pointer"
                   >
-                    Edit
+                    Import Spreadsheet
                   </button>
                 </div>
               </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-100/75 border-b border-slate-200 text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                      <th className="py-3 px-4 w-10">
+                        <button onClick={handleSelectAllOnPage} className="cursor-pointer">
+                          {isCurrentPageAllSelected ? (
+                            <CheckSquare className="w-4 h-4 text-indigo-600" />
+                          ) : (
+                            <Square className="w-4 h-4 text-slate-400" />
+                          )}
+                        </button>
+                      </th>
+                      <th className="py-3 px-4">Constituent & Demographics</th>
+                      <th className="py-3 px-4">Status Tag (1-Click Switch)</th>
+                      <th className="py-3 px-4">Constituency Geography</th>
+                      <th className="py-3 px-4">Key Interests & Priorities</th>
+                      <th className="py-3 px-4">Contact Info</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {voters.map((voter, index) => {
+                      const isSelected = selectedVoterIds.includes(voter.id);
+                      const statusTag = voter.status_tag || 'Undecided';
+                      const interests = Array.isArray(voter.key_interests) ? voter.key_interests : [];
+
+                      return (
+                        <tr
+                          key={voter.dbId ? `vtr-db-${voter.dbId}` : `${voter.id || 'vtr'}-${voter.epic_No || ''}-${index}`}
+                          className={`hover:bg-slate-50/80 transition-colors ${
+                            isSelected ? 'bg-indigo-50/60' : ''
+                          }`}
+                        >
+                          {/* Checkbox */}
+                          <td className="py-3 px-4">
+                            <button
+                              onClick={(e) => handleToggleSelectOne(voter.id, e)}
+                              className="cursor-pointer"
+                            >
+                              {isSelected ? (
+                                <CheckSquare className="w-4 h-4 text-indigo-600" />
+                              ) : (
+                                <Square className="w-4 h-4 text-slate-400" />
+                              )}
+                            </button>
+                          </td>
+
+                          {/* Constituent Name & Demographics */}
+                          <td className="py-3 px-4">
+                            <div className="space-y-0.5">
+                              <div className="flex items-center space-x-2">
+                                <span className="font-bold text-slate-900 text-xs hover:text-indigo-600">
+                                  {voter.name}
+                                </span>
+                                <span className="text-[10px] text-slate-500 font-mono">
+                                  ({voter.gender || 'M'}, {voter.age || 35}y)
+                                </span>
+                              </div>
+                              <div className="flex items-center space-x-2">
+                                <span className="text-[10px] font-mono font-bold text-slate-700 bg-slate-100 px-1.5 py-0.2 rounded border border-slate-200">
+                                  {voter.epic_No || voter.epic_no || voter.epic_card_no}
+                                </span>
+                                {voter.caste_community_tag && (
+                                  <span className="text-[10px] text-slate-500 font-medium">
+                                    • {voter.caste_community_tag}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* Status Tag (1-Click Inline Switcher) */}
+                          <td className="py-3 px-4">
+                            <div
+                              onClick={(e) => handleInlineStatusToggle(voter, e)}
+                              className="inline-block cursor-pointer transition-transform hover:scale-105"
+                              title="Click to toggle status (Supporter -> Undecided -> Opposition)"
+                            >
+                              {getStatusBadge(statusTag)}
+                            </div>
+                          </td>
+
+                          {/* Geography Hierarchy */}
+                          <td className="py-3 px-4">
+                            <div className="space-y-0.5">
+                              <div className="flex items-center space-x-1 text-slate-800 font-semibold text-xs">
+                                <MapPin className="w-3 h-3 text-blue-600 shrink-0" />
+                                <span>{voter.ward || 'Ward #14 Dashaswamedh'}</span>
+                              </div>
+                              <div className="text-[10px] text-slate-500 truncate max-w-[200px]" title={voter.booth_id}>
+                                {voter.booth_id || 'Booth #42'}
+                              </div>
+                              <div className="text-[10px] text-slate-400 truncate max-w-[200px]">
+                                {voter.assembly_name || 'Varanasi Cantt (AC-388)'}
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* Key Interests & Priorities */}
+                          <td className="py-3 px-4 max-w-xs">
+                            <div className="flex flex-wrap gap-1">
+                              {interests.length > 0 ? (
+                                interests.slice(0, 2).map((tag, tIdx) => (
+                                  <span
+                                    key={tIdx}
+                                    className="px-2 py-0.5 bg-slate-100 text-slate-800 border border-slate-200 rounded text-[10px] font-semibold truncate max-w-[140px]"
+                                    title={tag}
+                                  >
+                                    {tag}
+                                  </span>
+                                ))
+                              ) : (
+                                <span className="text-[10px] text-slate-400 italic">No interests logged</span>
+                              )}
+                              {interests.length > 2 && (
+                                <span className="text-[10px] text-indigo-700 font-bold bg-indigo-50 px-1.5 py-0.5 rounded">
+                                  +{interests.length - 2}
+                                </span>
+                              )}
+                            </div>
+                            {voter.key_demands && (
+                              <p className="text-[10px] text-slate-600 truncate mt-1 italic max-w-[200px]" title={voter.key_demands}>
+                                "{voter.key_demands}"
+                              </p>
+                            )}
+                          </td>
+
+                          {/* Contact Info */}
+                          <td className="py-3 px-4">
+                            <div className="space-y-0.5">
+                              {voter.phone ? (
+                                <div className="flex items-center space-x-1 text-[11px] text-slate-800 font-mono font-semibold">
+                                  <Phone className="w-3 h-3 text-slate-400" />
+                                  <span>{voter.phone}</span>
+                                </div>
+                              ) : (
+                                <span className="text-[10px] text-slate-400">No phone</span>
+                              )}
+                              {voter.email && (
+                                <div className="flex items-center space-x-1 text-[10px] text-slate-500 truncate max-w-[150px]">
+                                  <Mail className="w-3 h-3 text-slate-400 shrink-0" />
+                                  <span>{voter.email}</span>
+                                </div>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Action Buttons */}
+                          <td className="py-3 px-4 text-right">
+                            <div className="flex items-center justify-end space-x-1.5">
+                              <button
+                                onClick={() => {
+                                  setSentimentTargetVoter(voter);
+                                  setModuleTab('sentiment');
+                                }}
+                                className="px-2 py-1 text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-all cursor-pointer flex items-center space-x-1 text-[11px] font-bold"
+                                title="Analyze Call Transcripts / Social Mentions with Gemini AI"
+                              >
+                                <Sparkles className="w-3 h-3 text-indigo-600" />
+                                <span>AI Sentiment</span>
+                              </button>
+                              <button
+                                onClick={() => handleOpenEditModal(voter)}
+                                className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all cursor-pointer"
+                                title="Edit Constituent"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => handleDeleteVoter(voter.id, voter.name)}
+                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all cursor-pointer"
+                                title="Delete"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Bottom Pagination Controls Bar */}
+            <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
+              <div className="text-xs text-slate-600 font-semibold">
+                Page <strong className="text-slate-900 font-mono">{currentPage}</strong> of <strong className="text-slate-900 font-mono">{totalPages}</strong> • Total <strong className="text-indigo-700 font-mono">{totalVotersCount}</strong> Constituents
+              </div>
+
+              {/* Page Number Buttons */}
+              <div className="flex items-center space-x-1">
+                {/* First Page */}
+                <button
+                  onClick={() => setCurrentPage(1)}
+                  disabled={currentPage === 1 || loading}
+                  className="p-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  title="First Page"
+                >
+                  <ChevronsLeft className="w-4 h-4" />
+                </button>
+
+                {/* Prev Page */}
+                <button
+                  onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                  disabled={currentPage === 1 || loading}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center space-x-1"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>Prev</span>
+                </button>
+
+                {/* Page Number Chips */}
+                {Array.from({ length: Math.min(totalPages, 5) }, (_, i) => {
+                  let pageNum = i + 1;
+                  if (totalPages > 5 && currentPage > 3) {
+                    pageNum = currentPage - 3 + i;
+                    if (pageNum > totalPages) pageNum = totalPages - (4 - i);
+                  }
+                  return (
+                    <button
+                      key={pageNum}
+                      onClick={() => setCurrentPage(pageNum)}
+                      className={`w-8 h-8 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                        currentPage === pageNum
+                          ? 'bg-indigo-600 text-white shadow-2xs font-mono'
+                          : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 font-mono'
+                      }`}
+                    >
+                      {pageNum}
+                    </button>
+                  );
+                })}
+
+                {/* Next Page */}
+                <button
+                  onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+                  disabled={currentPage === totalPages || loading}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center space-x-1"
+                >
+                  <span>Next</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+
+                {/* Last Page */}
+                <button
+                  onClick={() => setCurrentPage(totalPages)}
+                  disabled={currentPage === totalPages || loading}
+                  className="p-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  title="Last Page"
+                >
+                  <ChevronsRight className="w-4 h-4" />
+                </button>
+              </div>
             </div>
-          ))}
-        </div>
+          </div>
+        </>
       )}
 
-      {/* MODAL 1: SINGLE VOTER CREATE / EDIT MODAL */}
+      {/* Bulk Upload Modal (Excel & CSV) */}
+      <VoterBulkUploadModal
+        isOpen={showBulkUploadModal}
+        onClose={() => setShowBulkUploadModal(false)}
+        currentConstituency={constituencyFilter !== 'All' ? constituencyFilter : 'Varanasi'}
+        onImportSuccess={async (res) => {
+          notifySuccess(`Imported ${res.savedCount || 'all'} voters successfully!`);
+          await loadPaginatedVoters();
+          loadMetaInfo();
+        }}
+      />
+
+      {/* Date Backups Manager Modal */}
+      <VoterBackupManagerModal
+        isOpen={showBackupModal}
+        onClose={() => setShowBackupModal(false)}
+        currentConstituency={constituencyFilter !== 'All' ? constituencyFilter : 'All'}
+        onNotification={(msg, type) => {
+          if (type === 'error') notifyError(msg);
+          else notifySuccess(msg);
+          loadMetaInfo();
+        }}
+      />
+
+      {/* Constituency Hierarchy & Mapping Modal */}
+      <ConstituencyHierarchyModal
+        isOpen={showHierarchyModal}
+        onClose={() => setShowHierarchyModal(false)}
+        selectedConstituency={constituencyFilter !== 'All' ? constituencyFilter : 'Varanasi'}
+        onApplyFilter={(acName) => {
+          setAssemblyFilter(acName);
+          setShowHierarchyModal(false);
+          setCurrentPage(1);
+          notifySuccess(`Applied filter: ${acName}`);
+        }}
+      />
+
+      {/* Voter-to-Hierarchy Live Cross-Referencing & Audit Modal */}
+      <VoterHierarchySyncModal
+        isOpen={showHierarchySyncModal}
+        onClose={() => setShowHierarchySyncModal(false)}
+        voters={voters}
+        onApplySync={(report) => {
+          notifySuccess(`Audited and synchronized ${report.syncedCount} voter records with master ECI hierarchy`);
+          fetchVoters();
+        }}
+      />
+
+      {/* Advanced Bulk Management & ECI Statutory Forms Pipeline Modal */}
+      <AdvancedBulkPipelineModal
+        isOpen={showAdvancedPipelineModal}
+        onClose={() => setShowAdvancedPipelineModal(false)}
+        selectedVoters={voters.filter(v => selectedVoterIds.includes(v.id))}
+        allVoters={voters}
+        onRefresh={() => {
+          fetchVoters();
+          setSelectedVoterIds([]);
+        }}
+      />
+
+      {/* Single Constituent Add / Edit Modal */}
       {showVoterModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full p-5 space-y-4 my-4 text-xs animate-in fade-in zoom-in-95">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-              <h3 className="text-base font-extrabold text-slate-900 flex items-center space-x-2">
-                <Vote className="w-5 h-5 text-blue-600" />
-                <span>{isEditing ? `Update Voter Record: ${voterForm.name}` : 'Add New Electorate Voter Record'}</span>
-              </h3>
-              <button onClick={() => setShowVoterModal(false)} className="p-1 hover:bg-slate-100 rounded-full">
-                <X className="w-5 h-5 text-slate-400" />
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl overflow-hidden my-8 animate-fade-in">
+            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+              <div className="flex items-center space-x-2">
+                <div className="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold">
+                  <Vote className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-base font-black text-white">
+                    {isEditing ? `Edit Constituent: ${voterForm.name}` : 'Add Constituent to Database'}
+                  </h2>
+                  <p className="text-[11px] text-slate-400">
+                    Set geography hierarchy, status tag, and key policy interests.
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowVoterModal(false)}
+                className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveVoter} className="space-y-3">
-              {/* Mandatory Identifiers */}
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-                <strong className="block text-blue-900 font-extrabold text-[11px] uppercase tracking-wider">
-                  Primary Electorate Identifiers (EPIC No. + Name)
-                </strong>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-0.5">EPIC No. (Unique Identifier) *</label>
+            <form onSubmit={handleSaveVoter} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+              {/* Section 1: Demographics & Identity */}
+              <div className="space-y-3">
+                <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider border-b border-slate-200 pb-1">
+                  1. Constituent Demographics
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="md:col-span-2 space-y-1">
+                    <label className="text-xs font-bold text-slate-700">Full Name *</label>
                     <input
                       type="text"
                       required
-                      value={voterForm.epic_No}
-                      onChange={(e) => setVoterForm({ ...voterForm, epic_No: e.target.value })}
-                      className="w-full p-2 bg-white border border-slate-200 rounded-lg font-mono font-bold focus:ring-2 focus:ring-blue-500"
-                      placeholder="e.g. UP/54/218/100001"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-0.5">Voter Full Name *</label>
-                    <input
-                      type="text"
-                      required
+                      placeholder="e.g. Ramesh Kumar Verma"
                       value={voterForm.name}
-                      onChange={(e) => setVoterForm({ ...voterForm, name: e.target.value })}
-                      className="w-full p-2 bg-white border border-slate-200 rounded-lg font-bold focus:ring-2 focus:ring-blue-500"
-                      placeholder="e.g. Rajesh Kumar Verma"
+                      onChange={e => setVoterForm({ ...voterForm, name: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:border-indigo-600 focus:outline-hidden"
                     />
                   </div>
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-0.5">EPIC Card No. (Optional)</label>
-                    <input
-                      type="text"
-                      value={voterForm.epic_card_no}
-                      onChange={(e) => setVoterForm({ ...voterForm, epic_card_no: e.target.value })}
-                      className="w-full p-2 bg-white border border-slate-200 rounded-lg font-mono text-slate-600"
-                      placeholder="e.g. CARD-UP-100001"
-                    />
-                  </div>
-                </div>
-              </div>
 
-              {/* Demographics & Contact */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-0.5">Age *</label>
-                  <input
-                    type="number"
-                    required
-                    min={18}
-                    max={120}
-                    value={voterForm.age}
-                    onChange={(e) => setVoterForm({ ...voterForm, age: e.target.value })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-medium"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-0.5">Gender *</label>
-                  <select
-                    value={voterForm.gender}
-                    onChange={(e) => setVoterForm({ ...voterForm, gender: e.target.value })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-medium"
-                  >
-                    <option value="Male">Male</option>
-                    <option value="Female">Female</option>
-                    <option value="Other">Other</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-0.5">Phone Number</label>
-                  <input
-                    type="text"
-                    value={voterForm.phone}
-                    onChange={(e) => setVoterForm({ ...voterForm, phone: e.target.value })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-medium"
-                    placeholder="+91 98765 43210"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-0.5">Email Address</label>
-                  <input
-                    type="email"
-                    value={voterForm.email}
-                    onChange={(e) => setVoterForm({ ...voterForm, email: e.target.value })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-medium"
-                    placeholder="voter@example.com"
-                  />
-                </div>
-              </div>
-
-              {/* Administrative Hierarchy Mapping */}
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-                <strong className="block text-emerald-900 font-extrabold text-[11px] uppercase tracking-wider">
-                  Constituency & Administrative Boundary Mapping
-                </strong>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-0.5">Constituency *</label>
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">EPIC Voter ID No *</label>
                     <input
                       type="text"
                       required
+                      placeholder="e.g. UP/54/218/100001"
+                      value={voterForm.epic_No}
+                      onChange={e => setVoterForm({ ...voterForm, epic_No: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono font-bold text-slate-900 focus:bg-white focus:border-indigo-600 focus:outline-hidden"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">Age</label>
+                    <input
+                      type="number"
+                      min="18"
+                      max="115"
+                      value={voterForm.age}
+                      onChange={e => setVoterForm({ ...voterForm, age: Number(e.target.value) })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">Gender</label>
+                    <select
+                      value={voterForm.gender}
+                      onChange={e => setVoterForm({ ...voterForm, gender: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
+                    >
+                      <option value="Male">Male</option>
+                      <option value="Female">Female</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">Mobile Phone</label>
+                    <input
+                      type="tel"
+                      placeholder="+91 98123 45678"
+                      value={voterForm.phone}
+                      onChange={e => setVoterForm({ ...voterForm, phone: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">Email Address</label>
+                    <input
+                      type="email"
+                      placeholder="voter@example.com"
+                      value={voterForm.email}
+                      onChange={e => setVoterForm({ ...voterForm, email: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Section 2: Geography Mapping */}
+              <div className="space-y-3 pt-2">
+                <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider border-b border-slate-200 pb-1">
+                  2. Geography Mapping (PC • AC • Ward • Booth)
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">State</label>
+                    <input
+                      type="text"
+                      value={voterForm.state}
+                      onChange={e => setVoterForm({ ...voterForm, state: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">Parliamentary Constituency (PC)</label>
+                    <input
+                      type="text"
                       value={voterForm.constituency_name}
-                      onChange={(e) => setVoterForm({ ...voterForm, constituency_name: e.target.value })}
-                      className="w-full p-2 bg-white border border-slate-200 rounded-lg font-bold"
+                      onChange={e => setVoterForm({ ...voterForm, constituency_name: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
                     />
                   </div>
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-0.5">Assembly Name *</label>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">Assembly Segment (AC)</label>
                     <input
                       type="text"
-                      required
                       value={voterForm.assembly_name}
-                      onChange={(e) => setVoterForm({ ...voterForm, assembly_name: e.target.value })}
-                      className="w-full p-2 bg-white border border-slate-200 rounded-lg font-bold"
+                      onChange={e => setVoterForm({ ...voterForm, assembly_name: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
                     />
                   </div>
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-0.5">Ward *</label>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">Municipal Ward / Zone</label>
                     <input
                       type="text"
-                      required
                       value={voterForm.ward}
-                      onChange={(e) => setVoterForm({ ...voterForm, ward: e.target.value })}
-                      className="w-full p-2 bg-white border border-slate-200 rounded-lg font-bold"
+                      onChange={e => setVoterForm({ ...voterForm, ward: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
                     />
                   </div>
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-0.5">Booth ID / Name *</label>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">Polling Booth Station</label>
                     <input
                       type="text"
-                      required
                       value={voterForm.booth_id}
-                      onChange={(e) => setVoterForm({ ...voterForm, booth_id: e.target.value })}
-                      className="w-full p-2 bg-white border border-slate-200 rounded-lg font-bold"
+                      onChange={e => setVoterForm({ ...voterForm, booth_id: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
                     />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">Locality & Pincode</label>
+                    <div className="flex space-x-2">
+                      <input
+                        type="text"
+                        placeholder="e.g. Dashaswamedh Road"
+                        value={voterForm.locality}
+                        onChange={e => setVoterForm({ ...voterForm, locality: e.target.value })}
+                        className="flex-1 px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
+                      />
+                      <input
+                        type="text"
+                        placeholder="221001"
+                        value={voterForm.pincode}
+                        onChange={e => setVoterForm({ ...voterForm, pincode: e.target.value })}
+                        className="w-24 px-2 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono font-bold text-slate-900 focus:bg-white focus:outline-hidden"
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
 
-              {/* Voter Intelligence Tags & Sentiment */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-0.5">Caste / Community Tag *</label>
-                  <input
-                    type="text"
-                    required
-                    value={voterForm.caste_community_tag}
-                    onChange={(e) => setVoterForm({ ...voterForm, caste_community_tag: e.target.value })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-bold"
-                    placeholder="e.g. Handloom Artisan / OBC"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-0.5">Support Likelihood *</label>
-                  <select
-                    value={voterForm.support_likelihood}
-                    onChange={(e) => setVoterForm({ ...voterForm, support_likelihood: e.target.value })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-bold"
-                  >
-                    <option value="Strong Supporter">Strong Supporter</option>
-                    <option value="Lean Supporter">Lean Supporter</option>
-                    <option value="Undecided">Undecided</option>
-                    <option value="Opposer">Opposer</option>
-                    <option value="Strong Opposer">Strong Opposer</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-0.5">Voter Status *</label>
-                  <select
-                    value={voterForm.voter_status}
-                    onChange={(e) => setVoterForm({ ...voterForm, voter_status: e.target.value })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-bold"
-                  >
-                    <option value="Active">Active</option>
-                    <option value="Shifted / Outstation">Shifted / Outstation</option>
-                    <option value="Deceased">Deceased</option>
-                    <option value="NRI Voter">NRI Voter</option>
-                    <option value="New Registration">New Registration</option>
-                  </select>
-                </div>
-              </div>
+              {/* Section 3: Status Tag & Key Interests */}
+              <div className="space-y-3 pt-2">
+                <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider border-b border-slate-200 pb-1">
+                  3. Status Tags & Key Issue Interests
+                </h3>
 
-              {/* Demands & Last Contacted */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <div className="sm:col-span-2">
-                  <label className="block font-bold text-slate-700 mb-0.5">Key Local Demands / Notes</label>
-                  <input
-                    type="text"
+                {/* Status Tag Picker */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700 block">
+                    Constituent Status Tag:
+                  </label>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {STATUS_TAG_OPTIONS.map(opt => {
+                      const isSelected = voterForm.status_tag === opt.id;
+                      return (
+                        <div
+                          key={opt.id}
+                          onClick={() => setVoterForm({ ...voterForm, status_tag: opt.id })}
+                          className={`p-2.5 rounded-xl border transition-all cursor-pointer flex items-center space-x-2 ${
+                            isSelected
+                              ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                              : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          <span className={`w-2 h-2 rounded-full ${opt.bg}`} />
+                          <span className="text-xs font-bold">{opt.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Key Interests Multi-Tag Picker */}
+                <div className="space-y-1.5 pt-2">
+                  <label className="text-xs font-bold text-slate-700 block">
+                    Key Issue Interests (Click to tag):
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {KEY_INTERESTS_LIST.map(interest => {
+                      const isSelected = (voterForm.key_interests || []).includes(interest);
+                      return (
+                        <button
+                          key={interest}
+                          type="button"
+                          onClick={() => toggleInterestInForm(interest)}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                            isSelected
+                              ? 'bg-indigo-600 text-white shadow-2xs'
+                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200'
+                          }`}
+                        >
+                          <span>{interest}</span>
+                          {isSelected && <span className="ml-1 text-[10px]">✓</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Specific Demands Notes */}
+                <div className="space-y-1 pt-2">
+                  <label className="text-xs font-bold text-slate-700">Specific Demands / Notes</label>
+                  <textarea
+                    rows={2}
+                    placeholder="e.g. Subsidized yarn supply, drinking water pressure in lane 4..."
                     value={voterForm.key_demands}
-                    onChange={(e) => setVoterForm({ ...voterForm, key_demands: e.target.value })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-medium"
-                    placeholder="e.g. Subsidized loom electricity & street lighting"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-0.5">Last Contacted Date</label>
-                  <input
-                    type="date"
-                    value={voterForm.last_contacted_date}
-                    onChange={(e) => setVoterForm({ ...voterForm, last_contacted_date: e.target.value })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-medium"
+                    onChange={e => setVoterForm({ ...voterForm, key_demands: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:border-indigo-600 focus:outline-hidden"
                   />
                 </div>
               </div>
 
-              <div className="flex justify-end space-x-2 pt-3 border-t border-slate-100">
+              {/* Submit Buttons */}
+              <div className="flex items-center justify-end space-x-3 pt-4 border-t border-slate-200">
                 <button
                   type="button"
                   onClick={() => setShowVoterModal(false)}
-                  className="px-4 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl hover:bg-slate-200"
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-xs"
+                  className="px-6 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black rounded-xl shadow-md cursor-pointer flex items-center space-x-2"
                 >
-                  {isEditing ? 'Save Voter Updates' : 'Save New Voter'}
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{isEditing ? 'Save Changes' : 'Add Constituent'}</span>
                 </button>
               </div>
             </form>
@@ -1231,276 +2116,118 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
         </div>
       )}
 
-      {/* MODAL 2: BULK UPLOAD & INTERACTIVE COLUMN MAPPER MODAL */}
-      {showBulkModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-3xl w-full p-5 space-y-4 my-4 text-xs animate-in fade-in zoom-in-95">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+      {/* Bulk Geography Modal */}
+      {showBulkGeoModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md p-6 space-y-4 animate-fade-in">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div className="flex items-center space-x-2">
-                <Upload className="w-5 h-5 text-blue-600" />
-                <h3 className="text-base font-extrabold text-slate-900">
-                  Bulk Voter Import & Column Mapper (EPIC Match Engine)
+                <MapPin className="w-5 h-5 text-indigo-600" />
+                <h3 className="text-sm font-bold text-slate-900">
+                  Bulk Assign Geography ({selectedVoterIds.length} voters)
                 </h3>
               </div>
-              <button onClick={() => setShowBulkModal(false)} className="p-1 hover:bg-slate-100 rounded-full">
-                <X className="w-5 h-5 text-slate-400" />
+              <button onClick={() => setShowBulkGeoModal(false)} className="text-slate-400 hover:text-slate-700">
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Stepper Header */}
-            <div className="grid grid-cols-3 gap-2 text-center text-xs font-bold border-b border-slate-100 pb-3">
-              <div className={`p-2 rounded-xl border ${bulkStep === 1 ? 'bg-blue-50 border-blue-300 text-blue-800' : 'bg-slate-50 text-slate-500'}`}>
-                1. Upload CSV / Excel
-              </div>
-              <div className={`p-2 rounded-xl border ${bulkStep === 2 ? 'bg-blue-50 border-blue-300 text-blue-800' : 'bg-slate-50 text-slate-500'}`}>
-                2. Map System Fields
-              </div>
-              <div className={`p-2 rounded-xl border ${bulkStep === 3 ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-slate-50 text-slate-500'}`}>
-                3. De-duplication Audit
-              </div>
-            </div>
-
-            {/* STEP 1: CSV INPUT */}
-            {bulkStep === 1 && (
-              <div className="space-y-3">
-                <p className="text-slate-600">
-                  Paste raw CSV text or click "Upload Sample Data" below. The system will automatically parse columns and perform duplicate checking using <strong>EPIC No. + Voter Name</strong>.
-                </p>
-
-                <textarea
-                  rows={8}
-                  value={rawCsvInput}
-                  onChange={(e) => setRawCsvInput(e.target.value)}
-                  placeholder="EPIC No, Voter Name, EPIC Card No, Age, Gender, Phone, Email, Constituency Name, Assembly Name, Ward, Booth ID..."
-                  className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs focus:ring-2 focus:ring-blue-500"
+            <form onSubmit={handleBulkGeoSave} className="space-y-3">
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700">Municipal Ward / Zone</label>
+                <input
+                  type="text"
+                  required
+                  value={bulkGeoForm.ward}
+                  onChange={e => setBulkGeoForm({ ...bulkGeoForm, ward: e.target.value })}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold"
                 />
-
-                <div className="flex justify-between items-center pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setRawCsvInput(getVoterImportTemplateCsv())}
-                    className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-lg"
-                  >
-                    Reset with Template CSV
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleParseCsvForMapping}
-                    className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl"
-                  >
-                    Parse Columns & Proceed to Mapping →
-                  </button>
-                </div>
               </div>
-            )}
 
-            {/* STEP 2: INTERACTIVE COLUMN MAPPER */}
-            {bulkStep === 2 && (
-              <div className="space-y-4">
-                <p className="text-slate-600">
-                  Map headers from your uploaded file to the system's voter intelligence schema. Matching EPIC No + Name entries will automatically update existing records.
-                </p>
-
-                <div className="max-h-[340px] overflow-y-auto space-y-2 border border-slate-200 rounded-xl p-3 bg-slate-50">
-                  {[
-                    { key: 'epic_No', label: 'EPIC No. (Primary Key) *', req: true },
-                    { key: 'name', label: 'Voter Name (Secondary Key) *', req: true },
-                    { key: 'epic_card_no', label: 'EPIC Card No. (Optional)', req: false },
-                    { key: 'age', label: 'Age', req: false },
-                    { key: 'gender', label: 'Gender', req: false },
-                    { key: 'phone', label: 'Phone', req: false },
-                    { key: 'email', label: 'Email', req: false },
-                    { key: 'constituency_name', label: 'Constituency Name', req: false },
-                    { key: 'assembly_name', label: 'Assembly Name', req: false },
-                    { key: 'ward', label: 'Ward', req: false },
-                    { key: 'booth_id', label: 'Booth ID / Name', req: false },
-                    { key: 'caste_community_tag', label: 'Caste / Community Tag', req: false },
-                    { key: 'support_likelihood', label: 'Support Likelihood', req: false },
-                    { key: 'voter_status', label: 'Voter Status', req: false },
-                    { key: 'last_contacted_date', label: 'Last Contacted Date', req: false },
-                    { key: 'key_demands', label: 'Key Demands / Issues', req: false }
-                  ].map(field => (
-                    <div key={field.key} className="flex items-center justify-between bg-white p-2.5 rounded-lg border border-slate-200">
-                      <div>
-                        <strong className="text-slate-900 font-bold block">{field.label}</strong>
-                        <span className="text-[10px] text-slate-400">System Field: {field.key}</span>
-                      </div>
-                      <select
-                        value={columnMap[field.key] || ''}
-                        onChange={(e) => setColumnMap({ ...columnMap, [field.key]: e.target.value })}
-                        className="p-1.5 bg-slate-50 border border-slate-200 rounded-md font-medium text-xs max-w-[200px]"
-                      >
-                        <option value="">-- Do Not Map --</option>
-                        {parsedHeaders.map(h => (
-                          <option key={h} value={h}>{h}</option>
-                        ))}
-                      </select>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="flex justify-between items-center pt-2 border-t border-slate-100">
-                  <button
-                    type="button"
-                    onClick={() => setBulkStep(1)}
-                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl"
-                  >
-                    ← Back to File Input
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleExecuteBulkImport}
-                    className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-xs"
-                  >
-                    Run Duplicate Check & Import ({parsedRows.length} Rows) →
-                  </button>
-                </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700">Polling Booth Station</label>
+                <input
+                  type="text"
+                  required
+                  value={bulkGeoForm.booth_id}
+                  onChange={e => setBulkGeoForm({ ...bulkGeoForm, booth_id: e.target.value })}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold"
+                />
               </div>
-            )}
 
-            {/* STEP 3: AUDIT RESULT REPORT */}
-            {bulkStep === 3 && bulkAuditResult && (
-              <div className="space-y-4">
-                <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2">
-                  <h4 className="text-sm font-black text-emerald-900 flex items-center space-x-1.5">
-                    <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                    <span>Import Audit Execution Successful</span>
-                  </h4>
-                  <div className="grid grid-cols-4 gap-2 text-center pt-2">
-                    <div className="bg-white p-2 rounded-lg border border-emerald-200">
-                      <span className="text-[10px] text-slate-500 font-bold uppercase block">Total Processed</span>
-                      <strong className="text-base text-slate-900 font-black">{bulkAuditResult.totalProcessed}</strong>
-                    </div>
-                    <div className="bg-white p-2 rounded-lg border border-emerald-200">
-                      <span className="text-[10px] text-blue-700 font-bold uppercase block">New Created</span>
-                      <strong className="text-base text-blue-600 font-black">{bulkAuditResult.createdCount}</strong>
-                    </div>
-                    <div className="bg-white p-2 rounded-lg border border-emerald-200">
-                      <span className="text-[10px] text-amber-700 font-bold uppercase block">Existing Updated</span>
-                      <strong className="text-base text-amber-600 font-black">{bulkAuditResult.updatedCount}</strong>
-                    </div>
-                    <div className="bg-white p-2 rounded-lg border border-emerald-200">
-                      <span className="text-[10px] text-slate-500 font-bold uppercase block">Skipped / Errors</span>
-                      <strong className="text-base text-slate-600 font-black">{bulkAuditResult.skippedCount}</strong>
-                    </div>
-                  </div>
-                </div>
-
-                {bulkAuditResult.errors.length > 0 && (
-                  <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl space-y-1 text-[11px] max-h-32 overflow-y-auto">
-                    <strong className="text-rose-900 font-bold block">Skipped Lines / Warnings:</strong>
-                    {bulkAuditResult.errors.map((err, idx) => (
-                      <p key={idx} className="text-rose-700">• {err}</p>
-                    ))}
-                  </div>
-                )}
-
-                <div className="flex justify-end pt-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowBulkModal(false);
-                      setBulkStep(1);
-                    }}
-                    className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-xs"
-                  >
-                    Close & Return to Voters Directory
-                  </button>
-                </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700">Locality / Colony (Optional)</label>
+                <input
+                  type="text"
+                  value={bulkGeoForm.locality}
+                  onChange={e => setBulkGeoForm({ ...bulkGeoForm, locality: e.target.value })}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold"
+                />
               </div>
-            )}
+
+              <div className="flex justify-end space-x-2 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setShowBulkGeoModal(false)}
+                  className="px-4 py-2 bg-slate-100 text-slate-700 text-xs font-bold rounded-xl"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-indigo-600 text-white text-xs font-bold rounded-xl"
+                >
+                  Apply to {selectedVoterIds.length} Voters
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
 
-      {/* MODAL 3: FULL VOTER DETAILS DRAWER / MODAL */}
-      {activeVoterDetails && (
-        <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-xl w-full p-5 space-y-4 text-xs animate-in fade-in zoom-in-95">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+      {/* Bulk Interest Modal */}
+      {showBulkInterestModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md p-6 space-y-4 animate-fade-in">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div className="flex items-center space-x-2">
-                <ShieldCheck className="w-5 h-5 text-blue-600" />
-                <div>
-                  <h3 className="text-base font-extrabold text-slate-900">{activeVoterDetails.name}</h3>
-                  <span className="text-[10px] text-slate-400 font-mono">ID: {activeVoterDetails.id}</span>
-                </div>
+                <Tag className="w-5 h-5 text-indigo-600" />
+                <h3 className="text-sm font-bold text-slate-900">
+                  Bulk Add Interest Tag ({selectedVoterIds.length} voters)
+                </h3>
               </div>
-              <button onClick={() => setActiveVoterDetails(null)} className="p-1 hover:bg-slate-100 rounded-full">
-                <X className="w-5 h-5 text-slate-400" />
+              <button onClick={() => setShowBulkInterestModal(false)} className="text-slate-400 hover:text-slate-700">
+                <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="space-y-3">
-              {/* Identifiers */}
-              <div className="p-3 bg-slate-50 rounded-xl grid grid-cols-2 gap-2">
-                <div>
-                  <span className="text-[10px] text-slate-500 font-bold uppercase block">EPIC No.</span>
-                  <span className="font-mono font-bold text-slate-900 text-xs">{activeVoterDetails.epic_No}</span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-slate-500 font-bold uppercase block">EPIC Card No.</span>
-                  <span className="font-mono text-slate-700 text-xs">{activeVoterDetails.epic_card_no || 'N/A'}</span>
-                </div>
-              </div>
-
-              {/* Hierarchy */}
-              <div className="p-3 bg-blue-50/50 rounded-xl border border-blue-100 grid grid-cols-2 gap-2">
-                <div>
-                  <span className="text-[10px] text-blue-800 font-bold uppercase block">Constituency & State</span>
-                  <strong className="text-slate-900">{activeVoterDetails.constituency_name}</strong>
-                </div>
-                <div>
-                  <span className="text-[10px] text-blue-800 font-bold uppercase block">Assembly</span>
-                  <strong className="text-slate-900">{activeVoterDetails.assembly_name}</strong>
-                </div>
-                <div>
-                  <span className="text-[10px] text-emerald-800 font-bold uppercase block">Ward</span>
-                  <strong className="text-slate-900">{activeVoterDetails.ward}</strong>
-                </div>
-                <div>
-                  <span className="text-[10px] text-emerald-800 font-bold uppercase block">Booth ID</span>
-                  <strong className="text-slate-900">{activeVoterDetails.booth_id}</strong>
-                </div>
-              </div>
-
-              {/* Tag & Sentiment */}
-              <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="p-2 bg-purple-50 rounded-xl border border-purple-200">
-                  <span className="text-[10px] text-purple-700 font-bold uppercase block">Caste / Community</span>
-                  <strong className="text-xs text-purple-900 font-black">{activeVoterDetails.caste_community_tag}</strong>
-                </div>
-                <div className="p-2 bg-blue-50 rounded-xl border border-blue-200">
-                  <span className="text-[10px] text-blue-700 font-bold uppercase block">Support Likelihood</span>
-                  <strong className="text-xs text-blue-900 font-black">{activeVoterDetails.support_likelihood}</strong>
-                </div>
-                <div className="p-2 bg-emerald-50 rounded-xl border border-emerald-200">
-                  <span className="text-[10px] text-emerald-700 font-bold uppercase block">Status</span>
-                  <strong className="text-xs text-emerald-900 font-black">{activeVoterDetails.voter_status}</strong>
-                </div>
-              </div>
-
-              {/* Demands */}
-              <div className="p-3 bg-slate-50 rounded-xl space-y-1">
-                <span className="text-[10px] text-slate-500 font-bold uppercase block">Key Demands & Grassroot Issues</span>
-                <p className="text-slate-800 font-medium">{activeVoterDetails.key_demands || 'No specific demands recorded.'}</p>
-              </div>
-
-              {/* System Timestamps */}
-              <div className="flex justify-between items-center text-[10px] text-slate-400 pt-2 border-t border-slate-100">
-                <span>Created: {activeVoterDetails.created_at}</span>
-                <span>Updated: {activeVoterDetails.updated_at}</span>
-              </div>
-            </div>
-
-            <div className="flex justify-end pt-2">
-              <button
-                onClick={() => setActiveVoterDetails(null)}
-                className="px-5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl"
+              <label className="text-xs font-bold text-slate-700">Select Interest Tag to Add:</label>
+              <select
+                value={bulkInterestTag}
+                onChange={e => setBulkInterestTag(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold"
               >
-                Close
-              </button>
+                {KEY_INTERESTS_LIST.map(interest => (
+                  <option key={interest} value={interest}>{interest}</option>
+                ))}
+              </select>
+
+              <div className="flex justify-end space-x-2 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setShowBulkInterestModal(false)}
+                  className="px-4 py-2 bg-slate-100 text-slate-700 text-xs font-bold rounded-xl"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleBulkAddInterest}
+                  className="px-5 py-2 bg-indigo-600 text-white text-xs font-bold rounded-xl"
+                >
+                  Tag {selectedVoterIds.length} Voters
+                </button>
+              </div>
             </div>
           </div>
         </div>

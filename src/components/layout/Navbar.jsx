@@ -21,7 +21,7 @@ export const Navbar = ({
   return (
     <header className="sticky top-0 z-40 bg-white border-b border-slate-200 shadow-xs">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
+        <div className="flex items-center justify-between min-h-[4.5rem] py-2 sm:py-2.5">
           {/* Brand & Dynamic Logo (Left Side) */}
           <div className="flex items-center space-x-3">
             <button
@@ -38,9 +38,12 @@ export const Navbar = ({
               <DynamicLogo
                 logoIcon={platformBranding?.logoIcon}
                 logoUrl={platformBranding?.logoUrl}
+                navbarLogoUrl={platformBranding?.navbarLogoUrl}
                 brandName={platformBranding?.brandName}
                 tagline={platformBranding?.tagline}
-                size="md"
+                showBrandName={platformBranding?.showNavBrandName !== false}
+                showTagline={platformBranding?.showNavTagline !== false}
+                size="nav"
               />
             </div>
           </div>
@@ -51,15 +54,17 @@ export const Navbar = ({
               <div className="flex items-center space-x-2">
                 <button
                   onClick={() => openAuthModal && openAuthModal('candidate-signin')}
-                  className="px-3 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-xs transition-colors flex items-center space-x-1 cursor-pointer"
+                  className="px-3 py-1.5 text-xs font-black text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-xs transition-colors flex items-center space-x-1 cursor-pointer"
+                  style={{ fontWeight: 800 }}
                 >
-                  <span>Candidate (Sign In / Sign Up)</span>
+                  <span>SignIn / SignUp</span>
                 </button>
                 <button
                   onClick={() => openAuthModal && openAuthModal('system')}
-                  className="hidden md:inline-flex px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:text-purple-700 border border-slate-200 hover:border-purple-300 rounded-lg transition-colors cursor-pointer"
+                  className="hidden md:inline-flex px-2.5 py-1.5 text-[11px] font-black text-slate-900 hover:text-purple-700 border border-slate-300 hover:border-purple-300 rounded-lg transition-colors cursor-pointer"
+                  style={{ fontWeight: 800 }}
                 >
-                  System Login (Admin & Volunteer)
+                  System Login
                 </button>
               </div>
             ) : (

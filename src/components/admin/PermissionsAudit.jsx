@@ -78,6 +78,20 @@ const DEFAULT_MATRIX = [
     roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none', public: 'none' }
   },
   {
+    id: 'campaign_admin_dashboard',
+    category: 'Campaign & AI Operations',
+    feature: 'Campaign Admin Dashboard',
+    description: 'Operational command console for day-to-day campaign administrators: today tasks, critical alerts, team telemetry, and issue escalation.',
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full', public: 'full' }
+  },
+  {
+    id: 'campaign_manager_access',
+    category: 'Campaign & AI Operations',
+    feature: 'Campaign Manager Hub',
+    description: 'Campaign Manager OS command hub, multi-tier team hierarchy management, territory task delegation, review queue, and performance tracking.',
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full', public: 'full' }
+  },
+  {
     id: 'ai_tools_access',
     category: 'Campaign & AI Operations',
     feature: 'AI Tools Access',
@@ -145,6 +159,11 @@ const ALL_ROLES = [
 
 const ALL_VIEWS = [
   { id: 'dashboard', name: 'Command Dashboard', category: 'Core Views' },
+  { id: 'campaign-admin', name: 'Campaign Admin Dashboard', category: 'Operations' },
+  { id: 'campaign-manager', name: 'Campaign Manager Hub', category: 'Operations' },
+  { id: 'volunteer-tasks', name: 'Action & Task Assignments', category: 'Field Operations' },
+  { id: 'voters', name: 'Voter Database & Canvassing', category: 'Field Operations' },
+  { id: 'campaign-roadmap', name: 'Electoral Roadmap & Timeline', category: 'Strategy' },
   { id: 'campaign-planner', name: 'Campaign Planner & Roadmaps', category: 'Strategy' },
   { id: 'readiness', name: 'Election Readiness Metrics', category: 'Strategy' },
   { id: 'ai-hub', name: 'AI Studio Hub', category: 'Intelligence' },
@@ -168,7 +187,17 @@ export function PermissionsAudit() {
     const saved = localStorage.getItem('campaign_os_access_matrix');
     if (saved) {
       try {
-        return JSON.parse(saved);
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          const merged = [...parsed];
+          DEFAULT_MATRIX.forEach((def) => {
+            if (!merged.find((m) => m.id === def.id)) {
+              merged.push(def);
+            }
+          });
+          return merged;
+        }
+        return DEFAULT_MATRIX;
       } catch (e) {
         return DEFAULT_MATRIX;
       }

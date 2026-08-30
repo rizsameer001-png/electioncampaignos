@@ -26,7 +26,14 @@ import {
   CheckCircle2,
   XCircle,
   HelpCircle,
-  Activity
+  Activity,
+  Key,
+  CheckSquare,
+  FileText,
+  Eye,
+  UserCog,
+  Award,
+  ListOrdered
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 
@@ -75,10 +82,31 @@ const DEFAULT_PERMISSIONS = [
     roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' }
   },
   {
+    id: 'campaign_admin_dashboard',
+    category: 'Campaign & AI Operations',
+    feature: 'Campaign Admin Dashboard',
+    description: 'Day-to-day campaign operations command console: today tasks, real-time alerts, team telemetry, and issue escalation.',
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
+  },
+  {
+    id: 'campaign_manager_access',
+    category: 'Campaign & AI Operations',
+    feature: 'Campaign Manager Hub',
+    description: 'Campaign Manager command OS, team hierarchy management, territory task reviews, and field operation tracking.',
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
+  },
+  {
     id: 'ai_tools_access',
     category: 'Campaign & AI Operations',
     feature: 'AI Tools Access',
     description: 'Generate AI manifestos, speeches, opposition responses, and micro-targeting scripts.',
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' }
+  },
+  {
+    id: 'social_media_sharing',
+    category: 'Campaign & AI Operations',
+    feature: 'Social Platform Broadcasting',
+    description: 'Direct sharing of AI social posts to WhatsApp, X, Facebook, and LinkedIn by Candidate & Campaign Manager (SuperAdmin controlled).',
     roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' }
   },
   {
@@ -89,22 +117,57 @@ const DEFAULT_PERMISSIONS = [
     roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' }
   },
   {
+    id: 'action_task_assignments',
+    category: 'Field Operations & Voters',
+    feature: 'Action & Task Assignments',
+    description: 'Assign ground canvassing tasks, door-to-door checklist workflows, and daily field missions to campaign volunteers and organizers.',
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
+  },
+  {
+    id: 'voter_canvassing',
+    category: 'Field Operations & Voters',
+    feature: 'Voter Canvassing & Status',
+    description: 'Voter database indexing, door-to-door sentiment tagging, voter contact history, and priority voting status tracking.',
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
+  },
+  {
+    id: 'campaign_roadmap',
+    category: 'Field Operations & Voters',
+    feature: 'Electoral Roadmap & Timeline',
+    description: 'Interactive campaign timeline milestone tracking, countdown to election day, rally schedules, and phase milestones.',
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
+  },
+  {
+    id: 'volunteer_roster',
+    category: 'Field Operations & Voters',
+    feature: 'Log Activity Hours & Roster',
+    description: 'Field volunteer directory, shift check-ins, logged ground activity hours, leaderboard, and volunteer task performance.',
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
+  },
+  {
+    id: 'preview_public_site',
+    category: 'Field Operations & Voters',
+    feature: 'Preview Public Site',
+    description: 'Public-facing campaign landing portal, citizen manifesto preview, candidate bio showcase, and event RSVP view.',
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
+  },
+  {
     id: 'task_management',
-    category: 'Field Operations & Public',
+    category: 'Field Operations & Voters',
     feature: 'Task Management',
     description: 'Assign, receive, and update campaign ground tasks, door-to-door canvassing, and rallies.',
     roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'own' }
   },
   {
     id: 'booth_reporting',
-    category: 'Field Operations & Public',
+    category: 'Field Operations & Voters',
     feature: 'Booth Reporting',
     description: 'Submit real-time polling booth sentiment, rally attendance, and turnout figures.',
     roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
   },
   {
     id: 'public_interface_view',
-    category: 'Field Operations & Public',
+    category: 'Field Operations & Voters',
     feature: 'Public Interface View',
     description: 'Access public landing pages, services catalog, and candidate public profiles.',
     roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
@@ -124,6 +187,41 @@ const DEFAULT_PERMISSIONS = [
     roles: { super_admin: 'full', admin: 'full', candidate: 'none', volunteer: 'none' }
   },
   {
+    id: 'booth_map_intel',
+    category: 'Constituency & Telemetry',
+    feature: 'Booth Map & Intel',
+    description: 'Precinct polling booth GIS mapping, voter demographics, swing booth indicators, field intelligence logs, and booth coverage analytics.',
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
+  },
+  {
+    id: 'electoral_heatmap',
+    category: 'Constituency & Telemetry',
+    feature: 'Electoral District Heatmap (D3)',
+    description: 'Interactive D3 geospatial voting margin density, turn-out simulations, booth swing heatmaps, and voter sentiment layers.',
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' }
+  },
+  {
+    id: 'gps_tracking',
+    category: 'Field Operations & Public',
+    feature: 'Volunteer GPS Tracking',
+    description: 'Live field worker coordinates, route breadcrumbs, geo-fenced booth check-ins, and ground telemetry logs.',
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
+  },
+  {
+    id: 'financial_dashboard',
+    category: 'Campaign & AI Operations',
+    feature: 'Campaign Financial Dashboard',
+    description: 'Recharts budget vs expenditure tracking, donation curves, vendor ledgers, and ECI statutory ceiling compliance.',
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' }
+  },
+  {
+    id: 'field_telemetry',
+    category: 'Constituency & Telemetry',
+    feature: 'Field Telemetry & Heatmap',
+    description: 'Live precinct heat signatures, canvasser density, door-to-door coverage indices, and telemetry feeds.',
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' }
+  },
+  {
     id: 'export_reports',
     category: 'Campaign & AI Operations',
     feature: 'Export Reports',
@@ -136,12 +234,22 @@ export function AccessControlMatrix({ onSavePolicyNotification }) {
   const { allUsers, role, updateAccessMatrix } = useAuth();
   const isSuperAdmin = role === 'super_admin';
 
-  // Matrix state with local storage persistence
+  // Matrix state with local storage persistence and default merging
   const [matrixData, setMatrixData] = useState(() => {
     const saved = localStorage.getItem('campaign_os_access_matrix');
     if (saved) {
       try {
-        return JSON.parse(saved);
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          const merged = [...parsed];
+          DEFAULT_PERMISSIONS.forEach((def) => {
+            if (!merged.find((m) => m.id === def.id)) {
+              merged.push(def);
+            }
+          });
+          return merged;
+        }
+        return DEFAULT_PERMISSIONS;
       } catch (e) {
         return DEFAULT_PERMISSIONS;
       }
@@ -179,7 +287,7 @@ export function AccessControlMatrix({ onSavePolicyNotification }) {
   }, [allUsers]);
 
   // Categories list
-  const categories = ['All', 'Core Administration', 'Constituency & Telemetry', 'Campaign & AI Operations', 'Field Operations & Public'];
+  const categories = ['All', 'Core Administration', 'Constituency & Telemetry', 'Campaign & AI Operations', 'Field Operations & Voters'];
 
   // Toggle permission value: 'full' -> 'none' -> 'own' (if allowed) -> 'full'
   const handleTogglePermission = (featureId, roleKey) => {
@@ -200,15 +308,16 @@ export function AccessControlMatrix({ onSavePolicyNotification }) {
 
         const currentVal = item.roles[roleKey];
         let newVal = 'none';
+        const allowsOwn = ['task_management', 'action_task_assignments', 'volunteer_roster'].includes(featureId) && roleKey === 'volunteer';
 
         if (currentVal === 'full') {
-          if (featureId === 'task_management' && roleKey === 'volunteer') {
+          if (allowsOwn) {
             newVal = 'own';
           } else {
             newVal = 'none';
           }
         } else if (currentVal === 'none') {
-          if (featureId === 'task_management' && roleKey === 'volunteer') {
+          if (allowsOwn) {
             newVal = 'own';
           } else {
             newVal = 'full';
@@ -278,8 +387,8 @@ export function AccessControlMatrix({ onSavePolicyNotification }) {
         roles: {
           super_admin: 'full',
           admin: item.id === 'system_settings' ? 'none' : item.roles.admin,
-          candidate: item.id === 'ai_tools_access' ? 'none' : item.roles.candidate,
-          volunteer: item.id === 'booth_reporting' ? 'none' : item.roles.volunteer
+          candidate: (item.id === 'ai_tools_access' || item.id === 'electoral_heatmap') ? 'none' : item.roles.candidate,
+          volunteer: (item.id === 'booth_reporting' || item.id === 'electoral_heatmap' || item.id === 'gps_tracking' || item.id === 'booth_map_intel' || item.id === 'voter_canvassing' || item.id === 'campaign_roadmap' || item.id === 'campaign_manager_access') ? 'none' : item.roles.volunteer
         }
       }));
     } else if (presetType === 'open_ops') {
@@ -289,7 +398,7 @@ export function AccessControlMatrix({ onSavePolicyNotification }) {
           super_admin: 'full',
           admin: 'full',
           candidate: item.roles.candidate === 'none' ? 'full' : item.roles.candidate,
-          volunteer: item.id === 'task_management' ? 'full' : item.roles.volunteer
+          volunteer: (item.id === 'task_management' || item.id === 'action_task_assignments' || item.id === 'voter_canvassing' || item.id === 'campaign_roadmap' || item.id === 'volunteer_roster' || item.id === 'preview_public_site' || item.id === 'electoral_heatmap' || item.id === 'gps_tracking' || item.id === 'booth_map_intel' || item.id === 'campaign_manager_access') ? 'full' : item.roles.volunteer
         }
       }));
     }
@@ -765,6 +874,134 @@ export function AccessControlMatrix({ onSavePolicyNotification }) {
               )}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {/* 3.4 Campaign Manager Hub Explicit Permission Sets Specification */}
+      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+          <div className="flex items-center space-x-3">
+            <div className="p-2.5 bg-purple-600 text-white rounded-xl shadow-xs">
+              <Key className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center space-x-2">
+                <h3 className="text-sm font-bold text-slate-900">Campaign Manager Hub — Explicit Permission Sets</h3>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-800">
+                  Granular RBAC Profile
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Defined access controls, field operational capabilities, and security boundaries required for Campaign Managers.
+              </p>
+            </div>
+          </div>
+          <span className="text-[11px] font-mono text-purple-700 bg-purple-50 px-3 py-1 rounded-lg border border-purple-200 font-bold self-start sm:self-auto">
+            Feature ID: campaign_manager_access
+          </span>
+        </div>
+
+        {/* Permission Sets Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* 1. Team & Structure */}
+          <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-xs text-slate-900 flex items-center space-x-1.5">
+                <Users className="w-4 h-4 text-blue-600" />
+                <span>1. Hierarchy & Roster</span>
+              </span>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                Granted
+              </span>
+            </div>
+            <ul className="text-[11px] text-slate-600 space-y-1.5">
+              <li className="flex items-start space-x-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                <span><strong>view_team:</strong> View assigned team hierarchy, sub-coordinators, and volunteer roster.</span>
+              </li>
+              <li className="flex items-start space-x-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                <span><strong>view_team_activity:</strong> Live activity stream, recent field updates, and status.</span>
+              </li>
+              <li className="flex items-start space-x-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                <span><strong>gps_tracking:</strong> Live GPS pin tracking for on-duty field volunteers in territory.</span>
+              </li>
+            </ul>
+          </div>
+
+          {/* 2. Tasks & Submissions */}
+          <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-xs text-slate-900 flex items-center space-x-1.5">
+                <CheckSquare className="w-4 h-4 text-purple-600" />
+                <span>2. Task Operations</span>
+              </span>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                Granted
+              </span>
+            </div>
+            <ul className="text-[11px] text-slate-600 space-y-1.5">
+              <li className="flex items-start space-x-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                <span><strong>assign_tasks:</strong> Create, dispatch, and assign field missions to subordinates.</span>
+              </li>
+              <li className="flex items-start space-x-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                <span><strong>review_tasks:</strong> Review verification queue, inspect photo proof, approve or reject.</span>
+              </li>
+              <li className="flex items-start space-x-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                <span><strong>monitor_performance:</strong> View completion percentages, speed metrics, and leaderboard.</span>
+              </li>
+            </ul>
+          </div>
+
+          {/* 3. Booth & Governance */}
+          <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-xs text-slate-900 flex items-center space-x-1.5">
+                <MapPin className="w-4 h-4 text-emerald-600" />
+                <span>3. Territory & Booth GIS</span>
+              </span>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                Granted
+              </span>
+            </div>
+            <ul className="text-[11px] text-slate-600 space-y-1.5">
+              <li className="flex items-start space-x-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                <span><strong>manage_booth_coverage:</strong> Map assigned polling stations and voter outreach status.</span>
+              </li>
+              <li className="flex items-start space-x-1.5">
+                <XCircle className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
+                <span><strong>manage_campaign_budget:</strong> <em>Restricted</em> — clearance required from Candidate/Admin.</span>
+              </li>
+              <li className="flex items-start space-x-1.5">
+                <XCircle className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
+                <span><strong>manage_candidate_profile:</strong> <em>Restricted</em> — Candidate & SuperAdmin only.</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        {/* Territory Containment & Zero Leakage Guarantee */}
+        <div className="p-4 bg-purple-50/70 rounded-xl border border-purple-200 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+          <div className="flex items-start space-x-3">
+            <ShieldCheck className="w-5 h-5 text-purple-700 mt-0.5 shrink-0" />
+            <div>
+              <h4 className="text-xs font-bold text-purple-900">
+                Zero Cross-Territory Data Leakage Guarantee
+              </h4>
+              <p className="text-[11px] text-purple-800 mt-0.5">
+                Campaign Managers only possess read and write authority over resources, volunteers, and polling booths strictly within their authorized geographic territory.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center space-x-2 text-[10px] font-mono text-purple-900 shrink-0 bg-white px-3 py-1.5 rounded-lg border border-purple-200 shadow-2xs">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+            <span>Scope: Authorized Territory Only</span>
+          </div>
         </div>
       </div>
 

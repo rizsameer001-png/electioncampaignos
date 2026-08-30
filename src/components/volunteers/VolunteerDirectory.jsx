@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
 import {
   Users,
@@ -44,8 +45,18 @@ import {
   RefreshCw,
   ThumbsUp,
   ThumbsDown,
-  Navigation
+  Navigation,
+  ChevronLeft,
+  ChevronsLeft,
+  ChevronsRight,
+  Footprints
 } from 'lucide-react';
+import CampaignTaskManagementModule from '../tasks/CampaignTaskManagementModule.jsx';
+import VolunteerGpsTrackingModule from '../gps/VolunteerGpsTrackingModule.jsx';
+import VolunteerRolesPermissionsCharter from './VolunteerRolesPermissionsCharter.jsx';
+import VolunteerRosterTable from './VolunteerRosterTable.jsx';
+import { VolunteerDistanceSummaryModal } from './VolunteerDistanceSummaryModal.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 
 /* -------------------------------------------------------------------------- */
 /* INITIAL MOCK DATA                                                          */
@@ -53,28 +64,28 @@ import {
 const INITIAL_VOLUNTEERS = [
   {
     id: 'vol-101',
-    name: 'Aarav Kumar',
-    email: 'aarav.vns@volunteers.in',
-    phone: '+91 99887 76655',
-    address: 'B-14/2, Godowlia Main Road, Varanasi',
+    name: 'Rahul Kumar',
+    email: 'rahul.kumar@campaign.in',
+    phone: '+91 98765 43210',
+    address: 'Ward 188 (Zakir Nagar / Jamia), New Delhi',
     candidateId: 'cand-101',
-    candidateName: 'Rajesh Sharma',
+    candidateName: 'Aftab Ahmad',
     role: 'volunteer',
-    designation: 'Booth Captain',
-    region: 'Ward #12 - Godowlia',
-    assignedBoothId: 'BTH-104',
-    assignedBooth: 'Booth #104 (Godowlia Girls School)',
-    boothPreference: 'Booth #104 (Godowlia Girls School)',
-    skills: ['Door Canvassing', 'Bhojpuri & Hindi', 'Event Setup'],
+    designation: 'Booth Field Volunteer & Canvasser',
+    region: 'Ward 188 - Jamia / Zakir Nagar',
+    assignedBoothId: 'BTH-128',
+    assignedBooth: 'Booth 128 (Govt Boys Sr Sec School)',
+    boothPreference: 'Booth 128 (Govt Boys Sr Sec School)',
+    skills: ['Door Canvassing', 'Voter Outreach', 'Event Setup'],
     totalHours: 128,
     tasksCompleted: 32,
     tasksTotal: 35,
-    attendanceRate: 96,
+    attendanceRate: 98,
     status: 'Approved',
-    joinedDate: '2026-02-10',
+    joinedDate: '2026-01-12',
     avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
     recentLogs: [
-      { id: 'log-1', activity: 'Door-to-door pamphlet distribution', hours: 6, date: '2026-08-04', region: 'Ward #12 - Godowlia' }
+      { id: 'log-1', activity: 'Door-to-door pamphlet distribution', hours: 6, date: '2026-08-04', region: 'Ward 188 - Zakir Nagar' }
     ]
   },
   {
@@ -217,7 +228,7 @@ const INITIAL_BOOTHS = [
     isCritical: true,
     criticalReason: 'Swing Booth / 8% Margin in 2022',
     assignedVolunteersCount: 4,
-    assignedVolunteers: ['Aarav Kumar', 'Ramesh Chandra'],
+    assignedVolunteers: ['Rahul Kumar', 'Ramesh Chandra'],
     lastCheckIn: '2026-08-07 09:15 AM',
     coverageStatus: 'Green' // Green >=3, Yellow 1-2, Red 0
   },
@@ -241,7 +252,7 @@ const INITIAL_BOOTHS = [
     isCritical: false,
     criticalReason: '',
     assignedVolunteersCount: 3,
-    assignedVolunteers: ['Aarav Kumar'],
+    assignedVolunteers: ['Rahul Kumar'],
     lastCheckIn: '2026-08-07 10:05 AM',
     coverageStatus: 'Green'
   },
@@ -302,7 +313,7 @@ const INITIAL_TASKS = [
     description: 'Distribute candidate promise slips and verify voter contact details in Ward #12.',
     assignedBooth: 'Booth #104 (Godowlia Girls School)',
     assignedType: 'individual', // 'individual' or 'group'
-    assignedTo: 'Aarav Kumar',
+    assignedTo: 'Rahul Kumar',
     deadline: '2026-08-08',
     priority: 'High',
     status: 'In Progress', // 'Pending', 'In Progress', 'Completed'
@@ -358,7 +369,7 @@ const INITIAL_ATTENDANCE_LOGS = [
   {
     id: 'att-401',
     volunteerId: 'vol-101',
-    volunteerName: 'Aarav Kumar',
+    volunteerName: 'Rahul Kumar',
     boothCode: 'BTH-104',
     boothName: 'Booth #104 (Godowlia Girls School)',
     checkInTime: '2026-08-07 08:30 AM',
@@ -409,9 +420,14 @@ const INITIAL_RALLY_REPORTS = [
 /* -------------------------------------------------------------------------- */
 /* MAIN VOLUNTEER MANAGEMENT SYSTEM COMPONENT                                 */
 /* -------------------------------------------------------------------------- */
-export const VolunteerDirectory = () => {
+export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
+  const { currentUser, role, authorizedConstituency, authorizedCampaignId, isCandidateRestricted } = useAuth();
+  const isCandidate = role === 'candidate' || isCandidateRestricted;
+  const candidateScopeConstituency = authorizedConstituency || currentUser?.constituencyName || 'Varanasi';
+  const candidateScopeName = currentUser?.name || 'Authorized Candidate';
+
   // Main Tab State
-  const [activeTab, setActiveTab] = useState('directory'); // 'directory', 'tasks', 'booths', 'attendance'
+  const [activeTab, setActiveTab] = useState(defaultTab); // 'directory', 'tasks', 'booths', 'attendance', 'gps', 'roles'
 
   // Master Data State
   const [volunteers, setVolunteers] = useState(INITIAL_VOLUNTEERS);
@@ -420,6 +436,75 @@ export const VolunteerDirectory = () => {
   const [tasks, setTasks] = useState(INITIAL_TASKS);
   const [attendanceLogs, setAttendanceLogs] = useState(INITIAL_ATTENDANCE_LOGS);
   const [rallyReports, setRallyReports] = useState(INITIAL_RALLY_REPORTS);
+
+  // Filter & Search State
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterRegion, setFilterRegion] = useState('All');
+  const [filterRole, setFilterRole] = useState('All');
+  const [filterTaskStatus, setFilterTaskStatus] = useState('All');
+
+  // Pagination State (10 / 25 / 50 per page)
+  const [pageSize, setPageSize] = useState(10);
+  const [currentPage, setCurrentPage] = useState(1);
+
+  // Modal & Form States
+  const [showInviteModal, setShowInviteModal] = useState(false);
+  const [showSignupModal, setShowSignupModal] = useState(false);
+  const [signupForm, setSignupForm] = useState({
+    name: '',
+    phone: '',
+    email: '',
+    password: '',
+    address: '',
+    boothPreference: 'Booth #104 (Godowlia Girls School)'
+  });
+  const [showLogHoursModal, setShowLogHoursModal] = useState(false);
+  const [selectedVolForHours, setSelectedVolForHours] = useState(null);
+  const [hoursForm, setHoursForm] = useState({
+    hours: '',
+    activity: 'Door Canvassing',
+    date: new Date().toISOString().split('T')[0]
+  });
+
+  // Direct Add Volunteer Modal State
+  const [showAddVolunteerModal, setShowAddVolunteerModal] = useState(false);
+  const [addVolunteerForm, setAddVolunteerForm] = useState({
+    name: '',
+    role: 'Ground Canvasser',
+    email: '',
+    phone: '',
+    address: '',
+    region: 'Ward #12 - Godowlia',
+    assignedBooth: 'Booth #104 (Godowlia Girls School)',
+    currentTask: 'Door-to-door Voter Canvassing',
+    currentTaskStatus: 'In Progress'
+  });
+
+  // Direct Edit Volunteer Modal State
+  const [showEditVolunteerModal, setShowEditVolunteerModal] = useState(false);
+  const [editingVolunteer, setEditingVolunteer] = useState(null);
+  const [editVolunteerForm, setEditVolunteerForm] = useState({
+    id: '',
+    name: '',
+    role: 'Ground Canvasser',
+    designation: 'Ground Canvasser',
+    email: '',
+    phone: '',
+    address: '',
+    region: 'Ward #12 - Godowlia',
+    assignedBooth: 'Booth #104 (Godowlia Girls School)',
+    currentTask: 'Door-to-door Voter Canvassing',
+    currentTaskStatus: 'In Progress'
+  });
+
+  // Limits & Toast Notification State
+  const maxVolunteersLimit = 500;
+  const [selectedDistanceVol, setSelectedDistanceVol] = useState(null);
+  const [toast, setToast] = useState(null);
+  const showToast = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 3500);
+  };
 
   useEffect(() => {
     // 1. Fetch volunteers from Neon DB
@@ -487,7 +572,7 @@ export const VolunteerDirectory = () => {
             volunteerId: t.volunteerId || 'vol-101',
             assignedBooth: t.assignedBooth || 'Booth #104 (Godowlia Girls School)',
             assignedType: t.assignedType || 'individual',
-            assignedTo: t.assignedTo || 'Aarav Kumar',
+            assignedTo: t.assignedTo || 'Rahul Kumar',
             title: t.title,
             description: t.description || '',
             priority: t.priority || 'Medium',
@@ -524,13 +609,45 @@ export const VolunteerDirectory = () => {
       .catch(err => console.warn('Could not load rally reports from DB:', err));
   }, []);
 
-  // Filtered Volunteers List based on searchQuery & filterRegion
+  // Auto-scroll screen and container to top when Add/Edit Volunteer modals open
+  useEffect(() => {
+    if (showAddVolunteerModal || showEditVolunteerModal) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      const mainEl = document.querySelector('main');
+      if (mainEl) mainEl.scrollTop = 0;
+    }
+  }, [showAddVolunteerModal, showEditVolunteerModal]);
+
+  // Styling Helpers
+  const getRoleBadgeStyle = (role = '') => {
+    const r = role.toLowerCase();
+    if (r.includes('captain') || r.includes('lead')) return 'bg-purple-50 text-purple-800 border-purple-200';
+    if (r.includes('canvasser') || r.includes('ground')) return 'bg-blue-50 text-blue-800 border-blue-200';
+    if (r.includes('outreach') || r.includes('community')) return 'bg-emerald-50 text-emerald-800 border-emerald-200';
+    if (r.includes('logistics') || r.includes('event')) return 'bg-amber-50 text-amber-800 border-amber-200';
+    if (r.includes('women')) return 'bg-pink-50 text-pink-800 border-pink-200';
+    if (r.includes('media') || r.includes('youth')) return 'bg-indigo-50 text-indigo-800 border-indigo-200';
+    return 'bg-slate-100 text-slate-700 border-slate-200';
+  };
+
+  const getTaskStatusStyle = (status = '') => {
+    const s = status.toLowerCase();
+    if (s.includes('progress')) return 'bg-emerald-100 text-emerald-800 border-emerald-300';
+    if (s.includes('pending')) return 'bg-amber-100 text-amber-800 border-amber-300';
+    if (s.includes('completed')) return 'bg-blue-100 text-blue-800 border-blue-300';
+    return 'bg-slate-100 text-slate-700 border-slate-300';
+  };
+
+  // Filtered Volunteers List based on searchQuery, filterRegion, filterRole & filterTaskStatus
   const filteredVolunteers = volunteers.filter(v => {
     const q = searchQuery.trim().toLowerCase();
     const matchesSearch = !q ||
       (v.name && v.name.toLowerCase().includes(q)) ||
       (v.phone && v.phone.toLowerCase().includes(q)) ||
       (v.email && v.email.toLowerCase().includes(q)) ||
+      (v.role && v.role.toLowerCase().includes(q)) ||
+      (v.designation && v.designation.toLowerCase().includes(q)) ||
+      (v.currentTask && v.currentTask.toLowerCase().includes(q)) ||
       (v.assignedBooth && v.assignedBooth.toLowerCase().includes(q)) ||
       (v.region && v.region.toLowerCase().includes(q)) ||
       (v.address && v.address.toLowerCase().includes(q));
@@ -544,8 +661,188 @@ export const VolunteerDirectory = () => {
                       (v.assignedBooth && keyword && v.assignedBooth.toLowerCase().includes(keyword));
     }
 
-    return matchesSearch && matchesRegion;
+    let matchesRole = true;
+    if (filterRole && filterRole !== 'All') {
+      matchesRole = (v.role && v.role.toLowerCase().includes(filterRole.toLowerCase())) ||
+                    (v.designation && v.designation.toLowerCase().includes(filterRole.toLowerCase()));
+    }
+
+    let matchesStatus = true;
+    if (filterTaskStatus && filterTaskStatus !== 'All') {
+      const statusVal = v.currentTaskStatus || 'In Progress';
+      matchesStatus = statusVal.toLowerCase() === filterTaskStatus.toLowerCase();
+    }
+
+    return matchesSearch && matchesRegion && matchesRole && matchesStatus;
   });
+
+  // Reset page when filters or page size change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, filterRegion, filterRole, filterTaskStatus, pageSize]);
+
+  // Pagination calculations
+  const totalPages = Math.max(1, Math.ceil(filteredVolunteers.length / pageSize));
+  const validCurrentPage = Math.min(currentPage, totalPages);
+  const startIndex = (validCurrentPage - 1) * pageSize;
+  const endIndex = Math.min(startIndex + pageSize, filteredVolunteers.length);
+  const paginatedVolunteers = filteredVolunteers.slice(startIndex, endIndex);
+
+  // Direct Add Volunteer Handler
+  const handleCreateVolunteerSubmit = (e) => {
+    e.preventDefault();
+    if (!addVolunteerForm.name || !addVolunteerForm.phone || !addVolunteerForm.email) {
+      showToast('⚠️ Please provide Name, Phone, and Email');
+      return;
+    }
+
+    const newVol = {
+      id: `vol-${Date.now()}`,
+      name: addVolunteerForm.name,
+      email: addVolunteerForm.email,
+      phone: addVolunteerForm.phone,
+      address: addVolunteerForm.address || 'Varanasi',
+      candidateId: 'cand-101',
+      candidateName: 'Rajesh Sharma',
+      role: addVolunteerForm.role,
+      designation: addVolunteerForm.role,
+      region: addVolunteerForm.region,
+      assignedBoothId: 'BTH-104',
+      assignedBooth: addVolunteerForm.assignedBooth,
+      boothPreference: addVolunteerForm.assignedBooth,
+      skills: ['Community Outreach', 'Field Canvassing'],
+      totalHours: 0,
+      tasksCompleted: 0,
+      tasksTotal: 1,
+      currentTask: addVolunteerForm.currentTask || 'General Campaign Work',
+      currentTaskStatus: addVolunteerForm.currentTaskStatus || 'In Progress',
+      attendanceRate: 100,
+      status: 'Approved',
+      joinedDate: new Date().toISOString().split('T')[0],
+      avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(addVolunteerForm.name)}`,
+      recentLogs: []
+    };
+
+    setVolunteers([newVol, ...volunteers]);
+    setShowAddVolunteerModal(false);
+    setAddVolunteerForm({
+      name: '',
+      role: 'Ground Canvasser',
+      email: '',
+      phone: '',
+      address: '',
+      region: 'Ward #12 - Godowlia',
+      assignedBooth: 'Booth #104 (Godowlia Girls School)',
+      currentTask: 'Door-to-door Voter Canvassing',
+      currentTaskStatus: 'In Progress'
+    });
+
+    fetch('/api/volunteers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(newVol)
+    }).catch(err => console.warn('Failed to save new volunteer:', err));
+
+    showToast(`✅ Added "${newVol.name}" to volunteer directory!`);
+  };
+
+  // Open & Save Edit Volunteer Modals
+  const handleOpenEditVolunteer = (vol) => {
+    setEditingVolunteer(vol);
+    setEditVolunteerForm({
+      id: vol.id,
+      name: vol.name || '',
+      role: vol.role || vol.designation || 'Ground Canvasser',
+      designation: vol.designation || 'Ground Canvasser',
+      email: vol.email || '',
+      phone: vol.phone || '',
+      address: vol.address || '',
+      region: vol.region || 'Ward #12 - Godowlia',
+      assignedBooth: vol.assignedBooth || 'Booth #104 (Godowlia Girls School)',
+      currentTask: vol.currentTask || 'Door-to-door Pamphlet Distribution',
+      currentTaskStatus: vol.currentTaskStatus || 'In Progress'
+    });
+    setShowEditVolunteerModal(true);
+  };
+
+  const handleSaveEditedVolunteer = (e) => {
+    e.preventDefault();
+    if (!editVolunteerForm.id || !editVolunteerForm.name) return;
+
+    setVolunteers(prev => prev.map(v => {
+      if (v.id === editVolunteerForm.id) {
+        return {
+          ...v,
+          name: editVolunteerForm.name,
+          role: editVolunteerForm.role,
+          designation: editVolunteerForm.role,
+          email: editVolunteerForm.email,
+          phone: editVolunteerForm.phone,
+          address: editVolunteerForm.address,
+          region: editVolunteerForm.region,
+          assignedBooth: editVolunteerForm.assignedBooth,
+          currentTask: editVolunteerForm.currentTask,
+          currentTaskStatus: editVolunteerForm.currentTaskStatus
+        };
+      }
+      return v;
+    }));
+
+    setShowEditVolunteerModal(false);
+    setEditingVolunteer(null);
+
+    fetch(`/api/volunteers/${editVolunteerForm.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(editVolunteerForm)
+    }).catch(err => console.warn('Failed to update volunteer:', err));
+
+    showToast(`✏️ Updated volunteer profile for ${editVolunteerForm.name}!`);
+  };
+
+  // Quick Task Status Change
+  const handleQuickTaskStatusChange = (volId, newStatus) => {
+    setVolunteers(prev => prev.map(v => {
+      if (v.id === volId) {
+        return { ...v, currentTaskStatus: newStatus };
+      }
+      return v;
+    }));
+    showToast(`Task status changed to "${newStatus}"`);
+  };
+
+  // Delete Volunteer
+  const handleDeleteVolunteer = (vol) => {
+    if (window.confirm(`Are you sure you want to remove volunteer "${vol.name}"?`)) {
+      setVolunteers(prev => prev.filter(v => v.id !== vol.id));
+      fetch(`/api/volunteers/${vol.id}`, { method: 'DELETE' })
+        .catch(err => console.warn('Failed to delete volunteer:', err));
+      showToast(`🗑️ Removed ${vol.name} from directory.`);
+    }
+  };
+
+  // Export Roster
+  const handleExportRoster = () => {
+    const exportData = filteredVolunteers.map(v => ({
+      'ID': v.id,
+      'Name': v.name,
+      'Role / Designation': v.role || v.designation,
+      'Email': v.email,
+      'Phone': v.phone,
+      'Region': v.region,
+      'Assigned Booth': v.assignedBooth,
+      'Current Task': v.currentTask || 'Door-to-door Canvassing',
+      'Current Task Status': v.currentTaskStatus || 'In Progress',
+      'Hours Logged': v.totalHours,
+      'Joined Date': v.joinedDate
+    }));
+
+    const worksheet = XLSX.utils.json_to_sheet(exportData);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Volunteers");
+    XLSX.writeFile(workbook, `Volunteer_Directory_${new Date().toISOString().split('T')[0]}.xlsx`);
+    showToast('📥 Volunteer roster exported to Excel successfully!');
+  };
 
   // Volunteer Signup Submission (VMS-O-003, VMS-O-004, VMS-O-005)
   const handleSignupSubmit = (e) => {
@@ -700,7 +997,7 @@ export const VolunteerDirectory = () => {
     description: '',
     assignedBooth: 'Booth #104 (Godowlia Girls School)',
     assignedType: 'individual',
-    assignedTo: 'Aarav Kumar',
+    assignedTo: 'Rahul Kumar',
     deadline: new Date(Date.now() + 86400000 * 3).toISOString().split('T')[0],
     priority: 'Medium'
   });
@@ -1082,7 +1379,11 @@ export const VolunteerDirectory = () => {
               <span className="px-2.5 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-blue-500/20 text-blue-400 border border-blue-500/30">
                 MODULE 4.7 • VMS SYSTEM
               </span>
-              <span className="text-xs text-slate-400 font-medium">Candidate: Rajesh Sharma (Varanasi North)</span>
+              <span className="text-xs text-slate-400 font-medium">
+                {isCandidate 
+                  ? `Candidate Scope: ${candidateScopeName} (${candidateScopeConstituency})`
+                  : 'Constituency Ops & Central Volunteer Management'}
+              </span>
             </div>
             <h1 className="text-2xl font-black text-white mt-1.5 flex items-center space-x-2.5">
               <Users className="w-6 h-6 text-blue-400" />
@@ -1164,6 +1465,48 @@ export const VolunteerDirectory = () => {
             <Calendar className="w-4 h-4" />
             <span>4.7.4 Attendance & Rally Reports</span>
           </button>
+
+          <button
+            onClick={() => setActiveTab('gps')}
+            className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center space-x-2 ${
+              activeTab === 'gps'
+                ? 'bg-blue-600 text-white shadow-md'
+                : 'bg-slate-800/60 text-slate-300 hover:bg-slate-800'
+            }`}
+          >
+            <Navigation className="w-4 h-4 text-blue-400" />
+            <span>4.7.5 Live GPS & Field Coverage</span>
+            <span className="px-1.5 py-0.2 bg-emerald-400 text-slate-900 rounded-full text-[9px] font-black animate-pulse">
+              LIVE
+            </span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('roles')}
+            className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center space-x-2 ${
+              activeTab === 'roles'
+                ? 'bg-blue-600 text-white shadow-md'
+                : 'bg-slate-800/60 text-slate-300 hover:bg-slate-800'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4 text-emerald-400" />
+            <span>4.7.6 Roles & Permissions</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('roster')}
+            className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center space-x-2 ${
+              activeTab === 'roster'
+                ? 'bg-blue-600 text-white shadow-md'
+                : 'bg-slate-800/60 text-slate-300 hover:bg-slate-800'
+            }`}
+          >
+            <Users className="w-4 h-4 text-cyan-400" />
+            <span>4.7.7 Volunteer Roster Table</span>
+            <span className="px-1.5 py-0.2 bg-cyan-400 text-slate-900 rounded-full text-[9px] font-black">
+              LIVE
+            </span>
+          </button>
         </div>
       </div>
 
@@ -1175,18 +1518,48 @@ export const VolunteerDirectory = () => {
           
           {/* Action Header bar */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row justify-between items-center gap-3">
-            <div className="flex items-center space-x-2 w-full md:w-auto">
-              <div className="relative w-full md:w-80">
+            <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+              <div className="relative w-full md:w-64">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                 <input
                   type="text"
-                  placeholder="Search name, phone, booth, region..."
+                  placeholder="Search name, phone, email, task..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium outline-hidden focus:ring-2 focus:ring-blue-500"
                 />
               </div>
 
+              {/* Role Filter */}
+              <select
+                value={filterRole}
+                onChange={(e) => setFilterRole(e.target.value)}
+                className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-hidden"
+              >
+                <option value="All">All Roles</option>
+                <option value="Booth Captain">Booth Captain</option>
+                <option value="Ground Canvasser">Ground Canvasser</option>
+                <option value="Community Outreach">Community Outreach Lead</option>
+                <option value="Event Logistics">Event Logistics</option>
+                <option value="Women Wing">Women Wing Coordinator</option>
+                <option value="Youth">Youth Lead</option>
+                <option value="Media">Media Captain</option>
+              </select>
+
+              {/* Task Status Filter */}
+              <select
+                value={filterTaskStatus}
+                onChange={(e) => setFilterTaskStatus(e.target.value)}
+                className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-hidden"
+              >
+                <option value="All">All Task Statuses</option>
+                <option value="In Progress">🟢 In Progress</option>
+                <option value="Pending">🟡 Pending</option>
+                <option value="Completed">🔵 Completed</option>
+                <option value="Idle / Available">⚪ Idle / Available</option>
+              </select>
+
+              {/* Region Filter */}
               <select
                 value={filterRegion}
                 onChange={(e) => setFilterRegion(e.target.value)}
@@ -1201,23 +1574,31 @@ export const VolunteerDirectory = () => {
               </select>
             </div>
 
-            <div className="flex items-center space-x-2 w-full md:w-auto justify-end">
+            <div className="flex flex-wrap items-center gap-2 w-full md:w-auto justify-end">
               <button
-                onClick={() => setShowInviteModal(true)}
-                className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl flex items-center space-x-1.5 transition-colors"
-                title="VMS-O-001 & VMS-O-002: Generate Email Invite Token"
+                onClick={() => setShowAddVolunteerModal(true)}
+                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-xs flex items-center space-x-1.5 transition-colors text-xs"
               >
-                <Mail className="w-4 h-4 text-blue-600" />
-                <span>Invite Link (7-Day Token)</span>
+                <Plus className="w-4 h-4" />
+                <span>Add Volunteer</span>
               </button>
 
               <button
-                onClick={() => setShowSignupModal(true)}
-                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-xs flex items-center space-x-1.5 transition-colors"
-                title="VMS-O-003: Public Signup Form"
+                onClick={handleExportRoster}
+                className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl flex items-center space-x-1.5 transition-colors text-xs"
+                title="Export Volunteer Roster to Excel"
               >
-                <UserPlus className="w-4 h-4" />
-                <span>Public Signup Form</span>
+                <Download className="w-4 h-4 text-slate-600" />
+                <span>Export Excel</span>
+              </button>
+
+              <button
+                onClick={() => setShowInviteModal(true)}
+                className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl flex items-center space-x-1.5 transition-colors text-xs"
+                title="Generate Email Invite Token"
+              >
+                <Mail className="w-4 h-4 text-blue-600" />
+                <span>Invite Token</span>
               </button>
             </div>
           </div>
@@ -1281,302 +1662,308 @@ export const VolunteerDirectory = () => {
 
           {/* Active Volunteers Roster Table */}
           <div className="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
-            <div className="p-4 border-b border-slate-100 flex justify-between items-center">
-              <h3 className="font-black text-slate-900 text-xs flex items-center space-x-2">
+            <div className="p-4 bg-slate-50/80 border-b border-slate-200 flex flex-wrap justify-between items-center gap-3">
+              <div className="flex items-center space-x-2">
                 <Users className="w-4 h-4 text-blue-600" />
-                <span>Active Campaign Volunteers ({filteredVolunteers.length} of {volunteers.length})</span>
-              </h3>
-              <span className="text-[11px] text-slate-500 font-medium">Role: Automatically assigned as `volunteer` (VMS-O-005)</span>
+                <h3 className="font-extrabold text-slate-900 text-xs">
+                  Volunteer Directory Roster ({filteredVolunteers.length} of {volunteers.length} active)
+                </h3>
+              </div>
+
+              {/* Items Per Page Selector (10 / 25 / 50) & Quick Status Indicators */}
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <div className="flex items-center space-x-1.5 bg-white px-2.5 py-1 rounded-xl border border-slate-200 shadow-2xs">
+                  <span className="text-[11px] font-bold text-slate-500">Rows:</span>
+                  <select
+                    value={pageSize}
+                    onChange={(e) => setPageSize(Number(e.target.value))}
+                    className="bg-transparent text-xs font-black text-slate-800 outline-hidden cursor-pointer"
+                  >
+                    <option value={10}>10 / page</option>
+                    <option value={25}>25 / page</option>
+                    <option value={50}>50 / page</option>
+                  </select>
+                </div>
+
+                <div className="hidden sm:flex items-center space-x-3 text-[11px] text-slate-500 font-medium">
+                  <span className="flex items-center"><span className="w-2 h-2 rounded-full bg-emerald-500 mr-1"></span> In Progress</span>
+                  <span className="flex items-center"><span className="w-2 h-2 rounded-full bg-amber-500 mr-1"></span> Pending</span>
+                  <span className="flex items-center"><span className="w-2 h-2 rounded-full bg-blue-500 mr-1"></span> Completed</span>
+                </div>
+              </div>
             </div>
 
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-extrabold uppercase">
-                    <th className="p-3.5">Volunteer</th>
-                    <th className="p-3.5">Candidate Link</th>
-                    <th className="p-3.5">Assigned Region & Booth</th>
-                    <th className="p-3.5">Designation</th>
-                    <th className="p-3.5">Task Completion</th>
-                    <th className="p-3.5">Hours Logged</th>
+                  <tr className="bg-slate-100/90 border-b border-slate-200 text-slate-600 font-black uppercase tracking-wider text-[11px]">
+                    <th className="p-3.5">Volunteer Name</th>
+                    <th className="p-3.5">Role & Candidate</th>
+                    <th className="p-3.5">Contact Information</th>
+                    <th className="p-3.5">Current Task Status</th>
+                    <th className="p-3.5">Hours & Progress</th>
                     <th className="p-3.5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredVolunteers.length === 0 ? (
+                  {paginatedVolunteers.length === 0 ? (
                     <tr>
-                      <td colSpan="7" className="p-8 text-center text-slate-500">
-                        No volunteers found matching search "{searchQuery}" and region "{filterRegion}".
+                      <td colSpan="6" className="p-10 text-center text-slate-500">
+                        <Users className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                        <p className="font-bold text-slate-700">No volunteers match the selected filter criteria</p>
+                        <p className="text-xs text-slate-400 mt-0.5">Try clearing your search query or changing filters.</p>
                       </td>
                     </tr>
                   ) : (
-                    filteredVolunteers.map(vol => (
-                    <tr key={vol.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="p-3.5">
-                        <div className="flex items-center space-x-3">
-                          <img src={vol.avatar} alt="" className="w-8 h-8 rounded-full border border-slate-200 object-cover" />
-                          <div>
-                            <div className="font-extrabold text-slate-900">{vol.name}</div>
-                            <span className="text-[10px] text-slate-400 font-mono">{vol.phone}</span>
-                          </div>
-                        </div>
-                      </td>
+                    paginatedVolunteers.map(vol => {
+                      const taskStatus = vol.currentTaskStatus || 'In Progress';
+                      return (
+                        <tr key={vol.id} className="hover:bg-slate-50/80 transition-colors">
+                          {/* 1. Name */}
+                          <td className="p-3.5">
+                            <div className="flex items-center space-x-3">
+                              <img src={vol.avatar} alt={vol.name} className="w-9 h-9 rounded-full border border-slate-200 object-cover shrink-0" />
+                              <div>
+                                <div className="font-extrabold text-slate-900 text-xs flex items-center space-x-1">
+                                  <span>{vol.name}</span>
+                                </div>
+                                <div className="flex items-center space-x-1.5 mt-0.5">
+                                  <span className="px-1.5 py-0.2 bg-slate-100 text-slate-600 rounded text-[9px] font-mono font-bold">
+                                    {vol.id}
+                                  </span>
+                                  <span className="text-[10px] text-slate-400 font-medium">Joined {vol.joinedDate}</span>
+                                </div>
+                              </div>
+                            </div>
+                          </td>
 
-                      <td className="p-3.5">
-                        <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[10px] font-extrabold border border-emerald-200">
-                          {vol.candidateName}
-                        </span>
-                        <span className="text-[10px] text-slate-400 block mt-0.5 font-mono">Role: {vol.role}</span>
-                      </td>
+                          {/* 2. Role */}
+                          <td className="p-3.5">
+                            <div className="space-y-1">
+                              <span className={`inline-flex items-center px-2.5 py-1 rounded-lg text-[10px] font-black border ${getRoleBadgeStyle(vol.role || vol.designation)}`}>
+                                <Briefcase className="w-3 h-3 mr-1" />
+                                {vol.role || vol.designation || 'Volunteer'}
+                              </span>
+                              <span className="text-[10px] text-slate-500 block font-medium">
+                                Candidate: <strong className="text-slate-700">{vol.candidateName}</strong>
+                              </span>
+                            </div>
+                          </td>
 
-                      <td className="p-3.5">
-                        <div className="font-bold text-slate-800">{vol.region}</div>
-                        <span className="text-[10px] text-slate-500">{vol.assignedBooth}</span>
-                      </td>
+                          {/* 3. Contact Information */}
+                          <td className="p-3.5">
+                            <div className="space-y-1">
+                              <div className="flex items-center space-x-2">
+                                <a href={`tel:${vol.phone}`} className="font-bold text-slate-900 hover:text-blue-600 flex items-center space-x-1">
+                                  <Phone className="w-3 h-3 text-slate-400" />
+                                  <span>{vol.phone}</span>
+                                </a>
+                                <button
+                                  onClick={() => handleSendWhatsAppReminder(vol)}
+                                  className="px-1.5 py-0.5 bg-emerald-100 text-emerald-800 hover:bg-emerald-200 rounded text-[9px] font-bold"
+                                  title="Send WhatsApp Message"
+                                >
+                                  WA
+                                </button>
+                              </div>
 
-                      <td className="p-3.5">
-                        <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-bold text-[10px]">
-                          {vol.designation}
-                        </span>
-                      </td>
+                              <div className="text-[11px] text-slate-600 flex items-center space-x-1">
+                                <Mail className="w-3 h-3 text-slate-400 shrink-0" />
+                                <span className="truncate max-w-[170px]">{vol.email}</span>
+                              </div>
 
-                      <td className="p-3.5">
-                        <div className="font-bold text-slate-900">
-                          {vol.tasksCompleted} / {vol.tasksTotal} <span className="text-slate-400 font-normal">tasks</span>
-                        </div>
-                        <div className="w-20 bg-slate-200 h-1.5 rounded-full overflow-hidden mt-1">
-                          <div
-                            className="bg-blue-600 h-full rounded-full"
-                            style={{ width: `${Math.round((vol.tasksCompleted / (vol.tasksTotal || 1)) * 100)}%` }}
-                          />
-                        </div>
-                      </td>
+                              <div className="text-[10px] text-slate-500 flex items-center space-x-1 font-medium">
+                                <MapPin className="w-3 h-3 text-blue-500 shrink-0" />
+                                <span>{vol.region} • {vol.assignedBooth?.split(' ')[0] || 'Booth'}</span>
+                              </div>
+                            </div>
+                          </td>
 
-                      <td className="p-3.5">
-                        <div className="font-black font-mono text-slate-900 text-sm">
-                          {vol.totalHours} <span className="text-[10px] font-sans text-slate-400">hrs</span>
-                        </div>
-                      </td>
+                          {/* 4. Current Task Status */}
+                          <td className="p-3.5">
+                            <div className="space-y-1.5 max-w-xs">
+                              <div className="font-bold text-slate-800 text-[11px] line-clamp-2">
+                                {vol.currentTask || 'Door-to-door pamphlet distribution'}
+                              </div>
 
-                      <td className="p-3.5 text-right space-x-1">
-                        <button
-                          onClick={() => { setSelectedVolForHours(vol); setShowLogHoursModal(true); }}
-                          className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-lg text-[11px] transition-colors"
-                        >
-                          Log Hours
-                        </button>
+                              <div>
+                                <select
+                                  value={taskStatus}
+                                  onChange={(e) => handleQuickTaskStatusChange(vol.id, e.target.value)}
+                                  className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full border outline-hidden cursor-pointer ${getTaskStatusStyle(taskStatus)}`}
+                                >
+                                  <option value="In Progress">🟢 In Progress</option>
+                                  <option value="Pending">🟡 Pending</option>
+                                  <option value="Completed">🔵 Completed</option>
+                                  <option value="Idle / Available">⚪ Idle / Available</option>
+                                </select>
+                              </div>
+                            </div>
+                          </td>
 
-                        <button
-                          onClick={() => handleSendWhatsAppReminder(vol)}
-                          className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold rounded-lg text-[11px] transition-colors"
-                          title="Send WhatsApp Reminder (VMS-A-006)"
-                        >
-                          WhatsApp
-                        </button>
-                      </td>
-                    </tr>
-                  )))}
+                          {/* 5. Hours & Progress */}
+                          <td className="p-3.5">
+                            <div>
+                              <div className="font-black text-slate-900 font-mono text-sm">
+                                {vol.totalHours} <span className="text-[10px] font-sans text-slate-400 font-normal">hrs</span>
+                              </div>
+                              <div className="text-[10px] text-slate-500 font-bold mt-0.5">
+                                {vol.tasksCompleted} / {vol.tasksTotal || 35} tasks
+                              </div>
+                              <div className="w-20 bg-slate-200 h-1.5 rounded-full overflow-hidden mt-1">
+                                <div
+                                  className="bg-blue-600 h-full rounded-full"
+                                  style={{ width: `${Math.round((vol.tasksCompleted / (vol.tasksTotal || 1)) * 100)}%` }}
+                                />
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* 6. Actions */}
+                          <td className="p-3.5 text-right">
+                            <div className="flex items-center justify-end space-x-1">
+                              <button
+                                onClick={() => setSelectedDistanceVol(vol)}
+                                className="p-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-lg text-xs transition-colors cursor-pointer"
+                                title="View GPS Distance Walked Summary"
+                              >
+                                <Footprints className="w-3.5 h-3.5" />
+                              </button>
+
+                              <button
+                                onClick={() => handleOpenEditVolunteer(vol)}
+                                className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-lg text-xs transition-colors cursor-pointer"
+                                title="Edit Volunteer Profile"
+                              >
+                                <FileText className="w-3.5 h-3.5" />
+                              </button>
+
+                              <button
+                                onClick={() => { setSelectedVolForHours(vol); setShowLogHoursModal(true); }}
+                                className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-lg text-[10px] transition-colors cursor-pointer"
+                                title="Log Field Hours"
+                              >
+                                Log Hrs
+                              </button>
+
+                              <button
+                                onClick={() => handleDeleteVolunteer(vol)}
+                                className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold rounded-lg text-xs transition-colors cursor-pointer"
+                                title="Delete Volunteer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
+
+            {/* Pagination Controls & Range Summary */}
+            {filteredVolunteers.length > 0 && (
+              <div className="p-4 bg-slate-50/90 border-t border-slate-200 flex flex-col sm:flex-row justify-between items-center text-xs gap-3">
+                <div className="text-slate-600 font-medium flex items-center space-x-2">
+                  <span>
+                    Showing <strong className="text-slate-900 font-black">{startIndex + 1}</strong> to{' '}
+                    <strong className="text-slate-900 font-black">{endIndex}</strong> of{' '}
+                    <strong className="text-slate-900 font-black">{filteredVolunteers.length}</strong> active volunteers
+                  </span>
+                  <span className="text-slate-300">•</span>
+                  <span className="text-slate-500 font-bold">
+                    Page {validCurrentPage} of {totalPages}
+                  </span>
+                </div>
+
+                {/* Navigation Buttons */}
+                <div className="flex items-center space-x-1.5">
+                  {/* First Page */}
+                  <button
+                    onClick={() => setCurrentPage(1)}
+                    disabled={validCurrentPage <= 1}
+                    className="p-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none shadow-2xs cursor-pointer transition-colors"
+                    title="First Page"
+                  >
+                    <ChevronsLeft className="w-4 h-4" />
+                  </button>
+
+                  {/* Previous Page */}
+                  <button
+                    onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                    disabled={validCurrentPage <= 1}
+                    className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none font-bold text-xs flex items-center space-x-1 shadow-2xs cursor-pointer transition-colors"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                    <span className="hidden sm:inline">Prev</span>
+                  </button>
+
+                  {/* Dynamic Page Pills */}
+                  <div className="flex items-center space-x-1">
+                    {Array.from({ length: totalPages }, (_, i) => i + 1)
+                      .filter(page => {
+                        // Always show first, last, and pages around current page
+                        return (
+                          page === 1 ||
+                          page === totalPages ||
+                          Math.abs(page - validCurrentPage) <= 1
+                        );
+                      })
+                      .map((page, idx, arr) => {
+                        const showEllipsisBefore = idx > 0 && page - arr[idx - 1] > 1;
+                        return (
+                          <React.Fragment key={page}>
+                            {showEllipsisBefore && (
+                              <span className="px-1 text-slate-400 font-bold">...</span>
+                            )}
+                            <button
+                              onClick={() => setCurrentPage(page)}
+                              className={`w-8 h-8 rounded-xl font-black text-xs transition-all cursor-pointer ${
+                                validCurrentPage === page
+                                  ? 'bg-blue-600 text-white shadow-xs'
+                                  : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+                              }`}
+                            >
+                              {page}
+                            </button>
+                          </React.Fragment>
+                        );
+                      })}
+                  </div>
+
+                  {/* Next Page */}
+                  <button
+                    onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                    disabled={validCurrentPage >= totalPages}
+                    className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none font-bold text-xs flex items-center space-x-1 shadow-2xs cursor-pointer transition-colors"
+                  >
+                    <span className="hidden sm:inline">Next</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+
+                  {/* Last Page */}
+                  <button
+                    onClick={() => setCurrentPage(totalPages)}
+                    disabled={validCurrentPage >= totalPages}
+                    className="p-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none shadow-2xs cursor-pointer transition-colors"
+                    title="Last Page"
+                  >
+                    <ChevronsRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
 
       {/* ======================================================================== */}
-      {/* TAB 2: TASK ASSIGNMENT (VMS-T-001 TO VMS-T-008)                          */}
+      {/* TAB 2: TASK ASSIGNMENT & CAMPAIGN ACTIONS (VMS-T-001 TO VMS-T-008)       */}
       {/* ======================================================================== */}
       {activeTab === 'tasks' && (
-        <div className="space-y-6">
-          
-          {/* Top Task Metrics */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-xs space-y-1">
-              <span className="text-[10px] font-bold text-slate-400 uppercase">Total Tasks Dispatched</span>
-              <div className="text-xl font-black text-slate-900">{tasks.length}</div>
-              <span className="text-[10px] text-slate-500 font-medium">All Booths</span>
-            </div>
-
-            <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-xs space-y-1">
-              <span className="text-[10px] font-bold text-emerald-600 uppercase">Task Completion Rate (VMS-T-008)</span>
-              <div className="text-xl font-black text-slate-900">{overallCompletionRate}%</div>
-              <span className="text-[10px] text-slate-500 font-medium">{completedTasksCount} / {totalTasks} Completed</span>
-            </div>
-
-            <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-xs space-y-1">
-              <span className="text-[10px] font-bold text-rose-600 uppercase">Overdue Alert (VMS-T-005)</span>
-              <div className="text-xl font-black text-rose-600">
-                {tasks.filter(t => t.isOverdue).length}
-              </div>
-              <span className="text-[10px] text-rose-700 font-bold">Requires Candidate Followup</span>
-            </div>
-
-            <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-xs space-y-1">
-              <span className="text-[10px] font-bold text-blue-600 uppercase">Group Assignments</span>
-              <div className="text-xl font-black text-slate-900">
-                {tasks.filter(t => t.assignedType === 'group').length}
-              </div>
-              <span className="text-[10px] text-slate-500 font-medium">Youth & Women Wings</span>
-            </div>
-          </div>
-
-          {/* Task Action Bar */}
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row justify-between items-center gap-3">
-            <div className="flex items-center space-x-2">
-              <button
-                onClick={() => setTaskFilterStatus('All')}
-                className={`px-3 py-1 rounded-xl font-bold text-xs ${
-                  taskFilterStatus === 'All' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'
-                }`}
-              >
-                All Tasks
-              </button>
-              <button
-                onClick={() => setTaskFilterStatus('Pending')}
-                className={`px-3 py-1 rounded-xl font-bold text-xs ${
-                  taskFilterStatus === 'Pending' ? 'bg-amber-600 text-white' : 'bg-slate-100 text-slate-600'
-                }`}
-              >
-                Pending
-              </button>
-              <button
-                onClick={() => setTaskFilterStatus('In Progress')}
-                className={`px-3 py-1 rounded-xl font-bold text-xs ${
-                  taskFilterStatus === 'In Progress' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
-                }`}
-              >
-                In Progress
-              </button>
-              <button
-                onClick={() => setTaskFilterStatus('Completed')}
-                className={`px-3 py-1 rounded-xl font-bold text-xs ${
-                  taskFilterStatus === 'Completed' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'
-                }`}
-              >
-                Completed
-              </button>
-            </div>
-
-            <div className="flex items-center space-x-2">
-              <button
-                onClick={() => setShowBulkTaskModal(true)}
-                className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl flex items-center space-x-1.5 transition-colors"
-                title="VMS-T-007: Bulk Task Assignment via CSV/XLSX Upload"
-              >
-                <Upload className="w-4 h-4 text-emerald-600" />
-                <span>Bulk Task CSV Upload</span>
-              </button>
-
-              <button
-                onClick={() => setShowCreateTaskModal(true)}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-xs flex items-center space-x-1.5 transition-colors"
-                title="VMS-T-001 & VMS-T-006: Create Task with Templates"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Create Task (With Templates)</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Tasks Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {tasks
-              .filter(t => taskFilterStatus === 'All' || t.status === taskFilterStatus)
-              .map(task => (
-                <div
-                  key={task.id}
-                  className={`p-5 rounded-3xl border transition-all space-y-3 relative overflow-hidden ${
-                    task.isOverdue
-                      ? 'bg-rose-50/90 border-rose-300 ring-2 ring-rose-400/20'
-                      : 'bg-white border-slate-200'
-                  }`}
-                >
-                  {/* Overdue Badge (VMS-T-005) */}
-                  {task.isOverdue && (
-                    <div className="flex items-center space-x-1.5 p-2 bg-rose-600 text-white rounded-xl font-extrabold text-[10px] uppercase">
-                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                      <span>OVERDUE TASK • CANDIDATE ALERT TRIGGERED (VMS-T-005)</span>
-                    </div>
-                  )}
-
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                        task.priority === 'High' ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-700'
-                      }`}>
-                        Priority: {task.priority}
-                      </span>
-                      <h4 className="font-extrabold text-slate-900 text-sm mt-1">{task.title}</h4>
-                      <p className="text-[11px] text-slate-600 mt-0.5">{task.description}</p>
-                    </div>
-
-                    <span className={`px-2.5 py-1 rounded-xl text-[10px] font-black ${
-                      task.status === 'Completed'
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : task.status === 'In Progress'
-                        ? 'bg-blue-100 text-blue-800'
-                        : 'bg-amber-100 text-amber-800'
-                    }`}>
-                      {task.status}
-                    </span>
-                  </div>
-
-                  <div className="p-3 bg-slate-50/80 rounded-2xl text-[11px] space-y-1">
-                    <div className="flex justify-between">
-                      <span className="text-slate-500 font-medium">Assigned Booth:</span>
-                      <strong className="text-slate-800">{task.assignedBooth}</strong>
-                    </div>
-
-                    <div className="flex justify-between">
-                      <span className="text-slate-500 font-medium">Assigned To ({task.assignedType}):</span>
-                      <strong className="text-purple-700 font-extrabold">{task.assignedTo}</strong>
-                    </div>
-
-                    <div className="flex justify-between">
-                      <span className="text-slate-500 font-medium">Deadline:</span>
-                      <strong className={task.isOverdue ? 'text-rose-600 font-bold' : 'text-slate-800'}>
-                        {task.deadline}
-                      </strong>
-                    </div>
-                  </div>
-
-                  {/* Completion Notes & Photos (VMS-T-004) */}
-                  {task.completionNotes && (
-                    <div className="p-3 bg-emerald-50/60 border border-emerald-100 rounded-2xl text-[11px] space-y-1">
-                      <strong className="text-emerald-900 block">Completion Notes (VMS-T-004):</strong>
-                      <p className="text-emerald-800">{task.completionNotes}</p>
-                    </div>
-                  )}
-
-                  {task.photos && task.photos.length > 0 && (
-                    <div className="flex items-center space-x-2 pt-1">
-                      <span className="text-[10px] text-slate-400 font-bold">Proof Photos:</span>
-                      {task.photos.map((img, i) => (
-                        <img key={i} src={img} alt="Proof" className="w-10 h-10 rounded-lg object-cover border border-slate-200" />
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="pt-2 flex justify-end">
-                    <button
-                      onClick={() => {
-                        setSelectedTaskForUpdate(task);
-                        setUpdateTaskForm({
-                          status: task.status,
-                          completionNotes: task.completionNotes || '',
-                          photoUrl: ''
-                        });
-                        setShowUpdateTaskModal(true);
-                      }}
-                      className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs"
-                    >
-                      Update Status / Notes / Photos
-                    </button>
-                  </div>
-                </div>
-              ))}
-          </div>
-        </div>
+        <CampaignTaskManagementModule constituency="Varanasi" candidateName="Rajesh Kumar Sharma" />
       )}
 
       {/* ======================================================================== */}
@@ -1856,6 +2243,38 @@ export const VolunteerDirectory = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* ======================================================================== */}
+      {/* TAB 5: REAL-TIME VOLUNTEER GPS TRACKING & FIELD COVERAGE                  */}
+      {/* ======================================================================== */}
+      {activeTab === 'gps' && (
+        <VolunteerGpsTrackingModule />
+      )}
+
+      {/* ======================================================================== */}
+      {/* TAB 6: VOLUNTEER ROLES, RESPONSIBILITIES & ACCESS RIGHTS CHARTER          */}
+      {/* ======================================================================== */}
+      {activeTab === 'roles' && (
+        <VolunteerRolesPermissionsCharter />
+      )}
+
+      {/* ======================================================================== */}
+      {/* TAB 7: DATA-DRIVEN VOLUNTEER ROSTER TABLE                                  */}
+      {/* ======================================================================== */}
+      {activeTab === 'roster' && (
+        <VolunteerRosterTable
+          volunteers={volunteers}
+          onStatusChange={(updatedVol) => {
+            setVolunteers((prev) =>
+              prev.map((v) => (v.id === updatedVol.id ? { ...v, ...updatedVol } : v))
+            );
+          }}
+          onSelectVolunteer={(vol) => {
+            setSelectedVolunteerForDetail(vol);
+            setShowDetailModal(true);
+          }}
+        />
       )}
 
       {/* ======================================================================== */}
@@ -2510,6 +2929,302 @@ export const VolunteerDirectory = () => {
             </form>
           </div>
         </div>
+      )}
+
+      {/* ======================================================================== */}
+      {/* MODAL 9: ADD VOLUNTEER MODAL                                             */}
+      {/* ======================================================================== */}
+      {showAddVolunteerModal && createPortal(
+        <div className="fixed inset-0 z-[99999] bg-slate-900/60 backdrop-blur-xs flex justify-center items-start p-2 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-xl sm:rounded-2xl max-w-lg w-full p-3.5 sm:p-4 shadow-2xl border border-slate-200 space-y-2 mt-2 sm:mt-4 mb-4">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-1.5">
+              <h3 className="font-black text-slate-900 text-xs sm:text-sm flex items-center space-x-2">
+                <UserPlus className="w-4 h-4 text-blue-600" />
+                <span>Add New Volunteer</span>
+              </h3>
+              <button onClick={() => setShowAddVolunteerModal(false)} className="text-slate-400 hover:text-slate-600 p-1">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateVolunteerSubmit} className="space-y-2 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={addVolunteerForm.name}
+                    onChange={(e) => setAddVolunteerForm({ ...addVolunteerForm, name: e.target.value })}
+                    placeholder="e.g. Rahul Verma"
+                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Email Address *</label>
+                  <input
+                    type="email"
+                    required
+                    value={addVolunteerForm.email}
+                    onChange={(e) => setAddVolunteerForm({ ...addVolunteerForm, email: e.target.value })}
+                    placeholder="rahul.v@volunteers.in"
+                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Phone Number *</label>
+                  <input
+                    type="tel"
+                    required
+                    value={addVolunteerForm.phone}
+                    onChange={(e) => setAddVolunteerForm({ ...addVolunteerForm, phone: e.target.value })}
+                    placeholder="+91 98765 43210"
+                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Role / Designation *</label>
+                  <select
+                    value={addVolunteerForm.role}
+                    onChange={(e) => setAddVolunteerForm({ ...addVolunteerForm, role: e.target.value })}
+                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold"
+                  >
+                    <option value="Booth Captain">Booth Captain</option>
+                    <option value="Ground Canvasser">Ground Canvasser</option>
+                    <option value="Community Outreach Lead">Community Outreach Lead</option>
+                    <option value="Event Logistics">Event Logistics</option>
+                    <option value="Women Wing Coordinator">Women Wing Coordinator</option>
+                    <option value="Youth Wing Lead">Youth Wing Lead</option>
+                    <option value="Media Captain">Media Captain</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Assigned Region</label>
+                  <select
+                    value={addVolunteerForm.region}
+                    onChange={(e) => setAddVolunteerForm({ ...addVolunteerForm, region: e.target.value })}
+                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                  >
+                    <option value="Ward #12 - Godowlia">Ward #12 - Godowlia</option>
+                    <option value="Ward #5 - Assi Ghat">Ward #5 - Assi Ghat</option>
+                    <option value="Ward #14 - Madanpura">Ward #14 - Madanpura</option>
+                    <option value="Ward #8 - Lanka Chowk">Ward #8 - Lanka Chowk</option>
+                    <option value="Ward #18 - Dashashwamedh">Ward #18 - Dashashwamedh</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Assigned Booth</label>
+                  <input
+                    type="text"
+                    value={addVolunteerForm.assignedBooth}
+                    onChange={(e) => setAddVolunteerForm({ ...addVolunteerForm, assignedBooth: e.target.value })}
+                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Task Assignment</label>
+                  <input
+                    type="text"
+                    value={addVolunteerForm.currentTask}
+                    onChange={(e) => setAddVolunteerForm({ ...addVolunteerForm, currentTask: e.target.value })}
+                    placeholder="e.g. Voter Canvassing"
+                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Task Status</label>
+                  <select
+                    value={addVolunteerForm.currentTaskStatus}
+                    onChange={(e) => setAddVolunteerForm({ ...addVolunteerForm, currentTaskStatus: e.target.value })}
+                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold"
+                  >
+                    <option value="In Progress">🟢 In Progress</option>
+                    <option value="Pending">🟡 Pending</option>
+                    <option value="Completed">🔵 Completed</option>
+                    <option value="Idle / Available">⚪ Idle / Available</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="pt-1.5 flex justify-end space-x-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowAddVolunteerModal(false)}
+                  className="px-3.5 py-1.5 bg-slate-100 text-slate-700 font-bold rounded-lg text-xs hover:bg-slate-200 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 bg-blue-600 text-white font-bold rounded-lg text-xs shadow-xs hover:bg-blue-700 transition-colors"
+                >
+                  Add Volunteer
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* ======================================================================== */}
+      {/* MODAL 10: EDIT VOLUNTEER MODAL                                            */}
+      {/* ======================================================================== */}
+      {showEditVolunteerModal && editingVolunteer && createPortal(
+        <div className="fixed inset-0 z-[99999] bg-slate-900/60 backdrop-blur-xs flex justify-center items-start p-2 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-xl sm:rounded-2xl max-w-lg w-full p-3.5 sm:p-4 shadow-2xl border border-slate-200 space-y-2 mt-2 sm:mt-4 mb-4">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-1.5">
+              <h3 className="font-black text-slate-900 text-xs sm:text-sm flex items-center space-x-2">
+                <FileText className="w-4 h-4 text-purple-600" />
+                <span>Edit Volunteer: {editingVolunteer.name}</span>
+              </h3>
+              <button onClick={() => setShowEditVolunteerModal(false)} className="text-slate-400 hover:text-slate-600 p-1">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditedVolunteer} className="space-y-2 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editVolunteerForm.name}
+                    onChange={(e) => setEditVolunteerForm({ ...editVolunteerForm, name: e.target.value })}
+                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Email Address *</label>
+                  <input
+                    type="email"
+                    required
+                    value={editVolunteerForm.email}
+                    onChange={(e) => setEditVolunteerForm({ ...editVolunteerForm, email: e.target.value })}
+                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Phone Number *</label>
+                  <input
+                    type="tel"
+                    required
+                    value={editVolunteerForm.phone}
+                    onChange={(e) => setEditVolunteerForm({ ...editVolunteerForm, phone: e.target.value })}
+                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Role / Designation *</label>
+                  <select
+                    value={editVolunteerForm.role}
+                    onChange={(e) => setEditVolunteerForm({ ...editVolunteerForm, role: e.target.value })}
+                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold"
+                  >
+                    <option value="Booth Captain">Booth Captain</option>
+                    <option value="Ground Canvasser">Ground Canvasser</option>
+                    <option value="Community Outreach Lead">Community Outreach Lead</option>
+                    <option value="Event Logistics">Event Logistics</option>
+                    <option value="Women Wing Coordinator">Women Wing Coordinator</option>
+                    <option value="Youth Wing Lead">Youth Wing Lead</option>
+                    <option value="Media Captain">Media Captain</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Assigned Region</label>
+                  <select
+                    value={editVolunteerForm.region}
+                    onChange={(e) => setEditVolunteerForm({ ...editVolunteerForm, region: e.target.value })}
+                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                  >
+                    <option value="Ward #12 - Godowlia">Ward #12 - Godowlia</option>
+                    <option value="Ward #5 - Assi Ghat">Ward #5 - Assi Ghat</option>
+                    <option value="Ward #14 - Madanpura">Ward #14 - Madanpura</option>
+                    <option value="Ward #8 - Lanka Chowk">Ward #8 - Lanka Chowk</option>
+                    <option value="Ward #18 - Dashashwamedh">Ward #18 - Dashashwamedh</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Assigned Booth</label>
+                  <input
+                    type="text"
+                    value={editVolunteerForm.assignedBooth}
+                    onChange={(e) => setEditVolunteerForm({ ...editVolunteerForm, assignedBooth: e.target.value })}
+                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Current Task Title</label>
+                  <input
+                    type="text"
+                    value={editVolunteerForm.currentTask}
+                    onChange={(e) => setEditVolunteerForm({ ...editVolunteerForm, currentTask: e.target.value })}
+                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Task Status</label>
+                  <select
+                    value={editVolunteerForm.currentTaskStatus}
+                    onChange={(e) => setEditVolunteerForm({ ...editVolunteerForm, currentTaskStatus: e.target.value })}
+                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold"
+                  >
+                    <option value="In Progress">🟢 In Progress</option>
+                    <option value="Pending">🟡 Pending</option>
+                    <option value="Completed">🔵 Completed</option>
+                    <option value="Idle / Available">⚪ Idle / Available</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="pt-1.5 flex justify-end space-x-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowEditVolunteerModal(false)}
+                  className="px-3.5 py-1.5 bg-slate-100 text-slate-700 font-bold rounded-lg text-xs hover:bg-slate-200 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 bg-blue-600 text-white font-bold rounded-lg text-xs shadow-xs hover:bg-blue-700 transition-colors"
+                >
+                  Save Changes
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Volunteer GPS Distance Summary Modal */}
+      {selectedDistanceVol && (
+        <VolunteerDistanceSummaryModal
+          volunteer={selectedDistanceVol}
+          allVolunteers={volunteers}
+          onClose={() => setSelectedDistanceVol(null)}
+          onSelectVolunteer={(vol) => setSelectedDistanceVol(vol)}
+          onNavigateToLiveMap={(vol) => {
+            setSelectedDistanceVol(null);
+            setActiveTab('tracking');
+          }}
+        />
       )}
 
     </div>

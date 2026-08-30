@@ -20,15 +20,18 @@ import {
   ShieldCheck,
   Eye,
   Info,
-  Tag
+  Tag,
+  FileText
 } from 'lucide-react';
 import { INITIAL_CONSTITUENCIES } from '../data/mockData.js';
 import {
   validateConstituencyData,
   parseConstituencyFile,
   parseConstituencyCsvText,
-  exportConstituenciesToXlsx
+  exportConstituenciesToXlsx,
+  downloadConstituencyTemplate
 } from '../services/constituencyService.js';
+import { useToast } from '../context/ToastContext.jsx';
 
 const PREDEFINED_LOCAL_ISSUES = [
   'Clean Water & Sanitation',
@@ -158,9 +161,12 @@ export function ConstituencyManagement({ isSuperAdmin = true }) {
   const [isParsing, setIsParsing] = useState(false);
 
   // Notification Toast
+  const { showSuccess, showError, showImportSuccess, startProgressToast, updateProgressToast, completeProgressToast } = useToast();
   const [notification, setNotification] = useState(null);
   const showToast = (msg, type = 'success') => {
     setNotification({ msg, type });
+    if (type === 'success') showSuccess('Constituency Updated', msg);
+    else if (type === 'error') showError('Constituency Error', msg);
     setTimeout(() => setNotification(null), 3500);
   };
 
@@ -531,12 +537,21 @@ export function ConstituencyManagement({ isSuperAdmin = true }) {
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={handleDownloadExcelTemplate}
-            className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl flex items-center space-x-1.5 transition-colors cursor-pointer"
-            title="Download Constituencies_Intelligence.xlsx Template"
+            onClick={() => downloadConstituencyTemplate('csv')}
+            className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-extrabold rounded-xl flex items-center space-x-1.5 transition-colors cursor-pointer shadow-2xs"
+            title="Download Default CSV Template"
           >
-            <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-            <span>XLSX Template</span>
+            <FileText className="w-4 h-4 text-emerald-600" />
+            <span>Default CSV Template</span>
+          </button>
+
+          <button
+            onClick={() => downloadConstituencyTemplate('xlsx')}
+            className="px-3.5 py-2 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 font-extrabold rounded-xl flex items-center space-x-1.5 transition-colors cursor-pointer shadow-2xs"
+            title="Download Default XLSX Template"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-purple-600" />
+            <span>Default XLSX Template</span>
           </button>
 
           <button
@@ -550,10 +565,10 @@ export function ConstituencyManagement({ isSuperAdmin = true }) {
           {isSuperAdmin && (
             <button
               onClick={() => { setBulkParsedData([]); setBulkError(''); setShowBulkModal(true); }}
-              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-xs flex items-center space-x-1.5 transition-colors cursor-pointer"
+              className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl shadow-xs flex items-center space-x-1.5 transition-colors cursor-pointer"
             >
               <Upload className="w-4 h-4" />
-              <span>Bulk XLSX Upload</span>
+              <span>Bulk CSV / XLSX Ingestion</span>
             </button>
           )}
 

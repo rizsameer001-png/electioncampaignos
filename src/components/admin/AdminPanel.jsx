@@ -10,7 +10,10 @@ import {
   Settings,
   UserPlus,
   Lock,
-  ArrowRight
+  ArrowRight,
+  Globe,
+  MessageSquare,
+  Mail
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { AdminDashboard } from './AdminDashboard.jsx';
@@ -22,10 +25,13 @@ import { ReportsAnalytics } from './ReportsAnalytics.jsx';
 import { SystemSettings } from './SystemSettings.jsx';
 import { LeadManagement } from './LeadManagement.jsx';
 import { AuditLogs } from './AuditLogs.jsx';
+import { PublicPagesCMS } from './cms/PublicPagesCMS.jsx';
+import { ContactMessagesManagement } from './ContactMessagesManagement.jsx';
+import { SubscribersManagement } from './SubscribersManagement.jsx';
 
 export function AdminPanel({ setActiveView }) {
   const { role, switchRole, approveCandidate } = useAuth();
-  const [activeTab, setActiveTab] = useState('overview'); // 'overview', 'users', 'campaigns', 'ai_usage', 'reports', 'leads', 'audit_logs'
+  const [activeTab, setActiveTab] = useState('overview'); // 'overview', 'contact_messages', 'subscribers', 'users', 'campaigns', 'ai_usage', 'cms', 'reports', 'leads', 'audit_logs'
 
   // Role Restriction Enforcement (AD-D-005)
   const isAuthorized = role === 'admin' || role === 'super_admin';
@@ -63,6 +69,9 @@ export function AdminPanel({ setActiveView }) {
 
   const tabs = [
     { id: 'overview', label: 'Dashboard Overview', icon: LayoutDashboard },
+    { id: 'contact_messages', label: 'Contact Messages', icon: MessageSquare },
+    { id: 'subscribers', label: 'Subscribers', icon: Mail },
+    { id: 'cms', label: 'Public Pages & CMS', icon: Globe },
     { id: 'users', label: 'User & Candidate Mgmt', icon: Users },
     { id: 'campaigns', label: 'Campaign Telemetry', icon: Activity },
     { id: 'ai_usage', label: 'AI Usage & Billing', icon: Sparkles },
@@ -85,6 +94,12 @@ export function AdminPanel({ setActiveView }) {
     switch (activeTab) {
       case 'overview':
         return <AdminDashboard onNavigate={handleNavigate} onApproveCandidate={approveCandidate} />;
+      case 'contact_messages':
+        return <ContactMessagesManagement onOpenPublicContact={() => { if (setActiveView) setActiveView('public-landing'); }} />;
+      case 'subscribers':
+        return <SubscribersManagement onOpenPublicNewsletter={() => { if (setActiveView) setActiveView('public-landing'); }} />;
+      case 'cms':
+        return <PublicPagesCMS onOpenPublicTab={(tabKey) => { if (setActiveView) setActiveView('public-landing'); }} />;
       case 'users':
         return <UserManagement />;
       case 'campaigns':

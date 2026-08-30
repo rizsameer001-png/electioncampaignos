@@ -66,7 +66,7 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
 
   if (!isOpen) return null;
 
-  const brandName = platformBranding?.brandName || 'AI Election Campaign';
+  const brandName = platformBranding?.brandName || 'AI Campaign OS';
 
   const validatePasswordComplexity = (pass) => {
     // min 8 chars, 1 upper, 1 lower, 1 number, 1 special char

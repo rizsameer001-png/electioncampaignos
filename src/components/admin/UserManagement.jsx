@@ -783,6 +783,20 @@ export function UserManagement() {
     showNotification(`📥 Exported ${sortedUsers.length.toLocaleString()} user records to CSV.`);
   };
 
+  if (currentRole !== 'super_admin' && currentRole !== 'admin') {
+    return (
+      <div className="bg-white p-8 rounded-3xl border border-rose-200 shadow-sm max-w-2xl mx-auto text-center space-y-4 my-8">
+        <div className="w-12 h-12 bg-rose-100 text-rose-600 rounded-2xl flex items-center justify-center mx-auto">
+          <Lock className="w-6 h-6" />
+        </div>
+        <h2 className="text-xl font-bold text-slate-900">Restricted HQ Directory Access</h2>
+        <p className="text-xs text-slate-500 max-w-md mx-auto">
+          Candidate and non-administrative accounts are strictly restricted to their authorized campaign and constituency operations. User and admin management is restricted to HQ administrators.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       {/* Top Banner & Control Bar */}
@@ -1587,69 +1601,69 @@ export function UserManagement() {
 
       {/* --- MODAL 1: CREATE CAMPAIGN ADMIN MODAL --- */}
       {showCreateAdminModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-lg w-full p-5 sm:p-6 text-xs animate-in zoom-in-95 my-auto max-h-[85vh] sm:max-h-[90vh] flex flex-col">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-3 shrink-0">
+        <div className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-xs flex items-start justify-center p-2 sm:p-4 pt-2 sm:pt-6 overflow-y-auto">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xl max-w-md sm:max-w-lg w-full p-4 text-xs animate-in zoom-in-95 my-0 flex flex-col">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-2 shrink-0">
               <div className="flex items-center space-x-2">
-                <div className="p-2 bg-purple-100 text-purple-700 rounded-xl">
-                  <UserPlus className="w-5 h-5" />
+                <div className="p-1.5 bg-purple-100 text-purple-700 rounded-lg">
+                  <UserPlus className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">Provision Campaign Admin Account</h3>
-                  <p className="text-[11px] text-slate-500">Superadmin Privilege Operation</p>
+                  <h3 className="text-sm font-bold text-slate-900">Provision Campaign Admin Account</h3>
+                  <p className="text-[10px] text-slate-500">Superadmin Privilege Operation</p>
                 </div>
               </div>
-              <button onClick={() => setShowCreateAdminModal(false)} className="text-slate-400 hover:text-slate-600">
-                <X className="w-5 h-5" />
+              <button onClick={() => setShowCreateAdminModal(false)} className="text-slate-400 hover:text-slate-600 p-1">
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveNewAdmin} className="flex flex-col flex-1 overflow-hidden pt-3">
-              <div className="flex-1 overflow-y-auto pr-1 space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <form onSubmit={handleSaveNewAdmin} className="flex flex-col flex-1 space-y-2.5 pt-2">
+              <div className="space-y-2 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">Admin Full Name *</label>
+                    <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">Admin Full Name *</label>
                     <input
                       type="text"
                       required
                       placeholder="e.g. Vikram Malhotra"
                       value={adminName}
                       onChange={(e) => setAdminName(e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-hidden"
+                      className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs outline-hidden"
                     />
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">Email Address *</label>
+                    <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">Email Address *</label>
                     <input
                       type="email"
                       required
                       placeholder="admin.vikram@election.in"
                       value={adminEmail}
                       onChange={(e) => setAdminEmail(e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-hidden"
+                      className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs outline-hidden"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">Phone Number</label>
+                    <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">Phone Number</label>
                     <input
                       type="tel"
                       placeholder="+91 98000 11122"
                       value={adminPhone}
                       onChange={(e) => setAdminPhone(e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-hidden"
+                      className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs outline-hidden"
                     />
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">Initial Status</label>
+                    <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">Initial Status</label>
                     <select
                       value={adminInitialStatus}
                       onChange={(e) => setAdminInitialStatus(e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs"
+                      className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"
                     >
                       <option value="active">Active</option>
                       <option value="suspended">Suspended</option>
@@ -1658,15 +1672,15 @@ export function UserManagement() {
                 </div>
 
                 {/* Candidate Assignment Selector */}
-                <div className="p-3.5 bg-purple-50/60 rounded-xl border border-purple-200 space-y-2">
-                  <label className="block font-bold text-purple-950 flex items-center space-x-1.5">
-                    <User className="w-4 h-4 text-purple-600" />
+                <div className="p-2.5 bg-purple-50/60 rounded-lg border border-purple-200 space-y-1">
+                  <label className="block font-bold text-purple-950 text-[11px] flex items-center space-x-1">
+                    <User className="w-3.5 h-3.5 text-purple-600" />
                     <span>Assigned Candidate (Optional)</span>
                   </label>
                   <select
                     value={adminAssignedCandidateId}
                     onChange={(e) => setAdminAssignedCandidateId(e.target.value)}
-                    className="w-full p-2.5 bg-white border border-purple-200 rounded-xl font-bold text-purple-900 text-xs"
+                    className="w-full p-1.5 bg-white border border-purple-200 rounded-lg font-bold text-purple-900 text-xs"
                   >
                     <option value="none">None (General Campaign Admin - System Wide)</option>
                     {availableCandidates.map(c => (
@@ -1677,23 +1691,23 @@ export function UserManagement() {
                   </select>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">Constituency</label>
+                    <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">Constituency</label>
                     <input
                       type="text"
                       value={adminConstituency}
                       onChange={(e) => setAdminConstituency(e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-hidden"
+                      className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs outline-hidden"
                     />
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">State</label>
+                    <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">State</label>
                     <select
                       value={adminState}
                       onChange={(e) => setAdminState(e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs"
+                      className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"
                     >
                       <option value="Uttar Pradesh">Uttar Pradesh</option>
                       <option value="Delhi">Delhi</option>
@@ -1706,17 +1720,17 @@ export function UserManagement() {
                 </div>
               </div>
 
-              <div className="flex justify-end space-x-2 pt-3 border-t border-slate-100 shrink-0 mt-3">
+              <div className="flex justify-end space-x-2 pt-2 border-t border-slate-100 shrink-0 mt-2">
                 <button
                   type="button"
                   onClick={() => setShowCreateAdminModal(false)}
-                  className="px-4 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl hover:bg-slate-200"
+                  className="px-3 py-1 bg-slate-100 text-slate-700 font-bold rounded-lg hover:bg-slate-200 text-xs"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-xl shadow-xs"
+                  className="px-3.5 py-1 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-lg shadow-xs text-xs"
                 >
                   Provision Admin
                 </button>
@@ -1728,66 +1742,66 @@ export function UserManagement() {
 
       {/* --- MODAL 2: EDIT CAMPAIGN ADMIN MODAL --- */}
       {showEditAdminModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-lg w-full p-5 sm:p-6 text-xs animate-in zoom-in-95 my-auto max-h-[85vh] sm:max-h-[90vh] flex flex-col">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-3 shrink-0">
+        <div className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-xs flex items-start justify-center p-2 sm:p-4 pt-2 sm:pt-6 overflow-y-auto">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xl max-w-md sm:max-w-lg w-full p-4 text-xs animate-in zoom-in-95 my-0 flex flex-col">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-2 shrink-0">
               <div className="flex items-center space-x-2">
-                <div className="p-2 bg-blue-100 text-blue-700 rounded-xl">
-                  <Edit3 className="w-5 h-5" />
+                <div className="p-1.5 bg-blue-100 text-blue-700 rounded-lg">
+                  <Edit3 className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">Edit Admin Profile & Assignment</h3>
-                  <p className="text-[11px] text-slate-500">ID: {showEditAdminModal.id}</p>
+                  <h3 className="text-sm font-bold text-slate-900">Edit Admin Profile & Assignment</h3>
+                  <p className="text-[10px] text-slate-500">ID: {showEditAdminModal.id}</p>
                 </div>
               </div>
-              <button onClick={() => setShowEditAdminModal(null)} className="text-slate-400 hover:text-slate-600">
-                <X className="w-5 h-5" />
+              <button onClick={() => setShowEditAdminModal(null)} className="text-slate-400 hover:text-slate-600 p-1">
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveEditAdmin} className="flex flex-col flex-1 overflow-hidden pt-3">
-              <div className="flex-1 overflow-y-auto pr-1 space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <form onSubmit={handleSaveEditAdmin} className="flex flex-col flex-1 space-y-2.5 pt-2">
+              <div className="space-y-2 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">Admin Full Name *</label>
+                    <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">Admin Full Name *</label>
                     <input
                       type="text"
                       required
                       value={adminName}
                       onChange={(e) => setAdminName(e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-hidden"
+                      className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs outline-hidden"
                     />
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">Email Address *</label>
+                    <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">Email Address *</label>
                     <input
                       type="email"
                       required
                       value={adminEmail}
                       onChange={(e) => setAdminEmail(e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-hidden"
+                      className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs outline-hidden"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">Phone Number</label>
+                    <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">Phone Number</label>
                     <input
                       type="tel"
                       value={adminPhone}
                       onChange={(e) => setAdminPhone(e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-hidden"
+                      className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs outline-hidden"
                     />
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">Status (Active / Suspend)</label>
+                    <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">Status (Active / Suspend)</label>
                     <select
                       value={adminInitialStatus}
                       onChange={(e) => setAdminInitialStatus(e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs"
+                      className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"
                     >
                       <option value="active">Active</option>
                       <option value="suspended">Suspended</option>
@@ -1796,15 +1810,15 @@ export function UserManagement() {
                 </div>
 
                 {/* Candidate Reassignment Selector */}
-                <div className="p-3.5 bg-blue-50/70 rounded-xl border border-blue-200 space-y-2">
-                  <label className="block font-bold text-blue-950 flex items-center space-x-1.5">
-                    <User className="w-4 h-4 text-blue-600" />
+                <div className="p-2.5 bg-blue-50/70 rounded-lg border border-blue-200 space-y-1">
+                  <label className="block font-bold text-blue-950 text-[11px] flex items-center space-x-1">
+                    <User className="w-3.5 h-3.5 text-blue-600" />
                     <span>Assigned Candidate</span>
                   </label>
                   <select
                     value={adminAssignedCandidateId}
                     onChange={(e) => setAdminAssignedCandidateId(e.target.value)}
-                    className="w-full p-2.5 bg-white border border-blue-200 rounded-xl font-bold text-blue-900 text-xs"
+                    className="w-full p-1.5 bg-white border border-blue-200 rounded-lg font-bold text-blue-900 text-xs"
                   >
                     <option value="none">None (General Campaign Admin - System Wide)</option>
                     {availableCandidates.map(c => (
@@ -1815,23 +1829,23 @@ export function UserManagement() {
                   </select>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">Constituency</label>
+                    <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">Constituency</label>
                     <input
                       type="text"
                       value={adminConstituency}
                       onChange={(e) => setAdminConstituency(e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-hidden"
+                      className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs outline-hidden"
                     />
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">State</label>
+                    <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">State</label>
                     <select
                       value={adminState}
                       onChange={(e) => setAdminState(e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs"
+                      className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"
                     >
                       <option value="Uttar Pradesh">Uttar Pradesh</option>
                       <option value="Delhi">Delhi</option>
@@ -1844,17 +1858,17 @@ export function UserManagement() {
                 </div>
               </div>
 
-              <div className="flex justify-end space-x-2 pt-3 border-t border-slate-100 shrink-0 mt-3">
+              <div className="flex justify-end space-x-2 pt-2 border-t border-slate-100 shrink-0 mt-2">
                 <button
                   type="button"
                   onClick={() => setShowEditAdminModal(null)}
-                  className="px-4 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl hover:bg-slate-200"
+                  className="px-3 py-1 bg-slate-100 text-slate-700 font-bold rounded-lg hover:bg-slate-200 text-xs"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-xs"
+                  className="px-3.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shadow-xs text-xs"
                 >
                   Update Account Details
                 </button>

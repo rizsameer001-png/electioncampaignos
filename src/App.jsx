@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
+import { ToastProvider } from './context/ToastContext.jsx';
+import ToastContainer from './components/common/ToastContainer.jsx';
 import { AuthContainer } from './components/AuthContainer.jsx';
 import useNavigationState from './hooks/useNavigationState.js';
 import { Navbar } from './components/layout/Navbar.jsx';
@@ -11,13 +13,31 @@ import { AiToolsHub } from './components/ai/AiToolsHub.jsx';
 import { ReadinessEngine } from './components/readiness/ReadinessEngine.jsx';
 import { FundraisingTracker } from './components/fundraising/FundraisingTracker.jsx';
 import { VolunteerDirectory } from './components/volunteers/VolunteerDirectory.jsx';
+import { VolunteerDashboardRoot } from './components/volunteers/VolunteerDashboardRoot.jsx';
+import CampaignTaskManagementModule from './components/tasks/CampaignTaskManagementModule.jsx';
 import ConstituencyIntelModule from './components/constituency/ConstituencyIntelModule.jsx';
 import { PublicLandingPage } from './components/public/PublicLandingPage.jsx';
 import { DynamicLogo } from './components/common/DynamicLogo.jsx';
+import { BackToTop } from './components/common/BackToTop.jsx';
 import { AdminPanel } from './components/admin/AdminPanel.jsx';
+import { PublicPagesCMS } from './components/admin/cms/PublicPagesCMS.jsx';
+import { ContactMessagesManagement } from './components/admin/ContactMessagesManagement.jsx';
+import { SubscribersManagement } from './components/admin/SubscribersManagement.jsx';
 import { UserManagement } from './components/admin/UserManagement.jsx';
 import { SystemSettings } from './components/admin/SystemSettings.jsx';
 import { CandidateProfileManager } from './components/auth/CandidateProfileManager.jsx';
+import { CampaignRoadmapTimeline } from './components/roadmap/CampaignRoadmapTimeline.jsx';
+import VotersManagementModule from './components/voters/VotersManagementModule.jsx';
+import FieldTelemetryDashboard from './components/telemetry/FieldTelemetryDashboard.jsx';
+import { BoothCanvassingIntelligence } from './components/telemetry/BoothCanvassingIntelligence.jsx';
+import VolunteerGpsTrackingModule from './components/gps/VolunteerGpsTrackingModule.jsx';
+import ElectoralDistrictHeatmap from './components/analytics/ElectoralDistrictHeatmap.jsx';
+import CampaignFinancialDashboard from './components/finance/CampaignFinancialDashboard.jsx';
+import CampaignManagerHub from './components/campaign_manager/CampaignManagerHub.jsx';
+import { CampaignAdminRoot } from './components/campaign_admin/CampaignAdminRoot.jsx';
+import { ElectoralDataHub } from './components/electoral/ElectoralDataHub.jsx';
+import { PartyLifecycleBoard } from './components/electoral/PartyLifecycleBoard.jsx';
+import { ElectoralImportCenter } from './components/electoral/ElectoralImportCenter.jsx';
 import {
   INITIAL_CONSTITUENCIES,
   INITIAL_SERVICES,
@@ -748,8 +768,8 @@ const SettingsView = () => {
   const [settingsTab, setSettingsTab] = useState(role === 'candidate' ? 'profile' : 'branding');
   
   // Branding state
-  const [formBrand, setFormBrand] = useState(platformBranding?.brandName || 'AI Election Campaign');
-  const [formTagline, setFormTagline] = useState(platformBranding?.tagline || 'Empowering Democratic Elections');
+  const [formBrand, setFormBrand] = useState(platformBranding?.brandName || 'AI Campaign OS');
+  const [formTagline, setFormTagline] = useState(platformBranding?.tagline || 'Empowering Leader');
   const [formLogoIcon, setFormLogoIcon] = useState(platformBranding?.logoIcon || 'Vote');
   const [formLogoUrl, setFormLogoUrl] = useState(platformBranding?.logoUrl || '');
 
@@ -1076,7 +1096,92 @@ function MainApp() {
           />
         );
       case 'dashboard':
-        return <CandidateDashboard setActiveView={setActiveView} />;
+        return role === 'volunteer' ? <VolunteerDashboardRoot initialTab="overview" /> : <CandidateDashboard setActiveView={setActiveView} />;
+      case 'volunteer-dashboard':
+      case 'volunteer_dashboard':
+        return <VolunteerDashboardRoot initialTab="overview" />;
+      case 'volunteer-tasks':
+        return role === 'volunteer' ? <VolunteerDashboardRoot initialTab="tasks" /> : <CampaignTaskManagementModule />;
+      case 'volunteer-surveys':
+      case 'surveys':
+        return role === 'volunteer' ? <VolunteerDashboardRoot initialTab="surveys" /> : <CandidateDashboard setActiveView={setActiveView} />;
+      case 'volunteer-events':
+      case 'events':
+        return role === 'volunteer' ? <VolunteerDashboardRoot initialTab="events" /> : <CandidateDashboard setActiveView={setActiveView} />;
+      case 'volunteer-booth':
+      case 'my-booth':
+        return role === 'volunteer' ? <VolunteerDashboardRoot initialTab="booth" /> : <ConstituencyIntelView />;
+      case 'volunteer-activity':
+      case 'field-activity':
+        return role === 'volunteer' ? <VolunteerDashboardRoot initialTab="activity" /> : <FieldTelemetryDashboard />;
+      case 'volunteer-reports':
+      case 'reports':
+        return role === 'volunteer' ? <VolunteerDashboardRoot initialTab="reports" /> : <AnalyticsView />;
+      case 'volunteer-profile':
+      case 'profile':
+        return role === 'volunteer' ? <VolunteerDashboardRoot initialTab="profile" /> : <SettingsView />;
+      case 'campaign-admin':
+      case 'campaign_admin':
+      case 'campaign-admin-dashboard':
+        return <CampaignAdminRoot onNavigateGlobal={(view) => setActiveView(view)} />;
+      case 'electoral-data-hub':
+      case 'electoral_data_hub':
+      case 'national-electoral-hub':
+      case 'electoral-hub':
+        return <ElectoralDataHub />;
+      case 'party-lifecycle':
+      case 'party_lifecycle':
+      case 'candidate-lifecycle':
+      case 'nominations':
+        return <PartyLifecycleBoard />;
+      case 'electoral-import':
+      case 'electoral_import':
+      case 'roll-ingestion':
+        return <ElectoralImportCenter />;
+      case 'campaign-manager':
+      case 'campaign_manager':
+      case 'campaign-manager-hub':
+      case 'campaign-manager-os':
+        return <CampaignManagerHub />;
+      case 'gps-tracking':
+      case 'volunteer-gps':
+      case 'field-tracking':
+      case 'live-gps':
+        return (
+          <VolunteerGpsTrackingModule
+            onNavigateToTasks={(wardId) => setActiveView('volunteer-tasks')}
+            onNavigateToVoters={(wardId) => setActiveView('voters')}
+          />
+        );
+      case 'electoral-heatmap':
+      case 'heatmap':
+      case 'district-heatmap':
+        return <ElectoralDistrictHeatmap />;
+      case 'financial-dashboard':
+      case 'campaign-finance':
+      case 'budget-finance':
+      case 'campaign-budget':
+        return <CampaignFinancialDashboard />;
+      case 'field-telemetry':
+      case 'telemetry':
+      case 'field-map':
+        return (
+          <FieldTelemetryDashboard
+            onNavigateToTasks={(wardId) => setActiveView('volunteer-tasks')}
+            onNavigateToVoters={(wardId) => setActiveView('voters')}
+          />
+        );
+      case 'booth-canvassing':
+      case 'booth_canvassing':
+      case 'booth-forecast':
+      case 'canvassing-run-sheets':
+        return <BoothCanvassingIntelligence />;
+      case 'voters':
+      case 'voter-database':
+        return <VotersManagementModule />;
+      case 'campaign-roadmap':
+      case 'roadmap':
+        return <CampaignRoadmapTimeline />;
       case 'campaign-planner':
         return <AiCampaignPlanner />;
       case 'fundraising':
@@ -1087,6 +1192,10 @@ function MainApp() {
         return <AiToolsHub />;
       case 'constituencies':
       case 'constituency-intel':
+      case 'booth-map-intel':
+      case 'booth-mapping':
+      case 'booth-intel':
+      case 'booths':
         return <ConstituencyIntelView />;
       case 'system-settings':
         return <SystemSettings />;
@@ -1094,8 +1203,34 @@ function MainApp() {
         return <PublicServicesView />;
       case 'volunteers':
         return <VolunteerDirectory />;
+      case 'volunteer-roster':
+      case 'roster':
+      case 'volunteer-roster-table':
+        return <VolunteerDirectory defaultTab="roster" />;
+      case 'volunteer-roles':
+      case 'volunteer-charter':
+      case 'volunteer-permissions':
+        return <VolunteerDirectory defaultTab="roles" />;
+      case 'task-assignment':
+      case 'campaign-actions':
+        return <CampaignTaskManagementModule />;
       case 'analytics':
         return <AnalyticsView />;
+      case 'cms':
+      case 'public-pages-cms':
+      case 'cms-blogs':
+      case 'cms-policies':
+      case 'cms-faqs':
+        return <PublicPagesCMS onOpenPublicTab={(tabKey) => { setActiveView('public-landing'); }} />;
+      case 'contact-messages':
+      case 'contact_messages':
+      case 'contact-inquiries':
+      case 'messages':
+        return <ContactMessagesManagement onOpenPublicContact={() => setActiveView('public-landing')} />;
+      case 'subscribers':
+      case 'newsletter-subscribers':
+      case 'newsletter':
+        return <SubscribersManagement onOpenPublicNewsletter={() => setActiveView('public-landing')} />;
       case 'crm':
         return <AdminPanel setActiveView={setActiveView} />;
       case 'user-management':
@@ -1121,7 +1256,11 @@ function MainApp() {
 export default function App() {
   return (
     <AuthProvider>
-      <MainApp />
+      <ToastProvider>
+        <MainApp />
+        <ToastContainer />
+        <BackToTop />
+      </ToastProvider>
     </AuthProvider>
   );
 }

@@ -32,7 +32,8 @@ export const AuthContainer = ({ children, activeView, setActiveView }) => {
     isAuthModalOpen,
     authInitialTab,
     openAuthModal,
-    closeAuthModal
+    closeAuthModal,
+    hasPermission
   } = useAuth();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [redirectNotice, setRedirectNotice] = useState(null);
@@ -45,6 +46,78 @@ export const AuthContainer = ({ children, activeView, setActiveView }) => {
     }, 1000);
     return () => clearInterval(timer);
   }, []);
+
+  const VIEW_PERMISSION_MAP = {
+    'campaign-manager': 'campaign_manager_access',
+    'campaign_manager': 'campaign_manager_access',
+    'campaign-manager-hub': 'campaign_manager_access',
+    'campaign-manager-os': 'campaign_manager_access',
+    dashboard: (r) => (r === 'volunteer' ? 'task_management' : 'own_campaign_dashboard'),
+    'volunteer-dashboard': 'task_management',
+    'volunteer_dashboard': 'task_management',
+    'volunteer-tasks': 'action_task_assignments',
+    tasks: 'action_task_assignments',
+    'volunteer-surveys': 'action_task_assignments',
+    surveys: 'action_task_assignments',
+    'volunteer-events': 'action_task_assignments',
+    events: 'action_task_assignments',
+    'volunteer-booth': 'booth_map_intel',
+    'my-booth': 'booth_map_intel',
+    'volunteer-activity': 'action_task_assignments',
+    'field-activity': 'action_task_assignments',
+    'volunteer-reports': 'action_task_assignments',
+    reports: 'action_task_assignments',
+    'volunteer-profile': 'action_task_assignments',
+    profile: 'action_task_assignments',
+    voters: 'voter_canvassing',
+    'campaign-roadmap': 'campaign_roadmap',
+    roadmap: 'campaign_roadmap',
+    volunteers: 'volunteer_roster',
+    'public-landing': 'preview_public_site',
+    'constituency-intel': 'booth_map_intel',
+    'booth-map-intel': 'booth_map_intel',
+    constituency: 'booth_map_intel',
+    constituencies: 'booth_map_intel',
+    booths: 'booth_map_intel',
+    'electoral-heatmap': 'electoral_heatmap',
+    'gps-tracking': 'gps_tracking',
+    'field-telemetry': 'field_telemetry',
+    'ai-hub': 'ai_tools_access',
+    'financial-dashboard': 'financial_dashboard',
+    fundraising: 'financial_dashboard',
+    'campaign-planner': 'own_campaign_dashboard',
+    readiness: 'own_campaign_dashboard',
+    crm: 'candidate_approval',
+    'user-management': 'user_management',
+    'system-settings': 'system_settings',
+    settings: 'system_settings',
+    'public-services': 'preview_public_site'
+  };
+
+  // Check if a view is allowed based on static role views and dynamic access matrix
+  const isViewPermitted = (viewId) => {
+    if (role === 'super_admin') return true;
+    if (viewId === 'dashboard') return true;
+    if (viewId === 'public-landing' && role === 'public') return true;
+
+    const allowed = ROLE_PERMISSIONS[role] || ROLE_PERMISSIONS.public;
+    if (!allowed.includes(viewId)) return false;
+
+    // Specific mapped permission
+    const permResolver = VIEW_PERMISSION_MAP[viewId];
+    if (permResolver) {
+      const requiredPerm = typeof permResolver === 'function' ? permResolver(role) : permResolver;
+      if (requiredPerm) {
+        return hasPermission(requiredPerm);
+      }
+    }
+
+    const permKey = viewId.replace(/-/g, '_');
+    if (!hasPermission(permKey) && !hasPermission(viewId)) {
+      return false;
+    }
+    return true;
+  };
 
   // Ensure logged-in user lands on their role dashboard on initial load if activeView is public-landing or unset
   useEffect(() => {
@@ -59,23 +132,22 @@ export const AuthContainer = ({ children, activeView, setActiveView }) => {
 
   // Handle automatic redirection when activeView is not permitted for the user's role
   useEffect(() => {
-    const allowed = ROLE_PERMISSIONS[role] || ROLE_PERMISSIONS.public;
-    if (!allowed.includes(activeView)) {
+    if (role === 'super_admin') return;
+    if (!isViewPermitted(activeView)) {
       const targetView = DEFAULT_ROLE_VIEWS[role] || 'public-landing';
       setActiveView(targetView);
       setRedirectNotice({
-        message: `Redirected to ${targetView.replace('_', ' ').toUpperCase()} based on your role permissions (${role}).`,
-        type: 'info'
+        message: `Access denied to "${activeView}". Required permissions not met for role "${role}". Redirected to ${targetView.replace('_', ' ').toUpperCase()}.`,
+        type: 'error'
       });
       const timeout = setTimeout(() => setRedirectNotice(null), 4000);
       return () => clearTimeout(timeout);
     }
-  }, [role, activeView]);
+  }, [role, activeView, hasPermission]);
 
   // Safe view switcher checking permissions
   const navigateToView = (viewId) => {
-    const allowed = ROLE_PERMISSIONS[role] || ROLE_PERMISSIONS.public;
-    if (!allowed.includes(viewId)) {
+    if (!isViewPermitted(viewId)) {
       setRedirectNotice({
         message: `Access denied to "${viewId}". Required permissions not met for role "${role}".`,
         type: 'error'

@@ -1,0 +1,624 @@
+/**
+ * Candidate Dashboard - Service Engine & State Persistence
+ * Handles:
+ * - Candidate Profile, Cloudinary upload simulations, and Sensitive Edit Approval Workflow
+ * - Scoped Constituency Data (Demographics, Electoral Structure, Historical Results)
+ * - Candidate -> Campaign Manager Assignment (No duplicate accounts)
+ * - Candidate Task Creation & Multi-Stage Lifecycle (Created -> CM -> Review -> Completed)
+ * - My Personal Tasks
+ * - Volunteer Strength & Booth Coverage Hierarchical Drilldown
+ * - Campaign Activities (Today, Upcoming, Completed)
+ * - Privacy-Safe Summarized Survey Intelligence
+ * - Public Issues Tracker
+ * - AI Recommendations & Triggers
+ * - Read-Only Budget Visibility
+ * - Scoped Notification Center
+ */
+
+import { uploadToCloudinary } from './cloudinaryService.js';
+import {
+  CANDIDATE_PRESETS,
+  INITIAL_PROFILE_CHANGE_REQUESTS,
+  CONSTITUENCY_DETAILS_MAP,
+  INITIAL_CANDIDATE_TASKS,
+  INITIAL_CM_TASKS,
+  TODAY_CAMPAIGN_ACTIVITIES,
+  UPCOMING_CAMPAIGN_PROGRAMS,
+  COMPLETED_ACTIVITIES_LOG,
+  SURVEY_INTELLIGENCE,
+  PUBLIC_ISSUES_TRACKER,
+  STRATEGY_INSIGHTS,
+  CAMPAIGN_BUDGET_PROGRESS,
+  CANDIDATE_ALERTS
+} from '../data/candidateDashboardData.js';
+
+import { getCampaignManagers } from './campaignManagerService.js';
+
+// Local storage key helpers
+const STORAGE_KEYS = {
+  CANDIDATES: 'campaign_os_candidate_profiles',
+  CHANGE_REQUESTS: 'campaign_os_candidate_change_requests',
+  PERSONAL_TASKS: 'campaign_os_candidate_personal_tasks',
+  CM_TASKS: 'campaign_os_candidate_cm_tasks',
+  PUBLIC_ISSUES: 'campaign_os_candidate_public_issues',
+  ALERTS: 'campaign_os_candidate_alerts'
+};
+
+// Helper to build candidate profile from dynamic database user
+export const buildCandidateProfileFromUser = (u) => {
+  if (!u) return null;
+  const name = u.name || 'Candidate';
+  const party = u.party || (u.name?.toLowerCase().includes('syed') ? 'Aam Aadmi Party (AAP)' : 'Independent / Progressive Front');
+  const partyShort = party.includes('AAP') ? 'AAP' : party.includes('PDF') ? 'PDF' : party.slice(0, 4).toUpperCase();
+  const rawConst = u.constituency || u.constituencyName || 'Okhla Assembly Constituency';
+  const constituencyName = rawConst.includes('Assembly') || rawConst.includes('Constituency') ? rawConst : `${rawConst} Assembly Constituency`;
+  const state = u.state || 'Delhi (NCT)';
+  const electionType = u.electionType || 'assembly';
+  const electionTypeName = electionType === 'lok_sabha' ? 'Lok Sabha (Parliamentary Election)' : 'Vidhan Sabha (Assembly Election)';
+  const constituencyType = electionType === 'lok_sabha' ? 'PC' : 'AC';
+  const constId = `ac-dl-${(rawConst || '').toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
+
+  return {
+    id: u.id || `usr-cand-${u.dbId || Date.now()}`,
+    userId: u.id,
+    dbId: u.dbId,
+    name: name,
+    title: `${name} (${partyShort} Candidate)`,
+    party: party,
+    partyShort: partyShort,
+    partySymbolUrl: partyShort === 'AAP'
+      ? 'https://upload.wikimedia.org/wikipedia/commons/thumb/1/1a/Aam_Aadmi_Party_logo_%28English%29.svg/320px-Aam_Aadmi_Party_logo_%28English%29.svg.png'
+      : 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?w=100&auto=format&fit=crop&q=80',
+    electionType: electionType,
+    electionTypeName: electionTypeName,
+    constituencyType: constituencyType,
+    parliamentaryConstituency: `${constituencyName} Region`,
+    assemblyConstituency: constituencyName,
+    constituencyId: constId in CONSTITUENCY_DETAILS_MAP ? constId : 'ac-dl-okhla-54',
+    constituencyName: constituencyName,
+    state: state,
+    slogan: `Transforming ${constituencyName}: Clean Governance, Modern Infrastructure & Inclusive Public Welfare`,
+    biography: `${name} is an active community representative and candidate for ${party} in ${constituencyName}, ${state}, championing civic healthcare, educational reforms, youth employment, and robust ward-level public services.`,
+    contact: {
+      email: u.email || 'aftabsyyed007@gmail.com',
+      phone: u.phone || '+91 98765 43210',
+      officeAddress: `Campaign HQ, Main Market / Ward Centre, ${constituencyName}, ${state}`,
+      website: partyShort === 'AAP' ? 'https://aamaadmiparty.org' : 'https://campaign.in',
+      social: {
+        twitter: `@${name.replace(/\s+/g, '')}_Official`,
+        facebook: `${name.replace(/\s+/g, '')}Official`,
+        instagram: `@${name.toLowerCase().replace(/\s+/g, '_')}_campaign`,
+        youtube: `${name.replace(/\s+/g, '')}Campaign`
+      }
+    },
+    profilePhotoUrl: u.profilePhotoUrl || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&auto=format&fit=crop&q=80',
+    cloudinaryPublicId: `candidates/${(name || 'candidate').toLowerCase().replace(/\s+/g, '_')}_v1`,
+    readinessScore: 86,
+    readinessBreakdown: {
+      overall: 86,
+      organization: 88,
+      booth: 85,
+      volunteer: 87,
+      budget: 80,
+      digital: 90
+    }
+  };
+};
+
+// Initialize or get stored state
+export const getStoredCandidates = () => {
+  const data = localStorage.getItem(STORAGE_KEYS.CANDIDATES);
+  let candidates = CANDIDATE_PRESETS;
+  if (data) {
+    try {
+      candidates = JSON.parse(data);
+    } catch (e) {
+      console.error('Error parsing stored candidates', e);
+    }
+  }
+
+  // Also dynamically merge database candidates from campaign_os_users
+  const storedUsersRaw = localStorage.getItem('campaign_os_users');
+  if (storedUsersRaw) {
+    try {
+      const storedUsers = JSON.parse(storedUsersRaw);
+      const dbCandidates = storedUsers.filter(u => u.role === 'candidate');
+      for (const dbCand of dbCandidates) {
+        if (!candidates.find(c => c.id === dbCand.id || c.userId === dbCand.id || c.contact?.email === dbCand.email)) {
+          const profile = buildCandidateProfileFromUser(dbCand);
+          if (profile) {
+            candidates.unshift(profile);
+          }
+        }
+      }
+    } catch (e) {}
+  }
+
+  return candidates;
+};
+
+export const getCandidateById = (candidateId, currentUser = null) => {
+  // If currentUser is passed and is a candidate, return the dynamic candidate profile
+  if (currentUser && currentUser.role === 'candidate') {
+    if (!candidateId || candidateId === currentUser.id || candidateId === currentUser.email || candidateId === 'self' || candidateId === currentUser.assignedCandidateId) {
+      return buildCandidateProfileFromUser(currentUser);
+    }
+  }
+
+  // Check stored candidates
+  const candidates = getStoredCandidates();
+  if (candidateId) {
+    const match = candidates.find((c) => c.id === candidateId || c.userId === candidateId || c.contact?.email?.toLowerCase() === String(candidateId).toLowerCase());
+    if (match) return match;
+  }
+
+  // Fallback to currentUser if candidate
+  if (currentUser && currentUser.role === 'candidate') {
+    return buildCandidateProfileFromUser(currentUser);
+  }
+
+  return candidates[0];
+};
+
+// Update Candidate Profile (Direct allowed fields)
+export const updateCandidateDirectFields = (candidateId, updatedFields) => {
+  const candidates = getStoredCandidates();
+  const index = candidates.findIndex((c) => c.id === candidateId);
+  if (index !== -1) {
+    candidates[index] = {
+      ...candidates[index],
+      ...updatedFields,
+      contact: {
+        ...candidates[index].contact,
+        ...(updatedFields.contact || {})
+      }
+    };
+    localStorage.setItem(STORAGE_KEYS.CANDIDATES, JSON.stringify(candidates));
+    return candidates[index];
+  }
+  return null;
+};
+
+// Cloudinary Photo Upload Handler
+export const uploadCandidatePhotoToCloudinary = async (candidateId, file) => {
+  try {
+    const uploadRes = await uploadToCloudinary(file, { folder: 'election_os/candidates' });
+    const photoUrl = uploadRes.url || uploadRes.secure_url;
+    const publicId = uploadRes.public_id || `cloudinary_v2/candidate_${candidateId}_${Date.now()}`;
+    
+    // Update stored profile with Cloudinary URL
+    updateCandidateDirectFields(candidateId, {
+      profilePhotoUrl: photoUrl,
+      cloudinaryPublicId: publicId
+    });
+
+    return {
+      success: true,
+      photo_url: photoUrl,
+      cloudinary_public_id: publicId,
+      message: 'Photograph uploaded to Cloudinary CDN and stored in candidate profile.'
+    };
+  } catch (err) {
+    console.error('Candidate Cloudinary upload error:', err);
+    // Fallback to local data URL if network issue
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const photoUrl = e.target.result;
+        const publicId = `cloudinary_fallback/cand_${candidateId}_${Date.now()}`;
+        updateCandidateDirectFields(candidateId, {
+          profilePhotoUrl: photoUrl,
+          cloudinaryPublicId: publicId
+        });
+        resolve({
+          success: true,
+          photo_url: photoUrl,
+          cloudinary_public_id: publicId,
+          message: 'Photograph processed and updated in profile.'
+        });
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+};
+
+// Profile Change Requests for Sensitive Edits (Admin Approval Workflow)
+export const getProfileChangeRequests = (candidateId) => {
+  const data = localStorage.getItem(STORAGE_KEYS.CHANGE_REQUESTS);
+  let requests = INITIAL_PROFILE_CHANGE_REQUESTS;
+  if (data) {
+    try {
+      requests = JSON.parse(data);
+    } catch (e) {
+      console.error(e);
+    }
+  } else {
+    localStorage.setItem(STORAGE_KEYS.CHANGE_REQUESTS, JSON.stringify(INITIAL_PROFILE_CHANGE_REQUESTS));
+  }
+  return requests.filter((r) => !candidateId || r.candidateId === candidateId);
+};
+
+export const submitProfileChangeRequest = (candidateId, changePayload) => {
+  const currentRequests = getProfileChangeRequests();
+  const candidate = getCandidateById(candidateId);
+
+  const newRequest = {
+    id: `pcr-${Date.now()}`,
+    candidateId,
+    candidateName: candidate?.name || 'Candidate',
+    submittedAt: new Date().toISOString(),
+    reviewedAt: null,
+    status: 'pending',
+    fieldsChanged: changePayload.fieldsChanged,
+    submittedNotes: changePayload.notes || 'Routine profile refresh submitted by candidate.',
+    reviewedBy: null,
+    rejectionReason: null
+  };
+
+  const updated = [newRequest, ...currentRequests];
+  localStorage.setItem(STORAGE_KEYS.CHANGE_REQUESTS, JSON.stringify(updated));
+
+  // Also add notification for candidate
+  addCandidateAlert({
+    id: `alt-${Date.now()}`,
+    category: 'approval',
+    severity: 'info',
+    title: 'Profile Change Request Submitted for Admin Review',
+    message: 'Your requested changes to sensitive fields have been queued for System Admin clearance.',
+    time: 'Just now',
+    unread: true,
+    actionLabel: 'View Profile',
+    actionRoute: 'profile'
+  });
+
+  return newRequest;
+};
+
+// Admin Simulation for reviewing profile change request
+export const processProfileChangeRequest = (requestId, decision, rejectionReason = null) => {
+  const requests = getProfileChangeRequests();
+  const index = requests.findIndex((r) => r.id === requestId);
+  if (index === -1) return null;
+
+  requests[index].status = decision; // 'approved' or 'rejected'
+  requests[index].reviewedAt = new Date().toISOString();
+  requests[index].reviewedBy = 'Rajesh Sharma (System Admin)';
+  requests[index].rejectionReason = rejectionReason;
+
+  localStorage.setItem(STORAGE_KEYS.CHANGE_REQUESTS, JSON.stringify(requests));
+
+  // If approved, apply changes directly to Candidate profile
+  if (decision === 'approved') {
+    const targetCandidateId = requests[index].candidateId;
+    const directUpdates = {};
+    const changed = requests[index].fieldsChanged;
+    for (const key of Object.keys(changed)) {
+      directUpdates[key] = changed[key].newValue;
+    }
+    updateCandidateDirectFields(targetCandidateId, directUpdates);
+  }
+
+  return requests[index];
+};
+
+// Constituency Details for Candidate (Locked to Candidate's PC/AC)
+export const getConstituencyDetails = (candidateId, candidateObj = null) => {
+  const candidate = candidateObj || getCandidateById(candidateId);
+  const constId = candidate?.constituencyId;
+  if (constId && CONSTITUENCY_DETAILS_MAP[constId]) {
+    return CONSTITUENCY_DETAILS_MAP[constId];
+  }
+  const cName = (candidate?.constituencyName || candidate?.assemblyConstituency || '').toLowerCase();
+  if (cName.includes('okhla') || cName.includes('delhi')) {
+    return CONSTITUENCY_DETAILS_MAP['ac-dl-okhla-54'] || CONSTITUENCY_DETAILS_MAP['pc-delhi-01'];
+  }
+  if (cName.includes('varanasi') || cName.includes('cantt')) {
+    return CONSTITUENCY_DETAILS_MAP['ac-vns-390'];
+  }
+  return CONSTITUENCY_DETAILS_MAP['ac-dl-okhla-54'] || CONSTITUENCY_DETAILS_MAP['ac-vns-390'];
+};
+
+// Campaign Managers Assigned to Candidate
+export const getAssignedCampaignManagers = (candidateId) => {
+  const allManagers = getCampaignManagers();
+  const assigned = [];
+
+  for (const m of allManagers) {
+    const matchingAssignments = m.assignments.filter(
+      (a) => a.candidateId === candidateId ||
+             (!a.candidateId && (candidateId === 'usr-cand-1787300039192' || candidateId === 'cand-002')) ||
+             (a.candidateName && String(candidateId).toLowerCase().includes(String(a.candidateName).toLowerCase()))
+    );
+
+    if (matchingAssignments.length > 0) {
+      for (const asg of matchingAssignments) {
+        assigned.push({
+          id: `${m.id}-${asg.id}`,
+          managerId: m.id,
+          assignmentId: asg.id,
+          name: m.name,
+          email: m.email,
+          phone: m.phone,
+          avatar: m.avatar,
+          designation: asg.designation || m.primaryDesignation,
+          operationalScope: asg.operationalScopeLabel,
+          operationalScopeDetails: asg.operationalScopeDetails,
+          assignedVolunteersCount: asg.teamCount || asg.metrics?.teamMembers || 24,
+          activeTasksCount: asg.metrics?.activeTasks || 12,
+          completedTasksCount: asg.metrics?.completedTasks || 42,
+          performanceScore: asg.metrics?.performancePercent || 88,
+          status: m.status || 'active',
+          boothsCount: asg.boothsCount || 20,
+          wardsCount: asg.wardsCount || 2
+        });
+      }
+    }
+  }
+
+  return assigned;
+};
+
+// Assign Existing Campaign Manager to Candidate (No duplicate accounts)
+export const assignExistingManagerToCandidate = (candidateId, {
+  managerId,
+  designation,
+  operationalScope,
+  operationalScopeLabel,
+  operationalScopeDetails,
+  boothsCount,
+  wardsCount,
+  purpose,
+  permissions
+}) => {
+  const candidate = getCandidateById(candidateId);
+  const allManagers = getCampaignManagers();
+  const managerIndex = allManagers.findIndex((m) => m.id === managerId);
+  if (managerIndex === -1) return null;
+
+  const newAssignment = {
+    id: `asg-${Date.now()}`,
+    title: `${candidate.name} - ${operationalScopeLabel}`,
+    electionType: candidate.electionType,
+    electionTypeName: candidate.electionTypeName,
+    candidateId: candidate.id,
+    candidateName: candidate.name,
+    candidateParty: candidate.party,
+    constituencyId: candidate.constituencyId,
+    constituencyName: candidate.constituencyName,
+    operationalScope,
+    operationalScopeLabel,
+    operationalScopeDetails: operationalScopeDetails || `Assigned ${boothsCount} booths in ${operationalScopeLabel}`,
+    designation,
+    purpose: purpose || 'Field Mobilization & Voter Outreach',
+    boothsCount: Number(boothsCount) || 15,
+    wardsCount: Number(wardsCount) || 1,
+    teamCount: 18,
+    permissions: permissions || ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance', 'view_team_activity'],
+    createdAt: new Date().toISOString(),
+    metrics: {
+      teamMembers: 18,
+      activeTasks: 4,
+      completedTasks: 0,
+      pendingTasks: 4,
+      booths: Number(boothsCount) || 15,
+      volunteers: 18,
+      performancePercent: 92,
+      doorVisits: 0,
+      surveysCompleted: 0
+    }
+  };
+
+  allManagers[managerIndex].assignments.unshift(newAssignment);
+  localStorage.setItem('campaign_os_managers', JSON.stringify(allManagers));
+
+  return newAssignment;
+};
+
+// Tasks Engine: Personal Tasks & Delegated CM Tasks
+export const getCandidatePersonalTasks = (candidateId) => {
+  const data = localStorage.getItem(STORAGE_KEYS.PERSONAL_TASKS);
+  let tasks = INITIAL_CANDIDATE_TASKS;
+  if (data) {
+    try {
+      tasks = JSON.parse(data);
+    } catch (e) {
+      console.error(e);
+    }
+  } else {
+    localStorage.setItem(STORAGE_KEYS.PERSONAL_TASKS, JSON.stringify(INITIAL_CANDIDATE_TASKS));
+  }
+  return tasks.filter((t) => !candidateId || t.candidateId === candidateId);
+};
+
+export const createCandidatePersonalTask = (candidateId, taskData) => {
+  const tasks = getCandidatePersonalTasks();
+  const newTask = {
+    id: `ct-${Date.now()}`,
+    candidateId,
+    type: 'personal',
+    title: taskData.title,
+    description: taskData.description || '',
+    location: taskData.location || 'Constituency Field Area',
+    priority: taskData.priority || 'Medium',
+    status: 'Pending',
+    dueDate: taskData.dueDate || new Date().toISOString(),
+    assignedTo: 'Self (Candidate)',
+    category: taskData.category || 'General'
+  };
+
+  const updated = [newTask, ...tasks];
+  localStorage.setItem(STORAGE_KEYS.PERSONAL_TASKS, JSON.stringify(updated));
+  return newTask;
+};
+
+export const togglePersonalTaskStatus = (taskId) => {
+  const tasks = getCandidatePersonalTasks();
+  const index = tasks.findIndex((t) => t.id === taskId);
+  if (index === -1) return null;
+
+  tasks[index].status = tasks[index].status === 'Completed' ? 'Pending' : 'Completed';
+  localStorage.setItem(STORAGE_KEYS.PERSONAL_TASKS, JSON.stringify(tasks));
+  return tasks[index];
+};
+
+// Campaign Manager Tasks delegated by Candidate
+export const getCandidateCMTasks = (candidateId) => {
+  const data = localStorage.getItem(STORAGE_KEYS.CM_TASKS);
+  let tasks = INITIAL_CM_TASKS;
+  if (data) {
+    try {
+      tasks = JSON.parse(data);
+    } catch (e) {
+      console.error(e);
+    }
+  } else {
+    localStorage.setItem(STORAGE_KEYS.CM_TASKS, JSON.stringify(INITIAL_CM_TASKS));
+  }
+  return tasks.filter((t) => !candidateId || t.candidateId === candidateId);
+};
+
+export const createCandidateTaskForCM = (candidateId, taskData) => {
+  const currentCMTasks = getCandidateCMTasks();
+  const newTask = {
+    id: `cmt-${Date.now()}`,
+    candidateId,
+    title: taskData.title,
+    description: taskData.description,
+    assignedManagerId: taskData.assignedManagerId,
+    assignedManagerName: taskData.assignedManagerName,
+    managerDesignation: taskData.managerDesignation || 'Campaign Manager',
+    operationalScope: taskData.operationalScope,
+    priority: taskData.priority || 'High',
+    status: 'In Progress', // Candidate created task starts In Progress or Pending
+    startDate: taskData.startDate || new Date().toISOString().split('T')[0],
+    dueDate: taskData.dueDate,
+    boothsRelated: taskData.boothsRelated || 'Assigned Scoped Booths',
+    instructions: taskData.instructions || '',
+    submissionNotes: null,
+    attachmentUrl: taskData.attachmentUrl || null,
+    reviewFeedback: null,
+    progressPercent: 0
+  };
+
+  const updated = [newTask, ...currentCMTasks];
+  localStorage.setItem(STORAGE_KEYS.CM_TASKS, JSON.stringify(updated));
+  return newTask;
+};
+
+// Candidate Reviews Task Submitted by CM (Approve -> Completed OR Request Revision)
+export const reviewCMTaskByCandidate = (taskId, action, feedback) => {
+  const currentCMTasks = getCandidateCMTasks();
+  const index = currentCMTasks.findIndex((t) => t.id === taskId);
+  if (index === -1) return null;
+
+  if (action === 'approve') {
+    currentCMTasks[index].status = 'Completed';
+    currentCMTasks[index].progressPercent = 100;
+    currentCMTasks[index].reviewFeedback = feedback || 'Approved by Candidate. Outstanding performance.';
+  } else if (action === 'request_revision') {
+    currentCMTasks[index].status = 'In Progress';
+    currentCMTasks[index].reviewFeedback = feedback || 'Additional verification required for outer perimeter booths.';
+  }
+
+  localStorage.setItem(STORAGE_KEYS.CM_TASKS, JSON.stringify(currentCMTasks));
+  return currentCMTasks[index];
+};
+
+// Public Issues Tracker
+export const getPublicIssues = () => {
+  const data = localStorage.getItem(STORAGE_KEYS.PUBLIC_ISSUES);
+  if (data) {
+    try {
+      return JSON.parse(data);
+    } catch (e) {
+      console.error(e);
+    }
+  }
+  localStorage.setItem(STORAGE_KEYS.PUBLIC_ISSUES, JSON.stringify(PUBLIC_ISSUES_TRACKER));
+  return PUBLIC_ISSUES_TRACKER;
+};
+
+export const updatePublicIssueStatus = (issueId, newStatus) => {
+  const issues = getPublicIssues();
+  const index = issues.findIndex((i) => i.id === issueId);
+  if (index === -1) return null;
+
+  issues[index].status = newStatus;
+  localStorage.setItem(STORAGE_KEYS.PUBLIC_ISSUES, JSON.stringify(issues));
+  return issues[index];
+};
+
+// Notification Alerts
+export const getCandidateAlerts = () => {
+  const data = localStorage.getItem(STORAGE_KEYS.ALERTS);
+  if (data) {
+    try {
+      return JSON.parse(data);
+    } catch (e) {
+      console.error(e);
+    }
+  }
+  localStorage.setItem(STORAGE_KEYS.ALERTS, JSON.stringify(CANDIDATE_ALERTS));
+  return CANDIDATE_ALERTS;
+};
+
+export const markAlertAsRead = (alertId) => {
+  const alerts = getCandidateAlerts();
+  const index = alerts.findIndex((a) => a.id === alertId);
+  if (index !== -1) {
+    alerts[index].unread = false;
+    localStorage.setItem(STORAGE_KEYS.ALERTS, JSON.stringify(alerts));
+  }
+  return alerts;
+};
+
+export const addCandidateAlert = (newAlert) => {
+  const alerts = getCandidateAlerts();
+  const updated = [newAlert, ...alerts];
+  localStorage.setItem(STORAGE_KEYS.ALERTS, JSON.stringify(updated));
+  return updated;
+};
+
+// AI Strategic Insights Actions (Apply Recommended Action)
+export const applyAIRecommendedAction = (candidateId, weakAreaId) => {
+  const insight = STRATEGY_INSIGHTS.weakAreas.find((w) => w.id === weakAreaId);
+  if (!insight) return null;
+
+  // Execute corresponding action
+  if (insight.actionType === 'dispatch_volunteers') {
+    createCandidateTaskForCM(candidateId, {
+      title: `Urgent: Onboard Volunteers for 14 Unmanned Booths (${insight.location})`,
+      description: insight.recommendedAction,
+      assignedManagerId: insight.actionPayload.managerId,
+      assignedManagerName: 'Amit Verma',
+      managerDesignation: 'Zonal Campaign Incharge',
+      operationalScope: insight.location,
+      priority: 'Urgent',
+      dueDate: '2026-08-23',
+      boothsRelated: 'Booths #340 to #354'
+    });
+  } else if (insight.actionType === 'schedule_townhall') {
+    createCandidatePersonalTask(candidateId, {
+      title: `Emergency Townhall: Address Electricity Subsidy in ${insight.location}`,
+      description: insight.recommendedAction,
+      location: insight.actionPayload.location,
+      priority: 'Urgent',
+      category: 'Public Meeting',
+      dueDate: new Date(Date.now() + 86400000).toISOString()
+    });
+  } else if (insight.actionType === 'escalate_tasks') {
+    addCandidateAlert({
+      id: `alt-${Date.now()}`,
+      category: 'task',
+      severity: 'warning',
+      title: `Automated Task Escalation Nudge Dispatched to ${insight.actionPayload.managerId}`,
+      message: `System pinged campaign manager and reassigned idle volunteers for ${insight.location}.`,
+      time: 'Just now',
+      unread: true,
+      actionLabel: 'View CM Tasks',
+      actionRoute: 'tasks'
+    });
+  }
+
+  return { success: true, message: `Action "${insight.title}" successfully applied.` };
+};

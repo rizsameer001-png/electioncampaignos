@@ -1,8 +1,9 @@
 import React from 'react';
-import { DashboardLayout } from './DashboardLayout.jsx';
+import { CandidateDashboardRoot } from '../candidate/CandidateDashboardRoot.jsx';
 
 export const CandidateDashboard = (props) => {
-  return <DashboardLayout {...props} />;
+  return <CandidateDashboardRoot {...props} />;
 };
 
 export default CandidateDashboard;
+

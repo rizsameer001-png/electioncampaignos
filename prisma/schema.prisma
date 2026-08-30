@@ -95,3 +95,212 @@ model Project {
 
   @@map("projects")
 }
+
+model ElectoralState {
+  id               Int                 @id @default(autoincrement())
+  stateCode        String              @unique @map("state_code") @db.VarChar(10)
+  name             String              @db.VarChar(150)
+  type             String?             @default("State") @db.VarChar(50)
+  capital          String?             @db.VarChar(150)
+  officialLanguage String?             @default("Hindi / English") @map("official_language") @db.VarChar(100)
+  totalPcs         Int?                @default(0) @map("total_pcs")
+  totalAcs         Int?                @default(0) @map("total_acs")
+  totalElectors    BigInt?             @default(0) @map("total_electors")
+  createdAt        DateTime            @default(now()) @map("created_at")
+  districts        ElectoralDistrict[]
+  pcs              ElectoralPc[]
+  acs              ElectoralAc[]
+  nominations      CandidateNomination[]
+
+  @@map("electoral_states")
+}
+
+model ElectoralDistrict {
+  id              Int              @id @default(autoincrement())
+  stateId         Int              @map("state_id")
+  districtCode    String           @unique @map("district_code") @db.VarChar(50)
+  name            String           @db.VarChar(150)
+  headquarters    String?          @db.VarChar(150)
+  censusCode      String?          @map("census_code") @db.VarChar(50)
+  totalPopulation BigInt?          @default(0) @map("total_population")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  state           ElectoralState   @relation(fields: [stateId], references: [id], onDelete: Cascade)
+  acs             ElectoralAc[]
+  wards           ElectoralWard[]
+  booths          ElectoralBooth[]
+
+  @@map("electoral_districts")
+}
+
+model ElectoralPc {
+  id            Int            @id @default(autoincrement())
+  pcNumber      Int            @map("pc_number")
+  pcCode        String         @unique @map("pc_code") @db.VarChar(50)
+  name          String         @db.VarChar(150)
+  stateId       Int            @map("state_id")
+  category      String?        @default("GEN") @db.VarChar(20)
+  totalElectors BigInt?        @default(0) @map("total_electors")
+  delimitYear   Int?           @default(2008) @map("delimit_year")
+  roDesignation String?        @default("District Magistrate / Collector") @map("returning_officer_designation") @db.VarChar(150)
+  createdAt     DateTime       @default(now()) @map("created_at")
+  state         ElectoralState @relation(fields: [stateId], references: [id], onDelete: Cascade)
+  acs           ElectoralAc[]
+  nominations   CandidateNomination[]
+
+  @@map("electoral_pcs")
+}
+
+model ElectoralAc {
+  id            Int                @id @default(autoincrement())
+  acNumber      Int                @map("ac_number")
+  acCode        String             @unique @map("ac_code") @db.VarChar(50)
+  name          String             @db.VarChar(150)
+  stateId       Int                @map("state_id")
+  districtId    Int?               @map("district_id")
+  pcId          Int?               @map("pc_id")
+  category      String?            @default("GEN") @db.VarChar(20)
+  totalElectors BigInt?            @default(0) @map("total_electors")
+  totalBooths   Int?               @default(0) @map("total_booths")
+  urbanPct      Int?               @default(50) @map("urban_pct")
+  ruralPct      Int?               @default(50) @map("rural_pct")
+  literacyRate  Decimal?           @default(75.0) @map("literacy_rate") @db.Decimal(5, 2)
+  createdAt     DateTime           @default(now()) @map("created_at")
+  state         ElectoralState     @relation(fields: [stateId], references: [id], onDelete: Cascade)
+  district      ElectoralDistrict? @relation(fields: [districtId], references: [id], onDelete: SetNull)
+  pc            ElectoralPc?       @relation(fields: [pcId], references: [id], onDelete: SetNull)
+  wards         ElectoralWard[]
+  booths        ElectoralBooth[]
+  nominations   CandidateNomination[]
+
+  @@map("electoral_acs")
+}
+
+model ElectoralWard {
+  id            Int                @id @default(autoincrement())
+  wardCode      String             @unique @map("ward_code") @db.VarChar(50)
+  wardNumber    Int                @map("ward_number")
+  name          String             @db.VarChar(150)
+  acId          Int                @map("ac_id")
+  districtId    Int?               @map("district_id")
+  localBodyType String?            @default("Municipal Corporation") @map("local_body_type") @db.VarChar(100)
+  totalVoters   Int?               @default(0) @map("total_voters")
+  createdAt     DateTime           @default(now()) @map("created_at")
+  ac            ElectoralAc        @relation(fields: [acId], references: [id], onDelete: Cascade)
+  district      ElectoralDistrict? @relation(fields: [districtId], references: [id], onDelete: SetNull)
+  booths        ElectoralBooth[]
+  nominations   CandidateNomination[]
+
+  @@map("electoral_wards")
+}
+
+model ElectoralBooth {
+  id                Int                @id @default(autoincrement())
+  boothCode         String             @unique @map("booth_code") @db.VarChar(50)
+  boothNumber       Int                @map("booth_number")
+  name              String             @db.VarChar(255)
+  buildingName      String             @map("building_name")
+  acId              Int                @map("ac_id")
+  wardId            Int?               @map("ward_id")
+  districtId        Int?               @map("district_id")
+  latitude          Decimal?           @db.Decimal(10, 7)
+  longitude         Decimal?           @db.Decimal(10, 7)
+  totalVoters       Int?               @default(0) @map("total_voters")
+  maleVoters        Int?               @default(0) @map("male_voters")
+  femaleVoters      Int?               @default(0) @map("female_voters")
+  thirdGenderVoters Int?               @default(0) @map("third_gender_voters")
+  isSensitive       Boolean?           @default(false) @map("is_sensitive")
+  isModelBooth      Boolean?           @default(false) @map("is_model_booth")
+  bloName           String?            @map("blo_name") @db.VarChar(150)
+  bloPhone          String?            @map("blo_phone") @db.VarChar(50)
+  createdAt         DateTime           @default(now()) @map("created_at")
+  ac                ElectoralAc        @relation(fields: [acId], references: [id], onDelete: Cascade)
+  ward              ElectoralWard?     @relation(fields: [wardId], references: [id], onDelete: SetNull)
+  district          ElectoralDistrict? @relation(fields: [districtId], references: [id], onDelete: SetNull)
+
+  @@map("electoral_booths")
+}
+
+model PoliticalParty {
+  id                  Int                   @id @default(autoincrement())
+  partyCode           String                @unique @map("party_code") @db.VarChar(50)
+  name                String                @db.VarChar(255)
+  abbr                String                @db.VarChar(20)
+  eciRecognitionType  String?               @default("National Party") @map("eci_recognition_type") @db.VarChar(100)
+  symbolName          String?               @map("symbol_name") @db.VarChar(100)
+  symbolUrl           String?               @map("symbol_url")
+  flagUrl             String?               @map("flag_url")
+  headquartersAddress String?               @map("headquarters_address")
+  partyPresident      String?               @map("party_president") @db.VarChar(150)
+  generalSecretary    String?               @map("general_secretary") @db.VarChar(150)
+  foundedYear         Int?                  @map("founded_year")
+  officialWebsite     String?               @map("official_website") @db.VarChar(255)
+  status              String?               @default("Active") @db.VarChar(50)
+  totalSeatsContested Int?                  @default(0) @map("total_seats_contested")
+  totalSeatsWon       Int?                  @default(0) @map("total_seats_won")
+  createdAt           DateTime              @default(now()) @map("created_at")
+  nominations         CandidateNomination[]
+
+  @@map("political_parties")
+}
+
+model CandidateNomination {
+  id                   Int             @id @default(autoincrement())
+  candidateUserId      Int?            @map("candidate_user_id")
+  candidateName        String          @map("candidate_name") @db.VarChar(255)
+  partyId              Int?            @map("party_id")
+  partyName            String?         @default("Independent") @map("party_name") @db.VarChar(150)
+  partyAbbr            String?         @default("IND") @map("party_abbr") @db.VarChar(50)
+  isIndependent        Boolean?        @default(false) @map("is_independent")
+  electionType         String          @map("election_type") @db.VarChar(50)
+  electionYear         Int?            @default(2026) @map("election_year")
+  stateId              Int             @map("state_id")
+  pcId                 Int?            @map("pc_id")
+  acId                 Int?            @map("ac_id")
+  wardId               Int?            @map("ward_id")
+  nominationNumber     String?         @map("nomination_number") @db.VarChar(100)
+  nominationFilingDate DateTime?       @map("nomination_filing_date") @db.Date
+  affidavitUrl         String?         @map("affidavit_url")
+  symbolAllocated      String?         @map("symbol_allocated") @db.VarChar(100)
+  symbolIconUrl        String?         @map("symbol_icon_url")
+  lifecycleStage       String          @default("ASPIRANT_ENROLLED") @map("lifecycle_stage") @db.VarChar(100)
+  scrutinyStatus       String?         @default("Pending") @map("scrutiny_status") @db.VarChar(50)
+  scrutinyNotes        String?         @map("scrutiny_notes")
+  formAIssued          Boolean?        @default(false) @map("form_a_issued")
+  formBIssued          Boolean?        @default(false) @map("form_b_issued")
+  depositAmount        Decimal?        @default(25000.00) @map("deposit_amount") @db.Decimal(10, 2)
+  votesSecured         Int?            @default(0) @map("votes_secured")
+  evmVotes             Int?            @default(0) @map("evm_votes")
+  postalVotes          Int?            @default(0) @map("postal_votes")
+  voteSharePct         Decimal?        @default(0.00) @map("vote_share_pct") @db.Decimal(5, 2)
+  marginDifference     Int?            @default(0) @map("margin_difference")
+  resultOutcome        String?         @default("Under Contest") @map("result_outcome") @db.VarChar(50)
+  createdAt            DateTime        @default(now()) @map("created_at")
+  updatedAt            DateTime        @updatedAt @map("updated_at")
+  state                ElectoralState  @relation(fields: [stateId], references: [id], onDelete: Cascade)
+  pc                   ElectoralPc?    @relation(fields: [pcId], references: [id], onDelete: SetNull)
+  ac                   ElectoralAc?    @relation(fields: [acId], references: [id], onDelete: SetNull)
+  ward                 ElectoralWard?  @relation(fields: [wardId], references: [id], onDelete: SetNull)
+  party                PoliticalParty? @relation(fields: [partyId], references: [id], onDelete: SetNull)
+
+  @@map("candidate_nominations")
+}
+
+model ImportBatch {
+  id                    Int       @id @default(autoincrement())
+  batchNumber           String    @unique @map("batch_number") @db.VarChar(50)
+  dataType              String    @map("data_type") @db.VarChar(50)
+  fileName              String?   @map("file_name") @db.VarChar(255)
+  totalRecords          Int?      @default(0) @map("total_records")
+  validRecords          Int?      @default(0) @map("valid_records")
+  invalidRecords        Int?      @default(0) @map("invalid_records")
+  duplicateRecords      Int?      @default(0) @map("duplicate_records")
+  status                String?   @default("STAGED") @db.VarChar(50)
+  errorLog              Json?     @default("[]") @map("error_log")
+  reconciliationSummary Json?     @default("{}") @map("reconciliation_summary")
+  importedBy            Int?      @map("imported_by")
+  approvedBy            Int?      @map("approved_by")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  completedAt           DateTime? @map("completed_at")
+
+  @@map("import_batches")
+}

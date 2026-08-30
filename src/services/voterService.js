@@ -1,8 +1,83 @@
 /**
- * Voters Management & Constituency Intelligence Engine Service
- * Provides local state persistence, duplicate identification (EPIC No + Name),
- * column mapping, template generation, and export utilities.
+ * Voters Management & Constituent Intelligence Engine Service
+ * Provides server-side paginated queries, client fallback, geography categorization,
+ * key interests tagging, status tags, date-stamped CSV & Excel backups, and bulk data operations.
  */
+import * as XLSX from 'xlsx';
+
+export const KEY_INTERESTS_LIST = [
+  '⚡ Power & Solar Subsidy',
+  '💼 Youth Jobs & Employment',
+  '🧵 Handloom & Small Business',
+  '🎓 Education & Schools',
+  '🏥 Healthcare & Hospitals',
+  '🌾 Agriculture & Farmers',
+  '🚰 Water Supply & Cleanliness',
+  '🛡️ Women Safety & Self-Help',
+  '🛣️ Roads, Drainage & Traffic',
+  '🏛️ Civic Governance & Corruption',
+  '👴 Senior Citizen Pensions',
+  '🛒 Small Traders & GST Reform'
+];
+
+export const STATUS_TAG_OPTIONS = [
+  { id: 'Supporter', label: 'Supporter', color: 'emerald', bg: 'bg-emerald-500', text: 'text-emerald-700', lightBg: 'bg-emerald-50', border: 'border-emerald-200' },
+  { id: 'Undecided', label: 'Undecided', color: 'amber', bg: 'bg-amber-500', text: 'text-amber-700', lightBg: 'bg-amber-50', border: 'border-amber-200' },
+  { id: 'Opposition', label: 'Opposition', color: 'rose', bg: 'bg-rose-500', text: 'text-rose-700', lightBg: 'bg-rose-50', border: 'border-rose-200' },
+  { id: 'First-Time Voter', label: 'First-Time Voter', color: 'purple', bg: 'bg-purple-500', text: 'text-purple-700', lightBg: 'bg-purple-50', border: 'border-purple-200' },
+  { id: 'Influencer', label: 'Influencer / Leader', color: 'blue', bg: 'bg-blue-600', text: 'text-blue-700', lightBg: 'bg-blue-50', border: 'border-blue-200' }
+];
+
+export const SAMPLE_INTERACTION_PRESETS = [
+  {
+    id: 'preset-social-1',
+    title: 'Public X / Twitter Post: Handloom Weaver Praise',
+    channel: 'Social Media (Twitter/X)',
+    voterName: 'Rajesh Kumar Verma',
+    expectedSentiment: 'Supportive',
+    text: 'Attended the ward meeting today at Dashaswamedh. Very impressed with the candidate\'s clear 7-point commitment for handloom weavers and 24x7 solar power subsidies. Our weaver families are 100% with you this election! #VaranasiElections #Development'
+  },
+  {
+    id: 'preset-call-1',
+    title: 'Canvassing Call: Waterlogging Grievance & Skepticism',
+    channel: 'Phone Call Transcript',
+    voterName: 'Kavita Singh',
+    expectedSentiment: 'Neutral',
+    text: 'Volunteer: Namaste Kavita ji, calling on behalf of the campaign. Wanted to check if you received our manifesto brochure?\nVoter: Yes, got it. Look, we have been facing water pressure drops and dirty drainage water every monsoon on Luxa Road. Last corporator promised new pipelines but nothing happened. We are evaluating who actually has a timeline for drainage work before making up our minds.'
+  },
+  {
+    id: 'preset-social-2',
+    title: 'Facebook Community Post: Opposition Outcry on Parking & GST',
+    channel: 'Social Media (Facebook)',
+    voterName: 'Gurmeet Singh Dhillon',
+    expectedSentiment: 'Opposed',
+    text: 'Total hollow promises! The incumbent party did nothing for small traders facing heavy GST fines and high commercial parking fees. We are organizing the local market association to vote for the rival progressive alliance. No more empty speeches!'
+  },
+  {
+    id: 'preset-call-2',
+    title: 'Canvassing Call: First-Time Youth Job Inquiries',
+    channel: 'Phone Call Transcript',
+    voterName: 'Priya Sharma',
+    expectedSentiment: 'Neutral',
+    text: 'Volunteer: Hello Priya ji, this is Ajay from the election campaign team. As a college student, what is your top priority for our city?\nVoter: Honestly, jobs and skill centers. Most graduates here have to leave for Noida or Bengaluru. If the candidate can guarantee genuine IT training hubs and government exam transparency, young voters like my friends will definitely vote. Still watching the debates.'
+  },
+  {
+    id: 'preset-doorstep-1',
+    title: 'Doorstep Canvass: Ardent Community Elder Endorsement',
+    channel: 'Doorstep Canvass Notes',
+    voterName: 'Dr. Rameshwar Nath Pandey',
+    expectedSentiment: 'Supportive',
+    text: 'Met Dr. Pandey at his clinic near Godowlia. He expressed strong appreciation for our candidate\'s integrity and proposed civil hospital trauma center upgrade. Volunteered to host a parlor meeting with 30 senior doctors and residents next Tuesday. Marked as key community influencer.'
+  },
+  {
+    id: 'preset-whatsapp-1',
+    title: 'WhatsApp Audio Transcript: Electricity Tariff Complaint',
+    channel: 'WhatsApp Voice Note',
+    voterName: 'Mohd Farooq Ansari',
+    expectedSentiment: 'Supportive',
+    text: 'Bhaiya, we heard your rally speech regarding the special electricity slab for power looms. We really hope this is enacted immediately upon victory because our workshop electricity bills are eating into all our profits. You have our full mohalla\'s blessings and support.'
+  }
+];
 
 export const INITIAL_VOTERS = [
   {
@@ -14,17 +89,24 @@ export const INITIAL_VOTERS = [
     gender: 'Male',
     phone: '+91 98123 45671',
     email: 'rajesh.verma@example.com',
+    state: 'Uttar Pradesh',
     constituency_name: 'Varanasi',
-    assembly_name: 'Varanasi Cantt Assembly 388',
+    parliamentary_constituency: 'Varanasi Lok Sabha (PC-77)',
+    assembly_name: 'Varanasi Cantt Assembly (AC-388)',
     ward: 'Ward #14 Dashaswamedh',
     booth_id: 'Booth #42 - Govt Inter College',
+    booth_number: 42,
+    locality: 'Dashaswamedh Ghat Main Market',
+    pincode: '221001',
     caste_community_tag: 'Handloom Artisan / OBC',
+    status_tag: 'Supporter',
     support_likelihood: 'Strong Supporter',
+    key_interests: ['🧵 Handloom & Small Business', '⚡ Power & Solar Subsidy', '🛒 Small Traders & GST Reform'],
     voter_status: 'Active',
-    last_contacted_date: '2026-08-02',
+    last_contacted_date: '2026-08-12',
     key_demands: 'Weaver yarn subsidy & subsidized solar loom power',
     created_at: '2026-07-15 10:30',
-    updated_at: '2026-08-02 14:15'
+    updated_at: '2026-08-12 14:15'
   },
   {
     id: 'VTR-1002',
@@ -35,17 +117,24 @@ export const INITIAL_VOTERS = [
     gender: 'Female',
     phone: '+91 98765 12345',
     email: 'sunita.v@example.com',
+    state: 'Uttar Pradesh',
     constituency_name: 'Varanasi',
-    assembly_name: 'Varanasi Cantt Assembly 388',
+    parliamentary_constituency: 'Varanasi Lok Sabha (PC-77)',
+    assembly_name: 'Varanasi Cantt Assembly (AC-388)',
     ward: 'Ward #14 Dashaswamedh',
     booth_id: 'Booth #42 - Govt Inter College',
+    booth_number: 42,
+    locality: 'Vishwakarma Gali, Luxa Road',
+    pincode: '221001',
     caste_community_tag: 'Artisan / OBC',
+    status_tag: 'Supporter',
     support_likelihood: 'Lean Supporter',
+    key_interests: ['🚰 Water Supply & Cleanliness', '🛡️ Women Safety & Self-Help', '🏥 Healthcare & Hospitals'],
     voter_status: 'Active',
-    last_contacted_date: '2026-08-04',
+    last_contacted_date: '2026-08-14',
     key_demands: 'Clean drinking water supply & street lights',
     created_at: '2026-07-16 11:20',
-    updated_at: '2026-08-04 16:30'
+    updated_at: '2026-08-14 16:30'
   },
   {
     id: 'VTR-1003',
@@ -56,17 +145,24 @@ export const INITIAL_VOTERS = [
     gender: 'Male',
     phone: '+91 94152 88990',
     email: 'amitabh.mishra@example.com',
+    state: 'Uttar Pradesh',
     constituency_name: 'Varanasi',
-    assembly_name: 'Varanasi South Assembly 389',
+    parliamentary_constituency: 'Varanasi Lok Sabha (PC-77)',
+    assembly_name: 'Varanasi South Assembly (AC-389)',
     ward: 'Ward #08 Godowlia',
     booth_id: 'Booth #18 - Bengali Tola School',
+    booth_number: 18,
+    locality: 'Bengali Tola Lane 4',
+    pincode: '221001',
     caste_community_tag: 'Brahmin / General',
+    status_tag: 'Supporter',
     support_likelihood: 'Strong Supporter',
+    key_interests: ['🛣️ Roads, Drainage & Traffic', '🏛️ Civic Governance & Corruption', '🛒 Small Traders & GST Reform'],
     voter_status: 'Active',
-    last_contacted_date: '2026-08-01',
+    last_contacted_date: '2026-08-10',
     key_demands: 'Traffic decongestion & merchant parking space',
     created_at: '2026-07-18 09:15',
-    updated_at: '2026-08-01 11:00'
+    updated_at: '2026-08-10 11:00'
   },
   {
     id: 'VTR-1004',
@@ -77,17 +173,24 @@ export const INITIAL_VOTERS = [
     gender: 'Female',
     phone: '+91 91234 56789',
     email: 'priya.s@example.com',
+    state: 'Uttar Pradesh',
     constituency_name: 'Varanasi',
-    assembly_name: 'Varanasi South Assembly 389',
+    parliamentary_constituency: 'Varanasi Lok Sabha (PC-77)',
+    assembly_name: 'Varanasi South Assembly (AC-389)',
     ward: 'Ward #08 Godowlia',
     booth_id: 'Booth #19 - Luxa Public Library',
+    booth_number: 19,
+    locality: 'Luxa Road Apartment Complex',
+    pincode: '221001',
     caste_community_tag: 'Youth Student / General',
+    status_tag: 'Undecided',
     support_likelihood: 'Undecided',
+    key_interests: ['💼 Youth Jobs & Employment', '🎓 Education & Schools', '🛡️ Women Safety & Self-Help'],
     voter_status: 'New Registration',
-    last_contacted_date: '2026-08-05',
+    last_contacted_date: '2026-08-14',
     key_demands: 'Public Wi-Fi, skill training centers & library funding',
     created_at: '2026-07-20 14:00',
-    updated_at: '2026-08-05 18:20'
+    updated_at: '2026-08-14 18:20'
   },
   {
     id: 'VTR-1005',
@@ -98,17 +201,24 @@ export const INITIAL_VOTERS = [
     gender: 'Male',
     phone: '+91 99351 22334',
     email: 'farooq.ansari@example.com',
+    state: 'Uttar Pradesh',
     constituency_name: 'Varanasi',
-    assembly_name: 'Varanasi City North Assembly 387',
+    parliamentary_constituency: 'Varanasi Lok Sabha (PC-77)',
+    assembly_name: 'Varanasi North Assembly (AC-390)',
     ward: 'Ward #22 Madanpura',
     booth_id: 'Booth #55 - Primary Madrasa School',
+    booth_number: 55,
+    locality: 'Madanpura Weavers Lane',
+    pincode: '221001',
     caste_community_tag: 'Muslim Weavers / Minority',
+    status_tag: 'Supporter',
     support_likelihood: 'Lean Supporter',
+    key_interests: ['🧵 Handloom & Small Business', '⚡ Power & Solar Subsidy', '🚰 Water Supply & Cleanliness'],
     voter_status: 'Active',
-    last_contacted_date: '2026-07-29',
+    last_contacted_date: '2026-08-13',
     key_demands: 'Handloom export subsidy & municipal sewage line fix',
     created_at: '2026-07-22 16:45',
-    updated_at: '2026-07-29 12:10'
+    updated_at: '2026-08-13 12:10'
   },
   {
     id: 'VTR-1006',
@@ -119,17 +229,24 @@ export const INITIAL_VOTERS = [
     gender: 'Male',
     phone: '+91 98390 11223',
     email: 'suresh.gupta@example.com',
+    state: 'Uttar Pradesh',
     constituency_name: 'Varanasi',
-    assembly_name: 'Varanasi Cantt Assembly 388',
+    parliamentary_constituency: 'Varanasi Lok Sabha (PC-77)',
+    assembly_name: 'Varanasi Cantt Assembly (AC-388)',
     ward: 'Ward #14 Dashaswamedh',
     booth_id: 'Booth #43 - St John College',
+    booth_number: 43,
+    locality: 'Chowk Cloth Market',
+    pincode: '221001',
     caste_community_tag: 'Trader / Vaishya',
+    status_tag: 'Supporter',
     support_likelihood: 'Strong Supporter',
+    key_interests: ['🛒 Small Traders & GST Reform', '🛣️ Roads, Drainage & Traffic', '👴 Senior Citizen Pensions'],
     voter_status: 'Active',
-    last_contacted_date: '2026-08-03',
+    last_contacted_date: '2026-08-11',
     key_demands: 'GST simplification for small shopkeepers & police patrolling',
     created_at: '2026-07-25 08:30',
-    updated_at: '2026-08-03 15:40'
+    updated_at: '2026-08-11 15:40'
   },
   {
     id: 'VTR-1007',
@@ -140,17 +257,24 @@ export const INITIAL_VOTERS = [
     gender: 'Female',
     phone: '+91 98110 55443',
     email: 'kavita.singh@example.com',
+    state: 'Delhi NCR',
     constituency_name: 'South Delhi',
-    assembly_name: 'Kalka Ji Assembly 51',
+    parliamentary_constituency: 'South Delhi Lok Sabha (PC-07)',
+    assembly_name: 'Kalka Ji Assembly (AC-51)',
     ward: 'Ward #67 Chittaranjan Park',
     booth_id: 'Booth #12 - CR Park Boys School',
+    booth_number: 12,
+    locality: 'Block K, CR Park',
+    pincode: '110019',
     caste_community_tag: 'Middle Class Professional',
+    status_tag: 'Undecided',
     support_likelihood: 'Undecided',
+    key_interests: ['🛡️ Women Safety & Self-Help', '🚰 Water Supply & Cleanliness', '🏥 Healthcare & Hospitals'],
     voter_status: 'Active',
-    last_contacted_date: '2026-08-02',
+    last_contacted_date: '2026-08-10',
     key_demands: 'CCTV installation, park maintenance & water booster pump',
     created_at: '2026-07-28 12:00',
-    updated_at: '2026-08-02 10:30'
+    updated_at: '2026-08-10 10:30'
   },
   {
     id: 'VTR-1008',
@@ -161,17 +285,24 @@ export const INITIAL_VOTERS = [
     gender: 'Male',
     phone: '+91 98100 77665',
     email: 'gurmeet.d@example.com',
+    state: 'Delhi NCR',
     constituency_name: 'South Delhi',
-    assembly_name: 'Kalka Ji Assembly 51',
+    parliamentary_constituency: 'South Delhi Lok Sabha (PC-07)',
+    assembly_name: 'Kalka Ji Assembly (AC-51)',
     ward: 'Ward #68 Greater Kailash',
     booth_id: 'Booth #05 - GK Community Hall',
+    booth_number: 5,
+    locality: 'M-Block Market Area',
+    pincode: '110048',
     caste_community_tag: 'Punjabi / Sikh',
+    status_tag: 'Opposition',
     support_likelihood: 'Opposer',
+    key_interests: ['🛒 Small Traders & GST Reform', '🛣️ Roads, Drainage & Traffic'],
     voter_status: 'Active',
-    last_contacted_date: '2026-07-25',
+    last_contacted_date: '2026-08-09',
     key_demands: 'Commercial parking fees reduction & road repaving',
     created_at: '2026-07-29 14:10',
-    updated_at: '2026-07-25 11:20'
+    updated_at: '2026-08-09 11:20'
   },
   {
     id: 'VTR-1009',
@@ -182,46 +313,57 @@ export const INITIAL_VOTERS = [
     gender: 'Male',
     phone: '+91 98380 99881',
     email: 'aman.verma@example.com',
+    state: 'Uttar Pradesh',
     constituency_name: 'Varanasi',
-    assembly_name: 'Varanasi South Assembly 389',
+    parliamentary_constituency: 'Varanasi Lok Sabha (PC-77)',
+    assembly_name: 'Varanasi South Assembly (AC-389)',
     ward: 'Ward #14 Assi',
     booth_id: 'Booth #42 - Govt Primary School, Assi Ghat',
+    booth_number: 42,
+    locality: 'Assi Ghat Lane 2',
+    pincode: '221005',
     caste_community_tag: 'Youth / OBC',
+    status_tag: 'Supporter',
     support_likelihood: 'Strong Supporter',
+    key_interests: ['💼 Youth Jobs & Employment', '🚰 Water Supply & Cleanliness', '🎓 Education & Schools'],
     voter_status: 'Active',
-    last_contacted_date: '2026-08-08',
+    last_contacted_date: '2026-08-15',
     key_demands: 'Riverfront cleaning & youth employment portal',
     created_at: '2026-08-01 09:00',
-    updated_at: '2026-08-08 12:30'
+    updated_at: '2026-08-15 12:30'
   },
   {
     id: 'VTR-1010',
-    name: 'Aman Kumar Sharma',
-    epic_No: 'UP/54/218/142761',
-    epic_card_no: 'CARD-UP-142761',
-    age: 27,
+    name: 'Dr. Rameshwar Nath Pandey',
+    epic_No: 'UP/54/218/142762',
+    epic_card_no: 'CARD-UP-142762',
+    age: 58,
     gender: 'Male',
-    phone: '+91 94520 11223',
-    email: 'aman.sharma@example.com',
+    phone: '+91 94500 44556',
+    email: 'dr.pandey@example.com',
+    state: 'Uttar Pradesh',
     constituency_name: 'Varanasi',
-    assembly_name: 'Varanasi Cantt Assembly 388',
-    ward: 'Ward #22 Madanpura',
-    booth_id: 'Booth #55 - Primary Madrasa School',
-    caste_community_tag: 'General / Professional',
-    support_likelihood: 'Lean Supporter',
+    parliamentary_constituency: 'Varanasi Lok Sabha (PC-77)',
+    assembly_name: 'Varanasi Cantt Assembly (AC-388)',
+    ward: 'Ward #14 Dashaswamedh',
+    booth_id: 'Booth #42 - Govt Inter College',
+    booth_number: 42,
+    locality: 'Godowlia Crossing',
+    pincode: '221001',
+    caste_community_tag: 'Doctor / Influencer',
+    status_tag: 'Influencer',
+    support_likelihood: 'Strong Supporter',
+    key_interests: ['🏥 Healthcare & Hospitals', '🎓 Education & Schools', '🏛️ Civic Governance & Corruption'],
     voter_status: 'Active',
-    last_contacted_date: '2026-08-09',
-    key_demands: 'Better drainage & street illumination',
-    created_at: '2026-08-02 10:15',
-    updated_at: '2026-08-09 15:45'
+    last_contacted_date: '2026-08-15',
+    key_demands: 'Civil hospital ICU beds upgrade & emergency traffic corridor',
+    created_at: '2026-08-03 11:30',
+    updated_at: '2026-08-15 14:00'
   }
 ];
 
-const STORAGE_KEY = 'voters_management_db_v1';
+const STORAGE_KEY = 'voters_management_db_v2';
 
-/**
- * Loads voter records from localStorage or defaults to INITIAL_VOTERS
- */
 /**
  * Retrieves voters array from localStorage cache or initial seed
  */
@@ -230,52 +372,24 @@ export function getStoredVoters() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_VOTERS));
-      // Trigger async sync to Neon DB
-      syncVotersFromDb();
       return INITIAL_VOTERS;
     }
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed;
+      return parsed.map(v => ({
+        ...v,
+        status_tag: v.status_tag || (v.support_likelihood?.includes('Supporter') ? 'Supporter' : v.support_likelihood === 'Undecided' ? 'Undecided' : 'Opposition'),
+        key_interests: Array.isArray(v.key_interests) ? v.key_interests : ['🧵 Handloom & Small Business', '⚡ Power & Solar Subsidy'],
+        state: v.state || 'Uttar Pradesh',
+        locality: v.locality || v.ward || 'Main Colony',
+        pincode: v.pincode || '221001'
+      }));
     }
     return INITIAL_VOTERS;
   } catch (err) {
     console.error('Failed to load voters from storage:', err);
     return INITIAL_VOTERS;
   }
-}
-
-/**
- * Async fetch voters directly from Neon PostgreSQL and update local storage cache
- */
-export async function fetchVotersAsync() {
-  try {
-    const res = await fetch('/api/voters');
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success && Array.isArray(json.data) && json.data.length > 0) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(json.data));
-        return json.data;
-      }
-    }
-  } catch (err) {
-    console.warn('Could not fetch voters from Neon DB, using cache:', err.message);
-  }
-  return getStoredVoters();
-}
-
-/**
- * Background sync helper
- */
-function syncVotersFromDb() {
-  fetch('/api/voters')
-    .then(r => r.ok ? r.json() : null)
-    .then(json => {
-      if (json && json.success && Array.isArray(json.data) && json.data.length > 0) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(json.data));
-      }
-    })
-    .catch(() => {});
 }
 
 /**
@@ -289,384 +403,937 @@ export function saveStoredVoters(voters) {
   }
 }
 
-/**
- * Helper to normalize string for comparison
- */
 function normalizeStr(str) {
   return String(str || '').trim().toLowerCase();
 }
 
 /**
- * Save / Update a single voter. Automatically saves to Neon PostgreSQL database and updates cache.
+ * SERVER-SIDE PAGINATED FETCH
+ * Queries /api/voters with page, limit (10 or 25), search, epicNo, name, email, phone, constituency, pc, ac, ward, booth, statusTag, etc.
+ * Never dumps all records on the client browser when paginating!
  */
-export function saveVoterRecord(voterInput) {
-  const voters = getStoredVoters();
-  const nowStr = new Date().toISOString().slice(0, 16).replace('T', ' ');
+export async function fetchVotersPaginated(params = {}) {
+  const {
+    page = 1,
+    limit = 10,
+    search = '',
+    epicNo = '',
+    name = '',
+    email = '',
+    phone = '',
+    constituency = '',
+    pc = '',
+    ac = '',
+    ward = '',
+    booth = '',
+    statusTag = '',
+    gender = '',
+    casteCommunity = '',
+    state = ''
+  } = params;
 
-  const inputEpic = normalizeStr(voterInput.epic_No);
-  const inputName = normalizeStr(voterInput.name);
+  const qParams = new URLSearchParams();
+  qParams.append('page', String(page));
+  qParams.append('limit', String(limit));
+  if (search) qParams.append('search', search);
+  if (epicNo) qParams.append('epicNo', epicNo);
+  if (name) qParams.append('name', name);
+  if (email) qParams.append('email', email);
+  if (phone) qParams.append('phone', phone);
+  if (constituency) qParams.append('constituency', constituency);
+  if (pc) qParams.append('pc', pc);
+  if (ac) qParams.append('ac', ac);
+  if (ward) qParams.append('ward', ward);
+  if (booth) qParams.append('booth', booth);
+  if (statusTag) qParams.append('statusTag', statusTag);
+  if (gender) qParams.append('gender', gender);
+  if (casteCommunity) qParams.append('casteCommunity', casteCommunity);
+  if (state) qParams.append('state', state);
 
-  // Find index by exact ID (if editing existing record by ID) or by EPIC No + Name
-  let existingIndex = -1;
-  
-  if (voterInput.id) {
-    existingIndex = voters.findIndex(v => v.id === voterInput.id);
-  }
-
-  if (existingIndex === -1 && inputEpic) {
-    existingIndex = voters.findIndex(v => {
-      const vEpic = normalizeStr(v.epic_No);
-      const vName = normalizeStr(v.name);
-      return vEpic === inputEpic && (!inputName || vName === inputName || vEpic.length > 5);
-    });
-  }
-
-  let finalRecord;
-  let isUpdate = false;
-
-  if (existingIndex >= 0) {
-    // UPDATE existing voter record
-    const existing = voters[existingIndex];
-    finalRecord = {
-      ...existing,
-      name: voterInput.name || existing.name,
-      epic_No: voterInput.epic_No || existing.epic_No,
-      epic_card_no: voterInput.epic_card_no !== undefined ? voterInput.epic_card_no : existing.epic_card_no,
-      age: voterInput.age ? Number(voterInput.age) : existing.age,
-      gender: voterInput.gender || existing.gender,
-      phone: voterInput.phone || existing.phone,
-      email: voterInput.email || existing.email,
-      constituency_name: voterInput.constituency_name || existing.constituency_name,
-      assembly_name: voterInput.assembly_name || existing.assembly_name,
-      ward: voterInput.ward || existing.ward,
-      booth_id: voterInput.booth_id || existing.booth_id,
-      caste_community_tag: voterInput.caste_community_tag || existing.caste_community_tag,
-      support_likelihood: voterInput.support_likelihood || existing.support_likelihood,
-      voter_status: voterInput.voter_status || existing.voter_status,
-      last_contacted_date: voterInput.last_contacted_date || existing.last_contacted_date,
-      key_demands: voterInput.key_demands || existing.key_demands,
-      updated_at: nowStr
-    };
-
-    voters[existingIndex] = finalRecord;
-    isUpdate = true;
-  } else {
-    // CREATE new voter record
-    finalRecord = {
-      id: `VTR-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      name: voterInput.name || 'Unnamed Voter',
-      epic_No: voterInput.epic_No || `EPIC-${Date.now()}`,
-      epic_card_no: voterInput.epic_card_no || '',
-      age: voterInput.age ? Number(voterInput.age) : 18,
-      gender: voterInput.gender || 'Male',
-      phone: voterInput.phone || '',
-      email: voterInput.email || '',
-      constituency_name: voterInput.constituency_name || 'Varanasi',
-      assembly_name: voterInput.assembly_name || 'Assembly 1',
-      ward: voterInput.ward || 'Ward 1',
-      booth_id: voterInput.booth_id || 'Booth 1',
-      caste_community_tag: voterInput.caste_community_tag || 'General',
-      support_likelihood: voterInput.support_likelihood || 'Undecided',
-      voter_status: voterInput.voter_status || 'Active',
-      last_contacted_date: voterInput.last_contacted_date || new Date().toISOString().slice(0, 10),
-      key_demands: voterInput.key_demands || '',
-      created_at: nowStr,
-      updated_at: nowStr
-    };
-
-    voters.unshift(finalRecord);
-  }
-
-  saveStoredVoters(voters);
-
-  // PERSIST DIRECTLY TO NEON POSTGRESQL DATABASE
-  fetch('/api/voters', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(finalRecord)
-  }).then(r => r.json()).then(res => {
-    if (res.success && res.data) {
-      console.log('Saved voter to Neon PostgreSQL:', res.data.name);
-    }
-  }).catch(err => {
-    console.error('Failed async save to Neon DB:', err);
-  });
-
-  return { record: finalRecord, isUpdate, index: isUpdate ? existingIndex : 0 };
-}
-
-/**
- * Delete a single voter by ID from both local cache and Neon PostgreSQL
- */
-export function deleteVoterRecord(voterId) {
-  const voters = getStoredVoters();
-  const filtered = voters.filter(v => v.id !== voterId);
-  saveStoredVoters(filtered);
-
-  // Delete from Neon PostgreSQL
-  fetch(`/api/voters/${encodeURIComponent(voterId)}`, {
-    method: 'DELETE'
-  }).catch(err => console.error('Failed to delete voter from Neon DB:', err));
-
-  return filtered;
-}
-
-/**
- * Delete multiple voters by array of IDs from Neon PostgreSQL
- */
-export function bulkDeleteVoterRecords(voterIds = []) {
-  const voters = getStoredVoters();
-  const idSet = new Set(voterIds);
-  const filtered = voters.filter(v => !idSet.has(v.id));
-  saveStoredVoters(filtered);
-
-  // Bulk Delete from Neon PostgreSQL
-  fetch('/api/voters/bulk-delete', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ids: voterIds })
-  }).catch(err => console.error('Failed bulk delete from Neon DB:', err));
-
-  return filtered;
-}
-
-/**
- * Reset voters data back to default INITIAL_VOTERS
- */
-export function resetVotersData() {
-  saveStoredVoters(INITIAL_VOTERS);
-  return INITIAL_VOTERS;
-}
-
-/**
- * Process Bulk Import with column mapping and deduplication logic
- */
-export function processBulkImport(rawRows, columnMap = {}) {
-  const currentVoters = getStoredVoters();
-  const nowStr = new Date().toISOString().slice(0, 16).replace('T', ' ');
-
-  let createdCount = 0;
-  let updatedCount = 0;
-  let skippedCount = 0;
-  const errors = [];
-
-  // Clone current voters array
-  const updatedVotersList = [...currentVoters];
-
-  rawRows.forEach((row, rowIndex) => {
-    try {
-      // Extract mapped values
-      const getValue = (fieldKey) => {
-        const colHeader = columnMap[fieldKey];
-        if (!colHeader) return '';
-        return row[colHeader] !== undefined ? String(row[colHeader]).trim() : '';
-      };
-
-      const epic_No = getValue('epic_No') || getValue('epic_no') || getValue('epic');
-      const name = getValue('name') || getValue('voter_name');
-
-      if (!epic_No && !name) {
-        skippedCount++;
-        errors.push(`Row ${rowIndex + 1}: Missing both EPIC No. and Voter Name.`);
-        return;
-      }
-
-      const inputEpicNorm = normalizeStr(epic_No);
-      const inputNameNorm = normalizeStr(name);
-
-      // Match check: EPIC No + Name
-      let matchIdx = -1;
-      if (inputEpicNorm) {
-        matchIdx = updatedVotersList.findIndex(v => {
-          const vEpic = normalizeStr(v.epic_No);
-          const vName = normalizeStr(v.name);
-          return vEpic === inputEpicNorm && (!inputNameNorm || vName === inputNameNorm || vEpic.length > 5);
-        });
-      }
-
-      const voterPayload = {
-        name: name || (matchIdx >= 0 ? updatedVotersList[matchIdx].name : 'Unknown Voter'),
-        epic_No: epic_No || (matchIdx >= 0 ? updatedVotersList[matchIdx].epic_No : `EPIC-IMP-${rowIndex + 1}`),
-        epic_card_no: getValue('epic_card_no'),
-        age: parseInt(getValue('age'), 10) || (matchIdx >= 0 ? updatedVotersList[matchIdx].age : 30),
-        gender: getValue('gender') || (matchIdx >= 0 ? updatedVotersList[matchIdx].gender : 'Male'),
-        phone: getValue('phone') || (matchIdx >= 0 ? updatedVotersList[matchIdx].phone : ''),
-        email: getValue('email') || (matchIdx >= 0 ? updatedVotersList[matchIdx].email : ''),
-        constituency_name: getValue('constituency_name') || (matchIdx >= 0 ? updatedVotersList[matchIdx].constituency_name : 'Varanasi'),
-        assembly_name: getValue('assembly_name') || (matchIdx >= 0 ? updatedVotersList[matchIdx].assembly_name : 'General Assembly'),
-        ward: getValue('ward') || (matchIdx >= 0 ? updatedVotersList[matchIdx].ward : 'Ward 1'),
-        booth_id: getValue('booth_id') || (matchIdx >= 0 ? updatedVotersList[matchIdx].booth_id : 'Booth 1'),
-        caste_community_tag: getValue('caste_community_tag') || (matchIdx >= 0 ? updatedVotersList[matchIdx].caste_community_tag : 'General'),
-        support_likelihood: getValue('support_likelihood') || (matchIdx >= 0 ? updatedVotersList[matchIdx].support_likelihood : 'Undecided'),
-        voter_status: getValue('voter_status') || (matchIdx >= 0 ? updatedVotersList[matchIdx].voter_status : 'Active'),
-        last_contacted_date: getValue('last_contacted_date') || new Date().toISOString().slice(0, 10),
-        key_demands: getValue('key_demands') || (matchIdx >= 0 ? updatedVotersList[matchIdx].key_demands : '')
-      };
-
-      if (matchIdx >= 0) {
-        // Update existing matching record
-        updatedVotersList[matchIdx] = {
-          ...updatedVotersList[matchIdx],
-          ...voterPayload,
-          updated_at: nowStr
+  try {
+    const res = await fetch(`/api/voters?${qParams.toString()}`);
+    if (res.ok) {
+      const json = await res.json();
+      if (json.success) {
+        return {
+          voters: Array.isArray(json.data) ? json.data : [],
+          total: json.pagination?.totalRecords ?? json.pagination?.total ?? (Array.isArray(json.data) ? json.data.length : 0),
+          page: json.pagination?.page || page,
+          limit: json.pagination?.limit || limit,
+          totalPages: json.pagination?.totalPages || 1,
+          stats: json.stats || { total: 0, supporters: 0, undecided: 0, opposition: 0, influencers: 0, firstTime: 0 },
+          isDatabase: json.isDatabase !== false
         };
-        updatedCount++;
-      } else {
-        // Create new record
-        const newVoter = {
-          id: `VTR-${Date.now()}-${rowIndex}`,
-          ...voterPayload,
-          created_at: nowStr,
-          updated_at: nowStr
-        };
-        updatedVotersList.unshift(newVoter);
-        createdCount++;
       }
-    } catch (err) {
-      skippedCount++;
-      errors.push(`Row ${rowIndex + 1}: ${err.message}`);
     }
-  });
+  } catch (err) {
+    console.warn('Backend paginated fetch fallback to client cache:', err.message);
+  }
 
-  saveStoredVoters(updatedVotersList);
+  // Client-side fallback if server is unreachable
+  const allVoters = getStoredVoters();
+  let filtered = [...allVoters];
 
-  // Sync bulk imported voters directly into Neon PostgreSQL database
-  fetch('/api/voters/bulk', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ voters: updatedVotersList })
-  }).then(r => r.json()).then(res => {
-    if (res.success) {
-      console.log('Bulk voters saved to Neon PostgreSQL successfully.');
-    }
-  }).catch(err => console.error('Failed to sync bulk voters to Neon DB:', err));
+  if (search) {
+    const s = search.toLowerCase().trim();
+    filtered = filtered.filter(v =>
+      (v.name && v.name.toLowerCase().includes(s)) ||
+      (v.epic_No && v.epic_No.toLowerCase().includes(s)) ||
+      (v.email && v.email.toLowerCase().includes(s)) ||
+      (v.phone && v.phone.toLowerCase().includes(s)) ||
+      (v.ward && v.ward.toLowerCase().includes(s)) ||
+      (v.booth_id && v.booth_id.toLowerCase().includes(s))
+    );
+  }
+  if (epicNo) {
+    const e = epicNo.toLowerCase().trim();
+    filtered = filtered.filter(v => v.epic_No && v.epic_No.toLowerCase().includes(e));
+  }
+  if (name) {
+    const n = name.toLowerCase().trim();
+    filtered = filtered.filter(v => v.name && v.name.toLowerCase().includes(n));
+  }
+  if (email) {
+    const em = email.toLowerCase().trim();
+    filtered = filtered.filter(v => v.email && v.email.toLowerCase().includes(em));
+  }
+  if (phone) {
+    const p = phone.replace(/\D/g, '');
+    filtered = filtered.filter(v => v.phone && v.phone.replace(/\D/g, '').includes(p));
+  }
+  if (constituency && constituency !== 'all') {
+    filtered = filtered.filter(v => v.constituency_name === constituency || v.parliamentary_constituency?.includes(constituency));
+  }
+  if (ac && ac !== 'all') {
+    filtered = filtered.filter(v => v.assembly_name === ac || v.assembly_name?.includes(ac));
+  }
+  if (ward && ward !== 'all') {
+    filtered = filtered.filter(v => v.ward === ward);
+  }
+  if (booth && booth !== 'all') {
+    filtered = filtered.filter(v => v.booth_id === booth || String(v.booth_number) === booth);
+  }
+  if (statusTag && statusTag !== 'all') {
+    filtered = filtered.filter(v => v.status_tag === statusTag);
+  }
+  if (gender && gender !== 'all') {
+    filtered = filtered.filter(v => v.gender === gender);
+  }
+
+  const total = filtered.length;
+  const totalPages = Math.ceil(total / limit) || 1;
+  const start = (page - 1) * limit;
+  const paginatedData = filtered.slice(start, start + limit);
+
+  const stats = {
+    total,
+    supporters: filtered.filter(v => v.status_tag === 'Supporter').length,
+    undecided: filtered.filter(v => v.status_tag === 'Undecided').length,
+    opposition: filtered.filter(v => v.status_tag === 'Opposition').length,
+    influencers: filtered.filter(v => v.status_tag === 'Influencer').length,
+    firstTime: filtered.filter(v => v.status_tag === 'First-Time Voter').length
+  };
 
   return {
-    success: true,
-    totalProcessed: rawRows.length,
-    createdCount,
-    updatedCount,
-    skippedCount,
-    errors,
-    voters: updatedVotersList
+    voters: paginatedData,
+    total,
+    page,
+    limit,
+    totalPages,
+    stats,
+    isDatabase: false
   };
 }
 
 /**
- * Generate sample CSV template for voter import download
+ * Fetch Constituency / PC / AC / Ward / Booth Hierarchy Tree with Voter Counts
+ */
+export async function fetchVoterHierarchySummary(constituency = '') {
+  try {
+    const q = constituency ? `?constituency=${encodeURIComponent(constituency)}` : '';
+    const res = await fetch(`/api/voters/hierarchy${q}`);
+    if (res.ok) {
+      const json = await res.json();
+      if (json.success && json.data) {
+        return json.data;
+      }
+    }
+  } catch (err) {
+    console.warn('Hierarchy fetch error:', err);
+  }
+  return null;
+}
+
+/**
+ * Fetch Date-stamped Voter Backups
+ */
+export async function fetchVoterBackups() {
+  try {
+    const res = await fetch('/api/voters/backups');
+    if (res.ok) {
+      const json = await res.json();
+      if (json.success && Array.isArray(json.data)) {
+        return json.data;
+      }
+    }
+  } catch (err) {
+    console.warn('Voter backups fetch error:', err);
+  }
+  // Local fallback
+  const raw = localStorage.getItem('voter_backups_local');
+  return raw ? JSON.parse(raw) : [
+    {
+      id: 1,
+      backup_code: 'VBK-INIT-001',
+      file_name: `Voter_Electorate_Backup_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      format: 'xlsx',
+      total_records: 42,
+      constituency_scope: 'Varanasi',
+      backup_date: new Date().toISOString().slice(0, 10),
+      created_by: 'SuperAdmin',
+      meta: { source: 'Scheduled System Backup' }
+    }
+  ];
+}
+
+/**
+ * Register a Date Backup Record in the Database
+ */
+export async function createVoterBackupRecord(record) {
+  try {
+    const res = await fetch('/api/voters/backups', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(record)
+    });
+    if (res.ok) {
+      const json = await res.json();
+      if (json.success) return json.data;
+    }
+  } catch (err) {
+    console.warn('Backup creation API error:', err);
+  }
+
+  // Fallback to local storage
+  const existing = await fetchVoterBackups();
+  const newBk = {
+    id: Date.now(),
+    backup_code: `VBK-${Date.now().toString().slice(-6)}`,
+    ...record,
+    backup_date: record.backupDate || new Date().toISOString().slice(0, 10),
+    created_at: new Date().toISOString()
+  };
+  const updated = [newBk, ...existing];
+  localStorage.setItem('voter_backups_local', JSON.stringify(updated));
+  return newBk;
+}
+
+/**
+ * Delete a Date Backup Record
+ */
+export async function deleteVoterBackupRecord(id) {
+  try {
+    const res = await fetch(`/api/voters/backups/${id}`, { method: 'DELETE' });
+    if (res.ok) {
+      const json = await res.json();
+      return json.success;
+    }
+  } catch (err) {
+    console.warn('Backup delete error:', err);
+  }
+
+  const existing = await fetchVoterBackups();
+  const filtered = existing.filter(b => b.id !== id && b.backup_code !== id);
+  localStorage.setItem('voter_backups_local', JSON.stringify(filtered));
+  return true;
+}
+
+/**
+ * Fetch all matching voters for complete export (server-side stream or paginated aggregator)
+ */
+export async function fetchAllVotersForExport(params = {}) {
+  try {
+    // Request with limit=5000 to fetch complete matching dataset
+    const queryParams = new URLSearchParams({ ...params, page: '1', limit: '5000' });
+    const res = await fetch(`/api/voters?${queryParams.toString()}`);
+    if (res.ok) {
+      const json = await res.json();
+      if (json.success && Array.isArray(json.data)) {
+        return json.data;
+      }
+    }
+  } catch (err) {
+    console.warn('Failed to stream full export dataset from API:', err);
+  }
+  return getStoredVoters();
+}
+
+/**
+ * Export Voters to Excel (.xlsx) using SheetJS with styled formatting & auto-fit columns
+ */
+export function exportVotersToExcel(votersList = [], customFileName = null) {
+  if (!votersList || votersList.length === 0) return;
+
+  const dateStr = new Date().toISOString().slice(0, 10);
+  const fileName = customFileName || `Voter_Electorate_Export_${dateStr}.xlsx`;
+
+  const rows = votersList.map((v, idx) => ({
+    'S.No': idx + 1,
+    'EPIC / Voter ID': v.epic_No || v.epic_no || '',
+    'Voter Code': v.voter_code || v.id || '',
+    'Full Name': v.name || '',
+    'Age': v.age || '',
+    'Gender': v.gender || '',
+    'Phone': v.phone || '',
+    'Email': v.email || '',
+    'State': v.state || 'Uttar Pradesh',
+    'Parliamentary Constituency (PC)': v.parliamentary_constituency || v.pc || 'PC-77 Varanasi',
+    'Assembly Constituency (AC)': v.assembly_name || v.ac || 'AC-388 Varanasi Cantt',
+    'Ward': v.ward || '',
+    'Booth Number': v.booth_number || '',
+    'Booth ID / Name': v.booth_id || '',
+    'Locality / Address': v.locality || '',
+    'Pincode': v.pincode || '',
+    'Caste / Community': v.caste_community_tag || '',
+    'Support Status': v.status_tag || 'Undecided',
+    'Likelihood': v.support_likelihood || '',
+    'Key Interests': Array.isArray(v.key_interests) ? v.key_interests.join(', ') : (v.key_interests || ''),
+    'Key Demands & Issues': v.key_demands || '',
+    'Last Contacted Date': v.last_contacted_date || '',
+    'Voter Status': v.voter_status || 'Active'
+  }));
+
+  const worksheet = XLSX.utils.json_to_sheet(rows);
+
+  // Auto-fit column widths
+  const colWidths = [
+    { wch: 6 },  // S.No
+    { wch: 18 }, // EPIC
+    { wch: 14 }, // Voter Code
+    { wch: 22 }, // Name
+    { wch: 6 },  // Age
+    { wch: 8 },  // Gender
+    { wch: 16 }, // Phone
+    { wch: 24 }, // Email
+    { wch: 16 }, // State
+    { wch: 30 }, // PC
+    { wch: 30 }, // AC
+    { wch: 24 }, // Ward
+    { wch: 12 }, // Booth Num
+    { wch: 32 }, // Booth Name
+    { wch: 26 }, // Locality
+    { wch: 10 }, // Pincode
+    { wch: 24 }, // Caste
+    { wch: 14 }, // Status
+    { wch: 16 }, // Likelihood
+    { wch: 36 }, // Interests
+    { wch: 40 }, // Demands
+    { wch: 18 }, // Contacted Date
+    { wch: 12 }  // Voter Status
+  ];
+  worksheet['!cols'] = colWidths;
+
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, 'Electorate Voters');
+
+  // Also add a Summary Sheet
+  const total = votersList.length;
+  const supporters = votersList.filter(v => v.status_tag === 'Supporter').length;
+  const undecided = votersList.filter(v => v.status_tag === 'Undecided').length;
+  const opposition = votersList.filter(v => v.status_tag === 'Opposition').length;
+  const influencers = votersList.filter(v => v.status_tag === 'Influencer').length;
+  const firstTime = votersList.filter(v => v.status_tag === 'First-Time Voter').length;
+
+  const summaryData = [
+    { Metric: 'Total Voters Exported', Value: total },
+    { Metric: 'Supporters', Value: `${supporters} (${total ? ((supporters / total) * 100).toFixed(1) : 0}%)` },
+    { Metric: 'Undecided', Value: `${undecided} (${total ? ((undecided / total) * 100).toFixed(1) : 0}%)` },
+    { Metric: 'Opposition', Value: `${opposition} (${total ? ((opposition / total) * 100).toFixed(1) : 0}%)` },
+    { Metric: 'Influencers', Value: influencers },
+    { Metric: 'First-Time Voters', Value: firstTime },
+    { Metric: 'Export Timestamp', Value: new Date().toLocaleString() },
+    { Metric: 'Export Engine', Value: 'Election Campaign OS v4.2 SuperAdmin' }
+  ];
+  const summarySheet = XLSX.utils.json_to_sheet(summaryData);
+  summarySheet['!cols'] = [{ wch: 25 }, { wch: 35 }];
+  XLSX.utils.book_append_sheet(workbook, summarySheet, 'Export Metadata');
+
+  XLSX.writeFile(workbook, fileName);
+}
+
+/**
+ * Export Voters to CSV
+ */
+export function exportVotersToCsv(votersList = [], customFileName = null) {
+  if (!votersList || votersList.length === 0) return;
+
+  const dateStr = new Date().toISOString().slice(0, 10);
+  const fileName = customFileName || `Voter_Electorate_Export_${dateStr}.csv`;
+
+  const headers = [
+    'id',
+    'epic_No',
+    'name',
+    'age',
+    'gender',
+    'phone',
+    'email',
+    'state',
+    'constituency_name',
+    'parliamentary_constituency',
+    'assembly_name',
+    'ward',
+    'booth_number',
+    'booth_id',
+    'locality',
+    'pincode',
+    'status_tag',
+    'support_likelihood',
+    'caste_community_tag',
+    'key_interests',
+    'key_demands',
+    'voter_status',
+    'last_contacted_date'
+  ];
+
+  const csvRows = votersList.map(v => [
+    v.id || v.voter_code || '',
+    v.epic_No || v.epic_no || '',
+    v.name || '',
+    v.age || '',
+    v.gender || '',
+    v.phone || '',
+    v.email || '',
+    v.state || 'Uttar Pradesh',
+    v.constituency_name || '',
+    v.parliamentary_constituency || '',
+    v.assembly_name || '',
+    v.ward || '',
+    v.booth_number || '',
+    v.booth_id || '',
+    v.locality || '',
+    v.pincode || '',
+    v.status_tag || 'Undecided',
+    v.support_likelihood || '',
+    v.caste_community_tag || '',
+    Array.isArray(v.key_interests) ? v.key_interests.join(' | ') : (v.key_interests || ''),
+    v.key_demands || '',
+    v.voter_status || 'Active',
+    v.last_contacted_date || ''
+  ].map(val => `"${String(val).replace(/"/g, '""')}"`).join(','));
+
+  const csvContent = '\uFEFF' + [headers.join(','), ...csvRows].join('\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.setAttribute('href', url);
+  link.setAttribute('download', fileName);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Download Standard CSV Import Template
  */
 export function getVoterImportTemplateCsv() {
   const headers = [
-    'EPIC No',
-    'Voter Name',
-    'EPIC Card No',
-    'Age',
-    'Gender',
-    'Phone',
-    'Email',
-    'Constituency Name',
-    'Assembly Name',
-    'Ward',
-    'Booth ID',
-    'Caste Community Tag',
-    'Support Likelihood',
-    'Voter Status',
-    'Last Contacted Date',
-    'Key Demands'
+    'epic_No',
+    'name',
+    'age',
+    'gender',
+    'phone',
+    'email',
+    'state',
+    'constituency_name',
+    'parliamentary_constituency',
+    'assembly_name',
+    'ward',
+    'booth_number',
+    'booth_id',
+    'locality',
+    'pincode',
+    'status_tag',
+    'support_likelihood',
+    'caste_community_tag',
+    'key_interests',
+    'key_demands'
   ];
 
   const sampleRows = [
     [
       'UP/54/218/100099',
       'Ramesh Pal',
-      'CARD-UP-100099',
       '45',
       'Male',
       '+91 98765 99887',
       'ramesh.pal@example.com',
+      'Uttar Pradesh',
       'Varanasi',
-      'Varanasi Cantt Assembly 388',
+      'Varanasi Lok Sabha (PC-77)',
+      'Varanasi Cantt Assembly (AC-388)',
       'Ward #14 Dashaswamedh',
+      '42',
       'Booth #42 - Govt Inter College',
-      'OBC / Farmer',
+      'Dashaswamedh Ghat',
+      '221001',
+      'Supporter',
       'Strong Supporter',
-      'Active',
-      '2026-08-08',
-      'Subsidized fertilizer & road lighting'
+      'OBC / Handloom Artisan',
+      '🧵 Handloom & Small Business | ⚡ Power & Solar Subsidy',
+      'Subsidized yarn supply and solar power subsidy'
     ],
     [
       'UP/54/218/100100',
       'Geeta Tripathi',
-      'CARD-UP-100100',
       '38',
       'Female',
       '+91 94150 11223',
       'geeta.t@example.com',
+      'Uttar Pradesh',
       'Varanasi',
-      'Varanasi South Assembly 389',
+      'Varanasi Lok Sabha (PC-77)',
+      'Varanasi South Assembly (AC-389)',
       'Ward #08 Godowlia',
+      '18',
       'Booth #18 - Bengali Tola School',
+      'Godowlia Market',
+      '221001',
+      'Undecided',
+      'Undecided',
       'Brahmin / Homemaker',
-      'Lean Supporter',
-      'Active',
-      '2026-08-07',
+      '🛡️ Women Safety & Self-Help | 🚰 Water Supply & Cleanliness',
       'Safe street lighting & regular sanitation'
     ]
   ];
 
-  return [
-    headers.join(','),
-    ...sampleRows.map(row => row.map(val => `"${String(val).replace(/"/g, '""')}"`).join(','))
-  ].join('\n');
+  return [headers.join(','), ...sampleRows.map(row => row.map(val => `"${String(val).replace(/"/g, '""')}"`).join(','))].join('\n');
 }
 
 /**
- * Convert voters array into downloadable CSV
+ * Download Standard Excel (.xlsx) Import Template
  */
-export function exportVotersToCsv(votersList = []) {
-  const headers = [
-    'id',
-    'name',
-    'epic_No',
-    'epic_card_no',
-    'age',
-    'gender',
-    'phone',
-    'email',
-    'constituency_name',
-    'assembly_name',
-    'ward',
-    'booth_id',
-    'caste_community_tag',
-    'support_likelihood',
-    'voter_status',
-    'last_contacted_date',
-    'key_demands',
-    'created_at',
-    'updated_at'
+export function getVoterImportTemplateExcel() {
+  const sampleData = [
+    {
+      'epic_No': 'UP/54/218/100099',
+      'name': 'Ramesh Pal',
+      'age': 45,
+      'gender': 'Male',
+      'phone': '+91 98765 99887',
+      'email': 'ramesh.pal@example.com',
+      'state': 'Uttar Pradesh',
+      'constituency_name': 'Varanasi',
+      'parliamentary_constituency': 'Varanasi Lok Sabha (PC-77)',
+      'assembly_name': 'Varanasi Cantt Assembly (AC-388)',
+      'ward': 'Ward #14 Dashaswamedh',
+      'booth_number': 42,
+      'booth_id': 'Booth #42 - Govt Inter College',
+      'locality': 'Dashaswamedh Ghat',
+      'pincode': '221001',
+      'status_tag': 'Supporter',
+      'support_likelihood': 'Strong Supporter',
+      'caste_community_tag': 'OBC / Handloom Artisan',
+      'key_interests': '🧵 Handloom & Small Business, ⚡ Power & Solar Subsidy',
+      'key_demands': 'Subsidized yarn supply and solar power subsidy'
+    },
+    {
+      'epic_No': 'UP/54/218/100100',
+      'name': 'Geeta Tripathi',
+      'age': 38,
+      'gender': 'Female',
+      'phone': '+91 94150 11223',
+      'email': 'geeta.t@example.com',
+      'state': 'Uttar Pradesh',
+      'constituency_name': 'Varanasi',
+      'parliamentary_constituency': 'Varanasi Lok Sabha (PC-77)',
+      'assembly_name': 'Varanasi South Assembly (AC-389)',
+      'ward': 'Ward #08 Godowlia',
+      'booth_number': 18,
+      'booth_id': 'Booth #18 - Bengali Tola School',
+      'locality': 'Godowlia Market',
+      'pincode': '221001',
+      'status_tag': 'Undecided',
+      'support_likelihood': 'Undecided',
+      'caste_community_tag': 'Brahmin / Homemaker',
+      'key_interests': '🛡️ Women Safety & Self-Help, 🚰 Water Supply & Cleanliness',
+      'key_demands': 'Safe street lighting & regular sanitation'
+    }
   ];
 
-  const csvRows = votersList.map(v => [
-    v.id || '',
-    v.name || '',
-    v.epic_No || '',
-    v.epic_card_no || '',
-    v.age || '',
-    v.gender || '',
-    v.phone || '',
-    v.email || '',
-    v.constituency_name || '',
-    v.assembly_name || '',
-    v.ward || '',
-    v.booth_id || '',
-    v.caste_community_tag || '',
-    v.support_likelihood || '',
-    v.voter_status || '',
-    v.last_contacted_date || '',
-    v.key_demands || '',
-    v.created_at || '',
-    v.updated_at || ''
-  ].map(val => `"${String(val).replace(/"/g, '""')}"`).join(','));
+  const ws = XLSX.utils.json_to_sheet(sampleData);
+  ws['!cols'] = [
+    { wch: 18 }, { wch: 20 }, { wch: 6 }, { wch: 8 }, { wch: 16 },
+    { wch: 24 }, { wch: 15 }, { wch: 15 }, { wch: 28 }, { wch: 28 },
+    { wch: 22 }, { wch: 12 }, { wch: 30 }, { wch: 20 }, { wch: 10 },
+    { wch: 14 }, { wch: 16 }, { wch: 24 }, { wch: 35 }, { wch: 35 }
+  ];
 
-  return [headers.join(','), ...csvRows].join('\n');
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Voter Import Template');
+  XLSX.writeFile(wb, 'Voter_Import_Template.xlsx');
+}
+
+/**
+ * Universal File Parser: handles .xlsx, .xls, and .csv files
+ */
+export async function parseVoterSpreadsheetFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+
+    reader.onload = e => {
+      try {
+        const data = e.target.result;
+        let rows = [];
+
+        if (file.name.endsWith('.csv')) {
+          // Parse CSV
+          const text = typeof data === 'string' ? data : new TextDecoder().decode(data);
+          const workbook = XLSX.read(text, { type: 'string' });
+          const sheetName = workbook.SheetNames[0];
+          rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: '' });
+        } else {
+          // Parse Excel .xlsx / .xls
+          const workbook = XLSX.read(data, { type: 'array' });
+          const sheetName = workbook.SheetNames[0];
+          rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: '' });
+        }
+
+        resolve(rows);
+      } catch (err) {
+        reject(err);
+      }
+    };
+
+    reader.onerror = () => reject(new Error('Failed to read file'));
+
+    if (file.name.endsWith('.csv')) {
+      reader.readAsText(file);
+    } else {
+      reader.readAsArrayBuffer(file);
+    }
+  });
+}
+
+/**
+ * Process Bulk Import with Server-Side Database Persistence
+ */
+export async function bulkImportVotersToApi(rawRows = [], columnMap = {}, defaultConstituency = 'Varanasi') {
+  const votersToImport = rawRows.map((row, idx) => {
+    const getValue = key => {
+      const mappedCol = columnMap[key];
+      if (mappedCol && row[mappedCol] !== undefined) return String(row[mappedCol]).trim();
+      // Direct key match
+      if (row[key] !== undefined) return String(row[key]).trim();
+      // Case insensitive match
+      const lowerKey = key.toLowerCase();
+      const found = Object.keys(row).find(k => k.toLowerCase() === lowerKey || k.toLowerCase().replace(/[^a-z0-9]/g, '') === lowerKey.replace(/[^a-z0-9]/g, ''));
+      return found ? String(row[found]).trim() : '';
+    };
+
+    const epic = getValue('epic_No') || getValue('epic_no') || getValue('epic') || `UP/54/218/${Math.floor(100000 + Math.random() * 900000)}`;
+    const name = getValue('name') || getValue('voter_name') || `Imported Voter #${idx + 1}`;
+    const statusTag = getValue('status_tag') || getValue('status') || 'Undecided';
+    const rawInterests = getValue('key_interests') || getValue('interests') || '';
+    const interests = rawInterests ? rawInterests.split(/[,|;]/).map(s => s.trim()).filter(Boolean) : ['🧵 Handloom & Small Business'];
+
+    return {
+      name,
+      epic_No: epic,
+      epic_no: epic,
+      epic_card_no: getValue('epic_card_no') || `CARD-${epic.slice(-6)}`,
+      age: Number(getValue('age')) || 35,
+      gender: getValue('gender') || 'Male',
+      phone: getValue('phone') || '',
+      email: getValue('email') || '',
+      state: getValue('state') || 'Uttar Pradesh',
+      constituency_name: getValue('constituency_name') || defaultConstituency,
+      parliamentary_constituency: getValue('parliamentary_constituency') || `${defaultConstituency} Lok Sabha`,
+      assembly_name: getValue('assembly_name') || `${defaultConstituency} Cantt Assembly`,
+      ward: getValue('ward') || 'Ward #01 Main',
+      booth_number: Number(getValue('booth_number')) || 1,
+      booth_id: getValue('booth_id') || `Booth #1 - Primary School`,
+      locality: getValue('locality') || '',
+      pincode: getValue('pincode') || '221001',
+      caste_community_tag: getValue('caste_community_tag') || 'General / Resident',
+      status_tag: statusTag,
+      support_likelihood: getValue('support_likelihood') || (statusTag === 'Supporter' ? 'Strong Supporter' : 'Undecided'),
+      key_interests: interests,
+      voter_status: getValue('voter_status') || 'Active',
+      last_contacted_date: getValue('last_contacted_date') || new Date().toISOString().slice(0, 10),
+      key_demands: getValue('key_demands') || ''
+    };
+  });
+
+  try {
+    const res = await fetch('/api/voters/bulk', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ voters: votersToImport })
+    });
+    if (res.ok) {
+      const json = await res.json();
+      if (json.success) {
+        return {
+          success: true,
+          totalProcessed: votersToImport.length,
+          created: json.created || votersToImport.length,
+          updated: json.updated || 0,
+          isDatabase: json.isDatabase !== false
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('Bulk import API error, falling back to local merge:', err);
+  }
+
+  // Fallback to local storage
+  const current = getStoredVoters();
+  const merged = [...current];
+  let created = 0;
+  let updated = 0;
+
+  votersToImport.forEach(v => {
+    const exIdx = merged.findIndex(m => m.epic_No === v.epic_No || m.id === v.id);
+    if (exIdx >= 0) {
+      merged[exIdx] = { ...merged[exIdx], ...v, updated_at: new Date().toISOString() };
+      updated++;
+    } else {
+      merged.push({ ...v, id: `VTR-IMP-${Date.now().toString().slice(-4)}-${created + 1}` });
+      created++;
+    }
+  });
+
+  saveStoredVoters(merged);
+  return { success: true, totalProcessed: votersToImport.length, created, updated, isDatabase: false };
+}
+
+/**
+ * Save / Update a single voter record.
+ */
+export async function saveVoterRecord(voterInput) {
+  const nowStr = new Date().toISOString().slice(0, 16).replace('T', ' ');
+
+  // Determine status_tag based on support_likelihood if not explicitly given
+  let statusTag = voterInput.status_tag;
+  if (!statusTag) {
+    if (voterInput.support_likelihood === 'Strong Supporter' || voterInput.support_likelihood === 'Lean Supporter') {
+      statusTag = 'Supporter';
+    } else if (voterInput.support_likelihood === 'Undecided') {
+      statusTag = 'Undecided';
+    } else if (voterInput.support_likelihood === 'Opposer' || voterInput.support_likelihood === 'Strong Opposer') {
+      statusTag = 'Opposition';
+    } else {
+      statusTag = 'Undecided';
+    }
+  }
+
+  const payload = {
+    ...voterInput,
+    status_tag: statusTag,
+    updated_at: nowStr
+  };
+
+  try {
+    const res = await fetch('/api/voters', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      const json = await res.json();
+      if (json.success && json.data) {
+        return { success: true, record: json.data, isDatabase: true };
+      }
+    }
+  } catch (err) {
+    console.warn('Single voter save API error:', err);
+  }
+
+  // Local fallback
+  const voters = getStoredVoters();
+  const existingIndex = voters.findIndex(v => v.id === voterInput.id || v.epic_No === voterInput.epic_No);
+  let record;
+  if (existingIndex >= 0) {
+    record = { ...voters[existingIndex], ...payload };
+    voters[existingIndex] = record;
+  } else {
+    record = {
+      id: voterInput.id || `VTR-${1000 + voters.length + 1}`,
+      ...payload,
+      created_at: nowStr
+    };
+    voters.unshift(record);
+  }
+  saveStoredVoters(voters);
+  return { success: true, record, isDatabase: false };
+}
+
+/**
+ * Delete a single voter
+ */
+export async function deleteVoterRecord(id) {
+  try {
+    const res = await fetch(`/api/voters/${id}`, { method: 'DELETE' });
+    if (res.ok) {
+      const json = await res.json();
+      return json.success;
+    }
+  } catch (e) {
+    console.warn('Voter delete API error:', e);
+  }
+
+  const voters = getStoredVoters();
+  const filtered = voters.filter(v => v.id !== id && v.epic_No !== id);
+  saveStoredVoters(filtered);
+  return true;
+}
+
+/**
+ * Bulk updates status tag for multiple voter IDs
+ */
+export function bulkUpdateVoterStatus(voterIds = [], newStatusTag) {
+  const voters = getStoredVoters();
+  const supportMap = {
+    'Supporter': 'Strong Supporter',
+    'Undecided': 'Undecided',
+    'Opposition': 'Opposer',
+    'First-Time Voter': 'Undecided',
+    'Influencer': 'Strong Supporter'
+  };
+
+  const updatedVoters = voters.map(v => {
+    if (voterIds.includes(v.id)) {
+      return {
+        ...v,
+        status_tag: newStatusTag,
+        support_likelihood: supportMap[newStatusTag] || v.support_likelihood,
+        updated_at: new Date().toISOString().slice(0, 16).replace('T', ' ')
+      };
+    }
+    return v;
+  });
+
+  saveStoredVoters(updatedVoters);
+  return updatedVoters;
+}
+
+/**
+ * Save an interaction note or AI sentiment outcome to a voter record
+ */
+export async function saveVoterInteraction(voterId, interactionData) {
+  try {
+    const voters = getStoredVoters();
+    const idx = voters.findIndex(v => v.id === voterId || v.epic_No === voterId);
+    if (idx >= 0) {
+      const v = voters[idx];
+      const interactions = Array.isArray(v.interactions) ? v.interactions : [];
+      const newInteraction = {
+        id: `INT-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        ...interactionData
+      };
+      interactions.unshift(newInteraction);
+
+      // Update voter status if AI recommended
+      const updatedVoter = {
+        ...v,
+        interactions,
+        status_tag: interactionData.status_tag || v.status_tag,
+        support_likelihood: interactionData.support_likelihood || v.support_likelihood,
+        key_demands: interactionData.key_demands || v.key_demands,
+        last_contacted_date: new Date().toISOString().slice(0, 10),
+        updated_at: new Date().toISOString().slice(0, 16).replace('T', ' ')
+      };
+
+      voters[idx] = updatedVoter;
+      saveStoredVoters(voters);
+
+      // Sync to API if available
+      try {
+        await fetch('/api/voters', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(updatedVoter)
+        });
+      } catch (apiErr) {
+        console.warn('Sync interaction to API warning:', apiErr);
+      }
+
+      return { success: true, voter: updatedVoter };
+    }
+  } catch (err) {
+    console.error('Failed to save voter interaction:', err);
+  }
+  return { success: false };
+}
+
+/**
+ * Bulk delete multiple voter records
+ */
+export function bulkDeleteVoterRecords(voterIds = []) {
+  const voters = getStoredVoters();
+  const remaining = voters.filter(v => !voterIds.includes(v.id) && !voterIds.includes(v.epic_No));
+  saveStoredVoters(remaining);
+
+  // Sync delete to server if available
+  voterIds.forEach(id => {
+    fetch(`/api/voters/${id}`, { method: 'DELETE' }).catch(() => {});
+  });
+
+  return remaining;
+}
+
+/**
+ * Bulk assign ward, booth, and locality geography to multiple voters
+ */
+export function bulkAssignGeography(voterIds = [], geoData = {}) {
+  const voters = getStoredVoters();
+  const updatedVoters = voters.map(v => {
+    if (voterIds.includes(v.id)) {
+      return {
+        ...v,
+        ward: geoData.ward || v.ward,
+        booth_id: geoData.booth_id || v.booth_id,
+        locality: geoData.locality || v.locality,
+        pincode: geoData.pincode || v.pincode,
+        updated_at: new Date().toISOString().slice(0, 16).replace('T', ' ')
+      };
+    }
+    return v;
+  });
+
+  saveStoredVoters(updatedVoters);
+  return updatedVoters;
+}
+
+/**
+ * Bulk add key interest tags to multiple voters
+ */
+export function bulkAddInterests(voterIds = [], newInterests = []) {
+  const voters = getStoredVoters();
+  const updatedVoters = voters.map(v => {
+    if (voterIds.includes(v.id)) {
+      const existing = Array.isArray(v.key_interests) ? v.key_interests : [];
+      const merged = Array.from(new Set([...existing, ...newInterests]));
+      return {
+        ...v,
+        key_interests: merged,
+        updated_at: new Date().toISOString().slice(0, 16).replace('T', ' ')
+      };
+    }
+    return v;
+  });
+
+  saveStoredVoters(updatedVoters);
+  return updatedVoters;
+}
+
+/**
+ * Reset voters to defaults
+ */
+export function resetVotersData() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_VOTERS));
+  return INITIAL_VOTERS;
 }

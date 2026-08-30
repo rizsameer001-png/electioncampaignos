@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { INITIAL_USERS } from '../data/mockData.js';
-import { getUsersApi, createUserApi, updateUserApi, deleteUserApi } from '../services/api.js';
+import { getUsersApi, createUserApi, updateUserApi, deleteUserApi, sendEmailNotificationApi } from '../services/api.js';
+import { applyFavicon } from '../utils/faviconManager.js';
 
 const AuthContext = createContext(undefined);
 
@@ -37,18 +38,27 @@ export const AuthProvider = ({ children }) => {
   const [platformBranding, setPlatformBranding] = useState(() => {
     const saved = localStorage.getItem('campaign_os_branding');
     const defaults = {
-      brandName: 'AI Election Campaign',
-      tagline: 'Empowering Democratic Elections',
+      brandName: 'AI Campaign OS',
+      tagline: 'Empowering Leader',
       logoIcon: 'Vote',
       logoUrl: '',
+      navbarLogoUrl: '',
+      footerLogoUrl: '',
+      faviconUrl: '',
+      showFooterLogo: true,
+      showNavBrandName: true,
+      showNavTagline: true,
       primaryColor: '#2563eb',
       phone: '+91 (800) 246-8800',
       email: 'contact@aielection.in',
-      heroBadge: '⚡ NEXT-GEN AI ELECTION CAMPAIGN ENGINE 2026',
-      heroHeadline: 'Win Elections with Data Intelligence & Real-Time AI Micro-Targeting',
-      heroSubheadline: 'Empower your constituency campaign with booth-level AI analytics, automated voter sentiment tracking, targeted outreach, speech generation, and smart volunteer management.',
-      heroCtaText: 'Launch Candidate Campaign',
+      address: '12th Floor, Express Towers, Nariman Point, Mumbai - 400021, India',
+      heroBadge: '⚡ NEXT-GEN ELECTION CAMPAIGN ENGINE 2026',
+      heroHeadline: 'Win Elections with Real-Time Data Intelligence & AI War Room',
+      heroSubheadline: 'Empower your constituency campaign with booth-level AI analytics, automated voter sentiment tracking, targeted outreach, speech generation in 12 regional languages, and GPS volunteer management.',
+      heroCtaText: 'Get Campaign Proposal',
       heroSecondaryCtaText: 'System Login (Admin & Volunteer)',
+      heroBannerImage: 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?auto=format&fit=crop&w=2000&q=80',
+      bannerImage: 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?auto=format&fit=crop&w=2000&q=80',
       socialLinks: {
         twitter: 'https://twitter.com',
         facebook: 'https://facebook.com',
@@ -67,12 +77,72 @@ export const AuthProvider = ({ children }) => {
     return defaults;
   });
 
+  // Landing page banners state
+  const [landingBanners, setLandingBanners] = useState(() => {
+    const saved = localStorage.getItem('campaign_os_landing_banners');
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch (e) {
+        return [];
+      }
+    }
+    return [];
+  });
+
+  // Sync settings with backend on mount
+  useEffect(() => {
+    fetch('/api/system-settings')
+      .then(res => res.json())
+      .then(data => {
+        if (data?.success && data?.data) {
+          const remote = data.data;
+          if (remote.branding && Object.keys(remote.branding).length > 0) {
+            setPlatformBranding(prev => ({ ...prev, ...remote.branding }));
+          }
+          if (remote.landing_banners && Array.isArray(remote.landing_banners) && remote.landing_banners.length > 0) {
+            setLandingBanners(remote.landing_banners);
+          }
+        }
+      })
+      .catch(err => console.warn('Could not load initial system-settings from server:', err));
+  }, []);
+
   useEffect(() => {
     localStorage.setItem('campaign_os_branding', JSON.stringify(platformBranding));
+    window.dispatchEvent(new CustomEvent('campaign_os_branding_updated', { detail: platformBranding }));
+    applyFavicon(platformBranding.faviconUrl, {
+      icon: platformBranding.logoIcon || 'Vote',
+      color: platformBranding.primaryColor || '#2563eb',
+      brandName: platformBranding.brandName || 'AI Campaign OS'
+    });
   }, [platformBranding]);
 
+  useEffect(() => {
+    localStorage.setItem('campaign_os_landing_banners', JSON.stringify(landingBanners));
+    window.dispatchEvent(new CustomEvent('campaign_os_banners_updated', { detail: landingBanners }));
+  }, [landingBanners]);
+
   const updatePlatformBranding = (newBranding) => {
-    setPlatformBranding((prev) => ({ ...prev, ...newBranding }));
+    setPlatformBranding((prev) => {
+      const updated = { ...prev, ...newBranding };
+      // Also sync to backend
+      fetch('/api/system-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ branding: updated })
+      }).catch(err => console.warn('Could not sync branding to server:', err));
+      return updated;
+    });
+  };
+
+  const updateLandingBanners = (newBanners) => {
+    setLandingBanners(newBanners);
+    fetch('/api/system-settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ landingBanners: newBanners })
+    }).catch(err => console.warn('Could not sync landing banners to server:', err));
   };
 
   useEffect(() => {
@@ -142,22 +212,45 @@ export const AuthProvider = ({ children }) => {
     { id: 'candidate_approval', roles: { super_admin: 'full', admin: 'full', candidate: 'none', volunteer: 'none' } },
     { id: 'constituency_crud', roles: { super_admin: 'full', admin: 'full', candidate: 'none', volunteer: 'none' } },
     { id: 'view_all_campaigns', roles: { super_admin: 'full', admin: 'full', candidate: 'none', volunteer: 'none' } },
+    { id: 'dashboard', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
     { id: 'own_campaign_dashboard', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
-    { id: 'ai_tools_access', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
+    { id: 'ai_tools_access', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
+    { id: 'social_media_sharing', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
     { id: 'volunteer_assignment', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
+    { id: 'action_task_assignments', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
+    { id: 'voter_canvassing', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
+    { id: 'campaign_roadmap', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
+    { id: 'volunteer_roster', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
+    { id: 'preview_public_site', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
     { id: 'task_management', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'own' } },
+    { id: 'booth_map_intel', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
+    { id: 'electoral_heatmap', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
+    { id: 'gps_tracking', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
+    { id: 'financial_dashboard', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
+    { id: 'field_telemetry', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
     { id: 'booth_reporting', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
     { id: 'public_interface_view', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
     { id: 'system_settings', roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' } },
     { id: 'ai_usage_monitoring', roles: { super_admin: 'full', admin: 'full', candidate: 'none', volunteer: 'none' } },
-    { id: 'export_reports', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } }
+    { id: 'export_reports', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
+    { id: 'campaign_manager_access', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } }
   ];
 
   const [accessMatrix, setAccessMatrix] = useState(() => {
     const saved = localStorage.getItem('campaign_os_access_matrix');
     if (saved) {
       try {
-        return JSON.parse(saved);
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          const merged = [...parsed];
+          DEFAULT_ACCESS_MATRIX.forEach((def) => {
+            if (!merged.find((m) => m.id === def.id)) {
+              merged.push(def);
+            }
+          });
+          return merged;
+        }
+        return DEFAULT_ACCESS_MATRIX;
       } catch (e) {
         return DEFAULT_ACCESS_MATRIX;
       }
@@ -178,30 +271,137 @@ export const AuthProvider = ({ children }) => {
     constituency_crud: ['super_admin', 'admin'],
     view_all_campaigns: ['super_admin', 'admin'],
     own_campaign_dashboard: ['super_admin', 'admin', 'candidate'],
-    ai_tools_access: ['super_admin', 'admin', 'candidate'],
+    dashboard: ['super_admin', 'admin', 'candidate', 'volunteer'],
+    ai_tools_access: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    social_media_sharing: ['super_admin', 'admin', 'candidate'],
     volunteer_assignment: ['super_admin', 'admin', 'candidate'],
+    action_task_assignments: ['super_admin', 'admin', 'candidate', 'volunteer'],
+    'action-task-assignments': ['super_admin', 'admin', 'candidate', 'volunteer'],
+    volunteer_tasks: ['super_admin', 'admin', 'candidate', 'volunteer'],
+    'volunteer-tasks': ['super_admin', 'admin', 'candidate', 'volunteer'],
+    voter_canvassing: ['super_admin', 'admin', 'candidate', 'volunteer'],
+    'voter-canvassing': ['super_admin', 'admin', 'candidate', 'volunteer'],
+    voters: ['super_admin', 'admin', 'candidate', 'volunteer'],
+    campaign_roadmap: ['super_admin', 'admin', 'candidate', 'volunteer'],
+    'campaign-roadmap': ['super_admin', 'admin', 'candidate', 'volunteer'],
+    volunteer_roster: ['super_admin', 'admin', 'candidate', 'volunteer'],
+    'volunteer-roster': ['super_admin', 'admin', 'candidate', 'volunteer'],
+    volunteers: ['super_admin', 'admin', 'candidate', 'volunteer'],
+    preview_public_site: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    'preview-public-site': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    public_landing: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    'public-landing': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
     task_management: ['super_admin', 'admin', 'candidate', 'volunteer'],
-    booth_reporting: ['super_admin', 'admin', 'candidate', 'volunteer'],
-    public_interface_view: ['super_admin', 'admin', 'candidate', 'volunteer'],
+    booth_map_intel: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    'booth-map-intel': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    booth_mapping: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    'booth-mapping': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    constituency_intel: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    'constituency-intel': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    electoral_heatmap: ['super_admin', 'admin', 'candidate'],
+    'electoral-heatmap': ['super_admin', 'admin', 'candidate'],
+    gps_tracking: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    'gps-tracking': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    financial_dashboard: ['super_admin', 'admin', 'candidate'],
+    'financial-dashboard': ['super_admin', 'admin', 'candidate'],
+    field_telemetry: ['super_admin', 'admin', 'candidate'],
+    'field-telemetry': ['super_admin', 'admin', 'candidate'],
+    booth_reporting: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    public_interface_view: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
     system_settings: ['super_admin'],
     ai_usage_monitoring: ['super_admin', 'admin'],
-    export_reports: ['super_admin', 'admin', 'candidate']
+    export_reports: ['super_admin', 'admin', 'candidate'],
+    campaign_manager_access: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    'campaign-manager': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    'campaign_manager': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    'campaign-manager-hub': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    'campaign_manager_os': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    'campaign-admin': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    'campaign_admin': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    'campaign_admin_dashboard': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    cm_view_team: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    cm_assign_tasks: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    cm_review_tasks: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    cm_monitor_performance: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    cm_view_team_activity: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    cm_manage_booth_coverage: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    cm_manage_campaign_budget: ['super_admin', 'admin'],
+    cm_manage_candidate_profile: ['super_admin', 'admin', 'candidate'],
+    cm_manage_candidate_approvals: ['super_admin', 'admin']
   };
 
   const hasPermission = (featureKey) => {
-    if (role === 'super_admin' && (featureKey === 'system_settings' || featureKey === 'user_management' || featureKey === 'user_management_all')) {
+    if (role === 'super_admin') {
       return true;
     }
 
-    // Check configured access matrix if feature is present
-    const matrixItem = accessMatrix.find((item) => item.id === featureKey || item.id === featureKey.replace('_all', ''));
-    if (matrixItem && matrixItem.roles && matrixItem.roles[role] !== undefined) {
-      const perm = matrixItem.roles[role];
-      return perm === 'full' || perm === 'own';
+    if (!featureKey) return true;
+
+    const normalizedKey = String(featureKey).trim().toLowerCase();
+    const underscoreKey = normalizedKey.replace(/-/g, '_');
+    const hyphenKey = normalizedKey.replace(/_/g, '-');
+    const strippedAllKey = underscoreKey.replace('_all', '');
+
+    // Strict Canonical ID mapping matching DEFAULT_PERMISSIONS and DEFAULT_ACCESS_MATRIX
+    let canonicalMatrixId = null;
+
+    if (['campaign_manager', 'campaign-manager', 'campaign_manager_access', 'campaign-manager-hub', 'campaign_manager_os', 'campaign-admin', 'campaign_admin', 'campaign_admin_dashboard'].includes(normalizedKey)) {
+      canonicalMatrixId = 'campaign_manager_access';
+    }
+    // Booth Map & Intel (Constituency & Polling Booth GIS)
+    else if (['booth_map_intel', 'booth-map-intel', 'constituency-intel', 'constituency_intel', 'constituencies', 'booth-mapping', 'booth_mapping', 'booth-intel', 'booths', 'constituency'].includes(normalizedKey)) {
+      canonicalMatrixId = 'booth_map_intel';
+    }
+    // 1. Action & Task Assignments
+    else if (['action_task_assignments', 'action-task-assignments', 'volunteer-tasks', 'volunteer_tasks', 'campaign_actions', 'campaign-actions'].includes(normalizedKey)) {
+      canonicalMatrixId = 'action_task_assignments';
+    }
+    // 2. Voter Canvassing & Status
+    else if (['voter_canvassing', 'voter-canvassing', 'voters', 'voter_database', 'voter-database', 'voter_status', 'voter-status', 'voter_canvassing_status'].includes(normalizedKey)) {
+      canonicalMatrixId = 'voter_canvassing';
+    }
+    // 3. Electoral Roadmap & Timeline
+    else if (['campaign_roadmap', 'campaign-roadmap', 'electoral_roadmap', 'electoral-roadmap', 'electoral_roadmap_timeline', 'roadmap'].includes(normalizedKey)) {
+      canonicalMatrixId = 'campaign_roadmap';
+    }
+    // 4. Log Activity Hours & Roster
+    else if (['volunteer_roster', 'volunteer-roster', 'volunteers', 'volunteer_directory', 'log_activity_hours_roster', 'volunteer_hours'].includes(normalizedKey)) {
+      canonicalMatrixId = 'volunteer_roster';
+    }
+    // 5. Preview Public Site
+    else if (['preview_public_site', 'preview-public-site', 'public_landing', 'public-landing', 'public_interface_view', 'public-services', 'public_services'].includes(normalizedKey)) {
+      canonicalMatrixId = 'preview_public_site';
+    }
+    // Task Management
+    else if (['task_management', 'tasks'].includes(normalizedKey)) {
+      canonicalMatrixId = 'task_management';
+    }
+    // Dashboard aliases
+    else if (['dashboard', 'main-dashboard', 'home'].includes(normalizedKey)) {
+      canonicalMatrixId = role === 'volunteer' ? 'task_management' : 'own_campaign_dashboard';
     }
 
-    // Fallback to static PERMISSION_MATRIX
-    const allowedRoles = PERMISSION_MATRIX[featureKey] || [];
+    // Keys to search strictly in dynamic accessMatrix
+    const keysToCheck = canonicalMatrixId
+      ? [canonicalMatrixId, underscoreKey, hyphenKey, normalizedKey]
+      : [underscoreKey, hyphenKey, normalizedKey, strippedAllKey];
+
+    // Priority 1: Evaluate configured dynamic access matrix
+    for (const key of keysToCheck) {
+      const matrixItem = accessMatrix.find((item) => item.id === key);
+      if (matrixItem && matrixItem.roles && matrixItem.roles[role] !== undefined) {
+        const perm = matrixItem.roles[role];
+        return perm === 'full' || perm === 'own';
+      }
+    }
+
+    // Priority 2: Fallback to static PERMISSION_MATRIX
+    const allowedRoles =
+      (canonicalMatrixId && PERMISSION_MATRIX[canonicalMatrixId]) ||
+      PERMISSION_MATRIX[underscoreKey] ||
+      PERMISSION_MATRIX[normalizedKey] ||
+      PERMISSION_MATRIX[hyphenKey] ||
+      [];
     return allowedRoles.includes(role);
   };
 
@@ -353,15 +553,22 @@ export const AuthProvider = ({ children }) => {
     if (match) {
       setCurrentUser(match);
     } else {
+      const isVol = newRole === 'volunteer';
+      const isCM = newRole === 'campaign_manager';
+      const isCand = newRole === 'candidate';
       const tempUser = {
         id: `usr-temp-${newRole}`,
-        name: `Demo ${newRole.replace('_', ' ').toUpperCase()}`,
-        email: `${newRole}@aielection.in`,
-        phone: '+91 90000 00000',
+        name: isVol ? 'Rahul Kumar' : isCM ? 'Rahul Kumar' : isCand ? 'Aftab Ahmad' : `Demo ${newRole.replace('_', ' ').toUpperCase()}`,
+        email: isVol ? 'rahul.kumar@campaign.in' : isCM ? 'rahul.manager@campaign.in' : `${newRole}@aielection.in`,
+        phone: '+91 98765 43210',
         role: newRole,
+        designation: isVol ? 'Booth Field Volunteer & Canvasser' : isCM ? 'Ground Operations Manager' : undefined,
         status: 'active',
-        state: 'Uttar Pradesh',
-        constituencyName: 'Varanasi',
+        state: isVol ? 'Delhi NCT' : 'Uttar Pradesh',
+        constituencyName: isVol ? 'Okhla Assembly Constituency' : 'Varanasi',
+        ward: isVol ? 'Ward 188 (Zakir Nagar / Jamia)' : undefined,
+        booth: isVol ? 'Booth 128 (Govt Boys Sr Sec School)' : undefined,
+        profilePhotoUrl: isVol || isCM ? 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80' : 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&auto=format&fit=crop&q=80',
         emailVerified: true,
         phoneVerified: true,
         createdAt: new Date().toISOString()
@@ -400,12 +607,27 @@ export const AuthProvider = ({ children }) => {
       console.warn('Could not save candidate to Neon DB:', e.message);
     }
 
+    // Automatically trigger candidate signup confirmation email
+    try {
+      sendEmailNotificationApi({
+        type: 'candidate_signup',
+        email: cleanEmail,
+        candidateName: newUser.name,
+        party: newUser.party,
+        constituency: newUser.constituency,
+        state: newUser.state,
+        phone: newUser.phone
+      }).catch(err => console.warn('Could not dispatch signup email:', err));
+    } catch (mailErr) {
+      console.warn('Signup email dispatch error:', mailErr);
+    }
+
     setAllUsers((prev) => [...prev, newUser]);
     logAudit(cleanEmail, 'candidate', 'CANDIDATE_REGISTER_SUCCESS');
     return {
       success: true,
       user: newUser,
-      message: 'Candidate registration successful! Your campaign workspace is ready.'
+      message: 'Candidate registration successful! Confirmation email has been sent and your campaign workspace is active.'
     };
   };
 
@@ -441,8 +663,8 @@ export const AuthProvider = ({ children }) => {
       assignedCandidateId: currentUser?.id || 'none',
       assignedCandidateName: currentUser?.name || 'Campaign Lead',
       status: 'active',
-      state: currentUser?.state || 'Uttar Pradesh',
-      constituency: currentUser?.constituencyName || 'Varanasi',
+      state: currentUser?.state || 'Delhi',
+      constituency: currentUser?.constituencyName || currentUser?.constituency || 'Okhla',
       emailVerified: true,
       phoneVerified: true,
       createdAt: new Date().toISOString()
@@ -489,16 +711,63 @@ export const AuthProvider = ({ children }) => {
 
   const updateUserStatus = (userId, newStatus) => {
     setAllUsers((prev) =>
-      prev.map((u) => (u.id === userId ? { ...u, status: newStatus } : u))
+      prev.map((u) => (u.id === userId || u.dbId === userId ? { ...u, status: newStatus } : u))
     );
-    if (currentUser && currentUser.id === userId) {
+    if (currentUser && (currentUser.id === userId || currentUser.dbId === userId)) {
       setCurrentUser((prev) => (prev ? { ...prev, status: newStatus } : null));
     }
+    // Also persist status update to backend DB
+    updateUserApi(userId, { status: newStatus }).catch(err => {
+      console.warn('Could not sync user status update to server DB:', err.message);
+    });
   };
 
-  const approveCandidate = (userId) => {
+  const approveCandidate = async (userId) => {
+    const targetUser = allUsers.find((u) => u.id === userId || u.dbId === userId);
     updateUserStatus(userId, 'active');
+    
+    // Automatically fire SuperAdmin Approval Email to the candidate
+    if (targetUser) {
+      try {
+        await sendEmailNotificationApi({
+          type: 'candidate_approval',
+          email: targetUser.email,
+          candidateName: targetUser.name,
+          party: targetUser.party || 'Independent',
+          constituency: targetUser.constituency || targetUser.constituencyName || 'Constituency',
+          state: targetUser.state || 'State',
+          phone: targetUser.phone
+        });
+      } catch (err) {
+        console.warn('Error firing candidate approval email:', err);
+      }
+    }
+    
     logAudit(currentUser?.email, role, `APPROVE_CANDIDATE_${userId}`);
+    return {
+      success: true,
+      message: `Candidate account approved and official approval email dispatched to ${targetUser?.email || 'candidate'}.`
+    };
+  };
+
+  // Candidate Scoping & Access Control Helpers
+  const authorizedConstituency = currentUser?.constituencyName || currentUser?.constituency || null;
+  const authorizedState = currentUser?.state || null;
+  const authorizedCampaignId = currentUser?.campaignId || currentUser?.assignedCandidateId || currentUser?.id || 'self';
+  const isCandidateRestricted = role === 'candidate';
+
+  const canAccessConstituency = (constituencyName) => {
+    if (role === 'super_admin' || role === 'admin') return true;
+    if (!constituencyName) return true;
+    const authConst = (authorizedConstituency || '').trim().toLowerCase();
+    const target = String(constituencyName).trim().toLowerCase();
+    return target === authConst || target.includes(authConst) || authConst.includes(target);
+  };
+
+  const canAccessCampaign = (campaignId) => {
+    if (role === 'super_admin' || role === 'admin') return true;
+    if (!campaignId) return true;
+    return campaignId === authorizedCampaignId || campaignId === currentUser?.id || campaignId === 'self';
   };
 
   return (
@@ -516,6 +785,8 @@ export const AuthProvider = ({ children }) => {
         approveCandidate,
         platformBranding,
         updatePlatformBranding,
+        landingBanners,
+        updateLandingBanners,
         hasPermission,
         accessMatrix,
         updateAccessMatrix,
@@ -532,7 +803,13 @@ export const AuthProvider = ({ children }) => {
         setIsAuthModalOpen,
         authInitialTab,
         openAuthModal,
-        closeAuthModal
+        closeAuthModal,
+        authorizedConstituency,
+        authorizedState,
+        authorizedCampaignId,
+        isCandidateRestricted,
+        canAccessConstituency,
+        canAccessCampaign
       }}
     >
       {children}

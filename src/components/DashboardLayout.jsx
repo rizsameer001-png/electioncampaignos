@@ -1,17 +1,27 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { DbStatus } from './DbStatus.jsx';
 import { LiveCommandCenter } from './dashboard/LiveCommandCenter.jsx';
+import { BatteryAlertBanner } from './dashboard/BatteryAlertBanner.jsx';
 import { ReadinessScoreWidget } from './dashboard/widgets/ReadinessScoreWidget.jsx';
 import { ActiveVolunteersWidget } from './dashboard/widgets/ActiveVolunteersWidget.jsx';
 import { BoothCoverageWidget } from './dashboard/widgets/BoothCoverageWidget.jsx';
 import { SentimentScoreWidget } from './dashboard/widgets/SentimentScoreWidget.jsx';
 import { UpcomingTasksWidget } from './dashboard/widgets/UpcomingTasksWidget.jsx';
+import { BudgetMonitorWidget } from './dashboard/widgets/BudgetMonitorWidget.jsx';
 import { FundraisingTracker } from './fundraising/FundraisingTracker.jsx';
 import {
   INITIAL_CAMPAIGN_METRICS,
   INITIAL_CONSTITUENCIES
 } from '../data/mockData.js';
+import {
+  subscribeToBatteryAlerts,
+  startBatteryTelemetryMonitoring,
+  stopBatteryTelemetryMonitoring,
+  dispatchPowerBankAssistance,
+  dismissBatteryAlert
+} from '../services/batteryNotificationService.js';
+import { VolunteerBatteryBadge } from './volunteers/VolunteerStatusBadge.jsx';
 import {
   Layers,
   Bell,
@@ -25,11 +35,14 @@ import {
   CheckSquare,
   UserCheck,
   DollarSign,
-  X
+  X,
+  BatteryWarning,
+  Zap,
+  Phone
 } from 'lucide-react';
 
 export function DashboardLayout({ setActiveView }) {
-  const { currentUser } = useAuth();
+  const { currentUser, hasPermission } = useAuth();
   const [activeTab, setActiveTab] = useState('live_center'); // 'live_center' or 'grid_overview'
   const [metrics] = useState(INITIAL_CAMPAIGN_METRICS);
 
@@ -37,6 +50,20 @@ export function DashboardLayout({ setActiveView }) {
   const activeConstituency = INITIAL_CONSTITUENCIES.find(
     (c) => c.name === (currentUser?.constituencyName || 'Varanasi')
   ) || INITIAL_CONSTITUENCIES[0];
+
+  // Real-Time Battery Alerts from telemetry service
+  const [batteryAlerts, setBatteryAlerts] = useState([]);
+
+  useEffect(() => {
+    startBatteryTelemetryMonitoring(6000);
+    const unsubscribe = subscribeToBatteryAlerts((alerts) => {
+      setBatteryAlerts(alerts);
+    });
+    return () => {
+      unsubscribe();
+      stopBatteryTelemetryMonitoring();
+    };
+  }, []);
 
   // Tasks state for interactive toggling
   const [tasksList, setTasksList] = useState([
@@ -58,7 +85,7 @@ export function DashboardLayout({ setActiveView }) {
     { id: 'n4', title: 'Sentiment Spike Detected', desc: 'Positive reaction (+14%) to Handloom policy speech.', time: '5 hours ago', unread: false }
   ]);
 
-  const unreadCount = notifications.filter((n) => n.unread).length;
+  const totalUnreadCount = notifications.filter((n) => n.unread).length + batteryAlerts.length;
 
   const markAllNotificationsRead = () => {
     setNotifications(notifications.map((n) => ({ ...n, unread: false })));
@@ -123,8 +150,11 @@ export function DashboardLayout({ setActiveView }) {
         </div>
       </div>
 
+      {/* REAL-TIME VOLUNTEER BATTERY MONITORING ALERT BANNER (< 15%) */}
+      <BatteryAlertBanner setActiveView={setActiveView} />
+
       {activeTab === 'live_center' ? (
-        <LiveCommandCenter />
+        <LiveCommandCenter setActiveView={setActiveView} />
       ) : (
         <>
           {/* Header Bar & Notification Center */}
@@ -151,9 +181,9 @@ export function DashboardLayout({ setActiveView }) {
               title="Campaign Alerts & Notifications"
             >
               <Bell className="w-5 h-5" />
-              {unreadCount > 0 && (
+              {totalUnreadCount > 0 && (
                 <span className="absolute -top-1 -right-1 w-5 h-5 bg-rose-600 text-white font-bold text-[10px] rounded-full flex items-center justify-center animate-pulse">
-                  {unreadCount}
+                  {totalUnreadCount}
                 </span>
               )}
             </button>
@@ -165,9 +195,9 @@ export function DashboardLayout({ setActiveView }) {
                   <div className="flex items-center space-x-2">
                     <Bell className="w-4 h-4 text-blue-600" />
                     <span className="font-bold text-slate-900">Campaign Alert Feed</span>
-                    {unreadCount > 0 && (
+                    {totalUnreadCount > 0 && (
                       <span className="px-2 py-0.5 bg-rose-100 text-rose-800 font-bold text-[10px] rounded-md">
-                        {unreadCount} Unread
+                        {totalUnreadCount} Unread
                       </span>
                     )}
                   </div>
@@ -179,7 +209,46 @@ export function DashboardLayout({ setActiveView }) {
                   </button>
                 </div>
 
-                <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                  {/* High Priority Critical Battery Alerts in Dropdown */}
+                  {batteryAlerts.map((bAlert) => (
+                    <div
+                      key={bAlert.id}
+                      className="p-3 rounded-xl border border-rose-300 bg-rose-50/90 text-rose-950 space-y-2"
+                    >
+                      <div className="flex justify-between items-start">
+                        <div className="flex items-center space-x-1.5 font-black text-rose-900">
+                          <BatteryWarning className="w-4 h-4 text-rose-600 animate-bounce" />
+                          <span>Critical Battery ({bAlert.batteryPercentage}%)</span>
+                        </div>
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-200 text-rose-800">
+                          Urgent
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-rose-900 font-medium">
+                        Volunteer <strong>{bAlert.name}</strong> at {bAlert.assignedBooth} is reporting low device battery.
+                      </p>
+                      <div className="flex items-center justify-between pt-1 border-t border-rose-200/80">
+                        <span className="font-mono text-[10px] text-rose-700">{bAlert.phone}</span>
+                        <div className="flex items-center space-x-1">
+                          <button
+                            onClick={() => dispatchPowerBankAssistance(bAlert.id)}
+                            className="px-2 py-0.5 bg-rose-600 hover:bg-rose-700 text-white rounded-md text-[10px] font-black flex items-center space-x-1"
+                          >
+                            <Zap className="w-2.5 h-2.5" />
+                            <span>Dispatch</span>
+                          </button>
+                          <button
+                            onClick={() => dismissBatteryAlert(bAlert.id)}
+                            className="p-1 text-rose-500 hover:text-rose-800 rounded"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+
                   {notifications.map((n) => (
                     <div
                       key={n.id}
@@ -243,8 +312,11 @@ export function DashboardLayout({ setActiveView }) {
         <SentimentScoreWidget score={metrics.sentimentScore} weeklyGain={8.4} onNavigate={setActiveView} />
       </div>
 
-      {/* Compact Fundraising Tracker */}
-      <FundraisingTracker compact={true} />
+      {/* Financial Telemetry: Budget Monitor & Fundraising Tracker */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <BudgetMonitorWidget onNavigate={setActiveView} />
+        <FundraisingTracker compact={true} />
+      </div>
 
       {/* MAIN CONTENT GRID (2 Columns / 1 Column) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -264,38 +336,44 @@ export function DashboardLayout({ setActiveView }) {
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <button
-                onClick={() => setActiveView?.('ai-hub')}
-                className="p-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50/50 hover:border-blue-300 transition-all text-left group"
-              >
-                <div className="flex items-center space-x-2 font-bold text-slate-900 group-hover:text-blue-600">
-                  <FileText className="w-4 h-4 text-blue-600" />
-                  <span>Generate Speech</span>
-                </div>
-                <p className="text-[10px] text-slate-500 mt-1">Draft Hindi/Hinglish rally speeches using Gemini LLM.</p>
-              </button>
+              {hasPermission('ai_tools_access') && (
+                <button
+                  onClick={() => setActiveView?.('ai-hub')}
+                  className="p-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50/50 hover:border-blue-300 transition-all text-left group"
+                >
+                  <div className="flex items-center space-x-2 font-bold text-slate-900 group-hover:text-blue-600">
+                    <FileText className="w-4 h-4 text-blue-600" />
+                    <span>Generate Speech</span>
+                  </div>
+                  <p className="text-[10px] text-slate-500 mt-1">Draft Hindi/Hinglish rally speeches using Gemini LLM.</p>
+                </button>
+              )}
 
-              <button
-                onClick={() => setActiveView?.('constituency')}
-                className="p-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50/50 hover:border-blue-300 transition-all text-left group"
-              >
-                <div className="flex items-center space-x-2 font-bold text-slate-900 group-hover:text-blue-600">
-                  <BarChart3 className="w-4 h-4 text-purple-600" />
-                  <span>Constituency Intel</span>
-                </div>
-                <p className="text-[10px] text-slate-500 mt-1">View demographic breakdown & ECI historical margins.</p>
-              </button>
+              {hasPermission('booth_map_intel') && (
+                <button
+                  onClick={() => setActiveView?.('constituency-intel')}
+                  className="p-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50/50 hover:border-blue-300 transition-all text-left group"
+                >
+                  <div className="flex items-center space-x-2 font-bold text-slate-900 group-hover:text-blue-600">
+                    <BarChart3 className="w-4 h-4 text-purple-600" />
+                    <span>Constituency Intel</span>
+                  </div>
+                  <p className="text-[10px] text-slate-500 mt-1">View demographic breakdown & ECI historical margins.</p>
+                </button>
+              )}
 
-              <button
-                onClick={() => setActiveView?.('volunteers')}
-                className="p-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50/50 hover:border-blue-300 transition-all text-left group"
-              >
-                <div className="flex items-center space-x-2 font-bold text-slate-900 group-hover:text-blue-600">
-                  <Users className="w-4 h-4 text-emerald-600" />
-                  <span>Ground Force</span>
-                </div>
-                <p className="text-[10px] text-slate-500 mt-1">Manage 1,400+ volunteers & booth captain mapping.</p>
-              </button>
+              {hasPermission('volunteer_roster') && (
+                <button
+                  onClick={() => setActiveView?.('volunteers')}
+                  className="p-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50/50 hover:border-blue-300 transition-all text-left group"
+                >
+                  <div className="flex items-center space-x-2 font-bold text-slate-900 group-hover:text-blue-600">
+                    <Users className="w-4 h-4 text-emerald-600" />
+                    <span>Ground Force</span>
+                  </div>
+                  <p className="text-[10px] text-slate-500 mt-1">Manage 1,400+ volunteers & booth captain mapping.</p>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -357,12 +435,14 @@ export function DashboardLayout({ setActiveView }) {
               </div>
             </div>
 
-            <button
-              onClick={() => setActiveView?.('constituency')}
-              className="w-full mt-2 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-xl transition-colors text-center block"
-            >
-              Open Full Intel Module →
-            </button>
+            {hasPermission('booth_map_intel') && (
+              <button
+                onClick={() => setActiveView?.('constituency-intel')}
+                className="w-full mt-2 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-xl transition-colors text-center block"
+              >
+                Open Full Intel Module →
+              </button>
+            )}
           </div>
         </div>
       </div>

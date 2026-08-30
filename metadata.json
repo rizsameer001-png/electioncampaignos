@@ -1,6 +1,6 @@
 {
   "name": "AI Election Campaign OS",
-  "description": "Comprehensive AI-Powered Election Campaign Operating System for candidates, admins, and volunteers",
-  "requestFramePermissions": [],
+  "description": "Comprehensive AI Election Campaign Operating System with Universal Electoral Data Hub (India → State → District → PC → AC → Ward → Booth → Voter hierarchy), 8-step ingestion staging pipeline, statutory party candidate lifecycle, field telemetry analytics, and campaign intelligence.",
+  "requestFramePermissions": ["geolocation"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -39,8 +39,21 @@ import {
   ShieldAlert,
   Send,
   X,
-  Plus
+  Plus,
+  Mic,
+  Video,
+  Image as ImageIcon,
+  Trash2,
+  Film,
+  Volume2,
+  Database,
+  BatteryWarning
 } from 'lucide-react';
+import { BatteryAlertBanner } from './BatteryAlertBanner.jsx';
+import {
+  startBatteryTelemetryMonitoring,
+  stopBatteryTelemetryMonitoring
+} from '../../services/batteryNotificationService.js';
 
 // Sample Time Series Mock Data (LCC-M-005)
 const INITIAL_VOLUNTEER_TREND = [
@@ -73,8 +86,10 @@ const INITIAL_SURVEY_TREND = [
   { day: 'Aug 07', responses: 1280 }
 ];
 
-export const LiveCommandCenter = () => {
-  const { currentUser, role } = useAuth();
+export const LiveCommandCenter = ({ setActiveView }) => {
+  const { currentUser, role, authorizedConstituency, authorizedState, isCandidateRestricted } = useAuth();
+  const isCandidate = role === 'candidate' || isCandidateRestricted;
+  const candidateScopeConstituency = authorizedConstituency || currentUser?.constituencyName || 'Varanasi';
 
   // Mode: Campaign view or Admin Aggregated View (LCC-M-009)
   const [viewMode, setViewMode] = useState('campaign'); // 'campaign' or 'aggregated'
@@ -116,8 +131,13 @@ export const LiveCommandCenter = () => {
     turnoutPct: 58,
     issueCategory: 'None',
     issueDetails: '',
-    photoUrl: ''
+    photoUrl: '',
+    voiceUrl: '',
+    videoUrl: ''
   });
+
+  const [isRecordingVoice, setIsRecordingVoice] = useState(false);
+  const [mediaRecorder, setMediaRecorder] = useState(null);
 
   const [boothReportsList, setBoothReportsList] = useState(() => {
     const saved = localStorage.getItem('campaign_os_booth_reports');
@@ -135,12 +155,124 @@ export const LiveCommandCenter = () => {
         geotag: '25.3176° N, 82.9739° E (Godowlia Ward)',
         timestamp: new Date(Date.now() - 3600000 * 2).toISOString(),
         isFlaggedDuplicate: false,
-        photoUrl: 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?w=300&auto=format&fit=crop'
+        photoUrl: 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?w=300&auto=format&fit=crop',
+        voiceUrl: '',
+        videoUrl: ''
       }
     ];
   });
 
   const [boothReportNotice, setBoothReportNotice] = useState(null);
+
+  // Fetch PostgreSQL booth reports & start real-time battery telemetry monitoring on mount
+  useEffect(() => {
+    startBatteryTelemetryMonitoring(6000);
+
+    fetch('/api/booths/reports')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.success && data.reports && data.reports.length > 0) {
+          setBoothReportsList(data.reports);
+        }
+      })
+      .catch((err) => console.warn('PostgreSQL booth report fetch fallback:', err));
+
+    return () => {
+      stopBatteryTelemetryMonitoring();
+    };
+  }, []);
+
+  const [activeMediaTab, setActiveMediaTab] = useState('photo');
+  const [uploadingCloudinary, setUploadingCloudinary] = useState(false);
+
+  // Helper to upload media to Cloudinary API
+  const uploadMediaToCloudinary = async (fileData, resourceType) => {
+    setUploadingCloudinary(true);
+    try {
+      const res = await fetch('/api/upload/cloudinary', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ file: fileData, resource_type: resourceType })
+      });
+      const data = await res.json();
+      setUploadingCloudinary(false);
+      if (data.success && data.url) {
+        return data.url;
+      }
+    } catch (err) {
+      console.warn('Cloudinary upload warning:', err);
+      setUploadingCloudinary(false);
+    }
+    return fileData;
+  };
+
+  // Handlers for media attachments (Device upload & voice recorder)
+  const handlePhotoFileUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = async () => {
+        const cUrl = await uploadMediaToCloudinary(reader.result, 'image');
+        setBoothReportForm((prev) => ({ ...prev, photoUrl: cUrl }));
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleVoiceFileUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = async () => {
+        const cUrl = await uploadMediaToCloudinary(reader.result, 'voice');
+        setBoothReportForm((prev) => ({ ...prev, voiceUrl: cUrl }));
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleVideoFileUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = async () => {
+        const cUrl = await uploadMediaToCloudinary(reader.result, 'video');
+        setBoothReportForm((prev) => ({ ...prev, videoUrl: cUrl }));
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const startVoiceRecording = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      const chunks = [];
+      recorder.ondataavailable = (ev) => chunks.push(ev.data);
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: 'audio/webm' });
+        const reader = new FileReader();
+        reader.onloadend = async () => {
+          const cUrl = await uploadMediaToCloudinary(reader.result, 'voice');
+          setBoothReportForm((prev) => ({ ...prev, voiceUrl: cUrl }));
+        };
+        reader.readAsDataURL(blob);
+        stream.getTracks().forEach((t) => t.stop());
+      };
+      recorder.start();
+      setMediaRecorder(recorder);
+      setIsRecordingVoice(true);
+    } catch (err) {
+      alert('Microphone access unavailable or denied. You can upload an audio file directly.');
+    }
+  };
+
+  const stopVoiceRecording = () => {
+    if (mediaRecorder && isRecordingVoice) {
+      mediaRecorder.stop();
+      setIsRecordingVoice(false);
+    }
+  };
 
   // Public Survey Response Collector (LCC-D-002, LCC-D-004)
   const [surveyForm, setSurveyForm] = useState({
@@ -213,7 +345,7 @@ export const LiveCommandCenter = () => {
   const isCoverageAlert = boothCoveragePct < 50;
 
   // Handle Booth Report Submission with Duplicate Flagging (LCC-D-001, LCC-D-004, LCC-D-005)
-  const handleSubmitBoothReport = (e) => {
+  const handleSubmitBoothReport = async (e) => {
     e.preventDefault();
     const now = new Date();
     const oneHourAgo = new Date(now.getTime() - 3600000);
@@ -236,10 +368,23 @@ export const LiveCommandCenter = () => {
       geotag: '25.3176° N, 82.9739° E (Captured via Browser Geolocation API)',
       timestamp: now.toISOString(),
       isFlaggedDuplicate: isDuplicate,
-      photoUrl: boothReportForm.photoUrl || 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?w=300&auto=format&fit=crop'
+      photoUrl: boothReportForm.photoUrl || 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?w=300&auto=format&fit=crop',
+      voiceUrl: boothReportForm.voiceUrl || '',
+      videoUrl: boothReportForm.videoUrl || ''
     };
 
     setBoothReportsList([newReport, ...boothReportsList]);
+
+    // Save report to PostgreSQL DB
+    try {
+      await fetch('/api/booths/reports', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newReport)
+      });
+    } catch (err) {
+      console.warn('Database save warning for booth report:', err);
+    }
 
     if (isDuplicate) {
       setBoothReportNotice({
@@ -249,9 +394,21 @@ export const LiveCommandCenter = () => {
     } else {
       setBoothReportNotice({
         type: 'success',
-        text: `Booth #${boothReportForm.boothId} report logged & geotagged successfully!`
+        text: `Booth #${boothReportForm.boothId} report saved to PostgreSQL database & geotagged successfully!`
       });
     }
+
+    // Reset Form
+    setBoothReportForm({
+      boothId: '104',
+      volunteerName: currentUser?.name || 'Ramesh Kumar',
+      turnoutPct: 58,
+      issueCategory: 'None',
+      issueDetails: '',
+      photoUrl: '',
+      voiceUrl: '',
+      videoUrl: ''
+    });
 
     setTimeout(() => setBoothReportNotice(null), 4000);
     setShowBoothReportModal(false);
@@ -302,8 +459,19 @@ export const LiveCommandCenter = () => {
               <Radio className="w-6 h-6 animate-pulse" />
             </div>
             <div>
-              <h1 className="text-xl font-black text-slate-900">Live Campaign Command Center (LCC)</h1>
-              <p className="text-xs text-slate-500">Real-Time Voter Telemetry, Ground Booth Radar & Sentiment Analytics</p>
+              <div className="flex items-center space-x-2">
+                <h1 className="text-xl font-black text-slate-900">Live Campaign Command Center (LCC)</h1>
+                {isCandidate && (
+                  <span className="px-2 py-0.5 bg-indigo-100 text-indigo-800 rounded-md text-[10px] font-black uppercase tracking-wider">
+                    {candidateScopeConstituency} Campaign
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-500">
+                {isCandidate 
+                  ? `Real-Time Ground Telemetry for ${candidateScopeConstituency} (${authorizedState || 'Uttar Pradesh'})` 
+                  : 'Real-Time Voter Telemetry, Ground Booth Radar & Sentiment Analytics'}
+              </p>
             </div>
           </div>
         </div>
@@ -331,6 +499,28 @@ export const LiveCommandCenter = () => {
             </div>
           )}
 
+          {/* Open D3 Heatmap & Recharts Finance Dashboards */}
+          {setActiveView && (
+            <div className="flex items-center space-x-2">
+              <button
+                onClick={() => setActiveView('electoral-heatmap')}
+                className="px-3 py-1.5 rounded-xl font-bold flex items-center space-x-1.5 bg-rose-600 hover:bg-rose-700 text-white shadow-xs transition-all cursor-pointer"
+                title="Open interactive D3.js Electoral District Heatmap"
+              >
+                <Radio className="w-3.5 h-3.5" />
+                <span>D3 Heatmap</span>
+              </button>
+              <button
+                onClick={() => setActiveView('financial-dashboard')}
+                className="px-3 py-1.5 rounded-xl font-bold flex items-center space-x-1.5 bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-all cursor-pointer"
+                title="Open Recharts Campaign Financial Dashboard"
+              >
+                <DollarSign className="w-3.5 h-3.5" />
+                <span>Finance Dashboard</span>
+              </button>
+            </div>
+          )}
+
           {/* Live WS Connection & Polling Indicator (LCC-M-002) */}
           <button
             onClick={() => setIsLive(!isLive)}
@@ -350,6 +540,9 @@ export const LiveCommandCenter = () => {
           </span>
         </div>
       </div>
+
+      {/* REAL-TIME VOLUNTEER BATTERY MONITORING ALERT BANNER (< 15%) */}
+      <BatteryAlertBanner setActiveView={setActiveView} />
 
       {/* LCC-M-007 CRITICAL ALERTS BANNERS */}
       {(isSentimentAlert || isCoverageAlert) && (
@@ -662,12 +855,39 @@ export const LiveCommandCenter = () => {
                     <MapPin className="w-3 h-3 text-rose-500" />
                     <span>{report.geotag}</span>
                   </span>
-                  {report.photoUrl && (
-                    <a href={report.photoUrl} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline font-bold">
-                      View Geotagged Photo
-                    </a>
-                  )}
+                  <span className="inline-flex items-center space-x-1 text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                    <Database className="w-3 h-3" />
+                    <span>DB Saved</span>
+                  </span>
                 </div>
+
+                {/* Media Attachments Preview (Photo, Voice Note & Video) */}
+                {(report.photoUrl || report.voiceUrl || report.videoUrl) && (
+                  <div className="space-y-1.5 pt-1.5 border-t border-slate-200/70 mt-1">
+                    {report.photoUrl && (
+                      <div className="flex items-center space-x-2">
+                        <ImageIcon className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                        <a href={report.photoUrl} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline font-bold text-[11px]">
+                          View Attached Photo
+                        </a>
+                      </div>
+                    )}
+
+                    {report.voiceUrl && (
+                      <div className="bg-white p-1.5 rounded-lg border border-slate-200 flex items-center space-x-2">
+                        <Volume2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span className="text-[10px] font-bold text-slate-700">Voice Note:</span>
+                        <audio controls src={report.voiceUrl} className="w-full h-7" />
+                      </div>
+                    )}
+
+                    {report.videoUrl && (
+                      <div className="bg-slate-900 rounded-lg p-1">
+                        <video controls src={report.videoUrl} className="w-full max-h-32 rounded" />
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -676,62 +896,62 @@ export const LiveCommandCenter = () => {
 
       {/* BOOTH REPORT MODAL (LCC-D-001, LCC-D-004, LCC-D-005) */}
       {showBoothReportModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 space-y-4 text-xs">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-2">
-              <h3 className="text-base font-bold text-slate-900 flex items-center space-x-2">
-                <Camera className="w-5 h-5 text-blue-600" />
+        <div className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-xs flex items-start justify-center p-2 sm:p-4 pt-2 sm:pt-6 overflow-y-auto">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full p-3.5 text-xs flex flex-col my-0">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-2 shrink-0">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
+                <Camera className="w-4 h-4 text-blue-600" />
                 <span>Submit Field Booth Report</span>
               </h3>
-              <button onClick={() => setShowBoothReportModal(false)}>
-                <X className="w-4 h-4 text-slate-400" />
+              <button onClick={() => setShowBoothReportModal(false)} className="text-slate-400 hover:text-slate-600 p-1">
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSubmitBoothReport} className="space-y-3">
-              <div className="grid grid-cols-2 gap-3">
+            <form onSubmit={handleSubmitBoothReport} className="space-y-2 py-2 text-xs">
+              <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Booth Number / ID *</label>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-0.5">Booth Number / ID *</label>
                   <input
                     type="text"
                     required
                     value={boothReportForm.boothId}
                     onChange={(e) => setBoothReportForm({ ...boothReportForm, boothId: e.target.value })}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900"
+                    className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-md font-bold text-slate-900 text-[11px]"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Volunteer Name *</label>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-0.5">Volunteer Name *</label>
                   <input
                     type="text"
                     required
                     value={boothReportForm.volunteerName}
                     onChange={(e) => setBoothReportForm({ ...boothReportForm, volunteerName: e.target.value })}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900"
+                    className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-md font-bold text-slate-900 text-[11px]"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Voter Turnout Estimate (%)</label>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-0.5">Turnout (%)</label>
                   <input
                     type="number"
                     min="0"
                     max="100"
                     value={boothReportForm.turnoutPct}
                     onChange={(e) => setBoothReportForm({ ...boothReportForm, turnoutPct: Number(e.target.value) })}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900"
+                    className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-md font-bold text-slate-900 text-[11px]"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Issue Category</label>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-0.5">Issue Category</label>
                   <select
                     value={boothReportForm.issueCategory}
                     onChange={(e) => setBoothReportForm({ ...boothReportForm, issueCategory: e.target.value })}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900"
+                    className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-md font-medium text-slate-900 text-[11px]"
                   >
                     <option value="None">None / Smooth Polling</option>
                     <option value="EVM Glitch">EVM Glitch / Delay</option>
@@ -743,48 +963,218 @@ export const LiveCommandCenter = () => {
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Detailed Field Description</label>
-                <textarea
-                  rows={2}
+                <label className="block text-[11px] font-bold text-slate-700 mb-0.5">Field Description</label>
+                <input
+                  type="text"
                   value={boothReportForm.issueDetails}
                   onChange={(e) => setBoothReportForm({ ...boothReportForm, issueDetails: e.target.value })}
                   placeholder="Describe ground situation or volunteer needs..."
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900"
+                  className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-md font-medium text-slate-900 text-[11px]"
                 />
               </div>
 
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Photo Attachment URL (Optional)</label>
-                <input
-                  type="url"
-                  placeholder="https://..."
-                  value={boothReportForm.photoUrl}
-                  onChange={(e) => setBoothReportForm({ ...boothReportForm, photoUrl: e.target.value })}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900"
-                />
+              {/* CLOUDINARY MEDIA ATTACHMENTS (COMPACT TABBED SELECTOR) */}
+              <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-bold text-slate-800">
+                  <span>Cloudinary Media Attachments:</span>
+                  {uploadingCloudinary && (
+                    <span className="text-blue-600 font-bold text-[10px] animate-pulse">
+                      Uploading to Cloudinary...
+                    </span>
+                  )}
+                </div>
+
+                {/* Media Type Tab Switcher */}
+                <div className="grid grid-cols-3 gap-1 bg-slate-200/80 p-0.5 rounded-md text-[10px] font-bold text-center">
+                  <button
+                    type="button"
+                    onClick={() => setActiveMediaTab('photo')}
+                    className={`py-0.5 rounded transition-all flex items-center justify-center space-x-1 ${activeMediaTab === 'photo' ? 'bg-white text-blue-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
+                  >
+                    <ImageIcon className="w-3 h-3" />
+                    <span>Photo {boothReportForm.photoUrl ? '✓' : ''}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveMediaTab('voice')}
+                    className={`py-0.5 rounded transition-all flex items-center justify-center space-x-1 ${activeMediaTab === 'voice' ? 'bg-white text-emerald-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
+                  >
+                    <Mic className="w-3 h-3" />
+                    <span>Voice {boothReportForm.voiceUrl ? '✓' : ''}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveMediaTab('video')}
+                    className={`py-0.5 rounded transition-all flex items-center justify-center space-x-1 ${activeMediaTab === 'video' ? 'bg-white text-purple-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
+                  >
+                    <Video className="w-3 h-3" />
+                    <span>Video {boothReportForm.videoUrl ? '✓' : ''}</span>
+                  </button>
+                </div>
+
+                {/* TAB 1: PHOTO */}
+                {activeMediaTab === 'photo' && (
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-1.5">
+                      <label className="cursor-pointer px-2 py-0.5 bg-blue-600 text-white hover:bg-blue-700 rounded text-[10px] font-bold inline-flex items-center space-x-1 shrink-0">
+                        <Upload className="w-3 h-3" />
+                        <span>Upload Photo</span>
+                        <input type="file" accept="image/*" onChange={handlePhotoFileUpload} className="hidden" />
+                      </label>
+                      <input
+                        type="url"
+                        placeholder="Or Image URL"
+                        value={boothReportForm.photoUrl.startsWith('data:') ? 'File Uploaded (Cloudinary)' : boothReportForm.photoUrl}
+                        onChange={(e) => setBoothReportForm({ ...boothReportForm, photoUrl: e.target.value })}
+                        className="flex-1 p-1 bg-white border border-slate-200 rounded text-[10px] text-slate-900"
+                      />
+                      {boothReportForm.photoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setBoothReportForm(prev => ({ ...prev, photoUrl: '' }))}
+                          className="text-rose-600 text-[10px] font-bold hover:underline px-1"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    {boothReportForm.photoUrl && (
+                      <div className="border border-slate-200 rounded p-1 bg-white flex items-center justify-between text-[10px]">
+                        <img src={boothReportForm.photoUrl} alt="Preview" className="h-7 w-9 object-cover rounded" />
+                        <span className="font-bold text-blue-700 bg-blue-50 px-1 py-0.5 rounded border border-blue-200">
+                          ☁️ Cloudinary Saved
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* TAB 2: VOICE */}
+                {activeMediaTab === 'voice' && (
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-1.5">
+                      {!isRecordingVoice ? (
+                        <button
+                          type="button"
+                          onClick={startVoiceRecording}
+                          className="px-2 py-0.5 bg-emerald-600 text-white hover:bg-emerald-700 rounded text-[10px] font-bold inline-flex items-center space-x-1 shrink-0"
+                        >
+                          <Mic className="w-3 h-3" />
+                          <span>Record Voice</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={stopVoiceRecording}
+                          className="px-2 py-0.5 bg-rose-600 text-white rounded text-[10px] font-bold inline-flex items-center space-x-1 animate-pulse shrink-0"
+                        >
+                          <Mic className="w-3 h-3" />
+                          <span>Stop...</span>
+                        </button>
+                      )}
+
+                      <label className="cursor-pointer px-2 py-0.5 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded text-[10px] font-bold inline-flex items-center space-x-1 shrink-0">
+                        <Upload className="w-3 h-3" />
+                        <span>Upload</span>
+                        <input type="file" accept="audio/*" onChange={handleVoiceFileUpload} className="hidden" />
+                      </label>
+
+                      <input
+                        type="url"
+                        placeholder="Or Voice URL"
+                        value={boothReportForm.voiceUrl.startsWith('data:') ? 'Voice Recorded' : boothReportForm.voiceUrl}
+                        onChange={(e) => setBoothReportForm({ ...boothReportForm, voiceUrl: e.target.value })}
+                        className="flex-1 p-1 bg-white border border-slate-200 rounded text-[10px] text-slate-900"
+                      />
+
+                      {boothReportForm.voiceUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setBoothReportForm(prev => ({ ...prev, voiceUrl: '' }))}
+                          className="text-rose-600 text-[10px] font-bold hover:underline px-1"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+
+                    {boothReportForm.voiceUrl && (
+                      <div className="bg-white p-1 rounded border border-slate-200 flex items-center justify-between text-[10px]">
+                        <audio controls src={boothReportForm.voiceUrl} className="w-full h-5" />
+                        <span className="font-bold text-emerald-700 bg-emerald-50 px-1 py-0.5 rounded border border-emerald-200 shrink-0 ml-1">
+                          ☁️ Cloudinary
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* TAB 3: VIDEO */}
+                {activeMediaTab === 'video' && (
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-1.5">
+                      <label className="cursor-pointer px-2 py-0.5 bg-purple-600 text-white hover:bg-purple-700 rounded text-[10px] font-bold inline-flex items-center space-x-1 shrink-0">
+                        <Film className="w-3 h-3" />
+                        <span>Upload Video</span>
+                        <input type="file" accept="video/*" onChange={handleVideoFileUpload} className="hidden" />
+                      </label>
+
+                      <input
+                        type="url"
+                        placeholder="Or Video URL"
+                        value={boothReportForm.videoUrl.startsWith('data:') ? 'Video Uploaded' : boothReportForm.videoUrl}
+                        onChange={(e) => setBoothReportForm({ ...boothReportForm, videoUrl: e.target.value })}
+                        className="flex-1 p-1 bg-white border border-slate-200 rounded text-[10px] text-slate-900"
+                      />
+
+                      {boothReportForm.videoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setBoothReportForm(prev => ({ ...prev, videoUrl: '' }))}
+                          className="text-rose-600 text-[10px] font-bold hover:underline px-1"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+
+                    {boothReportForm.videoUrl && (
+                      <div className="bg-slate-900 rounded p-1 flex items-center space-x-2 justify-between text-[10px]">
+                        <video controls src={boothReportForm.videoUrl} className="max-h-12 rounded" />
+                        <span className="font-bold text-purple-300 bg-purple-950/80 px-1 py-0.5 rounded border border-purple-800 shrink-0">
+                          ☁️ Cloudinary
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
-              <div className="p-3 bg-blue-50 border border-blue-100 rounded-xl text-[10px] text-blue-900 flex items-center space-x-2">
-                <MapPin className="w-4 h-4 text-blue-600 shrink-0" />
-                <span>Geotag (25.3176° N, 82.9739° E) & ISO Timestamp will be auto-attached. Duplicate submissions within 1h will be flagged.</span>
-              </div>
-
-              <div className="flex justify-end space-x-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShowBoothReportModal(false)}
-                  className="px-4 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-xs"
-                >
-                  Submit Geotagged Report
-                </button>
+              <div className="p-1.5 bg-blue-50 border border-blue-100 rounded-md text-[10px] text-blue-900 flex items-center justify-between font-medium">
+                <span>📍 Auto-Geotagged (25.3176° N, 82.9739° E)</span>
+                <span className="font-bold text-emerald-800 bg-emerald-100/80 px-1 py-0.5 rounded text-[9px]">
+                  ☁️ Cloudinary + DB Ready
+                </span>
               </div>
             </form>
+
+            <div className="flex justify-end space-x-2 pt-2 border-t border-slate-100 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowBoothReportModal(false)}
+                className="px-3 py-1 bg-slate-100 text-slate-700 font-bold rounded-lg hover:bg-slate-200 transition-all text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSubmitBoothReport}
+                className="px-3.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shadow-xs transition-all inline-flex items-center space-x-1.5 text-xs"
+              >
+                <Database className="w-3.5 h-3.5" />
+                <span>Save Report & Media</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

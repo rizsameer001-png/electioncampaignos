@@ -240,3 +240,80 @@ export function exportConstituenciesToXlsx(constituenciesList, filename = 'Const
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Constituencies');
   XLSX.writeFile(workbook, filename);
 }
+
+/**
+ * Downloads a default sample template (CSV or XLSX) for Constituency Bulk Ingestion.
+ */
+export function downloadConstituencyTemplate(format = 'csv') {
+  const sampleRows = [
+    {
+      'Constituency Name': 'Varanasi North',
+      'State / UT': 'Uttar Pradesh',
+      'Type': 'Assembly',
+      'Constituency MP': 'Varanasi Lok Sabha (Narendra Modi)',
+      'Constituency MLA': 'Varanasi North Assembly (Ravindra Jaiswal)',
+      'Total Population': 485000,
+      'Electoral Voters': 392000,
+      'Total Booths': 342,
+      'Literacy Rate (%)': 82.4,
+      'Gender Ratio': 924,
+      'Urban (%)': 78,
+      'Rural (%)': 22,
+      'Youth (%)': 38,
+      'Agriculture (%)': 15,
+      'Working Class (%)': 48,
+      'Past Winner Candidate': 'Ravindra Jaiswal',
+      'Winner Party': 'BJP',
+      'Victory Margin (Votes)': 24890,
+      'Victory Margin (%)': 11.2,
+      'Top Key Local Issues': 'Ganga Ghat Cleanliness, Handloom Traders Welfare, Youth Employment'
+    },
+    {
+      'Constituency Name': 'Kalyan West',
+      'State / UT': 'Maharashtra',
+      'Type': 'Assembly',
+      'Constituency MP': 'Kalyan Lok Sabha (Shrikant Shinde)',
+      'Constituency MLA': 'Kalyan West Assembly (Vishwanath Bhoir)',
+      'Total Population': 610000,
+      'Electoral Voters': 480000,
+      'Total Booths': 410,
+      'Literacy Rate (%)': 88.1,
+      'Gender Ratio': 935,
+      'Urban (%)': 90,
+      'Rural (%)': 10,
+      'Youth (%)': 42,
+      'Agriculture (%)': 5,
+      'Working Class (%)': 55,
+      'Past Winner Candidate': 'Vishwanath Bhoir',
+      'Winner Party': 'SHS',
+      'Victory Margin (Votes)': 18200,
+      'Victory Margin (%)': 8.5,
+      'Top Key Local Issues': 'Traffic Congestion, Suburban Train Frequency, Water Supply'
+    }
+  ];
+
+  if (format === 'xlsx') {
+    const worksheet = XLSX.utils.json_to_sheet(sampleRows);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Template');
+    XLSX.writeFile(workbook, 'Constituency_Intelligence_Template.xlsx');
+  } else {
+    const headers = Object.keys(sampleRows[0]);
+    const csvLines = [headers.join(',')];
+    sampleRows.forEach(row => {
+      const line = headers.map(h => {
+        const val = row[h] !== undefined ? String(row[h]) : '';
+        return val.includes(',') || val.includes('"') ? `"${val.replace(/"/g, '""')}"` : val;
+      }).join(',');
+      csvLines.push(line);
+    });
+    const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.setAttribute('download', 'Constituency_Intelligence_Template.csv');
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+}
+
