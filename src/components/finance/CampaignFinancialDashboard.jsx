@@ -324,7 +324,7 @@ export default function CampaignFinancialDashboard() {
   }, [totalBudget, totalSpent]);
 
   const budgetUtilizationPct = useMemo(() => {
-    return Math.round((totalSpent / totalBudget) * 100);
+    return totalBudget > 0 ? Math.round((totalSpent / totalBudget) * 100) : 0;
   }, [totalSpent, totalBudget]);
 
   const eciHeadroom = useMemo(() => {

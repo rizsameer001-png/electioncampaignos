@@ -5,8 +5,10 @@ import { useAuth } from '../../../context/AuthContext.jsx';
 
 export function BoothCoverageWidget({ covered = 283, total = 320, onNavigate }) {
   const { hasPermission } = useAuth();
-  const percentage = Math.round((covered / total) * 100);
-  const unassigned = total - covered;
+  const safeTotal = Number(total) || 1;
+  const safeCovered = Number(covered) || 0;
+  const percentage = safeTotal > 0 ? Math.min(100, Math.round((safeCovered / safeTotal) * 100)) : 0;
+  const unassigned = Math.max(0, safeTotal - safeCovered);
 
   const chartData = [
     { name: 'Covered Booths', value: covered, color: '#8b5cf6' },

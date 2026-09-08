@@ -6,9 +6,219 @@
 
 export const CANDIDATE_PRESETS = [
   {
+    id: 'usr-cand-asim-kumar', // Asim kumar - Lok Sabha Candidate (AAP, UP - Kanpur)
+    userId: 'usr-cand-asim-kumar',
+    name: 'Asim kumar',
+    designation: 'Candidate',
+    title: 'Asim kumar (Lok Sabha Candidate)',
+    party: 'Aam Aadmi Party (AAP)',
+    partyShort: 'AAP',
+    partySymbolUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/1/1a/Aam_Aadmi_Party_logo_%28English%29.svg/320px-Aam_Aadmi_Party_logo_%28English%29.svg.png',
+    electionType: 'lok_sabha',
+    electionTypeName: 'Lok Sabha (Parliamentary Election)',
+    constituencyType: 'PC',
+    parliamentaryConstituency: 'Kanpur Parliamentary Constituency (PC #43)',
+    assemblyConstituency: 'Covering 5 Assembly Constituencies (Govind Nagar, Sisamau, Arya Nagar, Kidwai Nagar, Kanpur Cantt.)',
+    constituencyId: 'pc-up-kanpur-43',
+    constituencyName: 'Kanpur Parliamentary Constituency',
+    state: 'Uttar Pradesh',
+    stateShort: 'UP',
+    district: 'Kanpur Nagar',
+    approvalStatus: 'Approved',
+    campaignStatus: 'Active',
+    pollingDate: '2026-10-18',
+    slogan: 'Industrial Revival, Clean Ganga Basin, Modern Public Healthcare & Youth Jobs',
+    biography: 'Dedicated grassroots leader and parliamentary candidate championing industrial revitalization, youth employment, transparent administration, and clean urban infrastructure across Kanpur.',
+    contact: {
+      email: 'asim.kumar@campaign.in',
+      phone: '+91 98390 12345',
+      officeAddress: 'AAP Campaign Central Office, Civil Lines, Kanpur, UP 208001',
+      website: 'https://aamaadmiparty.org',
+      social: {
+        twitter: '@AsimKumar_AAP',
+        facebook: 'AsimKumarKanpur',
+        instagram: '@asimkumar_kanpur',
+        youtube: 'AsimKumarCampaign'
+      }
+    },
+    profilePhotoUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
+    cloudinaryPublicId: 'candidates/asim_kumar_profile_v1',
+    readinessScore: 88,
+    readinessBreakdown: {
+      overall: 88,
+      organization: 90,
+      booth: 86,
+      volunteer: 88,
+      manager: 92,
+      voterIntel: 84,
+      survey: 85,
+      tasks: 89,
+      budget: 82,
+      social: 91
+    }
+  },
+  {
+    id: 'usr-cand-ramkripal', // Ramkripal yadav - Lok Sabha Candidate (BJP, Bihar - Pataliputra)
+    userId: 'usr-cand-ramkripal',
+    name: 'Ramkripal yadav',
+    designation: 'Candidate',
+    title: 'Ramkripal yadav (Lok Sabha Candidate)',
+    party: 'Bharatiya Janata Party (BJP)',
+    partyShort: 'BJP',
+    partySymbolUrl: 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?w=100&auto=format&fit=crop&q=80',
+    electionType: 'lok_sabha',
+    electionTypeName: 'Lok Sabha (Parliamentary Election)',
+    constituencyType: 'PC',
+    parliamentaryConstituency: 'Pataliputra Parliamentary Constituency (PC #31)',
+    assemblyConstituency: 'Covering 6 Assembly Constituencies (Danapur, Maner, Phulwari, Masaurhi, Paliganj, Bikram)',
+    constituencyId: 'pc-bihar-pataliputra-31',
+    constituencyName: 'Pataliputra Parliamentary Constituency',
+    state: 'Bihar',
+    stateShort: 'Bihar',
+    district: 'Patna',
+    approvalStatus: 'Approved',
+    campaignStatus: 'Active',
+    pollingDate: '2026-10-24',
+    slogan: 'Pragati Path par Pataliputra: Kisan Samriddhi, Sadak Sampark & Rozgar',
+    biography: 'Veteran parliamentarian and mass leader committed to agricultural credit accessibility, flood management along Son & Ganga basins, rural education, and highway expansion.',
+    contact: {
+      email: 'ramkripal.yadav@campaign.in',
+      phone: '+91 94310 98765',
+      officeAddress: 'BJP Campaign Central HQ, Bailey Road, Patna, Bihar 800001',
+      website: 'https://bjp.org',
+      social: {
+        twitter: '@Ramkripal_Patna',
+        facebook: 'RamkripalYadavOfficial',
+        instagram: '@ramkripalyadav_official',
+        youtube: 'RamkripalYadavPataliputra'
+      }
+    },
+    profilePhotoUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&auto=format&fit=crop&q=80',
+    cloudinaryPublicId: 'candidates/ramkripal_yadav_profile_v1',
+    readinessScore: 91,
+    readinessBreakdown: {
+      overall: 91,
+      organization: 94,
+      booth: 90,
+      volunteer: 92,
+      manager: 95,
+      voterIntel: 88,
+      survey: 89,
+      tasks: 92,
+      budget: 87,
+      social: 88
+    }
+  },
+  {
+    id: 'usr-cand-rajeshwar-patil', // Rajeshwar Patil - Municipal / Ward Candidate (Maharashtra - Mumbai BMC)
+    userId: 'usr-cand-rajeshwar-patil',
+    name: 'Rajeshwar Patil',
+    designation: 'Candidate',
+    title: 'Rajeshwar Patil (Municipal Candidate)',
+    party: 'Shiv Sena (UBT)',
+    partyShort: 'SS(UBT)',
+    partySymbolUrl: 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?w=100&auto=format&fit=crop&q=80',
+    electionType: 'municipal',
+    electionTypeName: 'Municipal / Ward (Corporation Election)',
+    constituencyType: 'Ward',
+    municipalBody: 'Brihanmumbai Municipal Corporation (BMC)',
+    ward: 'Ward #14 (Bandra West & Khar Danda)',
+    constituencyId: 'ward-mh-mumbai-14',
+    constituencyName: 'Ward 14, Mumbai Municipal Corporation',
+    state: 'Maharashtra',
+    stateShort: 'MH',
+    district: 'Mumbai Suburban',
+    approvalStatus: 'Approved',
+    campaignStatus: 'Active',
+    pollingDate: '2026-11-05',
+    slogan: 'Swachh Ward 14: 24x7 Water Supply, Pothole-Free Roads & Open Green Parks',
+    biography: 'Active civic activist and ward candidate working tirelessly for clean coastlines, desilted nullahs, affordable municipal dispensaries, and transparent civic administration.',
+    contact: {
+      email: 'rajeshwar.patil@campaign.in',
+      phone: '+91 98200 54321',
+      officeAddress: 'Shakha 14, Hill Road, Bandra West, Mumbai 400050',
+      website: 'https://shivsena.org',
+      social: {
+        twitter: '@R_Patil_Bandra',
+        facebook: 'RajeshwarPatilWard14',
+        instagram: '@rajeshwar_patil_bandra',
+        youtube: 'RajeshwarPatilBMC'
+      }
+    },
+    profilePhotoUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=400&auto=format&fit=crop&q=80',
+    cloudinaryPublicId: 'candidates/rajeshwar_patil_profile_v1',
+    readinessScore: 84,
+    readinessBreakdown: {
+      overall: 84,
+      organization: 86,
+      booth: 84,
+      volunteer: 85,
+      manager: 88,
+      voterIntel: 82,
+      survey: 80,
+      tasks: 86,
+      budget: 80,
+      social: 87
+    }
+  },
+  {
+    id: 'usr-cand-sunita-devi', // Sunita Devi - Panchayat / Zilla Parishad Candidate (Bihar - Punpun)
+    userId: 'usr-cand-sunita-devi',
+    name: 'Sunita Devi',
+    designation: 'Candidate',
+    title: 'Sunita Devi (Zilla Parishad Candidate)',
+    party: 'Independent',
+    partyShort: 'IND',
+    partySymbolUrl: 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?w=100&auto=format&fit=crop&q=80',
+    electionType: 'panchayat',
+    electionTypeName: 'Panchayat / Zilla Parishad Election',
+    constituencyType: 'Zilla Parishad Ward',
+    district: 'Patna District',
+    block: 'Punpun Block',
+    gramPanchayat: 'Gram Panchayat Punpun (Covering 4 Villages)',
+    zillaParishadWard: 'Zilla Parishad Ward #12',
+    constituencyId: 'zp-bh-patna-12',
+    constituencyName: 'Zilla Parishad Ward 12, Punpun',
+    state: 'Bihar',
+    stateShort: 'Bihar',
+    approvalStatus: 'Approved',
+    campaignStatus: 'Active',
+    pollingDate: '2026-11-12',
+    slogan: 'Gaon ka Vikas, Mahila Sashaktikaran, Nalkoop Sinchai & Paved Sadak',
+    biography: 'Grassroots rural reformer and women self-help group leader championing solar tubewells for small farmers, clean drinking water, paved village streets, and primary health centers.',
+    contact: {
+      email: 'sunita.devi@campaign.in',
+      phone: '+91 97090 33445',
+      officeAddress: 'Village Punpun, Block Punpun, District Patna, Bihar 804453',
+      website: 'https://campaign.in',
+      social: {
+        twitter: '@SunitaDeviPunpun',
+        facebook: 'SunitaDeviZillaParishad',
+        instagram: '@sunitadevi_punpun',
+        youtube: 'SunitaDeviGramVikas'
+      }
+    },
+    profilePhotoUrl: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=400&auto=format&fit=crop&q=80',
+    cloudinaryPublicId: 'candidates/sunita_devi_profile_v1',
+    readinessScore: 82,
+    readinessBreakdown: {
+      overall: 82,
+      organization: 85,
+      booth: 80,
+      volunteer: 84,
+      manager: 86,
+      voterIntel: 78,
+      survey: 80,
+      tasks: 83,
+      budget: 76,
+      social: 75
+    }
+  },
+  {
     id: 'usr-cand-1787300039192', // A syed - AAP Candidate (Vidhan Sabha / Assembly)
     userId: 'usr-cand-1787300039192',
     name: 'A syed',
+    designation: 'Candidate',
     title: 'A syed (AAP Candidate)',
     party: 'Aam Aadmi Party (AAP)',
     partyShort: 'AAP',
@@ -21,6 +231,11 @@ export const CANDIDATE_PRESETS = [
     constituencyId: 'ac-dl-okhla-54',
     constituencyName: 'Okhla Assembly Constituency',
     state: 'Delhi (NCT)',
+    stateShort: 'Delhi',
+    district: 'South East Delhi',
+    approvalStatus: 'Approved',
+    campaignStatus: 'Active',
+    pollingDate: '2026-10-15',
     slogan: 'Empowering Local Wards, Quality Public Education & Healthcare For All',
     biography: 'Dedicated grassroots political leader and Aam Aadmi Party (AAP) candidate committed to transparent governance, infrastructure development, healthcare accessibility, and youth welfare in Okhla.',
     contact: {
@@ -43,14 +258,19 @@ export const CANDIDATE_PRESETS = [
       organization: 88,
       booth: 85,
       volunteer: 87,
+      manager: 90,
+      voterIntel: 84,
+      survey: 86,
+      tasks: 88,
       budget: 80,
-      digital: 90
+      social: 90
     }
   },
   {
     id: 'cand-002', // Dr. Ananya Verma - MLA Candidate (Vidhan Sabha)
     userId: 'usr-cand1',
     name: 'Dr. Ananya Verma',
+    designation: 'Candidate',
     title: 'Dr. Ananya Verma (MLA Candidate)',
     party: 'Independent / Progressive Democratic Front',
     partyShort: 'PDF',
@@ -63,6 +283,11 @@ export const CANDIDATE_PRESETS = [
     constituencyId: 'ac-vns-390',
     constituencyName: 'Varanasi Cantt.',
     state: 'Uttar Pradesh',
+    stateShort: 'UP',
+    district: 'Varanasi',
+    approvalStatus: 'Approved',
+    campaignStatus: 'Active',
+    pollingDate: '2026-10-22',
     slogan: 'Empowering Every Ward, Transparent Development for All',
     biography: 'Physician, Social Reformer and Community Leader dedicated to healthcare accessibility, civic hygiene, handloom artisan welfare, and youth skill empowerment across Varanasi.',
     contact: {
@@ -85,14 +310,19 @@ export const CANDIDATE_PRESETS = [
       organization: 84,
       booth: 81,
       volunteer: 76,
+      manager: 82,
+      voterIntel: 79,
+      survey: 78,
+      tasks: 80,
       budget: 68,
-      digital: 82
+      social: 82
     }
   },
   {
     id: 'cand-001', // Vikramaditya Roy - MP Candidate (Lok Sabha)
     userId: 'usr-cand2',
     name: 'Vikramaditya Roy',
+    designation: 'Candidate',
     title: 'Vikramaditya Roy (MP Candidate)',
     party: 'Progressive Democratic Front',
     partyShort: 'PDF',
@@ -105,6 +335,11 @@ export const CANDIDATE_PRESETS = [
     constituencyId: 'pc-delhi-01',
     constituencyName: 'New Delhi Parliamentary',
     state: 'Delhi (NCT)',
+    stateShort: 'Delhi',
+    district: 'New Delhi',
+    approvalStatus: 'Approved',
+    campaignStatus: 'Active',
+    pollingDate: '2026-10-15',
     slogan: 'Progressive Governance, Modern Public Transit & Inclusive Growth',
     biography: 'Economist, former public policy advisor, and national parliamentary candidate working towards green urban infrastructure, air pollution mitigation, and quality education.',
     contact: {
@@ -127,8 +362,12 @@ export const CANDIDATE_PRESETS = [
       organization: 88,
       booth: 79,
       volunteer: 85,
+      manager: 87,
+      voterIntel: 80,
+      survey: 82,
+      tasks: 84,
       budget: 74,
-      digital: 86
+      social: 86
     }
   }
 ];
@@ -191,6 +430,233 @@ export const INITIAL_PROFILE_CHANGE_REQUESTS = [
 
 // Scoped Constituency Demographics & Electoral Structure
 export const CONSTITUENCY_DETAILS_MAP = {
+  'pc-up-kanpur-43': {
+    id: 'pc-up-kanpur-43',
+    name: 'Kanpur Parliamentary Constituency (PC #43)',
+    type: 'Lok Sabha Parliamentary Segment (5 ACs)',
+    electionType: 'lok_sabha',
+    state: 'Uttar Pradesh',
+    district: 'Kanpur Nagar',
+    assemblySegmentsCount: 5,
+    assemblySegments: [
+      { id: 'ac-kanpur-211', code: 'AC #211', name: 'Govind Nagar', voterCount: 358400, boothsCount: 320, coveredBooths: 288, leadManager: 'Sunil Awasthi' },
+      { id: 'ac-kanpur-212', code: 'AC #212', name: 'Sisamau', voterCount: 298100, boothsCount: 275, coveredBooths: 250, leadManager: 'Mohd. Tariq' },
+      { id: 'ac-kanpur-213', code: 'AC #213', name: 'Arya Nagar', voterCount: 312000, boothsCount: 285, coveredBooths: 245, leadManager: 'Rahul Verma' },
+      { id: 'ac-kanpur-214', code: 'AC #214', name: 'Kidwai Nagar', voterCount: 345000, boothsCount: 310, coveredBooths: 280, leadManager: 'Amit Sharma' },
+      { id: 'ac-kanpur-215', code: 'AC #215', name: 'Kanpur Cantt.', voterCount: 332500, boothsCount: 298, coveredBooths: 252, leadManager: 'Priya Singh' }
+    ],
+    demographics: {
+      totalPopulation: 1980000,
+      registeredVoters: 1646000,
+      maleVoters: 896000,
+      femaleVoters: 749820,
+      otherVoters: 180,
+      genderRatio: 837,
+      literacyRate: 83.2,
+      urbanPercent: 88,
+      ruralPercent: 12,
+      ageGroups: [
+        { label: '18-25 (Youth & First-Time)', count: 362120, percentage: 22 },
+        { label: '26-35 (Young Working Professionals)', count: 526720, percentage: 32 },
+        { label: '36-50 (Established Families)', count: 460880, percentage: 28 },
+        { label: '51-65 (Mature Citizens)', count: 197520, percentage: 12 },
+        { label: '65+ (Senior Voters)', count: 98760, percentage: 6 }
+      ],
+      communitySegments: [
+        { name: 'Industrial & Trade Working Class', percentage: 36, count: 592560 },
+        { name: 'OBC & Urban Artisan Clusters', percentage: 28, count: 460880 },
+        { name: 'General (Traders, Business & Services)', percentage: 22, count: 362120 },
+        { name: 'SC / ST', percentage: 12, count: 197520 },
+        { name: 'Others', percentage: 2, count: 32920 }
+      ]
+    },
+    electoralStructure: {
+      totalBooths: 1488,
+      coveredBooths: 1315,
+      partiallyCoveredBooths: 125,
+      uncoveredBooths: 48,
+      totalWards: 110,
+      totalZones: 5,
+      avgVotersPerBooth: 1106,
+      zones: [
+        { id: 'zone-knp-1', name: 'Govind Nagar & Industrial Belt', wardsCount: 24, boothsCount: 320, coveredBooths: 288, voterCount: 358400, leadManager: 'Sunil Awasthi', coveragePercent: 90 },
+        { id: 'zone-knp-2', name: 'Sisamau & Central Bazaar', wardsCount: 20, boothsCount: 275, coveredBooths: 250, voterCount: 298100, leadManager: 'Mohd. Tariq', coveragePercent: 91 },
+        { id: 'zone-knp-3', name: 'Arya Nagar Commercial Core', wardsCount: 22, boothsCount: 285, coveredBooths: 245, voterCount: 312000, leadManager: 'Rahul Verma', coveragePercent: 86 },
+        { id: 'zone-knp-4', name: 'Kidwai Nagar & South Extension', wardsCount: 22, boothsCount: 310, coveredBooths: 280, voterCount: 345000, leadManager: 'Amit Sharma', coveragePercent: 90 },
+        { id: 'zone-knp-5', name: 'Kanpur Cantt. & Ganga Basin', wardsCount: 22, boothsCount: 298, coveredBooths: 252, voterCount: 332500, leadManager: 'Priya Singh', coveragePercent: 85 }
+      ]
+    },
+    historicalResults: [
+      { year: 2024, winner: 'Ramesh Awasthi (BJP)', winnerVotes: 443055, winnerVoteShare: 52.1, runnerUp: 'Alok Misra (INC)', runnerUpVotes: 422087, runnerUpVoteShare: 49.6, margin: 20968, turnout: 53.0, notaVotes: 5612 },
+      { year: 2019, winner: 'Satyadev Pachauri (BJP)', winnerVotes: 468937, winnerVoteShare: 55.6, runnerUp: 'Sriprakash Jaiswal (INC)', runnerUpVotes: 313003, runnerUpVoteShare: 37.1, margin: 155934, turnout: 51.6, notaVotes: 4180 }
+    ]
+  },
+  'pc-bihar-pataliputra-31': {
+    id: 'pc-bihar-pataliputra-31',
+    name: 'Pataliputra Parliamentary Constituency (PC #31)',
+    type: 'Lok Sabha Parliamentary Segment (6 ACs)',
+    electionType: 'lok_sabha',
+    state: 'Bihar',
+    district: 'Patna',
+    assemblySegmentsCount: 6,
+    assemblySegments: [
+      { id: 'ac-pat-186', code: 'AC #186', name: 'Danapur', voterCount: 364000, boothsCount: 335, coveredBooths: 310, leadManager: 'Ramakant Singh' },
+      { id: 'ac-pat-187', code: 'AC #187', name: 'Maner', voterCount: 348000, boothsCount: 315, coveredBooths: 285, leadManager: 'Devendra Yadav' },
+      { id: 'ac-pat-188', code: 'AC #188', name: 'Phulwari (SC)', voterCount: 382000, boothsCount: 350, coveredBooths: 320, leadManager: 'Manoj Paswan' },
+      { id: 'ac-pat-189', code: 'AC #189', name: 'Masaurhi (SC)', voterCount: 375000, boothsCount: 340, coveredBooths: 300, leadManager: 'Suresh Baitha' },
+      { id: 'ac-pat-190', code: 'AC #190', name: 'Paliganj', voterCount: 295000, boothsCount: 270, coveredBooths: 245, leadManager: 'Rameshwar Roy' },
+      { id: 'ac-pat-191', code: 'AC #191', name: 'Bikram', voterCount: 336000, boothsCount: 310, coveredBooths: 280, leadManager: 'Santosh Kumar' }
+    ],
+    demographics: {
+      totalPopulation: 2540000,
+      registeredVoters: 2100000,
+      maleVoters: 1120000,
+      femaleVoters: 979850,
+      otherVoters: 150,
+      genderRatio: 875,
+      literacyRate: 74.8,
+      urbanPercent: 42,
+      ruralPercent: 58,
+      ageGroups: [
+        { label: '18-25 (Youth & Farming First-Time)', count: 483000, percentage: 23 },
+        { label: '26-35 (Agrarian & Migrant Working)', count: 651000, percentage: 31 },
+        { label: '36-50 (Agrarian Families)', count: 588000, percentage: 28 },
+        { label: '51-65 (Elder Farmers)', count: 252000, percentage: 12 },
+        { label: '65+ (Seniors)', count: 126000, percentage: 6 }
+      ],
+      communitySegments: [
+        { name: 'OBC & EBC (Yadav, Kurmi, Kushwaha, Teli)', percentage: 46, count: 966000 },
+        { name: 'SC / ST (Paswan, Ravidas, Musahar)', percentage: 22, count: 462000 },
+        { name: 'General (Bhumihar, Rajput, Brahmin)', percentage: 20, count: 420000 },
+        { name: 'Minorities', percentage: 10, count: 210000 },
+        { name: 'Others', percentage: 2, count: 42000 }
+      ]
+    },
+    electoralStructure: {
+      totalBooths: 1920,
+      coveredBooths: 1740,
+      partiallyCoveredBooths: 130,
+      uncoveredBooths: 50,
+      totalWards: 148,
+      totalZones: 6,
+      avgVotersPerBooth: 1093,
+      zones: [
+        { id: 'zone-pat-1', name: 'Danapur Urban & Semi-Rural', wardsCount: 28, boothsCount: 335, coveredBooths: 310, voterCount: 364000, leadManager: 'Ramakant Singh', coveragePercent: 92 },
+        { id: 'zone-pat-2', name: 'Maner Diara & Riverine Belt', wardsCount: 24, boothsCount: 315, coveredBooths: 285, voterCount: 348000, leadManager: 'Devendra Yadav', coveragePercent: 90 },
+        { id: 'zone-pat-3', name: 'Phulwari Suburbs & Town', wardsCount: 26, boothsCount: 350, coveredBooths: 320, voterCount: 382000, leadManager: 'Manoj Paswan', coveragePercent: 91 },
+        { id: 'zone-pat-4', name: 'Masaurhi Agrarian Belt', wardsCount: 24, boothsCount: 340, coveredBooths: 300, voterCount: 375000, leadManager: 'Suresh Baitha', coveragePercent: 88 },
+        { id: 'zone-pat-5', name: 'Paliganj Son Canal Basin', wardsCount: 22, boothsCount: 270, coveredBooths: 245, voterCount: 295000, leadManager: 'Rameshwar Roy', coveragePercent: 90 },
+        { id: 'zone-pat-6', name: 'Bikram Agricultural Hub', wardsCount: 24, boothsCount: 310, coveredBooths: 280, voterCount: 336000, leadManager: 'Santosh Kumar', coveragePercent: 90 }
+      ]
+    },
+    historicalResults: [
+      { year: 2024, winner: 'Misa Bharti (RJD)', winnerVotes: 613283, winnerVoteShare: 49.8, runnerUp: 'Ram Kripal Yadav (BJP)', runnerUpVotes: 528109, runnerUpVoteShare: 42.9, margin: 85174, turnout: 56.8, notaVotes: 8200 },
+      { year: 2019, winner: 'Ram Kripal Yadav (BJP)', winnerVotes: 509557, winnerVoteShare: 47.3, runnerUp: 'Misa Bharti (RJD)', runnerUpVotes: 470236, runnerUpVoteShare: 43.6, margin: 39321, turnout: 56.0, notaVotes: 6300 }
+    ]
+  },
+  'ward-mh-mumbai-14': {
+    id: 'ward-mh-mumbai-14',
+    name: 'Ward #14 (Bandra West & Khar Danda), BMC',
+    type: 'Municipal / Ward Electoral Division',
+    electionType: 'municipal',
+    municipalBody: 'Brihanmumbai Municipal Corporation (BMC)',
+    wardNumber: '14',
+    wardName: 'Bandra West, Khar Danda & Pali Hill',
+    state: 'Maharashtra',
+    district: 'Mumbai Suburban',
+    demographics: {
+      totalPopulation: 68000,
+      registeredVoters: 54200,
+      maleVoters: 28100,
+      femaleVoters: 26080,
+      otherVoters: 20,
+      genderRatio: 928,
+      literacyRate: 94.2,
+      urbanPercent: 100,
+      ruralPercent: 0,
+      ageGroups: [
+        { label: '18-25 (Students & Youth)', count: 10840, percentage: 20 },
+        { label: '26-35 (Tech, Finance & Creative)', count: 18428, percentage: 34 },
+        { label: '36-50 (Professionals & Residents)', count: 15176, percentage: 28 },
+        { label: '51-65 (Senior Professionals)', count: 6504, percentage: 12 },
+        { label: '65+ (Elders)', count: 3252, percentage: 6 }
+      ],
+      communitySegments: [
+        { name: 'Koli & Fisherman Coastal Villages (Danda)', percentage: 32, count: 17344 },
+        { name: 'Cosmopolitan & Christian Enclaves', percentage: 28, count: 15176 },
+        { name: 'General & Trader Communities', percentage: 24, count: 13008 },
+        { name: 'Slum & Civic Worker Pockets', percentage: 16, count: 8672 }
+      ]
+    },
+    electoralStructure: {
+      totalBooths: 58,
+      coveredBooths: 52,
+      partiallyCoveredBooths: 4,
+      uncoveredBooths: 2,
+      totalWards: 1,
+      totalZones: 3,
+      avgVotersPerBooth: 934,
+      zones: [
+        { id: 'zone-bmc-1', name: 'Khar Danda Fisherman Colony', wardsCount: 1, boothsCount: 20, coveredBooths: 18, voterCount: 18400, leadManager: 'Sanjay Koli', coveragePercent: 90 },
+        { id: 'zone-bmc-2', name: 'Hill Road & Pali Village', wardsCount: 1, boothsCount: 22, coveredBooths: 20, voterCount: 20200, leadManager: 'Rohan D\'Souza', coveragePercent: 91 },
+        { id: 'zone-bmc-3', name: 'Carter Road & Bandra Promenade', wardsCount: 1, boothsCount: 16, coveredBooths: 14, voterCount: 15600, leadManager: 'Vikram Joshi', coveragePercent: 88 }
+      ]
+    },
+    historicalResults: [
+      { year: 2017, winner: 'Swapna Mhatre (SS)', winnerVotes: 12840, winnerVoteShare: 46.2, runnerUp: 'Asif Zakaria (INC)', runnerUpVotes: 10920, runnerUpVoteShare: 39.3, margin: 1920, turnout: 51.4, notaVotes: 480 }
+    ]
+  },
+  'zp-bh-patna-12': {
+    id: 'zp-bh-patna-12',
+    name: 'Zilla Parishad Ward #12, Punpun',
+    type: 'Panchayat / Zilla Parishad Segment',
+    electionType: 'panchayat',
+    district: 'Patna District',
+    block: 'Punpun Block',
+    gramPanchayat: 'Gram Panchayat Punpun',
+    zillaParishadWard: 'Ward #12 (Punpun & Surrounding 4 Gram Panchayats)',
+    state: 'Bihar',
+    demographics: {
+      totalPopulation: 46000,
+      registeredVoters: 36800,
+      maleVoters: 19600,
+      femaleVoters: 17190,
+      otherVoters: 10,
+      genderRatio: 877,
+      literacyRate: 68.4,
+      urbanPercent: 12,
+      ruralPercent: 88,
+      ageGroups: [
+        { label: '18-25 (Rural Youth & First-Time)', count: 8832, percentage: 24 },
+        { label: '26-35 (Agrarian Workforce)', count: 11776, percentage: 32 },
+        { label: '36-50 (Farmer Households)', count: 10304, percentage: 28 },
+        { label: '51-65 (Village Elders)', count: 4048, percentage: 11 },
+        { label: '65+ (Seniors)', count: 1840, percentage: 5 }
+      ],
+      communitySegments: [
+        { name: 'OBC Small Farmers & Tillers', percentage: 48, count: 17664 },
+        { name: 'SC / ST Agricultural Labourers', percentage: 28, count: 10304 },
+        { name: 'General & Trader Families', percentage: 14, count: 5152 },
+        { name: 'Minorities & Others', percentage: 10, count: 3680 }
+      ]
+    },
+    electoralStructure: {
+      totalBooths: 42,
+      coveredBooths: 36,
+      partiallyCoveredBooths: 4,
+      uncoveredBooths: 2,
+      totalWards: 12,
+      totalZones: 2,
+      avgVotersPerBooth: 876,
+      zones: [
+        { id: 'zone-zp-1', name: 'Punpun North Gram Panchayat', wardsCount: 6, boothsCount: 22, coveredBooths: 19, voterCount: 19400, leadManager: 'Birendra Kumar', coveragePercent: 86 },
+        { id: 'zone-zp-2', name: 'Punpun South & Diara Villages', wardsCount: 6, boothsCount: 20, coveredBooths: 17, voterCount: 17400, leadManager: 'Sanjay Manjhi', coveragePercent: 85 }
+      ]
+    },
+    historicalResults: [
+      { year: 2021, winner: 'Rampravesh Paswan (IND)', winnerVotes: 8420, winnerVoteShare: 38.6, runnerUp: 'Dharmendra Kumar (IND)', runnerUpVotes: 6980, runnerUpVoteShare: 32.0, margin: 1440, turnout: 59.2, notaVotes: 320 }
+    ]
+  },
   'ac-dl-okhla-54': {
     id: 'ac-dl-okhla-54',
     name: 'Okhla Assembly Constituency (AC #54)',

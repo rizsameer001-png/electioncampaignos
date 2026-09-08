@@ -48,6 +48,12 @@ export const ROLE_PERMISSIONS = {
     'volunteers',
     'constituency-intel',
     'constituencies',
+    'booth-map-intel',
+    'booth-canvassing',
+    'electoral-data-hub',
+    'party-lifecycle',
+    'electoral-import',
+    'roll-ingestion',
     'crm',
     'cms',
     'public-pages-cms',
@@ -100,6 +106,12 @@ export const ROLE_PERMISSIONS = {
     'volunteers',
     'constituency-intel',
     'constituencies',
+    'booth-map-intel',
+    'booth-canvassing',
+    'electoral-data-hub',
+    'party-lifecycle',
+    'electoral-import',
+    'roll-ingestion',
     'crm',
     'cms',
     'public-pages-cms',
@@ -152,51 +164,37 @@ export const ROLE_PERMISSIONS = {
     'volunteers',
     'constituency-intel',
     'constituencies',
+    'booth-map-intel',
+    'booth-canvassing',
+    'electoral-data-hub',
+    'party-lifecycle',
+    'electoral-import',
+    'roll-ingestion',
     'analytics',
-    'settings',
     'public-services',
     'public-landing'
   ],
   volunteer: [
     'dashboard',
     'volunteer-dashboard',
-    'volunteer_dashboard',
     'volunteer-tasks',
-    'volunteer_tasks',
     'tasks',
     'volunteer-surveys',
-    'volunteer_surveys',
     'surveys',
     'volunteer-events',
-    'volunteer_events',
     'events',
     'volunteer-booth',
-    'volunteer_booth',
-    'booth',
     'my-booth',
     'volunteer-activity',
-    'volunteer_activity',
-    'activity',
     'field-activity',
     'volunteer-reports',
-    'volunteer_reports',
     'reports',
     'volunteer-profile',
-    'volunteer_profile',
     'profile',
-    'campaign-admin',
-    'campaign_admin',
-    'campaign-manager',
-    'campaign_manager',
-    'campaign-manager-hub',
-    'campaign-manager-os',
     'gps-tracking',
     'volunteer-gps',
     'field-tracking',
     'live-gps',
-    'electoral-heatmap',
-    'heatmap',
-    'district-heatmap',
     'field-telemetry',
     'telemetry',
     'field-map',
@@ -209,6 +207,8 @@ export const ROLE_PERMISSIONS = {
     'volunteers',
     'constituency-intel',
     'constituencies',
+    'booth-map-intel',
+    'booth-canvassing',
     'ai-hub',
     'public-services',
     'public-landing'
@@ -238,6 +238,8 @@ export const ROLE_PERMISSIONS = {
     'field-map',
     'constituency-intel',
     'constituencies',
+    'booth-map-intel',
+    'booth-canvassing',
     'ai-hub'
   ]
 };
@@ -262,12 +264,15 @@ export const FEATURE_PERMISSIONS = {
   cm_manage_candidate_profile: ['super_admin', 'admin', 'candidate'],
   cm_manage_candidate_approvals: ['super_admin', 'admin'],
   user_management_all: ['super_admin'],
+  user_management: ['super_admin'],
   admin_management: ['super_admin'],
   candidate_approval: ['super_admin', 'admin'],
   constituency_crud: ['super_admin', 'admin'],
   view_all_campaigns: ['super_admin', 'admin'],
   dashboard: ['super_admin', 'admin', 'candidate', 'volunteer'],
   own_campaign_dashboard: ['super_admin', 'admin', 'candidate'],
+  campaign_planner: ['super_admin', 'admin', 'candidate'],
+  readiness: ['super_admin', 'admin', 'candidate'],
   ai_tools_access: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
   volunteer_assignment: ['super_admin', 'admin', 'candidate'],
   action_task_assignments: ['super_admin', 'admin', 'candidate', 'volunteer'],
@@ -293,14 +298,31 @@ export const FEATURE_PERMISSIONS = {
   'booth-map-intel': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
   booth_mapping: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
   'booth-mapping': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+  booth_canvassing: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+  'booth-canvassing': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+  turnout_forecast: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+  'turnout-forecast': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
   constituency_intel: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
   'constituency-intel': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
   gps_tracking: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
   'gps-tracking': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
   financial_dashboard: ['super_admin', 'admin', 'candidate'],
   'financial-dashboard': ['super_admin', 'admin', 'candidate'],
-  field_telemetry: ['super_admin', 'admin', 'candidate'],
-  'field-telemetry': ['super_admin', 'admin', 'candidate'],
+  fundraising: ['super_admin', 'admin', 'candidate'],
+  field_telemetry: ['super_admin', 'admin'],
+  'field-telemetry': ['super_admin', 'admin'],
+  electoral_data_hub: ['super_admin', 'admin'],
+  'electoral-data-hub': ['super_admin', 'admin'],
+  party_lifecycle: ['super_admin', 'admin'],
+  'party-lifecycle': ['super_admin', 'admin'],
+  roll_ingestion: ['super_admin', 'admin'],
+  'roll-ingestion': ['super_admin', 'admin'],
+  electoral_import: ['super_admin', 'admin'],
+  'electoral-import': ['super_admin', 'admin'],
+  voter_bulk_import: ['super_admin', 'admin'],
+  'voter-bulk-import': ['super_admin', 'admin'],
+  bulk_csv_upload: ['super_admin', 'admin'],
+  'bulk-csv-upload': ['super_admin', 'admin'],
   booth_reporting: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
   public_interface_view: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
   system_settings: ['super_admin', 'admin'],
@@ -311,6 +333,8 @@ export const FEATURE_PERMISSIONS = {
   'cms-blogs': ['super_admin', 'admin'],
   'cms-policies': ['super_admin', 'admin'],
   'cms-faqs': ['super_admin', 'admin'],
+  contact_messages: ['super_admin', 'admin'],
+  subscribers: ['super_admin', 'admin'],
   db_connection_config: ['super_admin'],
   ai_usage_monitoring: ['super_admin', 'admin'],
   export_reports: ['super_admin', 'admin', 'candidate', 'public'],
@@ -362,6 +386,22 @@ export function checkPermission({ role = 'public', requiredView, requiredFeature
             canonicalId = 'campaign_manager_access';
           } else if (['booth_map_intel', 'booth-map-intel', 'constituency-intel', 'constituency_intel', 'constituencies', 'booth-mapping', 'booth_mapping', 'booth-intel', 'booths', 'constituency'].includes(normKey)) {
             canonicalId = 'booth_map_intel';
+          } else if (['field_telemetry', 'field-telemetry', 'telemetry', 'field-map'].includes(normKey)) {
+            canonicalId = 'field_telemetry';
+          } else if (['electoral_data_hub', 'electoral-data-hub', 'electoral-hub', 'electoral_data_admin'].includes(normKey)) {
+            canonicalId = 'electoral_data_hub';
+          } else if (['party_lifecycle', 'party-lifecycle', 'candidate-lifecycle', 'nominations'].includes(normKey)) {
+            canonicalId = 'party_lifecycle';
+          } else if (['roll_ingestion', 'roll-ingestion', 'electoral_import', 'electoral-import', 'electoral_bulk_import'].includes(normKey)) {
+            canonicalId = 'roll_ingestion';
+          } else if (['voter_bulk_import', 'voter-bulk-import', 'bulk_csv_upload', 'bulk-csv-upload'].includes(normKey)) {
+            canonicalId = 'voter_bulk_import';
+          } else if (['booth_canvassing', 'booth-canvassing', 'turnout_forecast', 'turnout-forecast', 'booth-forecast'].includes(normKey)) {
+            canonicalId = 'booth_canvassing';
+          } else if (['gps_tracking', 'gps-tracking', 'volunteer-gps', 'field-tracking', 'live-gps'].includes(normKey)) {
+            canonicalId = 'gps_tracking';
+          } else if (['electoral_heatmap', 'electoral-heatmap', 'heatmap', 'district-heatmap'].includes(normKey)) {
+            canonicalId = 'electoral_heatmap';
           } else if (['action_task_assignments', 'action-task-assignments', 'volunteer-tasks', 'volunteer_tasks', 'campaign_actions', 'campaign-actions'].includes(normKey)) {
             canonicalId = 'action_task_assignments';
           } else if (['voter_canvassing', 'voter-canvassing', 'voters', 'voter_database', 'voter-database', 'voter_status', 'voter-status', 'voter_canvassing_status'].includes(normKey)) {
@@ -394,15 +434,16 @@ export function checkPermission({ role = 'public', requiredView, requiredFeature
     }
   } catch (e) {}
 
-  if (requiredView) {
-    const permittedViews = ROLE_PERMISSIONS[role] || ROLE_PERMISSIONS.public;
-    if (!permittedViews.includes(requiredView)) return false;
-  }
-
   if (requiredFeature) {
     const permittedRoles = FEATURE_PERMISSIONS[requiredFeature] || [];
-    if (!permittedRoles.includes(role)) return false;
+    return permittedRoles.includes(role);
+  }
+
+  if (requiredView) {
+    const permittedViews = ROLE_PERMISSIONS[role] || ROLE_PERMISSIONS.public;
+    return permittedViews.includes(requiredView);
   }
 
   return true;
 }
+

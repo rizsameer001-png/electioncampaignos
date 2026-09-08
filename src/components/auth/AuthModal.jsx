@@ -1,9 +1,38 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { Vote, X, Mail, Lock, CheckCircle, AlertCircle, ShieldCheck, UserCheck, Users } from 'lucide-react';
+import {
+  Vote,
+  X,
+  Mail,
+  Lock,
+  CheckCircle,
+  CheckCircle2,
+  AlertCircle,
+  ShieldCheck,
+  UserCheck,
+  Users,
+  Eye,
+  EyeOff,
+  KeyRound,
+  ArrowLeft,
+  ArrowRight,
+  Send,
+  RefreshCw,
+  ExternalLink
+} from 'lucide-react';
+import {
+  validateEmail,
+  validateIndianMobile,
+  formatIndianMobile,
+  checkEmailUniqueness,
+  checkMobileUniqueness,
+  validateContactAndUniqueness
+} from '../../utils/validationUtils.js';
+import { ResetPasswordModal } from './ResetPasswordModal.jsx';
+import { resendResetEmailApi } from '../../services/api.js';
 
 export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candidate-signin' }) => {
-  const { login, registerCandidate, platformBranding } = useAuth();
+  const { login, registerCandidate, platformBranding, allUsers, forgotPassword } = useAuth();
   
   // Outer mode: 'candidate' vs 'system'
   const [authMode, setAuthMode] = useState('candidate'); // 'candidate' | 'system'
@@ -11,15 +40,71 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
   // Candidate sub-tab: 'signin' | 'signup'
   const [candidateTab, setCandidateTab] = useState('signin');
 
+  // Password visibility states
+  const [showCandidatePassword, setShowCandidatePassword] = useState(false);
+  const [showSystemPassword, setShowSystemPassword] = useState(false);
+  const [showRegPassword, setShowRegPassword] = useState(false);
+  const [showRegConfirmPassword, setShowRegConfirmPassword] = useState(false);
+
+  // Remember Me checkbox states (Unchecked by default)
+  const [rememberCandidate, setRememberCandidate] = useState(false);
+  const [rememberSystem, setRememberSystem] = useState(false);
+
+  // Password Reset Notice on login screens
+  const [passwordResetNotice, setPasswordResetNotice] = useState('');
+
+  // Forgot Password View State
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotLoading, setForgotLoading] = useState(false);
+  const [forgotSubmitted, setForgotSubmitted] = useState(false);
+  const [forgotMsg, setForgotMsg] = useState('');
+  const [forgotError, setForgotError] = useState('');
+  const [dispatchedResetLink, setDispatchedResetLink] = useState('');
+  const [dispatchedToken, setDispatchedToken] = useState('');
+  const [dispatchedDeliveryInfo, setDispatchedDeliveryInfo] = useState(null);
+  const [isResending, setIsResending] = useState(false);
+  const [resendStatus, setResendStatus] = useState('');
+
+  // Reset Password Modal Trigger
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [resetTokenForModal, setResetTokenForModal] = useState('');
+
   React.useEffect(() => {
+    // Check remembered preferences for candidate
+    const savedCandidateEmail = localStorage.getItem('campaign_os_remembered_candidate_email');
+    const isCandidateRemembered = localStorage.getItem('campaign_os_candidate_remember_me') === 'true';
+    if (isCandidateRemembered && savedCandidateEmail) {
+      setRememberCandidate(true);
+    } else {
+      setRememberCandidate(false);
+    }
+
+    // Check remembered preferences for system
+    const savedSystemEmail = localStorage.getItem('campaign_os_remembered_system_email');
+    const isSystemRemembered = localStorage.getItem('campaign_os_system_remember_me') === 'true';
+    if (isSystemRemembered && savedSystemEmail) {
+      setRememberSystem(true);
+    } else {
+      setRememberSystem(false);
+    }
+
     if (initialTab === 'candidate-signup') {
       setAuthMode('candidate');
       setCandidateTab('signup');
     } else if (initialTab === 'candidate-signin') {
       setAuthMode('candidate');
       setCandidateTab('signin');
+      if (isCandidateRemembered && savedCandidateEmail) {
+        setEmail(savedCandidateEmail);
+      }
     } else if (initialTab === 'system') {
       setAuthMode('system');
+      if (isSystemRemembered && savedSystemEmail) {
+        setEmail(savedSystemEmail);
+      }
+    } else if (initialTab === 'forgot-password') {
+      setShowForgotPassword(true);
     }
   }, [initialTab, isOpen]);
 
@@ -43,10 +128,10 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
   const [regSuccessMsg, setRegSuccessMsg] = useState('');
   const [regError, setRegError] = useState('');
+  const [regFieldErrors, setRegFieldErrors] = useState({});
 
   // Additional AUTH requirement state
   const [agreeTerms, setAgreeTerms] = useState(false);
-  const [rememberMe, setRememberMe] = useState(true);
   const [recaptchaVerified, setRecaptchaVerified] = useState(true);
   const [photoFile, setPhotoFile] = useState(null);
   
@@ -59,11 +144,6 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
   const [show2faStep, setShow2faStep] = useState(false);
   const [twoFaCode, setTwoFaCode] = useState('849201');
 
-  // Forgot Password Modal State
-  const [showForgotPassword, setShowForgotPassword] = useState(false);
-  const [forgotEmail, setForgotEmail] = useState('');
-  const [forgotMsg, setForgotMsg] = useState('');
-
   if (!isOpen) return null;
 
   const brandName = platformBranding?.brandName || 'AI Campaign OS';
@@ -74,13 +154,125 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
     return regex.test(pass);
   };
 
+  const handleForgotPasswordSubmit = async (e) => {
+    e.preventDefault();
+    setForgotError('');
+    setForgotMsg('');
+    setDispatchedResetLink('');
+    setDispatchedToken('');
+
+    const targetEmail = forgotEmail.trim().toLowerCase();
+    if (!targetEmail || !validateEmail(targetEmail)) {
+      setForgotError('Please enter a valid email address.');
+      return;
+    }
+
+    setForgotLoading(true);
+    setResendStatus('');
+    try {
+      const activeRole = authMode === 'candidate' ? 'candidate' : systemRole;
+      const res = await forgotPassword(targetEmail, activeRole);
+      
+      setForgotSubmitted(true);
+      // Safe, anti-enumeration response message
+      setForgotMsg(res.message || 'If an account exists for this email, a password reset link has been sent.');
+      
+      // If dev / mock preview link is returned, save for interactive testing
+      if (res.previewResetLink) {
+        setDispatchedResetLink(res.previewResetLink);
+      }
+      if (res.rawToken) {
+        setDispatchedToken(res.rawToken);
+      }
+      setDispatchedDeliveryInfo({
+        sentViaSmtp: !!res.sentViaSmtp,
+        smtpMessageId: res.smtpMessageId || null,
+        smtpResponse: res.smtpResponse || null,
+        smtpError: res.smtpError || null,
+        targetEmail: res.targetEmail || targetEmail,
+        candidateName: res.candidateName || ''
+      });
+    } catch (err) {
+      setForgotError(err.message || 'Failed to process password reset request.');
+    } finally {
+      setForgotLoading(false);
+    }
+  };
+
+  const handleResendResetEmail = async () => {
+    const targetEmail = (forgotEmail || '').trim().toLowerCase();
+    if (!targetEmail) return;
+    setIsResending(true);
+    setResendStatus('');
+    try {
+      const res = await resendResetEmailApi({
+        email: targetEmail,
+        token: dispatchedToken,
+        portalType: authMode === 'candidate' ? 'candidate' : systemRole
+      });
+      if (res.success) {
+        setDispatchedDeliveryInfo(prev => ({
+          ...prev,
+          sentViaSmtp: true,
+          smtpMessageId: res.messageId,
+          smtpResponse: res.smtpResponse,
+          smtpError: null
+        }));
+        setResendStatus(`✅ Live email delivered to ${targetEmail} via Gmail SMTP! (Message ID: ${res.messageId || 'OK'})`);
+      } else {
+        setResendStatus(`⚠️ Delivery issue: ${res.error || 'Check SMTP configuration'}`);
+      }
+    } catch (err) {
+      setResendStatus(`⚠️ Delivery failed: ${err.message}`);
+    } finally {
+      setIsResending(false);
+    }
+  };
+
+  const handleOpenResetPasswordModal = (tokenToUse) => {
+    const activeToken = tokenToUse || dispatchedToken;
+    if (activeToken) {
+      setResetTokenForModal(activeToken);
+      setShowResetModal(true);
+    }
+  };
+
+  const handleResetSuccessRedirect = (targetRole, emailMasked) => {
+    setShowResetModal(false);
+    setShowForgotPassword(false);
+    setForgotSubmitted(false);
+    setForgotMsg('');
+    setForgotEmail('');
+    setPassword('');
+    setPasswordResetNotice('Your password has been changed successfully. Please log in with your new credentials.');
+
+    if (targetRole === 'candidate') {
+      setAuthMode('candidate');
+      setCandidateTab('signin');
+    } else {
+      setAuthMode('system');
+      if (targetRole) {
+        setSystemRole(targetRole);
+      }
+    }
+  };
+
   const handleCandidateLoginSubmit = async (e) => {
     e.preventDefault();
     setLoginError('');
     setLoading(true);
     try {
-      const res = await login(email, 'candidate');
+      const res = await login(email, 'candidate', password);
       if (res) {
+        // Securely handle Remember Me preference (persist/clear identifier preference, NEVER raw passwords)
+        if (rememberCandidate) {
+          localStorage.setItem('campaign_os_remembered_candidate_email', email.trim());
+          localStorage.setItem('campaign_os_candidate_remember_me', 'true');
+        } else {
+          localStorage.removeItem('campaign_os_remembered_candidate_email');
+          localStorage.removeItem('campaign_os_candidate_remember_me');
+        }
+
         if (onLoginSuccess) onLoginSuccess('candidate', typeof res === 'object' ? res : null);
         onClose();
       } else {
@@ -105,8 +297,17 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
 
     setLoading(true);
     try {
-      const res = await login(email, systemRole);
+      const res = await login(email, systemRole, password);
       if (res) {
+        // Securely handle Remember Me preference (persist/clear identifier preference, NEVER raw passwords)
+        if (rememberSystem) {
+          localStorage.setItem('campaign_os_remembered_system_email', email.trim());
+          localStorage.setItem('campaign_os_system_remember_me', 'true');
+        } else {
+          localStorage.removeItem('campaign_os_remembered_system_email');
+          localStorage.removeItem('campaign_os_system_remember_me');
+        }
+
         if (onLoginSuccess) onLoginSuccess(systemRole, typeof res === 'object' ? res : null);
         onClose();
       } else {
@@ -127,8 +328,17 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
     }
     setLoading(true);
     try {
-      const res = await login(email, systemRole);
+      const res = await login(email, systemRole, password);
       if (res) {
+        // Securely handle Remember Me preference on successful 2FA
+        if (rememberSystem) {
+          localStorage.setItem('campaign_os_remembered_system_email', email.trim());
+          localStorage.setItem('campaign_os_system_remember_me', 'true');
+        } else {
+          localStorage.removeItem('campaign_os_remembered_system_email');
+          localStorage.removeItem('campaign_os_system_remember_me');
+        }
+
         setShow2faStep(false);
         if (onLoginSuccess) onLoginSuccess(systemRole, typeof res === 'object' ? res : null);
         onClose();
@@ -146,6 +356,22 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
     e.preventDefault();
     setRegError('');
     setRegSuccessMsg('');
+    setRegFieldErrors({});
+
+    // Validate Contact Details & Uniqueness
+    const validationRes = validateContactAndUniqueness({
+      email: regEmail,
+      phone: regPhone,
+      userPool: allUsers,
+      isEmailRequired: true,
+      isPhoneRequired: true
+    });
+
+    if (!validationRes.isValid) {
+      setRegFieldErrors(validationRes.errors);
+      setRegError(validationRes.errors.email || validationRes.errors.phone || 'Please resolve validation errors.');
+      return;
+    }
 
     if (!agreeTerms) {
       setRegError('You must agree to the Terms of Service and Privacy Policy.');
@@ -176,30 +402,28 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
     setLoading(true);
     setShowOtpStep(false);
     try {
+      const formattedPhone = formatIndianMobile(regPhone) || regPhone;
       const res = await registerCandidate({
         name: regName,
-        email: regEmail,
-        phone: regPhone,
+        email: regEmail.trim().toLowerCase(),
+        phone: formattedPhone,
         state: regState,
         constituencyName: regConstituency,
-        party: regParty
+        party: regParty,
+        password: regPassword
       });
 
       if (res.success) {
-        setRegSuccessMsg(res.message);
+        setRegSuccessMsg(
+          `Candidate registration submitted for "${regName}" (${regConstituency})! Your account status is PENDING SUPERADMIN APPROVAL. An email confirmation has been sent to ${regEmail}. Candidate logins remain locked until verified and approved by the SuperAdmin.`
+        );
         setRegName('');
         setRegEmail('');
         setRegPhone('');
         setRegPassword('');
         setRegConfirmPassword('');
         setAgreeTerms(false);
-        
-        // Auto log in new candidate
-        const loginSuccess = await login(res.user?.email || regEmail, 'candidate');
-        if (loginSuccess) {
-          if (onLoginSuccess) onLoginSuccess('candidate');
-          onClose();
-        }
+        setRegFieldErrors({});
       } else {
         setRegError(res.message);
       }
@@ -213,12 +437,13 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
   const handleSelectSystemRole = (roleKey) => {
     setSystemRole(roleKey);
     setLoginError('');
+    setPassword('Password@123');
     if (roleKey === 'super_admin') {
       setEmail('superadmin@aielection.in');
     } else if (roleKey === 'admin') {
       setEmail('admin@aielection.in');
     } else if (roleKey === 'volunteer') {
-      setEmail('aarav.vns@volunteers.in');
+      setEmail('rahul.kumar@campaign.in');
     }
   };
 
@@ -336,6 +561,16 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                     </div>
                   </div>
 
+                  {passwordResetNotice && (
+                    <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-start space-x-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-bold block">Password Changed Successfully</span>
+                        <span className="text-[11px] text-emerald-700">{passwordResetNotice}</span>
+                      </div>
+                    </div>
+                  )}
+
                   {loginError && (
                     <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 flex items-center space-x-2">
                       <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
@@ -344,47 +579,94 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                   )}
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Candidate Email Address</label>
+                    <label htmlFor="candidate-email" className="block text-xs font-bold text-slate-700 mb-1">
+                      Candidate Email Address
+                    </label>
                     <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                      <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
+                        id="candidate-email"
                         type="email"
                         required
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden"
+                        className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden transition-all"
                         placeholder="ananya.verma@campaign.in"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Password</label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label htmlFor="candidate-password" className="block text-xs font-bold text-slate-700">
+                        Password
+                      </label>
+                      <button
+                        type="button"
+                        id="candidate-forgot-password-link"
+                        onClick={() => {
+                          setForgotEmail(email || '');
+                          setShowForgotPassword(true);
+                          setForgotSubmitted(false);
+                          setForgotMsg('');
+                          setForgotError('');
+                        }}
+                        className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer transition-colors"
+                      >
+                        Forgot Password?
+                      </button>
+                    </div>
                     <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                      <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
-                        type="password"
+                        id="candidate-password"
+                        type={showCandidatePassword ? 'text' : 'password'}
                         required
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden"
+                        className="w-full pl-9 pr-10 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden transition-all"
                         placeholder="••••••••"
                       />
+                      <button
+                        type="button"
+                        id="candidate-password-toggle-btn"
+                        onClick={() => setShowCandidatePassword((prev) => !prev)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 focus:text-blue-600 focus:outline-hidden p-1 rounded-md transition-colors"
+                        title={showCandidatePassword ? 'Hide password' : 'Show password'}
+                        aria-label={showCandidatePassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showCandidatePassword ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
                     </div>
                   </div>
 
-                  {/* Demo fill candidate helper */}
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-slate-500">Need demo login?</span>
+                  {/* Remember Me & Demo Fill row */}
+                  <div className="flex items-center justify-between pt-0.5">
+                    <label htmlFor="candidate-remember-me" className="flex items-center space-x-2 text-xs font-semibold text-slate-700 cursor-pointer select-none group">
+                      <input
+                        id="candidate-remember-me"
+                        type="checkbox"
+                        checked={rememberCandidate}
+                        onChange={(e) => setRememberCandidate(e.target.checked)}
+                        className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-2 focus:ring-blue-500 focus:ring-offset-0 cursor-pointer transition-colors"
+                      />
+                      <span className="group-hover:text-slate-900 transition-colors">Remember me</span>
+                    </label>
+
                     <button
                       type="button"
+                      id="candidate-fill-demo-btn"
                       onClick={() => {
                         setEmail('ananya.verma@campaign.in');
                         setPassword('Password@123');
                       }}
-                      className="text-blue-600 font-bold hover:underline"
+                      className="text-[11px] text-blue-600 hover:text-blue-700 font-bold hover:underline transition-colors"
                     >
-                      Fill Demo Candidate (Dr. Ananya Verma)
+                      Fill Demo Candidate
                     </button>
                   </div>
 
@@ -425,9 +707,35 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                   )}
 
                   {regSuccessMsg && (
-                    <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center space-x-2">
-                      <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span>{regSuccessMsg}</span>
+                    <div className="p-4 bg-amber-50/90 border border-amber-300 rounded-2xl text-xs text-amber-950 space-y-2.5 shadow-sm animate-in fade-in zoom-in-95 duration-200">
+                      <div className="flex items-center space-x-2 text-amber-900 font-black">
+                        <span className="w-6 h-6 rounded-full bg-amber-200 flex items-center justify-center text-amber-900 text-xs">⏳</span>
+                        <span className="text-sm">Candidate Registration Submitted</span>
+                      </div>
+                      <p className="text-xs text-amber-900 leading-relaxed font-medium">
+                        {regSuccessMsg}
+                      </p>
+                      <div className="p-2.5 bg-white/80 rounded-xl border border-amber-200 text-[11px] text-slate-700 space-y-1">
+                        <div className="flex items-center space-x-1.5 font-bold text-slate-900">
+                          <Mail className="w-3.5 h-3.5 text-blue-600" />
+                          <span>Check your inbox for registration receipt & next steps.</span>
+                        </div>
+                        <p className="text-slate-600">
+                          SuperAdmin HQ has received your candidate nomination. Once verified, you will receive your official clearance email to access your campaign workspace.
+                        </p>
+                      </div>
+                      <div className="pt-1 flex space-x-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCandidateTab('signin');
+                            setRegSuccessMsg('');
+                          }}
+                          className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-xs"
+                        >
+                          Go to Candidate Sign In →
+                        </button>
+                      </div>
                     </div>
                   )}
 
@@ -439,36 +747,125 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                         type="text"
                         required
                         value={regName}
-                        onChange={(e) => setRegName(e.target.value)}
-                        className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500 outline-hidden"
+                        onChange={(e) => {
+                          setRegName(e.target.value);
+                          if (regFieldErrors.name) setRegFieldErrors(prev => ({ ...prev, name: null }));
+                        }}
+                        className={`w-full px-3 py-1.5 bg-slate-50 border rounded-lg text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500 outline-hidden ${
+                          regFieldErrors.name ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
+                        }`}
                         placeholder="Dr. Ananya Verma"
                       />
+                      {regFieldErrors.name && (
+                        <p className="text-[10px] text-rose-600 font-bold mt-1 flex items-center space-x-1">
+                          <AlertCircle className="w-3 h-3 inline shrink-0" />
+                          <span>{regFieldErrors.name}</span>
+                        </p>
+                      )}
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-0.5">Email Address *</label>
+                      <div className="flex items-center justify-between mb-0.5">
+                        <label className="block text-[11px] font-bold text-slate-700">Email Address *</label>
+                        {regEmail && !regFieldErrors.email && (
+                          <span className="text-[9px] font-bold text-emerald-600 flex items-center space-x-0.5">
+                            <CheckCircle2 className="w-2.5 h-2.5" />
+                            <span>Valid & Unique</span>
+                          </span>
+                        )}
+                      </div>
                       <input
                         type="email"
                         required
                         value={regEmail}
-                        onChange={(e) => setRegEmail(e.target.value)}
-                        className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500 outline-hidden"
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setRegEmail(val);
+                          if (!val) {
+                            setRegFieldErrors(prev => ({ ...prev, email: 'Email is required' }));
+                          } else {
+                            const valRes = validateEmail(val, true);
+                            if (!valRes.isValid) {
+                              setRegFieldErrors(prev => ({ ...prev, email: valRes.error }));
+                            } else {
+                              const uniqueRes = checkEmailUniqueness(val, allUsers);
+                              if (!uniqueRes.isUnique) {
+                                setRegFieldErrors(prev => ({ ...prev, email: uniqueRes.error }));
+                              } else {
+                                setRegFieldErrors(prev => ({ ...prev, email: null }));
+                              }
+                            }
+                          }
+                        }}
+                        className={`w-full px-3 py-1.5 bg-slate-50 border rounded-lg text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500 outline-hidden ${
+                          regFieldErrors.email ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
+                        }`}
                         placeholder="candidate@campaign.in"
                       />
+                      {regFieldErrors.email ? (
+                        <p className="text-[10px] text-rose-600 font-bold mt-1 flex items-center space-x-1">
+                          <AlertCircle className="w-3 h-3 inline shrink-0" />
+                          <span>{regFieldErrors.email}</span>
+                        </p>
+                      ) : (
+                        <p className="text-[9px] text-slate-400 mt-0.5">Unique candidate login email</p>
+                      )}
                     </div>
                   </div>
 
                   {/* Field Row 2: Phone & State */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-0.5">Phone Number *</label>
+                      <div className="flex items-center justify-between mb-0.5">
+                        <label className="block text-[11px] font-bold text-slate-700">Phone Number (+91) *</label>
+                        {regPhone && !regFieldErrors.phone && (
+                          <span className="text-[9px] font-bold text-emerald-600 flex items-center space-x-0.5">
+                            <CheckCircle2 className="w-2.5 h-2.5" />
+                            <span>Valid & Unique</span>
+                          </span>
+                        )}
+                      </div>
                       <input
                         type="tel"
                         required
                         value={regPhone}
-                        onChange={(e) => setRegPhone(e.target.value)}
-                        className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500 outline-hidden"
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setRegPhone(val);
+                          if (!val) {
+                            setRegFieldErrors(prev => ({ ...prev, phone: 'Phone is required' }));
+                          } else {
+                            const valRes = validateIndianMobile(val, true);
+                            if (!valRes.isValid) {
+                              setRegFieldErrors(prev => ({ ...prev, phone: valRes.error }));
+                            } else {
+                              const uniqueRes = checkMobileUniqueness(val, allUsers);
+                              if (!uniqueRes.isUnique) {
+                                setRegFieldErrors(prev => ({ ...prev, phone: uniqueRes.error }));
+                              } else {
+                                setRegFieldErrors(prev => ({ ...prev, phone: null }));
+                              }
+                            }
+                          }
+                        }}
+                        onBlur={() => {
+                          if (regPhone) {
+                            const fmt = formatIndianMobile(regPhone);
+                            if (fmt && fmt !== regPhone) setRegPhone(fmt);
+                          }
+                        }}
+                        className={`w-full px-3 py-1.5 bg-slate-50 border rounded-lg text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500 outline-hidden ${
+                          regFieldErrors.phone ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
+                        }`}
                         placeholder="+91 98765 43210"
                       />
+                      {regFieldErrors.phone ? (
+                        <p className="text-[10px] text-rose-600 font-bold mt-1 flex items-center space-x-1">
+                          <AlertCircle className="w-3 h-3 inline shrink-0" />
+                          <span>{regFieldErrors.phone}</span>
+                        </p>
+                      ) : (
+                        <p className="text-[9px] text-slate-400 mt-0.5">10-digit Indian mobile starting with 6-9</p>
+                      )}
                     </div>
                     <div>
                       <label className="block text-[11px] font-bold text-slate-700 mb-0.5">State / UT *</label>
@@ -532,26 +929,52 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                   {/* Password & Confirm Password */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-0.5">Password *</label>
-                      <input
-                        type="password"
-                        required
-                        value={regPassword}
-                        onChange={(e) => setRegPassword(e.target.value)}
-                        className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500 outline-hidden"
-                        placeholder="Min 8 chars, Upper, Number"
-                      />
+                      <label htmlFor="reg-password" className="block text-[11px] font-bold text-slate-700 mb-0.5">Password *</label>
+                      <div className="relative">
+                        <input
+                          id="reg-password"
+                          type={showRegPassword ? 'text' : 'password'}
+                          required
+                          value={regPassword}
+                          onChange={(e) => setRegPassword(e.target.value)}
+                          className="w-full pl-3 pr-8 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500 outline-hidden"
+                          placeholder="Min 8 chars, Upper, Number"
+                        />
+                        <button
+                          type="button"
+                          id="reg-password-toggle-btn"
+                          onClick={() => setShowRegPassword((prev) => !prev)}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 focus:outline-hidden p-0.5 rounded transition-colors"
+                          title={showRegPassword ? 'Hide password' : 'Show password'}
+                          aria-label={showRegPassword ? 'Hide password' : 'Show password'}
+                        >
+                          {showRegPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-0.5">Confirm Password *</label>
-                      <input
-                        type="password"
-                        required
-                        value={regConfirmPassword}
-                        onChange={(e) => setRegConfirmPassword(e.target.value)}
-                        className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500 outline-hidden"
-                        placeholder="Confirm password"
-                      />
+                      <label htmlFor="reg-confirm-password" className="block text-[11px] font-bold text-slate-700 mb-0.5">Confirm Password *</label>
+                      <div className="relative">
+                        <input
+                          id="reg-confirm-password"
+                          type={showRegConfirmPassword ? 'text' : 'password'}
+                          required
+                          value={regConfirmPassword}
+                          onChange={(e) => setRegConfirmPassword(e.target.value)}
+                          className="w-full pl-3 pr-8 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500 outline-hidden"
+                          placeholder="Confirm password"
+                        />
+                        <button
+                          type="button"
+                          id="reg-confirm-password-toggle-btn"
+                          onClick={() => setShowRegConfirmPassword((prev) => !prev)}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 focus:outline-hidden p-0.5 rounded transition-colors"
+                          title={showRegConfirmPassword ? 'Hide password' : 'Show password'}
+                          aria-label={showRegConfirmPassword ? 'Hide password' : 'Show password'}
+                        >
+                          {showRegConfirmPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
                     </div>
                   </div>
 
@@ -750,6 +1173,16 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                 </button>
               </div>
 
+              {passwordResetNotice && (
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-start space-x-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-bold block">Password Changed Successfully</span>
+                    <span className="text-[11px] text-emerald-700">{passwordResetNotice}</span>
+                  </div>
+                </div>
+              )}
+
               {loginError && (
                 <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 flex items-center space-x-2">
                   <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
@@ -759,34 +1192,85 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
 
               <form onSubmit={handleSystemLoginSubmit} className="space-y-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                  <label htmlFor="system-email" className="block text-xs font-bold text-slate-700 mb-1">
                     System Email ({systemRole.replace('_', ' ').toUpperCase()})
                   </label>
                   <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
+                      id="system-email"
                       type="email"
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-purple-500 outline-hidden"
+                      className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-hidden transition-all"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">System Password</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label htmlFor="system-password" className="block text-xs font-bold text-slate-700">
+                      System Password
+                    </label>
+                    <button
+                      type="button"
+                      id="system-forgot-password-link"
+                      onClick={() => {
+                        setForgotEmail(email || '');
+                        setShowForgotPassword(true);
+                        setForgotSubmitted(false);
+                        setForgotMsg('');
+                        setForgotError('');
+                      }}
+                      className="text-[11px] font-semibold text-purple-600 hover:text-purple-700 hover:underline cursor-pointer transition-colors"
+                    >
+                      Forgot Password?
+                    </button>
+                  </div>
                   <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
-                      type="password"
+                      id="system-password"
+                      type={showSystemPassword ? 'text' : 'password'}
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-purple-500 outline-hidden"
+                      className="w-full pl-9 pr-10 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-hidden transition-all"
                       placeholder="••••••••"
                     />
+                    <button
+                      type="button"
+                      id="system-password-toggle-btn"
+                      onClick={() => setShowSystemPassword((prev) => !prev)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 focus:text-purple-600 focus:outline-hidden p-1 rounded-md transition-colors"
+                      title={showSystemPassword ? 'Hide password' : 'Show password'}
+                      aria-label={showSystemPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showSystemPassword ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
                   </div>
+                </div>
+
+                {/* Remember Me row for System */}
+                <div className="flex items-center justify-between pt-0.5">
+                  <label htmlFor="system-remember-me" className="flex items-center space-x-2 text-xs font-semibold text-slate-700 cursor-pointer select-none group">
+                    <input
+                      id="system-remember-me"
+                      type="checkbox"
+                      checked={rememberSystem}
+                      onChange={(e) => setRememberSystem(e.target.checked)}
+                      className="w-4 h-4 rounded border-slate-300 text-purple-600 focus:ring-2 focus:ring-purple-500 focus:ring-offset-0 cursor-pointer transition-colors"
+                    />
+                    <span className="group-hover:text-slate-900 transition-colors">Remember me</span>
+                  </label>
+                  <span className="text-[11px] font-semibold text-slate-400">
+                    {systemRole === 'super_admin' ? 'SuperAdmin HQ' : systemRole === 'admin' ? 'Campaign Admin' : 'Field Volunteer'}
+                  </span>
                 </div>
 
                 <button
@@ -831,8 +1315,258 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
               </form>
             </div>
           )}
+          {/* ==================================================================== */}
+          {/* FORGOT PASSWORD OVERLAY / VIEW FOR ALL USERS (AUTH-PWD-001)         */}
+          {/* ==================================================================== */}
+          {showForgotPassword && (
+            <div className="absolute inset-0 bg-white z-40 flex flex-col animate-in fade-in zoom-in-95 duration-150 p-5 overflow-y-auto">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowForgotPassword(false);
+                    setForgotSubmitted(false);
+                    setForgotMsg('');
+                    setForgotError('');
+                  }}
+                  className="flex items-center space-x-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 transition-colors"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>Back to Sign In</span>
+                </button>
+                <span className="px-2 py-0.5 bg-blue-50 text-blue-700 text-[11px] font-bold rounded-full border border-blue-200">
+                  {authMode === 'candidate' ? 'Candidate Portal' : `System Role: ${systemRole.replace('_', ' ').toUpperCase()}`}
+                </span>
+              </div>
+
+              <div className="space-y-4 max-w-sm mx-auto w-full">
+                <div className="text-center space-y-1">
+                  <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto mb-2 border border-blue-100 shadow-xs">
+                    <KeyRound className="w-6 h-6" />
+                  </div>
+                  <h4 className="text-base font-black text-slate-900">Forgot Your Password?</h4>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    Enter your registered email address below. We'll send a secure, single-use password reset link to verify your identity and set a new password.
+                  </p>
+                </div>
+
+                {forgotError && (
+                  <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 flex items-center space-x-2 animate-in fade-in">
+                    <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+                    <span>{forgotError}</span>
+                  </div>
+                )}
+
+                {/* Safe Anti-Enumeration Confirmation Banner */}
+                {forgotSubmitted && (
+                  <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 space-y-3 animate-in fade-in">
+                    <div className="flex items-start space-x-2.5">
+                      <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                      <div className="space-y-1 w-full">
+                        <span className="font-bold text-sm block text-emerald-950">Reset Instructions Sent</span>
+                        <p className="text-emerald-800 text-[11px] leading-relaxed">
+                          {forgotMsg || 'If an account exists for this email, a password reset link has been sent.'}
+                        </p>
+                        <div className="text-[11px] font-semibold text-emerald-900 flex items-center space-x-1.5 pt-0.5">
+                          <span className="text-emerald-700">Recipient:</span>
+                          <span className="font-mono bg-emerald-100/90 text-emerald-950 px-2 py-0.5 rounded border border-emerald-200 text-[11px] font-bold">
+                            {forgotEmail}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Live SMTP Dispatch Status */}
+                    {dispatchedDeliveryInfo && (
+                      <div className="p-2.5 bg-white/90 border border-emerald-300 rounded-lg space-y-1.5 shadow-2xs">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-bold text-slate-700 flex items-center space-x-1.5">
+                            <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                            <span>Live Gmail SMTP Status:</span>
+                          </span>
+                          {dispatchedDeliveryInfo.sentViaSmtp ? (
+                            <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full font-bold text-[10px] flex items-center space-x-1 border border-emerald-200">
+                              <span>✅ Dispatched to Inbox</span>
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 bg-amber-100 text-amber-800 rounded-full font-bold text-[10px] border border-amber-200">
+                              {dispatchedDeliveryInfo.smtpError ? 'SMTP Notice' : 'Ready to Send'}
+                            </span>
+                          )}
+                        </div>
+
+                        {dispatchedDeliveryInfo.sentViaSmtp && (
+                          <div className="text-[10px] text-slate-600 space-y-0.5 bg-slate-50 p-2 rounded border border-slate-100">
+                            <div><span className="font-semibold text-slate-500">Relay:</span> smtp.gmail.com:587 (TLS / STARTTLS)</div>
+                            {dispatchedDeliveryInfo.smtpMessageId && (
+                              <div className="truncate"><span className="font-semibold text-slate-500">Message-ID:</span> <span className="font-mono text-emerald-700">{dispatchedDeliveryInfo.smtpMessageId}</span></div>
+                            )}
+                          </div>
+                        )}
+
+                        {dispatchedDeliveryInfo.smtpError && (
+                          <div className="text-[10px] text-amber-800 bg-amber-50 p-2 rounded border border-amber-200">
+                            <span>SMTP Note: {dispatchedDeliveryInfo.smtpError}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Interactive Dev Preview / Test Link */}
+                    {dispatchedToken && (
+                      <div className="pt-2 border-t border-emerald-200/80 space-y-2">
+                        <div className="flex items-center justify-between text-[11px] text-emerald-900 font-semibold">
+                          <span>🧪 Test Link Simulation:</span>
+                          <span className="text-[10px] bg-emerald-200/60 text-emerald-900 px-1.5 py-0.5 rounded font-mono">15m TTL</span>
+                        </div>
+                        <button
+                          type="button"
+                          id="preview-open-reset-modal-btn"
+                          onClick={() => handleOpenResetPasswordModal(dispatchedToken)}
+                          className="w-full py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-lg text-xs shadow-xs transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
+                        >
+                          <span>Open Password Reset Form Now</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Direct Resend / Dispatch via Gmail SMTP */}
+                    <div className="pt-1 border-t border-emerald-200/60 space-y-1">
+                      <button
+                        type="button"
+                        id="resend-reset-email-btn"
+                        onClick={handleResendResetEmail}
+                        disabled={isResending}
+                        className="w-full py-2 px-3 bg-white hover:bg-slate-50 text-slate-800 font-bold rounded-lg text-[11px] border border-slate-300 shadow-2xs transition-all flex items-center justify-center space-x-1.5 cursor-pointer disabled:opacity-60"
+                      >
+                        {isResending ? (
+                          <>
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-600" />
+                            <span>Transmitting via Gmail SMTP...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Send className="w-3.5 h-3.5 text-blue-600" />
+                            <span>Send / Re-send Email to {forgotEmail || 'Candidate'} (Gmail SMTP)</span>
+                          </>
+                        )}
+                      </button>
+                      {resendStatus && (
+                        <p className="text-[10px] text-center font-semibold pt-1 text-slate-700 animate-in fade-in">
+                          {resendStatus}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {!forgotSubmitted && (
+                  <form onSubmit={handleForgotPasswordSubmit} className="space-y-3.5">
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label htmlFor="forgot-email-input" className="block text-xs font-bold text-slate-700">
+                          Registered Email Address <span className="text-red-500">*</span>
+                        </label>
+                      </div>
+
+                      <div className="relative">
+                        <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          id="forgot-email-input"
+                          type="email"
+                          required
+                          value={forgotEmail}
+                          onChange={(e) => setForgotEmail(e.target.value)}
+                          className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden transition-all"
+                          placeholder={authMode === 'candidate' ? 'aftabsyyed007@gmail.com' : 'registered.email@aielection.in'}
+                        />
+                      </div>
+
+                      {/* Quick Fill Demo Candidates */}
+                      <div className="mt-2 pt-2 border-t border-slate-100">
+                        <span className="text-[10px] font-semibold text-slate-400 block mb-1.5">
+                          Quick-Select Registered Accounts:
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setForgotEmail('aftabsyyed007@gmail.com')}
+                            className="text-[10px] font-medium bg-blue-50 hover:bg-blue-100 text-blue-700 px-2 py-1 rounded-md border border-blue-200/60 transition-colors cursor-pointer"
+                          >
+                            Candidate: aftabsyyed007@gmail.com
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setForgotEmail('ananya.verma@campaign.in')}
+                            className="text-[10px] font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 px-2 py-1 rounded-md border border-slate-200 transition-colors cursor-pointer"
+                          >
+                            Candidate: ananya.verma@campaign.in
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setForgotEmail('superadmin@aielection.in')}
+                            className="text-[10px] font-medium bg-purple-50 hover:bg-purple-100 text-purple-700 px-2 py-1 rounded-md border border-purple-200/60 transition-colors cursor-pointer"
+                          >
+                            SuperAdmin: superadmin@aielection.in
+                          </button>
+                        </div>
+                      </div>
+
+                      <span className="text-[10px] text-slate-400 block mt-2">
+                        Works for Candidate, SuperAdmin, Admin, Volunteer & Campaign Manager accounts.
+                      </span>
+                    </div>
+
+                    <button
+                      type="submit"
+                      id="send-reset-link-btn"
+                      disabled={forgotLoading}
+                      className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-xs transition-all disabled:opacity-50 flex items-center justify-center space-x-1.5 cursor-pointer"
+                    >
+                      {forgotLoading ? (
+                        <>
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          <span>Dispatching Reset Link via SMTP...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Send className="w-3.5 h-3.5" />
+                          <span>Send Password Reset Link</span>
+                        </>
+                      )}
+                    </button>
+                  </form>
+                )}
+
+                <div className="pt-2 text-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowForgotPassword(false);
+                      setForgotSubmitted(false);
+                      setForgotMsg('');
+                      setForgotError('');
+                    }}
+                    className="text-xs font-bold text-slate-500 hover:text-slate-800 transition-colors"
+                  >
+                    Cancel & Return to Login
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
         </div>
       </div>
+
+      {/* Embedded Reset Password Modal Component */}
+      <ResetPasswordModal
+        isOpen={showResetModal}
+        token={resetTokenForModal}
+        onClose={() => setShowResetModal(false)}
+        onSuccessLoginRedirect={handleResetSuccessRedirect}
+      />
     </div>
   );
 };

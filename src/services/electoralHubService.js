@@ -28,6 +28,11 @@ export const electoralHubService = {
     return await fetchJson('/api/electoral/national-summary');
   },
 
+  // 1b. Electoral Data Health Dashboard (State -> District -> PC -> AC -> Ward -> Booth)
+  async getDataHealthDashboard() {
+    return await fetchJson('/api/electoral/data-health');
+  },
+
   // 2. Roll Versions & Delimitation Metadata
   async getRollVersions() {
     return await fetchJson('/api/electoral/roll-versions');
@@ -78,8 +83,41 @@ export const electoralHubService = {
     const query = new URLSearchParams();
     if (params.acId) query.append('acId', params.acId);
     if (params.districtId) query.append('districtId', params.districtId);
+    if (params.municipalBodyId) query.append('municipalBodyId', params.municipalBodyId);
 
     return await fetchJson(`/api/electoral/wards?${query.toString()}`);
+  },
+
+  // 8b. Municipal Bodies
+  async getMunicipalBodies(params = {}) {
+    const query = new URLSearchParams();
+    if (params.stateId) query.append('stateId', params.stateId);
+    if (params.districtId) query.append('districtId', params.districtId);
+    if (params.bodyType) query.append('bodyType', params.bodyType);
+
+    return await fetchJson(`/api/electoral/municipal-bodies?${query.toString()}`);
+  },
+
+  // 8c. Blocks
+  async getBlocks(params = {}) {
+    const query = new URLSearchParams();
+    if (params.stateId) query.append('stateId', params.stateId);
+    if (params.districtId) query.append('districtId', params.districtId);
+
+    return await fetchJson(`/api/electoral/blocks?${query.toString()}`);
+  },
+
+  // 8d. Local Bodies (Panchayats, Zilla Parishad, Local Wards)
+  async getLocalBodies(params = {}) {
+    const query = new URLSearchParams();
+    if (params.stateId) query.append('stateId', params.stateId);
+    if (params.districtId) query.append('districtId', params.districtId);
+    if (params.blockId) query.append('blockId', params.blockId);
+    if (params.bodyType) query.append('bodyType', params.bodyType);
+    if (params.zillaParishadId) query.append('zillaParishadId', params.zillaParishadId);
+    if (params.gramPanchayatId) query.append('gramPanchayatId', params.gramPanchayatId);
+
+    return await fetchJson(`/api/electoral/local-bodies?${query.toString()}`);
   },
 
   // 9. Polling Booths
@@ -186,6 +224,30 @@ export const electoralHubService = {
     return await fetchJson(`/api/electoral/imports/${id}/commit`, {
       method: 'POST'
     });
+  },
+
+  // 17. Universal Bulk Ingestion directly to Database Tables
+  async bulkImportEntities(entity, records) {
+    return await fetchJson('/api/electoral/imports/bulk', {
+      method: 'POST',
+      body: JSON.stringify({ entity, records })
+    });
+  },
+
+  // 18. Live Metrics Dashboard for PCs, ACs, Booths, and Parties (100% Database Table Backed)
+  async getLiveMetricsDashboard() {
+    return await fetchJson('/api/electoral/metrics/dashboard');
+  },
+
+  // 19. Constituency-Wise Dataset Direct Export
+  async exportConstituencyDataset(params = {}) {
+    const query = new URLSearchParams();
+    if (params.acName) query.append('acName', params.acName);
+    if (params.pcName) query.append('pcName', params.pcName);
+    if (params.boothNumber) query.append('boothNumber', params.boothNumber);
+    if (params.format) query.append('format', params.format);
+
+    return await fetchJson(`/api/electoral/constituency/export?${query.toString()}`);
   }
 };
 

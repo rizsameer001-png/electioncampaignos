@@ -72,6 +72,9 @@ import VoterHierarchySyncModal from './VoterHierarchySyncModal';
 import AdvancedBulkPipelineModal from './AdvancedBulkPipelineModal';
 import VoterDistributionDashboard from './VoterDistributionDashboard';
 import UniversalDataImporter from '../common/UniversalDataImporter';
+import BulkExportGranularityModal from './BulkExportGranularityModal';
+import VoterGeographicMapExplorer from './VoterGeographicMapExplorer';
+import { PermissionGuard } from '../auth/PermissionGuard.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 
@@ -88,9 +91,10 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
 
   const { role, currentUser, authorizedConstituency, authorizedState, isCandidateRestricted } = useAuth();
   const isCandidate = role === 'candidate' || isCandidateRestricted;
+  const isRestrictedRole = role === 'candidate' || role === 'campaign_manager' || role === 'volunteer' || isCandidateRestricted || (role !== 'super_admin' && role !== 'admin');
   const candidateScopeConstituency = authorizedConstituency || currentUser?.constituencyName || 'Varanasi';
 
-  const [moduleTab, setModuleTab] = useState('directory'); // 'directory' | 'sentiment' | 'analytics'
+  const [moduleTab, setModuleTab] = useState('directory'); // 'directory' | 'geomap' | 'sentiment' | 'analytics' | 'importer'
   const [sentimentTargetVoter, setSentimentTargetVoter] = useState(null);
 
   // Paginated Voter State
@@ -99,6 +103,17 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
   const [exporting, setExporting] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  // Bulk Granular Export State
+  const [showGranularExportModal, setShowGranularExportModal] = useState(false);
+  const [granularExportConfig, setGranularExportConfig] = useState({
+    granularity: 'PC',
+    pc: 'Varanasi Lok Sabha (PC-77)',
+    ac: '',
+    booth: '',
+    format: 'xlsx'
+  });
+  const [activeBackgroundTask, setActiveBackgroundTask] = useState(null);
 
   // Pagination State (Default 10, option for 25 / 50 / 100)
   const [currentPage, setCurrentPage] = useState(1);
@@ -241,8 +256,10 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
       const result = await fetchVotersPaginated(queryParams);
       if (result && Array.isArray(result.voters)) {
         setVoters(result.voters);
-        setTotalVotersCount(result.total || result.voters.length);
-        setTotalPages(result.totalPages || 1);
+        const total = Number(result.total ?? result.voters.length) || 0;
+        setTotalVotersCount(total);
+        const computedPages = Number(result.totalPages) || (total > 0 ? Math.ceil(total / pageSize) : 1);
+        setTotalPages(Math.max(1, isNaN(computedPages) ? 1 : computedPages));
         if (result.stats) {
           setServerStats(result.stats);
         }
@@ -347,6 +364,10 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
 
   // Open Create Form
   const handleOpenCreateModal = () => {
+    if (isRestrictedRole) {
+      showError('Action Prohibited', 'Adding voters is strictly prohibited for Candidate, Campaign Manager, and Volunteer roles.');
+      return;
+    }
     setIsEditing(false);
     setVoterForm({
       id: '',
@@ -378,6 +399,10 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
 
   // Open Edit Form
   const handleOpenEditModal = (voter) => {
+    if (isRestrictedRole) {
+      showError('Action Prohibited', 'Modifying voter records is strictly prohibited for Candidate, Campaign Manager, and Volunteer roles.');
+      return;
+    }
     setIsEditing(true);
     setVoterForm({
       id: voter.id,
@@ -410,13 +435,17 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
   // Save single record
   const handleSaveVoter = async (e) => {
     e.preventDefault();
+    if (isRestrictedRole) {
+      showError('Action Prohibited', 'Adding or modifying voter records is strictly prohibited for Candidate, Campaign Manager, and Volunteer roles.');
+      return;
+    }
     if (!voterForm.name.trim()) {
       notifyError('Please enter a constituent name.');
       return;
     }
 
-    const res = saveVoterRecord(voterForm);
-    if (res.success) {
+    const res = await saveVoterRecord(voterForm);
+    if (res && res.success) {
       setShowVoterModal(false);
       notifySuccess(isEditing ? `Updated record for ${voterForm.name}` : `Added ${voterForm.name} to voter database.`);
       await loadPaginatedVoters();
@@ -426,8 +455,12 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
 
   // Delete single record
   const handleDeleteVoter = async (id, name) => {
+    if (isRestrictedRole) {
+      showError('Action Prohibited', 'Deleting voter records is strictly prohibited for Candidate, Campaign Manager, and Volunteer roles.');
+      return;
+    }
     if (window.confirm(`Are you sure you want to delete constituent "${name}"?`)) {
-      deleteVoterRecord(id);
+      await deleteVoterRecord(id);
       setSelectedVoterIds(prev => prev.filter(vId => vId !== id));
       notifySuccess(`Deleted record for ${name}`);
       await loadPaginatedVoters();
@@ -444,7 +477,7 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
     else if (current === 'Undecided') nextStatus = 'Opposition';
     else if (current === 'Opposition') nextStatus = 'Supporter';
 
-    bulkUpdateVoterStatus([voter.id], nextStatus);
+    await bulkUpdateVoterStatus([voter.id], nextStatus);
     notifySuccess(`Updated ${voter.name} status to "${nextStatus}"`);
     await loadPaginatedVoters();
   };
@@ -508,6 +541,10 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
   };
 
   const handleBulkDelete = async () => {
+    if (isRestrictedRole) {
+      showError('Action Prohibited', 'Bulk deleting voter records is strictly prohibited for Candidate, Campaign Manager, and Volunteer roles.');
+      return;
+    }
     if (selectedVoterIds.length === 0) return;
     if (window.confirm(`Are you sure you want to delete ${selectedVoterIds.length} selected constituents?`)) {
       bulkDeleteVoterRecords(selectedVoterIds);
@@ -707,38 +744,44 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
 
           {/* Action Toolbar */}
           <div className="flex flex-wrap items-center gap-2">
-            {/* Add Constituent */}
-            <button
-              onClick={handleOpenCreateModal}
-              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-md flex items-center space-x-1.5 transition-all cursor-pointer hover:shadow-emerald-500/25"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Constituent</span>
-            </button>
+            {/* Add Constituent - Admin Only */}
+            {!isRestrictedRole && (
+              <button
+                onClick={handleOpenCreateModal}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-md flex items-center space-x-1.5 transition-all cursor-pointer hover:shadow-emerald-500/25"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add Constituent</span>
+              </button>
+            )}
 
-            {/* Bulk Import Excel / CSV */}
-            <button
-              onClick={() => setModuleTab('importer')}
-              className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl shadow-md flex items-center space-x-1.5 transition-all cursor-pointer hover:shadow-indigo-500/25"
-            >
-              <Upload className="w-4 h-4" />
-              <span>Bulk Importer (CSV/JSON/Excel)</span>
-            </button>
+            {/* Bulk Import Excel / CSV - Admin Only */}
+            {!isRestrictedRole && (
+              <button
+                onClick={() => setModuleTab('importer')}
+                className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl shadow-md flex items-center space-x-1.5 transition-all cursor-pointer hover:shadow-indigo-500/25"
+              >
+                <Upload className="w-4 h-4" />
+                <span>Bulk Importer (CSV/JSON/Excel)</span>
+              </button>
+            )}
 
-            {/* Date Backups Manager */}
-            <button
-              onClick={() => setShowBackupModal(true)}
-              className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl border border-slate-700 flex items-center space-x-1.5 transition-all cursor-pointer relative"
-              title="Manage Date-stamped CSV & Excel Backups"
-            >
-              <Archive className="w-4 h-4 text-amber-400" />
-              <span>Date Backups</span>
-              {backupCount > 0 && (
-                <span className="ml-1 px-1.5 py-0.2 bg-amber-500/30 text-amber-300 rounded-full text-[10px] font-mono font-bold">
-                  {backupCount}
-                </span>
-              )}
-            </button>
+            {/* Date Backups Manager - Admin Only */}
+            {!isRestrictedRole && (
+              <button
+                onClick={() => setShowBackupModal(true)}
+                className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl border border-slate-700 flex items-center space-x-1.5 transition-all cursor-pointer relative"
+                title="Manage Date-stamped CSV & Excel Backups"
+              >
+                <Archive className="w-4 h-4 text-amber-400" />
+                <span>Date Backups</span>
+                {backupCount > 0 && (
+                  <span className="ml-1 px-1.5 py-0.2 bg-amber-500/30 text-amber-300 rounded-full text-[10px] font-mono font-bold">
+                    {backupCount}
+                  </span>
+                )}
+              </button>
+            )}
 
             {/* Constituency Mapping Hierarchy */}
             <button
@@ -760,15 +803,17 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
               <span>Hierarchy Cross-Ref</span>
             </button>
 
-            {/* Advanced Bulk Pipeline & Statutory Form Exporter */}
-            <button
-              onClick={() => setShowAdvancedPipelineModal(true)}
-              className="px-3.5 py-2 bg-gradient-to-r from-emerald-900 to-teal-950 hover:from-emerald-800 hover:to-teal-900 text-emerald-200 font-bold text-xs rounded-xl border border-emerald-700/80 flex items-center space-x-1.5 transition-all cursor-pointer shadow-xs"
-              title="ECI Statutory Forms (6, 7, 8) & Advanced Batch Pipeline"
-            >
-              <Layers className="w-4 h-4 text-emerald-400" />
-              <span>Bulk & ECI Pipeline</span>
-            </button>
+            {/* Advanced Bulk Pipeline & Statutory Form Exporter - Admin Only */}
+            {!isRestrictedRole && (
+              <button
+                onClick={() => setShowAdvancedPipelineModal(true)}
+                className="px-3.5 py-2 bg-gradient-to-r from-emerald-900 to-teal-950 hover:from-emerald-800 hover:to-teal-900 text-emerald-200 font-bold text-xs rounded-xl border border-emerald-700/80 flex items-center space-x-1.5 transition-all cursor-pointer shadow-xs"
+                title="ECI Statutory Forms (6, 7, 8) & Advanced Batch Pipeline"
+              >
+                <Layers className="w-4 h-4 text-emerald-400" />
+                <span>Bulk & ECI Pipeline</span>
+              </button>
+            )}
 
             {/* Export Dropdown */}
             <div className="relative group">
@@ -784,7 +829,26 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
                 <span>Export Electorate ▾</span>
               </button>
 
-              <div className="absolute right-0 top-full mt-1.5 w-60 bg-white text-slate-800 rounded-xl shadow-xl border border-slate-200 py-1.5 z-30 hidden group-hover:block animate-fade-in">
+              <div className="absolute right-0 top-full mt-1.5 w-64 bg-white text-slate-800 rounded-xl shadow-xl border border-slate-200 py-1.5 z-30 hidden group-hover:block animate-fade-in">
+                <button
+                  onClick={() => {
+                    setGranularExportConfig({
+                      granularity: boothFilter !== 'All' ? 'BOOTH' : assemblyFilter !== 'All' ? 'AC' : 'PC',
+                      pc: constituencyFilter !== 'All' ? constituencyFilter : 'Varanasi Lok Sabha (PC-77)',
+                      ac: assemblyFilter !== 'All' ? assemblyFilter : '',
+                      booth: boothFilter !== 'All' ? boothFilter : '',
+                      format: 'xlsx'
+                    });
+                    setShowGranularExportModal(true);
+                  }}
+                  className="w-full text-left px-3.5 py-2 text-xs font-bold hover:bg-indigo-50 flex items-center space-x-2 text-indigo-900 border-b border-slate-100 cursor-pointer"
+                >
+                  <Download className="w-4 h-4 text-indigo-600" />
+                  <div>
+                    <p className="font-black text-slate-900">Bulk Voter Roll Exporter</p>
+                    <span className="text-[10px] text-slate-500 font-normal">Granular PC / AC / Booth rolls</span>
+                  </div>
+                </button>
                 <button
                   onClick={() => setShowAdvancedPipelineModal(true)}
                   className="w-full text-left px-3.5 py-2 text-xs font-bold hover:bg-emerald-50 flex items-center space-x-2 text-emerald-800 border-b border-slate-100 cursor-pointer"
@@ -797,14 +861,14 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
                   className="w-full text-left px-3.5 py-2 text-xs font-semibold hover:bg-slate-50 flex items-center space-x-2 text-slate-700 hover:text-indigo-600 cursor-pointer"
                 >
                   <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-                  <span>Export to Excel (.xlsx)</span>
+                  <span>Quick Export to Excel (.xlsx)</span>
                 </button>
                 <button
                   onClick={handleExportFullCsv}
                   className="w-full text-left px-3.5 py-2 text-xs font-semibold hover:bg-slate-50 flex items-center space-x-2 text-slate-700 hover:text-blue-600 cursor-pointer"
                 >
                   <FileText className="w-4 h-4 text-blue-600" />
-                  <span>Export to CSV (.csv)</span>
+                  <span>Quick Export to CSV (.csv)</span>
                 </button>
                 <div className="border-t border-slate-100 my-1" />
                 <button
@@ -935,12 +999,39 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
               <span className="text-slate-400 text-[10px] block uppercase font-bold">Polling Booths</span>
               <span className="text-sm font-black text-slate-900 font-mono">{hierarchySummary.totalBooths} Polling Stations</span>
             </div>
+
+            <div className="h-6 w-px bg-slate-300 hidden sm:block" />
+            <div className="flex items-center space-x-2">
+              <button
+                onClick={() => setModuleTab('geomap')}
+                className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-lg flex items-center space-x-1.5 transition-colors cursor-pointer"
+              >
+                <Compass className="w-3.5 h-3.5" />
+                <span>GIS Map</span>
+              </button>
+              <button
+                onClick={() => {
+                  setGranularExportConfig({
+                    granularity: 'PC',
+                    pc: hierarchySummary?.parliamentaryConstituency || 'Varanasi Lok Sabha (PC-77)',
+                    ac: '',
+                    booth: '',
+                    format: 'xlsx'
+                  });
+                  setShowGranularExportModal(true);
+                }}
+                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg flex items-center space-x-1.5 transition-colors cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Bulk Export</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
 
-      {/* Subview Tabs: Directory / AI Sentiment / Visual Distribution */}
-      <div className="flex items-center space-x-2 bg-slate-200/80 p-1.5 rounded-2xl max-w-fit border border-slate-300 shadow-inner">
+      {/* Subview Tabs: Directory / GIS Geographic Map / AI Sentiment / Visual Distribution */}
+      <div className="flex flex-wrap items-center gap-2 bg-slate-200/80 p-1.5 rounded-2xl max-w-fit border border-slate-300 shadow-inner">
         <button
           onClick={() => {
             setModuleTab('directory');
@@ -954,6 +1045,24 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
         >
           <Users className="w-4 h-4 text-indigo-600" />
           <span>Voter Table & Geography</span>
+        </button>
+
+        <button
+          onClick={() => {
+            setModuleTab('geomap');
+            setSentimentTargetVoter(null);
+          }}
+          className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center space-x-2 cursor-pointer ${
+            moduleTab === 'geomap'
+              ? 'bg-gradient-to-r from-slate-900 to-indigo-950 text-white shadow-md'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+          }`}
+        >
+          <Compass className="w-4 h-4 text-indigo-400" />
+          <span>Geographic Map & Density</span>
+          <span className="px-1.5 py-0.2 bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 text-[10px] rounded-full font-mono font-bold">
+            GIS Map
+          </span>
         </button>
 
         <button
@@ -980,31 +1089,58 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
           <span>Distribution Charts</span>
         </button>
 
-        <button
-          onClick={() => setModuleTab('importer')}
-          className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center space-x-2 cursor-pointer ${
-            moduleTab === 'importer'
-              ? 'bg-emerald-600 text-white shadow-md'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-        >
-          <Upload className="w-4 h-4 text-emerald-500" />
-          <span>Universal Bulk Importer</span>
-          <span className="px-1.5 py-0.2 bg-emerald-100 text-emerald-800 text-[10px] rounded-full font-bold">
-            Schema Validated
-          </span>
-        </button>
+        {!isRestrictedRole && (
+          <button
+            onClick={() => setModuleTab('importer')}
+            className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center space-x-2 cursor-pointer ${
+              moduleTab === 'importer'
+                ? 'bg-emerald-600 text-white shadow-md'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+            }`}
+          >
+            <Upload className="w-4 h-4 text-emerald-500" />
+            <span>Universal Bulk Importer</span>
+            <span className="px-1.5 py-0.2 bg-emerald-100 text-emerald-800 text-[10px] rounded-full font-bold">
+              Schema Validated
+            </span>
+          </button>
+        )}
       </div>
 
-      {moduleTab === 'importer' ? (
+      {moduleTab === 'geomap' ? (
+        <VoterGeographicMapExplorer
+          selectedConstituency={constituencyFilter !== 'All' ? constituencyFilter : 'Varanasi'}
+          selectedAssembly={assemblyFilter}
+          selectedBooth={boothFilter}
+          onApplyFilter={({ constituency, ac, ward, booth }) => {
+            if (constituency) setConstituencyFilter(constituency);
+            if (ac) setAssemblyFilter(ac);
+            if (ward) setWardFilter(ward);
+            if (booth) setBoothFilter(booth);
+            setCurrentPage(1);
+          }}
+          onTriggerExport={(exportMeta) => {
+            setGranularExportConfig({
+              granularity: exportMeta.granularity || 'PC',
+              pc: exportMeta.pc || constituencyFilter || 'Varanasi Lok Sabha (PC-77)',
+              ac: exportMeta.ac || assemblyFilter || '',
+              booth: exportMeta.booth || boothFilter || '',
+              format: exportMeta.format || 'xlsx'
+            });
+            setShowGranularExportModal(true);
+          }}
+        />
+      ) : moduleTab === 'importer' ? (
         <div className="space-y-4">
-          <UniversalDataImporter
-            defaultEntity="voters"
-            onImportComplete={async () => {
-              await loadPaginatedVoters();
-              notifySuccess('Voter records imported and validated into the database successfully!');
-            }}
-          />
+          <PermissionGuard module="universal_data_importer" action="write">
+            <UniversalDataImporter
+              defaultEntity="voters"
+              onImportComplete={async () => {
+                await loadPaginatedVoters();
+                notifySuccess('Voter records imported and validated into the database successfully!');
+              }}
+            />
+          </PermissionGuard>
         </div>
       ) : moduleTab === 'sentiment' ? (
         <AiVoterSentimentAnalyzer
@@ -1410,22 +1546,26 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
                   <span>Add Interest Tag</span>
                 </button>
 
-                <button
-                  onClick={() => setShowAdvancedPipelineModal(true)}
-                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-2xs flex items-center space-x-1 transition-all cursor-pointer"
-                  title="Open Advanced ECI Forms and Bulk Mutation Pipeline"
-                >
-                  <Layers className="w-3.5 h-3.5" />
-                  <span>ECI & Bulk Pipeline</span>
-                </button>
+                {!isRestrictedRole && (
+                  <button
+                    onClick={() => setShowAdvancedPipelineModal(true)}
+                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-2xs flex items-center space-x-1 transition-all cursor-pointer"
+                    title="Open Advanced ECI Forms and Bulk Mutation Pipeline"
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>ECI & Bulk Pipeline</span>
+                  </button>
+                )}
 
-                <button
-                  onClick={handleBulkDelete}
-                  className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-xl shadow-2xs flex items-center space-x-1 transition-all cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete</span>
-                </button>
+                {!isRestrictedRole && (
+                  <button
+                    onClick={handleBulkDelete}
+                    className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-xl shadow-2xs flex items-center space-x-1 transition-all cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete</span>
+                  </button>
+                )}
 
                 <button
                   onClick={() => setSelectedVoterIds([])}
@@ -1679,20 +1819,24 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
                                 <Sparkles className="w-3 h-3 text-indigo-600" />
                                 <span>AI Sentiment</span>
                               </button>
-                              <button
-                                onClick={() => handleOpenEditModal(voter)}
-                                className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all cursor-pointer"
-                                title="Edit Constituent"
-                              >
-                                <Edit2 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                onClick={() => handleDeleteVoter(voter.id, voter.name)}
-                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all cursor-pointer"
-                                title="Delete"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              {!isRestrictedRole && (
+                                <button
+                                  onClick={() => handleOpenEditModal(voter)}
+                                  className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all cursor-pointer"
+                                  title="Edit Constituent"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {!isRestrictedRole && (
+                                <button
+                                  onClick={() => handleDeleteVoter(voter.id, voter.name)}
+                                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all cursor-pointer"
+                                  title="Delete"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -1807,11 +1951,20 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
         isOpen={showHierarchyModal}
         onClose={() => setShowHierarchyModal(false)}
         selectedConstituency={constituencyFilter !== 'All' ? constituencyFilter : 'Varanasi'}
-        onApplyFilter={(acName) => {
-          setAssemblyFilter(acName);
+        onApplyFilter={(filters) => {
+          if (typeof filters === 'object' && filters !== null) {
+            if (filters.constituency && filters.constituency !== 'All') setConstituencyFilter(filters.constituency);
+            if (filters.ac && filters.ac !== 'All') setAssemblyFilter(filters.ac);
+            if (filters.ward && filters.ward !== 'All') setWardFilter(filters.ward);
+            if (filters.booth && filters.booth !== 'All') setBoothFilter(filters.booth);
+            const appliedLabel = filters.booth !== 'All' ? filters.booth : (filters.ward !== 'All' ? filters.ward : (filters.ac !== 'All' ? filters.ac : filters.constituency));
+            notifySuccess(`Applied filter: ${appliedLabel}`);
+          } else if (typeof filters === 'string') {
+            setAssemblyFilter(filters);
+            notifySuccess(`Applied filter: ${filters}`);
+          }
           setShowHierarchyModal(false);
           setCurrentPage(1);
-          notifySuccess(`Applied filter: ${acName}`);
         }}
       />
 
@@ -1840,10 +1993,11 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
 
       {/* Single Constituent Add / Edit Modal */}
       {showVoterModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl overflow-hidden my-8 animate-fade-in">
-            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
-              <div className="flex items-center space-x-2">
+        <div className="fixed inset-0 z-[9999] bg-slate-900/75 backdrop-blur-xs flex items-start justify-center p-3 sm:p-6 pt-4 sm:pt-8 overflow-y-auto animate-fade-in">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl overflow-hidden my-2 sm:my-4 flex flex-col max-h-[92vh] animate-scale-up">
+            {/* Sticky Modal Top Header */}
+            <div className="sticky top-0 z-20 px-6 py-4 bg-slate-900 text-white flex items-center justify-between shadow-md">
+              <div className="flex items-center space-x-2.5">
                 <div className="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold">
                   <Vote className="w-4 h-4" />
                 </div>
@@ -1858,13 +2012,13 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
               </div>
               <button
                 onClick={() => setShowVoterModal(false)}
-                className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveVoter} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+            <form onSubmit={handleSaveVoter} className="flex-1 overflow-y-auto p-6 space-y-4">
               {/* Section 1: Demographics & Identity */}
               <div className="space-y-3">
                 <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider border-b border-slate-200 pb-1">
@@ -2095,17 +2249,17 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
               </div>
 
               {/* Submit Buttons */}
-              <div className="flex items-center justify-end space-x-3 pt-4 border-t border-slate-200">
+              <div className="sticky bottom-0 z-20 bg-white/95 backdrop-blur-xs flex items-center justify-end space-x-3 pt-3 pb-1 border-t border-slate-200 mt-4">
                 <button
                   type="button"
                   onClick={() => setShowVoterModal(false)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl cursor-pointer"
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl cursor-pointer transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black rounded-xl shadow-md cursor-pointer flex items-center space-x-2"
+                  className="px-6 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black rounded-xl shadow-md cursor-pointer flex items-center space-x-2 transition-all"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   <span>{isEditing ? 'Save Changes' : 'Add Constituent'}</span>
@@ -2231,6 +2385,32 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Bulk Export Granularity & Background Job Modal */}
+      {showGranularExportModal && (
+        <BulkExportGranularityModal
+          isOpen={showGranularExportModal}
+          onClose={() => setShowGranularExportModal(false)}
+          initialGranularity={granularExportConfig.granularity || 'PC'}
+          initialPc={granularExportConfig.pc || constituencyFilter || 'Varanasi Lok Sabha (PC-77)'}
+          initialAc={granularExportConfig.ac || assemblyFilter !== 'All' ? assemblyFilter : ''}
+          initialBooth={granularExportConfig.booth || boothFilter !== 'All' ? boothFilter : ''}
+          totalRecordsCount={serverStats?.total || totalVotersCount || 1058}
+          currentFilters={{
+            state: stateFilter,
+            constituency: constituencyFilter,
+            assembly: assemblyFilter,
+            ward: wardFilter,
+            booth: boothFilter,
+            statusTag: statusTagFilter,
+            search: searchQuery
+          }}
+          onExportStarted={(task) => {
+            setActiveBackgroundTask(task);
+            showInfo('Background Export Initialized', `Packaging ${task.scope} records. You can continue working safely.`);
+          }}
+        />
       )}
     </div>
   );

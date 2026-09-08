@@ -34,6 +34,7 @@ import {
   exportVotersToCsv
 } from '../../services/voterService';
 import { useToast } from '../../context/ToastContext.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 
 export const AdvancedBulkPipelineModal = ({
   isOpen,
@@ -43,6 +44,8 @@ export const AdvancedBulkPipelineModal = ({
   onRefresh
 }) => {
   const { showSuccess, showError, showInfo } = useToast();
+  const { role, isCandidateRestricted } = useAuth();
+  const isRestrictedRole = role === 'candidate' || role === 'campaign_manager' || role === 'volunteer' || isCandidateRestricted || (role !== 'super_admin' && role !== 'admin');
   const [activeTab, setActiveTab] = useState('eci_forms'); // 'eci_forms' | 'bulk_operations' | 'manifest_export' | 'field_comms'
   const [processing, setProcessing] = useState(false);
 
@@ -59,6 +62,28 @@ export const AdvancedBulkPipelineModal = ({
   const [exportScope, setExportScope] = useState('SELECTED'); // 'SELECTED' | 'ALL'
 
   if (!isOpen) return null;
+
+  if (isRestrictedRole) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-4 animate-fade-in">
+        <div className="bg-slate-900 border border-rose-500/40 rounded-2xl w-full max-w-md p-6 text-center shadow-2xl">
+          <div className="w-16 h-16 bg-rose-900/40 border border-rose-500/50 rounded-2xl flex items-center justify-center mx-auto mb-4 text-rose-400">
+            <AlertCircle className="w-8 h-8" />
+          </div>
+          <h3 className="text-lg font-black text-white mb-2">Access Strictly Prohibited</h3>
+          <p className="text-xs text-slate-300 mb-6 leading-relaxed">
+            Candidate, Campaign Manager, and Volunteer roles are not authorized to access ECI statutory forms or bulk voter mutation pipelines. Only Super Administrators and authorized central data officers have modification clearance.
+          </p>
+          <button
+            onClick={onClose}
+            className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl border border-slate-700 transition-all cursor-pointer"
+          >
+            Acknowledge & Close
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const targetVoters = exportScope === 'SELECTED' && selectedVoters.length > 0 ? selectedVoters : allVoters;
 

@@ -29,6 +29,7 @@ import {
   parseConstituencyFile,
   parseConstituencyCsvText,
   exportConstituenciesToXlsx,
+  exportConstituenciesToCsv,
   downloadConstituencyTemplate
 } from '../services/constituencyService.js';
 import { useToast } from '../context/ToastContext.jsx';
@@ -409,6 +410,12 @@ export function ConstituencyManagement({ isSuperAdmin = true }) {
     exportConstituenciesToXlsx(constituencies, `Constituencies_Intelligence_Export_${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
 
+  // Download CSV Report for currently filtered view (PC/AC level) for offline analysis
+  const handleDownloadReport = () => {
+    exportConstituenciesToCsv(filteredConstituencies, `Constituencies_Report_${selectedType}_${selectedState}_${new Date().toISOString().slice(0, 10)}.csv`);
+    showToast(`Exported ${filteredConstituencies.length} constituency records to CSV report for offline analysis!`);
+  };
+
   // Download XLSX Template
   const handleDownloadExcelTemplate = () => {
     const templateList = [
@@ -555,6 +562,18 @@ export function ConstituencyManagement({ isSuperAdmin = true }) {
           </button>
 
           <button
+            onClick={handleDownloadReport}
+            className="px-3.5 py-2 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-extrabold rounded-xl flex items-center space-x-1.5 transition-colors cursor-pointer shadow-2xs"
+            title="Download Report (CSV) of filtered PC/AC constituencies"
+          >
+            <Download className="w-4 h-4 text-blue-600" />
+            <span>Download Report (CSV)</span>
+            <span className="px-1.5 py-0.2 bg-blue-200 text-blue-900 rounded-full text-[10px]">
+              {filteredConstituencies.length}
+            </span>
+          </button>
+
+          <button
             onClick={handleExportExcel}
             className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl flex items-center space-x-1.5 transition-colors cursor-pointer"
           >
@@ -672,6 +691,18 @@ export function ConstituencyManagement({ isSuperAdmin = true }) {
               <option key={st} value={st}>{st}</option>
             ))}
           </select>
+
+          <button
+            onClick={handleDownloadReport}
+            className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center space-x-1.5 transition-colors cursor-pointer shadow-xs"
+            title="Download Report (CSV) of filtered PC/AC constituencies"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Download Report</span>
+            <span className="px-1.5 py-0.2 bg-emerald-800 text-emerald-100 rounded-full text-[10px]">
+              {filteredConstituencies.length}
+            </span>
+          </button>
         </div>
       </div>
 

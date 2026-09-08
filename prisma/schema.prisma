@@ -304,3 +304,328 @@ model ImportBatch {
 
   @@map("import_batches")
 }
+
+model CampaignManager {
+  id                 String                     @id @db.VarChar(100)
+  name               String                     @db.VarChar(255)
+  email              String                     @unique @db.VarChar(255)
+  phone              String?                    @db.VarChar(50)
+  avatar             String?
+  primaryDesignation String?                    @default("Ground Operations Manager") @map("primary_designation") @db.VarChar(150)
+  status             String                     @default("active") @db.VarChar(50)
+  createdAt          DateTime                   @default(now()) @map("created_at")
+  updatedAt          DateTime                   @default(now()) @updatedAt @map("updated_at")
+  assignments        CampaignManagerAssignment[]
+  scopedTeams        ScopedTeamMember[]
+  scopedTasks        ScopedTask[]
+
+  @@map("campaign_managers")
+}
+
+model CampaignManagerAssignment {
+  id                      String           @id @db.VarChar(100)
+  managerId               String           @map("manager_id") @db.VarChar(100)
+  title                   String           @db.VarChar(255)
+  electionType            String           @map("election_type") @db.VarChar(50)
+  electionTypeName        String?          @map("election_type_name") @db.VarChar(100)
+  candidateId             String?          @map("candidate_id") @db.VarChar(100)
+  candidateName           String?          @map("candidate_name") @db.VarChar(255)
+  candidateParty          String?          @map("candidate_party") @db.VarChar(150)
+  constituencyId          String?          @map("constituency_id") @db.VarChar(100)
+  constituencyName        String?          @map("constituency_name") @db.VarChar(255)
+  operationalScope        String           @default("assembly_segment") @map("operational_scope") @db.VarChar(100)
+  operationalScopeLabel   String?          @map("operational_scope_label") @db.VarChar(255)
+  operationalScopeDetails String?          @map("operational_scope_details")
+  designation             String?          @db.VarChar(150)
+  purpose                 String?          @db.VarChar(255)
+  boothsCount             Int?             @default(0) @map("booths_count")
+  wardsCount              Int?             @default(0) @map("wards_count")
+  teamCount               Int?             @default(0) @map("team_count")
+  permissions             Json?            @default("[]")
+  metrics                 Json?            @default("{}")
+  isActive                Boolean          @default(true) @map("is_active")
+  createdAt               DateTime         @default(now()) @map("created_at")
+  updatedAt               DateTime         @default(now()) @updatedAt @map("updated_at")
+  manager                 CampaignManager  @relation(fields: [managerId], references: [id], onDelete: Cascade)
+  scopedTeams             ScopedTeamMember[]
+  scopedTasks             ScopedTask[]
+
+  @@map("campaign_manager_assignments")
+}
+
+model ScopedTeamMember {
+  id             String                     @id @db.VarChar(100)
+  assignmentId   String                     @map("assignment_id") @db.VarChar(100)
+  managerId      String?                    @map("manager_id") @db.VarChar(100)
+  name           String                     @db.VarChar(255)
+  role           String                     @db.VarChar(100)
+  phone          String?                    @db.VarChar(50)
+  email          String?                    @db.VarChar(255)
+  assignedArea   String?                    @map("assigned_area") @db.VarChar(255)
+  boothsCount    Int?                       @default(0) @map("booths_count")
+  status         String                     @default("active") @db.VarChar(50)
+  tasksCompleted Int?                       @default(0) @map("tasks_completed")
+  createdAt      DateTime                   @default(now()) @map("created_at")
+  assignment     CampaignManagerAssignment  @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  manager        CampaignManager?           @relation(fields: [managerId], references: [id], onDelete: SetNull)
+
+  @@map("scoped_team_members")
+}
+
+model ScopedTask {
+  id              String                     @id @db.VarChar(100)
+  assignmentId    String                     @map("assignment_id") @db.VarChar(100)
+  managerId       String?                    @map("manager_id") @db.VarChar(100)
+  title           String                     @db.VarChar(255)
+  description     String?
+  assignedTo      String?                    @map("assigned_to") @db.VarChar(255)
+  assignedRole    String?                    @map("assigned_role") @db.VarChar(100)
+  priority        String                     @default("Medium") @db.VarChar(50)
+  status          String                     @default("In Progress") @db.VarChar(50)
+  progressPct     Int?                       @default(0) @map("progress_pct")
+  totalDoors      Int?                       @default(0) @map("total_doors")
+  completedDoors  Int?                       @default(0) @map("completed_doors")
+  targetBooths    Json?                      @default("[]") @map("target_booths")
+  dueDate         DateTime?                  @map("due_date")
+  createdAt       DateTime                   @default(now()) @map("created_at")
+  updatedAt       DateTime                   @default(now()) @updatedAt @map("updated_at")
+  assignment      CampaignManagerAssignment  @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  manager         CampaignManager?           @relation(fields: [managerId], references: [id], onDelete: SetNull)
+
+  @@map("scoped_tasks")
+}
+
+model CandidateProfile {
+  id                       String                   @id @db.VarChar(100)
+  userId                   String?                  @map("user_id") @db.VarChar(100)
+  dbId                     Int?                     @map("db_id")
+  name                     String                   @db.VarChar(255)
+  title                    String?                  @db.VarChar(255)
+  party                    String                   @db.VarChar(150)
+  partyShort               String?                  @map("party_short") @db.VarChar(50)
+  partySymbolUrl           String?                  @map("party_symbol_url")
+  electionType             String                   @default("assembly") @map("election_type") @db.VarChar(50)
+  electionTypeName         String?                  @map("election_type_name") @db.VarChar(100)
+  constituencyType         String?                  @default("AC") @map("constituency_type") @db.VarChar(20)
+  parliamentaryConstituency String?                 @map("parliamentary_constituency") @db.VarChar(255)
+  assemblyConstituency     String?                  @map("assembly_constituency") @db.VarChar(255)
+  constituencyId           String?                  @map("constituency_id") @db.VarChar(100)
+  constituencyName         String                   @map("constituency_name") @db.VarChar(255)
+  state                    String                   @db.VarChar(150)
+  slogan                   String?
+  biography                String?
+  contact                  Json?                    @default("{}")
+  profilePhotoUrl          String?                  @map("profile_photo_url")
+  cloudinaryPublicId       String?                  @map("cloudinary_public_id") @db.VarChar(255)
+  readinessScore           Int?                     @default(80) @map("readiness_score")
+  readinessBreakdown       Json?                    @default("{}") @map("readiness_breakdown")
+  createdAt                DateTime                 @default(now()) @map("created_at")
+  updatedAt                DateTime                 @default(now()) @updatedAt @map("updated_at")
+  changeRequests           CandidateChangeRequest[]
+  tasks                    CandidateTask[]
+  activities               CandidateActivity[]
+
+  @@map("candidate_profiles")
+}
+
+model CandidateChangeRequest {
+  id            String           @id @db.VarChar(100)
+  candidateId   String           @map("candidate_id") @db.VarChar(100)
+  fieldName     String           @map("field_name") @db.VarChar(100)
+  fieldLabel    String?          @map("field_label") @db.VarChar(150)
+  oldValue      String?          @map("old_value")
+  newValue      String?          @map("new_value")
+  reason        String?
+  status        String           @default("Pending Approval") @db.VarChar(50)
+  submittedBy   String?          @map("submitted_by") @db.VarChar(255)
+  submittedAt   DateTime         @default(now()) @map("submitted_at")
+  reviewedBy    String?          @map("reviewed_by") @db.VarChar(255)
+  reviewedAt    DateTime?        @map("reviewed_at")
+  reviewNotes   String?          @map("review_notes")
+  candidate     CandidateProfile @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@map("candidate_change_requests")
+}
+
+model CandidateTask {
+  id           String           @id @db.VarChar(100)
+  candidateId  String           @map("candidate_id") @db.VarChar(100)
+  title        String           @db.VarChar(255)
+  description  String?
+  category     String?          @default("Strategy") @db.VarChar(100)
+  priority     String           @default("Medium") @db.VarChar(50)
+  status       String           @default("Pending") @db.VarChar(50)
+  assignedTo   String?          @map("assigned_to") @db.VarChar(255)
+  dueDate      DateTime?        @map("due_date")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  candidate    CandidateProfile @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@map("candidate_tasks")
+}
+
+model CandidateActivity {
+  id              String           @id @db.VarChar(100)
+  candidateId     String           @map("candidate_id") @db.VarChar(100)
+  title           String           @db.VarChar(255)
+  location        String?          @db.VarChar(255)
+  activityType    String?          @default("Padayatra") @map("activity_type") @db.VarChar(100)
+  scheduledTime   DateTime?        @map("scheduled_time")
+  expectedTurnout Int?             @default(0) @map("expected_turnout")
+  actualTurnout   Int?             @default(0) @map("actual_turnout")
+  status          String           @default("Scheduled") @db.VarChar(50)
+  notes           String?
+  createdAt       DateTime         @default(now()) @map("created_at")
+  candidate       CandidateProfile @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@map("candidate_activities")
+}
+
+model PublicIssue {
+  id               String    @id @db.VarChar(100)
+  constituencyName String    @map("constituency_name") @db.VarChar(255)
+  wardName         String?   @map("ward_name") @db.VarChar(150)
+  boothId          String?   @map("booth_id") @db.VarChar(100)
+  title            String    @db.VarChar(255)
+  category         String?   @default("Civic Infrastructure") @db.VarChar(100)
+  severity         String    @default("High") @db.VarChar(50)
+  status           String    @default("Open") @db.VarChar(50)
+  reportedBy       String?   @map("reported_by") @db.VarChar(255)
+  reportedPhone    String?   @map("reported_phone") @db.VarChar(50)
+  votesImpacted    Int?      @default(0) @map("votes_impacted")
+  sentimentScore   Int?      @default(-5) @map("sentiment_score")
+  resolutionPlan   String?   @map("resolution_plan")
+  assignedLead     String?   @map("assigned_lead") @db.VarChar(255)
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@map("public_issues")
+}
+
+model Survey {
+  id             String           @id @db.VarChar(100)
+  title          String           @db.VarChar(255)
+  category       String           @default("Voter Sentiment") @db.VarChar(100)
+  description    String?
+  targetAudience String?          @map("target_audience") @db.VarChar(150)
+  sampleSize     Int?             @default(1000) @map("sample_size")
+  responsesCount Int?             @default(0) @map("responses_count")
+  status         String           @default("Active") @db.VarChar(50)
+  questions      Json?            @default("[]")
+  summaryMetrics Json?            @default("{}") @map("summary_metrics")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @default(now()) @updatedAt @map("updated_at")
+  responses      SurveyResponse[]
+
+  @@map("surveys")
+}
+
+model SurveyResponse {
+  id             String    @id @db.VarChar(100)
+  surveyId       String    @map("survey_id") @db.VarChar(100)
+  boothNumber    Int?      @map("booth_number")
+  wardName       String?   @map("ward_name") @db.VarChar(150)
+  voterId        String?   @map("voter_id") @db.VarChar(100)
+  respondentAge  Int?      @map("respondent_age")
+  respondentGender String? @map("respondent_gender") @db.VarChar(20)
+  answers        Json      @default("{}")
+  sentimentScore Int?      @default(0) @map("sentiment_score")
+  recordedBy     String?   @map("recorded_by") @db.VarChar(255)
+  recordedAt     DateTime  @default(now()) @map("recorded_at")
+  survey         Survey    @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+
+  @@map("survey_responses")
+}
+
+model ExpenseCategory {
+  id             String    @id @db.VarChar(100)
+  name           String    @db.VarChar(150)
+  ceilingAmount  Decimal   @default(0) @map("ceiling_amount") @db.Decimal(14, 2)
+  spentAmount    Decimal?  @default(0) @map("spent_amount") @db.Decimal(14, 2)
+  description    String?
+  isStatutory    Boolean?  @default(true) @map("is_statutory")
+  eciLimitCode   String?   @map("eci_limit_code") @db.VarChar(50)
+  createdAt      DateTime  @default(now()) @map("created_at")
+  expenses       Expense[]
+
+  @@map("expense_categories")
+}
+
+model Expense {
+  id               String           @id @db.VarChar(100)
+  categoryId       String?          @map("category_id") @db.VarChar(100)
+  categoryName     String           @map("category_name") @db.VarChar(150)
+  amount           Decimal          @db.Decimal(14, 2)
+  vendorName       String?          @map("vendor_name") @db.VarChar(255)
+  vendorPan        String?          @map("vendor_pan") @db.VarChar(50)
+  invoiceNumber    String?          @map("invoice_number") @db.VarChar(100)
+  invoiceUrl       String?          @map("invoice_url")
+  description      String?
+  paymentMode      String           @default("Bank Transfer") @map("payment_mode") @db.VarChar(50)
+  isEciVerified    Boolean          @default(true) @map("is_eci_verified")
+  candidateId      String?          @map("candidate_id") @db.VarChar(100)
+  expenseDate      DateTime         @default(now()) @map("expense_date") @db.Date
+  createdAt        DateTime         @default(now()) @map("created_at")
+  categoryRef      ExpenseCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@map("expenses")
+}
+
+model Voter {
+  id                 Int       @id @default(autoincrement())
+  epicNumber         String    @unique @map("epic_number") @db.VarChar(50)
+  name               String    @db.VarChar(255)
+  relativeName       String?   @map("relative_name") @db.VarChar(255)
+  relationshipType   String?   @map("relationship_type") @db.VarChar(50)
+  gender             String    @db.VarChar(20)
+  age                Int
+  phone              String?   @db.VarChar(50)
+  email              String?   @db.VarChar(255)
+  address            String?
+  locality           String?   @db.VarChar(255)
+  pincode            String?   @db.VarChar(20)
+  stateName          String?   @map("state_name") @db.VarChar(150)
+  districtName       String?   @map("district_name") @db.VarChar(150)
+  pcName             String?   @map("pc_name") @db.VarChar(150)
+  acName             String?   @map("ac_name") @db.VarChar(150)
+  wardName           String?   @map("ward_name") @db.VarChar(150)
+  boothNumber        Int?      @map("booth_number")
+  boothName          String?   @map("booth_name") @db.VarChar(255)
+  casteCommunity     String?   @map("caste_community") @db.VarChar(100)
+  religion           String?   @db.VarChar(100)
+  sentimentScore     Int?      @default(0) @map("sentiment_score")
+  supportStatus      String    @default("Undecided") @map("support_status") @db.VarChar(50)
+  isInfluencer       Boolean?  @default(false) @map("is_influencer")
+  keyIssues          Json?     @default("[]") @map("key_issues")
+  pastVotingBehavior String?   @map("past_voting_behavior") @db.VarChar(100)
+  notes              String?
+  lastContactedAt    DateTime? @map("last_contacted_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@map("voters")
+}
+
+model Volunteer {
+  id              String    @id @db.VarChar(100)
+  userId          String?   @map("user_id") @db.VarChar(100)
+  candidateId     String?   @map("candidate_id") @db.VarChar(100)
+  name            String    @db.VarChar(255)
+  phone           String?   @db.VarChar(50)
+  email           String?   @db.VarChar(255)
+  address         String?
+  assignedBooth   String?   @map("assigned_booth") @db.VarChar(255)
+  assignedWard    String?   @map("assigned_ward") @db.VarChar(150)
+  stateName       String?   @map("state_name") @db.VarChar(150)
+  districtName    String?   @map("district_name") @db.VarChar(150)
+  pcName          String?   @map("pc_name") @db.VarChar(150)
+  acName          String?   @map("ac_name") @db.VarChar(150)
+  status          String    @default("active") @db.VarChar(50)
+  role            String?   @default("Field Volunteer") @db.VarChar(100)
+  joinedAt        String?   @map("joined_at") @db.VarChar(50)
+  tasksCompleted  Int?      @default(0) @map("tasks_completed")
+  attendanceRate  Int?      @default(0) @map("attendance_rate")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  @@map("volunteers")
+}
+

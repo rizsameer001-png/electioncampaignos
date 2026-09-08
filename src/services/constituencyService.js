@@ -208,6 +208,147 @@ export async function parseConstituencyFile(fileOrBuffer) {
 }
 
 /**
+ * Converts an array of constituency JSON objects into an RFC-4180 compliant CSV string
+ * with comprehensive PC/AC level fields, demographics, margins, and local issues.
+ */
+export function convertConstituencyJsonToCsv(constituenciesList = [], filterMeta = {}) {
+  if (!Array.isArray(constituenciesList) || constituenciesList.length === 0) {
+    return '';
+  }
+
+  const columns = [
+    { key: 'id', label: 'CONSTITUENCY_ID' },
+    { key: 'name', label: 'CONSTITUENCY_NAME' },
+    { key: 'state', label: 'STATE_UT' },
+    { key: 'levelType', label: 'ELECTORAL_LEVEL' },
+    { key: 'constituencyMP', label: 'PARLIAMENTARY_PC_SEGMENT' },
+    { key: 'constituencyMLA', label: 'ASSEMBLY_AC_SEGMENT' },
+    { key: 'population', label: 'TOTAL_POPULATION' },
+    { key: 'voterCount', label: 'ELECTORAL_VOTERS' },
+    { key: 'totalBooths', label: 'TOTAL_POLLING_BOOTHS' },
+    { key: 'pastWinnerName', label: 'PAST_WINNER_CANDIDATE' },
+    { key: 'pastWinnerParty', label: 'WINNER_PARTY' },
+    { key: 'victoryMarginVotes', label: 'VICTORY_MARGIN_VOTES' },
+    { key: 'victoryMarginPct', label: 'VICTORY_MARGIN_PCT' },
+    { key: 'literacyRate', label: 'LITERACY_RATE_PCT' },
+    { key: 'genderRatio', label: 'GENDER_RATIO_PER_1000_M' },
+    { key: 'urbanPct', label: 'URBAN_POPULATION_PCT' },
+    { key: 'ruralPct', label: 'RURAL_POPULATION_PCT' },
+    { key: 'youthPct', label: 'YOUTH_DEMOGRAPHIC_PCT' },
+    { key: 'agriculturePct', label: 'AGRICULTURE_DEMOGRAPHIC_PCT' },
+    { key: 'workingClassPct', label: 'WORKING_CLASS_PCT' },
+    { key: 'topKeyLocalIssues', label: 'TOP_KEY_LOCAL_ISSUES' },
+    { key: 'filterScope', label: 'EXPORT_FILTER_SCOPE' },
+    { key: 'exportedAt', label: 'EXPORTED_TIMESTAMP' }
+  ];
+
+  const nowIso = new Date().toISOString();
+  const filterScopeStr = filterMeta.scope || (filterMeta.state ? `State: ${filterMeta.state}` : 'Filtered View');
+
+  // Header row
+  const headerRow = columns.map(col => `"${col.label.replace(/"/g, '""')}"`).join(',');
+  const lines = [headerRow];
+
+  // Data rows
+  constituenciesList.forEach(item => {
+    const levelType = item.type || (item.electionType === 'Parliamentary' || (item.constituencyMP && !item.constituencyMLA)
+      ? 'Parliamentary (Lok Sabha / PC)'
+      : 'Assembly (Vidhan Sabha / AC)');
+
+    const issues = Array.isArray(item.topKeyLocalIssues)
+      ? item.topKeyLocalIssues.join('; ')
+      : (typeof item.topKeyLocalIssues === 'string' ? item.topKeyLocalIssues : '');
+
+    const rowData = {
+      id: item.id || item.customId || '',
+      name: item.name || '',
+      state: item.state || '',
+      levelType,
+      constituencyMP: item.constituencyMP || (item.name ? `${item.name} Lok Sabha` : ''),
+      constituencyMLA: item.constituencyMLA || (item.name ? `${item.name} Assembly` : ''),
+      population: item.population || item.totalPopulation || 0,
+      voterCount: item.voterCount || item.electoralVoters || 0,
+      totalBooths: item.totalBooths || 0,
+      pastWinnerName: item.pastWinnerName || 'N/A',
+      pastWinnerParty: item.pastWinnerParty || 'IND',
+      victoryMarginVotes: item.victoryMarginVotes !== undefined ? item.victoryMarginVotes : 0,
+      victoryMarginPct: item.victoryMarginPct !== undefined ? item.victoryMarginPct : 0,
+      literacyRate: item.literacyRate !== undefined ? item.literacyRate : 0,
+      genderRatio: item.genderRatio !== undefined ? item.genderRatio : 0,
+      urbanPct: item.urbanPct !== undefined ? item.urbanPct : (item.urbanRuralMix?.urbanPct || 50),
+      ruralPct: item.ruralPct !== undefined ? item.ruralPct : (item.urbanRuralMix?.ruralPct || 50),
+      youthPct: item.youthPct !== undefined ? item.youthPct : (item.youthDensityPct || 0),
+      agriculturePct: item.agriculturePct !== undefined ? item.agriculturePct : 0,
+      workingClassPct: item.workingClassPct !== undefined ? item.workingClassPct : 0,
+      topKeyLocalIssues: issues,
+      filterScope: filterScopeStr,
+      exportedAt: nowIso
+    };
+
+    const rowValues = columns.map(col => {
+      const val = rowData[col.key];
+      const strVal = String(val === null || val === undefined ? '' : val);
+      return `"${strVal.replace(/"/g, '""')}"`;
+    });
+
+    lines.push(rowValues.join(','));
+  });
+
+  return lines.join('\r\n');
+}
+
+/**
+ * Converts currently filtered constituency JSON records to CSV and triggers instant browser download
+ * with UTF-8 BOM for offline analysis in Excel/spreadsheets.
+ */
+export function exportConstituenciesToCsv(constituenciesList = [], options = {}) {
+  if (!constituenciesList || constituenciesList.length === 0) {
+    throw new Error('No constituency records available in the current filtered view to export.');
+  }
+
+  const {
+    state = 'All',
+    electionType = 'All',
+    searchQuery = '',
+    customPrefix = 'constituency_report'
+  } = options;
+
+  const filterSummaryParts = [];
+  if (electionType && electionType !== 'All') filterSummaryParts.push(electionType.toLowerCase().includes('parl') ? 'pc_level' : 'ac_level');
+  if (state && state !== 'All') filterSummaryParts.push(state.replace(/\s+/g, '_').toLowerCase());
+  if (searchQuery && searchQuery.trim()) filterSummaryParts.push(searchQuery.trim().slice(0, 15).replace(/[^a-zA-Z0-9]/g, '_').toLowerCase());
+
+  const dateStr = new Date().toISOString().slice(0, 10);
+  const filterSuffix = filterSummaryParts.length > 0 ? `_${filterSummaryParts.join('_')}` : '_all';
+  const filename = `${customPrefix}${filterSuffix}_${dateStr}.csv`;
+
+  const filterScope = [
+    electionType !== 'All' ? `Type: ${electionType}` : 'All PC/AC Levels',
+    state !== 'All' ? `State: ${state}` : 'All States',
+    searchQuery ? `Query: "${searchQuery}"` : null
+  ].filter(Boolean).join(' | ');
+
+  const csvString = convertConstituencyJsonToCsv(constituenciesList, { scope: filterScope, state });
+
+  // Add UTF-8 BOM (\uFEFF) for Excel compatibility with regional scripts
+  const blob = new Blob(['\uFEFF' + csvString], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.setAttribute('href', url);
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+
+  return {
+    filename,
+    recordCount: constituenciesList.length,
+    byteSize: blob.size
+  };
+}
+
+/**
  * Exports an array of constituency records to an XLSX spreadsheet download in the browser.
  */
 export function exportConstituenciesToXlsx(constituenciesList, filename = 'Constituencies_Intelligence_Export.xlsx') {

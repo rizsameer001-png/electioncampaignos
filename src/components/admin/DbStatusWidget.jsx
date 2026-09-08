@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { Database, RefreshCw, CheckCircle2, XCircle, Zap, Terminal, Clock, AlertCircle } from 'lucide-react';
+import { Database, RefreshCw, CheckCircle2, XCircle, Zap, Terminal, Clock, AlertCircle, Activity } from 'lucide-react';
 import { checkDatabaseConnection, initializeDatabaseSchema } from '../../services/dbDiagnostic.js';
+import { DatabaseDiagnosticModal } from '../diagnostics/DatabaseDiagnosticModal.jsx';
 
 export function DbStatusWidget({ className = '' }) {
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(false);
   const [initializing, setInitializing] = useState(false);
   const [initResult, setInitResult] = useState(null);
+  const [showDeepModal, setShowDeepModal] = useState(false);
 
   const runDiagnostic = async () => {
     setLoading(true);
@@ -65,7 +67,16 @@ export function DbStatusWidget({ className = '' }) {
           </div>
         </div>
 
-        <div className="flex items-center space-x-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            id="open-deep-diagnostics-btn"
+            onClick={() => setShowDeepModal(true)}
+            className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold text-xs rounded-xl transition-all flex items-center space-x-1.5 cursor-pointer shadow-2xs"
+            title="Inspect candidate data sync between localStorage & Cloud DB"
+          >
+            <Activity className="w-3.5 h-3.5 text-blue-600" />
+            <span>Candidate Data Audit</span>
+          </button>
           <button
             onClick={handleInit}
             disabled={initializing}
@@ -153,6 +164,13 @@ export function DbStatusWidget({ className = '' }) {
           </p>
         </div>
       ) : null}
+
+      {showDeepModal && (
+        <DatabaseDiagnosticModal
+          isOpen={showDeepModal}
+          onClose={() => setShowDeepModal(false)}
+        />
+      )}
     </div>
   );
 }

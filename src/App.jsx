@@ -1,13 +1,17 @@
 import React, { useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
+import { ThemeProvider } from './context/ThemeContext.jsx';
 import { ToastProvider } from './context/ToastContext.jsx';
+import { SearchProvider } from './context/SearchContext.jsx';
 import ToastContainer from './components/common/ToastContainer.jsx';
+import { GlobalSearchModal } from './components/search/GlobalSearchModal.jsx';
 import { AuthContainer } from './components/AuthContainer.jsx';
 import useNavigationState from './hooks/useNavigationState.js';
 import { Navbar } from './components/layout/Navbar.jsx';
 import { Sidebar } from './components/layout/Sidebar.jsx';
 import { AuthModal } from './components/auth/AuthModal.jsx';
 import { CandidateDashboard } from './components/dashboard/CandidateDashboard.jsx';
+import { CentralDashboard } from './components/dashboard/CentralDashboard.jsx';
 import { AiCampaignPlanner } from './components/planner/AiCampaignPlanner.jsx';
 import { AiToolsHub } from './components/ai/AiToolsHub.jsx';
 import { ReadinessEngine } from './components/readiness/ReadinessEngine.jsx';
@@ -20,6 +24,7 @@ import { PublicLandingPage } from './components/public/PublicLandingPage.jsx';
 import { DynamicLogo } from './components/common/DynamicLogo.jsx';
 import { BackToTop } from './components/common/BackToTop.jsx';
 import { AdminPanel } from './components/admin/AdminPanel.jsx';
+import { GrievanceManagement } from './components/admin/GrievanceManagement.jsx';
 import { PublicPagesCMS } from './components/admin/cms/PublicPagesCMS.jsx';
 import { ContactMessagesManagement } from './components/admin/ContactMessagesManagement.jsx';
 import { SubscribersManagement } from './components/admin/SubscribersManagement.jsx';
@@ -38,6 +43,7 @@ import { CampaignAdminRoot } from './components/campaign_admin/CampaignAdminRoot
 import { ElectoralDataHub } from './components/electoral/ElectoralDataHub.jsx';
 import { PartyLifecycleBoard } from './components/electoral/PartyLifecycleBoard.jsx';
 import { ElectoralImportCenter } from './components/electoral/ElectoralImportCenter.jsx';
+import { PermissionGuard } from './components/auth/PermissionGuard.jsx';
 import {
   INITIAL_CONSTITUENCIES,
   INITIAL_SERVICES,
@@ -225,22 +231,22 @@ const AiHubView = () => {
 
       {/* AI Quota Usage Tracking Alert (Requirement 4.8.5) */}
       <div className={`p-4 rounded-2xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-        (quotaUsed / quotaMax) >= 0.8 ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-blue-50 border-blue-200 text-blue-900'
+        ((quotaUsed || 0) / (quotaMax || 1)) >= 0.8 ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-blue-50 border-blue-200 text-blue-900'
       }`}>
         <div className="flex items-center space-x-3">
           <AlertCircle className="w-5 h-5 shrink-0 text-amber-600" />
           <div>
             <span className="font-bold">Monthly AI Generation Quota (Candidate Tier): </span>
-            <span>{quotaUsed} of {quotaMax} requests used ({Math.round((quotaUsed / quotaMax) * 100)}%)</span>
-            {(quotaUsed / quotaMax) >= 0.8 && (
+            <span>{quotaUsed || 0} of {quotaMax || 30} requests used ({Math.round(((quotaUsed || 0) / (quotaMax || 1)) * 100)}%)</span>
+            {((quotaUsed || 0) / (quotaMax || 1)) >= 0.8 && (
               <span className="block font-semibold text-amber-700 mt-0.5">⚠️ Quota notice: You have passed 80% usage limit for this billing period.</span>
             )}
           </div>
         </div>
         <div className="w-full sm:w-36 bg-slate-200 h-2.5 rounded-full overflow-hidden border border-slate-300">
           <div className={`h-full rounded-full ${
-            (quotaUsed / quotaMax) >= 0.8 ? 'bg-amber-600' : 'bg-blue-600'
-          }`} style={{ width: `${(quotaUsed / quotaMax) * 100}%` }} />
+            ((quotaUsed || 0) / (quotaMax || 1)) >= 0.8 ? 'bg-amber-600' : 'bg-blue-600'
+          }`} style={{ width: `${Math.min(100, Math.round(((quotaUsed || 0) / (quotaMax || 1)) * 100))}%` }} />
         </div>
       </div>
 
@@ -1097,6 +1103,11 @@ function MainApp() {
         );
       case 'dashboard':
         return role === 'volunteer' ? <VolunteerDashboardRoot initialTab="overview" /> : <CandidateDashboard setActiveView={setActiveView} />;
+      case 'campaign-kpis':
+      case 'kpis':
+      case 'central-kpi-dashboard':
+      case 'central-dashboard':
+        return <CentralDashboard onNavigateTab={(view) => setActiveView(view)} />;
       case 'volunteer-dashboard':
       case 'volunteer_dashboard':
         return <VolunteerDashboardRoot initialTab="overview" />;
@@ -1128,16 +1139,28 @@ function MainApp() {
       case 'electoral_data_hub':
       case 'national-electoral-hub':
       case 'electoral-hub':
-        return <ElectoralDataHub />;
+        return (
+          <PermissionGuard module="electoral_data_hub">
+            <ElectoralDataHub />
+          </PermissionGuard>
+        );
       case 'party-lifecycle':
       case 'party_lifecycle':
       case 'candidate-lifecycle':
       case 'nominations':
-        return <PartyLifecycleBoard />;
+        return (
+          <PermissionGuard module="party_lifecycle" allowedRoles={['super_admin', 'admin']}>
+            <PartyLifecycleBoard />
+          </PermissionGuard>
+        );
       case 'electoral-import':
       case 'electoral_import':
       case 'roll-ingestion':
-        return <ElectoralImportCenter />;
+        return (
+          <PermissionGuard module="universal_data_importer" action="write">
+            <ElectoralImportCenter />
+          </PermissionGuard>
+        );
       case 'campaign-manager':
       case 'campaign_manager':
       case 'campaign-manager-hub':
@@ -1222,6 +1245,12 @@ function MainApp() {
       case 'cms-policies':
       case 'cms-faqs':
         return <PublicPagesCMS onOpenPublicTab={(tabKey) => { setActiveView('public-landing'); }} />;
+      case 'citizen-grievances':
+      case 'citizen_grievances':
+      case 'grievance-management':
+      case 'grievances':
+      case 'ward-grievances':
+        return <GrievanceManagement onOpenPublicPortal={() => setActiveView('public-landing')} />;
       case 'contact-messages':
       case 'contact_messages':
       case 'contact-inquiries':
@@ -1249,6 +1278,7 @@ function MainApp() {
       <div className={`transition-all duration-200 ease-in-out ${isTransitioning ? 'opacity-30 scale-[0.995] pointer-events-none' : 'opacity-100 scale-100'}`}>
         {renderCurrentView()}
       </div>
+      <GlobalSearchModal onNavigateGlobal={setActiveView} />
     </AuthContainer>
   );
 }
@@ -1256,11 +1286,15 @@ function MainApp() {
 export default function App() {
   return (
     <AuthProvider>
-      <ToastProvider>
-        <MainApp />
-        <ToastContainer />
-        <BackToTop />
-      </ToastProvider>
+      <ThemeProvider>
+        <ToastProvider>
+          <SearchProvider>
+            <MainApp />
+            <ToastContainer />
+            <BackToTop />
+          </SearchProvider>
+        </ToastProvider>
+      </ThemeProvider>
     </AuthProvider>
   );
 }

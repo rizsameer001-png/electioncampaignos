@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   User,
   Phone,
@@ -17,17 +17,338 @@ import {
   ArrowRight,
   ShieldCheck,
   FileText,
-  Upload
+  Upload,
+  Layers,
+  ChevronDown,
+  Search,
+  Flag,
+  Landmark,
+  TreePine,
+  HelpCircle,
+  Clock,
+  Database
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { DatabaseDiagnosticModal } from '../diagnostics/DatabaseDiagnosticModal.jsx';
+import { electoralHubService } from '../../services/electoralHubService.js';
+import {
+  validateEmail,
+  validateIndianMobile,
+  formatIndianMobile,
+  checkEmailUniqueness,
+  checkMobileUniqueness,
+  validateContactAndUniqueness
+} from '../../utils/validationUtils.js';
 
-export const CandidateOnboardingForm = ({ initialElectionType = 'Assembly', initialTier = 'Premium', onClose, onSuccess }) => {
-  const { logAudit } = useAuth();
+export const CandidateOnboardingForm = ({
+  initialElectionType = 'Vidhan Sabha (Assembly)',
+  initialTier = 'Premium',
+  onClose,
+  onSuccess
+}) => {
+  const { logAudit, registerCandidate, addSystemNotification, allUsers } = useAuth();
   const [step, setStep] = useState(1);
   const [submitted, setSubmitted] = useState(false);
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [leadRecord, setLeadRecord] = useState(null);
   const [uploadedAsset, setUploadedAsset] = useState(null);
+  const [contactErrors, setContactErrors] = useState({});
+  const [submissionError, setSubmissionError] = useState('');
 
+  // Normalize initial election type
+  const normalizeInitialType = (val) => {
+    if (!val) return 'Vidhan Sabha (Assembly)';
+    const str = val.toLowerCase();
+    if (str.includes('lok') || str.includes('parliament')) return 'Lok Sabha (Parliament)';
+    if (str.includes('muni') || str.includes('ward') || str.includes('corporation')) return 'Municipal / Ward';
+    if (str.includes('panchayat') || str.includes('zilla') || str.includes('gram')) return 'Panchayat / Zilla Parishad';
+    return 'Vidhan Sabha (Assembly)';
+  };
+
+  // Master Data Cache & Dynamic Options
+  const [statesList, setStatesList] = useState([]);
+  const [districtsList, setDistrictsList] = useState([]);
+  const [pcsList, setPcsList] = useState([]);
+  const [acsList, setAcsList] = useState([]);
+  const [municipalBodiesList, setMunicipalBodiesList] = useState([]);
+  const [wardsList, setWardsList] = useState([]);
+  const [blocksList, setBlocksList] = useState([]);
+  const [localBodiesList, setLocalBodiesList] = useState([]);
+  const [partiesList, setPartiesList] = useState([]);
+
+  const [isLoadingGeography, setIsLoadingGeography] = useState(false);
+
+  // Form State
+  const [formData, setFormData] = useState({
+    // Step 1: Personal
+    name: '',
+    phone: '',
+    whatsapp: '',
+    email: '',
+
+    // Step 2: Election Info
+    electionType: normalizeInitialType(initialElectionType),
+    stateId: '',
+    stateName: '',
+    
+    // Lok Sabha
+    parliamentaryConstituencyId: '',
+    parliamentaryConstituencyName: '',
+
+    // Vidhan Sabha
+    assemblyConstituencyId: '',
+    assemblyConstituencyName: '',
+
+    // Municipal / Ward
+    districtId: '',
+    districtName: '',
+    municipalBodyType: 'All', // 'Municipal Corporation' | 'Municipality / Nagar Parishad' | 'Town Panchayat / Nagar Panchayat' | 'All'
+    municipalBodyId: '',
+    municipalBodyName: '',
+    wardId: '',
+    wardName: '',
+
+    // Panchayat / Zilla Parishad
+    blockId: '',
+    blockName: '',
+    localBodyTier: 'Zilla Parishad Constituency', // 'Zilla Parishad Constituency' | 'Block Panchayat / Panchayat Samiti' | 'Gram Panchayat / Village Ward'
+    localBodyId: '',
+    localBodyName: '',
+
+    // Affiliation
+    affiliationType: 'party', // 'party' | 'independent'
+    partyId: '',
+    partyName: '',
+    partyCode: '',
+    independentSymbolChoice: '',
+
+    candidateType: 'Challenger', // Incumbent, Challenger, First-timer
+    budgetRange: initialTier === 'Basic' ? '₹ 5L - 25L' : initialTier === 'War Room' ? '₹ 1Cr+' : '₹ 25L - 1Cr',
+    year: '2026',
+    volunteerCount: '100-500',
+    socialMediaPresence: 'Moderate (5k - 25k followers)',
+
+    // Services Required (Multi-select)
+    selectedServices: ['Social Media', 'Booth Management', 'WhatsApp', 'AI Campaign'],
+
+    // Step 3: Strategy Context
+    mainIssue: 'Urban Sanitation & Traffic Infrastructure',
+    opponent: 'Incumbent Party Candidate',
+    specialNotes: 'Require immediate booth mapping and multi-lingual AI speech generation for rallies.'
+  });
+
+  // Load States & Parties on mount
+  useEffect(() => {
+    let isMounted = true;
+    async function loadInitialMasters() {
+      try {
+        const [statesRes, partiesRes] = await Promise.allSettled([
+          electoralHubService.getStates(),
+          electoralHubService.getParties()
+        ]);
+
+        if (isMounted) {
+          if (statesRes.status === 'fulfilled' && statesRes.value?.data) {
+            const states = statesRes.value.data;
+            setStatesList(states);
+            // Default to Bihar or UP or first state if available
+            const defaultState = states.find(s => s.name === 'Bihar') || states.find(s => s.name === 'Uttar Pradesh') || states[0];
+            if (defaultState) {
+              setFormData(prev => ({
+                ...prev,
+                stateId: prev.stateId || defaultState.id,
+                stateName: prev.stateName || defaultState.name
+              }));
+            }
+          }
+
+          if (partiesRes.status === 'fulfilled' && partiesRes.value?.data) {
+            setPartiesList(partiesRes.value.data);
+          }
+        }
+      } catch (err) {
+        console.warn('Initial master data load warning:', err);
+      }
+    }
+
+    loadInitialMasters();
+    return () => { isMounted = false; };
+  }, []);
+
+  // Fetch subordinate geography when state, electionType, district, municipalBody, or block changes
+  useEffect(() => {
+    let isMounted = true;
+    async function updateGeography() {
+      if (!formData.stateId) return;
+      setIsLoadingGeography(true);
+
+      try {
+        const { electionType, stateId, districtId, municipalBodyId, municipalBodyType, blockId, localBodyTier } = formData;
+
+        if (electionType === 'Lok Sabha (Parliament)') {
+          const pcsRes = await electoralHubService.getPCs(stateId).catch(() => ({ data: [] }));
+          if (isMounted && pcsRes?.data) {
+            setPcsList(pcsRes.data);
+            if (pcsRes.data.length > 0 && !pcsRes.data.some(p => p.id === formData.parliamentaryConstituencyId)) {
+              setFormData(prev => ({
+                ...prev,
+                parliamentaryConstituencyId: pcsRes.data[0].id,
+                parliamentaryConstituencyName: pcsRes.data[0].name
+              }));
+            }
+          }
+        } else if (electionType === 'Vidhan Sabha (Assembly)') {
+          const acsRes = await electoralHubService.getACs({ stateId }).catch(() => ({ data: [] }));
+          if (isMounted && acsRes?.data) {
+            setAcsList(acsRes.data);
+            if (acsRes.data.length > 0 && !acsRes.data.some(a => a.id === formData.assemblyConstituencyId)) {
+              setFormData(prev => ({
+                ...prev,
+                assemblyConstituencyId: acsRes.data[0].id,
+                assemblyConstituencyName: acsRes.data[0].name
+              }));
+            }
+          }
+        } else if (electionType === 'Municipal / Ward') {
+          // 1. Fetch Districts
+          const distRes = await electoralHubService.getDistricts(stateId).catch(() => ({ data: [] }));
+          if (isMounted && distRes?.data) {
+            setDistrictsList(distRes.data);
+            const activeDistId = districtId || distRes.data[0]?.id;
+            
+            if (activeDistId) {
+              // 2. Fetch Municipal Bodies
+              const mbParams = { stateId, districtId: activeDistId };
+              if (municipalBodyType && municipalBodyType !== 'All') {
+                mbParams.bodyType = municipalBodyType;
+              }
+              const mbRes = await electoralHubService.getMunicipalBodies(mbParams).catch(() => ({ data: [] }));
+              if (isMounted && mbRes?.data) {
+                setMunicipalBodiesList(mbRes.data);
+                const activeMbId = municipalBodyId || mbRes.data[0]?.id;
+
+                // 3. Fetch Wards
+                if (activeMbId) {
+                  const wardsRes = await electoralHubService.getWards({ districtId: activeDistId, municipalBodyId: activeMbId }).catch(() => ({ data: [] }));
+                  if (isMounted && wardsRes?.data) {
+                    setWardsList(wardsRes.data);
+                  }
+                }
+              }
+            }
+          }
+        } else if (electionType === 'Panchayat / Zilla Parishad') {
+          // 1. Fetch Districts
+          const distRes = await electoralHubService.getDistricts(stateId).catch(() => ({ data: [] }));
+          if (isMounted && distRes?.data) {
+            setDistrictsList(distRes.data);
+            const activeDistId = districtId || distRes.data[0]?.id;
+
+            if (activeDistId) {
+              // 2. Fetch Blocks
+              const blkRes = await electoralHubService.getBlocks({ stateId, districtId: activeDistId }).catch(() => ({ data: [] }));
+              if (isMounted && blkRes?.data) {
+                setBlocksList(blkRes.data);
+                const activeBlkId = blockId || blkRes.data[0]?.id;
+
+                // 3. Fetch Local Bodies
+                const lbParams = { stateId, districtId: activeDistId, blockId: activeBlkId };
+                if (localBodyTier) {
+                  lbParams.bodyType = localBodyTier;
+                }
+                const lbRes = await electoralHubService.getLocalBodies(lbParams).catch(() => ({ data: [] }));
+                if (isMounted && lbRes?.data) {
+                  setLocalBodiesList(lbRes.data);
+                }
+              }
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('Geography cascading error:', err);
+      } finally {
+        if (isMounted) setIsLoadingGeography(false);
+      }
+    }
+
+    updateGeography();
+    return () => { isMounted = false; };
+  }, [
+    formData.electionType,
+    formData.stateId,
+    formData.districtId,
+    formData.municipalBodyId,
+    formData.municipalBodyType,
+    formData.blockId,
+    formData.localBodyTier
+  ]);
+
+  // Handle State Change & Cascade Auto-Clear
+  const handleStateChange = (stateId) => {
+    const st = statesList.find(s => s.id === stateId);
+    setFormData(prev => ({
+      ...prev,
+      stateId,
+      stateName: st ? st.name : stateId,
+      // Clear downstream fields
+      parliamentaryConstituencyId: '',
+      parliamentaryConstituencyName: '',
+      assemblyConstituencyId: '',
+      assemblyConstituencyName: '',
+      districtId: '',
+      districtName: '',
+      municipalBodyId: '',
+      municipalBodyName: '',
+      wardId: '',
+      wardName: '',
+      blockId: '',
+      blockName: '',
+      localBodyId: '',
+      localBodyName: ''
+    }));
+  };
+
+  // Handle Election Type Change
+  const handleElectionTypeChange = (electionType) => {
+    setFormData(prev => ({
+      ...prev,
+      electionType,
+      parliamentaryConstituencyId: '',
+      parliamentaryConstituencyName: '',
+      assemblyConstituencyId: '',
+      assemblyConstituencyName: '',
+      districtId: '',
+      districtName: '',
+      municipalBodyId: '',
+      municipalBodyName: '',
+      wardId: '',
+      wardName: '',
+      blockId: '',
+      blockName: '',
+      localBodyId: '',
+      localBodyName: ''
+    }));
+  };
+
+  // Handle District Change
+  const handleDistrictChange = (districtId) => {
+    const dist = districtsList.find(d => d.id === districtId);
+    setFormData(prev => ({
+      ...prev,
+      districtId,
+      districtName: dist ? dist.name : districtId,
+      municipalBodyId: '',
+      municipalBodyName: '',
+      wardId: '',
+      wardName: '',
+      blockId: '',
+      blockName: '',
+      localBodyId: '',
+      localBodyName: ''
+    }));
+  };
+
+  // File Upload
   const handleFileUpload = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -47,37 +368,7 @@ export const CandidateOnboardingForm = ({ initialElectionType = 'Assembly', init
     reader.readAsDataURL(file);
   };
 
-  // Form State covering all inputs requested in Section 2.9
-  const [formData, setFormData] = useState({
-    // Personal
-    name: '',
-    phone: '',
-    whatsapp: '',
-    email: '',
-    
-    // Election Info
-    electionType: initialElectionType,
-    state: 'Uttar Pradesh',
-    district: 'Varanasi',
-    constituency: 'Varanasi South',
-    party: 'Independent / Progressive Front',
-    candidateType: 'Challenger', // Incumbent, Challenger, First-timer
-
-    // Campaign Info
-    budgetRange: initialTier === 'Basic' ? '₹ 5L - 25L' : initialTier === 'War Room' ? '₹ 1Cr+' : '₹ 25L - 1Cr',
-    year: '2026',
-    volunteerCount: '100-500',
-    socialMediaPresence: 'Moderate (5k - 25k followers)',
-
-    // Services Required (Multi-select)
-    selectedServices: ['Social Media', 'Booth Management', 'WhatsApp', 'AI Campaign'],
-
-    // Additional
-    mainIssue: 'Urban Sanitation & Traffic Infrastructure',
-    opponent: 'Incumbent Party Candidate',
-    specialNotes: 'Require immediate booth mapping and multi-lingual AI speech generation for rallies.'
-  });
-
+  // Services Config
   const availableServices = [
     { id: 'Social Media', label: 'Social Media Management & Ads', icon: '📱' },
     { id: 'Survey', label: 'Door-to-Door Voter Survey', icon: '📋' },
@@ -100,21 +391,205 @@ export const CandidateOnboardingForm = ({ initialElectionType = 'Assembly', init
     });
   };
 
-  const handleSubmit = (e) => {
+  // Derive Normalized Primary Constituency Name for Lead summary & CRM
+  const derivedConstituency = useMemo(() => {
+    const { electionType } = formData;
+    if (electionType === 'Lok Sabha (Parliament)') {
+      return formData.parliamentaryConstituencyName || 'Lok Sabha Constituency';
+    }
+    if (electionType === 'Vidhan Sabha (Assembly)') {
+      return formData.assemblyConstituencyName || 'Assembly Constituency';
+    }
+    if (electionType === 'Municipal / Ward') {
+      return `${formData.wardName || 'Ward'} (${formData.municipalBodyName || 'Municipal Body'}, ${formData.districtName || 'District'})`;
+    }
+    if (electionType === 'Panchayat / Zilla Parishad') {
+      return `${formData.localBodyName || 'Panchayat / Zilla Constituency'} (${formData.blockName || 'Block'}, ${formData.districtName || 'District'})`;
+    }
+    return formData.assemblyConstituencyName || formData.stateName;
+  }, [formData]);
+
+  // Derive Resolved Party / Affiliation Label
+  const derivedAffiliationLabel = useMemo(() => {
+    if (formData.affiliationType === 'independent') {
+      return `Independent (Symbol: ${formData.independentSymbolChoice || 'Free Choice'})`;
+    }
+    return formData.partyName || 'Party Affiliated';
+  }, [formData.affiliationType, formData.partyName, formData.independentSymbolChoice]);
+
+  // Contact Validation Helpers
+  const handleEmailChange = (val) => {
+    setFormData(prev => ({ ...prev, email: val }));
+    setSubmissionError('');
+    if (!val) {
+      setContactErrors(prev => ({ ...prev, email: 'Email address is required.' }));
+      return;
+    }
+    const valRes = validateEmail(val, true);
+    if (!valRes.isValid) {
+      setContactErrors(prev => ({ ...prev, email: valRes.error }));
+      return;
+    }
+    const uniqueRes = checkEmailUniqueness(val, allUsers);
+    if (!uniqueRes.isUnique) {
+      setContactErrors(prev => ({ ...prev, email: uniqueRes.error }));
+    } else {
+      setContactErrors(prev => ({ ...prev, email: null }));
+    }
+  };
+
+  const handlePhoneChange = (val) => {
+    setFormData(prev => ({ ...prev, phone: val }));
+    setSubmissionError('');
+    if (!val) {
+      setContactErrors(prev => ({ ...prev, phone: 'Mobile phone number is required.' }));
+      return;
+    }
+    const valRes = validateIndianMobile(val, true);
+    if (!valRes.isValid) {
+      setContactErrors(prev => ({ ...prev, phone: valRes.error }));
+      return;
+    }
+    const uniqueRes = checkMobileUniqueness(val, allUsers);
+    if (!uniqueRes.isUnique) {
+      setContactErrors(prev => ({ ...prev, phone: uniqueRes.error }));
+    } else {
+      setContactErrors(prev => ({ ...prev, phone: null }));
+    }
+  };
+
+  const handlePhoneBlur = () => {
+    if (formData.phone) {
+      const formatted = formatIndianMobile(formData.phone);
+      if (formatted && formatted !== formData.phone) {
+        setFormData(prev => ({ ...prev, phone: formatted }));
+      }
+    }
+  };
+
+  const handleWhatsappChange = (val) => {
+    setFormData(prev => ({ ...prev, whatsapp: val }));
+    if (!val) {
+      setContactErrors(prev => ({ ...prev, whatsapp: null }));
+      return;
+    }
+    const valRes = validateIndianMobile(val, false);
+    if (!valRes.isValid) {
+      setContactErrors(prev => ({ ...prev, whatsapp: valRes.error }));
+    } else {
+      const uniqueRes = checkMobileUniqueness(val, allUsers);
+      if (!uniqueRes.isUnique) {
+        setContactErrors(prev => ({ ...prev, whatsapp: uniqueRes.error }));
+      } else {
+        setContactErrors(prev => ({ ...prev, whatsapp: null }));
+      }
+    }
+  };
+
+  const handleValidateStep1 = () => {
+    setSubmissionError('');
+    if (!formData.name.trim()) {
+      setContactErrors(prev => ({ ...prev, name: 'Please enter candidate full name.' }));
+      return false;
+    }
+
+    const validationRes = validateContactAndUniqueness({
+      email: formData.email,
+      phone: formData.phone,
+      userPool: allUsers,
+      isEmailRequired: true,
+      isPhoneRequired: true
+    });
+
+    let whatsappErr = null;
+    if (formData.whatsapp) {
+      const waVal = validateIndianMobile(formData.whatsapp, false);
+      if (!waVal.isValid) {
+        whatsappErr = waVal.error;
+      } else {
+        const waUnique = checkMobileUniqueness(formData.whatsapp, allUsers);
+        if (!waUnique.isUnique) {
+          whatsappErr = waUnique.error;
+        }
+      }
+    }
+
+    if (!validationRes.isValid || whatsappErr) {
+      setContactErrors({
+        ...validationRes.errors,
+        whatsapp: whatsappErr
+      });
+      return false;
+    }
+
+    setContactErrors({});
+    return true;
+  };
+
+  // Form Submission
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    
-    // Create structured lead object with auto-tagging
+    setSubmissionError('');
+
+    // Pre-flight contact and uniqueness validation
+    const validationRes = validateContactAndUniqueness({
+      email: formData.email,
+      phone: formData.phone,
+      userPool: allUsers,
+      isEmailRequired: true,
+      isPhoneRequired: true
+    });
+
+    if (!validationRes.isValid) {
+      setContactErrors(validationRes.errors);
+      setSubmissionError(validationRes.errors.email || validationRes.errors.phone || 'Please resolve validation errors in Step 1.');
+      setStep(1);
+      return;
+    }
+
+    const cleanEmail = validationRes.cleanEmail;
+    const formattedPhone = validationRes.formattedPhone || formatIndianMobile(formData.phone);
+
     const newLead = {
       id: `ld_onb_${Date.now()}`,
       name: formData.name || 'Anonymous Candidate',
-      email: formData.email,
-      phone: formData.phone,
-      whatsapp: formData.whatsapp || formData.phone,
+      email: cleanEmail,
+      phone: formattedPhone,
+      whatsapp: formData.whatsapp ? formatIndianMobile(formData.whatsapp) : formattedPhone,
+      
+      // Election Geography Specs
       electionType: formData.electionType,
-      state: formData.state,
-      district: formData.district,
-      constituency: formData.constituency,
-      party: formData.party,
+      stateId: formData.stateId,
+      state: formData.stateName,
+      constituency: derivedConstituency,
+      constituencyName: derivedConstituency,
+      
+      // Level specific specs
+      parliamentaryConstituencyId: formData.parliamentaryConstituencyId,
+      parliamentaryConstituency: formData.parliamentaryConstituencyName,
+      assemblyConstituencyId: formData.assemblyConstituencyId,
+      assemblyConstituency: formData.assemblyConstituencyName,
+      districtId: formData.districtId,
+      district: formData.districtName,
+      municipalBodyType: formData.municipalBodyType,
+      municipalBodyId: formData.municipalBodyId,
+      municipalBody: formData.municipalBodyName,
+      wardId: formData.wardId,
+      ward: formData.wardName,
+      blockId: formData.blockId,
+      block: formData.blockName,
+      localBodyTier: formData.localBodyTier,
+      localBodyId: formData.localBodyId,
+      localBody: formData.localBodyName,
+
+      // Affiliation
+      affiliationType: formData.affiliationType,
+      partyId: formData.partyId,
+      party: derivedAffiliationLabel,
+      partyCode: formData.partyCode,
+      isIndependent: formData.affiliationType === 'independent',
+      symbol: formData.affiliationType === 'independent' ? formData.independentSymbolChoice : '',
+
       candidateType: formData.candidateType,
       budgetRange: formData.budgetRange,
       year: formData.year,
@@ -124,16 +599,34 @@ export const CandidateOnboardingForm = ({ initialElectionType = 'Assembly', init
       mainIssue: formData.mainIssue,
       opponent: formData.opponent,
       notes: formData.specialNotes,
+      uploadedAsset: uploadedAsset ? { name: uploadedAsset.name, sizeKb: uploadedAsset.sizeKb, type: uploadedAsset.type } : null,
       source: 'Candidate Onboarding Form',
-      status: 'New',
+      status: 'pending_approval',
       autoTags: [
-        `State:${formData.state}`,
+        `State:${formData.stateName || 'All'}`,
         `Type:${formData.electionType}`,
+        `Affiliation:${formData.affiliationType === 'independent' ? 'IND' : (formData.partyCode || 'Party')}`,
         `Budget:${formData.budgetRange}`,
         `Services:${formData.selectedServices.length}`
       ],
       createdAt: new Date().toISOString()
     };
+
+    // Register Candidate in AuthContext & Users Directory
+    if (registerCandidate) {
+      try {
+        const regRes = await registerCandidate(newLead);
+        if (regRes && !regRes.success) {
+          setSubmissionError(regRes.message || 'Registration failed due to duplicate or invalid credentials.');
+          setStep(1);
+          return;
+        }
+      } catch (err) {
+        console.warn('Could not register candidate account:', err);
+        setSubmissionError(err.message || 'Error creating candidate account.');
+        return;
+      }
+    }
 
     // Store in localStorage for CRM integration
     try {
@@ -141,6 +634,12 @@ export const CandidateOnboardingForm = ({ initialElectionType = 'Assembly', init
       localStorage.setItem('campaign_os_crm_leads', JSON.stringify([newLead, ...savedLeads]));
     } catch (err) {
       console.warn('Could not save lead to CRM localStorage:', err);
+    }
+
+    // Global Custom Event Dispatch for instant cross-tab & cross-component sync
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('campaign_os_candidate_submitted', { detail: newLead }));
+      window.dispatchEvent(new CustomEvent('campaign_os_users_updated'));
     }
 
     if (logAudit) {
@@ -157,8 +656,7 @@ export const CandidateOnboardingForm = ({ initialElectionType = 'Assembly', init
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden max-w-2xl w-full mx-auto text-slate-800">
-      
-      {/* Header Bar with Saffron/Blue Gradient */}
+      {/* Header Bar */}
       <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-amber-600 text-white p-4 sm:p-5 relative">
         {onClose && (
           <button
@@ -183,21 +681,27 @@ export const CandidateOnboardingForm = ({ initialElectionType = 'Assembly', init
           <div className="flex items-center space-x-1.5 sm:space-x-2 mt-3 pt-2.5 border-t border-white/20 text-[11px] font-bold">
             <button
               onClick={() => setStep(1)}
-              className={`px-2.5 py-0.5 rounded-full transition-all ${step === 1 ? 'bg-white text-blue-900 shadow-xs' : 'bg-white/10 text-white hover:bg-white/20'}`}
+              className={`px-2.5 py-0.5 rounded-full transition-all ${
+                step === 1 ? 'bg-white text-blue-900 shadow-xs' : 'bg-white/10 text-white hover:bg-white/20'
+              }`}
             >
               1. Personal
             </button>
             <span className="text-white/40">→</span>
             <button
               onClick={() => setStep(2)}
-              className={`px-2.5 py-0.5 rounded-full transition-all ${step === 2 ? 'bg-white text-blue-900 shadow-xs' : 'bg-white/10 text-white hover:bg-white/20'}`}
+              className={`px-2.5 py-0.5 rounded-full transition-all ${
+                step === 2 ? 'bg-white text-blue-900 shadow-xs' : 'bg-white/10 text-white hover:bg-white/20'
+              }`}
             >
               2. Election & Services
             </button>
             <span className="text-white/40">→</span>
             <button
               onClick={() => setStep(3)}
-              className={`px-2.5 py-0.5 rounded-full transition-all ${step === 3 ? 'bg-white text-blue-900 shadow-xs' : 'bg-white/10 text-white hover:bg-white/20'}`}
+              className={`px-2.5 py-0.5 rounded-full transition-all ${
+                step === 3 ? 'bg-white text-blue-900 shadow-xs' : 'bg-white/10 text-white hover:bg-white/20'
+              }`}
             >
               3. Strategy Context
             </button>
@@ -219,11 +723,12 @@ export const CandidateOnboardingForm = ({ initialElectionType = 'Assembly', init
               </span>
               <h3 className="text-xl font-black text-slate-900">Campaign Proposal Generated!</h3>
               <p className="text-xs text-slate-600 max-w-md mx-auto">
-                Thank you, <strong>{formData.name}</strong>. Your campaign onboarding specs for <strong>{formData.constituency} ({formData.electionType})</strong> have been assigned to our senior political strategists.
+                Thank you, <strong>{formData.name}</strong>. Your campaign onboarding specs for{' '}
+                <strong>{derivedConstituency} ({formData.electionType})</strong> have been assigned to our senior political strategists.
               </p>
             </div>
 
-            {/* Generated Proposal Summary Card */}
+            {/* Proposal Summary Card */}
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-left text-xs space-y-2 max-w-lg mx-auto">
               <div className="font-extrabold text-slate-900 border-b border-slate-200 pb-1 flex items-center justify-between text-[11px]">
                 <span>📋 Onboarding Summary & Auto-Tags</span>
@@ -232,14 +737,18 @@ export const CandidateOnboardingForm = ({ initialElectionType = 'Assembly', init
               <div className="grid grid-cols-2 gap-1.5 text-slate-700 text-[11px]">
                 <p><strong>Candidate:</strong> {formData.name}</p>
                 <p><strong>Phone:</strong> {formData.phone}</p>
-                <p><strong>Constituency:</strong> {formData.constituency}, {formData.state}</p>
+                <p><strong>State:</strong> {formData.stateName}</p>
                 <p><strong>Election:</strong> {formData.electionType}</p>
-                <p><strong>Party:</strong> {formData.party}</p>
+                <p><strong>Constituency / Scope:</strong> {derivedConstituency}</p>
+                <p><strong>Affiliation:</strong> {derivedAffiliationLabel}</p>
                 <p><strong>Budget Tier:</strong> {formData.budgetRange}</p>
+                <p><strong>Candidate Status:</strong> {formData.candidateType}</p>
               </div>
 
               <div className="pt-1.5 border-t border-slate-200">
-                <strong className="block text-slate-900 text-[11px] mb-1">Requested Services ({formData.selectedServices.length}):</strong>
+                <strong className="block text-slate-900 text-[11px] mb-1">
+                  Requested Services ({formData.selectedServices.length}):
+                </strong>
                 <div className="flex flex-wrap gap-1">
                   {formData.selectedServices.map((svc, idx) => (
                     <span key={idx} className="bg-blue-600 text-white text-[9px] font-bold px-2 py-0.5 rounded-full">
@@ -251,6 +760,16 @@ export const CandidateOnboardingForm = ({ initialElectionType = 'Assembly', init
             </div>
 
             <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-2">
+              <button
+                id="onboarding-verify-cloud-sync-btn"
+                type="button"
+                onClick={() => setShowDiagnostics(true)}
+                className="w-full sm:w-auto px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition-colors flex items-center justify-center space-x-1.5 cursor-pointer shadow-xs"
+              >
+                <Database className="w-3.5 h-3.5" />
+                <span>Verify Cloud DB Sync & Visibility</span>
+              </button>
+
               {onClose && (
                 <button
                   onClick={onClose}
@@ -263,15 +782,26 @@ export const CandidateOnboardingForm = ({ initialElectionType = 'Assembly', init
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-3">
-            
+            {/* Global Error Banner */}
+            {submissionError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs flex items-start space-x-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 mt-0.5 shrink-0" />
+                <div className="space-y-0.5">
+                  <p className="font-bold">Validation & Registration Error</p>
+                  <p className="text-[11px] text-rose-700">{submissionError}</p>
+                </div>
+              </div>
+            )}
+
             {/* STEP 1: PERSONAL DETAILS */}
             {step === 1 && (
               <div className="space-y-3 animate-in fade-in duration-200">
-                <div className="border-b border-slate-200 pb-1">
+                <div className="border-b border-slate-200 pb-1 flex items-center justify-between">
                   <h3 className="text-xs font-extrabold text-slate-900 flex items-center space-x-1.5">
                     <User className="w-4 h-4 text-blue-600" />
                     <span>Personal & Contact Information</span>
                   </h3>
+                  <span className="text-[10px] text-slate-500 font-medium">Step 1 of 3</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
@@ -282,44 +812,100 @@ export const CandidateOnboardingForm = ({ initialElectionType = 'Assembly', init
                       required
                       placeholder="e.g. Dr. Ananya Verma"
                       value={formData.name}
-                      onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
+                      onChange={(e) => {
+                        setFormData({ ...formData, name: e.target.value });
+                        if (contactErrors.name) setContactErrors({ ...contactErrors, name: null });
+                      }}
+                      className={`w-full p-2.5 bg-slate-50 border rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden ${
+                        contactErrors.name ? 'border-rose-400 bg-rose-50/40 ring-1 ring-rose-400' : 'border-slate-200'
+                      }`}
                     />
+                    {contactErrors.name && (
+                      <p className="text-[10px] text-rose-600 font-bold mt-1 flex items-center space-x-1">
+                        <AlertCircle className="w-3 h-3 inline shrink-0" />
+                        <span>{contactErrors.name}</span>
+                      </p>
+                    )}
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">Mobile Phone *</label>
+                    <div className="flex items-center justify-between mb-0.5">
+                      <label className="block font-bold text-slate-700 text-[11px]">Mobile Phone (+91) *</label>
+                      {formData.phone && !contactErrors.phone && (
+                        <span className="text-[9px] font-bold text-emerald-600 flex items-center space-x-0.5">
+                          <CheckCircle2 className="w-2.5 h-2.5" />
+                          <span>Valid & Available</span>
+                        </span>
+                      )}
+                    </div>
                     <input
                       type="tel"
                       required
                       placeholder="+91 98765 43210"
                       value={formData.phone}
-                      onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
+                      onChange={(e) => handlePhoneChange(e.target.value)}
+                      onBlur={handlePhoneBlur}
+                      className={`w-full p-2.5 bg-slate-50 border rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden ${
+                        contactErrors.phone ? 'border-rose-400 bg-rose-50/40 ring-1 ring-rose-400' : 'border-slate-200'
+                      }`}
                     />
+                    {contactErrors.phone ? (
+                      <p className="text-[10px] text-rose-600 font-bold mt-1 flex items-center space-x-1">
+                        <AlertCircle className="w-3 h-3 inline shrink-0" />
+                        <span>{contactErrors.phone}</span>
+                      </p>
+                    ) : (
+                      <p className="text-[9px] text-slate-400 mt-0.5">10-digit mobile number starting with 6-9 (prefix +91 optional)</p>
+                    )}
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">WhatsApp Number</label>
+                    <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">WhatsApp Number (Optional)</label>
                     <input
                       type="tel"
                       placeholder="Same as mobile or WhatsApp"
                       value={formData.whatsapp}
-                      onChange={(e) => setFormData({ ...formData, whatsapp: e.target.value })}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
+                      onChange={(e) => handleWhatsappChange(e.target.value)}
+                      className={`w-full p-2.5 bg-slate-50 border rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden ${
+                        contactErrors.whatsapp ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
+                      }`}
                     />
+                    {contactErrors.whatsapp && (
+                      <p className="text-[10px] text-rose-600 font-bold mt-1 flex items-center space-x-1">
+                        <AlertCircle className="w-3 h-3 inline shrink-0" />
+                        <span>{contactErrors.whatsapp}</span>
+                      </p>
+                    )}
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">Email Address *</label>
+                    <div className="flex items-center justify-between mb-0.5">
+                      <label className="block font-bold text-slate-700 text-[11px]">Email Address *</label>
+                      {formData.email && !contactErrors.email && (
+                        <span className="text-[9px] font-bold text-emerald-600 flex items-center space-x-0.5">
+                          <CheckCircle2 className="w-2.5 h-2.5" />
+                          <span>Valid & Available</span>
+                        </span>
+                      )}
+                    </div>
                     <input
                       type="email"
                       required
                       placeholder="candidate@campaign.in"
                       value={formData.email}
-                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
+                      onChange={(e) => handleEmailChange(e.target.value)}
+                      className={`w-full p-2.5 bg-slate-50 border rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden ${
+                        contactErrors.email ? 'border-rose-400 bg-rose-50/40 ring-1 ring-rose-400' : 'border-slate-200'
+                      }`}
                     />
+                    {contactErrors.email ? (
+                      <p className="text-[10px] text-rose-600 font-bold mt-1 flex items-center space-x-1">
+                        <AlertCircle className="w-3 h-3 inline shrink-0" />
+                        <span>{contactErrors.email}</span>
+                      </p>
+                    ) : (
+                      <p className="text-[9px] text-slate-400 mt-0.5">Unique candidate email for campaign access & approvals</p>
+                    )}
                   </div>
                 </div>
 
@@ -327,11 +913,9 @@ export const CandidateOnboardingForm = ({ initialElectionType = 'Assembly', init
                   <button
                     type="button"
                     onClick={() => {
-                      if (!formData.name || !formData.phone || !formData.email) {
-                        alert('Please fill out Name, Phone, and Email to proceed.');
-                        return;
+                      if (handleValidateStep1()) {
+                        setStep(2);
                       }
-                      setStep(2);
                     }}
                     className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold rounded-lg text-xs shadow-md transition-all flex items-center space-x-1.5 cursor-pointer"
                   >
@@ -342,64 +926,394 @@ export const CandidateOnboardingForm = ({ initialElectionType = 'Assembly', init
               </div>
             )}
 
-            {/* STEP 2: ELECTION INFO & SERVICES */}
+            {/* STEP 2: DYNAMIC ELECTION GEOGRAPHY & SERVICES */}
             {step === 2 && (
-              <div className="space-y-3 animate-in fade-in duration-200">
-                <div className="border-b border-slate-200 pb-1">
+              <div className="space-y-3.5 animate-in fade-in duration-200">
+                <div className="border-b border-slate-200 pb-1 flex items-center justify-between">
                   <h3 className="text-xs font-extrabold text-slate-900 flex items-center space-x-1.5">
                     <Vote className="w-4 h-4 text-amber-600" />
-                    <span>Election Details & Required Services</span>
+                    <span>Election Details & Dynamic Geography</span>
                   </h3>
+                  {isLoadingGeography && (
+                    <span className="text-[10px] text-blue-600 flex items-center space-x-1">
+                      <Clock className="w-3 h-3 animate-spin" />
+                      <span>Syncing ECI Roll Masters...</span>
+                    </span>
+                  )}
                 </div>
 
+                {/* 1. Election Type Selector */}
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1 text-[11px]">
+                    1. Election Type *
+                  </label>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    {[
+                      { id: 'Lok Sabha (Parliament)', label: 'Lok Sabha', sub: 'Parliament', icon: '🏛️' },
+                      { id: 'Vidhan Sabha (Assembly)', label: 'Vidhan Sabha', sub: 'Assembly', icon: '🏛️' },
+                      { id: 'Municipal / Ward', label: 'Municipal', sub: 'Ward / Nigam', icon: '🏙️' },
+                      { id: 'Panchayat / Zilla Parishad', label: 'Panchayat', sub: 'Zilla / Samiti', icon: '🌾' }
+                    ].map((t) => {
+                      const isSelected = formData.electionType === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => handleElectionTypeChange(t.id)}
+                          className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
+                            isSelected
+                              ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          <div className="text-base">{t.icon}</div>
+                          <div className="font-extrabold text-xs leading-tight">{t.label}</div>
+                          <div className={`text-[10px] ${isSelected ? 'text-blue-100' : 'text-slate-500'}`}>{t.sub}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 2. Dynamic Geography Container */}
+                <div className="bg-slate-50/80 border border-slate-200 rounded-xl p-3 space-y-2.5">
+                  <div className="flex items-center space-x-1.5 text-slate-700 font-extrabold text-[11px] pb-1 border-b border-slate-200">
+                    <MapPin className="w-3.5 h-3.5 text-blue-600" />
+                    <span>Constituency Geography Hierarchy</span>
+                  </div>
+
+                  {/* A. Common: State Dropdown */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">State / UT *</label>
+                      <select
+                        value={formData.stateId}
+                        onChange={(e) => handleStateChange(e.target.value)}
+                        className="w-full p-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                      >
+                        {statesList.map((st) => (
+                          <option key={st.id} value={st.id}>
+                            {st.name} ({st.type || 'State'})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* B. Lok Sabha: Parliamentary Constituency */}
+                    {formData.electionType === 'Lok Sabha (Parliament)' && (
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">
+                          Parliamentary Constituency (PC) *
+                        </label>
+                        <select
+                          value={formData.parliamentaryConstituencyId}
+                          onChange={(e) => {
+                            const pc = pcsList.find(p => p.id === e.target.value);
+                            setFormData(prev => ({
+                              ...prev,
+                              parliamentaryConstituencyId: e.target.value,
+                              parliamentaryConstituencyName: pc ? pc.name : e.target.value
+                            }));
+                          }}
+                          className="w-full p-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                        >
+                          {pcsList.length > 0 ? (
+                            pcsList.map((pc) => (
+                              <option key={pc.id} value={pc.id}>
+                                {pc.name} {pc.pcNumber ? `(PC-${pc.pcNumber})` : ''} {pc.category ? `[${pc.category}]` : ''}
+                              </option>
+                            ))
+                          ) : (
+                            <option value="">No Lok Sabha PCs found for state</option>
+                          )}
+                        </select>
+                      </div>
+                    )}
+
+                    {/* C. Vidhan Sabha: Assembly Constituency */}
+                    {formData.electionType === 'Vidhan Sabha (Assembly)' && (
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">
+                          Assembly Constituency (AC) *
+                        </label>
+                        <select
+                          value={formData.assemblyConstituencyId}
+                          onChange={(e) => {
+                            const ac = acsList.find(a => a.id === e.target.value);
+                            setFormData(prev => ({
+                              ...prev,
+                              assemblyConstituencyId: e.target.value,
+                              assemblyConstituencyName: ac ? ac.name : e.target.value
+                            }));
+                          }}
+                          className="w-full p-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                        >
+                          {acsList.length > 0 ? (
+                            acsList.map((ac) => (
+                              <option key={ac.id} value={ac.id}>
+                                {ac.name} {ac.acNumber ? `(AC-${ac.acNumber})` : ''} {ac.category ? `[${ac.category}]` : ''}
+                              </option>
+                            ))
+                          ) : (
+                            <option value="">No Assembly Constituencies found</option>
+                          )}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* D. Municipal / Ward Hierarchy: District -> Municipal Body -> Ward */}
+                  {formData.electionType === 'Municipal / Ward' && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs pt-1">
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">District *</label>
+                        <select
+                          value={formData.districtId}
+                          onChange={(e) => handleDistrictChange(e.target.value)}
+                          className="w-full p-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                        >
+                          {districtsList.map((d) => (
+                            <option key={d.id} value={d.id}>
+                              {d.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">Municipal Body *</label>
+                        <select
+                          value={formData.municipalBodyId}
+                          onChange={(e) => {
+                            const mb = municipalBodiesList.find(m => m.id === e.target.value);
+                            setFormData(prev => ({
+                              ...prev,
+                              municipalBodyId: e.target.value,
+                              municipalBodyName: mb ? mb.name : e.target.value
+                            }));
+                          }}
+                          className="w-full p-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                        >
+                          {municipalBodiesList.length > 0 ? (
+                            municipalBodiesList.map((mb) => (
+                              <option key={mb.id} value={mb.id}>
+                                {mb.name} ({mb.bodyType || 'Municipal Body'})
+                              </option>
+                            ))
+                          ) : (
+                            <option value="">Nagar Nigam / Parishad</option>
+                          )}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">Ward No. / Zone *</label>
+                        <select
+                          value={formData.wardId}
+                          onChange={(e) => {
+                            const w = wardsList.find(item => item.id === e.target.value);
+                            setFormData(prev => ({
+                              ...prev,
+                              wardId: e.target.value,
+                              wardName: w ? w.name : e.target.value
+                            }));
+                          }}
+                          className="w-full p-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                        >
+                          {wardsList.length > 0 ? (
+                            wardsList.map((w) => (
+                              <option key={w.id} value={w.id}>
+                                {w.name} {w.wardNumber ? `(#${w.wardNumber})` : ''}
+                              </option>
+                            ))
+                          ) : (
+                            <option value="ward-gen">Ward 1 (General Ward)</option>
+                          )}
+                        </select>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* E. Panchayat / Zilla Parishad Hierarchy: District -> Block -> Tier -> Local Body */}
+                  {formData.electionType === 'Panchayat / Zilla Parishad' && (
+                    <div className="space-y-2 text-xs pt-1">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">District *</label>
+                          <select
+                            value={formData.districtId}
+                            onChange={(e) => handleDistrictChange(e.target.value)}
+                            className="w-full p-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                          >
+                            {districtsList.map((d) => (
+                              <option key={d.id} value={d.id}>
+                                {d.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">Block / Tehsil *</label>
+                          <select
+                            value={formData.blockId}
+                            onChange={(e) => {
+                              const blk = blocksList.find(b => b.id === e.target.value);
+                              setFormData(prev => ({
+                                ...prev,
+                                blockId: e.target.value,
+                                blockName: blk ? blk.name : e.target.value
+                              }));
+                            }}
+                            className="w-full p-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                          >
+                            {blocksList.length > 0 ? (
+                              blocksList.map((b) => (
+                                <option key={b.id} value={b.id}>
+                                  {b.name}
+                                </option>
+                              ))
+                            ) : (
+                              <option value="">Block / Block Samiti</option>
+                            )}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">Panchayat Level Tier *</label>
+                          <select
+                            value={formData.localBodyTier}
+                            onChange={(e) => setFormData(prev => ({ ...prev, localBodyTier: e.target.value }))}
+                            className="w-full p-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                          >
+                            <option value="Zilla Parishad Constituency">Zilla Parishad Constituency</option>
+                            <option value="Block Panchayat / Panchayat Samiti">Block Panchayat / Samiti</option>
+                            <option value="Gram Panchayat / Village Ward">Gram Panchayat / Village Ward</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">
+                          Specific Local Body Constituency / Ward *
+                        </label>
+                        <select
+                          value={formData.localBodyId}
+                          onChange={(e) => {
+                            const lb = localBodiesList.find(l => l.id === e.target.value);
+                            setFormData(prev => ({
+                              ...prev,
+                              localBodyId: e.target.value,
+                              localBodyName: lb ? lb.name : e.target.value
+                            }));
+                          }}
+                          className="w-full p-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                        >
+                          {localBodiesList.length > 0 ? (
+                            localBodiesList.map((lb) => (
+                              <option key={lb.id} value={lb.id}>
+                                {lb.name} ({lb.bodyType || 'Panchayat Unit'})
+                              </option>
+                            ))
+                          ) : (
+                            <option value="lb-default">Constituency #1 (General)</option>
+                          )}
+                        </select>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* 3. Candidate Affiliation (Party vs Independent) */}
+                <div className="bg-slate-50/80 border border-slate-200 rounded-xl p-3 space-y-2">
+                  <div className="flex items-center justify-between pb-1 border-b border-slate-200">
+                    <span className="text-slate-700 font-extrabold text-[11px] flex items-center space-x-1.5">
+                      <Flag className="w-3.5 h-3.5 text-amber-600" />
+                      <span>Candidate Political Affiliation</span>
+                    </span>
+
+                    {/* Toggle */}
+                    <div className="flex items-center bg-white border border-slate-300 rounded-lg p-0.5 text-[10px] font-extrabold">
+                      <button
+                        type="button"
+                        onClick={() => setFormData(prev => ({ ...prev, affiliationType: 'party' }))}
+                        className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                          formData.affiliationType === 'party'
+                            ? 'bg-blue-600 text-white shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Party Affiliated
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFormData(prev => ({ ...prev, affiliationType: 'independent' }))}
+                        className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                          formData.affiliationType === 'independent'
+                            ? 'bg-amber-600 text-white shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Independent
+                      </button>
+                    </div>
+                  </div>
+
+                  {formData.affiliationType === 'party' ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">Select Political Party *</label>
+                        <select
+                          value={formData.partyId}
+                          onChange={(e) => {
+                            const p = partiesList.find(item => item.id === e.target.value);
+                            setFormData(prev => ({
+                              ...prev,
+                              partyId: e.target.value,
+                              partyName: p ? p.name : e.target.value,
+                              partyCode: p ? p.shortName || p.abbreviation : ''
+                            }));
+                          }}
+                          className="w-full p-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                        >
+                          <option value="">-- Choose Party --</option>
+                          {partiesList.map((party) => (
+                            <option key={party.id} value={party.id}>
+                              {party.name} ({party.shortName || party.abbreviation || 'National/State'})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">Custom Party / Ally Name (If not listed)</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Rashtriya Lok Morcha"
+                          value={formData.partyName}
+                          onChange={(e) => setFormData({ ...formData, partyName: e.target.value })}
+                          className="w-full p-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">
+                        Free Symbol Choice / Designation *
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Free Symbol Choice: Kite / Bat / Torch / Auto-Rickshaw"
+                        value={formData.independentSymbolChoice}
+                        onChange={(e) => setFormData({ ...formData, independentSymbolChoice: e.target.value })}
+                        className="w-full p-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* 4. Candidate Status & Budget Tier */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">Election Type</label>
-                    <select
-                      value={formData.electionType}
-                      onChange={(e) => setFormData({ ...formData, electionType: e.target.value })}
-                      className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
-                    >
-                      <option value="Lok Sabha">Lok Sabha (Parliamentary)</option>
-                      <option value="Assembly">Vidhan Sabha (Assembly)</option>
-                      <option value="Municipal">Municipal / Ward</option>
-                      <option value="Panchayat">Panchayat / Zilla</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">State</label>
-                    <input
-                      type="text"
-                      value={formData.state}
-                      onChange={(e) => setFormData({ ...formData, state: e.target.value })}
-                      className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">Constituency Name</label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Varanasi South"
-                      value={formData.constituency}
-                      onChange={(e) => setFormData({ ...formData, constituency: e.target.value })}
-                      className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">Party / Independent</label>
-                    <input
-                      type="text"
-                      placeholder="Party name or Independent"
-                      value={formData.party}
-                      onChange={(e) => setFormData({ ...formData, party: e.target.value })}
-                      className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
-                    />
-                  </div>
-
                   <div>
                     <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">Candidate Type</label>
                     <select
@@ -425,9 +1339,19 @@ export const CandidateOnboardingForm = ({ initialElectionType = 'Assembly', init
                       <option value="₹ 1Cr+">₹ 1 Crore + (War Room)</option>
                     </select>
                   </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">Campaign Year</label>
+                    <input
+                      type="text"
+                      value={formData.year}
+                      onChange={(e) => setFormData({ ...formData, year: e.target.value })}
+                      className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden font-mono"
+                    />
+                  </div>
                 </div>
 
-                {/* Multi-select Services Required */}
+                {/* 5. Multi-select Services Required */}
                 <div className="space-y-1">
                   <label className="block text-[11px] font-bold text-slate-800">
                     Services Required (Multi-select) *
@@ -549,7 +1473,9 @@ export const CandidateOnboardingForm = ({ initialElectionType = 'Assembly', init
                     <div className="space-y-0.5 pointer-events-none">
                       <Upload className="w-4 h-4 text-blue-600 mx-auto" />
                       <span className="font-bold text-slate-800 block text-[11px]">
-                        {uploadedAsset ? `✓ ${uploadedAsset.name} (${uploadedAsset.sizeKb} KB)` : 'Click or tap to upload photo, manifesto, or strategy doc (max 10MB)'}
+                        {uploadedAsset
+                          ? `✓ ${uploadedAsset.name} (${uploadedAsset.sizeKb} KB)`
+                          : 'Click or tap to upload photo, manifesto, or strategy doc (max 10MB)'}
                       </span>
                     </div>
                   </div>
@@ -574,11 +1500,16 @@ export const CandidateOnboardingForm = ({ initialElectionType = 'Assembly', init
                 </div>
               </div>
             )}
-
           </form>
         )}
       </div>
 
+      {showDiagnostics && (
+        <DatabaseDiagnosticModal
+          isOpen={showDiagnostics}
+          onClose={() => setShowDiagnostics(false)}
+        />
+      )}
     </div>
   );
 };

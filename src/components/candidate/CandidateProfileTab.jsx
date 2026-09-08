@@ -1,5 +1,10 @@
 import React, { useState } from 'react';
 import {
+  validateEmail,
+  validateIndianMobile,
+  formatIndianMobile
+} from '../../utils/validationUtils.js';
+import {
   User,
   Camera,
   ShieldCheck,
@@ -74,11 +79,30 @@ export const CandidateProfileTab = ({
 
   const handleSaveDirectContact = (e) => {
     e.preventDefault();
+
+    if (directContact.email) {
+      const emailVal = validateEmail(directContact.email, true);
+      if (!emailVal.isValid) {
+        alert(emailVal.error);
+        return;
+      }
+    }
+
+    let formattedPhone = directContact.phone;
+    if (directContact.phone) {
+      const phoneVal = validateIndianMobile(directContact.phone, true);
+      if (!phoneVal.isValid) {
+        alert(phoneVal.error);
+        return;
+      }
+      formattedPhone = formatIndianMobile(directContact.phone);
+    }
+
     onUpdateDirectFields({
       contact: {
         ...candidate.contact,
-        email: directContact.email,
-        phone: directContact.phone,
+        email: directContact.email ? directContact.email.trim().toLowerCase() : '',
+        phone: formattedPhone,
         website: directContact.website,
         social: {
           twitter: directContact.twitter,

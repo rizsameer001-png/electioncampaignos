@@ -634,14 +634,31 @@ export function deleteCampaignTask(taskId) {
   return true;
 }
 
+// Helper to dispatch email notifications for volunteer tasks
+export async function sendVolunteerTaskEmailNotification(payload) {
+  try {
+    if (typeof fetch !== 'undefined') {
+      await fetch('/api/communication/send-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+    }
+  } catch (err) {
+    console.warn('[Volunteer Task Email Notification] Dispatch warning:', err.message);
+  }
+}
+
 /**
- * Bulk updates status for multiple tasks
+ * Bulk updates status for multiple tasks and notifies assigned volunteers via email
  */
 export function bulkUpdateTasksStatus(taskIds, newStatus, actingUser = 'Admin') {
   const tasks = getStoredTasks();
+  const volunteers = getStoredVolunteers();
   const updatedTasks = tasks.map(t => {
     if (taskIds.includes(t.id)) {
-      return {
+      const prevStatus = t.status;
+      const updated = {
         ...t,
         status: newStatus,
         history: [
@@ -649,6 +666,45 @@ export function bulkUpdateTasksStatus(taskIds, newStatus, actingUser = 'Admin') 
           ...(t.history || [])
         ]
       };
+
+      // Automated email notification to volunteer when task status is updated via bulk action menu
+      try {
+        let volEmail = t.assigneeEmail || t.volunteerEmail || t.email;
+        let volName = t.assignedToName || t.assignedTo || 'Campaign Volunteer';
+        if (!volEmail && t.assignedToId) {
+          const matchVol = volunteers.find(v => v.id === t.assignedToId);
+          if (matchVol && matchVol.email) volEmail = matchVol.email;
+        }
+        if (!volEmail && volName) {
+          const matchVol = volunteers.find(v => v.name?.toLowerCase() === volName?.toLowerCase());
+          if (matchVol && matchVol.email) volEmail = matchVol.email;
+        }
+        // Fallback for demonstration/sandbox testing
+        if (!volEmail && t.assignedToId) {
+          volEmail = `${t.assignedToId}@volunteers.in`;
+        }
+
+        if (volEmail && volEmail.includes('@')) {
+          sendVolunteerTaskEmailNotification({
+            type: 'volunteer_task_status_update',
+            email: volEmail,
+            volunteerName: volName,
+            taskTitle: t.title,
+            taskStatus: newStatus,
+            previousStatus: prevStatus,
+            assignedScope: t.ward || t.assignedBooth || t.constituency || 'Ward Scope',
+            deadline: t.deadline || 'Immediate',
+            candidateName: t.candidateName || 'Campaign HQ',
+            constituency: t.constituency || 'Constituency',
+            actingUser: actingUser,
+            updatedBy: actingUser
+          });
+        }
+      } catch (notifyErr) {
+        console.warn('Notice: Task status email notification failed:', notifyErr);
+      }
+
+      return updated;
     }
     return t;
   });

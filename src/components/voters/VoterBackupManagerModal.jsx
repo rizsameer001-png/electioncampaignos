@@ -26,6 +26,7 @@ import {
   exportVotersToCsv
 } from '../../services/voterService';
 import { useToast } from '../../context/ToastContext.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 
 export default function VoterBackupManagerModal({
   isOpen,
@@ -33,6 +34,9 @@ export default function VoterBackupManagerModal({
   currentConstituency = 'All',
   onNotification
 }) {
+  const { role, isCandidateRestricted } = useAuth();
+  const isRestrictedRole = role === 'candidate' || role === 'campaign_manager' || role === 'volunteer' || isCandidateRestricted || (role !== 'super_admin' && role !== 'admin');
+
   const {
     showBackupSuccess,
     showSuccess,
@@ -233,6 +237,37 @@ export default function VoterBackupManagerModal({
   };
 
   if (!isOpen) return null;
+
+  if (isRestrictedRole) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+        <div className="relative w-full max-w-lg bg-slate-900 text-white rounded-2xl shadow-2xl border border-slate-800 p-6 text-center space-y-4">
+          <div className="w-14 h-14 bg-rose-500/20 text-rose-400 border border-rose-500/30 rounded-2xl flex items-center justify-center mx-auto">
+            <AlertCircle className="w-7 h-7" />
+          </div>
+          <div className="space-y-1.5">
+            <span className="inline-flex items-center space-x-1.5 px-3 py-1 bg-rose-500/20 text-rose-300 rounded-full text-xs font-black uppercase tracking-wider border border-rose-500/30">
+              <span>Super Admin Restricted</span>
+            </span>
+            <h2 className="text-lg font-black text-white">Date-Stamped Voter Backups Prohibited</h2>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Date-stamped voter backups, system snapshots, and archive operations are strictly prohibited for Candidate, Campaign Manager, and Volunteer roles. Backup management is reserved exclusively for Super Admin.
+            </p>
+          </div>
+          <div className="p-3 bg-slate-800/80 rounded-xl border border-slate-700 text-xs text-slate-400 text-left font-mono space-y-1">
+            <div className="flex justify-between"><span>User Role:</span><strong className="text-amber-400 capitalize">{role || 'Candidate'}</strong></div>
+            <div className="flex justify-between"><span>Backups & Archives:</span><strong className="text-rose-400">Strictly Prohibited</strong></div>
+          </div>
+          <button
+            onClick={onClose}
+            className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold transition-all cursor-pointer"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">

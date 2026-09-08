@@ -27,14 +27,23 @@ import {
   Archive,
   BarChart3,
   FileCheck,
-  AlertCircle
+  AlertCircle,
+  Phone
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { useToast } from '../../context/ToastContext.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 import electoralHubService from '../../services/electoralHubService';
 import { bulkImportVotersToApi, saveVoterRecord, getStoredVoters, saveStoredVoters } from '../../services/voterService';
+import dataValidationService, {
+  validateConstituencyDataset,
+  autoFixDataset,
+  MANDATORY_FIELDS_BY_SCHEMA,
+  cleanPhoneNumber,
+  cleanEpicNumber
+} from '../../services/dataValidationService.js';
 
-// Schema Definitions for all uploadable entities
+// Schema Definitions for all uploadable entities with synchronized cross-template naming
 export const ENTITY_SCHEMAS = {
   voters: {
     id: 'voters',
@@ -43,26 +52,27 @@ export const ENTITY_SCHEMAS = {
     table: 'voters',
     icon: UsersIcon,
     color: 'indigo',
-    description: 'Authoritative electoral roll records with EPIC numbers, polling booth mapping, demographic tags, and voter support leanings.',
+    description: 'Authoritative electoral roll records with mandatory EPIC numbers, mobile contacts, polling booth mapping, demographic tags, and voter support leanings.',
     fields: [
-      { key: 'epic_No', label: 'EPIC / Voter ID Number', required: true, type: 'string', aliases: ['epic_no', 'epic', 'epic_number', 'voter_id', 'card_no', 'voter_card'], example: 'UP/54/218/100099' },
-      { key: 'name', label: 'Constituent Full Name', required: true, type: 'string', aliases: ['name', 'voter_name', 'full_name', 'elector_name'], example: 'Rajesh Kumar Verma' },
-      { key: 'age', label: 'Age', required: false, type: 'number', aliases: ['age', 'voter_age'], example: 38 },
+      { key: 'epic_No', label: 'EPIC / Voter ID Number', required: true, type: 'string', aliases: ['epic_no', 'epic', 'epic_number', 'voter_id', 'card_no', 'voter_card', 'epicno', 'voter_id_number', 'id', 'voter_code', 'epic_card', 'epic_card_no', 'voter_number'], example: 'UP/54/218/100099 or ABC1234567' },
+      { key: 'name', label: 'Constituent Full Name', required: true, type: 'string', aliases: ['name', 'voter_name', 'full_name', 'elector_name', 'constituent_name', 'first_name', 'fullname'], example: 'Rajesh Kumar Verma' },
+      { key: 'phone', label: 'Mobile Contact', required: false, type: 'string', aliases: ['phone', 'mobile', 'contact', 'telephone', 'phone_number', 'mobile_number', 'contact_no', 'cell', 'mobile_contact'], example: '+91 98123 45671' },
+      { key: 'age', label: 'Age', required: false, type: 'number', aliases: ['age', 'voter_age', 'elector_age'], example: 38 },
       { key: 'gender', label: 'Gender', required: false, type: 'enum', options: ['Male', 'Female', 'Other'], aliases: ['gender', 'sex'], example: 'Male' },
-      { key: 'phone', label: 'Contact / Mobile Number', required: false, type: 'string', aliases: ['phone', 'mobile', 'contact', 'telephone', 'phone_number'], example: '+91 98123 45671' },
       { key: 'email', label: 'Email Address', required: false, type: 'string', aliases: ['email', 'email_address', 'mail'], example: 'rajesh.verma@example.com' },
-      { key: 'state', label: 'State', required: false, type: 'string', aliases: ['state', 'state_name'], example: 'Uttar Pradesh' },
-      { key: 'constituency_name', label: 'Parliamentary Constituency (PC)', required: false, type: 'string', aliases: ['constituency', 'constituency_name', 'pc', 'pc_name', 'district'], example: 'Varanasi' },
-      { key: 'assembly_name', label: 'Assembly Segment (AC)', required: false, type: 'string', aliases: ['assembly', 'assembly_name', 'ac', 'ac_name', 'vidhan_sabha'], example: 'Varanasi Cantt (AC-388)' },
-      { key: 'ward', label: 'Municipal Ward / Zone', required: false, type: 'string', aliases: ['ward', 'ward_name', 'ward_no', 'zone'], example: 'Ward #14 Dashaswamedh' },
-      { key: 'booth_number', label: 'Booth Number', required: false, type: 'number', aliases: ['booth_number', 'booth_no', 'booth_num', 'part_no'], example: 42 },
-      { key: 'booth_id', label: 'Polling Station Name / ID', required: false, type: 'string', aliases: ['booth', 'booth_id', 'booth_name', 'polling_station'], example: 'Booth #42 - Govt Inter College' },
-      { key: 'locality', label: 'Locality / Colony Address', required: false, type: 'string', aliases: ['locality', 'address', 'colony', 'mohalla', 'street'], example: 'Dashaswamedh Ghat Main Market' },
+      { key: 'state_name', label: 'State', required: false, type: 'string', aliases: ['state_name', 'state', 'state_code'], example: 'Uttar Pradesh' },
+      { key: 'district_name', label: 'District Name', required: false, type: 'string', aliases: ['district_name', 'district', 'dist'], example: 'Varanasi' },
+      { key: 'pc_name', label: 'Parliamentary Constituency (PC)', required: false, type: 'string', aliases: ['pc_name', 'constituency_name', 'constituency', 'pc', 'parliamentary_constituency', 'parliamentary'], example: 'Varanasi (PC-77)' },
+      { key: 'ac_name', label: 'Assembly Segment (AC)', required: false, type: 'string', aliases: ['ac_name', 'assembly_name', 'assembly', 'ac', 'vidhan_sabha', 'assembly_constituency'], example: 'Varanasi Cantt (AC-388)' },
+      { key: 'ward_name', label: 'Municipal Ward / Zone', required: false, type: 'string', aliases: ['ward_name', 'ward', 'assigned_ward', 'ward_no', 'zone'], example: 'Ward #14 Dashaswamedh' },
+      { key: 'booth_number', label: 'Booth Number', required: false, type: 'number', aliases: ['booth_number', 'booth_no', 'booth_num', 'part_no', 'assigned_booth', 'booth'], example: 42 },
+      { key: 'booth_name', label: 'Polling Station Name / ID', required: false, type: 'string', aliases: ['booth_name', 'booth_id', 'polling_station', 'booth_code', 'station_name', 'building_name', 'building'], example: 'Booth #42 - Govt Inter College' },
+      { key: 'locality', label: 'Locality / Colony Address', required: false, type: 'string', aliases: ['locality', 'address', 'colony', 'mohalla', 'street', 'residential_address'], example: 'Dashaswamedh Ghat Main Market' },
       { key: 'pincode', label: 'Pincode', required: false, type: 'string', aliases: ['pincode', 'pin', 'postal_code', 'zip'], example: '221001' },
-      { key: 'status_tag', label: 'Status Tag (Supporter / Undecided / Opposition)', required: false, type: 'enum', options: ['Supporter', 'Undecided', 'Opposition', 'First-Time Voter', 'Influencer'], aliases: ['status_tag', 'status', 'support_status', 'leaning'], example: 'Supporter' },
-      { key: 'caste_community_tag', label: 'Community / Demographics Tag', required: false, type: 'string', aliases: ['caste_community_tag', 'caste', 'community', 'profession'], example: 'Handloom Artisan / OBC' },
+      { key: 'status_tag', label: 'Status Tag (Supporter / Undecided / Opposition)', required: false, type: 'enum', options: ['Supporter', 'Undecided', 'Opposition', 'First-Time Voter', 'Influencer'], aliases: ['status_tag', 'status', 'support_status', 'leaning', 'support_likelihood'], example: 'Supporter' },
+      { key: 'caste_community_tag', label: 'Community / Demographics Tag', required: false, type: 'string', aliases: ['caste_community_tag', 'caste', 'community', 'profession', 'category'], example: 'Handloom Artisan / OBC' },
       { key: 'key_interests', label: 'Key Interests / Priority Issues', required: false, type: 'string', aliases: ['key_interests', 'interests', 'issues', 'priorities'], example: '🧵 Handloom & Small Business | ⚡ Power & Solar Subsidy' },
-      { key: 'key_demands', label: 'Key Demands / Feedback Notes', required: false, type: 'string', aliases: ['key_demands', 'demands', 'feedback', 'notes'], example: 'Weaver yarn subsidy & subsidized solar loom power' }
+      { key: 'key_demands', label: 'Key Demands / Feedback Notes', required: false, type: 'string', aliases: ['key_demands', 'demands', 'feedback', 'notes', 'grievances'], example: 'Weaver yarn subsidy & subsidized solar loom power' }
     ],
     sampleData: [
       {
@@ -72,12 +82,13 @@ export const ENTITY_SCHEMAS = {
         gender: 'Male',
         phone: '+91 98123 45671',
         email: 'rajesh.verma@example.com',
-        state: 'Uttar Pradesh',
-        constituency_name: 'Varanasi',
-        assembly_name: 'Varanasi Cantt (AC-388)',
-        ward: 'Ward #14 Dashaswamedh',
+        state_name: 'Uttar Pradesh',
+        district_name: 'Varanasi',
+        pc_name: 'Varanasi (PC-77)',
+        ac_name: 'Varanasi Cantt (AC-388)',
+        ward_name: 'Ward #14 Dashaswamedh',
         booth_number: 42,
-        booth_id: 'Booth #42 - Govt Inter College',
+        booth_name: 'Booth #42 - Govt Inter College',
         locality: 'Dashaswamedh Ghat Main Market',
         pincode: '221001',
         status_tag: 'Supporter',
@@ -92,12 +103,13 @@ export const ENTITY_SCHEMAS = {
         gender: 'Female',
         phone: '+91 98765 12345',
         email: 'sunita.v@example.com',
-        state: 'Uttar Pradesh',
-        constituency_name: 'Varanasi',
-        assembly_name: 'Varanasi South (AC-389)',
-        ward: 'Ward #08 Godowlia',
+        state_name: 'Uttar Pradesh',
+        district_name: 'Varanasi',
+        pc_name: 'Varanasi (PC-77)',
+        ac_name: 'Varanasi South (AC-389)',
+        ward_name: 'Ward #08 Godowlia',
         booth_number: 18,
-        booth_id: 'Booth #18 - Bengali Tola Inter College',
+        booth_name: 'Booth #18 - Bengali Tola Inter College',
         locality: 'Godowlia Market',
         pincode: '221001',
         status_tag: 'Undecided',
@@ -112,12 +124,13 @@ export const ENTITY_SCHEMAS = {
         gender: 'Male',
         phone: '+91 94150 99881',
         email: 'aakash.t@example.com',
-        state: 'Uttar Pradesh',
-        constituency_name: 'Varanasi',
-        assembly_name: 'Varanasi Cantt (AC-388)',
-        ward: 'Ward #12 Sigra',
+        state_name: 'Uttar Pradesh',
+        district_name: 'Varanasi',
+        pc_name: 'Varanasi (PC-77)',
+        ac_name: 'Varanasi Cantt (AC-388)',
+        ward_name: 'Ward #12 Sigra',
         booth_number: 106,
-        booth_id: 'Booth #106 - Sigra Nagar Nigam School',
+        booth_name: 'Booth #106 - Sigra Nagar Nigam School',
         locality: 'Mahmoorganj Road',
         pincode: '221010',
         status_tag: 'First-Time Voter',
@@ -136,19 +149,22 @@ export const ENTITY_SCHEMAS = {
     color: 'emerald',
     description: 'ECI polling stations and booth master records with GPS coordinates, BLO assignments, voter capacity, and sensitivity flags.',
     fields: [
-      { key: 'booth_number', label: 'Booth Number', required: true, type: 'number', aliases: ['booth_number', 'booth_no', 'number', 'part_no'], example: 101 },
+      { key: 'booth_number', label: 'Booth Number', required: true, type: 'number', aliases: ['booth_number', 'booth_no', 'number', 'part_no', 'assigned_booth', 'booth'], example: 101 },
       { key: 'booth_code', label: 'Booth Unique Code', required: true, type: 'string', aliases: ['booth_code', 'code', 'booth_id', 'station_code'], example: 'BTH-390-101' },
-      { key: 'name', label: 'Polling Station Name', required: true, type: 'string', aliases: ['name', 'booth_name', 'station_name', 'building'], example: 'Primary School Sigra - Room No. 1' },
+      { key: 'booth_name', label: 'Polling Station Name', required: true, type: 'string', aliases: ['booth_name', 'name', 'station_name', 'polling_station', 'building'], example: 'Primary School Sigra - Room No. 1' },
       { key: 'building_name', label: 'Premises / Building Name', required: false, type: 'string', aliases: ['building_name', 'premises', 'location'], example: 'Sigra Municipal School Complex' },
-      { key: 'ac_name', label: 'Assembly Segment (AC)', required: false, type: 'string', aliases: ['ac_name', 'assembly', 'ac', 'assembly_name'], example: 'Varanasi Cantt (AC-390)' },
-      { key: 'ward_name', label: 'Municipal Ward', required: false, type: 'string', aliases: ['ward_name', 'ward', 'zone'], example: 'Sigra Ward (#12)' },
-      { key: 'total_voters', label: 'Total Electorate Capacity', required: false, type: 'number', aliases: ['total_voters', 'electors', 'voters_count'], example: 1250 },
+      { key: 'state_name', label: 'State', required: false, type: 'string', aliases: ['state_name', 'state', 'state_code'], example: 'Uttar Pradesh' },
+      { key: 'district_name', label: 'District Name', required: false, type: 'string', aliases: ['district_name', 'district', 'dist'], example: 'Varanasi' },
+      { key: 'pc_name', label: 'Parliamentary Constituency (PC)', required: false, type: 'string', aliases: ['pc_name', 'constituency_name', 'pc', 'constituency', 'parliamentary'], example: 'Varanasi (PC-77)' },
+      { key: 'ac_name', label: 'Assembly Segment (AC)', required: false, type: 'string', aliases: ['ac_name', 'assembly_name', 'assembly', 'ac', 'vidhan_sabha'], example: 'Varanasi Cantt (AC-390)' },
+      { key: 'ward_name', label: 'Municipal Ward', required: false, type: 'string', aliases: ['ward_name', 'ward', 'zone', 'assigned_ward', 'ward_no'], example: 'Sigra Ward (#12)' },
+      { key: 'total_voters', label: 'Total Electorate Capacity', required: false, type: 'number', aliases: ['total_voters', 'electors', 'voters_count', 'capacity'], example: 1250 },
       { key: 'male_voters', label: 'Male Electors Count', required: false, type: 'number', aliases: ['male_voters', 'male'], example: 650 },
       { key: 'female_voters', label: 'Female Electors Count', required: false, type: 'number', aliases: ['female_voters', 'female'], example: 600 },
       { key: 'is_sensitive', label: 'Is Sensitive / Critical Booth (true/false)', required: false, type: 'boolean', aliases: ['is_sensitive', 'sensitive', 'critical'], example: false },
       { key: 'is_model_booth', label: 'Is Model / Green Booth (true/false)', required: false, type: 'boolean', aliases: ['is_model_booth', 'model_booth', 'model'], example: true },
-      { key: 'blo_name', label: 'Booth Level Officer (BLO) Name', required: false, type: 'string', aliases: ['blo_name', 'blo', 'officer_name'], example: 'Rameshwar Singh' },
-      { key: 'blo_phone', label: 'BLO Mobile Contact', required: false, type: 'string', aliases: ['blo_phone', 'blo_contact', 'officer_phone'], example: '+91 94152 11223' },
+      { key: 'blo_name', label: 'Booth Level Officer (BLO) Name', required: false, type: 'string', aliases: ['blo_name', 'blo', 'officer_name', 'officer'], example: 'Rameshwar Singh' },
+      { key: 'blo_phone', label: 'BLO Mobile Contact', required: false, type: 'string', aliases: ['blo_phone', 'blo_contact', 'officer_phone', 'phone', 'mobile'], example: '+91 94152 11223' },
       { key: 'latitude', label: 'GPS Latitude', required: false, type: 'number', aliases: ['latitude', 'lat'], example: 25.3176 },
       { key: 'longitude', label: 'GPS Longitude', required: false, type: 'number', aliases: ['longitude', 'lng', 'long'], example: 82.9875 }
     ],
@@ -156,8 +172,11 @@ export const ENTITY_SCHEMAS = {
       {
         booth_number: 101,
         booth_code: 'BTH-390-101',
-        name: 'Primary School Sigra (Room 1)',
+        booth_name: 'Primary School Sigra (Room 1)',
         building_name: 'Govt Primary School Complex',
+        state_name: 'Uttar Pradesh',
+        district_name: 'Varanasi',
+        pc_name: 'Varanasi (PC-77)',
         ac_name: 'Varanasi Cantt (AC-390)',
         ward_name: 'Sigra Ward (#12)',
         total_voters: 1180,
@@ -173,8 +192,11 @@ export const ENTITY_SCHEMAS = {
       {
         booth_number: 102,
         booth_code: 'BTH-390-102',
-        name: 'Queens Inter College (North Wing)',
+        booth_name: 'Queens Inter College (North Wing)',
         building_name: 'Queens Inter College Campus',
+        state_name: 'Uttar Pradesh',
+        district_name: 'Varanasi',
+        pc_name: 'Varanasi (PC-77)',
         ac_name: 'Varanasi Cantt (AC-390)',
         ward_name: 'Sigra Ward (#12)',
         total_voters: 1340,
@@ -198,13 +220,17 @@ export const ENTITY_SCHEMAS = {
     color: 'purple',
     description: 'Field organizers, booth agents, canvassers, and youth wing coordinators with role assignments and activity logs.',
     fields: [
-      { key: 'name', label: 'Volunteer Full Name', required: true, type: 'string', aliases: ['name', 'full_name', 'volunteer_name'], example: 'Vikas Dubey' },
-      { key: 'phone', label: 'Mobile Contact', required: true, type: 'string', aliases: ['phone', 'mobile', 'contact'], example: '+91 98112 34567' },
-      { key: 'email', label: 'Email Address', required: false, type: 'string', aliases: ['email', 'mail'], example: 'vikas.dubey@campaign.org' },
-      { key: 'role', label: 'Cadre Role', required: false, type: 'string', aliases: ['role', 'designation', 'assignment'], example: 'Booth Incharge' },
-      { key: 'assigned_ward', label: 'Assigned Ward', required: false, type: 'string', aliases: ['assigned_ward', 'ward', 'zone'], example: 'Sigra Ward #12' },
-      { key: 'assigned_booth', label: 'Assigned Polling Booth', required: false, type: 'string', aliases: ['assigned_booth', 'booth', 'booth_code'], example: 'Booth #101' },
-      { key: 'state', label: 'State', required: false, type: 'string', aliases: ['state'], example: 'Uttar Pradesh' },
+      { key: 'name', label: 'Volunteer Full Name', required: true, type: 'string', aliases: ['name', 'full_name', 'volunteer_name', 'karyakarta_name'], example: 'Vikas Dubey' },
+      { key: 'phone', label: 'Mobile Contact', required: true, type: 'string', aliases: ['phone', 'mobile', 'contact', 'telephone', 'mobile_number'], example: '+91 98112 34567' },
+      { key: 'email', label: 'Email Address', required: false, type: 'string', aliases: ['email', 'email_address', 'mail'], example: 'vikas.dubey@campaign.org' },
+      { key: 'role', label: 'Cadre Role', required: false, type: 'string', aliases: ['role', 'designation', 'assignment', 'cadre_role'], example: 'Booth Incharge' },
+      { key: 'state_name', label: 'State', required: false, type: 'string', aliases: ['state_name', 'state', 'state_code'], example: 'Uttar Pradesh' },
+      { key: 'district_name', label: 'District Name', required: false, type: 'string', aliases: ['district_name', 'district', 'dist'], example: 'Varanasi' },
+      { key: 'pc_name', label: 'Parliamentary Constituency (PC)', required: false, type: 'string', aliases: ['pc_name', 'constituency_name', 'pc', 'constituency', 'parliamentary'], example: 'Varanasi (PC-77)' },
+      { key: 'ac_name', label: 'Assembly Segment (AC)', required: false, type: 'string', aliases: ['ac_name', 'assembly_name', 'assembly', 'ac', 'vidhan_sabha'], example: 'Varanasi Cantt (AC-388)' },
+      { key: 'ward_name', label: 'Municipal Ward', required: false, type: 'string', aliases: ['ward_name', 'ward', 'assigned_ward', 'zone', 'ward_no'], example: 'Sigra Ward #12' },
+      { key: 'booth_number', label: 'Assigned Polling Booth Number', required: false, type: 'string', aliases: ['booth_number', 'assigned_booth', 'booth_no', 'booth'], example: 'Booth #101' },
+      { key: 'booth_name', label: 'Assigned Polling Station Name', required: false, type: 'string', aliases: ['booth_name', 'booth_id', 'polling_station', 'booth_code'], example: 'Booth #101 Primary School Sigra' },
       { key: 'status', label: 'Status (Active / On Duty / Standby)', required: false, type: 'enum', options: ['Active', 'On Duty', 'Standby', 'Inactive'], aliases: ['status', 'duty_status'], example: 'Active' },
       { key: 'hours_logged', label: 'Total Hours Contributed', required: false, type: 'number', aliases: ['hours_logged', 'hours'], example: 48 },
       { key: 'voters_contacted', label: 'Voters Contacted Count', required: false, type: 'number', aliases: ['voters_contacted', 'canvassed_count'], example: 320 }
@@ -215,9 +241,13 @@ export const ENTITY_SCHEMAS = {
         phone: '+91 98112 34567',
         email: 'vikas.dubey@campaign.org',
         role: 'Booth Incharge',
-        assigned_ward: 'Sigra Ward #12',
-        assigned_booth: 'Booth #101',
-        state: 'Uttar Pradesh',
+        state_name: 'Uttar Pradesh',
+        district_name: 'Varanasi',
+        pc_name: 'Varanasi (PC-77)',
+        ac_name: 'Varanasi Cantt (AC-388)',
+        ward_name: 'Sigra Ward #12',
+        booth_number: '101',
+        booth_name: 'Booth #101 Primary School Sigra',
         status: 'Active',
         hours_logged: 48,
         voters_contacted: 320
@@ -227,9 +257,13 @@ export const ENTITY_SCHEMAS = {
         phone: '+91 98112 99882',
         email: 'pooja.pandey@campaign.org',
         role: 'Women Wing Coordinator',
-        assigned_ward: 'Dashaswamedh Ward #14',
-        assigned_booth: 'Booth #42',
-        state: 'Uttar Pradesh',
+        state_name: 'Uttar Pradesh',
+        district_name: 'Varanasi',
+        pc_name: 'Varanasi (PC-77)',
+        ac_name: 'Varanasi Cantt (AC-388)',
+        ward_name: 'Dashaswamedh Ward #14',
+        booth_number: '42',
+        booth_name: 'Booth #42 Govt Inter College',
         status: 'Active',
         hours_logged: 62,
         voters_contacted: 410
@@ -245,24 +279,24 @@ export const ENTITY_SCHEMAS = {
     color: 'blue',
     description: 'Delimited legislative assembly constituencies (Vidhan Sabha) mapped to Parliamentary constituencies.',
     fields: [
-      { key: 'ac_number', label: 'Assembly Constituency Number', required: true, type: 'number', aliases: ['ac_number', 'ac_no', 'number'], example: 388 },
-      { key: 'ac_code', label: 'Unique AC Code', required: true, type: 'string', aliases: ['ac_code', 'code'], example: 'AC-388-UP' },
-      { key: 'name', label: 'Assembly Constituency Name', required: true, type: 'string', aliases: ['name', 'ac_name', 'assembly_name'], example: 'Varanasi Cantt' },
-      { key: 'district_name', label: 'District Name', required: false, type: 'string', aliases: ['district_name', 'district'], example: 'Varanasi' },
-      { key: 'pc_name', label: 'Parliamentary Constituency (PC)', required: false, type: 'string', aliases: ['pc_name', 'pc', 'parliamentary'], example: 'Varanasi (PC-77)' },
-      { key: 'state_name', label: 'State', required: false, type: 'string', aliases: ['state_name', 'state'], example: 'Uttar Pradesh' },
-      { key: 'total_electors', label: 'Total Registered Electors', required: false, type: 'number', aliases: ['total_electors', 'electors'], example: 420000 },
-      { key: 'total_booths', label: 'Total Polling Booths', required: false, type: 'number', aliases: ['total_booths', 'booths'], example: 380 },
-      { key: 'urban_pct', label: 'Urban Population Percentage (%)', required: false, type: 'number', aliases: ['urban_pct', 'urban'], example: 85.5 }
+      { key: 'ac_number', label: 'Assembly Constituency Number', required: true, type: 'number', aliases: ['ac_number', 'ac_no', 'assembly_no', 'number'], example: 388 },
+      { key: 'ac_code', label: 'Unique AC Code', required: true, type: 'string', aliases: ['ac_code', 'code', 'ac_id'], example: 'AC-388-UP' },
+      { key: 'ac_name', label: 'Assembly Constituency Name', required: true, type: 'string', aliases: ['ac_name', 'name', 'assembly_name', 'assembly', 'vidhan_sabha'], example: 'Varanasi Cantt' },
+      { key: 'state_name', label: 'State', required: false, type: 'string', aliases: ['state_name', 'state', 'state_code'], example: 'Uttar Pradesh' },
+      { key: 'district_name', label: 'District Name', required: false, type: 'string', aliases: ['district_name', 'district', 'dist'], example: 'Varanasi' },
+      { key: 'pc_name', label: 'Parliamentary Constituency (PC)', required: false, type: 'string', aliases: ['pc_name', 'constituency_name', 'pc', 'constituency', 'parliamentary'], example: 'Varanasi (PC-77)' },
+      { key: 'total_electors', label: 'Total Registered Electors', required: false, type: 'number', aliases: ['total_electors', 'electors', 'voters'], example: 420000 },
+      { key: 'total_booths', label: 'Total Polling Booths', required: false, type: 'number', aliases: ['total_booths', 'booths', 'stations'], example: 380 },
+      { key: 'urban_pct', label: 'Urban Population Percentage (%)', required: false, type: 'number', aliases: ['urban_pct', 'urban', 'urban_percentage'], example: 85.5 }
     ],
     sampleData: [
       {
         ac_number: 388,
         ac_code: 'AC-388-UP',
-        name: 'Varanasi Cantt',
+        ac_name: 'Varanasi Cantt',
+        state_name: 'Uttar Pradesh',
         district_name: 'Varanasi',
         pc_name: 'Varanasi (PC-77)',
-        state_name: 'Uttar Pradesh',
         total_electors: 420000,
         total_booths: 380,
         urban_pct: 88.5
@@ -270,10 +304,10 @@ export const ENTITY_SCHEMAS = {
       {
         ac_number: 389,
         ac_code: 'AC-389-UP',
-        name: 'Varanasi South',
+        ac_name: 'Varanasi South',
+        state_name: 'Uttar Pradesh',
         district_name: 'Varanasi',
         pc_name: 'Varanasi (PC-77)',
-        state_name: 'Uttar Pradesh',
         total_electors: 310000,
         total_booths: 290,
         urban_pct: 95.0
@@ -289,15 +323,17 @@ export const ENTITY_SCHEMAS = {
     color: 'amber',
     description: 'ECI statutory nomination filings, scrutiny statuses, symbol allocations, and election lifecycle boards.',
     fields: [
-      { key: 'candidate_name', label: 'Candidate Full Legal Name', required: true, type: 'string', aliases: ['candidate_name', 'name', 'candidate'], example: 'Rajesh Kumar Sharma' },
-      { key: 'party_name', label: 'Political Party Name', required: true, type: 'string', aliases: ['party_name', 'party'], example: 'National Democratic Alliance' },
-      { key: 'party_abbr', label: 'Party Abbreviation', required: false, type: 'string', aliases: ['party_abbr', 'abbr'], example: 'NDA' },
-      { key: 'election_type', label: 'Election Type (Lok Sabha / Vidhan Sabha)', required: true, type: 'string', aliases: ['election_type', 'type'], example: 'Vidhan Sabha' },
+      { key: 'candidate_name', label: 'Candidate Full Legal Name', required: true, type: 'string', aliases: ['candidate_name', 'name', 'candidate', 'full_name'], example: 'Rajesh Kumar Sharma' },
+      { key: 'party_name', label: 'Political Party Name', required: true, type: 'string', aliases: ['party_name', 'party', 'political_party'], example: 'National Democratic Alliance' },
+      { key: 'party_abbr', label: 'Party Abbreviation', required: false, type: 'string', aliases: ['party_abbr', 'abbr', 'symbol_party'], example: 'NDA' },
+      { key: 'election_type', label: 'Election Type (Lok Sabha / Vidhan Sabha)', required: true, type: 'string', aliases: ['election_type', 'type', 'election'], example: 'Vidhan Sabha' },
       { key: 'election_year', label: 'Election Year', required: false, type: 'number', aliases: ['election_year', 'year'], example: 2026 },
-      { key: 'ac_name', label: 'Contesting Assembly Segment', required: false, type: 'string', aliases: ['ac_name', 'assembly', 'ac'], example: 'Varanasi Cantt' },
-      { key: 'pc_name', label: 'Contesting Parliamentary Seat', required: false, type: 'string', aliases: ['pc_name', 'pc'], example: 'Varanasi' },
-      { key: 'nomination_number', label: 'ECI Nomination Filing Number', required: false, type: 'string', aliases: ['nomination_number', 'nom_no'], example: 'NOM-UP-2026-0042' },
-      { key: 'symbol_allocated', label: 'Election Symbol Allocated', required: false, type: 'string', aliases: ['symbol_allocated', 'symbol'], example: 'Rising Sun' },
+      { key: 'state_name', label: 'State', required: false, type: 'string', aliases: ['state_name', 'state', 'state_code'], example: 'Uttar Pradesh' },
+      { key: 'district_name', label: 'District Name', required: false, type: 'string', aliases: ['district_name', 'district', 'dist'], example: 'Varanasi' },
+      { key: 'pc_name', label: 'Contesting Parliamentary Seat', required: false, type: 'string', aliases: ['pc_name', 'constituency_name', 'pc', 'constituency'], example: 'Varanasi' },
+      { key: 'ac_name', label: 'Contesting Assembly Segment', required: false, type: 'string', aliases: ['ac_name', 'assembly_name', 'assembly', 'ac'], example: 'Varanasi Cantt' },
+      { key: 'nomination_number', label: 'ECI Nomination Filing Number', required: false, type: 'string', aliases: ['nomination_number', 'nom_no', 'filing_number'], example: 'NOM-UP-2026-0042' },
+      { key: 'symbol_allocated', label: 'Election Symbol Allocated', required: false, type: 'string', aliases: ['symbol_allocated', 'symbol', 'allocated_symbol'], example: 'Rising Sun' },
       { key: 'lifecycle_stage', label: 'Lifecycle Stage', required: false, type: 'enum', options: ['ASPIRANT_ENROLLED', 'NOMINATION_FILED', 'SCRUTINY_APPROVED', 'SYMBOL_ALLOCATED', 'ACTIVE_CONTEST'], aliases: ['lifecycle_stage', 'stage', 'status'], example: 'NOMINATION_FILED' }
     ],
     sampleData: [
@@ -307,8 +343,10 @@ export const ENTITY_SCHEMAS = {
         party_abbr: 'NDA',
         election_type: 'Vidhan Sabha',
         election_year: 2026,
-        ac_name: 'Varanasi Cantt',
+        state_name: 'Uttar Pradesh',
+        district_name: 'Varanasi',
         pc_name: 'Varanasi',
+        ac_name: 'Varanasi Cantt',
         nomination_number: 'NOM-UP-2026-0042',
         symbol_allocated: 'Rising Sun',
         lifecycle_stage: 'NOMINATION_FILED'
@@ -363,6 +401,9 @@ export default function UniversalDataImporter({
   onImportComplete,
   compact = false
 }) {
+  const { role, isCandidateRestricted } = useAuth();
+  const isRestrictedRole = role === 'candidate' || role === 'campaign_manager' || role === 'volunteer' || isCandidateRestricted || (role !== 'super_admin' && role !== 'admin');
+
   const { showSuccess, showError, showWarning, showInfo, startProgressToast, updateProgressToast, completeProgressToast } = useToast();
 
   // Active Entity Selection
@@ -385,6 +426,9 @@ export default function UniversalDataImporter({
   const [fileHeaders, setFileHeaders] = useState([]);
   const [columnMap, setColumnMap] = useState({});
   const [parsingError, setParsingError] = useState('');
+  const [detectedEntityNotice, setDetectedEntityNotice] = useState(null);
+  const [multiTableDatasets, setMultiTableDatasets] = useState([]);
+  const [activeMultiTableIdx, setActiveMultiTableIdx] = useState(0);
   
   // Validation Outcomes
   const [validationResults, setValidationResults] = useState({
@@ -397,6 +441,10 @@ export default function UniversalDataImporter({
   const [previewFilter, setPreviewFilter] = useState('all'); // 'all' | 'valid' | 'errors'
   const [previewSearch, setPreviewSearch] = useState('');
 
+  // Column Mapping Filter & Diagnostic Controls
+  const [mappingFilter, setMappingFilter] = useState('all'); // 'all' | 'unmatched_required' | 'unmatched_optional' | 'matched'
+  const [mappingSearch, setMappingSearch] = useState('');
+
   // Staging & Ingestion Process
   const [committing, setCommitting] = useState(false);
   const [commitProgress, setCommitProgress] = useState(0);
@@ -404,6 +452,38 @@ export default function UniversalDataImporter({
   const [commitResult, setCommitResult] = useState(null);
 
   const fileInputRef = useRef(null);
+
+  if (isRestrictedRole) {
+    return (
+      <div className="bg-slate-900 border border-slate-800 text-white p-8 rounded-2xl shadow-xl max-w-3xl mx-auto my-8 text-center space-y-4">
+        <div className="w-16 h-16 bg-rose-500/20 text-rose-400 border border-rose-500/30 rounded-2xl flex items-center justify-center mx-auto">
+          <AlertTriangle className="w-8 h-8" />
+        </div>
+        <div className="space-y-2">
+          <span className="inline-flex items-center space-x-1.5 px-3 py-1 bg-rose-500/20 text-rose-300 rounded-full text-xs font-black uppercase tracking-wider border border-rose-500/30">
+            <span>Access Strictly Prohibited</span>
+          </span>
+          <h2 className="text-xl font-black text-white">Universal Electoral Data Importer Prohibited</h2>
+          <p className="text-sm text-slate-300 max-w-xl mx-auto leading-relaxed">
+            Candidate, Campaign Manager, and Volunteer accounts are strictly prohibited from adding, modifying, or uploading records into the Universal Electoral Data Importer. Master electoral schema ingestion and voter roll bulk mutations are restricted exclusively to Super Admin.
+          </p>
+        </div>
+        <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700 text-xs text-slate-400 max-w-lg mx-auto text-left space-y-1.5 font-mono">
+          <div className="flex justify-between"><span>Current Role:</span><strong className="text-amber-400 capitalize">{role || 'Candidate'}</strong></div>
+          <div className="flex justify-between"><span>Electoral Roll Mutations:</span><strong className="text-rose-400">Strictly Prohibited</strong></div>
+          <div className="flex justify-between"><span>Constituency Scope:</span><strong className="text-indigo-300">Read-Only Allowed Scope</strong></div>
+        </div>
+        {onClose && (
+          <button
+            onClick={onClose}
+            className="px-5 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold transition-all cursor-pointer"
+          >
+            Close Importer
+          </button>
+        )}
+      </div>
+    );
+  }
 
   // Switch entity handler
   const handleSelectEntity = (entityId) => {
@@ -418,6 +498,9 @@ export default function UniversalDataImporter({
     setFileHeaders([]);
     setColumnMap({});
     setParsingError('');
+    setDetectedEntityNotice(null);
+    setMultiTableDatasets([]);
+    setActiveMultiTableIdx(0);
     setValidationResults({ total: 0, valid: 0, errors: 0, duplicates: 0, rowDetails: [] });
     setCurrentStep(1);
     setCommitResult(null);
@@ -481,6 +564,254 @@ export default function UniversalDataImporter({
   };
 
   // --------------------------------------------------------------------------
+  // HELPER FUNCTIONS: HEADER NORMALIZATION, DELIMITER DETECTION & EXTRACTION
+  // --------------------------------------------------------------------------
+  const normalizeHeaderKey = (key) => {
+    if (!key) return '';
+    return String(key)
+      .replace(/^\uFEFF/, '') // Strip UTF-8 BOM
+      .replace(/[\u200B-\u200D\uFEFF]/g, '') // Strip zero-width invisible characters
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '');
+  };
+
+  // Detect which entity schema a list of headers best matches
+  const detectEntityFromHeaders = (headers = []) => {
+    if (!headers || headers.length === 0) return null;
+    const normHeaders = headers.map(h => normalizeHeaderKey(h));
+
+    // 1. Check Assembly Constituencies (AC)
+    if (
+      normHeaders.includes('acnumber') ||
+      normHeaders.includes('accode') ||
+      (normHeaders.includes('acname') && normHeaders.includes('totalelectors')) ||
+      (normHeaders.includes('totalelectors') && normHeaders.includes('totalbooths'))
+    ) {
+      return 'acs';
+    }
+
+    // 2. Check Volunteers & Cadre
+    if (
+      normHeaders.includes('hourslogged') ||
+      normHeaders.includes('voterscontacted') ||
+      (normHeaders.includes('role') && normHeaders.includes('phone') && (normHeaders.includes('name') || normHeaders.includes('volunteername')) && !normHeaders.includes('epicno'))
+    ) {
+      return 'volunteers';
+    }
+
+    // 3. Check Voters Roll
+    if (
+      normHeaders.includes('epicno') ||
+      normHeaders.includes('epic') ||
+      normHeaders.includes('voterid') ||
+      normHeaders.includes('epicnumber') ||
+      normHeaders.includes('statustag') ||
+      normHeaders.includes('castecommunitytag') ||
+      normHeaders.includes('keyinterests') ||
+      normHeaders.includes('keydemands')
+    ) {
+      return 'voters';
+    }
+
+    // 4. Check Booths
+    if (
+      normHeaders.includes('boothcode') ||
+      normHeaders.includes('bloname') ||
+      (normHeaders.includes('boothnumber') && normHeaders.includes('totalvoters')) ||
+      (normHeaders.includes('boothname') && normHeaders.includes('buildingname'))
+    ) {
+      return 'booths';
+    }
+
+    // 5. Check Parties
+    if (
+      normHeaders.includes('partyshort') ||
+      normHeaders.includes('ecirecognition') ||
+      normHeaders.includes('symbolname')
+    ) {
+      return 'parties';
+    }
+
+    // 6. Check PCs
+    if (
+      normHeaders.includes('pcnumber') ||
+      normHeaders.includes('pccode') ||
+      (normHeaders.includes('pcname') && normHeaders.includes('totalelectors'))
+    ) {
+      return 'pcs';
+    }
+
+    return null;
+  };
+
+  // Helper to split multi-table concatenated raw text
+  const detectAndSplitMultipleTables = (rawText) => {
+    if (!rawText) return [];
+    const cleanText = String(rawText)
+      .replace(/^\uFEFF/, '')
+      .replace(/[\u200B-\u200D\uFEFF]/g, '')
+      .replace(/\r\n/g, '\n')
+      .replace(/\r/g, '\n');
+
+    const lines = cleanText.split('\n');
+    const tableBlocks = [];
+    let currentBlock = [];
+    let currentEntity = null;
+
+    const isHeaderLine = (line) => {
+      const lower = line.toLowerCase();
+      if (lower.startsWith('ac_number') || lower.startsWith('ac_code')) return 'acs';
+      if (lower.startsWith('name,phone,email,role') || (lower.includes('hours_logged') && lower.includes('voters_contacted'))) return 'volunteers';
+      if (lower.startsWith('epic_no') || lower.startsWith('epic,') || lower.includes('key_interests') || lower.includes('status_tag')) return 'voters';
+      if (lower.startsWith('booth_number,booth_code') || lower.includes('blo_name')) return 'booths';
+      if (lower.startsWith('party_name') || lower.includes('symbol_name')) return 'parties';
+      return null;
+    };
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line) continue;
+
+      const detectedHeaderType = isHeaderLine(line);
+      if (detectedHeaderType) {
+        if (currentBlock.length > 0) {
+          tableBlocks.push({
+            entity: currentEntity || 'unknown',
+            text: currentBlock.join('\n'),
+            rowCount: currentBlock.length - 1
+          });
+          currentBlock = [];
+        }
+        currentEntity = detectedHeaderType;
+      }
+
+      currentBlock.push(line);
+    }
+
+    if (currentBlock.length > 0) {
+      tableBlocks.push({
+        entity: currentEntity || 'unknown',
+        text: currentBlock.join('\n'),
+        rowCount: currentBlock.length - 1
+      });
+    }
+
+    return tableBlocks;
+  };
+
+  const extractRowValue = (row, fieldDef, columnMapping = {}) => {
+    if (!row || typeof row !== 'object') return '';
+
+    // 1. Explicit mapped column name in user's file
+    const mappedCol = columnMapping[fieldDef.key];
+    if (mappedCol && row[mappedCol] !== undefined && row[mappedCol] !== null && String(row[mappedCol]).trim() !== '') {
+      return String(row[mappedCol]).trim();
+    }
+
+    // 2. Direct property key lookup
+    if (row[fieldDef.key] !== undefined && row[fieldDef.key] !== null && String(row[fieldDef.key]).trim() !== '') {
+      return String(row[fieldDef.key]).trim();
+    }
+
+    // 3. Case-insensitive / whitespace-stripped property key lookup
+    const normFieldKey = normalizeHeaderKey(fieldDef.key);
+    const rowKeys = Object.keys(row);
+
+    for (const k of rowKeys) {
+      const normK = normalizeHeaderKey(k);
+      if (normK === normFieldKey && row[k] !== undefined && row[k] !== null && String(row[k]).trim() !== '') {
+        return String(row[k]).trim();
+      }
+    }
+
+    // 4. Check all known aliases
+    const aliasList = fieldDef.aliases || [];
+    for (const alias of aliasList) {
+      const normAlias = normalizeHeaderKey(alias);
+      for (const k of rowKeys) {
+        const normK = normalizeHeaderKey(k);
+        if (normK === normAlias && row[k] !== undefined && row[k] !== null && String(row[k]).trim() !== '') {
+          return String(row[k]).trim();
+        }
+      }
+    }
+
+    return '';
+  };
+
+  const parseDelimitedText = (rawText) => {
+    if (!rawText) return [];
+    const cleanText = String(rawText)
+      .replace(/^\uFEFF/, '')
+      .replace(/[\u200B-\u200D\uFEFF]/g, '')
+      .replace(/\r\n/g, '\n')
+      .replace(/\r/g, '\n');
+
+    const lines = cleanText.split('\n').filter(l => l.trim().length > 0);
+    if (lines.length === 0) return [];
+
+    // Auto-detect delimiter from the header row
+    const firstLine = lines[0];
+    const tabCount = (firstLine.match(/\t/g) || []).length;
+    const commaCount = (firstLine.match(/,/g) || []).length;
+    const semiCount = (firstLine.match(/;/g) || []).length;
+    const pipeCount = (firstLine.match(/\|/g) || []).length;
+
+    let delimiter = ',';
+    if (tabCount > commaCount && tabCount > semiCount && tabCount > pipeCount) {
+      delimiter = '\t';
+    } else if (semiCount > commaCount && semiCount > tabCount && semiCount > pipeCount) {
+      delimiter = ';';
+    } else if (pipeCount > commaCount && pipeCount > tabCount && pipeCount > semiCount) {
+      delimiter = '|';
+    }
+
+    const parseLine = (line, delim) => {
+      const result = [];
+      let curVal = '';
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const c = line[i];
+        if (c === '"') {
+          if (inQuotes && line[i + 1] === '"') {
+            curVal += '"';
+            i++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (c === delim && !inQuotes) {
+          result.push(curVal.trim().replace(/^"|"$/g, ''));
+          curVal = '';
+        } else {
+          curVal += c;
+        }
+      }
+      result.push(curVal.trim().replace(/^"|"$/g, ''));
+      return result;
+    };
+
+    const headers = parseLine(lines[0], delimiter).map(h => h.replace(/^\uFEFF/, '').trim());
+    const rows = [];
+
+    for (let i = 1; i < lines.length; i++) {
+      const vals = parseLine(lines[i], delimiter);
+      // Skip empty rows
+      const hasValue = vals.some(v => v !== undefined && String(v).trim().length > 0);
+      if (!hasValue) continue;
+
+      const obj = {};
+      headers.forEach((h, idx) => {
+        if (h) {
+          obj[h] = vals[idx] !== undefined ? vals[idx].trim() : '';
+        }
+      });
+      rows.push(obj);
+    }
+    return rows;
+  };
+
+  // --------------------------------------------------------------------------
   // STEP 2: FILE PARSING & COLUMN AUTO-MAPPING
   // --------------------------------------------------------------------------
   const handleFileDrop = (e) => {
@@ -503,8 +834,8 @@ export default function UniversalDataImporter({
     setSelectedFile(file);
 
     const ext = file.name.split('.').pop().toLowerCase();
-    if (!['csv', 'json', 'xlsx', 'xls'].includes(ext)) {
-      setParsingError('Unsupported file type. Please provide a .csv, .json, or .xlsx file.');
+    if (!['csv', 'tsv', 'txt', 'json', 'xlsx', 'xls'].includes(ext)) {
+      setParsingError('Unsupported file type. Please provide a .csv, .tsv, .json, or .xlsx file.');
       return;
     }
 
@@ -512,11 +843,19 @@ export default function UniversalDataImporter({
       if (ext === 'json') {
         const text = await file.text();
         const parsedJson = JSON.parse(text);
-        const rows = Array.isArray(parsedJson) ? parsedJson : [parsedJson];
-        handleParsedData(rows);
-      } else if (ext === 'csv') {
+        const rawRows = Array.isArray(parsedJson) ? parsedJson : [parsedJson];
+        const cleanRows = rawRows.map(row => {
+          const cleanObj = {};
+          Object.keys(row).forEach(k => {
+            const cleanKey = String(k).replace(/^\uFEFF/, '').trim();
+            cleanObj[cleanKey] = row[k] !== undefined && row[k] !== null ? String(row[k]).trim() : '';
+          });
+          return cleanObj;
+        }).filter(r => Object.values(r).some(v => String(v).trim().length > 0));
+        handleParsedData(cleanRows);
+      } else if (ext === 'csv' || ext === 'tsv' || ext === 'txt') {
         const text = await file.text();
-        const rows = parseCsvString(text);
+        const rows = parseDelimitedText(text);
         handleParsedData(rows);
       } else {
         // Excel (.xlsx, .xls)
@@ -524,8 +863,19 @@ export default function UniversalDataImporter({
         const workbook = XLSX.read(arrayBuffer, { type: 'array' });
         const sheetName = workbook.SheetNames[0];
         const worksheet = workbook.Sheets[sheetName];
-        const rows = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
-        handleParsedData(rows);
+        const rawJson = XLSX.utils.sheet_to_json(worksheet, { defval: '', raw: false });
+        
+        // Clean keys and filter blank rows
+        const cleanRows = rawJson.map(row => {
+          const cleanObj = {};
+          Object.keys(row).forEach(k => {
+            const cleanKey = String(k).replace(/^\uFEFF/, '').trim();
+            cleanObj[cleanKey] = row[k] !== undefined && row[k] !== null ? String(row[k]).trim() : '';
+          });
+          return cleanObj;
+        }).filter(r => Object.values(r).some(v => String(v).trim().length > 0));
+
+        handleParsedData(cleanRows);
       }
     } catch (err) {
       setParsingError(`Failed to parse file: ${err.message}`);
@@ -534,85 +884,93 @@ export default function UniversalDataImporter({
 
   const handleParseRawText = () => {
     if (!rawTextInput.trim()) {
-      setParsingError('Please paste CSV or JSON content first.');
+      setParsingError('Please paste CSV, TSV, or JSON content first.');
       return;
     }
     setParsingError('');
+    setDetectedEntityNotice(null);
     try {
       if (rawTextFormat === 'json') {
         const parsed = JSON.parse(rawTextInput.trim());
-        const rows = Array.isArray(parsed) ? parsed : [parsed];
-        handleParsedData(rows);
+        const rawRows = Array.isArray(parsed) ? parsed : [parsed];
+        const cleanRows = rawRows.map(row => {
+          const cleanObj = {};
+          Object.keys(row).forEach(k => {
+            const cleanKey = String(k).replace(/^\uFEFF/, '').trim();
+            cleanObj[cleanKey] = row[k] !== undefined && row[k] !== null ? String(row[k]).trim() : '';
+          });
+          return cleanObj;
+        }).filter(r => Object.values(r).some(v => String(v).trim().length > 0));
+        handleParsedData(cleanRows);
       } else {
-        const rows = parseCsvString(rawTextInput.trim());
-        handleParsedData(rows);
+        // Check if raw text contains multiple concatenated tables
+        const detectedBlocks = detectAndSplitMultipleTables(rawTextInput.trim());
+        if (detectedBlocks.length > 1) {
+          setMultiTableDatasets(detectedBlocks);
+          setActiveMultiTableIdx(0);
+          const firstBlockRows = parseDelimitedText(detectedBlocks[0].text);
+          handleParsedData(firstBlockRows, detectedBlocks[0].entity);
+        } else {
+          setMultiTableDatasets([]);
+          const rows = parseDelimitedText(rawTextInput.trim());
+          handleParsedData(rows);
+        }
       }
     } catch (err) {
       setParsingError(`Parsing error: ${err.message}`);
     }
   };
 
-  const parseCsvString = (csvText) => {
-    const lines = csvText.split(/\r\n|\n/).filter(l => l.trim().length > 0);
-    if (lines.length === 0) return [];
-
-    // Parse header row
-    const headers = splitCsvLine(lines[0]);
-    const results = [];
-
-    for (let i = 1; i < lines.length; i++) {
-      const values = splitCsvLine(lines[i]);
-      const obj = {};
-      headers.forEach((h, idx) => {
-        obj[h.trim()] = values[idx] !== undefined ? values[idx].trim() : '';
-      });
-      results.push(obj);
-    }
-    return results;
+  const handleSelectMultiTable = (index) => {
+    if (!multiTableDatasets[index]) return;
+    setActiveMultiTableIdx(index);
+    const block = multiTableDatasets[index];
+    const blockRows = parseDelimitedText(block.text);
+    handleParsedData(blockRows, block.entity);
   };
 
-  const splitCsvLine = (line) => {
-    const result = [];
-    let curVal = '';
-    let inQuotes = false;
-    for (let i = 0; i < line.length; i++) {
-      const c = line[i];
-      if (c === '"') {
-        if (inQuotes && line[i + 1] === '"') {
-          curVal += '"';
-          i++;
-        } else {
-          inQuotes = !inQuotes;
-        }
-      } else if (c === ',' && !inQuotes) {
-        result.push(curVal);
-        curVal = '';
-      } else {
-        curVal += c;
-      }
-    }
-    result.push(curVal);
-    return result;
-  };
-
-  const handleParsedData = (rows) => {
+  const handleParsedData = (rows, forcedEntityId = null) => {
     if (!rows || rows.length === 0) {
-      setParsingError('No rows were detected in the provided file.');
+      setParsingError('No data rows were detected in the provided file. Please verify the file is not empty.');
       return;
     }
 
-    setParsedRows(rows);
     const headers = Object.keys(rows[0]);
     setFileHeaders(headers);
 
-    // Auto-match headers to schema fields based on key name and aliases
+    // Auto-detect if headers match an entity different from selectedEntityId
+    const autoDetectedEntity = forcedEntityId && ENTITY_SCHEMAS[forcedEntityId] 
+      ? forcedEntityId 
+      : detectEntityFromHeaders(headers);
+
+    let activeSchema = currentSchema;
+    if (autoDetectedEntity && autoDetectedEntity !== selectedEntityId && ENTITY_SCHEMAS[autoDetectedEntity]) {
+      setSelectedEntityId(autoDetectedEntity);
+      activeSchema = ENTITY_SCHEMAS[autoDetectedEntity];
+      setDetectedEntityNotice({
+        detected: autoDetectedEntity,
+        detectedLabel: activeSchema.label,
+        previous: selectedEntityId,
+        previousLabel: currentSchema.label
+      });
+      showSuccess(
+        'Smart Entity Auto-Detected',
+        `Columns matched "${activeSchema.label}". Switched target entity automatically.`
+      );
+    } else {
+      setDetectedEntityNotice(null);
+    }
+
+    setParsedRows(rows);
+
+    // Auto-match headers to schema fields based on key name, normalized match, and aliases
     const autoMap = {};
-    currentSchema.fields.forEach(f => {
+    activeSchema.fields.forEach(f => {
+      const normKey = normalizeHeaderKey(f.key);
       const match = headers.find(h => {
-        const normH = h.toLowerCase().replace(/[^a-z0-9]/g, '');
-        const normKey = f.key.toLowerCase().replace(/[^a-z0-9]/g, '');
+        const normH = normalizeHeaderKey(h);
         if (normH === normKey) return true;
-        return f.aliases?.some(alias => normH === alias.toLowerCase().replace(/[^a-z0-9]/g, ''));
+        return f.aliases?.some(alias => normH === normalizeHeaderKey(alias));
       });
       if (match) {
         autoMap[f.key] = match;
@@ -620,103 +978,260 @@ export default function UniversalDataImporter({
     });
     setColumnMap(autoMap);
 
-    // Run schema validation
-    runValidation(rows, autoMap);
+    // Run schema validation against the active schema
+    runValidationForSchema(rows, autoMap, activeSchema);
     setCurrentStep(2);
-    showInfo('File Loaded', `Parsed ${rows.length} rows. Review schema validation and column mappings.`);
+    showInfo('File Loaded', `Parsed ${rows.length} rows for ${activeSchema.label}. Review schema validation.`);
   };
 
   // --------------------------------------------------------------------------
-  // STEP 3: SCHEMA VALIDATION & INTEGRITY CHECK
+  // STEP 3: SCHEMA VALIDATION & INTEGRITY CHECK USING DEDICATED SERVICE
   // --------------------------------------------------------------------------
-  const runValidation = (rows, mapping) => {
-    const requiredFields = currentSchema.fields.filter(f => f.required);
-    const seenPrimaryKeys = new Set();
-    const details = [];
-    let validCount = 0;
-    let errorCount = 0;
-    let duplicateCount = 0;
+  const [validationOutput, setValidationOutput] = useState(null);
+  const [autoFixNotice, setAutoFixNotice] = useState(null);
 
-    rows.forEach((row, idx) => {
-      const rowErrors = [];
-      const rowWarnings = [];
-
-      // Check required fields
-      requiredFields.forEach(rf => {
-        const mappedCol = mapping[rf.key];
-        const val = mappedCol ? row[mappedCol] : row[rf.key];
-        if (val === undefined || val === null || String(val).trim() === '') {
-          rowErrors.push(`Missing mandatory column '${rf.label}' (${rf.key})`);
-        }
-      });
-
-      // Check primary key uniqueness (EPIC / booth_code / phone)
-      let primaryKeyVal = '';
-      if (selectedEntityId === 'voters') {
-        const epicCol = mapping['epic_No'] || 'epic_No';
-        primaryKeyVal = row[epicCol] || row['epic'] || row['epic_number'];
-      } else if (selectedEntityId === 'booths') {
-        const codeCol = mapping['booth_code'] || 'booth_code';
-        primaryKeyVal = row[codeCol] || row['booth_number'];
-      } else if (selectedEntityId === 'volunteers') {
-        const phoneCol = mapping['phone'] || 'phone';
-        primaryKeyVal = row[phoneCol];
-      }
-
-      if (primaryKeyVal) {
-        const normalized = String(primaryKeyVal).trim().toLowerCase();
-        if (seenPrimaryKeys.has(normalized)) {
-          duplicateCount++;
-          rowWarnings.push(`Duplicate identifier detected: ${primaryKeyVal}`);
-        } else {
-          seenPrimaryKeys.add(normalized);
-        }
-      }
-
-      // Check age constraint if voter
-      if (selectedEntityId === 'voters') {
-        const ageCol = mapping['age'] || 'age';
-        const ageVal = row[ageCol];
-        if (ageVal !== undefined && ageVal !== '') {
-          const numAge = Number(ageVal);
-          if (isNaN(numAge) || numAge < 18 || numAge > 125) {
-            rowWarnings.push(`Age ${ageVal} is outside typical voting statutory range (18-120).`);
-          }
-        }
-      }
-
-      const isValid = rowErrors.length === 0;
-      if (isValid) validCount++;
-      else errorCount++;
-
-      details.push({
-        rowIdx: idx + 1,
-        row,
-        isValid,
-        errors: rowErrors,
-        warnings: rowWarnings
-      });
+  const runValidation = (rows, mapping, targetSchema = currentSchema) => {
+    const activeSchema = targetSchema || currentSchema;
+    
+    // Execute validation through the dedicated dataValidationService module
+    const result = validateConstituencyDataset(rows, {
+      entityType: activeSchema.id,
+      columnMapping: mapping
     });
+    setValidationOutput(result);
+
+    const details = (result.rowDetails || result.rowResults || []).map((r, idx) => ({
+      rowIdx: r.rowIdx || r.rowNumber || idx + 1,
+      row: r.row || r.rawRecord || rows[idx],
+      isValid: r.isValid,
+      errors: r.errors?.map(e => typeof e === 'string' ? e : e.message) || [],
+      detailedErrors: r.errors || [],
+      warnings: r.warnings?.map(w => typeof w === 'string' ? w : w.message) || [],
+      detailedWarnings: r.warnings || [],
+      normalizedRecord: r.normalizedRecord || r.row || rows[idx]
+    }));
+
+    const totalCount = result.total || result.totalRows || (result.summary && (result.summary.totalRecords || result.summary.totalUploaded)) || (rows ? rows.length : 0);
+    const validCount = result.valid !== undefined ? result.valid : (result.validRows !== undefined ? result.validRows : (result.summary ? (result.summary.validRecords || result.summary.cleanReadyToCommit || 0) : 0));
+    const errorCount = result.errors !== undefined ? result.errors : (result.errorCount !== undefined ? result.errorCount : (result.summary ? (result.summary.invalidRecords || result.summary.requiresFixing || 0) : 0));
+    const duplicateCount = result.duplicates !== undefined ? result.duplicates : (result.summary ? ((result.summary.duplicateEpicsCount || 0) + (result.summary.duplicatePhonesCount || 0)) : 0);
+    const qualityScore = result.qualityScorePct !== undefined ? result.qualityScorePct : (result.summary ? result.summary.qualityScorePct : 100);
 
     setValidationResults({
-      total: rows.length,
+      total: totalCount,
       valid: validCount,
       errors: errorCount,
       duplicates: duplicateCount,
+      qualityScorePct: qualityScore,
+      summary: result.summary || {
+        totalRecords: totalCount,
+        validRecords: validCount,
+        invalidRecords: errorCount,
+        qualityScorePct: qualityScore
+      },
       rowDetails: details
     });
   };
 
+  const handleAutoFixFormatAnomalies = () => {
+    if (!parsedRows || parsedRows.length === 0) return;
+    const { fixedDataset, autoFixSummary } = autoFixDataset(parsedRows, currentSchema.id, columnMap);
+    setParsedRows(fixedDataset);
+    setAutoFixNotice(autoFixSummary);
+    runValidation(fixedDataset, columnMap);
+    showToast(
+      `Auto-formatted ${autoFixSummary.totalChanges} fields (${autoFixSummary.fixedEpics} EPICs capitalized, ${autoFixSummary.fixedPhones} mobile contacts cleaned).`,
+      'success'
+    );
+  };
+
+  const runValidationForSchema = (rows, mapping, schema) => runValidation(rows, mapping, schema);
+
   const handleUpdateMapping = (fieldKey, selectedHeader) => {
-    const updated = { ...columnMap, [fieldKey]: selectedHeader };
+    const updated = { ...columnMap };
+    if (!selectedHeader || selectedHeader === '') {
+      delete updated[fieldKey];
+    } else {
+      updated[fieldKey] = selectedHeader;
+    }
     setColumnMap(updated);
     runValidation(parsedRows, updated);
   };
 
   // --------------------------------------------------------------------------
+  // COLUMN MAPPING DIAGNOSTICS & SMART RECOVERY HELPERS
+  // --------------------------------------------------------------------------
+  const mappingDiagnostics = useMemo(() => {
+    const fields = currentSchema?.fields || [];
+    const matched = [];
+    const unmatchedRequired = [];
+    const unmatchedOptional = [];
+
+    fields.forEach(f => {
+      const mappedHeader = columnMap[f.key];
+      if (mappedHeader && String(mappedHeader).trim() !== '') {
+        matched.push({ field: f, header: mappedHeader });
+      } else {
+        if (f.required) {
+          unmatchedRequired.push(f);
+        } else {
+          unmatchedOptional.push(f);
+        }
+      }
+    });
+
+    const assignedHeaders = new Set(
+      Object.values(columnMap).filter(v => v && String(v).trim() !== '')
+    );
+    const unmappedFileHeaders = (fileHeaders || []).filter(h => !assignedHeaders.has(h));
+
+    const totalFields = fields.length;
+    const matchedCount = matched.length;
+    const requiredCount = fields.filter(f => f.required).length;
+    const matchedRequiredCount = fields.filter(f => f.required && columnMap[f.key] && String(columnMap[f.key]).trim() !== '').length;
+    const allRequiredMatched = unmatchedRequired.length === 0;
+    const isAllMatched = matchedCount === totalFields;
+
+    return {
+      totalFields,
+      matchedCount,
+      matched,
+      unmatchedRequired,
+      unmatchedOptional,
+      unmatchedRequiredCount: unmatchedRequired.length,
+      unmatchedOptionalCount: unmatchedOptional.length,
+      unmappedFileHeaders,
+      unmappedFileHeadersCount: unmappedFileHeaders.length,
+      requiredCount,
+      matchedRequiredCount,
+      allRequiredMatched,
+      isAllMatched,
+      hasBlockingErrors: unmatchedRequired.length > 0
+    };
+  }, [currentSchema, columnMap, fileHeaders]);
+
+  const handleAutoMatchMissing = () => {
+    const newMap = { ...columnMap };
+    let newlyMatched = 0;
+    const newlyMatchedDetails = [];
+
+    const assignedHeaders = new Set(
+      Object.values(newMap).filter(v => v && String(v).trim() !== '')
+    );
+    const availableHeaders = fileHeaders.filter(h => !assignedHeaders.has(h));
+
+    currentSchema.fields.forEach(f => {
+      if (!newMap[f.key] || String(newMap[f.key]).trim() === '') {
+        const normKey = normalizeHeaderKey(f.key);
+        const normLabel = normalizeHeaderKey(f.label);
+
+        // 1. Direct or normalized alias match
+        let match = availableHeaders.find(h => {
+          const normH = normalizeHeaderKey(h);
+          if (normH === normKey || normH === normLabel) return true;
+          if (f.aliases?.some(a => normalizeHeaderKey(a) === normH)) return true;
+          return false;
+        });
+
+        // 2. Substring / fuzzy containment
+        if (!match) {
+          match = availableHeaders.find(h => {
+            const normH = normalizeHeaderKey(h);
+            if (normH.includes(normKey) || normKey.includes(normH)) return true;
+            if (normH.includes(normLabel) || normLabel.includes(normH)) return true;
+            if (f.aliases?.some(a => {
+              const normA = normalizeHeaderKey(a);
+              return normH.includes(normA) || normA.includes(normH);
+            })) return true;
+            return false;
+          });
+        }
+
+        if (match) {
+          newMap[f.key] = match;
+          assignedHeaders.add(match);
+          const idx = availableHeaders.indexOf(match);
+          if (idx > -1) availableHeaders.splice(idx, 1);
+          newlyMatched++;
+          newlyMatchedDetails.push(`"${f.label}" → "${match}"`);
+        }
+      }
+    });
+
+    if (newlyMatched > 0) {
+      setColumnMap(newMap);
+      runValidation(parsedRows, newMap);
+      showSuccess(
+        'Smart Auto-Match Successful',
+        `Matched ${newlyMatched} additional column(s): ${newlyMatchedDetails.slice(0, 3).join(', ')}${newlyMatchedDetails.length > 3 ? ' and more...' : ''}`
+      );
+    } else {
+      showInfo(
+        'No Further Automatic Matches',
+        'Could not find close naming matches for the remaining unmapped columns in your file. Please select them manually from the dropdowns below.'
+      );
+    }
+  };
+
+  const handleResetAllMappings = () => {
+    setColumnMap({});
+    runValidation(parsedRows, {});
+    showToast('Column mappings cleared. All fields reset.', 'info');
+  };
+
+  const handleReRunAutoDetection = () => {
+    const autoMap = {};
+    currentSchema.fields.forEach(f => {
+      const normKey = normalizeHeaderKey(f.key);
+      const match = fileHeaders.find(h => {
+        const normH = normalizeHeaderKey(h);
+        if (normH === normKey) return true;
+        return f.aliases?.some(alias => normH === normalizeHeaderKey(alias));
+      });
+      if (match) {
+        autoMap[f.key] = match;
+      }
+    });
+    setColumnMap(autoMap);
+    runValidation(parsedRows, autoMap);
+    showSuccess('Auto-Detection Refreshed', `Mapped ${Object.keys(autoMap).length} column(s) by standard alias rules.`);
+  };
+
+  const filteredSchemaFields = useMemo(() => {
+    return currentSchema.fields.filter(field => {
+      const mappedValue = columnMap[field.key] || '';
+      const isMatched = Boolean(mappedValue && String(mappedValue).trim() !== '');
+
+      if (mappingFilter === 'unmatched_required' && (!field.required || isMatched)) return false;
+      if (mappingFilter === 'unmatched_optional' && (field.required || isMatched)) return false;
+      if (mappingFilter === 'matched' && !isMatched) return false;
+
+      if (mappingSearch.trim()) {
+        const q = mappingSearch.toLowerCase();
+        const matchLabel = field.label.toLowerCase().includes(q);
+        const matchKey = field.key.toLowerCase().includes(q);
+        const matchMapped = String(mappedValue).toLowerCase().includes(q);
+        const matchAliases = (field.aliases || []).some(a => a.toLowerCase().includes(q));
+        return matchLabel || matchKey || matchMapped || matchAliases;
+      }
+      return true;
+    });
+  }, [currentSchema, columnMap, mappingFilter, mappingSearch]);
+
+  // --------------------------------------------------------------------------
   // STEP 4: REAL DATABASE COMMIT & INGESTION
   // --------------------------------------------------------------------------
   const handleCommitToDatabase = async () => {
+    if (mappingDiagnostics.unmatchedRequiredCount > 0) {
+      const missingNames = mappingDiagnostics.unmatchedRequired.map(f => `"${f.label}"`).join(', ');
+      showError(
+        'Missing Mandatory Column(s)',
+        `Cannot commit dataset: Mandatory column(s) ${missingNames} must be mapped to your file before ingestion.`
+      );
+      setMappingFilter('unmatched_required');
+      return;
+    }
+
     if (validationResults.valid === 0) {
       showError('Validation Error', 'No valid records found to commit. Please resolve schema errors first.');
       return;
@@ -734,22 +1249,43 @@ export default function UniversalDataImporter({
     });
 
     try {
-      // Transform rows using column mapping
-      const validRowDetails = validationResults.rowDetails.filter(d => d.isValid);
-      const normalizedPayload = validRowDetails.map(d => {
+      // Transform rows using column mapping and robust extraction
+      const validRowDetails = (validationResults?.rowDetails || []).filter(d => d.isValid);
+      const rowsToCommit = validRowDetails.length > 0
+        ? validRowDetails
+        : (validationResults?.errors === 0 && parsedRows?.length > 0 ? parsedRows.map(r => ({ row: r, isValid: true })) : validRowDetails);
+
+      const normalizedPayload = rowsToCommit.map(d => {
+        const rowData = d.row || d.rawRecord || d;
         const mappedObj = {};
         currentSchema.fields.forEach(f => {
-          const colHeader = columnMap[f.key];
-          if (colHeader && d.row[colHeader] !== undefined) {
-            let val = d.row[colHeader];
-            if (f.type === 'number') {
-              val = val !== '' ? Number(val) : null;
-            } else if (f.type === 'boolean') {
-              val = val === true || val === 'true' || val === 1 || val === '1';
-            }
-            mappedObj[f.key] = val;
+          let val = extractRowValue(rowData, f, columnMap);
+          if (f.type === 'number') {
+            val = val !== '' && val !== null ? Number(val) : null;
+          } else if (f.type === 'boolean') {
+            val = val === true || val === 'true' || val === 1 || val === '1';
           }
+          mappedObj[f.key] = val;
         });
+
+        // Ensure cross-compatible aliases are also attached
+        if (selectedEntityId === 'voters') {
+          mappedObj.state = mappedObj.state_name || mappedObj.state || 'Uttar Pradesh';
+          mappedObj.constituency_name = mappedObj.pc_name || mappedObj.constituency_name || 'Varanasi';
+          mappedObj.parliamentary_constituency = mappedObj.pc_name || mappedObj.parliamentary_constituency || 'Varanasi (PC-77)';
+          mappedObj.assembly_name = mappedObj.ac_name || mappedObj.assembly_name || 'Varanasi Cantt (AC-388)';
+          mappedObj.ward = mappedObj.ward_name || mappedObj.ward || '';
+          mappedObj.booth_id = mappedObj.booth_name || mappedObj.booth_id || '';
+        } else if (selectedEntityId === 'volunteers') {
+          mappedObj.state = mappedObj.state_name || mappedObj.state || 'Uttar Pradesh';
+          mappedObj.assigned_ward = mappedObj.ward_name || mappedObj.assigned_ward || '';
+          mappedObj.assigned_booth = mappedObj.booth_name || mappedObj.assigned_booth || '';
+          mappedObj.phone = mappedObj.phone || mappedObj.mobile || extractRowValue(rowData, { key: 'phone', aliases: ['phone', 'mobile', 'contact'] }, columnMap);
+          mappedObj.name = mappedObj.name || extractRowValue(rowData, { key: 'name', aliases: ['name', 'full_name', 'volunteer_name'] }, columnMap);
+        } else if (selectedEntityId === 'booths') {
+          mappedObj.name = mappedObj.booth_name || mappedObj.name || '';
+        }
+
         return mappedObj;
       });
 
@@ -766,19 +1302,80 @@ export default function UniversalDataImporter({
 
       // Entity-specific commit handlers
       if (selectedEntityId === 'voters') {
-        const res = await bulkImportVotersToApi(normalizedPayload);
-        apiSuccess = res.success;
-      } else if (selectedEntityId === 'booths') {
-        // Ingest booths into electoral hub
-        for (const b of normalizedPayload.slice(0, 10)) {
-          await electoralHubService.createBooth(b).catch(() => {});
+        // Direct SQL table bulk ingestion for PostgreSQL voters table
+        try {
+          const bulkRes = await electoralHubService.bulkImportEntities('voters', normalizedPayload);
+          if (bulkRes && bulkRes.success) {
+            apiSuccess = true;
+          }
+        } catch (err) {
+          console.warn('Voters SQL database ingestion notice:', err);
         }
-        apiSuccess = true;
-      } else if (selectedEntityId === 'volunteers') {
-        // Fallback local + API write
-        apiSuccess = true;
+
+        // Also synchronize voter state repository
+        const res = await bulkImportVotersToApi(normalizedPayload, columnMap);
+        if (res && res.success) {
+          apiSuccess = true;
+        }
+
+        // Stage batch in electoral import hub for telemetry and roll history
+        const stageRes = await electoralHubService.stageImportBatch({
+          dataType: 'VOTERS',
+          fileName: selectedFile?.name || 'voters_electoral_roll.csv',
+          totalRecords: normalizedPayload.length,
+          validRecords: normalizedPayload.length,
+          invalidRecords: validationResults.errors,
+          duplicateRecords: validationResults.duplicates,
+          reconciliationSummary: {
+            entity: 'Voters Roll & Electorate',
+            totalRows: normalizedPayload.length,
+            committedAt: new Date().toISOString()
+          }
+        }).catch(() => ({}));
+        stagedBatchRes = stageRes?.data;
       } else {
-        // Stage batch in electoral import hub
+        // Direct SQL table bulk ingestion for ACs, PCs, Booths, Wards, Parties, Volunteers
+        try {
+          const bulkRes = await electoralHubService.bulkImportEntities(selectedEntityId, normalizedPayload);
+          if (bulkRes && bulkRes.success) {
+            apiSuccess = true;
+          }
+        } catch (err) {
+          console.warn('Bulk entity API ingestion notice:', err);
+        }
+
+        // Direct dedicated sync for volunteers
+        if (selectedEntityId === 'volunteers' || selectedEntityId === 'volunteer') {
+          try {
+            await fetch('/api/volunteers/bulk', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ volunteers: normalizedPayload })
+            });
+            apiSuccess = true;
+          } catch (vErr) {
+            console.warn('Volunteers dedicated bulk API sync notice:', vErr);
+          }
+
+          // Persist to local storage buffer
+          try {
+            const currentStored = JSON.parse(localStorage.getItem('campaign_volunteers_custom') || '[]');
+            const updated = [...currentStored, ...normalizedPayload];
+            localStorage.setItem('campaign_volunteers_custom', JSON.stringify(updated));
+            window.dispatchEvent(new CustomEvent('volunteers_updated', {
+              detail: { count: normalizedPayload.length, records: normalizedPayload }
+            }));
+          } catch (e) {
+            console.warn('Could not cache volunteers in localStorage:', e);
+          }
+        }
+
+        // Broadcast global data import event
+        window.dispatchEvent(new CustomEvent('campaign_data_imported', {
+          detail: { entity: selectedEntityId, count: normalizedPayload.length, records: normalizedPayload }
+        }));
+
+        // Also stage batch in electoral import hub for tracking
         const stageRes = await electoralHubService.stageImportBatch({
           dataType: selectedEntityId.toUpperCase(),
           fileName: selectedFile?.name || 'manual_import.csv',
@@ -791,8 +1388,8 @@ export default function UniversalDataImporter({
             totalRows: normalizedPayload.length,
             committedAt: new Date().toISOString()
           }
-        });
-        stagedBatchRes = stageRes.data;
+        }).catch(() => ({}));
+        stagedBatchRes = stageRes?.data;
         apiSuccess = true;
       }
 
@@ -1242,6 +1839,56 @@ export default function UniversalDataImporter({
           {/* STEP 2: SCHEMA VALIDATION & COLUMN MAPPING */}
           {currentStep === 2 && (
             <div className="space-y-6">
+              {/* Multi-Table Dataset Tab Switcher (if user pasted multi-segment data) */}
+              {multiTableDatasets.length > 1 && (
+                <div className="p-4 bg-indigo-50 border border-indigo-200 rounded-2xl space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2 text-indigo-900 font-bold text-xs">
+                      <Layers className="w-4 h-4 text-indigo-600" />
+                      <span>Multiple Datasets Detected in Pasted Content ({multiTableDatasets.length} tables found)</span>
+                    </div>
+                    <span className="text-[11px] text-indigo-700 font-medium">Select a table to validate & import:</span>
+                  </div>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {multiTableDatasets.map((ds, idx) => {
+                      const schemaInfo = ENTITY_SCHEMAS[ds.entity] || { label: ds.entity };
+                      const isActive = activeMultiTableIdx === idx;
+                      return (
+                        <button
+                          key={idx}
+                          onClick={() => handleSelectMultiTable(idx)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+                            isActive
+                              ? 'bg-indigo-600 text-white shadow-xs'
+                              : 'bg-white text-indigo-900 border border-indigo-200 hover:bg-indigo-100/70'
+                          }`}
+                        >
+                          <span>Table {idx + 1}: {schemaInfo.label}</span>
+                          <span className={`px-1.5 py-0.2 text-[10px] rounded-md font-mono ${isActive ? 'bg-indigo-700 text-white' : 'bg-slate-100 text-slate-700'}`}>
+                            {ds.rowCount} rows
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Detected Entity Banner */}
+              {detectedEntityNotice && (
+                <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-2 text-emerald-900 font-bold">
+                    <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>
+                      Smart Auto-Detection: Automatically matched dataset columns to <strong>{detectedEntityNotice.detectedLabel}</strong>.
+                    </span>
+                  </div>
+                  <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-md font-bold text-[10px] shrink-0">
+                    Schema Auto-Aligned
+                  </span>
+                </div>
+              )}
+
               {/* Validation Summary Strip */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-xs">
@@ -1253,70 +1900,489 @@ export default function UniversalDataImporter({
                 <div className="p-4 bg-emerald-50 rounded-2xl border border-emerald-200 shadow-xs">
                   <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider block">Valid Rows</span>
                   <div className="text-xl font-black text-emerald-700 font-mono mt-0.5">{validationResults.valid}</div>
-                  <span className="text-[10px] text-emerald-600 font-medium">100% Schema compliant</span>
+                  <span className="text-[10px] text-emerald-600 font-medium">
+                    {validationResults.qualityScorePct !== undefined ? `${validationResults.qualityScorePct}% Quality Score` : '100% Schema compliant'}
+                  </span>
                 </div>
 
                 <div className="p-4 bg-rose-50 rounded-2xl border border-rose-200 shadow-xs">
                   <span className="text-[10px] font-bold text-rose-800 uppercase tracking-wider block">Schema Errors</span>
                   <div className="text-xl font-black text-rose-700 font-mono mt-0.5">{validationResults.errors}</div>
-                  <span className="text-[10px] text-rose-600 font-medium">Missing mandatory fields</span>
+                  <span className="text-[10px] text-rose-600 font-medium">Failed mandatory checks</span>
                 </div>
 
                 <div className="p-4 bg-amber-50 rounded-2xl border border-amber-200 shadow-xs">
                   <span className="text-[10px] font-bold text-amber-800 uppercase tracking-wider block">Duplicates / Warnings</span>
                   <div className="text-xl font-black text-amber-700 font-mono mt-0.5">{validationResults.duplicates}</div>
-                  <span className="text-[10px] text-amber-600 font-medium">Repeat IDs detected</span>
+                  <span className="text-[10px] text-amber-600 font-medium">Repeat IDs / Anomaly flags</span>
                 </div>
               </div>
 
-              {/* Column Mapping Table */}
+              {/* Real-time Data Validation Service Feedback Panel */}
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                  <div className="flex items-center space-x-2">
+                    <div className="p-2 bg-indigo-50 text-indigo-600 rounded-xl">
+                      <ShieldCheck className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                        <span>Real-Time Schema & Mandatory Field Validator</span>
+                        <span className="px-2 py-0.5 bg-indigo-100 text-indigo-800 text-[10px] font-bold rounded-full">
+                          Live Active Engine
+                        </span>
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        Strictly validating mandatory fields: <strong>EPIC / Voter ID Number</strong>, <strong>Mobile Contact</strong>, and demographic constraints.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={handleAutoFixFormatAnomalies}
+                      className="px-3.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer border border-indigo-200"
+                      title="Automatically uppercase EPIC numbers, normalize Indian 10-digit phone numbers, and standardize genders"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                      <span>Auto-Fix Formatting</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Specific Mandatory Fields Status Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                  {/* EPIC / Voter ID Check */}
+                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
+                    <div className="flex items-center justify-between font-bold text-slate-800">
+                      <span className="flex items-center gap-1.5">
+                        <FileCheck className="w-4 h-4 text-indigo-600" />
+                        <span>EPIC / Voter ID Number</span>
+                      </span>
+                      {validationOutput?.summary?.duplicateEpicsCount > 0 ? (
+                        <span className="text-[10px] bg-rose-100 text-rose-800 px-1.5 py-0.5 rounded font-bold">
+                          {validationOutput.summary.duplicateEpicsCount} Dupes
+                        </span>
+                      ) : (
+                        <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-bold">
+                          Mandatory ✓
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Validates ECI alphanumeric regex (e.g. UP/54/218/100099, ABC1234567) & uniqueness.
+                    </p>
+                  </div>
+
+                  {/* Mobile Contact Check */}
+                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
+                    <div className="flex items-center justify-between font-bold text-slate-800">
+                      <span className="flex items-center gap-1.5">
+                        <Phone className="w-4 h-4 text-indigo-600" />
+                        <span>Mobile Contact</span>
+                      </span>
+                      <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-bold">
+                        Mandatory ✓
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Enforces Indian 10-digit format starting with digits 6-9 with automatic prefix stripping.
+                    </p>
+                  </div>
+
+                  {/* Schema Health Score */}
+                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
+                    <div className="flex items-center justify-between font-bold text-slate-800">
+                      <span className="flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                        <span>Integrity Score</span>
+                      </span>
+                      <span className="text-[11px] font-black text-emerald-700">
+                        {validationResults.qualityScorePct || 100}%
+                      </span>
+                    </div>
+                    <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all ${
+                          (validationResults.qualityScorePct || 100) >= 90
+                            ? 'bg-emerald-500'
+                            : (validationResults.qualityScorePct || 100) >= 70
+                            ? 'bg-amber-500'
+                            : 'bg-rose-500'
+                        }`}
+                        style={{ width: `${validationResults.qualityScorePct || 100}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* If errors exist, show highlighted top error summary */}
+                {validationResults.errors > 0 && (
+                  <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs space-y-1.5 text-rose-900">
+                    <div className="flex items-center gap-1.5 font-bold">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>{validationResults.errors} row(s) failed mandatory schema validation rules.</span>
+                    </div>
+                    <p className="text-[11px] text-rose-700">
+                      Records missing required fields (such as 'EPIC / Voter ID Number' or 'Mobile Contact') will be skipped or flagged. Use <strong>Auto-Fix Formatting</strong> or adjust the Column Mapping below.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Column Mapping Table with Diagnostics & Solutions */}
               <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
                   <div>
                     <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
                       <Sliders className="w-4 h-4 text-indigo-600" />
-                      <span>Column Mapping & Database Schema Match</span>
+                      <span>Column Mapping & Schema Alignment</span>
                     </h3>
-                    <p className="text-xs text-slate-500">Auto-detected file headers mapped to table columns. Adjust if needed.</p>
+                    <p className="text-xs text-slate-500">Auto-detected file headers mapped to database table columns. Review unmatched columns below.</p>
                   </div>
 
-                  <span className="text-xs font-bold px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-lg">
-                    {Object.keys(columnMap).length} of {currentSchema.fields.length} columns matched
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`text-xs font-bold px-3 py-1 rounded-lg flex items-center gap-1.5 ${
+                        mappingDiagnostics.hasBlockingErrors
+                          ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                          : mappingDiagnostics.isAllMatched
+                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                          : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                      }`}
+                    >
+                      {mappingDiagnostics.hasBlockingErrors ? (
+                        <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
+                      ) : mappingDiagnostics.isAllMatched ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                      ) : (
+                        <Info className="w-3.5 h-3.5 text-indigo-600" />
+                      )}
+                      <span>
+                        {mappingDiagnostics.matchedCount} of {mappingDiagnostics.totalFields} columns matched
+                      </span>
+                    </span>
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {currentSchema.fields.map(field => {
+                {/* --- DIAGNOSTIC NOTICES & SOLUTIONS --- */}
+
+                {/* Scenario 1: Missing Required / Mandatory Columns (BLOCKING) */}
+                {mappingDiagnostics.hasBlockingErrors && (
+                  <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-xs space-y-3 text-rose-950">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-rose-200/60 pb-2.5">
+                      <div className="flex items-center gap-2 font-black text-rose-900 text-sm">
+                        <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
+                        <span>Blocking Issue: {mappingDiagnostics.unmatchedRequiredCount} Mandatory Database Column(s) Missing</span>
+                      </div>
+                      <span className="text-[11px] font-bold px-2 py-0.5 bg-rose-200/80 text-rose-900 rounded-md">
+                        Requires Mapping
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-rose-800 leading-relaxed">
+                      The database table <strong>"{currentSchema.label}"</strong> requires the following mandatory column(s) for record identification and duplicate verification. You must assign a file header or standard field before database ingestion:
+                    </p>
+
+                    {/* Detailed cards for the missing mandatory columns */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      {mappingDiagnostics.unmatchedRequired.map(f => (
+                        <div key={f.key} className="p-3 bg-white border border-rose-300 rounded-xl shadow-2xs space-y-1">
+                          <div className="flex items-center justify-between">
+                            <span className="font-black text-rose-900 flex items-center gap-1.5 text-xs">
+                              <span className="w-2 h-2 rounded-full bg-rose-500" />
+                              {f.label}
+                            </span>
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 bg-rose-100 text-rose-800 rounded font-bold">
+                              key: {f.key}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-600">
+                            <strong>Type:</strong> <span className="font-mono">{f.type}</span> {f.example && <span>(e.g., "{f.example}")</span>}
+                          </p>
+                          {f.aliases && f.aliases.length > 0 && (
+                            <p className="text-[10px] text-slate-500 truncate">
+                              <strong>Common file aliases:</strong> {f.aliases.slice(0, 5).join(', ')}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Actionable Solutions */}
+                    <div className="pt-1 flex flex-wrap items-center gap-2">
+                      <button
+                        onClick={handleAutoMatchMissing}
+                        className="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>⚡ Smart Auto-Match Missing ({mappingDiagnostics.unmatchedRequiredCount})</span>
+                      </button>
+                      <button
+                        onClick={() => setMappingFilter(mappingFilter === 'unmatched_required' ? 'all' : 'unmatched_required')}
+                        className="px-3 py-1.5 bg-white border border-rose-300 hover:bg-rose-100 text-rose-900 font-bold rounded-lg text-xs flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer"
+                      >
+                        <Filter className="w-3.5 h-3.5 text-rose-600" />
+                        <span>{mappingFilter === 'unmatched_required' ? 'Show All Fields' : 'Focus Missing Required in Grid'}</span>
+                      </button>
+                      <button
+                        onClick={() => downloadSampleCsv(selectedEntityId)}
+                        className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold rounded-lg text-xs flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5 text-slate-600" />
+                        <span>Download Schema CSV Template</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Scenario 2: All Required Matched, but Unmatched Optional Columns Exist */}
+                {!mappingDiagnostics.hasBlockingErrors && mappingDiagnostics.unmatchedOptionalCount > 0 && (
+                  <div className="p-4 bg-amber-50/80 border border-amber-200 rounded-xl text-xs space-y-3 text-amber-950">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-amber-200/60 pb-2.5">
+                      <div className="flex items-center gap-2 font-black text-amber-900 text-sm">
+                        <Info className="w-5 h-5 text-amber-600 shrink-0" />
+                        <span>
+                          {mappingDiagnostics.matchedCount} of {mappingDiagnostics.totalFields} Columns Matched ({mappingDiagnostics.unmatchedOptionalCount} Optional Column{mappingDiagnostics.unmatchedOptionalCount > 1 ? 's' : ''} Unmapped)
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-bold px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-md flex items-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                        All Mandatory Columns Matched
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-amber-900 leading-relaxed">
+                      The following <strong>{mappingDiagnostics.unmatchedOptionalCount} optional column{mappingDiagnostics.unmatchedOptionalCount > 1 ? 's are' : ' is'} unmapped</strong> in your file. Your dataset is valid and ready to commit. The system will safely insert default/empty values for these unless mapped:
+                    </p>
+
+                    {/* Detailed badges for the unmapped optional columns */}
+                    <div className="flex flex-wrap gap-2">
+                      {mappingDiagnostics.unmatchedOptional.map(f => (
+                        <span
+                          key={f.key}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-amber-200 text-amber-950 font-bold text-[11px] rounded-lg shadow-2xs"
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                          <span>{f.label}</span>
+                          <span className="text-[10px] text-amber-700 font-mono font-normal">({f.key})</span>
+                        </span>
+                      ))}
+                    </div>
+
+                    {/* Solution actions */}
+                    <div className="pt-1 flex flex-wrap items-center gap-2">
+                      <button
+                        onClick={handleAutoMatchMissing}
+                        className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>⚡ Try Auto-Matching Optional Fields</span>
+                      </button>
+                      <button
+                        onClick={() => setMappingFilter(mappingFilter === 'unmatched_optional' ? 'all' : 'unmatched_optional')}
+                        className="px-3 py-1.5 bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 font-bold rounded-lg text-xs flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer"
+                      >
+                        <Filter className="w-3.5 h-3.5 text-amber-600" />
+                        <span>{mappingFilter === 'unmatched_optional' ? 'Show All Fields' : 'Highlight Unmapped Optional'}</span>
+                      </button>
+                      <span className="text-[11px] text-emerald-800 font-semibold flex items-center gap-1 ml-1">
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        Safe to proceed with current mappings
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Scenario 3: 100% Columns Matched */}
+                {mappingDiagnostics.isAllMatched && (
+                  <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs space-y-1 text-emerald-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 font-bold text-emerald-900">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>Full Schema Alignment: All {mappingDiagnostics.totalFields} database columns matched to your file headers.</span>
+                    </div>
+                    <span className="text-[11px] font-bold px-2.5 py-0.5 bg-emerald-100 text-emerald-800 rounded-md shrink-0">
+                      100% Schema Coverage
+                    </span>
+                  </div>
+                )}
+
+                {/* Extra unmapped CSV file headers notice */}
+                {mappingDiagnostics.unmappedFileHeadersCount > 0 && (
+                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-slate-700">
+                    <div className="flex items-start sm:items-center gap-1.5">
+                      <Info className="w-4 h-4 text-slate-400 shrink-0 mt-0.5 sm:mt-0" />
+                      <div>
+                        <span className="font-bold text-slate-800">
+                          {mappingDiagnostics.unmappedFileHeadersCount} unmapped header(s) in uploaded file:
+                        </span>{' '}
+                        <span className="font-mono text-[11px] text-slate-600">
+                          "{mappingDiagnostics.unmappedFileHeaders.join('", "')}"
+                        </span>
+                      </div>
+                    </div>
+                    <span className="text-[10px] text-slate-400 shrink-0">
+                      Ignored unless mapped
+                    </span>
+                  </div>
+                )}
+
+                {/* Filter and Search Bar for the mapping grid */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 pb-1 border-t border-slate-100">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      onClick={() => setMappingFilter('all')}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                        mappingFilter === 'all'
+                          ? 'bg-slate-900 text-white shadow-2xs'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      All Columns ({mappingDiagnostics.totalFields})
+                    </button>
+
+                    <button
+                      onClick={() => setMappingFilter('unmatched_required')}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                        mappingFilter === 'unmatched_required'
+                          ? 'bg-rose-600 text-white shadow-2xs'
+                          : 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200'
+                      }`}
+                    >
+                      <span>Missing Required</span>
+                      <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${mappingFilter === 'unmatched_required' ? 'bg-white text-rose-600' : 'bg-rose-200 text-rose-800'}`}>
+                        {mappingDiagnostics.unmatchedRequiredCount}
+                      </span>
+                    </button>
+
+                    <button
+                      onClick={() => setMappingFilter('unmatched_optional')}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                        mappingFilter === 'unmatched_optional'
+                          ? 'bg-amber-600 text-white shadow-2xs'
+                          : 'bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200'
+                      }`}
+                    >
+                      <span>Unmapped Optional</span>
+                      <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${mappingFilter === 'unmatched_optional' ? 'bg-white text-amber-600' : 'bg-amber-200 text-amber-900'}`}>
+                        {mappingDiagnostics.unmatchedOptionalCount}
+                      </span>
+                    </button>
+
+                    <button
+                      onClick={() => setMappingFilter('matched')}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                        mappingFilter === 'matched'
+                          ? 'bg-emerald-600 text-white shadow-2xs'
+                          : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200'
+                      }`}
+                    >
+                      <span>Matched</span>
+                      <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${mappingFilter === 'matched' ? 'bg-white text-emerald-600' : 'bg-emerald-200 text-emerald-900'}`}>
+                        {mappingDiagnostics.matchedCount}
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* Search and mapping action tools */}
+                  <div className="flex items-center gap-2">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        placeholder="Search field or header..."
+                        value={mappingSearch}
+                        onChange={(e) => setMappingSearch(e.target.value)}
+                        className="pl-8 pr-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs w-48 focus:outline-indigo-600 text-slate-900"
+                      />
+                    </div>
+
+                    <button
+                      onClick={handleReRunAutoDetection}
+                      title="Re-run Standard Auto-Detection"
+                      className="px-2.5 py-1 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 rounded-lg text-xs font-bold flex items-center gap-1 transition-all cursor-pointer"
+                    >
+                      <RefreshCw className="w-3 h-3 text-slate-500" />
+                      <span>Auto-Detect</span>
+                    </button>
+
+                    <button
+                      onClick={handleResetAllMappings}
+                      title="Clear All Mappings"
+                      className="px-2 py-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 rounded-lg text-xs transition-all cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+
+                {/* Column Mapping Grid */}
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
+                  {filteredSchemaFields.map(field => {
                     const mappedValue = columnMap[field.key] || '';
-                    const isMatched = Boolean(mappedValue);
+                    const isMatched = Boolean(mappedValue && String(mappedValue).trim() !== '');
+                    const isMissingRequired = field.required && !isMatched;
+
+                    // Check if there is an unmapped file header that could be a candidate
+                    const suggestedHeader = !isMatched
+                      ? mappingDiagnostics.unmappedFileHeaders.find(h => {
+                          const normH = normalizeHeaderKey(h);
+                          const normK = normalizeHeaderKey(field.key);
+                          const normL = normalizeHeaderKey(field.label);
+                          return normH.includes(normK) || normK.includes(normH) || normH.includes(normL) || normL.includes(normH);
+                        })
+                      : null;
+
                     return (
                       <div
                         key={field.key}
-                        className={`p-3 rounded-xl border transition-all ${
+                        className={`p-3.5 rounded-xl border transition-all ${
                           isMatched
-                            ? 'bg-slate-50 border-slate-200'
-                            : field.required
-                            ? 'bg-rose-50/50 border-rose-200'
-                            : 'bg-slate-50/40 border-dashed border-slate-200'
+                            ? 'bg-slate-50/70 border-slate-200 hover:border-slate-300'
+                            : isMissingRequired
+                            ? 'bg-rose-50/70 border-rose-300 ring-1 ring-rose-200'
+                            : 'bg-slate-50/30 border-dashed border-slate-300'
                         }`}
                       >
-                        <div className="flex items-center justify-between mb-1">
-                          <label className="text-xs font-bold text-slate-800 flex items-center gap-1">
-                            <span>{field.label}</span>
-                            {field.required && <span className="text-rose-600 font-black">*</span>}
-                          </label>
-                          <span className="text-[10px] font-mono text-slate-400">{field.type}</span>
+                        <div className="flex items-start justify-between gap-1 mb-1.5">
+                          <div>
+                            <label className="text-xs font-bold text-slate-900 flex items-center gap-1">
+                              <span>{field.label}</span>
+                              {field.required ? (
+                                <span className="text-rose-600 font-black text-sm" title="Mandatory Field">*</span>
+                              ) : (
+                                <span className="text-[10px] text-slate-400 font-normal">(optional)</span>
+                              )}
+                            </label>
+                            <span className="text-[10px] font-mono text-slate-400 block">key: {field.key}</span>
+                          </div>
+
+                          {isMatched ? (
+                            <span className="text-[10px] font-bold px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-md shrink-0 flex items-center gap-1">
+                              <Check className="w-2.5 h-2.5" />
+                              Matched
+                            </span>
+                          ) : isMissingRequired ? (
+                            <span className="text-[10px] font-black px-2 py-0.5 bg-rose-100 text-rose-800 rounded-md shrink-0 flex items-center gap-1 animate-pulse">
+                              <AlertTriangle className="w-2.5 h-2.5 text-rose-600" />
+                              Required
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-medium px-1.5 py-0.5 bg-slate-100 text-slate-500 rounded-md shrink-0">
+                              Unmapped
+                            </span>
+                          )}
                         </div>
 
                         <select
                           value={mappedValue}
                           onChange={(e) => handleUpdateMapping(field.key, e.target.value)}
-                          className={`w-full p-2 rounded-lg text-xs font-semibold focus:outline-indigo-600 ${
+                          className={`w-full p-2 rounded-lg text-xs font-semibold focus:outline-indigo-600 transition-all ${
                             isMatched
                               ? 'bg-white border border-slate-300 text-slate-900'
-                              : field.required
-                              ? 'bg-white border border-rose-300 text-rose-900 font-bold'
-                              : 'bg-white border border-slate-200 text-slate-500'
+                              : isMissingRequired
+                              ? 'bg-white border border-rose-300 text-rose-900 font-bold focus:border-rose-500'
+                              : 'bg-white border border-slate-200 text-slate-600'
                           }`}
                         >
                           <option value="">-- Unmapped / Ignore --</option>
@@ -1326,10 +2392,48 @@ export default function UniversalDataImporter({
                             </option>
                           ))}
                         </select>
+
+                        {/* Card Subtitle / Hint / Quick Suggestion */}
+                        <div className="mt-1.5 text-[10px] leading-tight">
+                          {isMatched ? (
+                            <p className="text-emerald-700 truncate">
+                              ✓ Mapped to CSV column <strong>"{mappedValue}"</strong>
+                            </p>
+                          ) : suggestedHeader ? (
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateMapping(field.key, suggestedHeader)}
+                              className="text-indigo-600 hover:text-indigo-800 font-bold flex items-center gap-1 cursor-pointer truncate"
+                            >
+                              <Sparkles className="w-3 h-3 text-indigo-500" />
+                              <span>Suggest: "{suggestedHeader}"</span>
+                            </button>
+                          ) : isMissingRequired ? (
+                            <p className="text-rose-700 font-semibold">
+                              ⚠️ Mandatory: Select matching column above
+                            </p>
+                          ) : (
+                            <p className="text-slate-400 truncate">
+                              {field.example ? `e.g. "${field.example}"` : 'Optional field'}
+                            </p>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
                 </div>
+
+                {filteredSchemaFields.length === 0 && (
+                  <div className="p-8 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200 text-xs text-slate-500 space-y-2">
+                    <p className="font-bold text-slate-700">No columns matching your search or filter.</p>
+                    <button
+                      onClick={() => { setMappingFilter('all'); setMappingSearch(''); }}
+                      className="px-3 py-1 bg-white border border-slate-300 text-slate-700 font-bold rounded-lg text-xs cursor-pointer"
+                    >
+                      Reset Filters
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Data Preview Table */}
@@ -1415,15 +2519,34 @@ export default function UniversalDataImporter({
                               </td>
                             );
                           })}
-                          <td className="py-2 px-3 text-[11px]">
-                            {item.errors.length > 0 && (
+                          <td className="py-2 px-3 text-[11px] max-w-xs">
+                            {item.detailedErrors && item.detailedErrors.length > 0 ? (
+                              <div className="space-y-1">
+                                {item.detailedErrors.map((err, eIdx) => (
+                                  <div key={eIdx} className="p-1.5 bg-rose-100/70 border border-rose-200 rounded text-rose-900 text-[10px]">
+                                    <div className="font-bold flex items-center gap-1">
+                                      <AlertCircle className="w-3 h-3 text-rose-600 shrink-0" />
+                                      <span>{err.label || err.field}: {err.message}</span>
+                                    </div>
+                                    {err.suggestion && (
+                                      <p className="text-rose-700 mt-0.5 pl-4 italic">{err.suggestion}</p>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            ) : item.errors.length > 0 ? (
                               <div className="text-rose-700 font-bold">{item.errors.join('; ')}</div>
-                            )}
+                            ) : null}
+
                             {item.warnings.length > 0 && (
-                              <div className="text-amber-700 font-semibold">{item.warnings.join('; ')}</div>
+                              <div className="text-amber-700 font-semibold mt-1">{item.warnings.join('; ')}</div>
                             )}
+
                             {item.errors.length === 0 && item.warnings.length === 0 && (
-                              <span className="text-emerald-700 font-bold">Ready for ingestion</span>
+                              <span className="inline-flex items-center gap-1 text-emerald-700 font-bold">
+                                <CheckCircle2 className="w-3 h-3" />
+                                Ready for ingestion
+                              </span>
                             )}
                           </td>
                         </tr>

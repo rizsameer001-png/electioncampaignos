@@ -21,9 +21,9 @@ export const CampaignManagerPerformanceView = ({
   activeAssignment
 }) => {
   // Compute analytics from scoped team & tasks
-  const totalAssignedTasks = tasks.length || 1;
+  const totalAssignedTasks = tasks.length || 0;
   const totalCompletedTasks = tasks.filter((t) => t.status === 'Completed').length;
-  const overallCompletionRate = Math.round((totalCompletedTasks / totalAssignedTasks) * 100);
+  const overallCompletionRate = totalAssignedTasks > 0 ? Math.round((totalCompletedTasks / totalAssignedTasks) * 100) : 0;
 
   const totalDoorVisits = team.reduce((acc, m) => acc + (m.performance?.doorVisits || 0), 0);
   const totalSurveys = team.reduce((acc, m) => acc + (m.performance?.surveysCount || 0), 0);

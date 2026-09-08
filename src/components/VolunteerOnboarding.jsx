@@ -23,10 +23,13 @@ import {
   HelpCircle,
   ExternalLink
 } from 'lucide-react';
+import { useContactValidation } from '../hooks/useContactValidation.js';
+import { validateEmail } from '../utils/validationUtils.js';
 
 export function VolunteerOnboarding({ candidateName = 'Rajesh Sharma', maxLimit = 500 }) {
   // Invitation Link Generator State (VMS-O-001, VMS-O-002)
   const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteEmailError, setInviteEmailError] = useState('');
   const [generatedTokens, setGeneratedTokens] = useState([
     {
       token: 'vol_tok_7a8d9f2e',
@@ -103,13 +106,26 @@ export function VolunteerOnboarding({ candidateName = 'Rajesh Sharma', maxLimit 
 
   // Signup Form State (VMS-O-003)
   const [showPublicSignup, setShowPublicSignup] = useState(false);
-  const [signupForm, setSignupForm] = useState({
-    name: '',
-    phone: '',
-    email: '',
-    password: '',
-    address: '',
-    boothPreference: 'Booth #104 (Godowlia Girls School)'
+  const [signupName, setSignupName] = useState('');
+  const [signupPassword, setSignupPassword] = useState('');
+  const [signupAddress, setSignupAddress] = useState('');
+  const [signupBoothPreference, setSignupBoothPreference] = useState('Booth #104 (Godowlia Girls School)');
+  const [signupError, setSignupError] = useState('');
+
+  const {
+    email: signupEmail,
+    phone: signupPhone,
+    errors: signupContactErrors,
+    handleEmailChange: handleSignupEmailChange,
+    handlePhoneChange: handleSignupPhoneChange,
+    handlePhoneBlur: handleSignupPhoneBlur,
+    validateAll: validateSignupContact,
+    resetValidation: resetSignupValidation
+  } = useContactValidation({
+    initialEmail: '',
+    initialPhone: '',
+    isEmailRequired: true,
+    isPhoneRequired: true
   });
 
   const [toast, setToast] = useState('');
@@ -121,12 +137,20 @@ export function VolunteerOnboarding({ candidateName = 'Rajesh Sharma', maxLimit 
   // VMS-O-001 & VMS-O-002: Generate Invite Link
   const handleGenerateInvite = (e) => {
     e.preventDefault();
+    setInviteEmailError('');
     if (!inviteEmail) return;
 
+    const valEmail = validateEmail(inviteEmail, true);
+    if (!valEmail.isValid) {
+      setInviteEmailError(valEmail.error);
+      return;
+    }
+
+    const cleanEmail = valEmail.normalized;
     const newTokenStr = `vol_tok_${Math.random().toString(36).substring(2, 10)}`;
     const newRecord = {
       token: newTokenStr,
-      email: inviteEmail,
+      email: cleanEmail,
       createdAt: new Date().toISOString().split('T')[0],
       expiresAt: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0] + ' (7 days)',
       isUsed: false,
@@ -135,7 +159,7 @@ export function VolunteerOnboarding({ candidateName = 'Rajesh Sharma', maxLimit 
 
     setGeneratedTokens([newRecord, ...generatedTokens]);
     setInviteEmail('');
-    showToast(`📩 Invitation token generated & emailed to ${inviteEmail}! Token valid for 7 days (Single-Use).`);
+    showToast(`📩 Invitation token generated & emailed to ${cleanEmail}! Token valid for 7 days (Single-Use).`);
   };
 
   const copyInviteLink = (tok) => {
@@ -149,20 +173,28 @@ export function VolunteerOnboarding({ candidateName = 'Rajesh Sharma', maxLimit 
   // VMS-O-003, VMS-O-004, VMS-O-005: Public Registration
   const handleSignupSubmit = (e) => {
     e.preventDefault();
-    if (!signupForm.name || !signupForm.phone || !signupForm.email || !signupForm.password) {
-      alert('Please complete all required signup fields.');
+    setSignupError('');
+
+    if (!signupName.trim() || !signupPassword.trim() || !signupAddress.trim()) {
+      setSignupError('Please fill in all required signup fields.');
+      return;
+    }
+
+    const valRes = validateSignupContact();
+    if (!valRes.isValid) {
+      setSignupError(valRes.errors.email || valRes.errors.phone || 'Invalid contact details.');
       return;
     }
 
     const newApp = {
       id: `app-${Date.now()}`,
-      name: signupForm.name,
-      email: signupForm.email,
-      phone: signupForm.phone,
-      address: signupForm.address,
+      name: signupName.trim(),
+      email: valRes.cleanEmail,
+      phone: valRes.formattedPhone,
+      address: signupAddress.trim(),
       candidateId: 'cand-101',
       candidateName: candidateName,
-      boothPreference: signupForm.boothPreference,
+      boothPreference: signupBoothPreference,
       role: 'volunteer', // VMS-O-005
       appliedDate: new Date().toISOString().split('T')[0],
       status: 'Pending'
@@ -170,7 +202,10 @@ export function VolunteerOnboarding({ candidateName = 'Rajesh Sharma', maxLimit 
 
     setPendingApplications([newApp, ...pendingApplications]);
     setShowPublicSignup(false);
-    setSignupForm({ name: '', phone: '', email: '', password: '', address: '', boothPreference: 'Booth #104 (Godowlia Girls School)' });
+    setSignupName('');
+    setSignupPassword('');
+    setSignupAddress('');
+    resetSignupValidation();
     showToast(`🎉 Registration successful! Account auto-linked to candidate ${candidateName} with role 'volunteer'. Awaiting approval.`);
   };
 
@@ -260,15 +295,34 @@ export function VolunteerOnboarding({ candidateName = 'Rajesh Sharma', maxLimit 
 
           <form onSubmit={handleGenerateInvite} className="space-y-3">
             <div>
-              <label className="block font-bold text-slate-700 mb-1">Volunteer Email Address *</label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block font-bold text-slate-700">Volunteer Email Address *</label>
+                {inviteEmail && !inviteEmailError && (
+                  <span className="text-[10px] font-bold text-emerald-600 flex items-center space-x-0.5">
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>Valid</span>
+                  </span>
+                )}
+              </div>
               <input
                 type="email"
                 required
                 value={inviteEmail}
-                onChange={(e) => setInviteEmail(e.target.value)}
+                onChange={(e) => {
+                  setInviteEmail(e.target.value);
+                  if (inviteEmailError) setInviteEmailError('');
+                }}
                 placeholder="e.g. volunteer.name@gmail.com"
-                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium outline-hidden focus:ring-2 focus:ring-blue-500"
+                className={`w-full p-2.5 bg-slate-50 border rounded-xl font-medium outline-hidden focus:ring-2 focus:ring-blue-500 ${
+                  inviteEmailError ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
+                }`}
               />
+              {inviteEmailError && (
+                <p className="text-[10px] text-rose-600 font-bold mt-1 flex items-center space-x-1">
+                  <AlertCircle className="w-3 h-3 inline shrink-0" />
+                  <span>{inviteEmailError}</span>
+                </p>
+              )}
             </div>
 
             <div className="p-3 bg-blue-50/70 border border-blue-100 rounded-xl space-y-1 text-[11px] text-blue-900">
@@ -281,7 +335,7 @@ export function VolunteerOnboarding({ candidateName = 'Rajesh Sharma', maxLimit 
 
             <button
               type="submit"
-              className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold rounded-xl shadow-xs flex items-center justify-center space-x-2 transition-colors"
+              className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold rounded-xl shadow-xs flex items-center justify-center space-x-2 transition-colors cursor-pointer"
             >
               <Send className="w-4 h-4" />
               <span>Generate 7-Day Single-Use Link</span>
@@ -477,42 +531,95 @@ export function VolunteerOnboarding({ candidateName = 'Rajesh Sharma', maxLimit 
               🔗 Inviting Candidate: <strong>{candidateName}</strong>. Your account will automatically be linked and assigned the <strong>`volunteer`</strong> role upon submission.
             </div>
 
+            {signupError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-2xl text-[11px] text-rose-800 font-bold flex items-center space-x-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{signupError}</span>
+              </div>
+            )}
+
             <form onSubmit={handleSignupSubmit} className="space-y-3 text-xs">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Full Name *</label>
                 <input
                   type="text"
                   required
-                  value={signupForm.name}
-                  onChange={(e) => setSignupForm({ ...signupForm, name: e.target.value })}
+                  value={signupName}
+                  onChange={(e) => {
+                    setSignupName(e.target.value);
+                    if (signupError) setSignupError('');
+                  }}
                   placeholder="e.g. Ramesh Chandra"
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Mobile Phone *</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block font-bold text-slate-700">Mobile Phone (+91) *</label>
+                    {signupPhone && !signupContactErrors.phone && (
+                      <span className="text-[9px] font-bold text-emerald-600 flex items-center space-x-0.5">
+                        <CheckCircle2 className="w-2.5 h-2.5" />
+                        <span>Valid</span>
+                      </span>
+                    )}
+                  </div>
                   <input
                     type="tel"
                     required
-                    value={signupForm.phone}
-                    onChange={(e) => setSignupForm({ ...signupForm, phone: e.target.value })}
+                    value={signupPhone}
+                    onChange={(e) => {
+                      handleSignupPhoneChange(e.target.value);
+                      if (signupError) setSignupError('');
+                    }}
+                    onBlur={handleSignupPhoneBlur}
                     placeholder="+91 98765 43210"
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono"
+                    className={`w-full p-2.5 bg-slate-50 border rounded-xl font-mono ${
+                      signupContactErrors.phone ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
+                    }`}
                   />
+                  {signupContactErrors.phone ? (
+                    <p className="text-[10px] text-rose-600 font-bold mt-1 flex items-center space-x-1">
+                      <AlertCircle className="w-3 h-3 inline shrink-0" />
+                      <span>{signupContactErrors.phone}</span>
+                    </p>
+                  ) : (
+                    <p className="text-[9px] text-slate-400 mt-0.5">10-digit mobile number</p>
+                  )}
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Email Address *</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block font-bold text-slate-700">Email Address *</label>
+                    {signupEmail && !signupContactErrors.email && (
+                      <span className="text-[9px] font-bold text-emerald-600 flex items-center space-x-0.5">
+                        <CheckCircle2 className="w-2.5 h-2.5" />
+                        <span>Valid</span>
+                      </span>
+                    )}
+                  </div>
                   <input
                     type="email"
                     required
-                    value={signupForm.email}
-                    onChange={(e) => setSignupForm({ ...signupForm, email: e.target.value })}
+                    value={signupEmail}
+                    onChange={(e) => {
+                      handleSignupEmailChange(e.target.value);
+                      if (signupError) setSignupError('');
+                    }}
                     placeholder="email@domain.com"
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                    className={`w-full p-2.5 bg-slate-50 border rounded-xl ${
+                      signupContactErrors.email ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
+                    }`}
                   />
+                  {signupContactErrors.email ? (
+                    <p className="text-[10px] text-rose-600 font-bold mt-1 flex items-center space-x-1">
+                      <AlertCircle className="w-3 h-3 inline shrink-0" />
+                      <span>{signupContactErrors.email}</span>
+                    </p>
+                  ) : (
+                    <p className="text-[9px] text-slate-400 mt-0.5">Unique volunteer email</p>
+                  )}
                 </div>
               </div>
 
@@ -521,8 +628,11 @@ export function VolunteerOnboarding({ candidateName = 'Rajesh Sharma', maxLimit 
                 <input
                   type="password"
                   required
-                  value={signupForm.password}
-                  onChange={(e) => setSignupForm({ ...signupForm, password: e.target.value })}
+                  value={signupPassword}
+                  onChange={(e) => {
+                    setSignupPassword(e.target.value);
+                    if (signupError) setSignupError('');
+                  }}
                   placeholder="••••••••"
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono"
                 />
@@ -533,8 +643,11 @@ export function VolunteerOnboarding({ candidateName = 'Rajesh Sharma', maxLimit 
                 <input
                   type="text"
                   required
-                  value={signupForm.address}
-                  onChange={(e) => setSignupForm({ ...signupForm, address: e.target.value })}
+                  value={signupAddress}
+                  onChange={(e) => {
+                    setSignupAddress(e.target.value);
+                    if (signupError) setSignupError('');
+                  }}
                   placeholder="Street, Ward, City"
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl"
                 />
@@ -543,8 +656,8 @@ export function VolunteerOnboarding({ candidateName = 'Rajesh Sharma', maxLimit 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Preferred Booth Assignment *</label>
                 <select
-                  value={signupForm.boothPreference}
-                  onChange={(e) => setSignupForm({ ...signupForm, boothPreference: e.target.value })}
+                  value={signupBoothPreference}
+                  onChange={(e) => setSignupBoothPreference(e.target.value)}
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
                 >
                   <option value="Booth #104 (Godowlia Girls School)">Booth #104 (Godowlia Girls School)</option>

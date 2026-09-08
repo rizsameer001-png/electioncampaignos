@@ -133,10 +133,10 @@ export function ElectionReadinessCalculator({ onOpenOnboarding }) {
 
     // Projections
     const estimatedVoterReach = Math.min(
-      totalVoters,
-      Math.round(totalSocialReach * 1.8 + volunteers * 250 + (budgetLakhs * 1500))
+      totalVoters || 280000,
+      Math.round((totalSocialReach || 0) * 1.8 + (volunteers || 0) * 250 + ((budgetLakhs || 0) * 1500))
     );
-    const reachPercentage = Math.min(100, Math.round((estimatedVoterReach / totalVoters) * 100));
+    const reachPercentage = (totalVoters || 0) > 0 ? Math.min(100, Math.round((estimatedVoterReach / totalVoters) * 100)) : 0;
 
     // Recommendations
     const recommendations = [];
@@ -433,7 +433,7 @@ export function ElectionReadinessCalculator({ onOpenOnboarding }) {
 
               <div className="flex flex-col justify-end">
                 <div className="p-2 bg-blue-50/80 rounded-xl border border-blue-200 text-[10px] font-bold text-blue-900 text-center">
-                  ⚡ Social Density: {Math.round((totalSocialReach / totalVoters) * 100)}% of Voters
+                  ⚡ Social Density: {(totalVoters || 0) > 0 ? Math.round(((totalSocialReach || 0) / totalVoters) * 100) : 0}% of Voters
                 </div>
               </div>
             </div>

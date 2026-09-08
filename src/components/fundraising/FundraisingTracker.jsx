@@ -126,11 +126,11 @@ export const FundraisingTracker = ({ compact = false }) => {
   });
 
   // Calculate telemetry aggregations
-  const totalRaised = donations.reduce((acc, curr) => acc + Number(curr.amount), 0);
-  const percentage = Math.min(100, Number(((totalRaised / goalAmount) * 100).toFixed(1)));
-  const remaining = Math.max(0, goalAmount - totalRaised);
+  const totalRaised = donations.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
+  const percentage = (goalAmount || 0) > 0 ? Math.min(100, Number(((totalRaised / goalAmount) * 100).toFixed(1))) : 0;
+  const remaining = Math.max(0, (goalAmount || 0) - totalRaised);
   const totalDonors = donations.length + 1420; // 1420 baseline previous backers
-  const avgDonation = Math.round(totalRaised / donations.length);
+  const avgDonation = donations.length > 0 ? Math.round(totalRaised / donations.length) : 0;
 
   // Milestones
   const milestones = [

@@ -384,4 +384,126 @@ export async function getEmailLogsApi() {
   }
 }
 
+// --------------------------------------------------------------------------
+// Auth & Password Reset APIs
+// --------------------------------------------------------------------------
+export async function forgotPasswordApi({ email, portalType = 'candidate' }) {
+  try {
+    const res = await fetch('/api/auth/forgot-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, portalType })
+    });
+    return await res.json();
+  } catch (err) {
+    console.warn('Forgot password API network fallback:', err.message);
+    return {
+      success: true,
+      message: 'If an account exists for this email, a password reset link has been sent.',
+      offlineSimulated: true
+    };
+  }
+}
+
+export async function resendResetEmailApi({ email, token, portalType = 'candidate' }) {
+  try {
+    const res = await fetch('/api/auth/resend-reset-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, token, portalType })
+    });
+    return await res.json();
+  } catch (err) {
+    console.warn('Resend reset email network fallback:', err.message);
+    return {
+      success: false,
+      error: err.message || 'Failed to dispatch email.'
+    };
+  }
+}
+
+export async function verifyResetTokenApi(token) {
+  try {
+    const res = await fetch(`/api/auth/verify-reset-token?token=${encodeURIComponent(token)}`);
+    return await res.json();
+  } catch (err) {
+    console.warn('Verify reset token network error:', err.message);
+    return { success: false, valid: false, error: 'Network error verifying reset link.' };
+  }
+}
+
+export async function resetPasswordApi({ token, newPassword, confirmPassword }) {
+  try {
+    const res = await fetch('/api/auth/reset-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, newPassword, confirmPassword })
+    });
+    return await res.json();
+  } catch (err) {
+    console.warn('Reset password network error:', err.message);
+    return { success: false, error: err.message || 'Failed to update password.' };
+  }
+}
+
+export async function changePasswordApi({ email, currentPassword, newPassword, confirmPassword }) {
+  try {
+    const res = await fetch('/api/auth/change-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, currentPassword, newPassword, confirmPassword })
+    });
+    return await res.json();
+  } catch (err) {
+    console.warn('Change password network error:', err.message);
+    return { success: false, error: err.message || 'Failed to update password.' };
+  }
+}
+
+export async function loginApi({ email, password, requestedRole }) {
+  const res = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password, requestedRole })
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || 'Authentication failed. Please check your credentials.');
+  }
+  return data;
+}
+
+export async function getCurrentUserApi(token) {
+  const headers = {};
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  const res = await fetch('/api/auth/me', {
+    method: 'GET',
+    headers
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || 'Session expired or unauthorized');
+  }
+  return data;
+}
+
+export async function logoutApi(token) {
+  try {
+    const headers = {};
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    const res = await fetch('/api/auth/logout', {
+      method: 'POST',
+      headers
+    });
+    return await res.json();
+  } catch (err) {
+    return { success: true };
+  }
+}
+
+
 

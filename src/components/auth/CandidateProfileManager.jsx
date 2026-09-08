@@ -8,6 +8,7 @@ import {
   Globe,
   Camera,
   CheckCircle,
+  CheckCircle2,
   AlertCircle,
   Shield,
   Key,
@@ -19,7 +20,9 @@ import {
   Send,
   Building,
   RefreshCw,
-  LogOut
+  LogOut,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 
 export function CandidateProfileManager() {
@@ -28,6 +31,7 @@ export function CandidateProfileManager() {
     updateUserProfile,
     revokeSession,
     refreshTokens,
+    changePassword,
     token
   } = useAuth();
 
@@ -53,6 +57,10 @@ export function CandidateProfileManager() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showCurrentPass, setShowCurrentPass] = useState(false);
+  const [showNewPass, setShowNewPass] = useState(false);
+  const [showConfirmPass, setShowConfirmPass] = useState(false);
+  const [passSubmitting, setPassSubmitting] = useState(false);
   const [passMessage, setPassMessage] = useState(null);
 
   // Constituency / Party Change Request state (CD-P-002)
@@ -95,18 +103,22 @@ export function CandidateProfileManager() {
   // Save General Profile (CD-P-001)
   const handleSaveProfile = (e) => {
     e.preventDefault();
-    updateUserProfile({
-      name,
-      phone,
-      bio,
-      photo: photoPreview,
-      socials: {
-        twitter: socialTwitter,
-        facebook: socialFacebook,
-        youtube: socialYoutube
-      }
-    });
-    showNotification('Candidate profile details updated successfully!');
+    try {
+      updateUserProfile({
+        name,
+        phone,
+        bio,
+        photo: photoPreview,
+        socials: {
+          twitter: socialTwitter,
+          facebook: socialFacebook,
+          youtube: socialYoutube
+        }
+      });
+      showNotification('Candidate profile details updated successfully!');
+    } catch (err) {
+      showNotification(err.message || 'Failed to update profile.', 'error');
+    }
   };
 
   // Handle Photo File Upload
@@ -142,16 +154,20 @@ export function CandidateProfileManager() {
       showNotification('Invalid OTP code. Try demo code 948201', 'error');
       return;
     }
-    updateUserProfile({ email: newEmail });
-    setShowEmailModal(false);
-    setNewEmail('');
-    setEmailOtp('');
-    setOtpSent(false);
-    showNotification('Email address verified and updated!');
+    try {
+      updateUserProfile({ email: newEmail });
+      setShowEmailModal(false);
+      setNewEmail('');
+      setEmailOtp('');
+      setOtpSent(false);
+      showNotification('Email address verified and updated!');
+    } catch (err) {
+      showNotification(err.message || 'Failed to update email address.', 'error');
+    }
   };
 
   // Change Password (CD-P-004)
-  const handlePasswordChange = (e) => {
+  const handlePasswordChange = async (e) => {
     e.preventDefault();
     setPassMessage(null);
 
@@ -169,15 +185,33 @@ export function CandidateProfileManager() {
       return;
     }
 
-    // Invalidate tokens / refresh token simulation (AUTH-S-005)
-    refreshTokens();
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
-    setPassMessage({
-      type: 'success',
-      text: 'Password changed successfully! Existing tokens invalidated.'
-    });
+    setPassSubmitting(true);
+    try {
+      const res = await changePassword(currentPassword, newPassword, confirmPassword);
+      if (res && res.success) {
+        // Invalidate tokens / refresh token simulation (AUTH-S-005)
+        refreshTokens();
+        setCurrentPassword('');
+        setNewPassword('');
+        setConfirmPassword('');
+        setPassMessage({
+          type: 'success',
+          text: 'Your password has been changed successfully. Existing sessions have been refreshed.'
+        });
+      } else {
+        setPassMessage({
+          type: 'error',
+          text: res?.error || 'Failed to change password. Please check your current password.'
+        });
+      }
+    } catch (err) {
+      setPassMessage({
+        type: 'error',
+        text: err.message || 'Error updating password.'
+      });
+    } finally {
+      setPassSubmitting(false);
+    }
   };
 
   // Request Constituency / Party Change (CD-P-002)
@@ -401,49 +435,112 @@ export function CandidateProfileManager() {
               </div>
             )}
 
-            <form onSubmit={handlePasswordChange} className="space-y-2.5">
+            <form onSubmit={handlePasswordChange} className="space-y-3">
               <div>
-                <label className="block text-[11px] font-semibold text-slate-700">Current Password *</label>
-                <input
-                  type="password"
-                  required
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl"
-                  placeholder="••••••••"
-                />
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">Current Password *</label>
+                <div className="relative">
+                  <input
+                    type={showCurrentPass ? 'text' : 'password'}
+                    required
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    className="w-full pl-3 pr-9 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-purple-500 outline-hidden"
+                    placeholder="••••••••"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCurrentPass(!showCurrentPass)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1"
+                    title={showCurrentPass ? 'Hide password' : 'Show password'}
+                  >
+                    {showCurrentPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700">New Password *</label>
-                  <input
-                    type="password"
-                    required
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl"
-                    placeholder="Min 8 chars"
-                  />
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">New Password *</label>
+                  <div className="relative">
+                    <input
+                      type={showNewPass ? 'text' : 'password'}
+                      required
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="w-full pl-3 pr-9 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-purple-500 outline-hidden"
+                      placeholder="Min 8 chars"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPass(!showNewPass)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1"
+                      title={showNewPass ? 'Hide password' : 'Show password'}
+                    >
+                      {showNewPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700">Confirm New *</label>
-                  <input
-                    type="password"
-                    required
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl"
-                    placeholder="Confirm new"
-                  />
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Confirm New Password *</label>
+                  <div className="relative">
+                    <input
+                      type={showConfirmPass ? 'text' : 'password'}
+                      required
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      className="w-full pl-3 pr-9 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-purple-500 outline-hidden"
+                      placeholder="Re-enter password"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPass(!showConfirmPass)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1"
+                      title={showConfirmPass ? 'Hide password' : 'Show password'}
+                    >
+                      {showConfirmPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Password complexity helper */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-[10px] text-slate-500 space-y-1">
+                <span className="font-bold text-slate-700 block">Password Requirements:</span>
+                <div className="grid grid-cols-2 gap-1 text-[10px]">
+                  <span className={newPassword.length >= 8 ? 'text-emerald-600 font-bold' : ''}>
+                    • Min. 8 characters
+                  </span>
+                  <span className={/[A-Z]/.test(newPassword) ? 'text-emerald-600 font-bold' : ''}>
+                    • 1 uppercase letter (A-Z)
+                  </span>
+                  <span className={/[a-z]/.test(newPassword) ? 'text-emerald-600 font-bold' : ''}>
+                    • 1 lowercase letter (a-z)
+                  </span>
+                  <span className={/\d/.test(newPassword) ? 'text-emerald-600 font-bold' : ''}>
+                    • 1 numeric digit (0-9)
+                  </span>
+                  <span className={/[@$!%*?&#]/.test(newPassword) ? 'text-emerald-600 font-bold' : ''}>
+                    • 1 special symbol (@$!%*?&#)
+                  </span>
+                  <span className={newPassword && newPassword === confirmPassword ? 'text-emerald-600 font-bold' : ''}>
+                    • Passwords match
+                  </span>
                 </div>
               </div>
 
               <button
                 type="submit"
-                className="w-full py-2 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-xl shadow-xs"
+                disabled={passSubmitting}
+                className="w-full py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-xl text-xs shadow-xs transition-all disabled:opacity-50 flex items-center justify-center space-x-1.5 cursor-pointer"
               >
-                Update Password & Reset Tokens
+                {passSubmitting ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Updating Password...</span>
+                  </>
+                ) : (
+                  <span>Update Password & Refresh Sessions</span>
+                )}
               </button>
             </form>
           </div>

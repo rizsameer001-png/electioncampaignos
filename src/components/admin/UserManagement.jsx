@@ -38,6 +38,12 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { getUsersApi, createUserApi, updateUserApi, deleteUserApi, bulkUploadUsersApi } from '../../services/api.js';
+import {
+  validateEmail,
+  validateIndianMobile,
+  formatIndianMobile,
+  validateContactAndUniqueness
+} from '../../utils/validationUtils.js';
 
 export function UserManagement() {
   const { allUsers, approveCandidate, role: currentRole, switchRole, user: currentUser } = useAuth();
@@ -576,16 +582,33 @@ export function UserManagement() {
     e.preventDefault();
     if (!adminName || !adminEmail) return;
 
+    // Contact & Uniqueness Validation
+    const valRes = validateContactAndUniqueness({
+      email: adminEmail,
+      phone: adminPhone,
+      userPool: usersList,
+      isEmailRequired: true,
+      isPhoneRequired: false
+    });
+
+    if (!valRes.isValid) {
+      showNotification(`❌ ${valRes.errors.email || valRes.errors.phone || 'Invalid contact details'}`, 'error');
+      return;
+    }
+
     let assignedCandName = 'General Campaign Admin (Unassigned)';
     if (adminAssignedCandidateId !== 'none') {
       const candObj = availableCandidates.find(c => c.id === adminAssignedCandidateId);
       if (candObj) assignedCandName = candObj.name;
     }
 
+    const cleanEmail = valRes.cleanEmail || adminEmail.trim().toLowerCase();
+    const cleanPhone = valRes.formattedPhone || (adminPhone ? formatIndianMobile(adminPhone) : '+91 90000 00000');
+
     const newAdminObj = {
       id: `usr_adm_${Date.now()}`,
       name: adminName.trim(),
-      email: adminEmail.trim(),
+      email: cleanEmail,
       role: 'admin',
       status: adminInitialStatus,
       constituency: adminConstituency.trim() || 'System Wide',
@@ -593,7 +616,7 @@ export function UserManagement() {
       assignedCandidateId: adminAssignedCandidateId,
       assignedCandidateName: assignedCandName,
       createdAt: new Date().toISOString().split('T')[0],
-      phone: adminPhone.trim() || '+91 90000 00000',
+      phone: cleanPhone,
       aiTokensUsed: 0,
       loginHistory: []
     };
@@ -634,16 +657,34 @@ export function UserManagement() {
     e.preventDefault();
     if (!showEditAdminModal) return;
 
+    // Contact & Uniqueness Validation (ignoring current user ID)
+    const valRes = validateContactAndUniqueness({
+      email: adminEmail,
+      phone: adminPhone,
+      userPool: usersList,
+      ignoreUserId: showEditAdminModal.id,
+      isEmailRequired: true,
+      isPhoneRequired: false
+    });
+
+    if (!valRes.isValid) {
+      showNotification(`❌ ${valRes.errors.email || valRes.errors.phone || 'Invalid contact details'}`, 'error');
+      return;
+    }
+
     let assignedCandName = 'General Campaign Admin (Unassigned)';
     if (adminAssignedCandidateId !== 'none') {
       const candObj = availableCandidates.find(c => c.id === adminAssignedCandidateId);
       if (candObj) assignedCandName = candObj.name;
     }
 
+    const cleanEmail = valRes.cleanEmail || adminEmail.trim().toLowerCase();
+    const cleanPhone = valRes.formattedPhone || (adminPhone ? formatIndianMobile(adminPhone) : '+91 90000 00000');
+
     const updatedPayload = {
       name: adminName.trim(),
-      email: adminEmail.trim(),
-      phone: adminPhone.trim(),
+      email: cleanEmail,
+      phone: cleanPhone,
       constituency: adminConstituency.trim(),
       state: adminState,
       assignedCandidateId: adminAssignedCandidateId,
@@ -717,10 +758,14 @@ export function UserManagement() {
   };
 
   // Approve Candidate
-  const handleApproveCandidate = (userId) => {
+  const handleApproveCandidate = async (userId) => {
     setUsersList(usersList.map(u => u.id === userId ? { ...u, status: 'active' } : u));
-    approveCandidate(userId);
-    showNotification(`Candidate ${userId} approved successfully and status set to Active.`);
+    try {
+      const res = await approveCandidate(userId);
+      showNotification(`✅ Candidate approved successfully! Official approval confirmation email dispatched.`);
+    } catch (e) {
+      showNotification(`Error approving candidate: ${e.message}`, 'error');
+    }
   };
 
   // Bulk Actions

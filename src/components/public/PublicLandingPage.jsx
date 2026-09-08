@@ -22,6 +22,7 @@ import {
   submitContactMessage,
   subscribeToNewsletter
 } from '../../services/contactAndSubscriptionService.js';
+import { submitWardGrievance } from '../../services/grievanceService.js';
 
 import {
   Vote,
@@ -429,7 +430,22 @@ export const PublicLandingPage = ({
   const [isSearchingBooth, setIsSearchingBooth] = useState(false);
   const [searchResult, setSearchResult] = useState(null);
   const [issueSubmitted, setIssueSubmitted] = useState(false);
-  const [issueForm, setIssueForm] = useState({ category: 'Roads & Lighting', location: 'Varanasi Ward 12', description: '' });
+  const [isSubmittingGrievance, setIsSubmittingGrievance] = useState(false);
+  const [submittedReceipt, setSubmittedReceipt] = useState(null);
+  const [copiedReceiptTicket, setCopiedReceiptTicket] = useState(false);
+  const [issueForm, setIssueForm] = useState({
+    citizenName: '',
+    citizenPhone: '',
+    citizenEmail: '',
+    isAnonymous: false,
+    category: 'Roads & Lighting',
+    constituency: 'Varanasi',
+    ward: 'Ward 12 (Assi Ghat & Nagwa)',
+    landmark: '',
+    title: '',
+    description: '',
+    severity: 'Medium'
+  });
 
   useEffect(() => {
     const syncSetting = () => {
@@ -516,10 +532,70 @@ export const PublicLandingPage = ({
     }
   };
 
-  const handleIssueSubmit = (e) => {
+  const handleIssueSubmit = async (e) => {
     e.preventDefault();
-    setIssueSubmitted(true);
-    setTimeout(() => setIssueSubmitted(false), 3000);
+    if (!issueForm.ward || !issueForm.description) {
+      alert('Please provide your Ward / Location and a description of the issue.');
+      return;
+    }
+
+    setIsSubmittingGrievance(true);
+    try {
+      const res = await submitWardGrievance({
+        citizenName: issueForm.isAnonymous ? 'Anonymous Citizen' : (issueForm.citizenName || 'Ward Resident'),
+        citizenPhone: issueForm.citizenPhone,
+        citizenEmail: issueForm.citizenEmail,
+        isAnonymous: issueForm.isAnonymous,
+        category: issueForm.category,
+        constituency: issueForm.constituency || 'Varanasi',
+        ward: issueForm.ward,
+        landmark: issueForm.landmark,
+        title: issueForm.title || `${issueForm.category} issue reported at ${issueForm.ward}`,
+        description: issueForm.description,
+        severity: issueForm.severity,
+        source: 'Citizen Services & Booth Finder Portal'
+      });
+
+      if (res && res.success) {
+        setSubmittedReceipt({
+          ticketNo: res.ticketNo,
+          timestamp: new Date().toLocaleString(),
+          data: res.data || issueForm
+        });
+        setIssueSubmitted(true);
+      } else {
+        alert('Could not submit grievance. Please check connection and retry.');
+      }
+    } catch (err) {
+      console.error('Grievance submission error:', err);
+      alert('An error occurred while logging the grievance: ' + err.message);
+    } finally {
+      setIsSubmittingGrievance(false);
+    }
+  };
+
+  const handleCopyReceiptTicket = (ticketNo) => {
+    navigator.clipboard?.writeText(ticketNo);
+    setCopiedReceiptTicket(true);
+    setTimeout(() => setCopiedReceiptTicket(false), 2500);
+  };
+
+  const handleResetGrievanceForm = () => {
+    setIssueSubmitted(false);
+    setSubmittedReceipt(null);
+    setIssueForm({
+      citizenName: '',
+      citizenPhone: '',
+      citizenEmail: '',
+      isAnonymous: false,
+      category: 'Roads & Lighting',
+      constituency: 'Varanasi',
+      ward: 'Ward 12 (Assi Ghat & Nagwa)',
+      landmark: '',
+      title: '',
+      description: '',
+      severity: 'Medium'
+    });
   };
 
   const brandName = platformBranding?.brandName || 'AI Campaign OS';
@@ -1810,48 +1886,217 @@ export const PublicLandingPage = ({
 
               {/* Citizen Issue Submission */}
               <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4">
-                <h3 className="text-lg font-extrabold text-slate-900 flex items-center space-x-2">
-                  <MessageSquare className="w-5 h-5 text-blue-600" />
-                  <span>Report Ward Grievance</span>
-                </h3>
+                <div className="flex items-center justify-between">
+                  <h3 className="text-lg font-extrabold text-slate-900 flex items-center space-x-2">
+                    <MessageSquare className="w-5 h-5 text-blue-600" />
+                    <span>Report Ward Grievance</span>
+                  </h3>
+                  <span className="px-2.5 py-0.5 bg-blue-50 text-blue-700 text-[10px] rounded-full font-black uppercase tracking-wider border border-blue-200">
+                    Direct War Room Intake
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 font-medium">
+                  Submit localized civic problems (roads, sanitation, water, power, security) directly to the election campaign war room and ward coordinators.
+                </p>
 
-                {issueSubmitted ? (
-                  <div className="p-4 bg-blue-50 border border-blue-200 text-blue-900 rounded-2xl text-xs font-bold text-center">
-                    👍 Ward issue logged! Thank you for participating in civic governance.
+                {issueSubmitted && submittedReceipt ? (
+                  <div className="p-6 bg-emerald-50/90 border border-emerald-200 rounded-2xl space-y-4 text-xs animate-in zoom-in-95 duration-200">
+                    <div className="flex items-start space-x-3">
+                      <div className="w-10 h-10 rounded-2xl bg-emerald-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+                        <CheckCircle2 className="w-6 h-6" />
+                      </div>
+                      <div className="space-y-1">
+                        <span className="px-2 py-0.5 bg-emerald-200/80 text-emerald-900 text-[10px] font-black rounded-md uppercase tracking-wider">
+                          Grievance Logged Successfully
+                        </span>
+                        <h4 className="text-sm font-black text-emerald-950">
+                          Your Ward Grievance Has Been Registered!
+                        </h4>
+                        <p className="text-emerald-800 text-[11px]">
+                          Thank you for participating in civic governance. Your complaint has been assigned to the constituency war room desk and local ward coordinator.
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Receipt Card */}
+                    <div className="bg-white p-4 rounded-xl border border-emerald-200/80 shadow-2xs space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-2 border-b border-slate-100 gap-2">
+                        <div>
+                          <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider block">Grievance Ticket ID</span>
+                          <div className="flex items-center space-x-2 font-mono text-sm font-black text-slate-900">
+                            <span>{submittedReceipt.ticketNo}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyReceiptTicket(submittedReceipt.ticketNo)}
+                              className="text-slate-400 hover:text-blue-600 p-1 rounded-md transition-colors"
+                              title="Copy Ticket ID"
+                            >
+                              {copiedReceiptTicket ? (
+                                <Check className="w-4 h-4 text-emerald-600" />
+                              ) : (
+                                <Copy className="w-4 h-4" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                        <div className="text-left sm:text-right">
+                          <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider block">Target SLA Window</span>
+                          <span className="text-xs font-black text-blue-700">24 – 48 Hours Turnaround</span>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 text-[11px]">
+                        <div>
+                          <span className="text-slate-400 block text-[10px]">Category:</span>
+                          <strong className="text-slate-800 font-bold">{submittedReceipt.data.category}</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block text-[10px]">Ward / Zone:</span>
+                          <strong className="text-slate-800 font-bold">{submittedReceipt.data.ward}</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block text-[10px]">Priority / Severity:</span>
+                          <strong className="text-slate-800 font-bold">{submittedReceipt.data.severity} Priority</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block text-[10px]">Status:</span>
+                          <span className="px-2 py-0.5 bg-amber-100 text-amber-900 rounded font-bold text-[10px]">
+                            Dispatched to War Room
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row items-center justify-between gap-2 pt-1">
+                      <span className="text-[10px] text-emerald-800">
+                        Keep your ticket ID saved for future status inquiries.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleResetGrievanceForm}
+                        className="w-full sm:w-auto px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer shadow-xs"
+                      >
+                        Submit Another Grievance
+                      </button>
+                    </div>
                   </div>
                 ) : (
-                  <form onSubmit={handleIssueSubmit} className="space-y-3 text-xs">
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">Issue Category</label>
-                      <select
-                        value={issueForm.category}
-                        onChange={(e) => setIssueForm({ ...issueForm, category: e.target.value })}
-                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
-                      >
-                        <option value="Roads & Lighting">Roads & Street Lighting</option>
-                        <option value="Water Supply">Water Supply & Drainage</option>
-                        <option value="Public Sanitation">Public Sanitation & Waste</option>
-                        <option value="Healthcare Facilities">Healthcare & Dispensary</option>
-                      </select>
+                  <form onSubmit={handleIssueSubmit} className="space-y-3.5 text-xs">
+                    {/* Citizen Info Fields */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="block font-bold text-slate-700">Your Full Name</label>
+                          <label className="flex items-center space-x-1 cursor-pointer text-[10px] text-slate-500">
+                            <input
+                              type="checkbox"
+                              checked={issueForm.isAnonymous}
+                              onChange={(e) => setIssueForm({ ...issueForm, isAnonymous: e.target.checked })}
+                              className="rounded text-blue-600 focus:ring-blue-500"
+                            />
+                            <span>Anonymous</span>
+                          </label>
+                        </div>
+                        <input
+                          type="text"
+                          disabled={issueForm.isAnonymous}
+                          placeholder={issueForm.isAnonymous ? 'Reporting anonymously' : 'e.g. Ramesh Chandra'}
+                          value={issueForm.isAnonymous ? '' : issueForm.citizenName}
+                          onChange={(e) => setIssueForm({ ...issueForm, citizenName: e.target.value })}
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:ring-2 focus:ring-blue-500 outline-hidden disabled:bg-slate-100 disabled:text-slate-400"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">Mobile / WhatsApp Number</label>
+                        <input
+                          type="tel"
+                          placeholder="+91 98390 12345 (for SMS updates)"
+                          value={issueForm.citizenPhone}
+                          onChange={(e) => setIssueForm({ ...issueForm, citizenPhone: e.target.value })}
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:ring-2 focus:ring-blue-500 outline-hidden font-mono"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">Issue Category *</label>
+                        <select
+                          value={issueForm.category}
+                          onChange={(e) => setIssueForm({ ...issueForm, category: e.target.value })}
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:ring-2 focus:ring-blue-500 outline-hidden"
+                        >
+                          <option value="Roads & Lighting">Roads & Street Lighting</option>
+                          <option value="Water Supply">Water Supply & Drainage</option>
+                          <option value="Public Sanitation">Public Sanitation & Waste Clearance</option>
+                          <option value="Electricity & Power">Electricity & Power Outages</option>
+                          <option value="Healthcare & PHC">Healthcare & Dispensary</option>
+                          <option value="Law & Order">Law & Order / Local Safety</option>
+                          <option value="Transport & Traffic">Transport & Traffic Congestion</option>
+                          <option value="Education & Anganwadi">School & Anganwadi Infrastructure</option>
+                          <option value="Ration & PDS">Ration & PDS Distribution</option>
+                          <option value="Other Civic Grievance">Other Civic Grievance</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">Urgency / Severity</label>
+                        <select
+                          value={issueForm.severity}
+                          onChange={(e) => setIssueForm({ ...issueForm, severity: e.target.value })}
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:ring-2 focus:ring-blue-500 outline-hidden"
+                        >
+                          <option value="Low">Low (General suggestion / cosmetic)</option>
+                          <option value="Medium">Medium (Standard civic problem)</option>
+                          <option value="High">High (Major daily disruption)</option>
+                          <option value="Critical">Critical (Immediate safety / hazard)</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">Location / Ward *</label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g. Ward 12 (Assi Ghat & Nagwa)"
+                          value={issueForm.ward}
+                          onChange={(e) => setIssueForm({ ...issueForm, ward: e.target.value })}
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">Landmark / Nearest Pole</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Near Tulsi Akhada, Transformer #4"
+                          value={issueForm.landmark}
+                          onChange={(e) => setIssueForm({ ...issueForm, landmark: e.target.value })}
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
+                        />
+                      </div>
                     </div>
 
                     <div>
-                      <label className="block font-bold text-slate-700 mb-1">Location / Ward</label>
+                      <label className="block font-bold text-slate-700 mb-1">Brief Subject / Summary</label>
                       <input
                         type="text"
-                        required
-                        value={issueForm.location}
-                        onChange={(e) => setIssueForm({ ...issueForm, location: e.target.value })}
+                        placeholder="e.g. Open drain overflowing on main road after rain"
+                        value={issueForm.title}
+                        onChange={(e) => setIssueForm({ ...issueForm, title: e.target.value })}
                         className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
                       />
                     </div>
 
                     <div>
-                      <label className="block font-bold text-slate-700 mb-1">Issue Description</label>
+                      <label className="block font-bold text-slate-700 mb-1">Detailed Description of the Issue *</label>
                       <textarea
                         rows={3}
                         required
-                        placeholder="Describe the issue..."
+                        placeholder="Please describe what is happening, how long it has persisted, and how many households are affected..."
                         value={issueForm.description}
                         onChange={(e) => setIssueForm({ ...issueForm, description: e.target.value })}
                         className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
@@ -1860,9 +2105,20 @@ export const PublicLandingPage = ({
 
                     <button
                       type="submit"
-                      className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-xs transition-colors cursor-pointer"
+                      disabled={isSubmittingGrievance}
+                      className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-xs transition-colors cursor-pointer flex items-center justify-center space-x-2"
                     >
-                      Submit Ward Grievance
+                      {isSubmittingGrievance ? (
+                        <>
+                          <Clock className="w-4 h-4 animate-spin" />
+                          <span>Transmitting to Campaign War Room...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Send className="w-4 h-4" />
+                          <span>Submit Ward Grievance & Get Ticket</span>
+                        </>
+                      )}
                     </button>
                   </form>
                 )}

@@ -21,6 +21,7 @@ import {
   MANAGER_DESIGNATIONS,
   STANDARD_PERMISSIONS
 } from '../../data/campaignManagerData.js';
+import { useContactValidation } from '../../hooks/useContactValidation.js';
 
 export const CandidateAssignmentModal = ({
   isOpen,
@@ -31,10 +32,26 @@ export const CandidateAssignmentModal = ({
   const [managerMode, setManagerMode] = useState('existing'); // 'existing' or 'new'
   const [selectedManagerId, setSelectedManagerId] = useState(existingManagers[0]?.id || '');
 
-  // New Manager Form Fields
+  // New Manager Form Fields with useContactValidation
   const [newName, setNewName] = useState('');
-  const [newEmail, setNewEmail] = useState('');
-  const [newPhone, setNewPhone] = useState('');
+  const [nameError, setNameError] = useState('');
+  const [submissionError, setSubmissionError] = useState('');
+
+  const {
+    email: newEmail,
+    phone: newPhone,
+    errors: contactErrors,
+    handleEmailChange,
+    handlePhoneChange,
+    handlePhoneBlur,
+    validateAll,
+    resetValidation
+  } = useContactValidation({
+    initialEmail: '',
+    initialPhone: '',
+    isEmailRequired: true,
+    isPhoneRequired: true
+  });
 
   // Assignment Parameters
   const [electionType, setElectionType] = useState('assembly');
@@ -71,35 +88,65 @@ export const CandidateAssignmentModal = ({
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    setNameError('');
+    setSubmissionError('');
 
     const isNew = managerMode === 'new';
-    if (isNew && !newName.trim()) return;
+    if (isNew) {
+      if (!newName.trim()) {
+        setNameError('Please enter manager full name.');
+        return;
+      }
 
-    onSaveAssignment({
-      managerId: selectedManagerId,
-      isNewManager: isNew,
-      newManagerData: isNew
-        ? {
-            name: newName.trim(),
-            email: newEmail.trim() || `${newName.toLowerCase().replace(/\s+/g, '.')}@campaign.in`,
-            phone: newPhone.trim() || '+91 98110 00000',
-            avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80'
-          }
-        : null,
-      electionType,
-      candidateId: candidateOption === 'none_internal' || electionType === 'internal' ? null : 'cand-custom-01',
-      candidateName: candidateOption === 'none_internal' || electionType === 'internal' ? null : candidateName,
-      constituencyId: 'const-custom',
-      constituencyName,
-      operationalScope,
-      operationalScopeLabel,
-      operationalScopeDetails,
-      designation,
-      purpose,
-      permissions: selectedPermissions,
-      boothsCount,
-      wardsCount
-    });
+      const valRes = validateAll();
+      if (!valRes.isValid) {
+        setSubmissionError(valRes.errors.email || valRes.errors.phone || 'Please fix contact validation errors.');
+        return;
+      }
+
+      onSaveAssignment({
+        managerId: selectedManagerId,
+        isNewManager: true,
+        newManagerData: {
+          name: newName.trim(),
+          email: valRes.cleanEmail,
+          phone: valRes.formattedPhone,
+          avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80'
+        },
+        electionType,
+        candidateId: candidateOption === 'none_internal' || electionType === 'internal' ? null : 'cand-custom-01',
+        candidateName: candidateOption === 'none_internal' || electionType === 'internal' ? null : candidateName,
+        constituencyId: 'const-custom',
+        constituencyName,
+        operationalScope,
+        operationalScopeLabel,
+        operationalScopeDetails,
+        designation,
+        purpose,
+        permissions: selectedPermissions,
+        boothsCount,
+        wardsCount
+      });
+    } else {
+      onSaveAssignment({
+        managerId: selectedManagerId,
+        isNewManager: false,
+        newManagerData: null,
+        electionType,
+        candidateId: candidateOption === 'none_internal' || electionType === 'internal' ? null : 'cand-custom-01',
+        candidateName: candidateOption === 'none_internal' || electionType === 'internal' ? null : candidateName,
+        constituencyId: 'const-custom',
+        constituencyName,
+        operationalScope,
+        operationalScopeLabel,
+        operationalScopeDetails,
+        designation,
+        purpose,
+        permissions: selectedPermissions,
+        boothsCount,
+        wardsCount
+      });
+    }
 
     onClose();
   };
@@ -133,6 +180,16 @@ export const CandidateAssignmentModal = ({
 
         {/* Scrollable Form Body */}
         <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-5 text-xs">
+          {submissionError && (
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs flex items-start space-x-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 mt-0.5 shrink-0" />
+              <div>
+                <p className="font-bold">Validation Error</p>
+                <p className="text-[11px] text-rose-700">{submissionError}</p>
+              </div>
+            </div>
+          )}
+
           {/* Step 1: Manager Target (Existing vs New) */}
           <div className="space-y-3 p-4 bg-slate-50 rounded-2xl border border-slate-200">
             <div className="flex items-center justify-between">
@@ -144,7 +201,10 @@ export const CandidateAssignmentModal = ({
               <div className="flex items-center bg-white p-1 rounded-xl border border-slate-200">
                 <button
                   type="button"
-                  onClick={() => setManagerMode('existing')}
+                  onClick={() => {
+                    setManagerMode('existing');
+                    setSubmissionError('');
+                  }}
                   className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer ${
                     managerMode === 'existing' ? 'bg-blue-600 text-white shadow-2xs' : 'text-slate-600'
                   }`}
@@ -153,7 +213,10 @@ export const CandidateAssignmentModal = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setManagerMode('new')}
+                  onClick={() => {
+                    setManagerMode('new');
+                    setSubmissionError('');
+                  }}
                   className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer ${
                     managerMode === 'new' ? 'bg-blue-600 text-white shadow-2xs' : 'text-slate-600'
                   }`}
@@ -181,35 +244,92 @@ export const CandidateAssignmentModal = ({
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Full Name:</label>
+                  <label className="font-bold text-slate-700 block mb-1">Full Name *</label>
                   <input
                     type="text"
                     required
                     placeholder="e.g. Ankit Sharma"
                     value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
+                    onChange={(e) => {
+                      setNewName(e.target.value);
+                      if (nameError) setNameError('');
+                      if (submissionError) setSubmissionError('');
+                    }}
+                    className={`w-full bg-white border rounded-xl px-3 py-2 text-xs text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-hidden ${
+                      nameError ? 'border-rose-400 bg-rose-50/40' : 'border-slate-300'
+                    }`}
                   />
+                  {nameError && (
+                    <p className="text-[10px] text-rose-600 font-bold mt-1 flex items-center space-x-1">
+                      <AlertCircle className="w-3 h-3 inline shrink-0" />
+                      <span>{nameError}</span>
+                    </p>
+                  )}
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Email Address:</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-bold text-slate-700 block">Email Address *</label>
+                    {newEmail && !contactErrors.email && (
+                      <span className="text-[9px] font-bold text-emerald-600 flex items-center space-x-0.5">
+                        <CheckCircle2 className="w-2.5 h-2.5" />
+                        <span>Valid</span>
+                      </span>
+                    )}
+                  </div>
                   <input
                     type="email"
+                    required
                     placeholder="e.g. ankit@campaign.in"
                     value={newEmail}
-                    onChange={(e) => setNewEmail(e.target.value)}
-                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
+                    onChange={(e) => {
+                      handleEmailChange(e.target.value);
+                      if (submissionError) setSubmissionError('');
+                    }}
+                    className={`w-full bg-white border rounded-xl px-3 py-2 text-xs text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-hidden ${
+                      contactErrors.email ? 'border-rose-400 bg-rose-50/40' : 'border-slate-300'
+                    }`}
                   />
+                  {contactErrors.email ? (
+                    <p className="text-[10px] text-rose-600 font-bold mt-1 flex items-center space-x-1">
+                      <AlertCircle className="w-3 h-3 inline shrink-0" />
+                      <span>{contactErrors.email}</span>
+                    </p>
+                  ) : (
+                    <p className="text-[9px] text-slate-400 mt-0.5">Unique manager email</p>
+                  )}
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Phone Number:</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-bold text-slate-700 block">Phone (+91) *</label>
+                    {newPhone && !contactErrors.phone && (
+                      <span className="text-[9px] font-bold text-emerald-600 flex items-center space-x-0.5">
+                        <CheckCircle2 className="w-2.5 h-2.5" />
+                        <span>Valid</span>
+                      </span>
+                    )}
+                  </div>
                   <input
                     type="tel"
+                    required
                     placeholder="e.g. +91 98110 12345"
                     value={newPhone}
-                    onChange={(e) => setNewPhone(e.target.value)}
-                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
+                    onChange={(e) => {
+                      handlePhoneChange(e.target.value);
+                      if (submissionError) setSubmissionError('');
+                    }}
+                    onBlur={handlePhoneBlur}
+                    className={`w-full bg-white border rounded-xl px-3 py-2 text-xs text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-hidden ${
+                      contactErrors.phone ? 'border-rose-400 bg-rose-50/40' : 'border-slate-300'
+                    }`}
                   />
+                  {contactErrors.phone ? (
+                    <p className="text-[10px] text-rose-600 font-bold mt-1 flex items-center space-x-1">
+                      <AlertCircle className="w-3 h-3 inline shrink-0" />
+                      <span>{contactErrors.phone}</span>
+                    </p>
+                  ) : (
+                    <p className="text-[9px] text-slate-400 mt-0.5">10-digit mobile number</p>
+                  )}
                 </div>
               </div>
             )}

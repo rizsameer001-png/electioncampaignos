@@ -316,3 +316,54 @@ export function updateCampaignManagerPhoto(managerId, photoUrl) {
   saveCampaignManagers(updated);
   return updated.find((m) => m.id === managerId);
 }
+
+// Fetch Campaign Managers from Live PostgreSQL API
+export async function fetchCampaignManagersFromAPI() {
+  try {
+    const token = localStorage.getItem('auth_token') || localStorage.getItem('token');
+    const res = await fetch('/api/campaign-managers', {
+      headers: {
+        'Accept': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      }
+    });
+    if (res.ok) {
+      const json = await res.json();
+      if (json.success && Array.isArray(json.data)) {
+        saveCampaignManagers(json.data);
+        return json.data;
+      }
+    }
+  } catch (err) {
+    console.warn('[CampaignManagerService] Error fetching from API:', err.message);
+  }
+  return getCampaignManagers();
+}
+
+// Fetch Scoped Team from Live PostgreSQL API
+export async function fetchScopedTeamFromAPI(candidateId) {
+  try {
+    const token = localStorage.getItem('auth_token') || localStorage.getItem('token');
+    const candId = candidateId || 'usr-cand-1787300039192';
+    const res = await fetch(`/api/campaign/team/${candId}`, {
+      headers: {
+        'Accept': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      }
+    });
+    if (res.ok) {
+      const json = await res.json();
+      if (json.success && json.data) {
+        const teamList = json.data.all || json.data;
+        if (Array.isArray(teamList)) {
+          localStorage.setItem(STORAGE_KEYS.TEAMS, JSON.stringify(teamList));
+          return teamList;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[CampaignManagerService] Error fetching team from API:', err.message);
+  }
+  return getScopedTeam();
+}
+

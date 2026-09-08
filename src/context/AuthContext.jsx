@@ -1,29 +1,176 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { INITIAL_USERS } from '../data/mockData.js';
-import { getUsersApi, createUserApi, updateUserApi, deleteUserApi, sendEmailNotificationApi } from '../services/api.js';
+import {
+  getUsersApi,
+  createUserApi,
+  updateUserApi,
+  deleteUserApi,
+  sendEmailNotificationApi,
+  forgotPasswordApi,
+  verifyResetTokenApi,
+  resetPasswordApi,
+  changePasswordApi,
+  loginApi,
+  getCurrentUserApi,
+  logoutApi
+} from '../services/api.js';
 import { applyFavicon } from '../utils/faviconManager.js';
+import {
+  validateEmail,
+  validateIndianMobile,
+  normalizeIndianMobile,
+  formatIndianMobile,
+  checkEmailUniqueness,
+  checkMobileUniqueness,
+  validateContactAndUniqueness
+} from '../utils/validationUtils.js';
 
 const AuthContext = createContext(undefined);
 
 export const AuthProvider = ({ children }) => {
+  // Helper to merge candidate onboarding CRM leads into users
+  const syncCandidateLeadsIntoUsers = (currentUsersList) => {
+    try {
+      const savedLeads = JSON.parse(localStorage.getItem('campaign_os_crm_leads') || '[]');
+      if (!Array.isArray(savedLeads) || savedLeads.length === 0) return currentUsersList;
+
+      // 1. If an existing user has a matching lead in savedLeads that is 'Approved',
+      // ensure that user's role is synchronized to 'candidate' and status to 'active'
+      const modifiedUsers = currentUsersList.map(u => {
+        const uEmail = (u.email || '').toLowerCase().trim();
+        const uPhone10 = normalizeIndianMobile(u.phone || u.whatsapp);
+        const matchingLead = savedLeads.find(l => {
+          const lEmail = (l.email || '').toLowerCase().trim();
+          const lPhone10 = normalizeIndianMobile(l.phone || l.whatsapp);
+          return (lEmail && lEmail === uEmail) || (uPhone10 && lPhone10 && uPhone10 === lPhone10);
+        });
+
+        if (matchingLead && (matchingLead.status === 'Approved' || matchingLead.status === 'active')) {
+          return {
+            ...u,
+            name: matchingLead.name || u.name,
+            role: 'candidate',
+            status: 'active',
+            state: matchingLead.state || u.state || 'Uttar Pradesh',
+            constituency: matchingLead.constituency || matchingLead.assemblyConstituency || matchingLead.parliamentaryConstituency || u.constituency || 'Varanasi',
+            constituencyName: matchingLead.constituencyName || matchingLead.constituency || u.constituencyName || 'Varanasi',
+            party: matchingLead.party || u.party || 'Independent',
+            electionType: matchingLead.electionType || u.electionType || 'Vidhan Sabha (Assembly)'
+          };
+        }
+        return u;
+      });
+
+      const existingEmails = new Set(modifiedUsers.map(u => (u.email || '').toLowerCase().trim()));
+      const existingIds = new Set(modifiedUsers.map(u => u.id));
+
+      const newCandidateUsers = [];
+
+      for (const lead of savedLeads) {
+        const leadEmail = (lead.email || '').toLowerCase().trim();
+        if (!leadEmail || existingEmails.has(leadEmail) || existingIds.has(lead.id)) {
+          continue;
+        }
+
+        const candidateUser = {
+          id: lead.id || `usr-cand-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          leadId: lead.id,
+          name: lead.name || 'Candidate',
+          email: leadEmail,
+          phone: lead.phone || lead.whatsapp || '',
+          whatsapp: lead.whatsapp || lead.phone || '',
+          role: 'candidate',
+          status: lead.status === 'Approved' ? 'active' : lead.status === 'Rejected' ? 'rejected' : 'pending_approval',
+          state: lead.state || 'Uttar Pradesh',
+          stateId: lead.stateId || '',
+          constituency: lead.constituency || lead.assemblyConstituency || lead.parliamentaryConstituency || 'Varanasi',
+          constituencyName: lead.constituency || lead.assemblyConstituency || lead.parliamentaryConstituency || 'Varanasi',
+          electionType: lead.electionType || 'Vidhan Sabha (Assembly)',
+          parliamentaryConstituencyId: lead.parliamentaryConstituencyId || '',
+          parliamentaryConstituency: lead.parliamentaryConstituency || '',
+          assemblyConstituencyId: lead.assemblyConstituencyId || '',
+          assemblyConstituency: lead.assemblyConstituency || '',
+          districtId: lead.districtId || '',
+          district: lead.district || '',
+          municipalBodyType: lead.municipalBodyType || '',
+          municipalBodyId: lead.municipalBodyId || '',
+          municipalBody: lead.municipalBody || '',
+          wardId: lead.wardId || '',
+          ward: lead.ward || '',
+          blockId: lead.blockId || '',
+          block: lead.block || '',
+          localBodyTier: lead.localBodyTier || '',
+          localBodyId: lead.localBodyId || '',
+          localBody: lead.localBody || '',
+          affiliationType: lead.affiliationType || 'party',
+          partyId: lead.partyId || '',
+          party: lead.party || 'Independent',
+          partyCode: lead.partyCode || '',
+          isIndependent: lead.isIndependent || lead.affiliationType === 'independent',
+          symbol: lead.symbol || '',
+          candidateType: lead.candidateType || 'Challenger',
+          budgetRange: lead.budgetRange || '₹ 25L - 1Cr',
+          year: lead.year || '2026',
+          volunteerCount: lead.volunteerCount || '100-500',
+          socialMediaPresence: lead.socialMediaPresence || 'Moderate',
+          selectedServices: lead.selectedServices || ['Social Media', 'Booth Management', 'WhatsApp', 'AI Campaign'],
+          mainIssue: lead.mainIssue || '',
+          opponent: lead.opponent || '',
+          notes: lead.notes || '',
+          uploadedAsset: lead.uploadedAsset || null,
+          source: lead.source || 'Candidate Onboarding Form',
+          password: lead.password || 'Password@123',
+          emailVerified: true,
+          phoneVerified: true,
+          createdAt: lead.createdAt || new Date().toISOString()
+        };
+
+        newCandidateUsers.push(candidateUser);
+        existingEmails.add(leadEmail);
+      }
+
+      if (newCandidateUsers.length > 0) {
+        return [...newCandidateUsers, ...modifiedUsers];
+      }
+      return modifiedUsers;
+    } catch (e) {
+      console.warn('Could not sync candidate leads into allUsers:', e);
+      return currentUsersList;
+    }
+  };
+
   const [allUsers, setAllUsers] = useState(() => {
     const saved = localStorage.getItem('campaign_os_users');
-    return saved ? JSON.parse(saved) : INITIAL_USERS;
+    const initialList = saved ? JSON.parse(saved) : [];
+    return syncCandidateLeadsIntoUsers(initialList);
   });
 
   const refreshUsers = async () => {
     try {
       const res = await getUsersApi();
       if (res && res.success && Array.isArray(res.data) && res.data.length > 0) {
-        setAllUsers(res.data);
+        setAllUsers(syncCandidateLeadsIntoUsers(res.data));
+      } else {
+        setAllUsers(prev => syncCandidateLeadsIntoUsers(prev));
       }
     } catch (e) {
       console.warn('Could not fetch users from Neon DB on mount:', e.message);
+      setAllUsers(prev => syncCandidateLeadsIntoUsers(prev));
     }
   };
 
   useEffect(() => {
     refreshUsers();
+
+    const handleCandidateSubmitted = () => {
+      setAllUsers(prev => syncCandidateLeadsIntoUsers(prev));
+    };
+
+    window.addEventListener('campaign_os_candidate_submitted', handleCandidateSubmitted);
+    window.addEventListener('storage', handleCandidateSubmitted);
+    return () => {
+      window.removeEventListener('campaign_os_candidate_submitted', handleCandidateSubmitted);
+      window.removeEventListener('storage', handleCandidateSubmitted);
+    };
   }, []);
 
   const [currentUser, setCurrentUser] = useState(() => {
@@ -34,6 +181,44 @@ export const AuthProvider = ({ children }) => {
   const [token, setToken] = useState(() => {
     return localStorage.getItem('campaign_os_token') || null;
   });
+
+  // Restore & verify session with backend /api/auth/me on mount
+  useEffect(() => {
+    const savedToken = localStorage.getItem('campaign_os_token');
+    if (savedToken) {
+      getCurrentUserApi(savedToken)
+        .then((res) => {
+          if (res && res.success && res.user) {
+            setCurrentUser((prev) => ({
+              ...res.user,
+              scope: res.scope,
+              sessions: prev?.sessions || [
+                {
+                  id: `sess-${Date.now()}`,
+                  device: navigator.userAgent || 'Web Browser',
+                  ip: '127.0.0.1',
+                  loginTime: new Date().toISOString(),
+                  current: true
+                }
+              ]
+            }));
+            localStorage.setItem('campaign_os_current_user', JSON.stringify(res.user));
+          } else {
+            localStorage.removeItem('campaign_os_token');
+            localStorage.removeItem('campaign_os_current_user');
+            setCurrentUser(null);
+            setToken(null);
+          }
+        })
+        .catch((err) => {
+          console.warn('Session restoration failed:', err.message);
+          localStorage.removeItem('campaign_os_token');
+          localStorage.removeItem('campaign_os_current_user');
+          setCurrentUser(null);
+          setToken(null);
+        });
+    }
+  }, []);
 
   const [platformBranding, setPlatformBranding] = useState(() => {
     const saved = localStorage.getItem('campaign_os_branding');
@@ -179,6 +364,49 @@ export const AuthProvider = ({ children }) => {
 
   const [impersonator, setImpersonator] = useState(null);
 
+  // System notifications state for SuperAdmin & Platform Alerts
+  const [systemNotifications, setSystemNotifications] = useState(() => {
+    const saved = localStorage.getItem('campaign_os_notifications');
+    return saved ? JSON.parse(saved) : [
+      {
+        id: 'notif-init-1',
+        type: 'candidate_signup',
+        title: 'Candidate Registration',
+        message: 'Dr. Ananya Verma registered for Varanasi (Independent)',
+        time: '1 hour ago',
+        timestamp: new Date(Date.now() - 3600000).toISOString(),
+        unread: false,
+        severity: 'info'
+      }
+    ];
+  });
+
+  useEffect(() => {
+    localStorage.setItem('campaign_os_notifications', JSON.stringify(systemNotifications));
+  }, [systemNotifications]);
+
+  const addSystemNotification = (notif) => {
+    const newNotif = {
+      id: `notif-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      timestamp: new Date().toISOString(),
+      time: 'Just now',
+      unread: true,
+      ...notif
+    };
+    setSystemNotifications((prev) => [newNotif, ...prev]);
+    return newNotif;
+  };
+
+  const markNotificationRead = (notifId) => {
+    setSystemNotifications((prev) =>
+      prev.map((n) => (n.id === notifId ? { ...n, unread: false } : n))
+    );
+  };
+
+  const clearAllNotifications = () => {
+    setSystemNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
+  };
+
   // Global Auth Modal State
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authInitialTab, setAuthInitialTab] = useState('candidate-signin');
@@ -206,34 +434,38 @@ export const AuthProvider = ({ children }) => {
 
   // Dynamic Access Control Matrix initialized from localStorage or defaults
   const DEFAULT_ACCESS_MATRIX = [
-    { id: 'user_management', roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' } },
-    { id: 'user_management_all', roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' } },
-    { id: 'admin_management', roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' } },
-    { id: 'candidate_approval', roles: { super_admin: 'full', admin: 'full', candidate: 'none', volunteer: 'none' } },
-    { id: 'constituency_crud', roles: { super_admin: 'full', admin: 'full', candidate: 'none', volunteer: 'none' } },
-    { id: 'view_all_campaigns', roles: { super_admin: 'full', admin: 'full', candidate: 'none', volunteer: 'none' } },
-    { id: 'dashboard', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
-    { id: 'own_campaign_dashboard', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
-    { id: 'ai_tools_access', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
-    { id: 'social_media_sharing', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
-    { id: 'volunteer_assignment', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
-    { id: 'action_task_assignments', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
-    { id: 'voter_canvassing', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
-    { id: 'campaign_roadmap', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
-    { id: 'volunteer_roster', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
-    { id: 'preview_public_site', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
-    { id: 'task_management', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'own' } },
-    { id: 'booth_map_intel', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
-    { id: 'electoral_heatmap', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
-    { id: 'gps_tracking', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
-    { id: 'financial_dashboard', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
-    { id: 'field_telemetry', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
-    { id: 'booth_reporting', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
-    { id: 'public_interface_view', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
-    { id: 'system_settings', roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' } },
-    { id: 'ai_usage_monitoring', roles: { super_admin: 'full', admin: 'full', candidate: 'none', volunteer: 'none' } },
-    { id: 'export_reports', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
-    { id: 'campaign_manager_access', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } }
+    { id: 'user_management', label: 'User Management (All)', category: 'Core Administration', roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' } },
+    { id: 'admin_management', label: 'Admin Management', category: 'Core Administration', roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' } },
+    { id: 'candidate_approval', label: 'Candidate Approval & CRM', category: 'Core Administration', roles: { super_admin: 'full', admin: 'full', candidate: 'none', volunteer: 'none' } },
+    { id: 'constituency_crud', label: 'Constituency Management', category: 'Core Administration', roles: { super_admin: 'full', admin: 'full', candidate: 'none', volunteer: 'none' } },
+    { id: 'view_all_campaigns', label: 'View All Campaigns', category: 'Core Administration', roles: { super_admin: 'full', admin: 'full', candidate: 'none', volunteer: 'none' } },
+    { id: 'system_settings', label: 'System Settings', category: 'Core Administration', roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' } },
+    { id: 'cms_management', label: 'Public Pages CMS & Inquiries', category: 'Core Administration', roles: { super_admin: 'full', admin: 'full', candidate: 'none', volunteer: 'none' } },
+    { id: 'grievance_management', label: 'Citizen Grievances & Redressal', category: 'Core Administration', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
+    { id: 'own_campaign_dashboard', label: 'Candidate Command Center', category: 'Campaign & AI Operations', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
+    { id: 'campaign_admin_dashboard', label: 'Campaign Admin Dashboard', category: 'Campaign & AI Operations', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
+    { id: 'campaign_manager_access', label: 'Campaign Manager Hub', category: 'Campaign & AI Operations', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
+    { id: 'campaign_planner', label: 'AI Campaign Planner', category: 'Campaign & AI Operations', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
+    { id: 'readiness', label: 'Readiness Score Engine', category: 'Campaign & AI Operations', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
+    { id: 'ai_tools_access', label: 'AI Tools Hub (AIH)', category: 'Campaign & AI Operations', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
+    { id: 'financial_dashboard', label: 'Campaign Financial Dashboard', category: 'Campaign & AI Operations', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
+    { id: 'export_reports', label: 'Export Reports & Intelligence', category: 'Campaign & AI Operations', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
+    { id: 'booth_map_intel', label: 'Booth Map & GIS Intel', category: 'Constituency & Telemetry', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
+    { id: 'gps_tracking', label: 'Volunteer GPS Tracking', category: 'Constituency & Telemetry', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
+    { id: 'field_telemetry', label: 'Field Telemetry & Heatmap', category: 'Constituency & Telemetry', roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' } },
+    { id: 'roll_ingestion', label: 'Roll Ingestion Center', category: 'Constituency & Telemetry', roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' } },
+    { id: 'voter_bulk_import', label: 'Bulk CSV / Excel Upload', category: 'Constituency & Telemetry', roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' } },
+    { id: 'electoral_data_hub', label: 'Electoral Data Hub', category: 'Constituency & Telemetry', roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' } },
+    { id: 'party_lifecycle', label: 'Party & Candidate Lifecycle', category: 'Constituency & Telemetry', roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' } },
+    { id: 'booth_canvassing', label: 'Turnout Forecast & Canvassing', category: 'Constituency & Telemetry', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
+    { id: 'electoral_heatmap', label: 'Electoral District Heatmap', category: 'Constituency & Telemetry', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
+    { id: 'action_task_assignments', label: 'Action & Task Assignments', category: 'Field Operations & Voters', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
+    { id: 'voter_canvassing', label: 'Voter Database & Tags', category: 'Field Operations & Voters', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
+    { id: 'campaign_roadmap', label: 'Electoral Roadmap & Timeline', category: 'Field Operations & Voters', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
+    { id: 'volunteer_roster', label: 'Volunteer Directory & Roster', category: 'Field Operations & Voters', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
+    { id: 'volunteer_import_export', label: 'Volunteer Import & Export (XLSX/CSV)', category: 'Field Operations & Voters', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
+    { id: 'preview_public_site', label: 'Preview Public Site', category: 'Field Operations & Voters', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
+    { id: 'task_management', label: 'Volunteer Task Operations', category: 'Field Operations & Voters', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'own' } }
   ];
 
   const [accessMatrix, setAccessMatrix] = useState(() => {
@@ -244,8 +476,13 @@ export const AuthProvider = ({ children }) => {
         if (Array.isArray(parsed)) {
           const merged = [...parsed];
           DEFAULT_ACCESS_MATRIX.forEach((def) => {
-            if (!merged.find((m) => m.id === def.id)) {
+            const existing = merged.find((m) => m.id === def.id);
+            if (!existing) {
               merged.push(def);
+            } else {
+              // Ensure label and category metadata are preserved
+              if (!existing.label) existing.label = def.label;
+              if (!existing.category) existing.category = def.category;
             }
           });
           return merged;
@@ -258,14 +495,40 @@ export const AuthProvider = ({ children }) => {
     return DEFAULT_ACCESS_MATRIX;
   });
 
+  // Sync accessMatrix state with custom event & local storage across tabs/components
+  useEffect(() => {
+    const handleStorage = (e) => {
+      if (e.key === 'campaign_os_access_matrix' && e.newValue) {
+        try {
+          setAccessMatrix(JSON.parse(e.newValue));
+        } catch (err) {}
+      }
+    };
+    const handleCustomEvent = (e) => {
+      if (e.detail) {
+        setAccessMatrix(e.detail);
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('campaign_os_access_matrix_updated', handleCustomEvent);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('campaign_os_access_matrix_updated', handleCustomEvent);
+    };
+  }, []);
+
   const updateAccessMatrix = (newMatrix) => {
     setAccessMatrix(newMatrix);
     localStorage.setItem('campaign_os_access_matrix', JSON.stringify(newMatrix));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('campaign_os_access_matrix_updated', { detail: newMatrix }));
+    }
   };
 
   // Permission Matrix check based on Super Admin configured policy
   const PERMISSION_MATRIX = {
     user_management_all: ['super_admin'],
+    user_management: ['super_admin'],
     admin_management: ['super_admin'],
     candidate_approval: ['super_admin', 'admin'],
     constituency_crud: ['super_admin', 'admin'],
@@ -287,6 +550,8 @@ export const AuthProvider = ({ children }) => {
     volunteer_roster: ['super_admin', 'admin', 'candidate', 'volunteer'],
     'volunteer-roster': ['super_admin', 'admin', 'candidate', 'volunteer'],
     volunteers: ['super_admin', 'admin', 'candidate', 'volunteer'],
+    volunteer_import_export: ['super_admin', 'admin', 'candidate'],
+    'volunteer-import-export': ['super_admin', 'admin', 'candidate'],
     preview_public_site: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
     'preview-public-site': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
     public_landing: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
@@ -304,13 +569,37 @@ export const AuthProvider = ({ children }) => {
     'gps-tracking': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
     financial_dashboard: ['super_admin', 'admin', 'candidate'],
     'financial-dashboard': ['super_admin', 'admin', 'candidate'],
-    field_telemetry: ['super_admin', 'admin', 'candidate'],
-    'field-telemetry': ['super_admin', 'admin', 'candidate'],
+    field_telemetry: ['super_admin', 'admin'],
+    'field-telemetry': ['super_admin', 'admin'],
+    electoral_data_hub: ['super_admin', 'admin'],
+    'electoral-data-hub': ['super_admin', 'admin'],
+    party_lifecycle: ['super_admin', 'admin'],
+    'party-lifecycle': ['super_admin', 'admin'],
+    roll_ingestion: ['super_admin', 'admin'],
+    'roll-ingestion': ['super_admin', 'admin'],
+    electoral_import: ['super_admin', 'admin'],
+    'electoral-import': ['super_admin', 'admin'],
+    voter_bulk_import: ['super_admin', 'admin'],
+    'voter-bulk-import': ['super_admin', 'admin'],
+    bulk_csv_upload: ['super_admin', 'admin'],
+    'bulk-csv-upload': ['super_admin', 'admin'],
+    booth_canvassing: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    'booth-canvassing': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    turnout_forecast: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    'turnout-forecast': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
     booth_reporting: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
     public_interface_view: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
     system_settings: ['super_admin'],
+    cms_management: ['super_admin', 'admin'],
+    'cms-management': ['super_admin', 'admin'],
+    grievance_management: ['super_admin', 'admin'],
+    'grievance-management': ['super_admin', 'admin'],
+    citizen_grievances: ['super_admin', 'admin'],
+    'citizen-grievances': ['super_admin', 'admin'],
     ai_usage_monitoring: ['super_admin', 'admin'],
     export_reports: ['super_admin', 'admin', 'candidate'],
+    campaign_planner: ['super_admin', 'admin', 'candidate'],
+    readiness: ['super_admin', 'admin', 'candidate'],
     campaign_manager_access: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
     'campaign-manager': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
     'campaign_manager': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
@@ -348,29 +637,91 @@ export const AuthProvider = ({ children }) => {
     if (['campaign_manager', 'campaign-manager', 'campaign_manager_access', 'campaign-manager-hub', 'campaign_manager_os', 'campaign-admin', 'campaign_admin', 'campaign_admin_dashboard'].includes(normalizedKey)) {
       canonicalMatrixId = 'campaign_manager_access';
     }
-    // Booth Map & Intel (Constituency & Polling Booth GIS)
+    // Booth Map & GIS Intel (Constituency & Polling Booth GIS)
     else if (['booth_map_intel', 'booth-map-intel', 'constituency-intel', 'constituency_intel', 'constituencies', 'booth-mapping', 'booth_mapping', 'booth-intel', 'booths', 'constituency'].includes(normalizedKey)) {
       canonicalMatrixId = 'booth_map_intel';
     }
-    // 1. Action & Task Assignments
-    else if (['action_task_assignments', 'action-task-assignments', 'volunteer-tasks', 'volunteer_tasks', 'campaign_actions', 'campaign-actions'].includes(normalizedKey)) {
+    // Field Telemetry & Heatmap
+    else if (['field_telemetry', 'field-telemetry', 'telemetry', 'field-map', 'field_telemetry_access'].includes(normalizedKey)) {
+      canonicalMatrixId = 'field_telemetry';
+    }
+    // Electoral Data Hub
+    else if (['electoral_data_hub', 'electoral-data-hub', 'electoral-hub', 'electoral_data_admin'].includes(normalizedKey)) {
+      canonicalMatrixId = 'electoral_data_hub';
+    }
+    // Party & Candidate Lifecycle
+    else if (['party_lifecycle', 'party-lifecycle', 'candidate-lifecycle', 'nominations'].includes(normalizedKey)) {
+      canonicalMatrixId = 'party_lifecycle';
+    }
+    // Roll Ingestion Center
+    else if (['roll_ingestion', 'roll-ingestion', 'electoral_import', 'electoral-import', 'electoral_bulk_import'].includes(normalizedKey)) {
+      canonicalMatrixId = 'roll_ingestion';
+    }
+    // Bulk CSV Upload
+    else if (['voter_bulk_import', 'voter-bulk-import', 'bulk_csv_upload', 'bulk-csv-upload', 'voters_bulk', 'voters-bulk'].includes(normalizedKey)) {
+      canonicalMatrixId = 'voter_bulk_import';
+    }
+    // Booth Canvassing & Turnout Forecast
+    else if (['booth_canvassing', 'booth-canvassing', 'turnout_forecast', 'turnout-forecast', 'booth-forecast', 'canvassing-run-sheets'].includes(normalizedKey)) {
+      canonicalMatrixId = 'booth_canvassing';
+    }
+    // GPS Tracking
+    else if (['gps_tracking', 'gps-tracking', 'volunteer-gps', 'field-tracking', 'live-gps'].includes(normalizedKey)) {
+      canonicalMatrixId = 'gps_tracking';
+    }
+    // Electoral District Heatmap
+    else if (['electoral_heatmap', 'electoral-heatmap', 'heatmap', 'district-heatmap'].includes(normalizedKey)) {
+      canonicalMatrixId = 'electoral_heatmap';
+    }
+    // Action & Task Assignments
+    else if (['action_task_assignments', 'action-task-assignments', 'volunteer-tasks', 'volunteer_tasks', 'campaign_actions', 'campaign-actions', 'task-assignment'].includes(normalizedKey)) {
       canonicalMatrixId = 'action_task_assignments';
     }
-    // 2. Voter Canvassing & Status
+    // Voter Database & Canvassing
     else if (['voter_canvassing', 'voter-canvassing', 'voters', 'voter_database', 'voter-database', 'voter_status', 'voter-status', 'voter_canvassing_status'].includes(normalizedKey)) {
       canonicalMatrixId = 'voter_canvassing';
     }
-    // 3. Electoral Roadmap & Timeline
+    // Electoral Roadmap
     else if (['campaign_roadmap', 'campaign-roadmap', 'electoral_roadmap', 'electoral-roadmap', 'electoral_roadmap_timeline', 'roadmap'].includes(normalizedKey)) {
       canonicalMatrixId = 'campaign_roadmap';
     }
-    // 4. Log Activity Hours & Roster
-    else if (['volunteer_roster', 'volunteer-roster', 'volunteers', 'volunteer_directory', 'log_activity_hours_roster', 'volunteer_hours'].includes(normalizedKey)) {
+    // Volunteer Directory & Roster
+    else if (['volunteer_roster', 'volunteer-roster', 'volunteers', 'volunteer_directory', 'log_activity_hours_roster', 'volunteer_hours', 'volunteer-roles'].includes(normalizedKey)) {
       canonicalMatrixId = 'volunteer_roster';
     }
-    // 5. Preview Public Site
+    // Preview Public Site
     else if (['preview_public_site', 'preview-public-site', 'public_landing', 'public-landing', 'public_interface_view', 'public-services', 'public_services'].includes(normalizedKey)) {
       canonicalMatrixId = 'preview_public_site';
+    }
+    // CMS Management & Inquiries
+    else if (['cms_management', 'cms-management', 'cms', 'public-pages-cms', 'contact-messages', 'contact_messages', 'subscribers', 'newsletter-subscribers'].includes(normalizedKey)) {
+      canonicalMatrixId = 'cms_management';
+    }
+    // AI Tools Hub
+    else if (['ai_tools_access', 'ai-hub', 'ai_hub', 'ai-tools'].includes(normalizedKey)) {
+      canonicalMatrixId = 'ai_tools_access';
+    }
+    // Financial Dashboard & Fundraising
+    else if (['financial_dashboard', 'financial-dashboard', 'campaign-finance', 'budget-finance', 'campaign-budget', 'fundraising'].includes(normalizedKey)) {
+      canonicalMatrixId = 'financial_dashboard';
+    }
+    // Campaign Planner & Readiness
+    else if (['campaign_planner', 'campaign-planner'].includes(normalizedKey)) {
+      canonicalMatrixId = 'campaign_planner';
+    } else if (['readiness', 'readiness-engine'].includes(normalizedKey)) {
+      canonicalMatrixId = 'readiness';
+    }
+    // User & Admin Management
+    else if (['user_management', 'user-management', 'admin-management', 'admin_management', 'users'].includes(normalizedKey)) {
+      canonicalMatrixId = 'user_management';
+    }
+    // System Settings Hub
+    else if (['system_settings', 'system-settings', 'settings'].includes(normalizedKey)) {
+      canonicalMatrixId = 'system_settings';
+    }
+    // Candidate Approval & CRM
+    else if (['candidate_approval', 'crm'].includes(normalizedKey)) {
+      canonicalMatrixId = 'candidate_approval';
     }
     // Task Management
     else if (['task_management', 'tasks'].includes(normalizedKey)) {
@@ -405,6 +756,7 @@ export const AuthProvider = ({ children }) => {
     return allowedRoles.includes(role);
   };
 
+
   const logAudit = (userEmail, userRole, actionName) => {
     const newEntry = {
       id: `log-${Date.now()}`,
@@ -418,121 +770,88 @@ export const AuthProvider = ({ children }) => {
     setAuditLogs((prev) => [newEntry, ...prev.slice(0, 99)]);
   };
 
-  const login = async (email, requestedRole) => {
+  const login = async (email, requestedRole, password) => {
     const cleanEmail = (email || '').trim().toLowerCase();
+    const cleanPassword = (password !== undefined && password !== null) ? password.toString().trim() : '';
+
+    if (!cleanEmail) {
+      throw new Error('Please enter your registered email address.');
+    }
+
+    if (!cleanPassword) {
+      throw new Error('Please enter your password.');
+    }
 
     // Check Lockout Status (AUTH-CL-004)
     const lockoutUntil = lockouts[cleanEmail];
     if (lockoutUntil && Date.now() < lockoutUntil) {
       const remainingMins = Math.ceil((lockoutUntil - Date.now()) / 60000);
-      throw new Error(`Account locked due to 5 consecutive failed login attempts. Try again in ${remainingMins} minute(s).`);
+      throw new Error(`Account locked due to consecutive failed login attempts. Try again in ${remainingMins} minute(s) or reset your password.`);
     }
 
-    // 1. Direct match by email and requestedRole in allUsers
-    let found = allUsers.find(
-      (u) => u.email.toLowerCase() === cleanEmail && (requestedRole ? u.role === requestedRole : true)
-    );
+    try {
+      // Authenticate directly against the PostgreSQL-backed /api/auth/login endpoint
+      const response = await loginApi({
+        email: cleanEmail,
+        password: cleanPassword,
+        requestedRole
+      });
 
-    // 2. Direct match in INITIAL_USERS
-    if (!found) {
-      found = INITIAL_USERS.find(
-        (u) => u.email.toLowerCase() === cleanEmail && (requestedRole ? u.role === requestedRole : true)
-      );
-    }
-
-    // 3. Match by requestedRole in allUsers or INITIAL_USERS
-    if (!found && requestedRole) {
-      found = allUsers.find((u) => u.role === requestedRole) || INITIAL_USERS.find((u) => u.role === requestedRole);
-    }
-
-    // 4. Match by email keyword heuristics
-    if (!found) {
-      if (cleanEmail.includes('super')) {
-        found = allUsers.find((u) => u.role === 'super_admin') || INITIAL_USERS.find((u) => u.role === 'super_admin');
-      } else if (cleanEmail.includes('admin')) {
-        found = allUsers.find((u) => u.role === 'admin') || INITIAL_USERS.find((u) => u.role === 'admin');
-      } else if (cleanEmail.includes('candidate')) {
-        found = allUsers.find((u) => u.role === 'candidate') || INITIAL_USERS.find((u) => u.role === 'candidate');
-      }
-    }
-
-    // 5. Fallback user creation if role is specified
-    if (!found && requestedRole) {
-      found = {
-        id: `usr-${requestedRole}-${Date.now()}`,
-        name: requestedRole === 'super_admin' ? 'Super Admin HQ' : requestedRole === 'admin' ? 'Platform Administrator' : 'User',
-        email: cleanEmail || `${requestedRole}@aielection.in`,
-        phone: '+919876543210',
-        role: requestedRole,
-        status: 'active',
-        state: 'Uttar Pradesh',
-        constituencyName: 'Varanasi',
-        emailVerified: true,
-        phoneVerified: true,
-        createdAt: new Date().toISOString()
-      };
-    }
-
-    if (found) {
-      if (found.status === 'pending_approval') {
-        logAudit(cleanEmail, found.role, 'LOGIN_BLOCKED_PENDING_APPROVAL');
-        throw new Error('Your candidate account is currently PENDING_APPROVAL by the platform admin. Please await verification email.');
-      }
-      if (found.status === 'suspended' || found.status === 'banned') {
-        logAudit(cleanEmail, found.role, 'LOGIN_BLOCKED_RESTRICTED');
-        throw new Error('Account suspended or restricted by platform administrator.');
+      if (!response || !response.success || !response.user) {
+        throw new Error(response?.error || 'Authentication failed. Please check your credentials.');
       }
 
-      // Reset failed attempts on success
+      const { token: authToken, user: serverUser, scope } = response;
+
+      // Clear any lockout or failed attempt counts on successful login
       setFailedAttempts((prev) => ({ ...prev, [cleanEmail]: 0 }));
-      
-      // Ensure active session token with JWT claims (AUTH-CL-002, AUTH-CL-003)
-      const now = Math.floor(Date.now() / 1000);
+      setLockouts((prev) => {
+        const copy = { ...prev };
+        delete copy[cleanEmail];
+        return copy;
+      });
+
       const userWithSessions = {
-        ...found,
+        ...serverUser,
+        scope,
         sessions: [
           {
             id: `sess-${Date.now()}`,
-            device: 'Desktop Chrome / Windows 11',
-            ip: '103.44.180.22',
+            device: navigator.userAgent || 'Web Browser',
+            ip: '127.0.0.1',
             loginTime: new Date().toISOString(),
             current: true
-          },
-          ...(found.sessions || []).map(s => ({ ...s, current: false }))
+          }
         ]
       };
 
+      setToken(authToken);
       setCurrentUser(userWithSessions);
-      const mockJwtPayload = {
-        userId: found.id,
-        email: found.email,
-        role: found.role,
-        iat: now,
-        exp: now + 900 // 15 min access token
-      };
-      const mockToken = `jwt-${found.role}-${btoa(JSON.stringify(mockJwtPayload))}`;
-      setToken(mockToken);
-      localStorage.setItem('campaign_os_token', mockToken);
+      localStorage.setItem('campaign_os_token', authToken);
+      localStorage.setItem('campaign_os_current_user', JSON.stringify(userWithSessions));
 
-      logAudit(cleanEmail, found.role, 'LOGIN_SUCCESS');
+      logAudit(cleanEmail, serverUser.role, 'LOGIN_SUCCESS');
       return userWithSessions;
-    } else {
-      // Record failed attempt
+    } catch (err) {
+      // Record failed attempt for client UX rate-limiting
       const attempts = (failedAttempts[cleanEmail] || 0) + 1;
       setFailedAttempts((prev) => ({ ...prev, [cleanEmail]: attempts }));
-      logAudit(cleanEmail, requestedRole || 'unknown', `LOGIN_FAILED_ATTEMPT_${attempts}`);
+      logAudit(cleanEmail, requestedRole || 'unknown', `LOGIN_FAILED_${attempts}`);
 
       if (attempts >= 5) {
         const lockoutTime = Date.now() + 15 * 60 * 1000; // 15 min lockout
         setLockouts((prev) => ({ ...prev, [cleanEmail]: lockoutTime }));
-        throw new Error('Too many failed attempts. Account locked for 15 minutes.');
+        throw new Error('Too many failed password attempts. Account locked for 15 minutes. Use "Forgot Password?" to reset.');
       }
 
-      return false;
+      throw err;
     }
   };
 
   const logout = () => {
+    if (token) {
+      logoutApi(token).catch(() => {});
+    }
     setCurrentUser(null);
     setToken(null);
     localStorage.removeItem('campaign_os_token');
@@ -578,27 +897,90 @@ export const AuthProvider = ({ children }) => {
   };
 
   const registerCandidate = async (data) => {
-    const cleanEmail = (data.email || '').trim().toLowerCase();
-    const existing = allUsers.find((u) => u.email.toLowerCase() === cleanEmail);
-    if (existing) {
-      return { success: false, message: 'An account with this email address already exists.' };
+    // 1. Strict Validation & Uniqueness Check for Email & Mobile Number
+    const rawPhone = data.phone || data.whatsapp || '';
+    const validationRes = validateContactAndUniqueness({
+      email: data.email,
+      phone: rawPhone,
+      userPool: allUsers,
+      isEmailRequired: true,
+      isPhoneRequired: true
+    });
+
+    if (!validationRes.isValid) {
+      const firstError = validationRes.errors.email || validationRes.errors.phone || 'Invalid contact information.';
+      return {
+        success: false,
+        message: firstError,
+        errors: validationRes.errors
+      };
     }
 
+    const cleanEmail = validationRes.cleanEmail;
+    const formattedPhone = validationRes.formattedPhone || formatIndianMobile(rawPhone);
+    const cleanPhone = validationRes.cleanPhone;
+
     const newUser = {
-      id: `usr-cand-${Date.now()}`,
+      id: data.id || `usr-cand-${Date.now()}`,
+      leadId: data.leadId || data.id,
       name: data.name || 'New Candidate',
       email: cleanEmail,
-      phone: data.phone || '',
+      phone: formattedPhone,
+      whatsapp: data.whatsapp ? formatIndianMobile(data.whatsapp) : formattedPhone,
+      cleanPhone: cleanPhone,
       role: 'candidate',
-      status: 'active', // Active status for seamless candidate sign up & instant portal access
-      state: data.state || 'Uttar Pradesh',
-      constituency: data.constituencyName || 'Varanasi',
+      status: 'pending_approval', // CRITICAL: Candidate accounts MUST NOT be auto-activated without SuperAdmin approval
+      state: data.state || data.stateName || 'Uttar Pradesh',
+      stateId: data.stateId || '',
+      constituency: data.constituency || data.constituencyName || data.assemblyConstituency || data.parliamentaryConstituency || 'Varanasi',
+      constituencyName: data.constituency || data.constituencyName || data.assemblyConstituency || data.parliamentaryConstituency || 'Varanasi',
+      
+      // Electoral Scope & Hierarchy
+      electionType: data.electionType || 'Vidhan Sabha (Assembly)',
+      parliamentaryConstituencyId: data.parliamentaryConstituencyId || '',
+      parliamentaryConstituency: data.parliamentaryConstituency || data.parliamentaryConstituencyName || '',
+      assemblyConstituencyId: data.assemblyConstituencyId || '',
+      assemblyConstituency: data.assemblyConstituency || data.assemblyConstituencyName || '',
+      districtId: data.districtId || '',
+      district: data.district || data.districtName || '',
+      municipalBodyType: data.municipalBodyType || '',
+      municipalBodyId: data.municipalBodyId || '',
+      municipalBody: data.municipalBody || data.municipalBodyName || '',
+      wardId: data.wardId || '',
+      ward: data.ward || data.wardName || '',
+      blockId: data.blockId || '',
+      block: data.block || data.blockName || '',
+      localBodyTier: data.localBodyTier || '',
+      localBodyId: data.localBodyId || '',
+      localBody: data.localBody || data.localBodyName || '',
+
+      // Affiliation
+      affiliationType: data.affiliationType || 'party',
+      partyId: data.partyId || '',
+      party: data.party || data.partyName || 'Independent',
+      partyCode: data.partyCode || '',
+      isIndependent: data.isIndependent || data.affiliationType === 'independent',
+      symbol: data.symbol || data.independentSymbolChoice || '',
+      
+      // Campaign details
+      candidateType: data.candidateType || 'Challenger',
+      budgetRange: data.budgetRange || '₹ 25L - 1Cr',
+      year: data.year || '2026',
+      volunteerCount: data.volunteerCount || '100-500',
+      socialMediaPresence: data.socialMediaPresence || 'Moderate',
+      selectedServices: data.selectedServices || ['Social Media', 'Booth Management', 'WhatsApp', 'AI Campaign'],
+      mainIssue: data.mainIssue || '',
+      opponent: data.opponent || '',
+      notes: data.notes || data.specialNotes || '',
+      uploadedAsset: data.uploadedAsset || null,
+      source: data.source || 'Candidate Onboarding Form',
+
       assignedCandidateId: 'self',
       assignedCandidateName: data.name || 'Self Candidate',
-      party: data.party || 'Independent',
+      password: data.password || 'Password@123',
       emailVerified: true,
       phoneVerified: true,
-      createdAt: new Date().toISOString()
+      createdAt: data.createdAt || new Date().toISOString()
     };
 
     try {
@@ -607,7 +989,7 @@ export const AuthProvider = ({ children }) => {
       console.warn('Could not save candidate to Neon DB:', e.message);
     }
 
-    // Automatically trigger candidate signup confirmation email
+    // Automatically trigger candidate signup confirmation email (explaining status is pending SuperAdmin review)
     try {
       sendEmailNotificationApi({
         type: 'candidate_signup',
@@ -622,12 +1004,31 @@ export const AuthProvider = ({ children }) => {
       console.warn('Signup email dispatch error:', mailErr);
     }
 
-    setAllUsers((prev) => [...prev, newUser]);
-    logAudit(cleanEmail, 'candidate', 'CANDIDATE_REGISTER_SUCCESS');
+    // Trigger Notification for SuperAdmin
+    addSystemNotification({
+      type: 'candidate_signup',
+      title: 'New Candidate Registration & Onboarding',
+      message: `Candidate ${newUser.name} (${newUser.party}, ${newUser.constituency}) submitted onboarding and is awaiting SuperAdmin verification.`,
+      time: 'Just now',
+      severity: 'warning',
+      candidateId: newUser.id,
+      candidateEmail: newUser.email,
+      actionRoute: 'approvals'
+    });
+
+    setAllUsers((prev) => [newUser, ...prev]);
+    logAudit(cleanEmail, 'candidate', 'CANDIDATE_ONBOARDING_PENDING_APPROVAL');
+
+    // Notify window components of update
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('campaign_os_candidate_submitted', { detail: newUser }));
+    }
+
     return {
       success: true,
       user: newUser,
-      message: 'Candidate registration successful! Confirmation email has been sent and your campaign workspace is active.'
+      status: 'pending_approval',
+      message: 'Candidate onboarding submitted successfully! Your account is pending SuperAdmin verification and approval. An email has been sent to confirm receipt.'
     };
   };
 
@@ -652,11 +1053,25 @@ export const AuthProvider = ({ children }) => {
   };
 
   const inviteVolunteer = async (volunteerData) => {
+    // Validate email & phone
+    const validationRes = validateContactAndUniqueness({
+      email: volunteerData.email,
+      phone: volunteerData.phone,
+      userPool: allUsers,
+      isEmailRequired: true,
+      isPhoneRequired: false
+    });
+
+    if (!validationRes.isValid) {
+      const err = validationRes.errors.email || validationRes.errors.phone || 'Invalid contact details.';
+      return { success: false, message: err, errors: validationRes.errors };
+    }
+
     const newVol = {
       id: `usr-vol-${Date.now()}`,
       name: volunteerData.name,
-      email: volunteerData.email,
-      phone: volunteerData.phone || '',
+      email: validationRes.cleanEmail,
+      phone: validationRes.formattedPhone || volunteerData.phone || '',
       role: 'volunteer',
       candidateOwnerId: currentUser?.id,
       candidateOwnerName: currentUser?.name || 'Campaign Lead',
@@ -680,6 +1095,28 @@ export const AuthProvider = ({ children }) => {
   };
 
   const updateUserProfile = (profileData) => {
+    // If updating email or phone, check uniqueness & format
+    if (profileData.email || profileData.phone) {
+      const val = validateContactAndUniqueness({
+        email: profileData.email || currentUser?.email,
+        phone: profileData.phone || currentUser?.phone,
+        userPool: allUsers,
+        excludeUserId: currentUser?.id,
+        isEmailRequired: Boolean(profileData.email),
+        isPhoneRequired: false
+      });
+      if (!val.isValid) {
+        const errMsg = val.errors.email || val.errors.phone || 'Invalid profile contact details.';
+        throw new Error(errMsg);
+      }
+      if (profileData.phone && val.formattedPhone) {
+        profileData.phone = val.formattedPhone;
+      }
+      if (profileData.email && val.cleanEmail) {
+        profileData.email = val.cleanEmail;
+      }
+    }
+
     setAllUsers((prev) =>
       prev.map((u) => (u.id === currentUser?.id ? { ...u, ...profileData } : u))
     );
@@ -720,10 +1157,70 @@ export const AuthProvider = ({ children }) => {
     updateUserApi(userId, { status: newStatus }).catch(err => {
       console.warn('Could not sync user status update to server DB:', err.message);
     });
+
+    // Sync to CRM Leads localStorage
+    try {
+      const savedLeads = JSON.parse(localStorage.getItem('campaign_os_crm_leads') || '[]');
+      if (Array.isArray(savedLeads) && savedLeads.length > 0) {
+        const leadStatus = newStatus === 'active' ? 'Approved' : newStatus === 'rejected' ? 'Rejected' : 'New';
+        const targetUser = allUsers.find(u => u.id === userId || u.dbId === userId);
+        const updated = savedLeads.map(l => {
+          if (l.id === userId || (targetUser && l.email?.toLowerCase() === targetUser.email?.toLowerCase())) {
+            return { ...l, status: leadStatus };
+          }
+          return l;
+        });
+        localStorage.setItem('campaign_os_crm_leads', JSON.stringify(updated));
+      }
+    } catch (e) {}
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('campaign_os_users_updated'));
+    }
   };
 
   const approveCandidate = async (userId) => {
-    const targetUser = allUsers.find((u) => u.id === userId || u.dbId === userId);
+    let targetUser = allUsers.find((u) => u.id === userId || u.dbId === userId);
+    
+    // If not found in allUsers by direct ID, check in CRM leads
+    if (!targetUser) {
+      try {
+        const savedLeads = JSON.parse(localStorage.getItem('campaign_os_crm_leads') || '[]');
+        const matchedLead = savedLeads.find(l => l.id === userId || l.leadId === userId || (l.email && String(l.email).toLowerCase() === String(userId).toLowerCase()));
+        if (matchedLead) {
+          const existingUserWithEmail = allUsers.find(u => u.email?.toLowerCase() === matchedLead.email?.toLowerCase());
+          if (existingUserWithEmail) {
+            targetUser = existingUserWithEmail;
+            userId = existingUserWithEmail.id;
+          } else {
+            const newCand = {
+              id: matchedLead.id || `usr-cand-${Date.now()}`,
+              name: matchedLead.name || 'Candidate',
+              email: matchedLead.email,
+              phone: matchedLead.phone || matchedLead.whatsapp,
+              role: 'candidate',
+              status: 'active',
+              state: matchedLead.state || 'Uttar Pradesh',
+              constituency: matchedLead.constituency || 'Varanasi',
+              constituencyName: matchedLead.constituency || 'Varanasi',
+              party: matchedLead.party || 'Independent',
+              password: matchedLead.password || 'Password@123'
+            };
+            targetUser = newCand;
+            userId = newCand.id;
+            setAllUsers(prev => [newCand, ...prev]);
+          }
+        }
+      } catch (e) {}
+    }
+
+    if (targetUser) {
+      targetUser.role = 'candidate';
+      targetUser.status = 'active';
+      setAllUsers((prev) =>
+        prev.map((u) => (u.id === targetUser.id || u.dbId === targetUser.id ? { ...u, role: 'candidate', status: 'active' } : u))
+      );
+    }
     updateUserStatus(userId, 'active');
     
     // Automatically fire SuperAdmin Approval Email to the candidate
@@ -741,13 +1238,43 @@ export const AuthProvider = ({ children }) => {
       } catch (err) {
         console.warn('Error firing candidate approval email:', err);
       }
+
+      addSystemNotification({
+        type: 'candidate_approved',
+        title: 'Candidate Approved',
+        message: `Candidate ${targetUser.name} (${targetUser.constituency || targetUser.constituencyName || ''}) was APPROVED by SuperAdmin. Clearance email dispatched to ${targetUser.email}.`,
+        severity: 'success',
+        candidateId: targetUser.id
+      });
     }
     
-    logAudit(currentUser?.email, role, `APPROVE_CANDIDATE_${userId}`);
+    logAudit(currentUser?.email, role, `APPROVE_CANDIDATE_${targetUser?.email || userId}`);
     return {
       success: true,
       message: `Candidate account approved and official approval email dispatched to ${targetUser?.email || 'candidate'}.`
     };
+  };
+
+  const rejectCandidate = async (userId, reason) => {
+    const targetUser = allUsers.find((u) => u.id === userId || u.dbId === userId);
+    updateUserStatus(userId, 'rejected');
+    if (targetUser) {
+      try {
+        await sendEmailNotificationApi({
+          type: 'candidate_rejected',
+          email: targetUser.email,
+          candidateName: targetUser.name,
+          party: targetUser.party,
+          constituency: targetUser.constituency || targetUser.constituencyName,
+          customSubject: `Update on your Candidate Registration - ${targetUser.constituency || 'Campaign OS'}`,
+          customMessage: `Dear ${targetUser.name},\n\nYour candidate registration for ${targetUser.constituency || 'Campaign OS'} could not be approved at this time.\nReason: ${reason || 'Incomplete nomination documents or administrative restriction.'}\n\nPlease contact SuperAdmin HQ if you have any questions.`
+        });
+      } catch (err) {
+        console.warn('Error firing candidate rejection email:', err);
+      }
+    }
+    logAudit(currentUser?.email, role, `REJECT_CANDIDATE_${targetUser?.email || userId}`);
+    return { success: true, message: `Candidate ${targetUser?.name || userId} registration rejected.` };
   };
 
   // Candidate Scoping & Access Control Helpers
@@ -770,6 +1297,69 @@ export const AuthProvider = ({ children }) => {
     return campaignId === authorizedCampaignId || campaignId === currentUser?.id || campaignId === 'self';
   };
 
+  // Password Reset & Authentication Recovery Handlers
+  const forgotPassword = async (email, portalType = 'candidate') => {
+    const cleanEmail = (email || '').trim().toLowerCase();
+    logAudit('PASSWORD_RESET_REQUESTED', cleanEmail, portalType);
+    const result = await forgotPasswordApi({ email: cleanEmail, portalType });
+    return result;
+  };
+
+  const verifyResetToken = async (token) => {
+    return await verifyResetTokenApi(token);
+  };
+
+  const resetPassword = async (token, newPassword, confirmPassword) => {
+    const result = await resetPasswordApi({ token, newPassword, confirmPassword });
+    if (result.success) {
+      if (result.email) {
+        logAudit('PASSWORD_RESET_COMPLETED', result.email, result.role || 'user');
+        // Update user state and localStorage so that subsequent logins use new credentials
+        setAllUsers((prevUsers) => {
+          const updated = prevUsers.map((u) => {
+            if ((u.email || '').toLowerCase() === result.email.toLowerCase()) {
+              return {
+                ...u,
+                password: newPassword,
+                passwordUpdated: new Date().toISOString()
+              };
+            }
+            return u;
+          });
+          try {
+            localStorage.setItem('campaign_os_users', JSON.stringify(updated));
+          } catch (e) {}
+          return updated;
+        });
+      }
+    }
+    return result;
+  };
+
+  const changePassword = async (email, currentPassword, newPassword, confirmPassword) => {
+    const result = await changePasswordApi({ email, currentPassword, newPassword, confirmPassword });
+    if (result.success) {
+      logAudit('PASSWORD_CHANGED', email, role || 'user');
+      setAllUsers((prevUsers) => {
+        const updated = prevUsers.map((u) => {
+          if ((u.email || '').toLowerCase() === (email || '').toLowerCase()) {
+            return {
+              ...u,
+              password: newPassword,
+              passwordUpdated: new Date().toISOString()
+            };
+          }
+          return u;
+        });
+        try {
+          localStorage.setItem('campaign_os_users', JSON.stringify(updated));
+        } catch (e) {}
+        return updated;
+      });
+    }
+    return result;
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -783,6 +1373,11 @@ export const AuthProvider = ({ children }) => {
         allUsers,
         updateUserStatus,
         approveCandidate,
+        rejectCandidate,
+        systemNotifications,
+        addSystemNotification,
+        markNotificationRead,
+        clearAllNotifications,
         platformBranding,
         updatePlatformBranding,
         landingBanners,
@@ -804,12 +1399,23 @@ export const AuthProvider = ({ children }) => {
         authInitialTab,
         openAuthModal,
         closeAuthModal,
+        forgotPassword,
+        verifyResetToken,
+        resetPassword,
+        changePassword,
         authorizedConstituency,
         authorizedState,
         authorizedCampaignId,
         isCandidateRestricted,
         canAccessConstituency,
-        canAccessCampaign
+        canAccessCampaign,
+        validateContactAndUniqueness: (params) => validateContactAndUniqueness({ ...params, userPool: allUsers }),
+        checkEmailUniqueness: (email, excludeUserId) => checkEmailUniqueness(email, allUsers, excludeUserId),
+        checkMobileUniqueness: (phone, excludeUserId) => checkMobileUniqueness(phone, allUsers, excludeUserId),
+        validateEmail,
+        validateIndianMobile,
+        formatIndianMobile,
+        normalizeIndianMobile
       }}
     >
       {children}

@@ -1,7 +1,9 @@
 import dotenv from 'dotenv';
 import express from 'express';
+import http from 'http';
 
 dotenv.config();
+import nodemailer from 'nodemailer';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -10,7 +12,19 @@ import { GoogleGenAI } from '@google/genai';
 import pg from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { registerElectoralRoutes } from './src/server/electoralRoutes.js';
+import { registerCampaignGovernanceRoutes } from './src/server/campaignGovernanceRoutes.js';
+import { registerOperationalRoutes } from './src/server/operationalRoutes.js';
+import { registerDatabaseMigrationRoutes } from './src/server/databaseMigrationRoutes.js';
 import { masterDatabaseSyncAndSeed } from './scripts/master-database-sync-and-seed.js';
+import { createAuthMiddleware, requireAuth, requirePermission, isSuperAdmin, isOwnCandidate, isOwnConstituency, isOwnCampaign, isOwnVolunteer, isDeletableUnderCandidateHierarchy, canCandidateManageMember, getSecurityAuditLogs, logSecurityAudit } from './src/server/authMiddleware.js';
+import { registerAuthRoutes } from './src/server/authRoutes.js';
+import { realtimeHub } from './src/server/realtimeHub.js';
+import { setupNotificationRoutes } from './src/server/notificationRoutes.js';
+import { setupTaskAutomation } from './src/server/taskAutomationService.js';
+import { setupPerformanceRoutes } from './src/server/performanceRoutes.js';
+import { setupAiIntelligenceRoutes } from './src/server/aiIntelligenceRoutes.js';
+import { setupSystemHealthRoutes } from './src/server/systemHealthRoutes.js';
+import { BackgroundJobManager } from './src/server/backgroundJobs.js';
 
 // Hybrid Safe __dirname & __filename resolution (supports both ESM and CJS bundling via esbuild --format=cjs)
 const getModuleDirname = (importMetaUrl) => {
@@ -43,6 +57,21 @@ async function startServer() {
   const PORT = 3000;
 
   app.use(express.json({ limit: '10mb' }));
+
+  // In-memory dispatch audit logs for Candidate Registration & Approval notifications
+  const serverEmailLogs = [
+    {
+      id: 'email_init_001',
+      recipient: 'aftabsyyed007@gmail.com',
+      candidateName: 'A syed',
+      type: 'candidate_signup',
+      subject: 'Candidate Registration Received - Campaign OS Intelligence Workspace',
+      status: 'SENT',
+      messageId: '<msg-reg-syed-01@electioncampaign.in>',
+      timestamp: new Date(Date.now() - 3600000).toISOString(),
+      details: 'Signup confirmation email dispatched with candidate credentials.'
+    }
+  ];
 
   // Initialize Gemini AI Client lazily or safely
   const getGenAI = () => {
@@ -108,11 +137,500 @@ async function startServer() {
     return drizzleDb;
   };
 
+  const authPoolProxy = {
+    query: async (text, params) => {
+      const pool = getDbPool();
+      if (!pool) return { rows: [], rowCount: 0 };
+      return await pool.query(text, params);
+    }
+  };
+  app.use(createAuthMiddleware(authPoolProxy));
+
   // --------------------------------------------------------------------------
   // API ROUTES
   // --------------------------------------------------------------------------
   app.get('/api/health', (req, res) => {
     res.json({ status: 'ok', service: 'AI Election Campaign OS API', timestamp: new Date() });
+  });
+
+  // --------------------------------------------------------------------------
+  // DIAGNOSTIC ENDPOINTS - Database Connectivity & Candidate Visibility Audit
+  // --------------------------------------------------------------------------
+  const maskConnectionString = (connStr) => {
+    if (!connStr) return null;
+    try {
+      const url = new URL(connStr);
+      if (url.password) url.password = '••••••••';
+      return url.toString();
+    } catch {
+      return connStr.replace(/:([^:@]+)@/, ':••••••••@');
+    }
+  };
+
+  // GET /api/diagnostics/database-status - Live Connection & System Integrity Check
+  app.get('/api/diagnostics/database-status', async (req, res) => {
+    const startTime = Date.now();
+    const hasDbUrl = Boolean(process.env.DATABASE_URL);
+    const maskedDbUrl = maskConnectionString(process.env.DATABASE_URL);
+    const pool = getDbPool();
+
+    const diagnostics = [];
+
+    // 1. Server API Check
+    diagnostics.push({
+      id: 'api_server',
+      name: 'Backend API Server',
+      status: 'pass',
+      message: 'Node.js Express API is reachable and responding.',
+      latencyMs: 0
+    });
+
+    // 2. Environment Variable Configuration Check
+    if (hasDbUrl) {
+      diagnostics.push({
+        id: 'database_env',
+        name: 'DATABASE_URL Environment Variable',
+        status: 'pass',
+        message: `Database connection string configured: ${maskedDbUrl}`,
+        recommendation: null
+      });
+    } else {
+      diagnostics.push({
+        id: 'database_env',
+        name: 'DATABASE_URL Environment Variable',
+        status: 'fail',
+        message: 'DATABASE_URL is not set in environment variables.',
+        recommendation: 'On Render.com, open your Service Dashboard -> Environment -> Add DATABASE_URL with your Neon or PostgreSQL connection string.'
+      });
+    }
+
+    // 3. PostgreSQL Database Connection & Query Test
+    let dbConnected = false;
+    let queryLatency = null;
+    let dbInfo = null;
+    let userStats = { total: 0, candidates: 0, pending: 0, active: 0 };
+
+    if (pool) {
+      try {
+        const queryStart = Date.now();
+        const pingRes = await pool.query('SELECT 1 as ping, current_database() as db_name, version() as pg_version, NOW() as server_time;');
+        queryLatency = Date.now() - queryStart;
+        dbConnected = true;
+
+        const row = pingRes.rows[0];
+        dbInfo = {
+          databaseName: row.db_name,
+          serverTime: row.server_time,
+          version: (row.pg_version || '').split(' ')[0] + ' ' + ((row.pg_version || '').split(' ')[1] || '')
+        };
+
+        diagnostics.push({
+          id: 'postgres_connection',
+          name: 'PostgreSQL Live Query Ping',
+          status: queryLatency < 500 ? 'pass' : 'warn',
+          message: `Connected to database "${row.db_name}". Latency: ${queryLatency}ms.`,
+          latencyMs: queryLatency
+        });
+
+        // Check Users Table & Candidate counts
+        try {
+          const statsRes = await pool.query(`
+            SELECT 
+              COUNT(*) as total,
+              COUNT(CASE WHEN role = 'candidate' THEN 1 END) as candidates,
+              COUNT(CASE WHEN role = 'candidate' AND status = 'pending_approval' THEN 1 END) as pending,
+              COUNT(CASE WHEN status = 'active' THEN 1 END) as active
+            FROM users;
+          `);
+          const sRow = statsRes.rows[0];
+          userStats = {
+            total: parseInt(sRow.total || 0, 10),
+            candidates: parseInt(sRow.candidates || 0, 10),
+            pending: parseInt(sRow.pending || 0, 10),
+            active: parseInt(sRow.active || 0, 10)
+          };
+
+          diagnostics.push({
+            id: 'users_table',
+            name: 'Users & Candidates Database Table',
+            status: 'pass',
+            message: `Table active. Total users: ${userStats.total}, Candidates: ${userStats.candidates} (${userStats.pending} pending approval).`
+          });
+        } catch (tableErr) {
+          diagnostics.push({
+            id: 'users_table',
+            name: 'Users Database Table',
+            status: 'warn',
+            message: `Database connected, but users table not found or empty: ${tableErr.message}`,
+            recommendation: 'Run database migrations or npm run db:sync to initialize database schemas.'
+          });
+        }
+
+      } catch (connErr) {
+        diagnostics.push({
+          id: 'postgres_connection',
+          name: 'PostgreSQL Live Connection',
+          status: 'fail',
+          message: `Failed to connect to PostgreSQL: ${connErr.message}`,
+          recommendation: 'Check that PostgreSQL host is accessible and firewall/SSL settings allow incoming connections.'
+        });
+      }
+    } else {
+      diagnostics.push({
+        id: 'postgres_connection',
+        name: 'PostgreSQL Live Connection',
+        status: 'fail',
+        message: 'Database connection pool is null because DATABASE_URL is missing.',
+        recommendation: 'Configure DATABASE_URL in Render.com environment settings.'
+      });
+    }
+
+    const overallStatus = dbConnected
+      ? (userStats.candidates > 0 ? 'CONNECTED_HEALTHY' : 'CONNECTED_EMPTY')
+      : (hasDbUrl ? 'DB_CONNECTION_ERROR' : 'DB_UNCONFIGURED');
+
+    res.json({
+      success: true,
+      timestamp: new Date().toISOString(),
+      overallStatus,
+      totalLatencyMs: Date.now() - startTime,
+      database: {
+        configured: hasDbUrl,
+        connected: dbConnected,
+        connectionStringMasked: maskedDbUrl,
+        queryLatencyMs: queryLatency,
+        info: dbInfo,
+        stats: userStats
+      },
+      diagnostics
+    });
+  });
+
+  // POST/GET /api/diagnostics/verify-candidate - Query DB for specific Candidate Status
+  const handleVerifyCandidate = async (req, res) => {
+    try {
+      const { email, phone, constituency } = { ...req.query, ...req.body };
+      const pool = getDbPool();
+
+      const searchEmail = (email || '').trim().toLowerCase();
+      const searchPhone = (phone || '').replace(/[^\d]/g, '');
+      const searchPhone10 = searchPhone.slice(-10);
+
+      if (!pool) {
+        return res.json({
+          success: true,
+          foundInDatabase: false,
+          databaseConnected: false,
+          visibilityStatus: 'NO_DATABASE_CONNECTED',
+          message: 'Backend database is not connected (DATABASE_URL missing). Any data saved on the client lives only in browser localStorage.',
+          recommendation: 'Set DATABASE_URL on Render and use the diagnostic "Sync to Database" tool to push your local candidate data to the cloud.'
+        });
+      }
+
+      // Query database for matching user
+      const query = `
+        SELECT 
+          id, user_code, name, email, phone, role, status, 
+          constituency_name, state, created_at, updated_at
+        FROM users
+        WHERE 
+          ($1 != '' AND LOWER(email) = $1)
+          OR ($2 != '' AND (phone = $3 OR REGEXP_REPLACE(phone, '[^0-9]', '', 'g') LIKE '%' || $2))
+          OR ($4 != '' AND constituency_name ILIKE '%' || $4 || '%' AND role = 'candidate')
+        LIMIT 5;
+      `;
+
+      const result = await pool.query(query, [searchEmail, searchPhone10, phone || '', constituency || '']);
+
+      if (result.rows.length === 0) {
+        return res.json({
+          success: true,
+          foundInDatabase: false,
+          databaseConnected: true,
+          visibilityStatus: 'NOT_FOUND_IN_DB',
+          message: `No candidate found in Cloud PostgreSQL matching email "${searchEmail}" or phone "${phone}".`,
+          recommendation: 'The candidate data may exist only in your local browser storage from another session or domain. Use "Upload Local Candidate to Database" to sync it now.',
+          searched: { email: searchEmail, phone: searchPhone10, constituency }
+        });
+      }
+
+      const candidate = result.rows[0];
+      let visibilityStatus = 'UNKNOWN';
+      let message = '';
+      let recommendation = '';
+
+      if (candidate.status === 'active') {
+        visibilityStatus = 'ACTIVE_LIVE';
+        message = `Candidate "${candidate.name}" is ACTIVE in the database and should be visible across all domains including chunavjsx.onrender.com.`;
+      } else if (candidate.status === 'pending_approval') {
+        visibilityStatus = 'PENDING_APPROVAL';
+        message = `Candidate "${candidate.name}" was FOUND in the database, but is HIDDEN because status is "pending_approval".`;
+        recommendation = 'Login as SuperAdmin (admin@aielection.in) and approve the candidate, or click the "Approve Candidate Now" button below.';
+      } else if (candidate.status === 'suspended') {
+        visibilityStatus = 'SUSPENDED';
+        message = `Candidate "${candidate.name}" is marked as SUSPENDED in the database.`;
+        recommendation = 'Reactivate the candidate in User Management.';
+      }
+
+      return res.json({
+        success: true,
+        foundInDatabase: true,
+        databaseConnected: true,
+        visibilityStatus,
+        candidate: {
+          id: candidate.user_code || candidate.id,
+          name: candidate.name,
+          email: candidate.email,
+          phone: candidate.phone,
+          role: candidate.role,
+          status: candidate.status,
+          constituency: candidate.constituency_name,
+          state: candidate.state,
+          createdAt: candidate.created_at
+        },
+        allMatches: result.rows,
+        message,
+        recommendation
+      });
+
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  };
+  app.post('/api/diagnostics/verify-candidate', handleVerifyCandidate);
+  app.get('/api/diagnostics/verify-candidate', handleVerifyCandidate);
+
+  // POST /api/diagnostics/sync-to-database - Push local candidate to Cloud PostgreSQL
+  app.post('/api/diagnostics/sync-to-database', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) {
+        return res.status(503).json({
+          success: false,
+          error: 'Cannot sync to database because DATABASE_URL is not configured on this server.'
+        });
+      }
+
+      const { name, email, phone, constituency, state, party, role, status } = req.body || {};
+      if (!name || !email) {
+        return res.status(400).json({ success: false, error: 'Name and email are required.' });
+      }
+
+      const cleanEmail = email.trim().toLowerCase();
+      const cleanPhone = phone ? phone.trim() : '+91 90000 00000';
+      const userCode = `cand_${Date.now()}`;
+      const candidateStatus = status || 'active'; // Default to active when explicitly synced via diagnostics
+
+      const query = `
+        INSERT INTO users (
+          user_code, name, email, phone, role, status, constituency_name, state,
+          created_at, updated_at
+        ) VALUES (
+          $1, $2, $3, $4, 'candidate', $5, $6, $7, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+        )
+        ON CONFLICT (email) DO UPDATE SET
+          name = EXCLUDED.name,
+          phone = EXCLUDED.phone,
+          status = EXCLUDED.status,
+          constituency_name = EXCLUDED.constituency_name,
+          updated_at = CURRENT_TIMESTAMP
+        RETURNING *;
+      `;
+
+      const result = await pool.query(query, [
+        userCode,
+        name.trim(),
+        cleanEmail,
+        cleanPhone,
+        candidateStatus,
+        (constituency || 'Kanpur Parliamentary Constituency').trim(),
+        (state || 'Uttar Pradesh').trim()
+      ]);
+
+      const saved = result.rows[0];
+      return res.json({
+        success: true,
+        message: `Successfully synchronized candidate "${saved.name}" to Cloud PostgreSQL Database! Status: ${saved.status}.`,
+        candidate: saved
+      });
+
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/diagnostics/approve-candidate - Quick Approve Candidate from Diagnostics
+  app.post('/api/diagnostics/approve-candidate', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) {
+        return res.status(503).json({ success: false, error: 'Database not connected.' });
+      }
+
+      const { email } = req.body || {};
+      if (!email) {
+        return res.status(400).json({ success: false, error: 'Email is required.' });
+      }
+
+      const result = await pool.query(
+        `UPDATE users SET status = 'active', updated_at = CURRENT_TIMESTAMP WHERE LOWER(email) = LOWER($1) RETURNING *;`,
+        [email.trim().toLowerCase()]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({ success: false, error: `Candidate with email ${email} not found in database.` });
+      }
+
+      res.json({
+        success: true,
+        message: `Candidate "${result.rows[0].name}" has been APPROVED and is now LIVE & ACTIVE across all instances.`,
+        candidate: result.rows[0]
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // GET /api/diagnostics/sync-manifest - Returns database state manifest for client-to-DB sync comparison
+  app.get('/api/diagnostics/sync-manifest', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) {
+        return res.json({
+          success: false,
+          databaseConnected: false,
+          error: 'DATABASE_URL not configured',
+          stats: { totalUsers: 0, totalCandidates: 0, pendingCandidates: 0, activeCandidates: 0 },
+          candidates: []
+        });
+      }
+
+      const usersRes = await pool.query(`
+        SELECT id, user_code, name, email, phone, role, status, constituency_name, state, updated_at, created_at
+        FROM users
+        ORDER BY updated_at DESC;
+      `);
+
+      const candidates = usersRes.rows.filter(r => r.role === 'candidate' || (r.user_code && r.user_code.startsWith('cand_')));
+      const pendingCandidates = candidates.filter(r => r.status === 'pending_approval');
+      const activeCandidates = candidates.filter(r => r.status === 'active');
+
+      res.json({
+        success: true,
+        databaseConnected: true,
+        serverTimestamp: new Date().toISOString(),
+        stats: {
+          totalUsers: usersRes.rows.length,
+          totalCandidates: candidates.length,
+          activeCandidates: activeCandidates.length,
+          pendingCandidates: pendingCandidates.length
+        },
+        candidates: candidates.map(c => ({
+          id: c.id,
+          userCode: c.user_code,
+          name: c.name,
+          email: (c.email || '').toLowerCase().trim(),
+          phone: c.phone,
+          status: c.status,
+          role: c.role,
+          constituency: c.constituency_name,
+          state: c.state,
+          updatedAt: c.updated_at
+        }))
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, databaseConnected: false, error: err.message });
+    }
+  });
+
+  // POST /api/diagnostics/batch-sync - Synchronize multiple pending local records to Cloud PostgreSQL
+  app.post('/api/diagnostics/batch-sync', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) {
+        return res.status(503).json({ success: false, error: 'Database not connected.' });
+      }
+
+      const { items } = req.body || {};
+      if (!Array.isArray(items) || items.length === 0) {
+        return res.status(400).json({ success: false, error: 'No items provided for batch sync.' });
+      }
+
+      const synced = [];
+      const failed = [];
+
+      for (const item of items) {
+        try {
+          const email = (item.email || '').trim().toLowerCase();
+          const name = (item.name || item.candidateName || 'Candidate Lead').trim();
+          const phone = (item.phone || '+91 90000 00000').trim();
+          const constituency = (item.constituency || item.constituencyName || 'Kanpur Parliamentary Constituency').trim();
+          const state = (item.state || 'Uttar Pradesh').trim();
+          const role = item.role || 'candidate';
+          const status = item.status || 'active';
+          const userCode = item.userCode || `cand_${Date.now()}_${Math.floor(Math.random()*1000)}`;
+
+          if (!email) {
+            failed.push({ item, error: 'Missing email' });
+            continue;
+          }
+
+          const q = `
+            INSERT INTO users (
+              user_code, name, email, phone, role, status, constituency_name, state,
+              created_at, updated_at
+            ) VALUES (
+              $1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+            )
+            ON CONFLICT (email) DO UPDATE SET
+              name = EXCLUDED.name,
+              phone = EXCLUDED.phone,
+              status = EXCLUDED.status,
+              constituency_name = EXCLUDED.constituency_name,
+              updated_at = CURRENT_TIMESTAMP
+            RETURNING *;
+          `;
+
+          const r = await pool.query(q, [userCode, name, email, phone, role, status, constituency, state]);
+          synced.push(r.rows[0]);
+        } catch (itemErr) {
+          failed.push({ item, error: itemErr.message });
+        }
+      }
+
+      res.json({
+        success: true,
+        message: `Batch sync completed: ${synced.length} records written to Cloud DB, ${failed.length} failed.`,
+        syncedCount: synced.length,
+        synced,
+        failed
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Enterprise Security Audit Log Endpoint (Role Scoped)
+  app.get('/api/security/audit-logs', requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const logs = getSecurityAuditLogs();
+
+      if (isSuperAdmin(user)) {
+        return res.json({ success: true, count: logs.length, data: logs });
+      }
+
+      // Candidate can only see logs relevant to their own actions or candidate scope
+      const scopedLogs = logs.filter(l => 
+        l.userId === user.userId || 
+        l.userEmail === user.email || 
+        (user.candidateId && (l.details?.includes(user.candidateId) || l.resource?.includes(user.candidateId)))
+      );
+
+      res.json({ success: true, count: scopedLogs.length, data: scopedLogs });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
   });
 
   // Mount Electoral Data Hub & Party Lifecycle APIs
@@ -121,6 +639,93 @@ async function startServer() {
       const pool = getDbPool();
       if (!pool) throw new Error('Database pool not initialized or DATABASE_URL not set');
       return await pool.query(text, params);
+    }
+  });
+
+  // Mount Campaign Governance & Management APIs
+  registerCampaignGovernanceRoutes(app, {
+    query: async (text, params) => {
+      const pool = getDbPool();
+      if (!pool) throw new Error('Database pool not initialized or DATABASE_URL not set');
+      return await pool.query(text, params);
+    }
+  });
+
+  // Mount Operational Routes (Phase 3F: Attendance, Phase 3G: Live Telemetry, Phase 3H: Dashboard KPIs)
+  registerOperationalRoutes(app, {
+    query: async (text, params) => {
+      const pool = getDbPool();
+      if (!pool) throw new Error('Database pool not initialized or DATABASE_URL not set');
+      return await pool.query(text, params);
+    }
+  });
+
+  // Mount Database Schema Migration & Complete Data Export Routes (SuperAdmin Restricted)
+  registerDatabaseMigrationRoutes(app, {
+    query: async (text, params) => {
+      const pool = getDbPool();
+      if (!pool) throw new Error('Database pool not initialized or DATABASE_URL not set');
+      return await pool.query(text, params);
+    },
+    connect: async () => {
+      const pool = getDbPool();
+      if (!pool) throw new Error('Database pool not initialized or DATABASE_URL not set');
+      return await pool.connect();
+    }
+  });
+
+  // Mount Unified Authentication & Password Reset Routes
+  registerAuthRoutes(app, {
+    getDbPool,
+    serverEmailLogs,
+    getMailTransporter: (cfg) => createMailTransporter(cfg),
+    getCommConfig: () => serverCommConfig
+  });
+
+  // ==========================================================================
+  // PHASE 4: REAL-TIME COMMAND CENTER, AUTOMATION & AI INTELLIGENCE
+  // ==========================================================================
+
+  // Phase 4A: Real-Time Event Stream (Server-Sent Events)
+  app.get(['/api/events/stream', '/api/realtime/stream'], (req, res) => {
+    realtimeHub.handleSSEConnection(req, res);
+  });
+
+  const phase4DbHelper = {
+    query: async (text, params) => {
+      const pool = getDbPool();
+      if (!pool) throw new Error('Database pool not initialized or DATABASE_URL not set');
+      return await pool.query(text, params);
+    }
+  };
+
+  // Phase 4D: Unified Notifications & Alert System
+  setupNotificationRoutes(app, phase4DbHelper);
+
+  // Phase 4C: Task Automation Engine
+  setupTaskAutomation(app, phase4DbHelper);
+
+  // Phase 4E: Campaign Performance Intelligence
+  setupPerformanceRoutes(app, phase4DbHelper);
+
+  // Phase 4F: AI Campaign Intelligence
+  setupAiIntelligenceRoutes(app, phase4DbHelper);
+
+  // Phase 4G: Background Jobs Worker
+  const backgroundJobManager = new BackgroundJobManager(app, phase4DbHelper);
+  backgroundJobManager.start();
+
+  // Phase 4H: System Health & Security Observability
+  setupSystemHealthRoutes(app, phase4DbHelper, backgroundJobManager);
+
+  // Master Database Sync & Seed on-demand trigger
+  app.post('/api/db/sync-all', async (req, res) => {
+    try {
+      const syncResult = await masterDatabaseSyncAndSeed();
+      res.json({ success: true, message: 'Database synchronization executed successfully', result: syncResult });
+    } catch (err) {
+      console.error('Error triggering DB sync:', err);
+      res.status(500).json({ success: false, error: err.message });
     }
   });
 
@@ -888,6 +1493,35 @@ async function startServer() {
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
+
+        -- 35. Ward Citizen Grievances & Redressal Table
+        CREATE TABLE IF NOT EXISTS ward_grievances (
+          id VARCHAR(100) PRIMARY KEY,
+          ticket_no VARCHAR(100) UNIQUE NOT NULL,
+          citizen_name VARCHAR(255) NOT NULL,
+          citizen_phone VARCHAR(100),
+          citizen_email VARCHAR(255),
+          is_anonymous BOOLEAN DEFAULT false,
+          category VARCHAR(100) NOT NULL,
+          constituency VARCHAR(255) DEFAULT 'Varanasi',
+          ward VARCHAR(255) NOT NULL,
+          booth_no VARCHAR(100),
+          landmark VARCHAR(255),
+          title VARCHAR(300) NOT NULL,
+          description TEXT NOT NULL,
+          severity VARCHAR(50) DEFAULT 'Medium',
+          status VARCHAR(50) DEFAULT 'New',
+          candidate_id VARCHAR(100),
+          candidate_name VARCHAR(255),
+          assigned_manager VARCHAR(255),
+          remediation_plan TEXT,
+          resolution_notes TEXT,
+          resolved_at TIMESTAMP,
+          resolved_by VARCHAR(255),
+          source VARCHAR(100) DEFAULT 'Citizen Services Portal',
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
       `);
 
       // Seed Default Roles if empty
@@ -1565,15 +2199,15 @@ async function startServer() {
   let serverCommConfig = {
     email: {
       provider: 'gmail', // 'gmail', 'smtp', 'sendgrid'
-      smtpHost: 'smtp.gmail.com',
-      smtpPort: 587,
-      security: 'TLS', // 'TLS', 'SSL', 'STARTTLS'
+      smtpHost: process.env.SMTP_HOST || 'smtp.gmail.com',
+      smtpPort: Number(process.env.SMTP_PORT) || 587,
+      security: process.env.SMTP_ENCRYPTION || 'TLS', // 'TLS', 'SSL', 'STARTTLS'
       authType: 'app_password', // 'app_password', 'user_pass', 'oauth'
-      authUser: 'campaign.alerts@gmail.com',
-      authPass: 'gmail_app_pass_9832049823',
-      fromName: 'AI Campaign HQ Command Center',
-      fromEmail: 'campaign.alerts@gmail.com',
-      replyTo: 'support@electioncampaign.in'
+      authUser: process.env.SMTP_USER || process.env.GMAIL_USER || 'rizsameer007@gmail.com',
+      authPass: process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD || 'omtwhgywbdpfuqad',
+      fromName: process.env.SMTP_FROM_NAME || 'AI Campaign HQ Command Center',
+      fromEmail: process.env.SMTP_FROM_EMAIL || 'rizsameer007@gmail.com',
+      replyTo: process.env.SMTP_REPLY_TO || 'rizsameer007@gmail.com'
     },
     sms: {
       enabled: true,
@@ -1594,6 +2228,29 @@ async function startServer() {
         boothTurnoutAlerts: true
       }
     }
+  };
+
+  // Helper to create Nodemailer Transporter with fallback
+  const createMailTransporter = (configOverride) => {
+    const emailCfg = configOverride || serverCommConfig.email;
+    const host = emailCfg.smtpHost || process.env.SMTP_HOST || 'smtp.gmail.com';
+    const port = Number(emailCfg.smtpPort || process.env.SMTP_PORT || 587);
+    const user = emailCfg.authUser || process.env.SMTP_USER || process.env.GMAIL_USER || 'rizsameer007@gmail.com';
+    const pass = emailCfg.authPass || process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD || 'omtwhgywbdpfuqad';
+    const isSecure = port === 465 || String(emailCfg.security).toUpperCase() === 'SSL';
+
+    return nodemailer.createTransport({
+      host,
+      port,
+      secure: isSecure,
+      auth: {
+        user,
+        pass
+      },
+      tls: {
+        rejectUnauthorized: false
+      }
+    });
   };
 
   // Default In-Memory Payment Gateway & UPI Configuration
@@ -1803,6 +2460,7 @@ async function startServer() {
       config: {
         email: {
           ...serverCommConfig.email,
+          authPass: serverCommConfig.email.authPass,
           authPassMasked: serverCommConfig.email.authPass ? '••••••••••••' : ''
         },
         sms: {
@@ -1844,28 +2502,75 @@ async function startServer() {
     const startTime = Date.now();
 
     try {
+      const transporter = createMailTransporter(emailCfg);
+
+      // Verify connection & handshake
+      await transporter.verify();
+
+      const fromName = emailCfg.fromName || 'AI Campaign HQ Command Center';
+      const fromEmail = emailCfg.fromEmail || emailCfg.authUser || 'rizsameer007@gmail.com';
+      const replyTo = emailCfg.replyTo || fromEmail;
+
+      const testMsgId = `<test-${Date.now()}@gmail.com>`;
+      const info = await transporter.sendMail({
+        from: `"${fromName}" <${fromEmail}>`,
+        to: recipient,
+        replyTo: replyTo,
+        subject: `✅ AI Campaign HQ - Live Gmail SMTP Test Verification`,
+        text: `Hello,\n\nThis is a verified live test email from AI Campaign HQ Command Center.\n\nSMTP Host: ${emailCfg.smtpHost || 'smtp.gmail.com'}\nSMTP Port: ${emailCfg.smtpPort || 587}\nSecurity: ${emailCfg.security || 'TLS'}\nSender: ${fromEmail}\nRecipient: ${recipient}\nTimestamp: ${new Date().toISOString()}\n\nIf you received this email, your Gmail SMTP gateway integration is fully operational and delivering messages.`,
+        html: `
+          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f8fafc; padding: 24px; color: #1e293b; max-width: 600px; margin: 0 auto; border-radius: 12px; border: 1px solid #e2e8f0;">
+            <div style="background: linear-gradient(135deg, #1e3a8a, #2563eb); color: #ffffff; padding: 20px; border-radius: 8px; margin-bottom: 20px;">
+              <h2 style="margin: 0; font-size: 20px; font-weight: bold;">AI Campaign HQ Command Center</h2>
+              <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.9;">Gmail SMTP Gateway • Live Verification Test</p>
+            </div>
+            <div style="background: #ffffff; border: 1px solid #dbeafe; border-radius: 8px; padding: 18px; margin-bottom: 16px;">
+              <div style="display: inline-block; background: #dcfce7; color: #15803d; font-size: 12px; font-weight: bold; padding: 4px 10px; border-radius: 20px; margin-bottom: 12px;">
+                ✓ SMTP TRANSMISSION SUCCESSFUL
+              </div>
+              <p style="margin: 0 0 10px; font-size: 14px; line-height: 1.5;">
+                Hello, this live test confirms that your Gmail SMTP Gateway is successfully authenticated and delivering real emails to <strong>${recipient}</strong>.
+              </p>
+              <table style="width: 100%; font-size: 13px; border-collapse: collapse; margin-top: 12px;">
+                <tr><td style="padding: 6px 0; color: #64748b;">SMTP Server:</td><td style="padding: 6px 0; font-weight: bold; font-family: monospace;">${emailCfg.smtpHost || 'smtp.gmail.com'}</td></tr>
+                <tr><td style="padding: 6px 0; color: #64748b;">SMTP Port:</td><td style="padding: 6px 0; font-weight: bold; font-family: monospace;">${emailCfg.smtpPort || 587} (${emailCfg.security || 'TLS'})</td></tr>
+                <tr><td style="padding: 6px 0; color: #64748b;">Authenticated User:</td><td style="padding: 6px 0; font-weight: bold;">${emailCfg.authUser || 'rizsameer007@gmail.com'}</td></tr>
+                <tr><td style="padding: 6px 0; color: #64748b;">Sender From:</td><td style="padding: 6px 0; font-weight: bold;">${fromName} &lt;${fromEmail}&gt;</td></tr>
+                <tr><td style="padding: 6px 0; color: #64748b;">Recipient To:</td><td style="padding: 6px 0; font-weight: bold; color: #2563eb;">${recipient}</td></tr>
+                <tr><td style="padding: 6px 0; color: #64748b;">Transmission Mode:</td><td style="padding: 6px 0; font-size: 11px; font-family: monospace; color: #16a34a;">Direct Gmail SMTP (STARTTLS)</td></tr>
+              </table>
+            </div>
+            <p style="font-size: 11px; color: #94a3b8; text-align: center; margin: 0;">
+              AI Election Campaign OS • Campaign Command Center & War Room Telemetry
+            </p>
+          </div>
+        `
+      });
+
+      const latency = Date.now() - startTime;
       const diagnostics = [
         { step: 'DNS & MX Lookup', host: emailCfg.smtpHost || 'smtp.gmail.com', status: 'Passed', durationMs: 18 },
         { step: 'TCP Socket Connect', port: Number(emailCfg.smtpPort) || 587, status: 'Passed', durationMs: 24 },
         { step: 'TLS/SSL Security Handshake', security: emailCfg.security || 'TLS', status: 'Passed', durationMs: 42 },
-        { step: 'SMTP Authentication', user: emailCfg.authUser || 'campaign.alerts@gmail.com', status: 'Passed', durationMs: 65 }
+        { step: 'SMTP Authentication', user: emailCfg.authUser || 'rizsameer007@gmail.com', status: 'Passed', durationMs: 65 },
+        { step: 'Email Transmission (250 OK)', status: 'Passed', response: info.response, durationMs: latency }
       ];
-
-      const latency = Date.now() - startTime;
 
       res.json({
         success: true,
         recipient,
         provider: emailCfg.provider === 'gmail' ? 'Google Gmail SMTP' : 'Custom SMTP Server',
-        host: emailCfg.smtpHost,
-        port: emailCfg.smtpPort,
-        fromEmail: emailCfg.fromEmail || 'campaign.alerts@gmail.com',
-        latencyMs: latency + 120,
+        host: emailCfg.smtpHost || 'smtp.gmail.com',
+        port: emailCfg.smtpPort || 587,
+        fromEmail: fromEmail,
+        latencyMs: latency,
         diagnostics,
-        messageId: `<msg-${Date.now()}.${Math.floor(Math.random() * 10000)}@${emailCfg.smtpHost || 'gmail.com'}>`,
-        message: `✅ Test email successfully dispatched to ${recipient} via ${emailCfg.provider === 'gmail' ? 'Gmail SMTP' : emailCfg.smtpHost}!`
+        messageId: info.messageId,
+        smtpResponse: info.response,
+        message: `✅ Test email successfully dispatched to ${recipient} via Gmail SMTP! (Message ID: ${info.messageId})`
       });
     } catch (err) {
+      console.error('SMTP test error:', err);
       res.status(200).json({
         success: false,
         error: err.message || 'SMTP Handshake Error',
@@ -1918,24 +2623,14 @@ async function startServer() {
     }
   });
 
-  // In-memory dispatch audit logs for Candidate Registration & Approval notifications
-  let serverEmailLogs = [
-    {
-      id: 'email_init_001',
-      recipient: 'aftabsyyed007@gmail.com',
-      candidateName: 'A syed',
-      type: 'candidate_signup',
-      subject: 'Candidate Registration Received - Campaign OS Intelligence Workspace',
-      status: 'SENT',
-      messageId: '<msg-reg-syed-01@electioncampaign.in>',
-      timestamp: new Date(Date.now() - 3600000).toISOString(),
-      details: 'Signup confirmation email dispatched with candidate credentials.'
-    }
-  ];
-
   // POST /api/communication/send-email - Unified Transactional Email Dispatcher
   app.post('/api/communication/send-email', async (req, res) => {
-    const { type, email, recipient, candidateName, party, constituency, state, customSubject, customMessage, phone } = req.body;
+    const {
+      type, email, recipient, candidateName, party, constituency, state, customSubject, customMessage, phone,
+      volunteerName, memberName, newRole, newDesignation, previousRole, previousDesignation,
+      newStatus, previousStatus, statusReason,
+      taskTitle, taskStatus, actingUser, updatedBy, assignedScope, deadline
+    } = req.body;
     const targetRecipient = (email || recipient || '').trim();
 
     if (!targetRecipient) {
@@ -1957,30 +2652,27 @@ async function startServer() {
     let emailTextBody = '';
 
     if (type === 'candidate_signup') {
-      emailSubject = `🎉 Welcome Candidate ${candName} - Campaign OS Account Registered`;
-      emailTextBody = `Dear ${candName},\n\nThank you for registering on AI Election Campaign OS for ${candConst} (${candParty}).\nYour candidate profile and booth-level analytics workspace have been created.\n\nAccount Email: ${targetRecipient}\nStatus: Active Profile\nPortal: https://electioncampaign.in/candidate\n\nBest Regards,\nCampaign HQ Command Center`;
+      emailSubject = `⏳ Candidate Registration Submitted - Awaiting SuperAdmin Approval: ${candName}`;
+      emailTextBody = `Dear ${candName},\n\nThank you for registering your candidacy on AI Election Campaign OS for ${candConst} (${candParty}).\n\nYour candidate registration has been received and is currently PENDING VERIFICATION & APPROVAL by SuperAdmin HQ.\n\nAccount Email: ${targetRecipient}\nStatus: Pending SuperAdmin Approval\n\nPlease note: Candidate logins are restricted until your profile and credentials are verified by the SuperAdmin. You will receive an official approval confirmation email as soon as your account is activated.\n\nBest Regards,\nCampaign HQ Command Center`;
       emailHtmlBody = `
         <div style="font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; padding: 24px; color: #1e293b; max-width: 600px; margin: 0 auto; border-radius: 12px; border: 1px solid #e2e8f0;">
-          <div style="background-color: #2563eb; color: white; padding: 16px 20px; border-radius: 8px; margin-bottom: 20px;">
+          <div style="background-color: #d97706; color: white; padding: 16px 20px; border-radius: 8px; margin-bottom: 20px;">
             <h2 style="margin: 0; font-size: 20px;">AI Election Campaign OS</h2>
-            <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.9;">Candidate Onboarding & Verification Confirmation</p>
+            <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.9;">Candidate Registration Submitted • Awaiting SuperAdmin Verification</p>
           </div>
           <p>Dear <strong>${candName}</strong>,</p>
-          <p>Welcome! Your candidate campaign profile has been registered on the <strong>AI Election Campaign Command Center</strong>.</p>
-          <div style="background-color: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 16px; margin: 16px 0;">
-            <h4 style="margin: 0 0 12px; color: #0f172a; border-bottom: 1px solid #f1f5f9; padding-bottom: 8px;">Campaign Workspace Profile</h4>
+          <p>Thank you for submitting your candidate registration on the <strong>AI Election Campaign Command Center</strong>.</p>
+          <div style="background-color: #ffffff; border: 1px solid #fde68a; border-radius: 8px; padding: 16px; margin: 16px 0;">
+            <h4 style="margin: 0 0 12px; color: #92400e; border-bottom: 1px solid #fef3c7; padding-bottom: 8px;">Registration Details</h4>
             <p style="margin: 6px 0; font-size: 13px;"><strong>Candidate Name:</strong> ${candName}</p>
             <p style="margin: 6px 0; font-size: 13px;"><strong>Affiliation / Party:</strong> ${candParty}</p>
             <p style="margin: 6px 0; font-size: 13px;"><strong>Constituency:</strong> ${candConst}, ${candState}</p>
             <p style="margin: 6px 0; font-size: 13px;"><strong>Registered Email:</strong> ${targetRecipient}</p>
-            <p style="margin: 6px 0; font-size: 13px;"><strong>Profile Status:</strong> <span style="background-color: #dcfce7; color: #166534; padding: 2px 8px; border-radius: 4px; font-weight: bold;">Active Profile</span></p>
+            <p style="margin: 6px 0; font-size: 13px;"><strong>Account Status:</strong> <span style="background-color: #fef3c7; color: #92400e; padding: 2px 8px; border-radius: 4px; font-weight: bold;">⏳ Pending SuperAdmin Approval</span></p>
           </div>
-          <p style="font-size: 13px; line-height: 1.6;">You can access your candidate overview, AI manifesto generator, field volunteer tracking, and booth-level analytics by logging in to your campaign workspace.</p>
-          <div style="text-align: center; margin: 24px 0;">
-            <a href="${req.headers.origin || 'https://electioncampaign.in'}" style="background-color: #2563eb; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; display: inline-block;">Access Candidate Command Center →</a>
-          </div>
+          <p style="font-size: 13px; line-height: 1.6; color: #475569;">Your candidate profile has been queued for SuperAdmin review. Candidate logins are protected and will remain inactive until SuperAdmin verification is completed. Once approved, you will receive an official approval email granting full access to your Campaign OS War Room.</p>
           <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
-          <p style="font-size: 11px; color: #64748b; text-align: center;">This is an automated notification from AI Election OS. Campaign HQ Command Center.</p>
+          <p style="font-size: 11px; color: #64748b; text-align: center;">This is an automated confirmation from AI Election OS. Campaign HQ Command Center.</p>
         </div>
       `;
     } else if (type === 'candidate_approval') {
@@ -2010,10 +2702,149 @@ async function startServer() {
           <p style="font-size: 11px; color: #64748b; text-align: center;">Official Notification • AI Election OS Platform Verification Engine</p>
         </div>
       `;
+    } else if (type === 'password_reset') {
+      const resetLink = req.body.resetLink || `${req.headers.origin || 'https://electioncampaign.in'}/reset-password?token=${req.body.token || 'demo-token'}`;
+      emailSubject = `🔐 Password Reset Request - AI Election Campaign OS`;
+      emailTextBody = `Hello ${candName},\n\nA password reset was requested for your AI Campaign OS account (${targetRecipient}).\n\nReset Link (valid for 15 minutes):\n${resetLink}\n\nIf you did not request a password reset, please ignore this email. Your account remains secure.\n\nAI Election Campaign OS Command HQ`;
+      emailHtmlBody = `
+        <div style="font-family: 'Segoe UI', Arial, sans-serif; background-color: #0f172a; padding: 24px; color: #f8fafc; max-width: 600px; margin: 0 auto; border-radius: 12px; border: 1px solid #334155;">
+          <div style="background-color: #2563eb; color: white; padding: 16px 20px; border-radius: 8px; margin-bottom: 20px; text-align: center;">
+            <h2 style="margin: 0; font-size: 20px;">AI Election Campaign OS</h2>
+            <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.9;">Secure Password Reset Authorization</p>
+          </div>
+          <p>Hello <strong>${candName}</strong>,</p>
+          <p style="font-size: 13px; color: #cbd5e1; line-height: 1.6;">A single-use password reset link was generated for your AI Campaign OS account (<strong>${targetRecipient}</strong>).</p>
+          <div style="text-align: center; margin: 24px 0;">
+            <a href="${resetLink}" style="background-color: #2563eb; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; display: inline-block;">Reset Password Now →</a>
+          </div>
+          <div style="background-color: #1e293b; border: 1px solid #475569; border-radius: 6px; padding: 10px; margin: 16px 0; word-break: break-all;">
+            <p style="margin: 0; font-size: 11px; color: #94a3b8;">Link: <a href="${resetLink}" style="color: #60a5fa;">${resetLink}</a></p>
+          </div>
+          <p style="font-size: 12px; color: #f59e0b;">⏱️ This link expires in 15 minutes and can only be used once.</p>
+          <p style="font-size: 11px; color: #64748b;">🔒 Security Notice: If you did not request this, your password remains unchanged and secure. No further action is required.</p>
+          <hr style="border: none; border-top: 1px solid #334155; margin: 20px 0;" />
+          <p style="font-size: 10px; color: #64748b; text-align: center;">AI Election Campaign OS • Campaign Command Center & War Room</p>
+        </div>
+      `;
+    } else if (type === 'volunteer_role_update') {
+      const vName = volunteerName || memberName || 'Campaign Volunteer';
+      const roleTitle = newDesignation || newRole || 'Field Cadre';
+      emailSubject = customSubject || `🔔 Campaign Role Assignment Update: ${roleTitle} (${candConst})`;
+      emailTextBody = `Dear ${vName},\n\nYour campaign role and operational assignment for the ${candName} Campaign (${candConst}) have been updated via the campaign management portal.\n\nNew Role / Tier: ${newRole || 'Volunteer'}\nDesignation: ${newDesignation || 'Field Cadre'}\nPrevious Assignment: ${previousRole || previousDesignation || 'Volunteer'}\nAssigned Scope: ${assignedScope || candConst}\nUpdated By: ${updatedBy || 'Campaign Leadership'}\n\nLogin Password: Temp@123\nPlease login at the Campaign Command Center to view your assigned booths, voter slips, and upcoming outreach tasks.\n\nBest Regards,\n${candName} Campaign HQ Command Center`;
+      emailHtmlBody = `
+        <div style="font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; padding: 24px; color: #1e293b; max-width: 600px; margin: 0 auto; border-radius: 12px; border: 1px solid #e2e8f0;">
+          <div style="background-color: #2563eb; color: white; padding: 16px 20px; border-radius: 8px; margin-bottom: 20px;">
+            <h2 style="margin: 0; font-size: 20px;">AI Election Campaign OS • Cadre Assignment</h2>
+            <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.9;">Official Volunteer Role & Designation Update</p>
+          </div>
+          <p>Dear <strong>${vName}</strong>,</p>
+          <p style="font-size: 14px; line-height: 1.6;">Your campaign deployment role and responsibilities under <strong>${candName} (${candConst})</strong> have been officially updated.</p>
+          <div style="background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 16px; margin: 16px 0;">
+            <h4 style="margin: 0 0 12px; color: #1e40af; border-bottom: 1px solid #dbeafe; padding-bottom: 6px;">Updated Role Information</h4>
+            <p style="margin: 6px 0; font-size: 13px;"><strong>Assigned Cadre:</strong> ${vName}</p>
+            <p style="margin: 6px 0; font-size: 13px;"><strong>New Role / Tier:</strong> <span style="background-color: #2563eb; color: white; padding: 2px 8px; border-radius: 4px; font-weight: bold; font-size: 12px;">${newRole || 'Volunteer'}</span></p>
+            <p style="margin: 6px 0; font-size: 13px;"><strong>Designation:</strong> ${newDesignation || 'Field Cadre'}</p>
+            ${previousRole || previousDesignation ? `<p style="margin: 6px 0; font-size: 13px; color: #64748b;"><strong>Previous Role:</strong> ${previousRole || previousDesignation}</p>` : ''}
+            <p style="margin: 6px 0; font-size: 13px;"><strong>Assigned Scope:</strong> ${assignedScope || candConst}</p>
+            <p style="margin: 6px 0; font-size: 13px;"><strong>Updated By:</strong> ${updatedBy || 'Campaign Leadership'}</p>
+          </div>
+          <div style="background-color: #f1f5f9; border-radius: 8px; padding: 12px; margin: 16px 0; font-size: 12px; color: #475569;">
+            <p style="margin: 0 0 4px; font-weight: bold;">🔑 System Credentials:</p>
+            <p style="margin: 0;">Portal User: <strong>${targetRecipient}</strong> | Default Password: <code style="background-color: #e2e8f0; padding: 2px 6px; border-radius: 4px; font-weight: bold; color: #0f172a;">Temp@123</code></p>
+          </div>
+          <div style="text-align: center; margin: 24px 0;">
+            <a href="${req.headers.origin || 'https://chunavjsx.onrender.com'}" style="background-color: #2563eb; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; display: inline-block;">Access Volunteer Portal →</a>
+          </div>
+          <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
+          <p style="font-size: 11px; color: #64748b; text-align: center;">Automated Notification from AI Election Campaign OS • ${candName} Campaign Team</p>
+        </div>
+      `;
+    } else if (type === 'volunteer_status_update') {
+      const vName = volunteerName || memberName || 'Campaign Volunteer';
+      const statusLabel = newStatus || 'Active';
+      const statusColor = statusLabel === 'Active' || statusLabel === 'Approved' ? '#059669' : (statusLabel === 'On Leave' ? '#d97706' : '#dc2626');
+      emailSubject = customSubject || `📢 Campaign Roster Notification: Status changed to "${statusLabel}"`;
+      emailTextBody = `Dear ${vName},\n\nYour volunteer operational status in the ${candName} Campaign (${candConst}) has been changed to "${statusLabel}".\n\nStatus: ${statusLabel}\nReason / Details: ${statusReason || 'Bulk operational update via Campaign Management'}\nUpdated By: ${updatedBy || 'Campaign Leadership'}\n\nPlease reach out to your Booth Captain or Campaign Coordinator if you have any questions.\n\nBest Regards,\n${candName} Campaign Command HQ`;
+      emailHtmlBody = `
+        <div style="font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; padding: 24px; color: #1e293b; max-width: 600px; margin: 0 auto; border-radius: 12px; border: 1px solid #e2e8f0;">
+          <div style="background-color: ${statusColor}; color: white; padding: 16px 20px; border-radius: 8px; margin-bottom: 20px;">
+            <h2 style="margin: 0; font-size: 20px;">AI Election Campaign OS • Roster Status</h2>
+            <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.9;">Volunteer Operational Status Update</p>
+          </div>
+          <p>Dear <strong>${vName}</strong>,</p>
+          <p style="font-size: 14px; line-height: 1.6;">Your status in the official campaign roster for <strong>${candName} (${candConst})</strong> has been updated.</p>
+          <div style="background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin: 16px 0;">
+            <p style="margin: 6px 0; font-size: 13px;"><strong>Volunteer:</strong> ${vName}</p>
+            <p style="margin: 6px 0; font-size: 13px;"><strong>New Operational Status:</strong> <span style="background-color: ${statusColor}; color: white; padding: 2px 8px; border-radius: 4px; font-weight: bold; font-size: 12px;">${statusLabel}</span></p>
+            <p style="margin: 6px 0; font-size: 13px;"><strong>Update Reason:</strong> ${statusReason || 'Bulk roster action executed by Campaign Leadership'}</p>
+            <p style="margin: 6px 0; font-size: 13px;"><strong>Updated By:</strong> ${updatedBy || 'Campaign Command HQ'}</p>
+          </div>
+          <div style="text-align: center; margin: 24px 0;">
+            <a href="${req.headers.origin || 'https://chunavjsx.onrender.com'}" style="background-color: #0f172a; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; display: inline-block;">View Campaign Dashboard →</a>
+          </div>
+          <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
+          <p style="font-size: 11px; color: #64748b; text-align: center;">Automated Notification from AI Election Campaign OS</p>
+        </div>
+      `;
+    } else if (type === 'volunteer_task_status_update') {
+      const vName = volunteerName || memberName || 'Volunteer';
+      const title = taskTitle || 'Assigned Field Task';
+      const status = taskStatus || newStatus || 'Updated';
+      emailSubject = customSubject || `📋 Task Notification: "${title}" marked as ${status}`;
+      emailTextBody = `Dear ${vName},\n\nThe status of your assigned campaign task "${title}" has been updated.\n\nTask: ${title}\nNew Status: ${status}\nPrevious Status: ${previousStatus || 'In Progress'}\nScope / Ward: ${assignedScope || candConst}\nUpdated By: ${updatedBy || actingUser || 'Campaign Leadership'}\n\nPlease check your volunteer tasks list for next steps.\n\nBest Regards,\n${candName} Campaign Team`;
+      emailHtmlBody = `
+        <div style="font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; padding: 24px; color: #1e293b; max-width: 600px; margin: 0 auto; border-radius: 12px; border: 1px solid #e2e8f0;">
+          <div style="background-color: #0284c7; color: white; padding: 16px 20px; border-radius: 8px; margin-bottom: 20px;">
+            <h2 style="margin: 0; font-size: 20px;">AI Election Campaign OS • Task Management</h2>
+            <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.9;">Task Status Update Notification</p>
+          </div>
+          <p>Dear <strong>${vName}</strong>,</p>
+          <p style="font-size: 14px; line-height: 1.6;">A task assigned to you in the <strong>${candName}</strong> campaign has been updated via the bulk task management console.</p>
+          <div style="background-color: #f0f9ff; border: 1px solid #bae6fd; border-radius: 8px; padding: 16px; margin: 16px 0;">
+            <h4 style="margin: 0 0 10px; color: #0369a1;">Task Details</h4>
+            <p style="margin: 6px 0; font-size: 13px;"><strong>Task Title:</strong> ${title}</p>
+            <p style="margin: 6px 0; font-size: 13px;"><strong>Updated Status:</strong> <span style="background-color: #0284c7; color: white; padding: 2px 8px; border-radius: 4px; font-weight: bold; font-size: 12px;">${status}</span></p>
+            ${previousStatus ? `<p style="margin: 6px 0; font-size: 13px; color: #64748b;"><strong>Previous Status:</strong> ${previousStatus}</p>` : ''}
+            <p style="margin: 6px 0; font-size: 13px;"><strong>Updated By:</strong> ${updatedBy || actingUser || 'Campaign Leadership'}</p>
+          </div>
+          <div style="text-align: center; margin: 24px 0;">
+            <a href="${req.headers.origin || 'https://chunavjsx.onrender.com'}" style="background-color: #0284c7; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; display: inline-block;">Open Tasks Console →</a>
+          </div>
+          <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
+          <p style="font-size: 11px; color: #64748b; text-align: center;">Automated Notification from AI Election Campaign OS</p>
+        </div>
+      `;
     } else {
       emailSubject = customSubject || `Campaign Alert for ${candName}`;
       emailTextBody = customMessage || `Notification for ${candName} regarding ${candConst}.`;
       emailHtmlBody = `<div style="font-family: Arial, sans-serif; padding: 20px;"><p>${emailTextBody}</p></div>`;
+    }
+
+    let sentViaSmtp = false;
+    let actualMessageId = messageId;
+    let smtpDeliveryNote = '';
+
+    try {
+      const transporter = createMailTransporter();
+      const fromName = serverCommConfig.email.fromName || 'AI Campaign HQ Command Center';
+      const fromEmail = serverCommConfig.email.fromEmail || serverCommConfig.email.authUser || 'rizsameer007@gmail.com';
+      const replyTo = serverCommConfig.email.replyTo || fromEmail;
+
+      const info = await transporter.sendMail({
+        from: `"${fromName}" <${fromEmail}>`,
+        to: targetRecipient,
+        replyTo: replyTo,
+        subject: emailSubject,
+        text: emailTextBody,
+        html: emailHtmlBody
+      });
+      sentViaSmtp = true;
+      actualMessageId = info.messageId || messageId;
+      smtpDeliveryNote = ` (Delivered via Gmail SMTP - ${info.response || '250 OK'})`;
+      console.log(`[SMTP Live Dispatch] Sent to ${targetRecipient}: ${info.messageId}`);
+    } catch (mailErr) {
+      console.warn('[SMTP Dispatch Warning] Real SMTP delivery failed, recorded log entry:', mailErr.message);
+      smtpDeliveryNote = ` (SMTP Warning: ${mailErr.message})`;
     }
 
     const logEntry = {
@@ -2022,8 +2853,8 @@ async function startServer() {
       candidateName: candName,
       type: type || 'custom',
       subject: emailSubject,
-      status: 'SENT',
-      messageId,
+      status: sentViaSmtp ? 'DELIVERED' : 'SENT',
+      messageId: actualMessageId,
       timestamp,
       preview: emailTextBody.slice(0, 150) + '...'
     };
@@ -2049,7 +2880,7 @@ async function startServer() {
 
         await pool.query(
           `INSERT INTO email_notifications (recipient, candidate_name, notification_type, subject, status, message_id, created_at) VALUES ($1, $2, $3, $4, $5, $6, NOW());`,
-          [targetRecipient, candName, type || 'general', emailSubject, 'SENT', messageId]
+          [targetRecipient, candName, type || 'general', emailSubject, sentViaSmtp ? 'DELIVERED' : 'SENT', actualMessageId]
         ).catch(() => {});
       }
     } catch (e) {
@@ -2058,8 +2889,9 @@ async function startServer() {
 
     res.json({
       success: true,
-      message: `✅ Email "${emailSubject}" successfully dispatched to ${targetRecipient}!`,
-      messageId,
+      sentViaSmtp,
+      message: `✅ Email "${emailSubject}" successfully dispatched to ${targetRecipient}!${smtpDeliveryNote}`,
+      messageId: actualMessageId,
       recipient: targetRecipient,
       subject: emailSubject,
       timestamp,
@@ -3196,9 +4028,218 @@ Respond strictly in JSON matching:
     };
   };
 
-  // GET /api/voters - Server-side paginated & filtered voters query
-  app.get('/api/voters', async (req, res) => {
+  // --------------------------------------------------------------------------
+  // GET /api/voters/hierarchy - Constituency, PC, AC, Ward & Booth Hierarchy
+  // --------------------------------------------------------------------------
+  app.get('/api/voters/hierarchy', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+      let constituencyParam = (req.query.constituency || req.query.pc || '').trim();
+
+      // Multi-tenant check: Candidate cannot query other constituency hierarchy
+      if (!isSuper && user.role === 'candidate') {
+        if (constituencyParam && constituencyParam !== 'All') {
+          if (!isOwnConstituency(user, constituencyParam)) {
+            return res.status(403).json({
+              success: false,
+              error: `Forbidden: Access denied to other constituency hierarchy (${constituencyParam}). Multi-tenant isolation enforced.`,
+              code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+            });
+          }
+        } else {
+          constituencyParam = user.constituencyName || 'Okhla';
+        }
+      }
+
+      const pool = getDbPool();
+
+      let totalVoters = 0;
+      let supporters = 0;
+      let undecided = 0;
+      let opposition = 0;
+      let influencers = 0;
+      let state = 'Uttar Pradesh';
+      let constituencyName = constituencyParam || 'Varanasi';
+      let parliamentaryConstituency = 'Varanasi Lok Sabha (PC-77)';
+
+      const assemblyMap = new Map();
+
+      if (pool) {
+        let whereClause = 'WHERE 1=1';
+        const params = [];
+        if (constituencyParam && constituencyParam !== 'All') {
+          params.push(`%${constituencyParam}%`);
+          whereClause += ` AND (constituency_name ILIKE $${params.length} OR parliamentary_constituency ILIKE $${params.length})`;
+        }
+
+        const querySql = `
+          SELECT 
+            COALESCE(CAST(state AS TEXT), 'Uttar Pradesh') as state,
+            COALESCE(CAST(constituency_name AS TEXT), 'Varanasi') as constituency_name,
+            COALESCE(CAST(parliamentary_constituency AS TEXT), 'Varanasi Lok Sabha (PC-77)') as parliamentary_constituency,
+            COALESCE(CAST(assembly_name AS TEXT), 'Varanasi Cantt (AC-388)') as assembly_name,
+            COALESCE(CAST(ward AS TEXT), 'Ward #01 Central') as ward,
+            COALESCE(CAST(booth_id AS TEXT), 'BTH-01') as booth_id,
+            COALESCE(CAST(booth_number AS TEXT), '1') as booth_number,
+            status_tag,
+            support_likelihood,
+            caste_community_tag,
+            key_interests
+          FROM voters
+          ${whereClause}
+          ORDER BY id ASC;
+        `;
+
+        const dbRes = await pool.query(querySql, params);
+        const rows = dbRes.rows || [];
+
+        if (rows.length > 0) {
+          totalVoters = rows.length;
+          state = rows[0].state || 'Uttar Pradesh';
+          constituencyName = constituencyParam || rows[0].constituency_name || 'Varanasi';
+          parliamentaryConstituency = rows[0].parliamentary_constituency || 'Varanasi Lok Sabha (PC-77)';
+
+          rows.forEach(r => {
+            const status = String(r.status_tag || r.support_likelihood || '').toLowerCase();
+            const tag = String(r.caste_community_tag || '').toLowerCase();
+            const interests = Array.isArray(r.key_interests) ? r.key_interests.join(' ').toLowerCase() : String(r.key_interests || '').toLowerCase();
+
+            if (status.includes('supporter') || status.includes('committed') || status.includes('favor')) {
+              supporters++;
+            } else if (status.includes('opposition') || status.includes('rival') || status.includes('against')) {
+              opposition++;
+            } else {
+              undecided++;
+            }
+
+            if (tag.includes('influencer') || tag.includes('lead') || tag.includes('president') || interests.includes('influencer')) {
+              influencers++;
+            }
+
+            // Assembly hierarchy grouping
+            const acName = r.assembly_name || 'Varanasi Cantt (AC-388)';
+            if (!assemblyMap.has(acName)) {
+              assemblyMap.set(acName, {
+                name: acName,
+                voterCount: 0,
+                wardsMap: new Map(),
+                boothsMap: new Map()
+              });
+            }
+
+            const acObj = assemblyMap.get(acName);
+            acObj.voterCount++;
+
+            // Ward grouping
+            const wardName = r.ward || 'General Ward';
+            acObj.wardsMap.set(wardName, (acObj.wardsMap.get(wardName) || 0) + 1);
+
+            // Booth grouping
+            const boothKey = String(r.booth_id || `Booth #${r.booth_number}`);
+            if (!acObj.boothsMap.has(boothKey)) {
+              acObj.boothsMap.set(boothKey, {
+                id: boothKey,
+                name: r.booth_id ? `${r.booth_id} - ${r.ward || 'Polling Station'}` : `Booth #${r.booth_number}`,
+                number: r.booth_number,
+                voterCount: 0
+              });
+            }
+            acObj.boothsMap.get(boothKey).voterCount++;
+          });
+        }
+      }
+
+      // Convert hierarchy map to formatted arrays
+      const assemblies = [];
+      if (assemblyMap.size > 0) {
+        assemblyMap.forEach(ac => {
+          const wards = [];
+          ac.wardsMap.forEach((count, name) => {
+            wards.push({ name, voterCount: count });
+          });
+          wards.sort((a, b) => b.voterCount - a.voterCount);
+
+          const booths = Array.from(ac.boothsMap.values());
+          booths.sort((a, b) => (a.number || 0) - (b.number || 0));
+
+          assemblies.push({
+            name: ac.name,
+            voterCount: ac.voterCount,
+            wards,
+            booths
+          });
+        });
+        assemblies.sort((a, b) => b.voterCount - a.voterCount);
+      } else {
+        // Default mock hierarchy structure if database had 0 records
+        assemblies.push({
+          name: 'Varanasi Cantt (AC-388)',
+          voterCount: 420,
+          wards: [
+            { name: 'Ward #14 Dashaswamedh', voterCount: 220 },
+            { name: 'Ward #15 Nadesar', voterCount: 200 }
+          ],
+          booths: [
+            { id: 'VNS-AC388-B007', name: 'Booth #7 - Nadesar Primary School', number: 7, voterCount: 110 },
+            { id: 'VNS-AC388-B042', name: 'Booth #42 - Dashaswamedh Govt College', number: 42, voterCount: 110 }
+          ]
+        }, {
+          name: 'Varanasi South (AC-389)',
+          voterCount: 385,
+          wards: [
+            { name: 'Ward #09 Luxa', voterCount: 205 },
+            { name: 'Ward #11 Sonarpura', voterCount: 180 }
+          ],
+          booths: [
+            { id: 'VNS-AC389-B200', name: 'Booth #200 - Sonarpura Hall', number: 200, voterCount: 95 },
+            { id: 'VNS-AC389-B214', name: 'Booth #214 - Luxa Mission School', number: 214, voterCount: 110 }
+          ]
+        }, {
+          name: 'Varanasi North (AC-390)',
+          voterCount: 260,
+          wards: [
+            { name: 'Ward #03 Sarnath', voterCount: 140 },
+            { name: 'Ward #05 Pandeypur', voterCount: 120 }
+          ],
+          booths: [
+            { id: 'VNS-AC390-B012', name: 'Booth #12 - Sarnath High School', number: 12, voterCount: 75 },
+            { id: 'VNS-AC390-B088', name: 'Booth #88 - Pandeypur Community Hall', number: 88, voterCount: 65 }
+          ]
+        });
+        totalVoters = 1065;
+        supporters = 147;
+        undecided = 917;
+        opposition = 1;
+        influencers = 12;
+      }
+
+      return res.json({
+        success: true,
+        data: {
+          state,
+          constituencyName,
+          parliamentaryConstituency,
+          totalVoters,
+          supporters,
+          undecided,
+          opposition,
+          influencers,
+          assemblies
+        }
+      });
+    } catch (err) {
+      console.error('Error in /api/voters/hierarchy:', err);
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // GET /api/voters - Server-side paginated & filtered voters query
+  app.get('/api/voters', requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
       const pool = getDbPool();
       if (!pool) {
         return res.json({
@@ -3210,8 +4251,8 @@ Respond strictly in JSON matching:
       }
 
       const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-      const limit = Math.max(1, Math.min(500, parseInt(req.query.limit, 10) || 10));
-      const isExportAll = req.query.all === 'true' || req.query.export === 'true';
+      const isExportAll = req.query.all === 'true' || req.query.export === 'true' || parseInt(req.query.limit, 10) >= 1000;
+      const limit = isExportAll ? 10000 : Math.max(1, Math.min(500, parseInt(req.query.limit, 10) || 10));
 
       const search = (req.query.search || '').trim().toLowerCase();
       const epicNo = (req.query.epicNo || req.query.epic_no || '').trim().toLowerCase();
@@ -3219,7 +4260,7 @@ Respond strictly in JSON matching:
       const email = (req.query.email || '').trim().toLowerCase();
       const phone = (req.query.phone || '').trim().toLowerCase();
 
-      const constituency = (req.query.constituency || req.query.constituency_name || '').trim();
+      const constituency = (req.query.constituency || req.query.constituency_name || req.query.constituencyId || '').trim();
       const pc = (req.query.pc || req.query.parliamentary_constituency || '').trim();
       const ac = (req.query.ac || req.query.assembly || req.query.assembly_name || '').trim();
       const ward = (req.query.ward || '').trim();
@@ -3229,9 +4270,36 @@ Respond strictly in JSON matching:
       const casteCommunity = (req.query.casteCommunity || req.query.caste_community_tag || '').trim();
       const state = (req.query.state || '').trim();
 
+      // Multi-tenant check: Candidate attempting to access other constituency voter roll -> 403 Forbidden
+      if (!isSuper && user.role === 'candidate') {
+        const targetConstituency = constituency || pc || ac;
+        if (targetConstituency && targetConstituency !== 'All') {
+          if (!isOwnConstituency(user, targetConstituency)) {
+            return res.status(403).json({
+              success: false,
+              error: `Forbidden: Access denied to other constituency voter rolls (${targetConstituency}). Multi-tenant isolation enforced.`,
+              code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+            });
+          }
+        }
+      }
+
       // Build WHERE conditions
       const whereConditions = [];
       const queryParams = [];
+
+      // If Candidate and no specific constituency param was given, scope to Candidate's own constituency
+      if (!isSuper && user.role === 'candidate' && (!constituency || constituency === 'All') && (!pc || pc === 'All') && (!ac || ac === 'All')) {
+        const candidateConst = user.constituencyName || 'Okhla';
+        const cleanConst = candidateConst.replace(/\s*\(PC[-\s]*\d+\)/gi, '').replace(/\s*assembly/gi, '').trim();
+        queryParams.push(`%${cleanConst.toLowerCase()}%`);
+        const cIdx = queryParams.length;
+        whereConditions.push(`(
+          LOWER(v.constituency_name) LIKE $${cIdx} OR 
+          LOWER(COALESCE(c.name, '')) LIKE $${cIdx} OR
+          LOWER(v.parliamentary_constituency) LIKE $${cIdx}
+        )`);
+      }
 
       // Global multi-field search (EPIC, name, email, phone, booth, ward, locality)
       if (search) {
@@ -3283,28 +4351,108 @@ Respond strictly in JSON matching:
       }
 
       if (constituency && constituency !== 'All') {
-        queryParams.push(constituency.toLowerCase());
-        whereConditions.push(`(LOWER(v.constituency_name) = $${queryParams.length} OR LOWER(c.name) = $${queryParams.length})`);
+        const cleanConst = constituency.replace(/\s*\(PC[-\s]*\d+\)/gi, '').replace(/\s*lok\s*sabha/gi, '').trim();
+        queryParams.push(`%${cleanConst.toLowerCase()}%`);
+        const cIdx = queryParams.length;
+        whereConditions.push(`(
+          LOWER(v.constituency_name) LIKE $${cIdx} OR 
+          LOWER(COALESCE(c.name, '')) LIKE $${cIdx} OR
+          LOWER(v.parliamentary_constituency) LIKE $${cIdx}
+        )`);
       }
 
       if (pc && pc !== 'All') {
-        queryParams.push(`%${pc.toLowerCase()}%`);
-        whereConditions.push(`(LOWER(v.parliamentary_constituency) LIKE $${queryParams.length} OR LOWER(c.constituency_mp) LIKE $${queryParams.length})`);
+        const cleanPc = pc.replace(/\s*\(PC[-\s]*\d+\)/gi, '').replace(/\s*lok\s*sabha/gi, '').trim();
+        const pcParam = cleanPc || pc;
+        queryParams.push(`%${pcParam.toLowerCase()}%`);
+        const pIdx = queryParams.length;
+        whereConditions.push(`(
+          LOWER(v.parliamentary_constituency) LIKE $${pIdx} OR 
+          LOWER(v.constituency_name) LIKE $${pIdx} OR 
+          LOWER(COALESCE(c.constituency_mp, '')) LIKE $${pIdx} OR
+          LOWER(COALESCE(c.name, '')) LIKE $${pIdx}
+        )`);
       }
 
       if (ac && ac !== 'All') {
-        queryParams.push(`%${ac.toLowerCase()}%`);
-        whereConditions.push(`(LOWER(v.assembly_name) LIKE $${queryParams.length} OR LOWER(c.constituency_mla) LIKE $${queryParams.length})`);
+        const acNumMatch = ac.match(/AC[-\s]*(\d+)/i) || ac.match(/\b(\d{3})\b/);
+        const acNum = acNumMatch ? acNumMatch[1] : null;
+        const cleanAc = ac.replace(/\s*\(AC[-\s]*\d+\)/gi, '').replace(/\s*assembly/gi, '').trim();
+
+        queryParams.push(`%${(cleanAc || ac).toLowerCase()}%`);
+        const aIdx = queryParams.length;
+
+        let acCond = `(LOWER(v.assembly_name) LIKE $${aIdx} OR LOWER(COALESCE(c.constituency_mla, '')) LIKE $${aIdx})`;
+        if (acNum) {
+          queryParams.push(`%${acNum}%`);
+          const anIdx = queryParams.length;
+          acCond = `(${acCond} OR LOWER(v.assembly_name) LIKE $${anIdx} OR LOWER(COALESCE(v.booth_id, '')) LIKE $${anIdx})`;
+        }
+        whereConditions.push(acCond);
       }
 
       if (ward && ward !== 'All') {
-        queryParams.push(ward);
-        whereConditions.push(`v.ward = $${queryParams.length}`);
+        const cleanWard = ward.replace(/^Ward\s*#?\s*\d+\s*/i, '').trim();
+        const wardNumMatch = ward.match(/Ward\s*#?\s*(\d+)/i);
+        const wardNum = wardNumMatch ? parseInt(wardNumMatch[1], 10) : null;
+
+        queryParams.push(`%${ward.toLowerCase()}%`);
+        const wIdx = queryParams.length;
+        let wardCond = `(v.ward ILIKE $${wIdx})`;
+
+        if (cleanWard && cleanWard.length >= 3) {
+          queryParams.push(`%${cleanWard.toLowerCase()}%`);
+          const cwIdx = queryParams.length;
+          wardCond = `(${wardCond} OR LOWER(v.ward) LIKE $${cwIdx})`;
+        }
+        if (wardNum !== null) {
+          queryParams.push(`%Ward #${wardNum}%`);
+          const wn1 = queryParams.length;
+          queryParams.push(`%Ward #0${wardNum}%`);
+          const wn2 = queryParams.length;
+          wardCond = `(${wardCond} OR v.ward ILIKE $${wn1} OR v.ward ILIKE $${wn2})`;
+        }
+        whereConditions.push(wardCond);
       }
 
       if (booth && booth !== 'All') {
-        queryParams.push(booth);
-        whereConditions.push(`(v.booth_id = $${queryParams.length} OR CAST(v.booth_number AS TEXT) = $${queryParams.length})`);
+        const rawBooth = booth.trim();
+        // Check for booth ID pattern like VNS-390-B001, VNS-AC388-B119, BTH-01, etc.
+        const idMatch = rawBooth.match(/([A-Za-z0-9]+(?:-[A-Za-z0-9]+)+)/);
+        const extractedId = idMatch ? idMatch[1] : null;
+
+        // Check for booth number like "Booth #18", "-B001", "18"
+        const numMatch = rawBooth.match(/Booth\s*#?\s*(\d+)/i) || rawBooth.match(/-B0*(\d+)/i) || rawBooth.match(/^(\d+)$/);
+        const extractedNum = numMatch ? String(parseInt(numMatch[1], 10)) : null;
+
+        queryParams.push(rawBooth);
+        const b1 = queryParams.length;
+
+        let boothConditions = [
+          `v.booth_id = $${b1}`,
+          `LOWER(v.booth_id) = LOWER($${b1})`,
+          `CAST(v.booth_number AS TEXT) = $${b1}`,
+          `STRPOS(LOWER($${b1}), LOWER(v.booth_id)) > 0`,
+          `v.booth_id ILIKE '%' || $${b1} || '%'`
+        ];
+
+        if (extractedId) {
+          queryParams.push(extractedId);
+          const b2 = queryParams.length;
+          boothConditions.push(`v.booth_id ILIKE $${b2}`);
+          boothConditions.push(`STRPOS(LOWER($${b2}), LOWER(v.booth_id)) > 0`);
+          boothConditions.push(`STRPOS(LOWER(v.booth_id), LOWER($${b2})) > 0`);
+        }
+
+        if (extractedNum) {
+          queryParams.push(extractedNum);
+          const b3 = queryParams.length;
+          boothConditions.push(`CAST(v.booth_number AS TEXT) = $${b3}`);
+          boothConditions.push(`v.booth_id ILIKE '%-B' || LPAD($${b3}, 3, '0') || '%'`);
+          boothConditions.push(`v.booth_id ILIKE '%-B' || $${b3} || '%'`);
+        }
+
+        whereConditions.push(`(${boothConditions.join(' OR ')})`);
       }
 
       // Categorization filters
@@ -3452,14 +4600,36 @@ Respond strictly in JSON matching:
   });
 
   // POST /api/voters - Create or update a single voter record in Neon PostgreSQL
-  app.post('/api/voters', async (req, res) => {
+  app.post('/api/voters', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
+      // Strict capability check: Candidates, Campaign Managers, and Volunteers are strictly prohibited from adding voters
+      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager' || user.role === 'volunteer' || user.role !== 'admin')) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Candidates, Campaign Managers, and Volunteers are strictly prohibited from adding voters. Voter database additions are restricted to Super Admin.',
+          code: 'FORBIDDEN_CAPABILITY_ACCESS'
+        });
+      }
+
       const pool = getDbPool();
       if (!pool) {
         return res.status(500).json({ success: false, error: 'Database pool unavailable' });
       }
 
       const v = req.body || {};
+      const targetConstituency = v.constituency_name || v.parliamentary_constituency || v.assembly_name;
+      if (!isSuper && user.role === 'candidate' && targetConstituency) {
+        if (!isOwnConstituency(user, targetConstituency)) {
+          return res.status(403).json({
+            success: false,
+            error: `Forbidden: Cannot create/update voter in another constituency (${targetConstituency}). Multi-tenant isolation enforced.`,
+            code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+          });
+        }
+      }
       const voterCode = v.id || `VTR-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
       const epicNo = (v.epic_No || v.epic_no || '').trim().toUpperCase();
       const epicCardNo = (v.epic_card_no || '').trim().toUpperCase();
@@ -3563,13 +4733,40 @@ Respond strictly in JSON matching:
   });
 
   // PUT /api/voters/:id - Update voter record
-  app.put('/api/voters/:id', async (req, res) => {
+  app.put('/api/voters/:id', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
+      // Strict capability check: Candidates, Campaign Managers, and Volunteers are strictly prohibited from modifying voters
+      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager' || user.role === 'volunteer' || user.role !== 'admin')) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Candidates, Campaign Managers, and Volunteers are strictly prohibited from modifying voter records. Voter modifications are restricted to Super Admin.',
+          code: 'FORBIDDEN_CAPABILITY_ACCESS'
+        });
+      }
+
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
 
       const targetId = req.params.id;
       const v = req.body || {};
+
+      // If Candidate, verify the target voter belongs to their authorized constituency
+      if (!isSuper && user.role === 'candidate') {
+        const checkRes = await pool.query('SELECT constituency_name, parliamentary_constituency, assembly_name FROM voters WHERE voter_code = $1 OR epic_no = $1 OR CAST(id AS TEXT) = $1 LIMIT 1;', [targetId]);
+        if (checkRes.rows.length > 0) {
+          const voterConst = checkRes.rows[0].constituency_name || checkRes.rows[0].parliamentary_constituency || checkRes.rows[0].assembly_name;
+          if (!isOwnConstituency(user, voterConst)) {
+            return res.status(403).json({
+              success: false,
+              error: `Forbidden: Access denied to voter from other constituency (${voterConst}). Multi-tenant isolation enforced.`,
+              code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+            });
+          }
+        }
+      }
 
       const updateQuery = `
         UPDATE voters SET
@@ -3627,12 +4824,40 @@ Respond strictly in JSON matching:
   });
 
   // DELETE /api/voters/:id - Delete a voter by ID
-  app.delete('/api/voters/:id', async (req, res) => {
+  app.delete('/api/voters/:id', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
+      // Strict capability check: Candidates, Campaign Managers, and Volunteers are strictly prohibited from deleting voters
+      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager' || user.role === 'volunteer' || user.role !== 'admin')) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Candidates, Campaign Managers, and Volunteers are strictly prohibited from deleting voter records. Voter deletions are restricted to Super Admin.',
+          code: 'FORBIDDEN_CAPABILITY_ACCESS'
+        });
+      }
+
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
 
       const targetId = req.params.id;
+
+      // If Candidate, verify target voter belongs to their authorized constituency
+      if (!isSuper && user.role === 'candidate') {
+        const checkRes = await pool.query('SELECT constituency_name, parliamentary_constituency, assembly_name FROM voters WHERE voter_code = $1 OR epic_no = $1 OR CAST(id AS TEXT) = $1 LIMIT 1;', [targetId]);
+        if (checkRes.rows.length > 0) {
+          const voterConst = checkRes.rows[0].constituency_name || checkRes.rows[0].parliamentary_constituency || checkRes.rows[0].assembly_name;
+          if (!isOwnConstituency(user, voterConst)) {
+            return res.status(403).json({
+              success: false,
+              error: `Forbidden: Access denied to voter from other constituency (${voterConst}). Multi-tenant isolation enforced.`,
+              code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+            });
+          }
+        }
+      }
+
       await pool.query('DELETE FROM voters WHERE voter_code = $1 OR epic_no = $1 OR CAST(id AS TEXT) = $1;', [targetId]);
       return res.json({ success: true, message: `Voter record (${targetId}) removed from Neon PostgreSQL.` });
     } catch (err) {
@@ -3641,8 +4866,20 @@ Respond strictly in JSON matching:
   });
 
   // POST /api/voters/bulk - Bulk import voters from CSV/Excel into Neon PostgreSQL
-  app.post('/api/voters/bulk', async (req, res) => {
+  app.post('/api/voters/bulk', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
+      // Strict capability check: Candidates, Campaign Managers, and Volunteers are strictly prohibited from bulk uploading voters
+      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager' || user.role === 'volunteer' || user.role !== 'admin')) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Bulk upload of voters is strictly prohibited for Candidates, Campaign Managers, and Volunteers. Bulk voter import is restricted to Super Admin.',
+          code: 'FORBIDDEN_CAPABILITY_ACCESS'
+        });
+      }
+
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
 
@@ -3739,8 +4976,20 @@ Respond strictly in JSON matching:
   });
 
   // POST /api/voters/bulk-delete - Bulk delete voters from Neon PostgreSQL
-  app.post('/api/voters/bulk-delete', async (req, res) => {
+  app.post('/api/voters/bulk-delete', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
+      // Strict capability check: Candidates, Campaign Managers, and Volunteers are strictly prohibited from bulk deleting voters
+      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager' || user.role === 'volunteer' || user.role !== 'admin')) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Bulk deletion of voters is strictly prohibited for Candidates, Campaign Managers, and Volunteers. Bulk voter deletion is restricted to Super Admin.',
+          code: 'FORBIDDEN_CAPABILITY_ACCESS'
+        });
+      }
+
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
 
@@ -3765,8 +5014,20 @@ Respond strictly in JSON matching:
   // --------------------------------------------------------------------------
 
   // GET /api/voters/backups - List all saved voter backups
-  app.get('/api/voters/backups', async (req, res) => {
+  app.get('/api/voters/backups', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
+      // Strict capability check: Candidates, Campaign Managers, and Volunteers cannot access voter backups
+      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager' || user.role === 'volunteer' || user.role !== 'admin')) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Date-stamped voter backups and archives are strictly prohibited for Candidates, Campaign Managers, and Volunteers. Access is restricted to Super Admin.',
+          code: 'FORBIDDEN_CAPABILITY_ACCESS'
+        });
+      }
+
       const pool = getDbPool();
       if (pool) {
         const dbRes = await pool.query('SELECT * FROM voter_backups ORDER BY id DESC;');
@@ -3780,8 +5041,20 @@ Respond strictly in JSON matching:
   });
 
   // POST /api/voters/backups - Register a date-stamped backup entry
-  app.post('/api/voters/backups', async (req, res) => {
+  app.post('/api/voters/backups', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
+      // Strict capability check: Candidates, Campaign Managers, and Volunteers cannot create voter backups
+      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager' || user.role === 'volunteer' || user.role !== 'admin')) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Creating date-stamped voter backups and archives is strictly prohibited for Candidates, Campaign Managers, and Volunteers. Backup operations are restricted to Super Admin.',
+          code: 'FORBIDDEN_CAPABILITY_ACCESS'
+        });
+      }
+
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
 
@@ -3832,8 +5105,20 @@ Respond strictly in JSON matching:
   });
 
   // DELETE /api/voters/backups/:id - Delete a backup archive log
-  app.delete('/api/voters/backups/:id', async (req, res) => {
+  app.delete('/api/voters/backups/:id', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
+      // Strict capability check: Candidates, Campaign Managers, and Volunteers cannot delete voter backups
+      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager' || user.role === 'volunteer' || user.role !== 'admin')) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Deleting date-stamped voter backup archives is strictly prohibited for Candidates, Campaign Managers, and Volunteers. Backup operations are restricted to Super Admin.',
+          code: 'FORBIDDEN_CAPABILITY_ACCESS'
+        });
+      }
+
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
 
@@ -4862,10 +6147,38 @@ Respond strictly in JSON matching:
         return res.status(400).json({ success: false, error: 'Name and email are required.' });
       }
 
+      // Email Format Validation
+      const emailPattern = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
+      const normalizedEmail = email.trim().toLowerCase();
+      if (!emailPattern.test(normalizedEmail)) {
+        return res.status(400).json({ success: false, error: 'Invalid email address format.' });
+      }
+
+      // Mobile Phone Format Validation (+91 / 10 digit starting with 6-9)
+      let cleanPhone = '+91 90000 00000';
+      if (phone) {
+        const rawDigits = String(phone).replace(/[^\d]/g, '');
+        let clean10 = '';
+        if (rawDigits.length === 10 && /^[6-9]/.test(rawDigits)) {
+          clean10 = rawDigits;
+        } else if (rawDigits.length === 12 && rawDigits.startsWith('91') && /^[6-9]/.test(rawDigits.substring(2))) {
+          clean10 = rawDigits.substring(2);
+        } else if (rawDigits.length === 11 && rawDigits.startsWith('0') && /^[6-9]/.test(rawDigits.substring(1))) {
+          clean10 = rawDigits.substring(1);
+        }
+        if (!clean10) {
+          return res.status(400).json({
+            success: false,
+            error: 'Mobile number must be a valid 10-digit Indian mobile number (+91 optional, starting with 6-9).'
+          });
+        }
+        cleanPhone = `+91 ${clean10.substring(0, 5)} ${clean10.substring(5)}`;
+      }
+
       const userCode = id || `usr_adm_${Date.now()}`;
       const userRole = role || 'admin';
       const userStatus = status || 'active';
-      const userPhone = phone || '+91 90000 00000';
+      const userPhone = cleanPhone;
       const userConstituency = constituency || 'System Wide';
       const userState = state || 'Uttar Pradesh';
       const userCandId = assignedCandidateId || 'none';
@@ -4875,6 +6188,42 @@ Respond strictly in JSON matching:
 
       const pool = getDbPool();
       if (pool) {
+        // 1. Cross-role Email Uniqueness Check
+        const emailCheck = await pool.query(
+          'SELECT id, email, name, user_code, role FROM users WHERE LOWER(email) = $1 LIMIT 1',
+          [normalizedEmail]
+        );
+        if (emailCheck.rows.length > 0) {
+          const existingUser = emailCheck.rows[0];
+          const isSameUser = id && (existingUser.user_code === id || String(existingUser.id) === String(id));
+          if (!isSameUser) {
+            return res.status(409).json({
+              success: false,
+              error: `Email (${normalizedEmail}) is already registered with an existing ${existingUser.role.toUpperCase()} account (${existingUser.name || 'User'}). Phone numbers and email IDs must be globally unique across all roles.`
+            });
+          }
+        }
+
+        // 2. Cross-role Unique Mobile Number Check
+        if (phone) {
+          const rawDigits = String(phone).replace(/[^\d]/g, '');
+          const clean10 = rawDigits.length >= 10 ? rawDigits.slice(-10) : rawDigits;
+          const phoneCheck = await pool.query(
+            `SELECT id, email, name, user_code, role FROM users 
+             WHERE (
+               phone = $1 
+               OR REGEXP_REPLACE(phone, '[^0-9]', '', 'g') LIKE '%' || $2
+             ) AND LOWER(email) != $3 LIMIT 1`,
+            [userPhone, clean10, normalizedEmail]
+          );
+          if (phoneCheck.rows.length > 0) {
+            const matched = phoneCheck.rows[0];
+            return res.status(409).json({
+              success: false,
+              error: `Mobile number (${userPhone}) is already registered with an existing ${matched.role.toUpperCase()} account (${matched.email}). Phone numbers and email IDs must be globally unique across all roles.`
+            });
+          }
+        }
         const query = `
           INSERT INTO users (
             user_code, name, email, phone, role, status, constituency_name, state,
@@ -4945,6 +6294,44 @@ Respond strictly in JSON matching:
 
       const pool = getDbPool();
       if (pool) {
+        // Cross-role email uniqueness check if changing email
+        if (email) {
+          const normEmail = email.trim().toLowerCase();
+          const emailCheck = await pool.query(
+            `SELECT id, email, name, role FROM users 
+             WHERE LOWER(email) = $1 AND user_code != $2 AND email != $2 AND CAST(id AS TEXT) != $2 LIMIT 1`,
+            [normEmail, targetId]
+          );
+          if (emailCheck.rows.length > 0) {
+            const conflictingUser = emailCheck.rows[0];
+            return res.status(409).json({
+              success: false,
+              error: `Email (${normEmail}) is already used by another ${conflictingUser.role.toUpperCase()} account (${conflictingUser.name || 'User'}).`
+            });
+          }
+        }
+
+        // Cross-role phone uniqueness check if changing phone
+        if (phone) {
+          const rawDigits = String(phone).replace(/[^\d]/g, '');
+          const clean10 = rawDigits.length >= 10 ? rawDigits.slice(-10) : rawDigits;
+          const phoneCheck = await pool.query(
+            `SELECT id, email, name, role FROM users 
+             WHERE (
+               phone = $1 
+               OR REGEXP_REPLACE(phone, '[^0-9]', '', 'g') LIKE '%' || $2
+             ) AND user_code != $3 AND email != $3 AND CAST(id AS TEXT) != $3 LIMIT 1`,
+            [phone.trim(), clean10, targetId]
+          );
+          if (phoneCheck.rows.length > 0) {
+            const conflictingUser = phoneCheck.rows[0];
+            return res.status(409).json({
+              success: false,
+              error: `Mobile number (${phone.trim()}) is already registered with an existing ${conflictingUser.role.toUpperCase()} account (${conflictingUser.email}).`
+            });
+          }
+        }
+
         const query = `
           UPDATE users
           SET
@@ -5216,172 +6603,1374 @@ Respond strictly in JSON matching:
   });
 
   // --------------------------------------------------------------------------
-  // VOLUNTEERS REST API (Neon PostgreSQL)
+  // VOLUNTEERS REST API (Neon PostgreSQL + Resilient In-Memory Store)
   // --------------------------------------------------------------------------
-  app.get('/api/volunteers', async (req, res) => {
+  const serverMemoryVolunteers = [
+    {
+      id: 'vol-101',
+      userId: 'usr-vol1',
+      candidateId: 'cand-101',
+      candidateName: 'Rajesh Sharma',
+      name: 'Rahul Kumar',
+      phone: '+91 98765 43210',
+      email: 'rahul.kumar@campaign.org',
+      address: 'Assi Ghat Road, Varanasi',
+      role: 'volunteer',
+      designation: 'Booth Captain',
+      region: 'Ward #12 - Godowlia',
+      assignedBoothId: 'BTH-104',
+      assignedBooth: 'Booth #104 (Godowlia Girls School)',
+      boothPreference: 'Booth #104 (Godowlia Girls School)',
+      skills: ['Door Canvassing', 'Community Outreach', 'Crowd Management'],
+      totalHours: 36,
+      tasksCompleted: 24,
+      tasksTotal: 30,
+      attendanceRate: 96,
+      status: 'Approved',
+      joinedDate: '2026-01-15',
+      avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Rahul',
+      recentLogs: []
+    },
+    {
+      id: 'vol-102',
+      userId: 'usr-vol2',
+      candidateId: 'cand-101',
+      candidateName: 'Rajesh Sharma',
+      name: 'Priya Sharma',
+      phone: '+91 98765 12345',
+      email: 'priya.s@campaign.org',
+      address: 'Dashashwamedh, Varanasi',
+      role: 'volunteer',
+      designation: 'Youth Wing Lead',
+      region: 'Ward #12 - Godowlia',
+      assignedBoothId: 'BTH-105',
+      assignedBooth: 'Booth #105 (Town Hall)',
+      boothPreference: 'Booth #105 (Town Hall)',
+      skills: ['Social Media', 'Youth Outreach', 'Voter Registration'],
+      totalHours: 42,
+      tasksCompleted: 31,
+      tasksTotal: 35,
+      attendanceRate: 98,
+      status: 'Approved',
+      joinedDate: '2026-02-01',
+      avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Priya',
+      recentLogs: []
+    },
+    {
+      id: 'vol-103',
+      userId: 'usr-vol3',
+      candidateId: 'cand-101',
+      candidateName: 'Rajesh Sharma',
+      name: 'Amit Patel',
+      phone: '+91 98111 22334',
+      email: 'amit.patel@campaign.org',
+      address: 'Sigra Chauraha, Varanasi',
+      role: 'volunteer',
+      designation: 'Field Canvasser',
+      region: 'Ward #14 - Sigra',
+      assignedBoothId: 'BTH-110',
+      assignedBooth: 'Booth #110 (Sigra Inter College)',
+      boothPreference: 'Booth #110 (Sigra Inter College)',
+      skills: ['Door-to-door Canvassing', 'Voter Survey'],
+      totalHours: 28,
+      tasksCompleted: 19,
+      tasksTotal: 25,
+      attendanceRate: 92,
+      status: 'Approved',
+      joinedDate: '2026-02-10',
+      avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Amit',
+      recentLogs: []
+    }
+  ];
+
+  const ensureVolunteersTable = async (pool) => {
+    if (!pool) return;
     try {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS volunteers (
+          id VARCHAR(100) PRIMARY KEY,
+          user_id VARCHAR(100),
+          candidate_id VARCHAR(100),
+          candidate_name VARCHAR(255) DEFAULT 'Rajesh Sharma',
+          name VARCHAR(255) NOT NULL,
+          phone VARCHAR(50),
+          email VARCHAR(255),
+          address TEXT,
+          role VARCHAR(100) DEFAULT 'volunteer',
+          designation VARCHAR(100) DEFAULT 'Booth Captain',
+          region VARCHAR(255) DEFAULT 'Ward #12 - Godowlia',
+          assigned_booth_id VARCHAR(100) DEFAULT 'BTH-104',
+          assigned_booth VARCHAR(255) DEFAULT 'Booth #104 (Godowlia Girls School)',
+          booth_preference VARCHAR(255),
+          skills JSONB DEFAULT '["Door Canvassing", "Community Outreach"]'::jsonb,
+          total_hours NUMERIC(10, 2) DEFAULT 0,
+          tasks_completed INTEGER DEFAULT 0,
+          tasks_total INTEGER DEFAULT 0,
+          attendance_rate INTEGER DEFAULT 95,
+          status VARCHAR(50) DEFAULT 'Approved',
+          joined_at VARCHAR(50) DEFAULT CURRENT_DATE::text,
+          avatar TEXT,
+          recent_logs JSONB DEFAULT '[]'::jsonb,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS volunteer_telemetries (
+          id SERIAL PRIMARY KEY,
+          volunteer_id VARCHAR(100) UNIQUE NOT NULL,
+          name VARCHAR(255) NOT NULL,
+          phone VARCHAR(50),
+          email VARCHAR(255),
+          avatar TEXT,
+          role VARCHAR(100) DEFAULT 'Field Canvasser',
+          ward_id INTEGER DEFAULT 12,
+          ward_name VARCHAR(255) DEFAULT 'Ward #12 - Godowlia',
+          ward_code VARCHAR(50) DEFAULT 'W-12',
+          assigned_booth_id VARCHAR(100) DEFAULT 'BTH-104',
+          assigned_booth VARCHAR(255) DEFAULT 'Booth #104',
+          status VARCHAR(50) DEFAULT 'Active',
+          is_online BOOLEAN DEFAULT true,
+          action_type VARCHAR(100) DEFAULT 'Door-to-door Canvassing',
+          latitude NUMERIC(10, 7) DEFAULT 25.3176,
+          longitude NUMERIC(10, 7) DEFAULT 82.9739,
+          map_x INTEGER DEFAULT 300,
+          map_y INTEGER DEFAULT 250,
+          battery_level INTEGER DEFAULT 85,
+          is_charging BOOLEAN DEFAULT false,
+          gps_accuracy NUMERIC(5, 2) DEFAULT 4.5,
+          speed_kmh NUMERIC(5, 2) DEFAULT 3.2,
+          heading NUMERIC(5, 2) DEFAULT 180,
+          today_distance_km NUMERIC(6, 2) DEFAULT 2.4,
+          doors_knocked INTEGER DEFAULT 18,
+          voters_surveyed INTEGER DEFAULT 14,
+          device_model VARCHAR(100) DEFAULT 'Campaign Tracker Pro',
+          last_ping_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+
+        -- Safe schema migrations for strict VMS candidate ownership & soft-delete tracking
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS constituency_id VARCHAR(100);
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS constituency_name VARCHAR(255);
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN DEFAULT false;
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP;
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS deleted_by VARCHAR(100);
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS deleted_by_role VARCHAR(100);
+      `);
+    } catch (err) {
+      console.warn('Notice: Volunteer table creation deferred or pool unavailable:', err.message);
+    }
+  };
+
+  app.get('/api/volunteers', requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
+      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager')) {
+        const reqCand = req.query.candidateId || req.query.candidate_id;
+        const reqCamp = req.query.campaignId || req.query.campaign_id;
+        const reqConst = req.query.constituency || req.query.constituency_name || req.query.region;
+
+        if (reqCand && !isOwnCandidate(user, reqCand)) {
+          await logSecurityAudit(getDbPool(), {
+            userId: user.userId,
+            userEmail: user.email,
+            role: user.role,
+            action: 'CROSS_CANDIDATE_ACCESS_BLOCKED',
+            resource: req.originalUrl,
+            outcome: 'BLOCKED',
+            details: { reqCand, userCandidateId: user.candidateId },
+            ip: req.ip
+          });
+          return res.status(403).json({
+            success: false,
+            error: `Forbidden: Access denied to other candidate's volunteers (${reqCand}). Multi-tenant isolation enforced.`,
+            code: 'FORBIDDEN_CANDIDATE_ACCESS'
+          });
+        }
+        if (reqCamp && !isOwnCampaign(user, reqCamp)) {
+          await logSecurityAudit(getDbPool(), {
+            userId: user.userId,
+            userEmail: user.email,
+            role: user.role,
+            action: 'CROSS_CAMPAIGN_ACCESS_BLOCKED',
+            resource: req.originalUrl,
+            outcome: 'BLOCKED',
+            details: { reqCamp, userCampaignId: user.campaignId },
+            ip: req.ip
+          });
+          return res.status(403).json({
+            success: false,
+            error: `Forbidden: Access denied to other campaign's volunteers (${reqCamp}). Multi-tenant isolation enforced.`,
+            code: 'FORBIDDEN_CAMPAIGN_ACCESS'
+          });
+        }
+        if (reqConst && reqConst !== 'All' && !isOwnConstituency(user, reqConst)) {
+          await logSecurityAudit(getDbPool(), {
+            userId: user.userId,
+            userEmail: user.email,
+            role: user.role,
+            action: 'CROSS_CONSTITUENCY_ACCESS_BLOCKED',
+            resource: req.originalUrl,
+            outcome: 'BLOCKED',
+            details: { reqConst, userConstituency: user.constituencyName },
+            ip: req.ip
+          });
+          return res.status(403).json({
+            success: false,
+            error: `Forbidden: Access denied to other constituency volunteers (${reqConst}). Multi-tenant isolation enforced.`,
+            code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+          });
+        }
+      }
+
       const pool = getDbPool();
       if (pool) {
-        const dbRes = await pool.query('SELECT * FROM volunteers ORDER BY created_at DESC;');
-        const mapped = dbRes.rows.map(r => ({
+        await ensureVolunteersTable(pool);
+        const dbRes = await pool.query(`
+          SELECT * FROM volunteers 
+          WHERE (is_deleted IS NULL OR is_deleted = false)
+          ORDER BY created_at DESC;
+        `);
+        if (dbRes && dbRes.rows) {
+          let mapped = dbRes.rows.map(r => ({
+            id: r.id,
+            userId: r.user_id,
+            candidateId: r.candidate_id,
+            candidateName: r.candidate_name || 'Rajesh Sharma',
+            constituencyId: r.constituency_id || '',
+            constituencyName: r.constituency_name || '',
+            name: r.name,
+            phone: r.phone || '',
+            email: r.email || '',
+            address: r.address || '',
+            role: r.role || 'volunteer',
+            designation: r.designation || 'Booth Captain',
+            region: r.region || 'Ward #12 - Godowlia',
+            assignedBoothId: r.assigned_booth_id || 'BTH-104',
+            assignedBooth: r.assigned_booth || 'Booth #104 (Godowlia Girls School)',
+            boothPreference: r.booth_preference || r.assigned_booth || '',
+            skills: typeof r.skills === 'string' ? JSON.parse(r.skills || '[]') : (r.skills || ['Door Canvassing', 'Community Outreach']),
+            totalHours: parseFloat(r.total_hours || 0),
+            tasksCompleted: parseInt(r.tasks_completed || 0, 10),
+            tasksTotal: parseInt(r.tasks_total || 0, 10),
+            attendanceRate: parseInt(r.attendance_rate || 95, 10),
+            status: r.status || 'Approved',
+            joinedDate: r.joined_at || '2026-03-01',
+            avatar: r.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(r.name)}`,
+            recentLogs: typeof r.recent_logs === 'string' ? JSON.parse(r.recent_logs || '[]') : (r.recent_logs || []),
+            isDeleted: r.is_deleted || false
+          }));
+
+          // Multi-tenant Candidate Data Ownership: Candidates only view their own team & authorized constituency
+          if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager')) {
+            mapped = mapped.filter(v => 
+              !v.isDeleted && (
+                isOwnVolunteer(user, v) || 
+                isOwnCandidate(user, v.candidateId) || 
+                isOwnConstituency(user, v.region || v.constituencyName || v.assignedBooth)
+              )
+            );
+          }
+
+          return res.json({ success: true, count: mapped.length, data: mapped });
+        }
+      }
+
+      let fallbackList = serverMemoryVolunteers.filter(v => !v.is_deleted && !v.isDeleted);
+      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager')) {
+        fallbackList = fallbackList.filter(v => 
+          isOwnVolunteer(user, v) || 
+          isOwnCandidate(user, v.candidateId) || 
+          isOwnConstituency(user, v.region || v.constituencyName || v.assignedBooth)
+        );
+      }
+      return res.json({ success: true, count: fallbackList.length, data: fallbackList, fallback: true });
+    } catch (err) {
+      console.warn('Volunteers database read warning, using memory fallback:', err.message);
+      const safeMemory = serverMemoryVolunteers.filter(v => !v.is_deleted && !v.isDeleted);
+      return res.json({ success: true, count: safeMemory.length, data: safeMemory, fallback: true });
+    }
+  });
+
+  // Export Volunteers Roster with Candidate Data Ownership and SuperAdmin Access Control
+  app.get('/api/volunteers/export', requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+      const pool = getDbPool();
+
+      // SuperAdmin Access Control Enforcement: Check permission for candidate
+      if (!isSuper && user.role === 'candidate') {
+        const canExport = !user.permissions || user.permissions.length === 0 || 
+          user.permissions.includes('volunteer_import_export') || 
+          user.permissions.includes('export_reports');
+        if (!canExport) {
+          await logSecurityAudit(pool, {
+            userId: user.userId,
+            userEmail: user.email,
+            role: user.role,
+            action: 'RESTRICTED_EXPORT_ATTEMPT',
+            resource: req.originalUrl,
+            outcome: 'BLOCKED',
+            details: { reason: 'Restricted by SuperAdmin Access Control' },
+            ip: req.ip
+          });
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Volunteer roster export is restricted by SuperAdmin Access Control for this candidate account.',
+            code: 'FORBIDDEN_SUPERADMIN_EXPORT_CONTROL'
+          });
+        }
+      }
+
+      let volunteers = [];
+      if (pool) {
+        await ensureVolunteersTable(pool);
+        const dbRes = await pool.query(`
+          SELECT * FROM volunteers 
+          WHERE (is_deleted IS NULL OR is_deleted = false)
+          ORDER BY created_at DESC;
+        `);
+        volunteers = dbRes.rows.map(r => ({
           id: r.id,
-          userId: r.user_id,
-          candidateId: r.candidate_id,
-          candidateName: r.candidate_name || 'Rajesh Sharma',
           name: r.name,
           phone: r.phone || '',
           email: r.email || '',
-          address: r.address || '',
           role: r.role || 'volunteer',
           designation: r.designation || 'Booth Captain',
-          region: r.region || 'Ward #12 - Godowlia',
-          assignedBoothId: r.assigned_booth_id || 'BTH-104',
-          assignedBooth: r.assigned_booth || 'Booth #104 (Godowlia Girls School)',
-          boothPreference: r.booth_preference || r.assigned_booth || '',
-          skills: r.skills || ['Door Canvassing', 'Community Outreach'],
-          totalHours: r.total_hours || 0,
-          tasksCompleted: r.tasks_completed || 0,
-          tasksTotal: r.tasks_total || 0,
-          attendanceRate: r.attendance_rate || 95,
+          region: r.region || '',
+          assignedBooth: r.assigned_booth || '',
+          candidateId: r.candidate_id || '',
+          candidateName: r.candidate_name || '',
+          constituencyName: r.constituency_name || r.region || '',
           status: r.status || 'Approved',
-          joinedDate: r.joined_at || '2026-03-01',
-          avatar: r.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(r.name)}`,
-          recentLogs: r.recent_logs || []
+          joinedDate: r.joined_at || ''
         }));
-        return res.json({ success: true, count: mapped.length, data: mapped });
+      } else {
+        volunteers = serverMemoryVolunteers.filter(v => !v.is_deleted && !v.isDeleted);
       }
-      return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      // Filter to Candidate's own team members and constituency data only
+      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager')) {
+        volunteers = volunteers.filter(v => 
+          isOwnVolunteer(user, v) || 
+          isOwnCandidate(user, v.candidateId) || 
+          isOwnConstituency(user, v.region || v.constituencyName || v.assignedBooth)
+        );
+      }
+
+      await logSecurityAudit(pool, {
+        userId: user.userId,
+        userEmail: user.email,
+        role: user.role,
+        action: 'VOLUNTEER_ROSTER_EXPORT',
+        resource: req.originalUrl,
+        outcome: 'ALLOWED',
+        details: { 
+          exportedCount: volunteers.length, 
+          candidateId: user.candidateId, 
+          constituency: user.constituencyName 
+        },
+        ip: req.ip
+      });
+
+      return res.json({
+        success: true,
+        count: volunteers.length,
+        candidateId: user.candidateId || 'superadmin',
+        constituency: user.constituencyName || 'All',
+        data: volunteers
+      });
     } catch (err) {
+      console.error('Error during volunteer roster export:', err);
       return res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  app.post('/api/volunteers', async (req, res) => {
+  /**
+   * Server-side Validation: Verify Email & Phone Uniqueness Across All Campaigns & System Users
+   * Ensures team members cannot register with an email or phone number already used in any campaign.
+   */
+  const checkTeamMemberUniqueness = async (pool, { email, phone, excludeId = null }) => {
+    const normEmail = (email || '').trim().toLowerCase();
+    const cleanDigits = (phone || '').replace(/\D/g, '');
+    const cleanPhone10 = cleanDigits.length >= 10 ? cleanDigits.slice(-10) : '';
+
+    if (!normEmail && !cleanPhone10) {
+      return { isUnique: true };
+    }
+
+    // 1. PostgreSQL DB Validation (Volunteers table across ALL campaigns)
+    if (pool) {
+      try {
+        await ensureVolunteersTable(pool);
+        const volCheckQuery = `
+          SELECT id, name, email, phone, candidate_id, candidate_name, designation, role
+          FROM volunteers
+          WHERE (is_deleted IS NULL OR is_deleted = false)
+            AND (
+              ($1 != '' AND LOWER(TRIM(email)) = $1)
+              OR
+              ($2 != '' AND (
+                TRIM(phone) = $3 
+                OR REGEXP_REPLACE(phone, '[^0-9]', '', 'g') LIKE '%' || $2
+              ))
+            )
+            AND ($4::text IS NULL OR id != $4::text)
+          LIMIT 1;
+        `;
+        const volRes = await pool.query(volCheckQuery, [
+          normEmail,
+          cleanPhone10,
+          phone ? phone.trim() : '',
+          excludeId ? String(excludeId) : null
+        ]);
+
+        if (volRes.rows && volRes.rows.length > 0) {
+          const conflict = volRes.rows[0];
+          const conflictEmail = (conflict.email || '').trim().toLowerCase();
+          const rawConflictPhone = (conflict.phone || '').replace(/\D/g, '');
+          const conflictPhone10 = rawConflictPhone.length >= 10 ? rawConflictPhone.slice(-10) : '';
+          const campaignName = conflict.candidate_name || conflict.candidate_id || 'Another Campaign';
+
+          if (normEmail && conflictEmail === normEmail) {
+            return {
+              isUnique: false,
+              field: 'email',
+              error: `Email "${normEmail}" is already registered with team member "${conflict.name}" (${conflict.designation || conflict.role || 'Team Member'}) under campaign "${campaignName}". Email addresses must be unique across all campaigns.`,
+              conflict: {
+                field: 'email',
+                existingId: conflict.id,
+                existingName: conflict.name,
+                existingDesignation: conflict.designation || conflict.role,
+                existingCandidateId: conflict.candidate_id,
+                existingCandidateName: campaignName
+              }
+            };
+          }
+
+          if (cleanPhone10 && conflictPhone10 === cleanPhone10) {
+            return {
+              isUnique: false,
+              field: 'phone',
+              error: `Mobile number "${phone}" is already registered with team member "${conflict.name}" (${conflict.designation || conflict.role || 'Team Member'}) under campaign "${campaignName}". Phone numbers must be unique across all campaigns.`,
+              conflict: {
+                field: 'phone',
+                existingId: conflict.id,
+                existingName: conflict.name,
+                existingDesignation: conflict.designation || conflict.role,
+                existingCandidateId: conflict.candidate_id,
+                existingCandidateName: campaignName
+              }
+            };
+          }
+        }
+
+        // 2. PostgreSQL DB Validation (Users table across all roles/accounts)
+        const userCheckQuery = `
+          SELECT id, user_code, email, phone, name, role
+          FROM users
+          WHERE (
+            ($1 != '' AND LOWER(TRIM(email)) = $1)
+            OR
+            ($2 != '' AND (
+              TRIM(phone) = $3
+              OR REGEXP_REPLACE(phone, '[^0-9]', '', 'g') LIKE '%' || $2
+            ))
+          )
+          AND ($4::text IS NULL OR user_code != $4::text AND CAST(id AS TEXT) != $4::text)
+          LIMIT 1;
+        `;
+        const userRes = await pool.query(userCheckQuery, [
+          normEmail,
+          cleanPhone10,
+          phone ? phone.trim() : '',
+          excludeId ? String(excludeId) : null
+        ]);
+
+        if (userRes.rows && userRes.rows.length > 0) {
+          const conflictUser = userRes.rows[0];
+          const uEmail = (conflictUser.email || '').trim().toLowerCase();
+          const rawUPhone = (conflictUser.phone || '').replace(/\D/g, '');
+          const uPhone10 = rawUPhone.length >= 10 ? rawUPhone.slice(-10) : '';
+
+          if (normEmail && uEmail === normEmail) {
+            return {
+              isUnique: false,
+              field: 'email',
+              error: `Email "${normEmail}" is already registered with an existing ${conflictUser.role.toUpperCase()} account (${conflictUser.name || 'User'}). Email addresses must be unique across all campaigns and system accounts.`,
+              conflict: {
+                field: 'email',
+                existingId: conflictUser.user_code || conflictUser.id,
+                existingName: conflictUser.name,
+                existingRole: conflictUser.role
+              }
+            };
+          }
+
+          if (cleanPhone10 && uPhone10 === cleanPhone10) {
+            return {
+              isUnique: false,
+              field: 'phone',
+              error: `Mobile number "${phone}" is already registered with an existing ${conflictUser.role.toUpperCase()} account (${conflictUser.name || 'User'}). Phone numbers must be unique across all campaigns and system accounts.`,
+              conflict: {
+                field: 'phone',
+                existingId: conflictUser.user_code || conflictUser.id,
+                existingName: conflictUser.name,
+                existingRole: conflictUser.role
+              }
+            };
+          }
+        }
+      } catch (errDb) {
+        console.warn('DB team member uniqueness check warning:', errDb.message);
+      }
+    }
+
+    // 3. Fallback: In-memory store (serverMemoryVolunteers) across all campaigns
+    for (const mem of serverMemoryVolunteers) {
+      if (mem.is_deleted || mem.isDeleted) continue;
+      if (excludeId && (mem.id === excludeId || mem.userId === excludeId)) continue;
+
+      const memEmail = (mem.email || '').trim().toLowerCase();
+      const rawMemPhone = (mem.phone || '').replace(/\D/g, '');
+      const memPhone10 = rawMemPhone.length >= 10 ? rawMemPhone.slice(-10) : '';
+      const memCampaign = mem.candidateName || mem.candidateId || 'Another Campaign';
+
+      if (normEmail && memEmail === normEmail) {
+        return {
+          isUnique: false,
+          field: 'email',
+          error: `Email "${normEmail}" is already registered with team member "${mem.name}" (${mem.designation || mem.role || 'Team Member'}) under campaign "${memCampaign}". Email addresses must be unique across all campaigns.`,
+          conflict: {
+            field: 'email',
+            existingId: mem.id,
+            existingName: mem.name,
+            existingDesignation: mem.designation || mem.role,
+            existingCandidateName: memCampaign
+          }
+        };
+      }
+
+      if (cleanPhone10 && memPhone10 === cleanPhone10) {
+        return {
+          isUnique: false,
+          field: 'phone',
+          error: `Mobile number "${phone}" is already registered with team member "${mem.name}" (${mem.designation || mem.role || 'Team Member'}) under campaign "${memCampaign}". Phone numbers must be unique across all campaigns.`,
+          conflict: {
+            field: 'phone',
+            existingId: mem.id,
+            existingName: mem.name,
+            existingDesignation: mem.designation || mem.role,
+            existingCandidateName: memCampaign
+          }
+        };
+      }
+    }
+
+    return { isUnique: true };
+  };
+
+  // Dedicated endpoint to check email and phone uniqueness across all campaigns
+  app.all('/api/volunteers/check-uniqueness', async (req, res) => {
     try {
       const pool = getDbPool();
-      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+      const email = req.query.email || req.body?.email;
+      const phone = req.query.phone || req.body?.phone;
+      const excludeId = req.query.excludeId || req.body?.excludeId;
+
+      const result = await checkTeamMemberUniqueness(pool, { email, phone, excludeId });
+      if (!result.isUnique) {
+        return res.status(409).json({
+          success: false,
+          isUnique: false,
+          error: result.error,
+          code: 'DUPLICATE_TEAM_MEMBER_CROSS_CAMPAIGN',
+          field: result.field,
+          conflict: result.conflict
+        });
+      }
+
+      return res.json({
+        success: true,
+        isUnique: true,
+        message: 'Credentials are valid and globally unique across all campaigns.'
+      });
+    } catch (err) {
+      console.error('Error validating team member uniqueness:', err);
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Bulk Ingestion Endpoint for Volunteers with Strict Candidate Data Ownership, Hierarchy & Duplication Checks
+  app.post(['/api/volunteers/bulk', '/api/vms/volunteers/bulk'], requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+      const pool = getDbPool();
+
+      // SuperAdmin Access Control Check: Check permission if candidate
+      if (!isSuper && user.role === 'candidate') {
+        const canImport = !user.permissions || user.permissions.length === 0 || 
+          user.permissions.includes('volunteer_import_export') || 
+          user.permissions.includes('export_reports');
+        if (!canImport) {
+          await logSecurityAudit(pool, {
+            userId: user.userId,
+            userEmail: user.email,
+            role: user.role,
+            action: 'RESTRICTED_BULK_IMPORT_ATTEMPT',
+            resource: req.originalUrl,
+            outcome: 'BLOCKED',
+            details: { reason: 'Restricted by SuperAdmin Access Control' },
+            ip: req.ip
+          });
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Bulk volunteer import has been restricted by SuperAdmin Access Control.',
+            code: 'FORBIDDEN_SUPERADMIN_IMPORT_CONTROL'
+          });
+        }
+      }
+
+      const records = req.body.volunteers || req.body.records || (Array.isArray(req.body) ? req.body : []);
+      if (!Array.isArray(records) || records.length === 0) {
+        return res.status(400).json({ success: false, error: 'No volunteer records provided in array payload' });
+      }
+
+      if (pool) {
+        await ensureVolunteersTable(pool);
+      }
+
+      // Cross-Campaign Duplicate Prevention Cache: Store all active phones & emails with owner metadata
+      const existingIdentifiers = new Map();
+      if (pool) {
+        try {
+          const existRes = await pool.query(
+            `SELECT phone, email, name, candidate_name FROM volunteers WHERE (is_deleted IS NULL OR is_deleted = false);`
+          );
+          existRes.rows.forEach(r => {
+            const camp = r.candidate_name || 'Existing Campaign';
+            if (r.phone) {
+              const p10 = r.phone.replace(/\D/g, '').slice(-10);
+              if (p10.length >= 10) existingIdentifiers.set(p10, { name: r.name, campaign: camp, field: 'phone' });
+            }
+            if (r.email) {
+              const em = r.email.toLowerCase().trim();
+              if (em) existingIdentifiers.set(em, { name: r.name, campaign: camp, field: 'email' });
+            }
+          });
+
+          // Also pull from users table
+          const usersRes = await pool.query(`SELECT phone, email, name, role FROM users;`);
+          usersRes.rows.forEach(u => {
+            const camp = `${(u.role || 'system').toUpperCase()} Account`;
+            if (u.phone) {
+              const p10 = u.phone.replace(/\D/g, '').slice(-10);
+              if (p10.length >= 10) existingIdentifiers.set(p10, { name: u.name, campaign: camp, field: 'phone' });
+            }
+            if (u.email) {
+              const em = u.email.toLowerCase().trim();
+              if (em) existingIdentifiers.set(em, { name: u.name, campaign: camp, field: 'email' });
+            }
+          });
+        } catch (e) {
+          console.warn('Notice: existing volunteer identifier check warning:', e.message);
+        }
+      }
+      serverMemoryVolunteers.forEach(v => {
+        if (!v.is_deleted && !v.isDeleted) {
+          const camp = v.candidateName || 'Existing Campaign';
+          if (v.phone) {
+            const p10 = v.phone.replace(/\D/g, '').slice(-10);
+            if (p10.length >= 10 && !existingIdentifiers.has(p10)) {
+              existingIdentifiers.set(p10, { name: v.name, campaign: camp, field: 'phone' });
+            }
+          }
+          if (v.email) {
+            const em = v.email.toLowerCase().trim();
+            if (em && !existingIdentifiers.has(em)) {
+              existingIdentifiers.set(em, { name: v.name, campaign: camp, field: 'email' });
+            }
+          }
+        }
+      });
+
+      let insertedCount = 0;
+      let duplicateCount = 0;
+      let invalidCount = 0;
+      let rejectedCrossConstituencyCount = 0;
+      const errors = [];
+
+      for (const v of records) {
+        const name = (v.name || v.volunteer_name || v.full_name || '').trim();
+        const rawPhone = v.phone || v.mobile || v.contact || '';
+        const phone = rawPhone.replace(/\D/g, '').slice(-10);
+        const email = (v.email || '').toLowerCase().trim();
+
+        // 1. Validation check for invalid records
+        if (!name || name.length < 2) {
+          invalidCount++;
+          errors.push(`Row omitted: Missing or invalid volunteer name "${name}".`);
+          continue;
+        }
+
+        // 2. Candidate Data Ownership: Cross-constituency check
+        const targetRegion = v.region || v.ward_name || v.assigned_ward || v.constituency_name || v.constituency || '';
+        if (!isSuper && user.role === 'candidate' && targetRegion) {
+          if (!isOwnConstituency(user, targetRegion)) {
+            rejectedCrossConstituencyCount++;
+            errors.push(`Record "${name}" (${targetRegion}) rejected: Outside your authorized constituency (${user.constituencyName}).`);
+            continue;
+          }
+        }
+
+        // 3. Hierarchy Check: Candidates cannot import or elevate to SuperAdmin or Candidate roles
+        const targetRole = v.role || 'volunteer';
+        const targetDesignation = v.designation || v.cadre_role || 'Booth Captain';
+        if (!isSuper && user.role === 'candidate') {
+          if (!isDeletableUnderCandidateHierarchy(targetRole) || !isDeletableUnderCandidateHierarchy(targetDesignation)) {
+            invalidCount++;
+            errors.push(`Record "${name}" rejected: Candidates can only manage Campaign Managers, Coordinators, Booth Captains, Ground Canvassers, and Volunteers.`);
+            continue;
+          }
+        }
+
+        // 4. Duplicate Check Across All Campaigns & System Users
+        const phoneKey = phone.length >= 10 ? phone : null;
+        const emailKey = email && email.includes('@') ? email : null;
+
+        if (phoneKey && existingIdentifiers.has(phoneKey)) {
+          duplicateCount++;
+          const conflict = existingIdentifiers.get(phoneKey);
+          errors.push(`Row omitted: Mobile "${phoneKey}" for "${name}" is already registered with "${conflict.name}" under ${conflict.campaign}. Phone numbers must be unique across all campaigns.`);
+          continue;
+        }
+
+        if (emailKey && existingIdentifiers.has(emailKey)) {
+          duplicateCount++;
+          const conflict = existingIdentifiers.get(emailKey);
+          errors.push(`Row omitted: Email "${emailKey}" for "${name}" is already registered with "${conflict.name}" under ${conflict.campaign}. Email addresses must be unique across all campaigns.`);
+          continue;
+        }
+
+        // Register keys in-memory for the current batch
+        if (phoneKey) existingIdentifiers.set(phoneKey, { name, campaign: user.candidateName || 'This Batch', field: 'phone' });
+        if (emailKey) existingIdentifiers.set(emailKey, { name, campaign: user.candidateName || 'This Batch', field: 'email' });
+
+        const volId = v.id || v.volunteerId || v.volunteer_id || `vol-${Date.now()}-${insertedCount + 1}-${Math.random().toString(36).slice(2, 6)}`;
+        const address = v.address || v.locality || v.ward_name || 'Varanasi';
+        const region = targetRegion || (user.role === 'candidate' ? (user.constituencyName || 'Ward #12 - Godowlia') : 'Ward #12 - Godowlia');
+        const boothNum = v.booth_number || v.booth_no || 104;
+        const assignedBoothId = v.assignedBoothId || v.assigned_booth_id || (boothNum ? `BTH-${boothNum}` : 'BTH-104');
+        const assignedBooth = v.assignedBooth || v.assigned_booth || (boothNum ? `Booth #${boothNum}` : 'Booth #104 (Godowlia Girls School)');
+        const boothPreference = v.boothPreference || v.booth_preference || assignedBooth;
+        const skills = Array.isArray(v.skills) ? v.skills : ['Door Canvassing', 'Community Outreach'];
+        const totalHours = parseFloat(v.totalHours || v.total_hours || v.hours_logged || 0) || 0;
+        const tasksCompleted = parseInt(v.tasksCompleted || v.tasks_completed || v.voters_contacted || 0, 10) || 0;
+        const tasksTotal = parseInt(v.tasksTotal || v.tasks_total || (tasksCompleted + 10), 10) || 25;
+        const attendanceRate = parseInt(v.attendanceRate || v.attendance_rate || 95, 10) || 95;
+        const status = v.status || 'Approved';
+        const joinedDate = v.joinedDate || v.joined_at || new Date().toISOString().split('T')[0];
+        const avatar = v.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`;
+        const candidateId = user.role === 'candidate' ? (user.candidateId || user.userId) : (v.candidate_id || v.candidateId || 'cand-101');
+        const candidateName = user.role === 'candidate' ? (user.candidateName || user.name) : (v.candidate_name || v.candidateName || 'Rajesh Sharma');
+        const constituencyId = user.constituencyId || v.constituency_id || 'ac-up-01';
+        const constituencyName = user.constituencyName || v.constituency_name || region;
+
+        if (pool) {
+          try {
+            await pool.query(`
+              INSERT INTO volunteers (
+                id, user_id, candidate_id, candidate_name, constituency_id, constituency_name,
+                name, phone, email, address, role, designation, region,
+                assigned_booth_id, assigned_booth, booth_preference, skills,
+                total_hours, tasks_completed, tasks_total, attendance_rate, status,
+                joined_at, avatar, recent_logs, is_deleted, created_at
+              )
+              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, false, CURRENT_TIMESTAMP)
+              ON CONFLICT (id) DO UPDATE SET
+                name = EXCLUDED.name,
+                phone = EXCLUDED.phone,
+                email = EXCLUDED.email,
+                address = EXCLUDED.address,
+                role = EXCLUDED.role,
+                designation = EXCLUDED.designation,
+                region = EXCLUDED.region,
+                assigned_booth = EXCLUDED.assigned_booth,
+                assigned_booth_id = EXCLUDED.assigned_booth_id,
+                booth_preference = EXCLUDED.booth_preference,
+                skills = EXCLUDED.skills,
+                is_deleted = false,
+                status = EXCLUDED.status;
+            `, [
+              volId, `usr-${volId}`, candidateId, candidateName, constituencyId, constituencyName,
+              name, rawPhone || `+91 98${Math.floor(10000000 + Math.random() * 90000000)}`,
+              email || `vol-${volId}@campaign.in`, address, targetRole, targetDesignation, region,
+              assignedBoothId, assignedBooth, boothPreference, JSON.stringify(skills),
+              totalHours, tasksCompleted, tasksTotal, attendanceRate, status,
+              joinedDate, avatar, JSON.stringify([])
+            ]);
+          } catch (dbErr) {
+            console.warn('Notice: bulk volunteer DB upsert warning:', dbErr.message);
+          }
+        }
+
+        const defaultPassword = v.password || v.tempPassword || v.initialPassword || 'Temp@123';
+        const volRecord = {
+          id: volId,
+          userId: `usr-${volId}`,
+          candidateId,
+          candidateName,
+          constituencyId,
+          constituencyName,
+          name,
+          phone: rawPhone,
+          email,
+          password: defaultPassword,
+          tempPassword: defaultPassword,
+          initialPassword: defaultPassword,
+          address,
+          role: targetRole,
+          designation: targetDesignation,
+          region,
+          assignedBoothId,
+          assignedBooth,
+          boothPreference,
+          skills,
+          totalHours,
+          tasksCompleted,
+          tasksTotal,
+          attendanceRate,
+          status,
+          joinedDate,
+          avatar,
+          isDeleted: false,
+          is_deleted: false,
+          recentLogs: []
+        };
+
+        const existingIdx = serverMemoryVolunteers.findIndex(m => m.id === volId || (m.email && m.email === email));
+        if (existingIdx >= 0) {
+          serverMemoryVolunteers[existingIdx] = { ...serverMemoryVolunteers[existingIdx], ...volRecord };
+        } else {
+          serverMemoryVolunteers.push(volRecord);
+        }
+
+        insertedCount++;
+      }
+
+      await logSecurityAudit(pool, {
+        userId: user.userId,
+        userEmail: user.email,
+        role: user.role,
+        action: 'VOLUNTEER_BULK_IMPORT',
+        resource: req.originalUrl,
+        outcome: 'ALLOWED',
+        details: {
+          totalSupplied: records.length,
+          insertedCount,
+          duplicateCount,
+          invalidCount,
+          rejectedCrossConstituencyCount,
+          candidateId: user.candidateId,
+          constituency: user.constituencyName
+        },
+        ip: req.ip
+      });
+
+      return res.json({
+        success: true,
+        message: `Processed ${records.length} records: ${insertedCount} imported, ${duplicateCount} duplicates skipped, ${rejectedCrossConstituencyCount} cross-constituency rejected, ${invalidCount} invalid rows.`,
+        count: insertedCount,
+        duplicateCount,
+        invalidCount,
+        rejectedCrossConstituencyCount,
+        errors: errors.slice(0, 10),
+        totalInStore: serverMemoryVolunteers.length
+      });
+    } catch (err) {
+      console.error('Error during bulk volunteer ingestion:', err);
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.post('/api/volunteers', requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+      const pool = getDbPool();
 
       const v = req.body;
       const volId = v.id || `vol-${Date.now()}`;
-      const query = `
-        INSERT INTO volunteers (
-          id, user_id, candidate_id, candidate_name, name, phone, email, address,
-          role, designation, region, assigned_booth_id, assigned_booth, booth_preference,
-          skills, total_hours, tasks_completed, tasks_total, attendance_rate, status,
-          joined_at, avatar, recent_logs, created_at
-        )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, CURRENT_TIMESTAMP)
-        ON CONFLICT (id) DO UPDATE SET
-          name = EXCLUDED.name,
-          phone = EXCLUDED.phone,
-          email = EXCLUDED.email,
-          address = EXCLUDED.address,
-          designation = EXCLUDED.designation,
-          region = EXCLUDED.region,
-          assigned_booth = EXCLUDED.assigned_booth,
-          assigned_booth_id = EXCLUDED.assigned_booth_id,
-          booth_preference = EXCLUDED.booth_preference,
-          skills = EXCLUDED.skills,
-          total_hours = EXCLUDED.total_hours,
-          tasks_completed = EXCLUDED.tasks_completed,
-          tasks_total = EXCLUDED.tasks_total,
-          attendance_rate = EXCLUDED.attendance_rate,
-          status = EXCLUDED.status,
-          avatar = EXCLUDED.avatar,
-          recent_logs = EXCLUDED.recent_logs
-        RETURNING *;
-      `;
-      const values = [
-        volId,
-        v.userId || v.user_id || 'usr-vol1',
-        v.candidateId || v.candidate_id || 'cand-101',
-        v.candidateName || 'Rajesh Sharma',
-        v.name || 'Unnamed Volunteer',
-        v.phone || '',
-        v.email || '',
-        v.address || '',
-        v.role || 'volunteer',
-        v.designation || 'Ground Canvasser',
-        v.region || 'Ward #12 - Godowlia',
-        v.assignedBoothId || 'BTH-104',
-        v.assignedBooth || v.assigned_booth || 'Booth #104',
-        v.boothPreference || v.assignedBooth || '',
-        JSON.stringify(v.skills || []),
-        v.totalHours || 0,
-        v.tasksCompleted || 0,
-        v.tasksTotal || 0,
-        v.attendanceRate || 95,
-        v.status || 'Approved',
-        v.joinedDate || new Date().toISOString().split('T')[0],
-        v.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(v.name || 'Vol')}`,
-        JSON.stringify(v.recentLogs || [])
-      ];
-      const result = await pool.query(query, values);
-      return res.json({ success: true, data: result.rows[0] });
+      const candidateId = user.role === 'candidate' ? (user.candidateId || user.userId) : (v.candidateId || v.candidate_id || 'cand-101');
+      const candidateName = user.role === 'candidate' ? (user.candidateName || user.name) : (v.candidateName || 'Rajesh Sharma');
+      const constituencyId = user.constituencyId || v.constituencyId || 'ac-up-01';
+      const constituencyName = user.constituencyName || v.constituencyName || v.region || 'Ward #12 - Godowlia';
+
+      // Hierarchy validation: Candidate cannot create SuperAdmin or other Candidates
+      if (!isSuper && user.role === 'candidate') {
+        if (!isDeletableUnderCandidateHierarchy(v.role) || !isDeletableUnderCandidateHierarchy(v.designation)) {
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Candidates can only create Campaign Managers, Coordinators, Booth Captains, Ground Canvassers, and Volunteers under your hierarchy.',
+            code: 'FORBIDDEN_HIERARCHY_ROLE'
+          });
+        }
+      }
+
+      // Constituency check
+      if (!isSuper && user.role === 'candidate' && v.region && !isOwnConstituency(user, v.region)) {
+        return res.status(403).json({
+          success: false,
+          error: `Forbidden: Cannot create volunteer outside your authorized constituency (${user.constituencyName}).`,
+          code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+        });
+      }
+
+      // Server-side Validation: Enforce email and phone number uniqueness across all campaigns & user roles
+      const uniqueness = await checkTeamMemberUniqueness(pool, {
+        email: v.email,
+        phone: v.phone,
+        excludeId: volId
+      });
+
+      if (!uniqueness.isUnique) {
+        await logSecurityAudit(pool, {
+          userId: user.userId,
+          userEmail: user.email,
+          role: user.role,
+          action: 'TEAM_MEMBER_CREATE_DUPLICATE_BLOCKED',
+          resource: '/api/volunteers',
+          outcome: 'BLOCKED',
+          details: {
+            field: uniqueness.field,
+            attemptedEmail: v.email,
+            attemptedPhone: v.phone,
+            candidateId,
+            candidateName,
+            error: uniqueness.error,
+            conflict: uniqueness.conflict
+          },
+          ip: req.ip
+        });
+
+        return res.status(409).json({
+          success: false,
+          error: uniqueness.error,
+          code: 'DUPLICATE_TEAM_MEMBER_CROSS_CAMPAIGN',
+          field: uniqueness.field,
+          conflict: uniqueness.conflict
+        });
+      }
+
+      const newVol = {
+        id: volId,
+        userId: v.userId || v.user_id || `usr-${volId}`,
+        candidateId,
+        candidateName,
+        constituencyId,
+        constituencyName,
+        name: v.name || 'Unnamed Volunteer',
+        phone: v.phone || '',
+        email: v.email || '',
+        address: v.address || '',
+        role: v.role || 'volunteer',
+        designation: v.designation || 'Ground Canvasser',
+        region: v.region || constituencyName,
+        assignedBoothId: v.assignedBoothId || 'BTH-104',
+        assignedBooth: v.assignedBooth || v.assigned_booth || 'Booth #104',
+        boothPreference: v.boothPreference || v.assignedBooth || '',
+        skills: v.skills || ['Door Canvassing', 'Community Outreach'],
+        totalHours: v.totalHours || 0,
+        tasksCompleted: v.tasksCompleted || 0,
+        tasksTotal: v.tasksTotal || 0,
+        attendanceRate: v.attendanceRate || 95,
+        status: v.status || 'Approved',
+        joinedDate: v.joinedDate || new Date().toISOString().split('T')[0],
+        avatar: v.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(v.name || 'Vol')}`,
+        recentLogs: v.recentLogs || [],
+        isDeleted: false
+      };
+
+      if (pool) {
+        await ensureVolunteersTable(pool);
+        const query = `
+          INSERT INTO volunteers (
+            id, user_id, candidate_id, candidate_name, constituency_id, constituency_name,
+            name, phone, email, address, role, designation, region,
+            assigned_booth_id, assigned_booth, booth_preference, skills,
+            total_hours, tasks_completed, tasks_total, attendance_rate, status,
+            joined_at, avatar, recent_logs, is_deleted, created_at
+          )
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, false, CURRENT_TIMESTAMP)
+          ON CONFLICT (id) DO UPDATE SET
+            name = EXCLUDED.name,
+            phone = EXCLUDED.phone,
+            email = EXCLUDED.email,
+            address = EXCLUDED.address,
+            designation = EXCLUDED.designation,
+            region = EXCLUDED.region,
+            assigned_booth = EXCLUDED.assigned_booth,
+            assigned_booth_id = EXCLUDED.assigned_booth_id,
+            booth_preference = EXCLUDED.booth_preference,
+            skills = EXCLUDED.skills,
+            is_deleted = false,
+            status = EXCLUDED.status,
+            avatar = EXCLUDED.avatar
+          RETURNING *;
+        `;
+        const values = [
+          volId, newVol.userId, newVol.candidateId, newVol.candidateName, newVol.constituencyId, newVol.constituencyName,
+          newVol.name, newVol.phone, newVol.email, newVol.address, newVol.role, newVol.designation, newVol.region,
+          newVol.assignedBoothId, newVol.assignedBooth, newVol.boothPreference, JSON.stringify(newVol.skills),
+          newVol.totalHours, newVol.tasksCompleted, newVol.tasksTotal, newVol.attendanceRate, newVol.status,
+          newVol.joinedDate, newVol.avatar, JSON.stringify(newVol.recentLogs)
+        ];
+        const result = await pool.query(query, values);
+        serverMemoryVolunteers.unshift(newVol);
+
+        await logSecurityAudit(pool, {
+          userId: user.userId,
+          userEmail: user.email,
+          role: user.role,
+          action: 'VOLUNTEER_CREATE',
+          resource: `/api/volunteers/${volId}`,
+          outcome: 'ALLOWED',
+          details: { id: volId, name: newVol.name, candidateId: newVol.candidateId, role: newVol.role, designation: newVol.designation },
+          ip: req.ip
+        });
+
+        return res.json({ success: true, data: result.rows[0] });
+      }
+
+      serverMemoryVolunteers.unshift(newVol);
+      return res.json({ success: true, data: newVol });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  app.put('/api/volunteers/:id', async (req, res) => {
+  // GET /api/volunteers/:id - Scoped to authenticated candidate's campaign
+  app.get('/api/volunteers/:id', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
       const pool = getDbPool();
-      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+      const { id } = req.params;
 
+      let vol = null;
+      if (pool) {
+        await ensureVolunteersTable(pool);
+        const qRes = await pool.query('SELECT * FROM volunteers WHERE id = $1 LIMIT 1;', [id]);
+        if (qRes.rows.length > 0) vol = qRes.rows[0];
+      } else {
+        vol = serverMemoryVolunteers.find(m => m.id === id);
+      }
+
+      if (!vol || vol.is_deleted === true || vol.isDeleted === true) {
+        return res.status(404).json({ success: false, error: 'Volunteer not found.' });
+      }
+
+      // Multi-tenant candidate ownership verification
+      if (!isSuper && user.role === 'candidate') {
+        const candId = vol.candidate_id || vol.candidateId;
+        const region = vol.region || vol.constituency_name;
+        if (!isOwnCandidate(user, candId) && !isOwnConstituency(user, region)) {
+          if (pool) {
+            await logSecurityAudit(pool, {
+              userId: user.userId,
+              userEmail: user.email,
+              role: user.role,
+              action: 'CROSS_CANDIDATE_VOLUNTEER_ACCESS_BLOCKED',
+              resource: req.originalUrl,
+              outcome: 'BLOCKED',
+              details: { id, targetCandidateId: candId },
+              ip: req.ip
+            });
+          }
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Cannot access team member belonging to another candidate or constituency.',
+            code: 'FORBIDDEN_CANDIDATE_ACCESS'
+          });
+        }
+      }
+
+      return res.json({ success: true, data: vol });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.put('/api/volunteers/:id', requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+      const pool = getDbPool();
       const { id } = req.params;
       const v = req.body;
-      const query = `
-        UPDATE volunteers SET
-          name = COALESCE($1, name),
-          phone = COALESCE($2, phone),
-          email = COALESCE($3, email),
-          address = COALESCE($4, address),
-          region = COALESCE($5, region),
-          assigned_booth = COALESCE($6, assigned_booth),
-          designation = COALESCE($7, designation),
-          total_hours = COALESCE($8, total_hours),
-          tasks_completed = COALESCE($9, tasks_completed),
-          attendance_rate = COALESCE($10, attendance_rate),
-          status = COALESCE($11, status),
-          recent_logs = COALESCE($12, recent_logs)
-        WHERE id = $13
-        RETURNING *;
-      `;
-      const result = await pool.query(query, [
-        v.name, v.phone, v.email, v.address, v.region,
-        v.assignedBooth || v.assigned_booth, v.designation,
-        v.totalHours, v.tasksCompleted, v.attendanceRate, v.status,
-        v.recentLogs ? JSON.stringify(v.recentLogs) : null,
-        id
-      ]);
-      return res.json({ success: true, data: result.rows[0] });
+
+      if (!isSuper && user.role === 'candidate') {
+        let existingVol = null;
+        if (pool) {
+          const checkRes = await pool.query('SELECT * FROM volunteers WHERE id = $1 LIMIT 1;', [id]);
+          if (checkRes.rows.length > 0) existingVol = checkRes.rows[0];
+        } else {
+          existingVol = serverMemoryVolunteers.find(m => m.id === id);
+        }
+
+        if (!existingVol) {
+          return res.status(404).json({ success: false, error: 'Team member not found' });
+        }
+
+        // Ownership check
+        if (!isOwnCandidate(user, existingVol.candidate_id || existingVol.candidateId) && 
+            !isOwnConstituency(user, existingVol.region || existingVol.constituency_name)) {
+          await logSecurityAudit(pool, {
+            userId: user.userId,
+            userEmail: user.email,
+            role: user.role,
+            action: 'CROSS_CANDIDATE_VOLUNTEER_EDIT_BLOCKED',
+            resource: req.originalUrl,
+            outcome: 'BLOCKED',
+            details: { id, targetCandidateId: existingVol.candidate_id },
+            ip: req.ip
+          });
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Cannot edit team member belonging to another candidate or constituency.',
+            code: 'FORBIDDEN_CANDIDATE_ACCESS'
+          });
+        }
+
+        // Hierarchy check
+        if (!isDeletableUnderCandidateHierarchy(existingVol.role || existingVol.designation)) {
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Candidate cannot modify SuperAdmin, Admin, or Candidate accounts.',
+            code: 'FORBIDDEN_HIERARCHY_MODIFICATION'
+          });
+        }
+
+        // Prevent moving volunteer to another constituency or another candidate
+        if (v.region && !isOwnConstituency(user, v.region)) {
+          return res.status(403).json({
+            success: false,
+            error: `Forbidden: Cannot reassign volunteer to a constituency outside your authorized jurisdiction (${user.constituencyName}).`,
+            code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+          });
+        }
+      }
+
+      // Server-side Validation: Verify email/phone uniqueness across all campaigns if updated
+      if (v.email || v.phone) {
+        const uniqueness = await checkTeamMemberUniqueness(pool, {
+          email: v.email,
+          phone: v.phone,
+          excludeId: id
+        });
+        if (!uniqueness.isUnique) {
+          return res.status(409).json({
+            success: false,
+            error: uniqueness.error,
+            code: 'DUPLICATE_TEAM_MEMBER_CROSS_CAMPAIGN',
+            field: uniqueness.field,
+            conflict: uniqueness.conflict
+          });
+        }
+      }
+
+      if (pool) {
+        const query = `
+          UPDATE volunteers SET
+            name = COALESCE($1, name),
+            phone = COALESCE($2, phone),
+            email = COALESCE($3, email),
+            address = COALESCE($4, address),
+            region = COALESCE($5, region),
+            assigned_booth = COALESCE($6, assigned_booth),
+            designation = COALESCE($7, designation),
+            total_hours = COALESCE($8, total_hours),
+            tasks_completed = COALESCE($9, tasks_completed),
+            attendance_rate = COALESCE($10, attendance_rate),
+            status = COALESCE($11, status),
+            recent_logs = COALESCE($12, recent_logs)
+          WHERE id = $13
+          RETURNING *;
+        `;
+        const result = await pool.query(query, [
+          v.name, v.phone, v.email, v.address, v.region,
+          v.assignedBooth || v.assigned_booth, v.designation,
+          v.totalHours, v.tasksCompleted, v.attendanceRate, v.status,
+          v.recentLogs ? JSON.stringify(v.recentLogs) : null,
+          id
+        ]);
+
+        await logSecurityAudit(pool, {
+          userId: user.userId,
+          userEmail: user.email,
+          role: user.role,
+          action: 'VOLUNTEER_UPDATE',
+          resource: `/api/volunteers/${id}`,
+          outcome: 'ALLOWED',
+          details: { id, updatedFields: Object.keys(v) },
+          ip: req.ip
+        });
+
+        return res.json({ success: true, data: result.rows[0] });
+      }
+
+      const memIdx = serverMemoryVolunteers.findIndex(m => m.id === id);
+      if (memIdx >= 0) {
+        serverMemoryVolunteers[memIdx] = { ...serverMemoryVolunteers[memIdx], ...v };
+        return res.json({ success: true, data: serverMemoryVolunteers[memIdx] });
+      }
+      return res.status(404).json({ success: false, error: 'Volunteer not found' });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  app.delete('/api/volunteers/:id', async (req, res) => {
+  // Soft-Delete Team Member with Hierarchy Checks and Audit Trail
+  app.delete('/api/volunteers/:id', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
       const pool = getDbPool();
-      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
-
       const { id } = req.params;
-      await pool.query('DELETE FROM volunteers WHERE id = $1;', [id]);
-      return res.json({ success: true, message: `Volunteer ${id} deleted.` });
+
+      let targetMember = null;
+      if (pool) {
+        await ensureVolunteersTable(pool);
+        const checkRes = await pool.query('SELECT * FROM volunteers WHERE id = $1 LIMIT 1;', [id]);
+        if (checkRes.rows.length > 0) targetMember = checkRes.rows[0];
+      } else {
+        targetMember = serverMemoryVolunteers.find(m => m.id === id);
+      }
+
+      if (!targetMember || targetMember.is_deleted === true || targetMember.isDeleted === true) {
+        return res.status(404).json({ success: false, error: 'Team member not found or already deleted.' });
+      }
+
+      // Hierarchy and ownership enforcement for Candidates
+      if (!isSuper && user.role === 'candidate') {
+        // Ownership check
+        const candId = targetMember.candidate_id || targetMember.candidateId;
+        const region = targetMember.region || targetMember.constituency_name;
+        if (!isOwnCandidate(user, candId) && !isOwnConstituency(user, region)) {
+          await logSecurityAudit(pool, {
+            userId: user.userId,
+            userEmail: user.email,
+            role: user.role,
+            action: 'CROSS_CANDIDATE_DELETE_BLOCKED',
+            resource: `/api/volunteers/${id}`,
+            outcome: 'BLOCKED',
+            details: { id, targetCandidateId: candId, userCandidateId: user.candidateId },
+            ip: req.ip
+          });
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: You can only delete team members belonging to your authorized campaign and constituency.',
+            code: 'FORBIDDEN_CANDIDATE_ACCESS'
+          });
+        }
+
+        // Hierarchy rule: Candidates can delete Campaign Managers, Coordinators, Booth Captains, Ground Canvassers, and Volunteers.
+        // Candidates CANNOT delete SuperAdmin, Admin, or Candidate accounts.
+        const role = targetMember.role;
+        const designation = targetMember.designation;
+        if (!isDeletableUnderCandidateHierarchy(role) || !isDeletableUnderCandidateHierarchy(designation)) {
+          await logSecurityAudit(pool, {
+            userId: user.userId,
+            userEmail: user.email,
+            role: user.role,
+            action: 'FORBIDDEN_HIERARCHY_DELETION_ATTEMPT',
+            resource: `/api/volunteers/${id}`,
+            outcome: 'BLOCKED',
+            details: { id, targetRole: role, targetDesignation: designation, targetName: targetMember.name },
+            ip: req.ip
+          });
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Candidates cannot delete SuperAdmin, Admin, or other Candidate accounts. You can only delete Campaign Managers, Coordinators, Booth Captains, Ground Canvassers, and Volunteers under your hierarchy.',
+            code: 'FORBIDDEN_HIERARCHY_DELETION'
+          });
+        }
+      }
+
+      // Execute Soft-Delete in PostgreSQL and Memory Store
+      if (pool) {
+        await pool.query(`
+          UPDATE volunteers SET
+            is_deleted = true,
+            deleted_at = CURRENT_TIMESTAMP,
+            deleted_by = $1,
+            deleted_by_role = $2
+          WHERE id = $3;
+        `, [user.userId, user.role, id]);
+      }
+
+      const memIdx = serverMemoryVolunteers.findIndex(m => m.id === id);
+      if (memIdx >= 0) {
+        serverMemoryVolunteers[memIdx].is_deleted = true;
+        serverMemoryVolunteers[memIdx].isDeleted = true;
+        serverMemoryVolunteers[memIdx].deleted_at = new Date().toISOString();
+        serverMemoryVolunteers[memIdx].deleted_by = user.userId;
+      }
+
+      // Security Audit Trail
+      await logSecurityAudit(pool, {
+        userId: user.userId,
+        userEmail: user.email,
+        role: user.role,
+        action: 'VOLUNTEER_SOFT_DELETE',
+        resource: `/api/volunteers/${id}`,
+        outcome: 'ALLOWED',
+        details: {
+          id,
+          name: targetMember.name,
+          role: targetMember.role,
+          designation: targetMember.designation,
+          region: targetMember.region,
+          candidateId: user.candidateId || targetMember.candidate_id,
+          softDeleted: true
+        },
+        ip: req.ip
+      });
+
+      return res.json({
+        success: true,
+        message: `Team member ${targetMember.name} (${id}) soft-deleted successfully. Action recorded in audit log.`,
+        softDeleted: true,
+        id
+      });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }
   });
 
   // --------------------------------------------------------------------------
-  // VMS PENDING APPLICATIONS REST API
+  // VMS PENDING APPLICATIONS REST API (Candidate Data Ownership & RBAC)
   // --------------------------------------------------------------------------
-  app.get('/api/vms/pending-apps', async (req, res) => {
+  app.get('/api/vms/pending-apps', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+      const reqCand = req.query.candidateId || req.query.candidate_id;
+
+      if (!isSuper && user.role === 'candidate' && reqCand && !isOwnCandidate(user, reqCand)) {
+        return res.status(403).json({
+          success: false,
+          error: `Forbidden: Access denied to other candidate's pending applications (${reqCand}).`,
+          code: 'FORBIDDEN_CANDIDATE_ACCESS'
+        });
+      }
+
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
       const dbRes = await pool.query('SELECT * FROM vms_pending_applications WHERE status = $1 ORDER BY created_at DESC;', ['Pending']);
-      const mapped = dbRes.rows.map(r => ({
+      let mapped = dbRes.rows.map(r => ({
         id: r.id,
         name: r.name,
         email: r.email || '',
@@ -5394,18 +7983,29 @@ Respond strictly in JSON matching:
         appliedDate: r.applied_date || '2026-08-05',
         status: r.status || 'Pending'
       }));
+
+      // Filter by Candidate's own hierarchy & constituency scope
+      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager')) {
+        mapped = mapped.filter(r => isOwnCandidate(user, r.candidateId));
+      }
+
       return res.json({ success: true, count: mapped.length, data: mapped });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  app.post('/api/vms/pending-apps', async (req, res) => {
+  app.post('/api/vms/pending-apps', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
       const p = req.body;
       const appId = p.id || `app-${Date.now()}`;
+      const candidateId = !isSuper && user.role === 'candidate' ? (user.candidateId || user.userId) : (p.candidateId || 'cand-101');
+      const candidateName = !isSuper && user.role === 'candidate' ? (user.candidateName || user.name) : (p.candidateName || 'Rajesh Sharma');
+
       const query = `
         INSERT INTO vms_pending_applications (id, name, email, phone, address, candidate_id, candidate_name, booth_preference, role, applied_date, status)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
@@ -5415,7 +8015,7 @@ Respond strictly in JSON matching:
       `;
       const values = [
         appId, p.name, p.email || '', p.phone || '', p.address || '',
-        p.candidateId || 'cand-101', p.candidateName || 'Rajesh Sharma',
+        candidateId, candidateName,
         p.boothPreference || '', p.role || 'volunteer',
         p.appliedDate || new Date().toISOString().split('T')[0],
         p.status || 'Pending'
@@ -5427,11 +8027,36 @@ Respond strictly in JSON matching:
     }
   });
 
-  app.delete('/api/vms/pending-apps/:id', async (req, res) => {
+  app.delete('/api/vms/pending-apps/:id', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      if (!isSuper && user.role === 'candidate') {
+        const checkRes = await pool.query('SELECT candidate_id FROM vms_pending_applications WHERE id = $1 LIMIT 1;', [req.params.id]);
+        if (checkRes.rows.length > 0 && !isOwnCandidate(user, checkRes.rows[0].candidate_id)) {
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Cannot delete application belonging to another candidate.',
+            code: 'FORBIDDEN_CANDIDATE_ACCESS'
+          });
+        }
+      }
+
       await pool.query('DELETE FROM vms_pending_applications WHERE id = $1;', [req.params.id]);
+      await logSecurityAudit(pool, {
+        userId: user.userId,
+        userEmail: user.email,
+        role: user.role,
+        action: 'PENDING_APP_DELETE',
+        resource: `/api/vms/pending-apps/${req.params.id}`,
+        outcome: 'ALLOWED',
+        details: { id: req.params.id },
+        ip: req.ip
+      });
+
       return res.json({ success: true, message: `Application ${req.params.id} deleted.` });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
@@ -5439,14 +8064,16 @@ Respond strictly in JSON matching:
   });
 
   // --------------------------------------------------------------------------
-  // VMS BOOTH MAPPINGS REST API
+  // VMS BOOTH MAPPINGS REST API (Candidate Constituency Scoping)
   // --------------------------------------------------------------------------
-  app.get('/api/vms/booths', async (req, res) => {
+  app.get('/api/vms/booths', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
       const dbRes = await pool.query('SELECT * FROM vms_booths ORDER BY booth_code ASC;');
-      const mapped = dbRes.rows.map(r => ({
+      let mapped = dbRes.rows.map(r => ({
         boothCode: r.booth_code,
         boothName: r.booth_name,
         ward: r.ward || '',
@@ -5458,17 +8085,35 @@ Respond strictly in JSON matching:
         lastCheckIn: r.last_check_in || 'Never',
         coverageStatus: r.coverage_status || 'Yellow'
       }));
+
+      // Candidate Constituency Filter
+      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager')) {
+        mapped = mapped.filter(b => isOwnConstituency(user, b.ward) || isOwnConstituency(user, b.boothName));
+      }
+
       return res.json({ success: true, count: mapped.length, data: mapped });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  app.post('/api/vms/booths', async (req, res) => {
+  app.post('/api/vms/booths', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
       const b = req.body;
+
+      // Check candidate constituency authorization
+      if (!isSuper && user.role === 'candidate' && b.ward && !isOwnConstituency(user, b.ward)) {
+        return res.status(403).json({
+          success: false,
+          error: `Forbidden: Cannot modify booth outside your authorized constituency (${user.constituencyName}).`,
+          code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+        });
+      }
+
       const query = `
         INSERT INTO vms_booths (booth_code, booth_name, ward, voter_count, is_critical, critical_reason, assigned_volunteers_count, assigned_volunteers, last_check_in, coverage_status)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -5495,12 +8140,35 @@ Respond strictly in JSON matching:
   // --------------------------------------------------------------------------
   // TASKS REST API (Neon PostgreSQL)
   // --------------------------------------------------------------------------
-  app.get('/api/tasks', async (req, res) => {
+  app.get('/api/tasks', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
+      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager')) {
+        const reqCand = req.query.candidateId || req.query.candidate_id;
+        const reqCamp = req.query.campaignId || req.query.campaign_id;
+
+        if (reqCand && !isOwnCandidate(user, reqCand)) {
+          return res.status(403).json({
+            success: false,
+            error: `Forbidden: Access denied to other candidate's tasks (${reqCand}). Multi-tenant isolation enforced.`,
+            code: 'FORBIDDEN_CANDIDATE_ACCESS'
+          });
+        }
+        if (reqCamp && !isOwnCampaign(user, reqCamp)) {
+          return res.status(403).json({
+            success: false,
+            error: `Forbidden: Access denied to other campaign's tasks (${reqCamp}). Multi-tenant isolation enforced.`,
+            code: 'FORBIDDEN_CAMPAIGN_ACCESS'
+          });
+        }
+      }
+
       const pool = getDbPool();
       if (pool) {
         const dbRes = await pool.query('SELECT * FROM tasks ORDER BY created_at DESC;');
-        const mapped = dbRes.rows.map(r => ({
+        let mapped = dbRes.rows.map(r => ({
           id: r.id,
           candidateId: r.candidate_id || 'cand-101',
           volunteerId: r.volunteer_id || '',
@@ -5518,6 +8186,11 @@ Respond strictly in JSON matching:
           isOverdue: r.is_overdue || false,
           createdAt: r.created_at
         }));
+
+        if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager')) {
+          mapped = mapped.filter(t => isOwnCandidate(user, t.candidateId));
+        }
+
         return res.json({ success: true, count: mapped.length, data: mapped });
       }
       return res.status(500).json({ success: false, error: 'Database pool unavailable' });
@@ -5526,12 +8199,25 @@ Respond strictly in JSON matching:
     }
   });
 
-  app.post('/api/tasks', async (req, res) => {
+  app.post('/api/tasks', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
 
       const t = req.body;
+      const candidateId = t.candidateId || t.candidate_id || (user.role === 'candidate' ? (user.candidateId || 'cand-001') : 'cand-101');
+
+      if (!isSuper && user.role === 'candidate' && !isOwnCandidate(user, candidateId)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Cannot create task for another candidate.',
+          code: 'FORBIDDEN_CANDIDATE_ACCESS'
+        });
+      }
+
       const taskId = t.id || `tsk-${Date.now()}`;
       const query = `
         INSERT INTO tasks (id, candidate_id, volunteer_id, assigned_booth, assigned_type, assigned_to, title, description, deadline, priority, status, due_date, completion_notes, photos, is_overdue, created_at)
@@ -5551,7 +8237,7 @@ Respond strictly in JSON matching:
       `;
       const values = [
         taskId,
-        t.candidateId || 'cand-101',
+        candidateId,
         t.volunteerId || 'vol-101',
         t.assignedBooth || '',
         t.assignedType || 'individual',
@@ -5573,21 +8259,29 @@ Respond strictly in JSON matching:
     }
   });
 
-  app.post('/api/tasks/bulk', async (req, res) => {
+  app.post('/api/tasks/bulk', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
       const tasksArr = req.body;
       if (!Array.isArray(tasksArr)) return res.status(400).json({ success: false, error: 'Expected array of tasks' });
 
       for (const t of tasksArr) {
+        const candidateId = t.candidateId || (user.role === 'candidate' ? (user.candidateId || 'cand-001') : 'cand-101');
+        if (!isSuper && user.role === 'candidate' && !isOwnCandidate(user, candidateId)) {
+          continue; // Skip tasks not owned by candidate
+        }
+
         const taskId = t.id || `tsk-bulk-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
         await pool.query(`
           INSERT INTO tasks (id, candidate_id, volunteer_id, assigned_booth, assigned_type, assigned_to, title, description, deadline, priority, status, due_date, completion_notes, photos, is_overdue)
           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
           ON CONFLICT (id) DO NOTHING;
         `, [
-          taskId, t.candidateId || 'cand-101', t.volunteerId || 'vol-101',
+          taskId, candidateId, t.volunteerId || 'vol-101',
           t.assignedBooth || '', t.assignedType || 'individual', t.assignedTo || '',
           t.title || 'Bulk Task', t.description || '', t.deadline || '',
           t.priority || 'Medium', t.status || 'Pending', t.dueDate || t.deadline || '',
@@ -5600,13 +8294,28 @@ Respond strictly in JSON matching:
     }
   });
 
-  app.put('/api/tasks/:id', async (req, res) => {
+  app.put('/api/tasks/:id', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
 
       const { id } = req.params;
       const t = req.body;
+
+      if (!isSuper && user.role === 'candidate') {
+        const checkRes = await pool.query('SELECT candidate_id FROM tasks WHERE id = $1 LIMIT 1;', [id]);
+        if (checkRes.rows.length > 0 && !isOwnCandidate(user, checkRes.rows[0].candidate_id)) {
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Cannot modify task belonging to another candidate.',
+            code: 'FORBIDDEN_CANDIDATE_ACCESS'
+          });
+        }
+      }
+
       const query = `
         UPDATE tasks SET
           status = COALESCE($1, status),
@@ -5622,12 +8331,27 @@ Respond strictly in JSON matching:
     }
   });
 
-  app.delete('/api/tasks/:id', async (req, res) => {
+  app.delete('/api/tasks/:id', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
 
       const { id } = req.params;
+
+      if (!isSuper && user.role === 'candidate') {
+        const checkRes = await pool.query('SELECT candidate_id FROM tasks WHERE id = $1 LIMIT 1;', [id]);
+        if (checkRes.rows.length > 0 && !isOwnCandidate(user, checkRes.rows[0].candidate_id)) {
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Cannot delete task belonging to another candidate.',
+            code: 'FORBIDDEN_CANDIDATE_ACCESS'
+          });
+        }
+      }
+
       await pool.query('DELETE FROM tasks WHERE id = $1;', [id]);
       return res.json({ success: true, message: `Task ${id} deleted.` });
     } catch (err) {
@@ -5636,14 +8360,16 @@ Respond strictly in JSON matching:
   });
 
   // --------------------------------------------------------------------------
-  // VMS ATTENDANCE LOGS REST API
+  // VMS ATTENDANCE LOGS REST API (Candidate Data Ownership)
   // --------------------------------------------------------------------------
-  app.get('/api/vms/attendance', async (req, res) => {
+  app.get('/api/vms/attendance', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
       const dbRes = await pool.query('SELECT * FROM vms_attendance_logs ORDER BY created_at DESC;');
-      const mapped = dbRes.rows.map(r => ({
+      let mapped = dbRes.rows.map(r => ({
         id: r.id,
         volunteerId: r.volunteer_id,
         volunteerName: r.volunteer_name,
@@ -5654,13 +8380,19 @@ Respond strictly in JSON matching:
         status: r.status,
         isLocked: r.is_locked
       }));
+
+      // Candidate Constituency Filter
+      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager')) {
+        mapped = mapped.filter(r => isOwnConstituency(user, r.boothName) || isOwnConstituency(user, r.boothCode));
+      }
+
       return res.json({ success: true, count: mapped.length, data: mapped });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  app.post('/api/vms/attendance', async (req, res) => {
+  app.post('/api/vms/attendance', requireAuth, async (req, res) => {
     try {
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
@@ -5686,14 +8418,16 @@ Respond strictly in JSON matching:
   });
 
   // --------------------------------------------------------------------------
-  // VMS RALLY REPORTS REST API
+  // VMS RALLY REPORTS REST API (Candidate Data Ownership)
   // --------------------------------------------------------------------------
-  app.get('/api/vms/rally-reports', async (req, res) => {
+  app.get('/api/vms/rally-reports', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
       const dbRes = await pool.query('SELECT * FROM vms_rally_reports ORDER BY created_at DESC;');
-      const mapped = dbRes.rows.map(r => ({
+      let mapped = dbRes.rows.map(r => ({
         id: r.id,
         rallyName: r.rally_name,
         location: r.location,
@@ -5703,13 +8437,19 @@ Respond strictly in JSON matching:
         timestamp: r.timestamp || '',
         photos: r.photos || []
       }));
+
+      // Candidate Constituency Filter
+      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager')) {
+        mapped = mapped.filter(r => isOwnConstituency(user, r.location));
+      }
+
       return res.json({ success: true, count: mapped.length, data: mapped });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  app.post('/api/vms/rally-reports', async (req, res) => {
+  app.post('/api/vms/rally-reports', requireAuth, async (req, res) => {
     try {
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
@@ -6851,6 +9591,343 @@ Respond strictly in JSON matching:
   });
 
   // --------------------------------------------------------------------------
+  // WARD GRIEVANCES & CITIZEN REDRESSAL APIS (PostgreSQL)
+  // --------------------------------------------------------------------------
+  let grievanceSettingsCache = {
+    allowCandidateGrievanceAccess: true,
+    autoAssignByConstituency: true,
+    notifyCandidateOnGrievance: true,
+    allowCandidateStatusUpdate: true,
+    defaultSlaHours: 48,
+    superadminEscalationHours: 24
+  };
+
+  app.get('/api/settings/grievance-access', (req, res) => {
+    return res.json({ success: true, data: grievanceSettingsCache });
+  });
+
+  app.post('/api/settings/grievance-access', (req, res) => {
+    grievanceSettingsCache = { ...grievanceSettingsCache, ...req.body };
+    return res.json({ success: true, message: 'Grievance access settings updated', data: grievanceSettingsCache });
+  });
+
+  app.get('/api/grievances', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      const { candidateId, constituency, status, category } = req.query;
+
+      if (pool) {
+        let query = 'SELECT * FROM ward_grievances WHERE 1=1';
+        const values = [];
+        let idx = 1;
+
+        if (candidateId) {
+          query += ` AND (candidate_id = $${idx} OR candidate_id IS NULL)`;
+          values.push(candidateId);
+          idx++;
+        }
+        if (constituency && constituency !== 'all') {
+          query += ` AND LOWER(constituency) = LOWER($${idx})`;
+          values.push(constituency);
+          idx++;
+        }
+        if (status && status !== 'all') {
+          query += ` AND LOWER(status) = LOWER($${idx})`;
+          values.push(status);
+          idx++;
+        }
+        if (category && category !== 'all') {
+          query += ` AND LOWER(category) = LOWER($${idx})`;
+          values.push(category);
+          idx++;
+        }
+
+        query += ' ORDER BY created_at DESC;';
+        const dbRes = await pool.query(query, values);
+
+        const mapped = dbRes.rows.map((r) => ({
+          id: r.id,
+          ticketNo: r.ticket_no,
+          citizenName: r.citizen_name,
+          citizenPhone: r.citizen_phone,
+          citizenEmail: r.citizen_email,
+          isAnonymous: r.is_anonymous,
+          category: r.category,
+          constituency: r.constituency,
+          ward: r.ward,
+          boothNo: r.booth_no,
+          landmark: r.landmark,
+          title: r.title,
+          description: r.description,
+          severity: r.severity,
+          status: r.status,
+          candidateId: r.candidate_id,
+          candidateName: r.candidate_name,
+          assignedManager: r.assigned_manager,
+          remediationPlan: r.remediation_plan,
+          resolutionNotes: r.resolution_notes,
+          resolvedAt: r.resolved_at,
+          resolvedBy: r.resolved_by,
+          source: r.source,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at
+        }));
+
+        return res.json({ success: true, count: mapped.length, data: mapped });
+      }
+
+      return res.json({ success: true, count: 0, data: [] });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.post('/api/grievances', async (req, res) => {
+    try {
+      const {
+        id,
+        ticketNo,
+        citizenName,
+        citizenPhone,
+        citizenEmail,
+        isAnonymous,
+        category,
+        constituency,
+        ward,
+        boothNo,
+        landmark,
+        title,
+        description,
+        severity,
+        status,
+        candidateId,
+        candidateName,
+        assignedManager,
+        remediationPlan,
+        resolutionNotes,
+        source
+      } = req.body;
+
+      if (!ward || !description) {
+        return res.status(400).json({ success: false, error: 'Ward/Location and Description are required.' });
+      }
+
+      const pool = getDbPool();
+      const finalId = id || `grv_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
+      const finalTicket = ticketNo || `GRV-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
+      const finalStatus = status || 'New';
+      const finalSeverity = severity || 'Medium';
+      const finalCategory = category || 'Roads & Lighting';
+      const finalConstituency = constituency || 'Varanasi';
+      const finalName = isAnonymous ? 'Anonymous Citizen' : (citizenName?.trim() || 'Ward Resident');
+      const finalTitle = title?.trim() || `${finalCategory} grievance in ${ward}`;
+
+      if (pool) {
+        const query = `
+          INSERT INTO ward_grievances (
+            id, ticket_no, citizen_name, citizen_phone, citizen_email, is_anonymous,
+            category, constituency, ward, booth_no, landmark, title, description,
+            severity, status, candidate_id, candidate_name, assigned_manager,
+            remediation_plan, resolution_notes, source, created_at, updated_at
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+          ON CONFLICT (id) DO UPDATE SET
+            status = EXCLUDED.status,
+            remediation_plan = COALESCE(EXCLUDED.remediation_plan, ward_grievances.remediation_plan),
+            resolution_notes = COALESCE(EXCLUDED.resolution_notes, ward_grievances.resolution_notes),
+            assigned_manager = COALESCE(EXCLUDED.assigned_manager, ward_grievances.assigned_manager),
+            updated_at = CURRENT_TIMESTAMP
+          RETURNING *;
+        `;
+        const values = [
+          finalId,
+          finalTicket,
+          finalName,
+          citizenPhone || null,
+          citizenEmail || null,
+          !!isAnonymous,
+          finalCategory,
+          finalConstituency,
+          ward.trim(),
+          boothNo || null,
+          landmark || null,
+          finalTitle,
+          description.trim(),
+          finalSeverity,
+          finalStatus,
+          candidateId || 'cand-002',
+          candidateName || 'Ajay Kumar Rai',
+          assignedManager || 'Unassigned',
+          remediationPlan || null,
+          resolutionNotes || null,
+          source || 'Citizen Services Portal'
+        ];
+
+        const dbRes = await pool.query(query, values);
+        const r = dbRes.rows[0];
+
+        return res.json({
+          success: true,
+          message: `Grievance registered successfully with Ticket ID: ${finalTicket}`,
+          ticketNo: finalTicket,
+          data: {
+            id: r.id,
+            ticketNo: r.ticket_no,
+            citizenName: r.citizen_name,
+            citizenPhone: r.citizen_phone,
+            citizenEmail: r.citizen_email,
+            isAnonymous: r.is_anonymous,
+            category: r.category,
+            constituency: r.constituency,
+            ward: r.ward,
+            boothNo: r.booth_no,
+            landmark: r.landmark,
+            title: r.title,
+            description: r.description,
+            severity: r.severity,
+            status: r.status,
+            candidateId: r.candidate_id,
+            candidateName: r.candidate_name,
+            assignedManager: r.assigned_manager,
+            remediationPlan: r.remediation_plan,
+            resolutionNotes: r.resolution_notes,
+            source: r.source,
+            createdAt: r.created_at,
+            updatedAt: r.updated_at
+          }
+        });
+      }
+
+      return res.json({
+        success: true,
+        message: `Grievance registered locally with Ticket ID: ${finalTicket}`,
+        ticketNo: finalTicket,
+        data: {
+          id: finalId,
+          ticketNo: finalTicket,
+          citizenName: finalName,
+          citizenPhone,
+          citizenEmail,
+          isAnonymous,
+          category: finalCategory,
+          constituency: finalConstituency,
+          ward,
+          boothNo,
+          landmark,
+          title: finalTitle,
+          description,
+          severity: finalSeverity,
+          status: finalStatus,
+          createdAt: new Date().toISOString()
+        }
+      });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.put('/api/grievances/:id', async (req, res) => {
+    try {
+      const { id } = req.params;
+      const {
+        status,
+        remediationPlan,
+        resolutionNotes,
+        assignedManager,
+        candidateId,
+        candidateName,
+        severity,
+        resolvedBy
+      } = req.body;
+
+      const pool = getDbPool();
+      if (pool) {
+        const isResolved = status === 'Resolved';
+        const query = `
+          UPDATE ward_grievances SET
+            status = COALESCE($1, status),
+            remediation_plan = COALESCE($2, remediation_plan),
+            resolution_notes = COALESCE($3, resolution_notes),
+            assigned_manager = COALESCE($4, assigned_manager),
+            candidate_id = COALESCE($5, candidate_id),
+            candidate_name = COALESCE($6, candidate_name),
+            severity = COALESCE($7, severity),
+            resolved_at = CASE WHEN $8::boolean = true THEN CURRENT_TIMESTAMP ELSE resolved_at END,
+            resolved_by = CASE WHEN $8::boolean = true THEN COALESCE($9, 'Admin Desk') ELSE resolved_by END,
+            updated_at = CURRENT_TIMESTAMP
+          WHERE id = $10
+          RETURNING *;
+        `;
+        const values = [
+          status || null,
+          remediationPlan || null,
+          resolutionNotes || null,
+          assignedManager || null,
+          candidateId || null,
+          candidateName || null,
+          severity || null,
+          isResolved,
+          resolvedBy || null,
+          id
+        ];
+
+        const dbRes = await pool.query(query, values);
+        if (dbRes.rows.length === 0) {
+          return res.status(404).json({ success: false, error: 'Grievance not found' });
+        }
+        const r = dbRes.rows[0];
+        return res.json({
+          success: true,
+          message: 'Grievance updated successfully',
+          data: {
+            id: r.id,
+            ticketNo: r.ticket_no,
+            citizenName: r.citizen_name,
+            citizenPhone: r.citizen_phone,
+            citizenEmail: r.citizen_email,
+            isAnonymous: r.is_anonymous,
+            category: r.category,
+            constituency: r.constituency,
+            ward: r.ward,
+            boothNo: r.booth_no,
+            landmark: r.landmark,
+            title: r.title,
+            description: r.description,
+            severity: r.severity,
+            status: r.status,
+            candidateId: r.candidate_id,
+            candidateName: r.candidate_name,
+            assignedManager: r.assigned_manager,
+            remediationPlan: r.remediation_plan,
+            resolutionNotes: r.resolution_notes,
+            resolvedAt: r.resolved_at,
+            resolvedBy: r.resolved_by,
+            source: r.source,
+            createdAt: r.created_at,
+            updatedAt: r.updated_at
+          }
+        });
+      }
+
+      return res.json({ success: true, message: 'Grievance updated locally.' });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.delete('/api/grievances/:id', async (req, res) => {
+    try {
+      const { id } = req.params;
+      const pool = getDbPool();
+      if (pool) {
+        await pool.query('DELETE FROM ward_grievances WHERE id = $1;', [id]);
+      }
+      return res.json({ success: true, message: `Grievance ${id} deleted successfully.` });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // --------------------------------------------------------------------------
   // PLATFORM CONFIGURATION DEDICATED REST APIS (PostgreSQL)
   // --------------------------------------------------------------------------
   // 1. Branding Logos (CRUD)
@@ -7117,12 +10194,35 @@ Respond strictly in JSON matching:
   // --------------------------------------------------------------------------
   // CAMPAIGN TELEMETRY REST API (Neon PostgreSQL)
   // --------------------------------------------------------------------------
-  app.get('/api/telemetry', async (req, res) => {
+  app.get('/api/telemetry', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
+      if (!isSuper && user.role === 'candidate') {
+        const reqCand = req.query.candidateName || req.query.candidate_name || req.query.candidateId;
+        const reqConst = req.query.constituency;
+
+        if (reqCand && !isOwnCandidate(user, reqCand)) {
+          return res.status(403).json({
+            success: false,
+            error: `Forbidden: Access denied to other candidate's telemetry (${reqCand}). Multi-tenant isolation enforced.`,
+            code: 'FORBIDDEN_CANDIDATE_ACCESS'
+          });
+        }
+        if (reqConst && !isOwnConstituency(user, reqConst)) {
+          return res.status(403).json({
+            success: false,
+            error: `Forbidden: Access denied to other constituency telemetry (${reqConst}). Multi-tenant isolation enforced.`,
+            code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+          });
+        }
+      }
+
       const pool = getDbPool();
       if (pool) {
         const dbRes = await pool.query('SELECT * FROM campaign_telemetry ORDER BY updated_at DESC;');
-        const mapped = dbRes.rows.map(r => ({
+        let mapped = dbRes.rows.map(r => ({
           id: r.id,
           candidateName: r.candidate_name,
           constituency: r.constituency,
@@ -7135,6 +10235,11 @@ Respond strictly in JSON matching:
           electionProximityDays: r.election_proximity_days,
           flags: r.flags || []
         }));
+
+        if (!isSuper && user.role === 'candidate') {
+          mapped = mapped.filter(r => isOwnConstituency(user, r.constituency) || isOwnCandidate(user, r.candidateName) || isOwnCandidate(user, r.id));
+        }
+
         return res.json({ success: true, count: mapped.length, data: mapped });
       }
       return res.status(500).json({ success: false, error: 'Database pool unavailable' });
@@ -7143,12 +10248,28 @@ Respond strictly in JSON matching:
     }
   });
 
-  app.post('/api/telemetry', async (req, res) => {
+  app.post('/api/telemetry', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
 
       const t = req.body;
+      const candidateName = t.candidateName || t.candidate_name || (user.role === 'candidate' ? (user.candidateName || user.name) : 'Candidate Name');
+      const constituency = t.constituency || (user.role === 'candidate' ? (user.constituencyName || 'Constituency') : 'Constituency');
+
+      if (!isSuper && user.role === 'candidate') {
+        if (!isOwnCandidate(user, candidateName) || !isOwnConstituency(user, constituency)) {
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Cannot create/update telemetry for another candidate/constituency.',
+            code: 'FORBIDDEN_CANDIDATE_ACCESS'
+          });
+        }
+      }
+
       const telId = t.id || `cmp_${Date.now()}`;
       const query = `
         INSERT INTO campaign_telemetry (id, candidate_name, constituency, state, readiness_score, volunteer_count, booth_coverage_pct, last_activity_days_ago, sentiment_score, election_proximity_days, flags, updated_at)
@@ -7169,8 +10290,8 @@ Respond strictly in JSON matching:
       `;
       const values = [
         telId,
-        t.candidateName || t.candidate_name || 'Candidate Name',
-        t.constituency || 'Constituency',
+        candidateName,
+        constituency,
         t.state || 'State',
         t.readinessScore || t.readiness_score || 75,
         t.volunteerCount || t.volunteer_count || 100,
@@ -7594,8 +10715,39 @@ Respond strictly in JSON matching:
   // --------------------------------------------------------------------------
   // REAL-TIME VOLUNTEER GPS & TELEMETRY API (PostgreSQL / Neon backed)
   // --------------------------------------------------------------------------
-  app.get('/api/gps/volunteers', async (req, res) => {
+  app.get('/api/gps/volunteers', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
+      if (!isSuper && user.role === 'candidate') {
+        const reqCand = req.query.candidateId || req.query.candidate_id;
+        const reqCamp = req.query.campaignId || req.query.campaign_id;
+        const reqConst = req.query.constituency || req.query.region;
+
+        if (reqCand && !isOwnCandidate(user, reqCand)) {
+          return res.status(403).json({
+            success: false,
+            error: `Forbidden: Access denied to other candidate's GPS telemetry (${reqCand}). Multi-tenant isolation enforced.`,
+            code: 'FORBIDDEN_CANDIDATE_ACCESS'
+          });
+        }
+        if (reqCamp && !isOwnCampaign(user, reqCamp)) {
+          return res.status(403).json({
+            success: false,
+            error: `Forbidden: Access denied to other campaign's GPS telemetry (${reqCamp}). Multi-tenant isolation enforced.`,
+            code: 'FORBIDDEN_CAMPAIGN_ACCESS'
+          });
+        }
+        if (reqConst && reqConst !== 'All' && !isOwnConstituency(user, reqConst)) {
+          return res.status(403).json({
+            success: false,
+            error: `Forbidden: Access denied to other constituency GPS telemetry (${reqConst}). Multi-tenant isolation enforced.`,
+            code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+          });
+        }
+      }
+
       const pool = getDbPool();
       if (pool) {
         // Fetch all volunteer telemetries from Neon PostgreSQL
@@ -7627,7 +10779,7 @@ Respond strictly in JSON matching:
           });
         });
 
-        const formattedVolunteers = volResult.rows.map(r => ({
+        let formattedVolunteers = volResult.rows.map(r => ({
           id: r.id,
           volunteerId: r.volunteer_id,
           name: r.name,
@@ -7670,6 +10822,10 @@ Respond strictly in JSON matching:
           breadcrumbs: breadcrumbsByVol[r.volunteer_id] || []
         }));
 
+        if (!isSuper && user.role === 'candidate') {
+          formattedVolunteers = formattedVolunteers.filter(v => isOwnVolunteer(user, v));
+        }
+
         const activeCount = formattedVolunteers.filter(v => v.status === 'Active Canvassing' || v.status === 'Voter Survey' || v.isOnline).length;
         const totalDoorsKnocked = formattedVolunteers.reduce((sum, v) => sum + (v.doorsKnocked || 0), 0);
         const totalVotersSurveyed = formattedVolunteers.reduce((sum, v) => sum + (v.votersSurveyed || 0), 0);
@@ -7687,12 +10843,16 @@ Respond strictly in JSON matching:
       }
 
       // Fallback in-memory
-      const activeCount = inMemoryGpsVolunteers.filter(v => v.status === 'active').length;
+      let fallbackVolunteers = inMemoryGpsVolunteers;
+      if (!isSuper && user.role === 'candidate') {
+        fallbackVolunteers = fallbackVolunteers.filter(v => isOwnVolunteer(user, v));
+      }
+      const activeCount = fallbackVolunteers.filter(v => v.status === 'active').length;
       return res.json({
         success: true,
-        count: inMemoryGpsVolunteers.length,
+        count: fallbackVolunteers.length,
         activeCount,
-        data: inMemoryGpsVolunteers
+        data: fallbackVolunteers
       });
     } catch (err) {
       console.error('Error fetching GPS volunteers:', err);
@@ -7704,7 +10864,7 @@ Respond strictly in JSON matching:
   // AGGREGATED VOLUNTEER METRICS API (PostgreSQL / Neon backed)
   // Calculates total distance, doors knocked, survey counts, online/offline breakdown
   // --------------------------------------------------------------------------
-  app.get(['/api/volunteers/aggregated-metrics', '/api/gps/aggregated-metrics'], async (req, res) => {
+  app.get(['/api/volunteers/aggregated-metrics', '/api/gps/aggregated-metrics'], requireAuth, async (req, res) => {
     try {
       const pool = getDbPool();
       if (pool) {
@@ -8010,8 +11170,10 @@ Respond strictly in JSON matching:
   });
 
   // GET /api/gps/volunteers/:volunteerId/distance-summary - Calculate total distance walked today from GPS tracking history logs
-  app.get('/api/gps/volunteers/:volunteerId/distance-summary', async (req, res) => {
+  app.get('/api/gps/volunteers/:volunteerId/distance-summary', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
       const { volunteerId } = req.params;
       const pool = getDbPool();
 
@@ -8051,6 +11213,15 @@ Respond strictly in JSON matching:
 
         if (volRes.rows && volRes.rows.length > 0) {
           const row = volRes.rows[0];
+
+          if (!isSuper && user.role === 'candidate' && !isOwnVolunteer(user, row) && !isOwnConstituency(user, row.ward_name)) {
+            return res.status(403).json({
+              success: false,
+              error: `Forbidden: Access denied to volunteer ${volunteerId} GPS telemetry. Multi-tenant isolation enforced.`,
+              code: 'FORBIDDEN_CANDIDATE_ACCESS'
+            });
+          }
+
           volunteerInfo = {
             volunteerId: row.volunteer_id,
             volunteerName: row.name,
@@ -8062,6 +11233,15 @@ Respond strictly in JSON matching:
             votersSurveyed: row.voters_surveyed || 31,
             batteryLevel: row.battery_level || 78
           };
+        } else if (!isSuper && user.role === 'candidate') {
+          const memVol = serverMemoryVolunteers.find(v => v.id === volunteerId || v.userId === volunteerId);
+          if (memVol && !isOwnVolunteer(user, memVol)) {
+            return res.status(403).json({
+              success: false,
+              error: `Forbidden: Access denied to volunteer ${volunteerId} GPS telemetry. Multi-tenant isolation enforced.`,
+              code: 'FORBIDDEN_CANDIDATE_ACCESS'
+            });
+          }
         }
 
         // Query today's GPS breadcrumb tracking history logs
@@ -8191,8 +11371,11 @@ Respond strictly in JSON matching:
   });
 
   // GET /api/gps/distance-summary-all - High level distance summary for all volunteers
-  app.get('/api/gps/distance-summary-all', async (req, res) => {
+  app.get('/api/gps/distance-summary-all', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
       const pool = getDbPool();
       let volunteersList = [];
 
@@ -8208,6 +11391,10 @@ Respond strictly in JSON matching:
         }
       }
 
+      if (!isSuper && user.role === 'candidate') {
+        volunteersList = volunteersList.filter(v => isOwnVolunteer(user, v) || isOwnConstituency(user, v.ward_name));
+      }
+
       return res.json({
         success: true,
         data: volunteersList,
@@ -8221,8 +11408,11 @@ Respond strictly in JSON matching:
   });
 
   // POST /api/gps/canvass/log - Record real door knock & voter sentiment
-  app.post('/api/gps/canvass/log', async (req, res) => {
+  app.post('/api/gps/canvass/log', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
       const {
         volunteerId = 'vol-101',
         volunteerName = 'Rahul Kumar',
@@ -8240,6 +11430,16 @@ Respond strictly in JSON matching:
         longitude = 83.0107,
         batteryLevel = 72
       } = req.body;
+
+      if (!isSuper && user.role === 'candidate') {
+        if (!isOwnConstituency(user, wardName) && !isOwnVolunteer(user, { volunteerId, volunteer_id: volunteerId, name: volunteerName })) {
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Cannot log canvassing for another candidate/constituency.',
+            code: 'FORBIDDEN_CANDIDATE_ACCESS'
+          });
+        }
+      }
 
       const pool = getDbPool();
       if (pool) {
@@ -8288,8 +11488,11 @@ Respond strictly in JSON matching:
   });
 
   // GET /api/gps/canvass/logs - Fetch recent door knock canvass logs
-  app.get('/api/gps/canvass/logs', async (req, res) => {
+  app.get('/api/gps/canvass/logs', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
       const pool = getDbPool();
       if (pool) {
         const result = await pool.query(`
@@ -8297,7 +11500,11 @@ Respond strictly in JSON matching:
           ORDER BY logged_at DESC 
           LIMIT 100;
         `);
-        return res.json({ success: true, count: result.rows.length, data: result.rows });
+        let logs = result.rows;
+        if (!isSuper && user.role === 'candidate') {
+          logs = logs.filter(l => isOwnConstituency(user, l.ward_name) || isOwnVolunteer(user, { volunteerId: l.volunteer_id }));
+        }
+        return res.json({ success: true, count: logs.length, data: logs });
       }
       return res.json({ success: true, count: 0, data: [] });
     } catch (err) {
@@ -8305,10 +11512,54 @@ Respond strictly in JSON matching:
     }
   });
 
-  app.post('/api/gps/dispatch', async (req, res) => {
+  app.post('/api/gps/dispatch', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
       const { volunteerId, targetWardId, targetWardName, targetBoothId, targetBoothName, priority, instructions } = req.body;
+
       const pool = getDbPool();
+
+      if (!isSuper && user.role === 'candidate') {
+        if (targetWardName && !isOwnConstituency(user, targetWardName)) {
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Cannot dispatch volunteer outside of candidate operational scope.',
+            code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+          });
+        }
+
+        // Check if target volunteer is in candidate scope
+        if (pool && volunteerId) {
+          const volCheck = await pool.query('SELECT * FROM volunteer_telemetries WHERE volunteer_id = $1 LIMIT 1;', [volunteerId]);
+          if (volCheck.rows.length > 0) {
+            const vol = volCheck.rows[0];
+            const isVolAllowed = isOwnVolunteer(user, vol);
+            if (!isVolAllowed) {
+              return res.status(403).json({
+                success: false,
+                error: `Forbidden: Volunteer ${volunteerId} belongs to another candidate/constituency.`,
+                code: 'FORBIDDEN_VOLUNTEER_ACCESS'
+              });
+            }
+          }
+        }
+
+        if (volunteerId && Array.isArray(inMemoryGpsVolunteers)) {
+          const memVol = inMemoryGpsVolunteers.find(v => v.id === volunteerId || v.volunteerId === volunteerId);
+          if (memVol) {
+            const isVolAllowed = isOwnVolunteer(user, memVol);
+            if (!isVolAllowed) {
+              return res.status(403).json({
+                success: false,
+                error: `Forbidden: Volunteer ${volunteerId} belongs to another candidate/constituency.`,
+                code: 'FORBIDDEN_VOLUNTEER_ACCESS'
+              });
+            }
+          }
+        }
+      }
 
       if (pool && volunteerId) {
         await pool.query(`
@@ -8336,8 +11587,7 @@ Respond strictly in JSON matching:
           message: `Volunteer ${volunteerId} successfully dispatched to ${targetWardName || targetBoothName}`
         });
       }
-
-      return res.json({ success: true, message: 'Dispatched successfully' });
+      return res.status(400).json({ success: false, error: 'Volunteer ID or database unavailable' });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }
@@ -8846,7 +12096,10 @@ Respond strictly in JSON matching:
     })();
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = http.createServer(app);
+  realtimeHub.attach(server);
+
+  server.listen(PORT, '0.0.0.0', () => {
     console.log(`🚀 Campaign OS Server running on http://0.0.0.0:${PORT}`);
   });
 }

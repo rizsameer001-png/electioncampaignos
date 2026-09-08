@@ -56,28 +56,42 @@ const DEFAULT_PERMISSIONS = [
   {
     id: 'candidate_approval',
     category: 'Core Administration',
-    feature: 'Candidate Approval',
+    feature: 'Candidate Approval & CRM',
     description: 'Review pending candidate verification requests, verify party credentials, and approve profiles.',
     roles: { super_admin: 'full', admin: 'full', candidate: 'none', volunteer: 'none' }
   },
   {
     id: 'constituency_crud',
-    category: 'Constituency & Telemetry',
-    feature: 'Constituency CRUD',
+    category: 'Core Administration',
+    feature: 'Constituency Management (CRUD)',
     description: 'Create, update, or edit constituency boundaries, demographics, and voter target numbers.',
     roles: { super_admin: 'full', admin: 'full', candidate: 'none', volunteer: 'none' }
   },
   {
     id: 'view_all_campaigns',
-    category: 'Constituency & Telemetry',
-    feature: 'View All Campaigns',
+    category: 'Core Administration',
+    feature: 'View All Campaigns (National)',
     description: 'Cross-constituency telemetry view of all running candidate campaigns nationwide.',
+    roles: { super_admin: 'full', admin: 'full', candidate: 'none', volunteer: 'none' }
+  },
+  {
+    id: 'system_settings',
+    category: 'Core Administration',
+    feature: 'System Settings & Security',
+    description: 'Configure SMTP/SMS gateways, AI model proxies, database backups, and security policies.',
+    roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' }
+  },
+  {
+    id: 'cms_management',
+    category: 'Core Administration',
+    feature: 'Public Pages CMS & Inquiries',
+    description: 'Manage public website content, blogs, news feeds, contact inquiries, and newsletter subscribers.',
     roles: { super_admin: 'full', admin: 'full', candidate: 'none', volunteer: 'none' }
   },
   {
     id: 'own_campaign_dashboard',
     category: 'Campaign & AI Operations',
-    feature: 'Own Campaign Dashboard',
+    feature: 'Candidate Command Center',
     description: 'Access candidate campaign command center, readiness metrics, and strategy overview.',
     roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' }
   },
@@ -96,9 +110,23 @@ const DEFAULT_PERMISSIONS = [
     roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
   },
   {
+    id: 'campaign_planner',
+    category: 'Campaign & AI Operations',
+    feature: 'AI Campaign Planner',
+    description: 'AI-assisted campaign milestones, phase generation, and automated daily schedule planner.',
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' }
+  },
+  {
+    id: 'readiness',
+    category: 'Campaign & AI Operations',
+    feature: 'Readiness Score Engine',
+    description: 'Electoral readiness multi-factor calculation engine, poll readiness benchmarks, and gap analysis.',
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' }
+  },
+  {
     id: 'ai_tools_access',
     category: 'Campaign & AI Operations',
-    feature: 'AI Tools Access',
+    feature: 'AI Tools Hub (AIH)',
     description: 'Generate AI manifestos, speeches, opposition responses, and micro-targeting scripts.',
     roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' }
   },
@@ -106,27 +134,97 @@ const DEFAULT_PERMISSIONS = [
     id: 'social_media_sharing',
     category: 'Campaign & AI Operations',
     feature: 'Social Platform Broadcasting',
-    description: 'Direct sharing of AI social posts to WhatsApp, X, Facebook, and LinkedIn by Candidate & Campaign Manager (SuperAdmin controlled).',
+    description: 'Direct sharing of AI social posts to WhatsApp, X, Facebook, and LinkedIn by Candidate & Campaign Manager.',
     roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' }
   },
   {
-    id: 'volunteer_assignment',
+    id: 'financial_dashboard',
     category: 'Campaign & AI Operations',
-    feature: 'Volunteer Assignment',
-    description: 'Recruit, assign, and manage field volunteer rosters and booth duty assignments.',
+    feature: 'Campaign Financial Dashboard',
+    description: 'Recharts budget vs expenditure tracking, donation curves, vendor ledgers, and statutory ceiling compliance.',
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' }
+  },
+  {
+    id: 'export_reports',
+    category: 'Campaign & AI Operations',
+    feature: 'Export Reports & Intelligence',
+    description: 'Export PDF/CSV reports on voter sentiment, campaign expenses, and volunteer performance.',
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' }
+  },
+  {
+    id: 'booth_map_intel',
+    category: 'Constituency & Telemetry',
+    feature: 'Booth Map & GIS',
+    description: 'Precinct polling booth GIS mapping, voter demographics, swing booth indicators, and GIS boundary layers.',
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
+  },
+  {
+    id: 'gps_tracking',
+    category: 'Constituency & Telemetry',
+    feature: 'Volunteer GPS Tracking',
+    description: 'Live field worker coordinates, route breadcrumbs, geo-fenced booth check-ins, and ground telemetry logs.',
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
+  },
+  {
+    id: 'field_telemetry',
+    category: 'Constituency & Telemetry',
+    feature: 'Field Telemetry & Heatmap',
+    description: 'Live precinct heat signatures, canvasser density, door-to-door coverage indices, and real-time telemetry feeds.',
+    roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' }
+  },
+  {
+    id: 'roll_ingestion',
+    category: 'Constituency & Telemetry',
+    feature: 'Roll Ingestion Center',
+    description: 'Official electoral roll parsing, PDF OCR ingestion, voter slip processing, and ECI dataset harmonization.',
+    roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' }
+  },
+  {
+    id: 'voter_bulk_import',
+    category: 'Constituency & Telemetry',
+    feature: 'Bulk CSV / Excel Upload',
+    description: 'Mass voter record CSV batch import, multi-column schema mapper, validation sandbox, and ingestion pipeline.',
+    roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' }
+  },
+  {
+    id: 'electoral_data_hub',
+    category: 'Constituency & Telemetry',
+    feature: 'Electoral Data Hub',
+    description: 'Master electoral intelligence repository, ECI boundary archives, historical trends, and nationwide datasets.',
+    roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' }
+  },
+  {
+    id: 'party_lifecycle',
+    category: 'Constituency & Telemetry',
+    feature: 'Party & Candidate Lifecycle',
+    description: 'Party onboarding pipeline, candidate nomination filings, symbol allocations, and compliance lifecycles.',
+    roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' }
+  },
+  {
+    id: 'booth_canvassing',
+    category: 'Constituency & Telemetry',
+    feature: 'Turnout Forecast & Canvassing',
+    description: 'Turnout forecasting models, booth swing projections, canvassing run-sheets, and precinct target checklists.',
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
+  },
+  {
+    id: 'electoral_heatmap',
+    category: 'Constituency & Telemetry',
+    feature: 'Electoral District Heatmap (D3)',
+    description: 'Interactive D3 geospatial voting margin density, turn-out simulations, and booth swing heatmaps.',
     roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' }
   },
   {
     id: 'action_task_assignments',
     category: 'Field Operations & Voters',
     feature: 'Action & Task Assignments',
-    description: 'Assign ground canvassing tasks, door-to-door checklist workflows, and daily field missions to campaign volunteers and organizers.',
+    description: 'Assign ground canvassing tasks, door-to-door checklist workflows, and daily field missions to campaign volunteers.',
     roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
   },
   {
     id: 'voter_canvassing',
     category: 'Field Operations & Voters',
-    feature: 'Voter Canvassing & Status',
+    feature: 'Voter Database & Tags',
     description: 'Voter database indexing, door-to-door sentiment tagging, voter contact history, and priority voting status tracking.',
     roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
   },
@@ -140,7 +238,7 @@ const DEFAULT_PERMISSIONS = [
   {
     id: 'volunteer_roster',
     category: 'Field Operations & Voters',
-    feature: 'Log Activity Hours & Roster',
+    feature: 'Volunteer Directory & Roster',
     description: 'Field volunteer directory, shift check-ins, logged ground activity hours, leaderboard, and volunteer task performance.',
     roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
   },
@@ -154,79 +252,9 @@ const DEFAULT_PERMISSIONS = [
   {
     id: 'task_management',
     category: 'Field Operations & Voters',
-    feature: 'Task Management',
+    feature: 'Volunteer Task Operations',
     description: 'Assign, receive, and update campaign ground tasks, door-to-door canvassing, and rallies.',
     roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'own' }
-  },
-  {
-    id: 'booth_reporting',
-    category: 'Field Operations & Voters',
-    feature: 'Booth Reporting',
-    description: 'Submit real-time polling booth sentiment, rally attendance, and turnout figures.',
-    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
-  },
-  {
-    id: 'public_interface_view',
-    category: 'Field Operations & Voters',
-    feature: 'Public Interface View',
-    description: 'Access public landing pages, services catalog, and candidate public profiles.',
-    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
-  },
-  {
-    id: 'system_settings',
-    category: 'Core Administration',
-    feature: 'System Settings',
-    description: 'Configure SMTP/SMS gateways, AI model proxies, database backups, and security policies.',
-    roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' }
-  },
-  {
-    id: 'ai_usage_monitoring',
-    category: 'Constituency & Telemetry',
-    feature: 'AI Usage Monitoring',
-    description: 'Monitor token consumption, billing tier quotas, and AI model query logs.',
-    roles: { super_admin: 'full', admin: 'full', candidate: 'none', volunteer: 'none' }
-  },
-  {
-    id: 'booth_map_intel',
-    category: 'Constituency & Telemetry',
-    feature: 'Booth Map & Intel',
-    description: 'Precinct polling booth GIS mapping, voter demographics, swing booth indicators, field intelligence logs, and booth coverage analytics.',
-    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
-  },
-  {
-    id: 'electoral_heatmap',
-    category: 'Constituency & Telemetry',
-    feature: 'Electoral District Heatmap (D3)',
-    description: 'Interactive D3 geospatial voting margin density, turn-out simulations, booth swing heatmaps, and voter sentiment layers.',
-    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' }
-  },
-  {
-    id: 'gps_tracking',
-    category: 'Field Operations & Public',
-    feature: 'Volunteer GPS Tracking',
-    description: 'Live field worker coordinates, route breadcrumbs, geo-fenced booth check-ins, and ground telemetry logs.',
-    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
-  },
-  {
-    id: 'financial_dashboard',
-    category: 'Campaign & AI Operations',
-    feature: 'Campaign Financial Dashboard',
-    description: 'Recharts budget vs expenditure tracking, donation curves, vendor ledgers, and ECI statutory ceiling compliance.',
-    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' }
-  },
-  {
-    id: 'field_telemetry',
-    category: 'Constituency & Telemetry',
-    feature: 'Field Telemetry & Heatmap',
-    description: 'Live precinct heat signatures, canvasser density, door-to-door coverage indices, and telemetry feeds.',
-    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' }
-  },
-  {
-    id: 'export_reports',
-    category: 'Campaign & AI Operations',
-    feature: 'Export Reports',
-    description: 'Export PDF/CSV reports on voter sentiment, campaign expenses, and volunteer performance.',
-    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' }
   }
 ];
 

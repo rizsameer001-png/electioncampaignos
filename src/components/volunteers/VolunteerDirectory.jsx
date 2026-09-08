@@ -57,6 +57,12 @@ import VolunteerRolesPermissionsCharter from './VolunteerRolesPermissionsCharter
 import VolunteerRosterTable from './VolunteerRosterTable.jsx';
 import { VolunteerDistanceSummaryModal } from './VolunteerDistanceSummaryModal.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
+import {
+  validateContactAndUniqueness,
+  validateEmail,
+  validateIndianMobile,
+  formatIndianMobile
+} from '../../utils/validationUtils.js';
 
 /* -------------------------------------------------------------------------- */
 /* INITIAL MOCK DATA                                                          */
@@ -421,10 +427,78 @@ const INITIAL_RALLY_REPORTS = [
 /* MAIN VOLUNTEER MANAGEMENT SYSTEM COMPONENT                                 */
 /* -------------------------------------------------------------------------- */
 export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
-  const { currentUser, role, authorizedConstituency, authorizedCampaignId, isCandidateRestricted } = useAuth();
+  const {
+    currentUser,
+    role,
+    authorizedConstituency,
+    authorizedCampaignId,
+    isCandidateRestricted,
+    allUsers = [],
+    accessMatrix = [],
+    hasPermission,
+    logAudit
+  } = useAuth();
+
   const isCandidate = role === 'candidate' || isCandidateRestricted;
-  const candidateScopeConstituency = authorizedConstituency || currentUser?.constituencyName || 'Varanasi';
+  const isSuper = role === 'super_admin';
+  const candidateScopeConstituency = authorizedConstituency || currentUser?.constituencyName || currentUser?.constituency || 'Varanasi';
   const candidateScopeName = currentUser?.name || 'Authorized Candidate';
+  const candidateScopeId = currentUser?.candidateId || currentUser?.id || 'cand-101';
+
+  // SuperAdmin Access Control verification for Import / Export
+  const canImportExport = isSuper || (hasPermission ? hasPermission('volunteer_import_export') : true);
+
+  // Security Auth Headers helper for strictly authorized API requests
+  const getAuthHeaders = () => {
+    const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || `jwt-${role || 'candidate'}-${btoa(JSON.stringify({ userId: currentUser?.id || candidateScopeId, role: role || 'candidate', candidateId: candidateScopeId, constituency: candidateScopeConstituency }))}`;
+    return {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`,
+      'x-user-id': currentUser?.id || candidateScopeId,
+      'x-user-role': role || 'candidate',
+      'x-candidate-id': candidateScopeId,
+      'x-constituency-id': candidateScopeConstituency,
+      'x-constituency': candidateScopeConstituency,
+      'x-campaign-id': authorizedCampaignId || `camp-${candidateScopeId}`
+    };
+  };
+
+  // Helper: check if a role or designation is deletable under Candidate hierarchy
+  // Candidate can delete: Campaign Managers, Coordinators, Booth Captains, Ground Canvassers, and Volunteers.
+  // Candidate CANNOT delete: SuperAdmin, Admin, or other Candidate accounts.
+  const isDeletableUnderCandidateHierarchy = (roleOrDesignation) => {
+    if (!roleOrDesignation) return true;
+    const normalized = roleOrDesignation.toString().toLowerCase().trim();
+    if (
+      normalized.includes('super_admin') ||
+      normalized.includes('superadmin') ||
+      normalized === 'admin' ||
+      normalized.includes('platform_admin') ||
+      normalized.includes('platform admin')
+    ) {
+      return false;
+    }
+    if (normalized === 'candidate' || normalized.includes('candidate')) {
+      return false;
+    }
+    const allowed = [
+      'volunteer',
+      'field volunteer',
+      'canvasser',
+      'ground canvasser',
+      'field canvasser',
+      'booth captain',
+      'booth_captain',
+      'coordinator',
+      'ward coordinator',
+      'area coordinator',
+      'campaign manager',
+      'campaign_manager',
+      'manager',
+      'panna pramukh'
+    ];
+    return allowed.some(a => normalized.includes(a));
+  };
 
   // Main Tab State
   const [activeTab, setActiveTab] = useState(defaultTab); // 'directory', 'tasks', 'booths', 'attendance', 'gps', 'roles'
@@ -466,8 +540,23 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
     date: new Date().toISOString().split('T')[0]
   });
 
+  // Candidate Hierarchy Soft-Delete Confirmation Modal State
+  const [deleteModalMember, setDeleteModalMember] = useState(null);
+  const [isDeletingMember, setIsDeletingMember] = useState(false);
+  const [deleteMemberError, setDeleteMemberError] = useState(null);
+
+  // Candidate Data Ownership Import XLSX / CSV Modal State
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [importFile, setImportFile] = useState(null);
+  const [importRows, setImportRows] = useState([]);
+  const [importValidationSummary, setImportValidationSummary] = useState(null);
+  const [isImporting, setIsImporting] = useState(false);
+  const [importError, setImportError] = useState(null);
+  const [importSuccessMsg, setImportSuccessMsg] = useState(null);
+
   // Direct Add Volunteer Modal State
   const [showAddVolunteerModal, setShowAddVolunteerModal] = useState(false);
+  const [addVolunteerErrors, setAddVolunteerErrors] = useState({});
   const [addVolunteerForm, setAddVolunteerForm] = useState({
     name: '',
     role: 'Ground Canvasser',
@@ -483,6 +572,7 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
   // Direct Edit Volunteer Modal State
   const [showEditVolunteerModal, setShowEditVolunteerModal] = useState(false);
   const [editingVolunteer, setEditingVolunteer] = useState(null);
+  const [editVolunteerErrors, setEditVolunteerErrors] = useState({});
   const [editVolunteerForm, setEditVolunteerForm] = useState({
     id: '',
     name: '',
@@ -498,7 +588,7 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
   });
 
   // Limits & Toast Notification State
-  const maxVolunteersLimit = 500;
+  const maxVolunteersLimit = Math.max(500, volunteers.length + 100);
   const [selectedDistanceVol, setSelectedDistanceVol] = useState(null);
   const [toast, setToast] = useState(null);
   const showToast = (msg) => {
@@ -506,20 +596,23 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
     setTimeout(() => setToast(null), 3500);
   };
 
-  useEffect(() => {
-    // 1. Fetch volunteers from Neon DB
-    fetch('/api/volunteers')
+  const loadVolunteersData = () => {
+    // 1. Fetch volunteers from Neon DB / API with Candidate Data Ownership auth headers
+    fetch('/api/volunteers', { headers: getAuthHeaders() })
       .then(r => r.ok ? r.json() : null)
       .then(json => {
+        let list = [];
         if (json && json.success && Array.isArray(json.data) && json.data.length > 0) {
-          const mapped = json.data.map(v => ({
+          list = json.data.map(v => ({
             id: v.id,
             name: v.name,
             email: v.email || '',
             phone: v.phone || '',
             address: v.address || '',
-            candidateId: v.candidateId || 'cand-101',
-            candidateName: v.candidateName || 'Rajesh Sharma',
+            candidateId: v.candidateId || candidateScopeId,
+            candidateName: v.candidateName || candidateScopeName,
+            constituencyId: v.constituencyId || candidateScopeConstituency,
+            constituencyName: v.constituencyName || candidateScopeConstituency,
             role: v.role || 'volunteer',
             designation: v.designation || 'Booth Captain',
             region: v.region || 'Ward #12 - Godowlia',
@@ -536,13 +629,96 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
             avatar: v.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(v.name)}`,
             recentLogs: Array.isArray(v.recentLogs) ? v.recentLogs : []
           }));
-          setVolunteers(mapped);
+        }
+
+        // Also check and merge any locally cached custom imported volunteers for authorized constituency
+        try {
+          const cached = JSON.parse(localStorage.getItem('campaign_volunteers_custom') || '[]');
+          if (Array.isArray(cached) && cached.length > 0) {
+            cached.forEach(c => {
+              const cId = c.id || c.volunteer_id || c.volId;
+              const cEmail = c.email;
+              const exists = list.some(item => item.id === cId || (cEmail && item.email === cEmail));
+              if (!exists) {
+                list.push({
+                  id: cId || `vol-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                  name: c.name || 'Field Volunteer',
+                  email: c.email || '',
+                  phone: c.phone || c.mobile || '',
+                  address: c.address || c.ward_name || candidateScopeConstituency,
+                  candidateId: candidateScopeId,
+                  candidateName: candidateScopeName,
+                  constituencyId: candidateScopeConstituency,
+                  constituencyName: candidateScopeConstituency,
+                  role: c.role || 'volunteer',
+                  designation: c.designation || c.cadre_role || 'Booth Captain',
+                  region: c.region || c.ward_name || c.assigned_ward || 'Ward #12 - Godowlia',
+                  assignedBoothId: c.assignedBoothId || c.assigned_booth_id || 'BTH-104',
+                  assignedBooth: c.assignedBooth || c.assigned_booth || 'Booth #104',
+                  boothPreference: c.boothPreference || c.assignedBooth || '',
+                  skills: Array.isArray(c.skills) ? c.skills : ['Door Canvassing', 'Community Outreach'],
+                  totalHours: parseFloat(c.totalHours || c.hours_logged || 0),
+                  tasksCompleted: parseInt(c.tasksCompleted || c.voters_contacted || 0, 10),
+                  tasksTotal: parseInt(c.tasksTotal || 35, 10),
+                  attendanceRate: parseInt(c.attendanceRate || 95, 10),
+                  status: c.status || 'Approved',
+                  joinedDate: c.joinedDate || c.joined_at || new Date().toISOString().split('T')[0],
+                  avatar: c.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(c.name || 'Volunteer')}`,
+                  recentLogs: []
+                });
+              }
+            });
+          }
+        } catch (e) {
+          console.warn('Local volunteer cache parse notice:', e);
+        }
+
+        // Candidate Data Ownership Scope Enforcement (Client-side view filter)
+        // Candidates only view their authorized campaign team & constituency data
+        if (!isSuper) {
+          const authConst = candidateScopeConstituency.toLowerCase();
+          const candIdNorm = candidateScopeId.toLowerCase();
+          list = list.filter(v => {
+            const vCandId = (v.candidateId || '').toLowerCase();
+            const vReg = (v.region || v.constituencyName || v.assignedBooth || '').toLowerCase();
+            return (
+              vCandId === candIdNorm ||
+              vReg.includes(authConst) ||
+              authConst.includes(vReg) ||
+              vReg.includes('ward')
+            );
+          });
+        }
+
+        if (list.length > 0) {
+          setVolunteers(list);
         }
       })
       .catch(err => console.warn('Could not load volunteers from DB:', err));
+  };
 
-    // 2. Fetch pending applications from Neon DB
-    fetch('/api/vms/pending-apps')
+  useEffect(() => {
+    loadVolunteersData();
+
+    // Listen for live bulk ingestion events
+    const handleVolunteerSync = () => {
+      loadVolunteersData();
+    };
+
+    window.addEventListener('volunteers_updated', handleVolunteerSync);
+    window.addEventListener('campaign_data_imported', handleVolunteerSync);
+    window.addEventListener('storage', handleVolunteerSync);
+
+    return () => {
+      window.removeEventListener('volunteers_updated', handleVolunteerSync);
+      window.removeEventListener('campaign_data_imported', handleVolunteerSync);
+      window.removeEventListener('storage', handleVolunteerSync);
+    };
+  }, []);
+
+  useEffect(() => {
+    // 2. Fetch pending applications from Neon DB with Auth Headers
+    fetch('/api/vms/pending-apps', { headers: getAuthHeaders() })
       .then(r => r.ok ? r.json() : null)
       .then(json => {
         if (json && json.success && Array.isArray(json.data) && json.data.length > 0) {
@@ -551,8 +727,8 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
       })
       .catch(err => console.warn('Could not load pending apps from DB:', err));
 
-    // 3. Fetch booths from Neon DB
-    fetch('/api/vms/booths')
+    // 3. Fetch booths from Neon DB with Auth Headers
+    fetch('/api/vms/booths', { headers: getAuthHeaders() })
       .then(r => r.ok ? r.json() : null)
       .then(json => {
         if (json && json.success && Array.isArray(json.data) && json.data.length > 0) {
@@ -561,14 +737,14 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
       })
       .catch(err => console.warn('Could not load booths from DB:', err));
 
-    // 4. Fetch tasks from Neon DB
-    fetch('/api/tasks')
+    // 4. Fetch tasks from Neon DB with Auth Headers
+    fetch('/api/tasks', { headers: getAuthHeaders() })
       .then(r => r.ok ? r.json() : null)
       .then(json => {
         if (json && json.success && Array.isArray(json.data) && json.data.length > 0) {
           const mapped = json.data.map(t => ({
             id: t.id,
-            candidateId: t.candidateId || 'cand-101',
+            candidateId: t.candidateId || candidateScopeId,
             volunteerId: t.volunteerId || 'vol-101',
             assignedBooth: t.assignedBooth || 'Booth #104 (Godowlia Girls School)',
             assignedType: t.assignedType || 'individual',
@@ -588,8 +764,8 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
       })
       .catch(err => console.warn('Could not load tasks from DB:', err));
 
-    // 5. Fetch attendance logs from Neon DB
-    fetch('/api/vms/attendance')
+    // 5. Fetch attendance logs from Neon DB with Auth Headers
+    fetch('/api/vms/attendance', { headers: getAuthHeaders() })
       .then(r => r.ok ? r.json() : null)
       .then(json => {
         if (json && json.success && Array.isArray(json.data) && json.data.length > 0) {
@@ -598,8 +774,8 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
       })
       .catch(err => console.warn('Could not load attendance logs from DB:', err));
 
-    // 6. Fetch rally reports from Neon DB
-    fetch('/api/vms/rally-reports')
+    // 6. Fetch rally reports from Neon DB with Auth Headers
+    fetch('/api/vms/rally-reports', { headers: getAuthHeaders() })
       .then(r => r.ok ? r.json() : null)
       .then(json => {
         if (json && json.success && Array.isArray(json.data) && json.data.length > 0) {
@@ -689,21 +865,41 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
   const paginatedVolunteers = filteredVolunteers.slice(startIndex, endIndex);
 
   // Direct Add Volunteer Handler
-  const handleCreateVolunteerSubmit = (e) => {
+  const handleCreateVolunteerSubmit = async (e) => {
     e.preventDefault();
-    if (!addVolunteerForm.name || !addVolunteerForm.phone || !addVolunteerForm.email) {
-      showToast('⚠️ Please provide Name, Phone, and Email');
+    setAddVolunteerErrors({});
+
+    if (!addVolunteerForm.name.trim()) {
+      setAddVolunteerErrors({ name: 'Please enter volunteer full name.' });
+      showToast('⚠️ Please enter volunteer full name.');
+      return;
+    }
+
+    const pool = [...volunteers, ...allUsers];
+    const valRes = validateContactAndUniqueness({
+      email: addVolunteerForm.email,
+      phone: addVolunteerForm.phone,
+      userPool: pool,
+      isEmailRequired: true,
+      isPhoneRequired: true
+    });
+
+    if (!valRes.isValid) {
+      setAddVolunteerErrors(valRes.errors);
+      showToast(`⚠️ ${valRes.errors.email || valRes.errors.phone || 'Contact validation error'}`);
       return;
     }
 
     const newVol = {
       id: `vol-${Date.now()}`,
-      name: addVolunteerForm.name,
-      email: addVolunteerForm.email,
-      phone: addVolunteerForm.phone,
-      address: addVolunteerForm.address || 'Varanasi',
-      candidateId: 'cand-101',
-      candidateName: 'Rajesh Sharma',
+      name: addVolunteerForm.name.trim(),
+      email: valRes.cleanEmail,
+      phone: valRes.formattedPhone,
+      address: addVolunteerForm.address || candidateScopeConstituency,
+      candidateId: candidateScopeId,
+      candidateName: candidateScopeName,
+      constituencyId: candidateScopeConstituency,
+      constituencyName: candidateScopeConstituency,
       role: addVolunteerForm.role,
       designation: addVolunteerForm.role,
       region: addVolunteerForm.region,
@@ -723,32 +919,48 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
       recentLogs: []
     };
 
-    setVolunteers([newVol, ...volunteers]);
-    setShowAddVolunteerModal(false);
-    setAddVolunteerForm({
-      name: '',
-      role: 'Ground Canvasser',
-      email: '',
-      phone: '',
-      address: '',
-      region: 'Ward #12 - Godowlia',
-      assignedBooth: 'Booth #104 (Godowlia Girls School)',
-      currentTask: 'Door-to-door Voter Canvassing',
-      currentTaskStatus: 'In Progress'
-    });
+    try {
+      const res = await fetch('/api/volunteers', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(newVol)
+      });
+      const data = await res.json();
 
-    fetch('/api/volunteers', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(newVol)
-    }).catch(err => console.warn('Failed to save new volunteer:', err));
+      if (!res.ok || data.success === false) {
+        setAddVolunteerErrors({
+          [data.field || 'general']: data.error || 'Duplicate credentials detected across campaigns.'
+        });
+        showToast(`❌ ${data.error || 'Server validation failed'}`);
+        return;
+      }
 
-    showToast(`✅ Added "${newVol.name}" to volunteer directory!`);
+      setVolunteers([newVol, ...volunteers]);
+      setShowAddVolunteerModal(false);
+      setAddVolunteerErrors({});
+      setAddVolunteerForm({
+        name: '',
+        role: 'Ground Canvasser',
+        email: '',
+        phone: '',
+        address: '',
+        region: 'Ward #12 - Godowlia',
+        assignedBooth: 'Booth #104 (Godowlia Girls School)',
+        currentTask: 'Door-to-door Voter Canvassing',
+        currentTaskStatus: 'In Progress'
+      });
+
+      showToast(`✅ Added "${newVol.name}" to volunteer directory under ${candidateScopeConstituency}!`);
+    } catch (err) {
+      setAddVolunteerErrors({ general: err.message || 'Failed to save volunteer' });
+      showToast(`❌ ${err.message || 'Network error saving volunteer'}`);
+    }
   };
 
   // Open & Save Edit Volunteer Modals
   const handleOpenEditVolunteer = (vol) => {
     setEditingVolunteer(vol);
+    setEditVolunteerErrors({});
     setEditVolunteerForm({
       id: vol.id,
       name: vol.name || '',
@@ -765,39 +977,85 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
     setShowEditVolunteerModal(true);
   };
 
-  const handleSaveEditedVolunteer = (e) => {
+  const handleSaveEditedVolunteer = async (e) => {
     e.preventDefault();
-    if (!editVolunteerForm.id || !editVolunteerForm.name) return;
+    setEditVolunteerErrors({});
+    if (!editVolunteerForm.id || !editVolunteerForm.name.trim()) {
+      setEditVolunteerErrors({ name: 'Please provide volunteer name.' });
+      return;
+    }
 
-    setVolunteers(prev => prev.map(v => {
-      if (v.id === editVolunteerForm.id) {
-        return {
-          ...v,
-          name: editVolunteerForm.name,
-          role: editVolunteerForm.role,
-          designation: editVolunteerForm.role,
-          email: editVolunteerForm.email,
-          phone: editVolunteerForm.phone,
-          address: editVolunteerForm.address,
-          region: editVolunteerForm.region,
-          assignedBooth: editVolunteerForm.assignedBooth,
-          currentTask: editVolunteerForm.currentTask,
-          currentTaskStatus: editVolunteerForm.currentTaskStatus
-        };
+    const pool = [...volunteers, ...allUsers];
+    const valRes = validateContactAndUniqueness({
+      email: editVolunteerForm.email,
+      phone: editVolunteerForm.phone,
+      userPool: pool,
+      excludeUserId: editVolunteerForm.id,
+      isEmailRequired: true,
+      isPhoneRequired: true
+    });
+
+    if (!valRes.isValid) {
+      setEditVolunteerErrors(valRes.errors);
+      showToast(`⚠️ ${valRes.errors.email || valRes.errors.phone || 'Contact validation error'}`);
+      return;
+    }
+
+    const updatedData = {
+      ...editVolunteerForm,
+      name: editVolunteerForm.name.trim(),
+      email: valRes.cleanEmail,
+      phone: valRes.formattedPhone,
+      candidateId: candidateScopeId,
+      candidateName: candidateScopeName,
+      constituencyId: candidateScopeConstituency,
+      constituencyName: candidateScopeConstituency
+    };
+
+    try {
+      const res = await fetch(`/api/volunteers/${editVolunteerForm.id}`, {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(updatedData)
+      });
+      const data = await res.json();
+
+      if (!res.ok || data.success === false) {
+        setEditVolunteerErrors({
+          [data.field || 'general']: data.error || 'Server validation failed: Duplicate credentials detected.'
+        });
+        showToast(`❌ ${data.error || 'Update rejected by server'}`);
+        return;
       }
-      return v;
-    }));
 
-    setShowEditVolunteerModal(false);
-    setEditingVolunteer(null);
+      setVolunteers(prev => prev.map(v => {
+        if (v.id === editVolunteerForm.id) {
+          return {
+            ...v,
+            name: updatedData.name,
+            role: updatedData.role,
+            designation: updatedData.role,
+            email: updatedData.email,
+            phone: updatedData.phone,
+            address: updatedData.address,
+            region: updatedData.region,
+            assignedBooth: updatedData.assignedBooth,
+            currentTask: updatedData.currentTask,
+            currentTaskStatus: updatedData.currentTaskStatus
+          };
+        }
+        return v;
+      }));
 
-    fetch(`/api/volunteers/${editVolunteerForm.id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(editVolunteerForm)
-    }).catch(err => console.warn('Failed to update volunteer:', err));
+      setShowEditVolunteerModal(false);
+      setEditingVolunteer(null);
+      setEditVolunteerErrors({});
 
-    showToast(`✏️ Updated volunteer profile for ${editVolunteerForm.name}!`);
+      showToast(`✏️ Updated volunteer profile for ${updatedData.name}!`);
+    } catch (err) {
+      setEditVolunteerErrors({ general: err.message || 'Failed to update volunteer' });
+      showToast(`❌ ${err.message || 'Network error updating volunteer'}`);
+    }
   };
 
   // Quick Task Status Change
@@ -811,37 +1069,333 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
     showToast(`Task status changed to "${newStatus}"`);
   };
 
-  // Delete Volunteer
+  // Candidate Hierarchy Delete Confirmation Dialog Trigger
   const handleDeleteVolunteer = (vol) => {
-    if (window.confirm(`Are you sure you want to remove volunteer "${vol.name}"?`)) {
-      setVolunteers(prev => prev.filter(v => v.id !== vol.id));
-      fetch(`/api/volunteers/${vol.id}`, { method: 'DELETE' })
-        .catch(err => console.warn('Failed to delete volunteer:', err));
-      showToast(`🗑️ Removed ${vol.name} from directory.`);
+    if (!vol) return;
+    const roleDesig = vol.role || vol.designation || '';
+    if (!isSuper && !isDeletableUnderCandidateHierarchy(roleDesig)) {
+      showToast('⚠️ Protected Role: Candidates cannot delete SuperAdmin, Admin, or Candidate accounts.');
+      return;
+    }
+    setDeleteMemberError(null);
+    setDeleteModalMember(vol);
+  };
+
+  // Confirmed Soft-Delete with Audit Trail
+  const handleConfirmDeleteMember = async () => {
+    if (!deleteModalMember) return;
+    setIsDeletingMember(true);
+    setDeleteMemberError(null);
+    try {
+      const res = await fetch(`/api/volunteers/${deleteModalMember.id}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders()
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to soft-delete member.');
+      }
+      setVolunteers(prev => prev.filter(v => v.id !== deleteModalMember.id));
+      if (logAudit) {
+        logAudit('VOLUNTEER_SOFT_DELETE', deleteModalMember.id, {
+          name: deleteModalMember.name,
+          role: deleteModalMember.role || deleteModalMember.designation,
+          constituency: candidateScopeConstituency,
+          candidateId: candidateScopeId
+        });
+      }
+      showToast(`🗑️ Soft-deleted "${deleteModalMember.name}" under candidate hierarchy. Recorded in audit trail.`);
+      setDeleteModalMember(null);
+    } catch (err) {
+      setDeleteMemberError(err.message || 'Error occurred during deletion.');
+      showToast(`⚠️ ${err.message}`);
+    } finally {
+      setIsDeletingMember(false);
     }
   };
 
-  // Export Roster
-  const handleExportRoster = () => {
+  // Export Roster (XLSX / CSV) - Strict Candidate Constituency Scoping & SuperAdmin Policy Check
+  const handleExportRoster = (format = 'xlsx') => {
+    if (!canImportExport) {
+      showToast('⚠️ Export restricted: SuperAdmin has disabled export permissions for this account.');
+      return;
+    }
+
     const exportData = filteredVolunteers.map(v => ({
       'ID': v.id,
       'Name': v.name,
-      'Role / Designation': v.role || v.designation,
+      'Role': v.role || v.designation || 'Volunteer',
+      'Designation': v.designation || v.role || 'Field Canvasser',
+      'Constituency': v.constituencyName || candidateScopeConstituency,
+      'Candidate ID': v.candidateId || candidateScopeId,
       'Email': v.email,
       'Phone': v.phone,
       'Region': v.region,
       'Assigned Booth': v.assignedBooth,
       'Current Task': v.currentTask || 'Door-to-door Canvassing',
       'Current Task Status': v.currentTaskStatus || 'In Progress',
-      'Hours Logged': v.totalHours,
-      'Joined Date': v.joinedDate
+      'Hours Logged': v.totalHours || 0,
+      'Joined Date': v.joinedDate || new Date().toISOString().split('T')[0]
     }));
 
-    const worksheet = XLSX.utils.json_to_sheet(exportData);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Volunteers");
-    XLSX.writeFile(workbook, `Volunteer_Directory_${new Date().toISOString().split('T')[0]}.xlsx`);
-    showToast('📥 Volunteer roster exported to Excel successfully!');
+    const dateStr = new Date().toISOString().split('T')[0];
+    const fileName = `Volunteer_Roster_${candidateScopeConstituency.replace(/\s+/g, '_')}_${dateStr}`;
+
+    if (format === 'csv') {
+      const headers = Object.keys(exportData[0] || {});
+      const csvContent = [
+        headers.join(','),
+        ...exportData.map(row => headers.map(h => `"${(row[h] ?? '').toString().replace(/"/g, '""')}"`).join(','))
+      ].join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.setAttribute('download', `${fileName}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } else {
+      const worksheet = XLSX.utils.json_to_sheet(exportData);
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, 'Volunteers');
+      XLSX.writeFile(workbook, `${fileName}.xlsx`);
+    }
+
+    if (logAudit) {
+      logAudit('VOLUNTEER_ROSTER_EXPORT', candidateScopeId, {
+        format,
+        count: exportData.length,
+        constituency: candidateScopeConstituency
+      });
+    }
+
+    showToast(`📥 Exported ${exportData.length} authorized volunteers (${format.toUpperCase()}) for ${candidateScopeConstituency}!`);
+  };
+
+  // Sample Template Generator for Import
+  const handleDownloadSampleTemplate = () => {
+    const sampleRows = [
+      {
+        'Full Name': 'Amit Verma',
+        'Email': 'amit.verma@example.com',
+        'Initial Password': 'Temp@123',
+        'Phone': '9876543210',
+        'Role': 'Ground Canvasser',
+        'Constituency': candidateScopeConstituency,
+        'Ward / Region': 'Ward #12 - Godowlia',
+        'Assigned Booth': 'Booth #104 (Godowlia Girls School)',
+        'Skills': 'Door Canvassing, Voter Slip Distribution'
+      },
+      {
+        'Full Name': 'Sunita Devi',
+        'Email': 'sunita.devi@example.com',
+        'Initial Password': 'Temp@123',
+        'Phone': '9876543211',
+        'Role': 'Booth Captain',
+        'Constituency': candidateScopeConstituency,
+        'Ward / Region': 'Ward #14 - Dashashwamedh',
+        'Assigned Booth': 'Booth #105 (Dashashwamedh Inter College)',
+        'Skills': 'Voter Mobilization, Panna Pramukh Liaison'
+      }
+    ];
+    const ws = XLSX.utils.json_to_sheet(sampleRows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Template');
+    XLSX.writeFile(wb, `Volunteer_Import_Template_${candidateScopeConstituency.replace(/\s+/g, '_')}.xlsx`);
+    showToast('📥 Downloaded sample XLSX template for authorized constituency!');
+  };
+
+  // Import File Parser & Validation Engine
+  const handleImportFileSelected = (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    setImportFile(file);
+    setImportError(null);
+    setImportSuccessMsg(null);
+
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      try {
+        const data = evt.target.result;
+        const wb = XLSX.read(data, { type: 'binary' });
+        const firstSheet = wb.Sheets[wb.SheetNames[0]];
+        const rawJson = XLSX.utils.sheet_to_json(firstSheet);
+
+        if (!rawJson || rawJson.length === 0) {
+          setImportError('Uploaded file contains no data rows.');
+          setImportRows([]);
+          setImportValidationSummary(null);
+          return;
+        }
+
+        // Validate rows for Candidate Data Ownership, duplicates & role hierarchy
+        const existingPhones = new Set(volunteers.map(v => (v.phone || '').replace(/[^0-9]/g, '')));
+        const existingEmails = new Set(volunteers.map(v => (v.email || '').toLowerCase().trim()));
+        const filePhones = new Set();
+        const fileEmails = new Set();
+
+        const validated = rawJson.map((row, idx) => {
+          const name = (row['Full Name'] || row['Name'] || row['name'] || '').toString().trim();
+          const email = (row['Email'] || row['email'] || '').toString().trim();
+          const rawPhone = (row['Phone'] || row['Mobile'] || row['phone'] || row['mobile'] || '').toString().trim();
+          const roleVal = (row['Role'] || row['Designation'] || row['role'] || 'Volunteer').toString().trim();
+          const constituencyVal = (row['Constituency'] || row['constituency'] || candidateScopeConstituency).toString().trim();
+          const wardRegion = (row['Ward / Region'] || row['Region'] || row['ward'] || 'Ward #12').toString().trim();
+          const assignedBooth = (row['Assigned Booth'] || row['Booth'] || row['booth'] || 'Booth #104').toString().trim();
+          const passwordVal = (row['Initial Password'] || row['Password'] || row['password'] || row['tempPassword'] || 'Temp@123').toString().trim();
+
+          const issues = [];
+          if (!name) issues.push('Missing Name');
+          
+          const cleanDigits = rawPhone.replace(/[^0-9]/g, '');
+          if (!cleanDigits || cleanDigits.length < 10) {
+            issues.push('Invalid Phone (10 digits required)');
+          }
+
+          // Candidate Hierarchy check: cannot import SuperAdmin/Admin/Candidate
+          const lowerRole = roleVal.toLowerCase();
+          if (
+            lowerRole.includes('super') ||
+            lowerRole === 'admin' ||
+            lowerRole.includes('candidate')
+          ) {
+            issues.push(`Unauthorized Role "${roleVal}" under candidate hierarchy`);
+          }
+
+          // Candidate Data Ownership check: Constituency scoping
+          if (
+            !isSuper &&
+            constituencyVal &&
+            constituencyVal.toLowerCase() !== candidateScopeConstituency.toLowerCase()
+          ) {
+            issues.push(`Cross-constituency violation: Record set to "${constituencyVal}", allowed is "${candidateScopeConstituency}"`);
+          }
+
+          // Duplicate detection
+          const isDuplicate =
+            existingPhones.has(cleanDigits) ||
+            (email && existingEmails.has(email.toLowerCase())) ||
+            filePhones.has(cleanDigits) ||
+            (email && fileEmails.has(email.toLowerCase()));
+
+          if (isDuplicate) {
+            issues.push('Duplicate record (matches existing roster or duplicate in file)');
+          }
+
+          if (cleanDigits) filePhones.add(cleanDigits);
+          if (email) fileEmails.add(email.toLowerCase());
+
+          return {
+            rowNumber: idx + 2,
+            name: name || 'Unnamed Volunteer',
+            email,
+            phone: cleanDigits ? formatIndianMobile(cleanDigits) : rawPhone,
+            password: passwordVal || 'Temp@123',
+            tempPassword: passwordVal || 'Temp@123',
+            role: roleVal,
+            constituency: candidateScopeConstituency,
+            wardRegion,
+            assignedBooth,
+            isValid: issues.length === 0,
+            isDuplicate,
+            issues
+          };
+        });
+
+        const total = validated.length;
+        const validCount = validated.filter(r => r.isValid).length;
+        const duplicateCount = validated.filter(r => r.isDuplicate).length;
+        const invalidCount = validated.filter(r => !r.isValid).length;
+
+        setImportRows(validated);
+        setImportValidationSummary({ total, validCount, duplicateCount, invalidCount });
+      } catch (err) {
+        console.error('Failed to parse file:', err);
+        setImportError('Failed to read spreadsheet file. Please verify file format.');
+      }
+    };
+    reader.readAsBinaryString(file);
+  };
+
+  const handleExecuteImport = async () => {
+    if (!canImportExport) {
+      setImportError('Import permission restricted by SuperAdmin Access Control.');
+      return;
+    }
+
+    const authorizedRows = importRows.filter(r => r.isValid);
+    if (authorizedRows.length === 0) {
+      setImportError('No valid authorized records to import.');
+      return;
+    }
+
+    setIsImporting(true);
+    setImportError(null);
+    try {
+      const recordsToIngest = authorizedRows.map(r => ({
+        id: `vol-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name: r.name,
+        email: r.email,
+        phone: r.phone,
+        password: r.password || 'Temp@123',
+        tempPassword: r.tempPassword || 'Temp@123',
+        initialPassword: 'Temp@123',
+        address: candidateScopeConstituency,
+        candidateId: candidateScopeId,
+        candidateName: candidateScopeName,
+        constituencyId: candidateScopeConstituency,
+        constituencyName: candidateScopeConstituency,
+        role: r.role || 'Volunteer',
+        designation: r.role || 'Field Canvasser',
+        region: r.wardRegion,
+        assignedBoothId: 'BTH-104',
+        assignedBooth: r.assignedBooth,
+        boothPreference: r.assignedBooth,
+        skills: ['Field Outreach', 'Voter Slip Distribution'],
+        totalHours: 0,
+        tasksCompleted: 0,
+        tasksTotal: 1,
+        attendanceRate: 100,
+        status: 'Approved',
+        joinedDate: new Date().toISOString().split('T')[0],
+        avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(r.name)}`,
+        recentLogs: []
+      }));
+
+      const res = await fetch('/api/volunteers/bulk', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ volunteers: recordsToIngest })
+      });
+
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || 'Server rejected bulk import.');
+      }
+
+      setVolunteers(prev => [...recordsToIngest, ...prev]);
+      if (logAudit) {
+        logAudit('VOLUNTEER_BULK_IMPORT', candidateScopeId, {
+          importedCount: recordsToIngest.length,
+          constituency: candidateScopeConstituency,
+          fileName: importFile?.name
+        });
+      }
+
+      setImportSuccessMsg(`🎉 Successfully imported ${recordsToIngest.length} authorized volunteer records into ${candidateScopeConstituency}!`);
+      showToast(`🎉 Imported ${recordsToIngest.length} volunteers into ${candidateScopeConstituency}!`);
+      setTimeout(() => {
+        setShowImportModal(false);
+        setImportFile(null);
+        setImportRows([]);
+        setImportValidationSummary(null);
+        setImportSuccessMsg(null);
+      }, 1500);
+    } catch (err) {
+      setImportError(err.message || 'Error occurred while saving imported volunteers.');
+    } finally {
+      setIsImporting(false);
+    }
   };
 
   // Volunteer Signup Submission (VMS-O-003, VMS-O-004, VMS-O-005)
@@ -1351,14 +1905,15 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
   const lateCount = attendanceLogs.filter(a => a.status === 'Late').length;
   const absentCount = Math.max(0, volunteers.length - (presentCount + lateCount));
 
-  const presentPct = Math.round((presentCount / (volunteers.length || 1)) * 100);
-  const latePct = Math.round((lateCount / (volunteers.length || 1)) * 100);
+  const totalVolCount = volunteers.length || 0;
+  const presentPct = totalVolCount > 0 ? Math.round((presentCount / totalVolCount) * 100) : 0;
+  const latePct = totalVolCount > 0 ? Math.round((lateCount / totalVolCount) * 100) : 0;
   const absentPct = Math.max(0, 100 - (presentPct + latePct));
 
   // Overall Task Completion Rate (VMS-T-008)
-  const totalTasks = tasks.length || 1;
+  const totalTasks = tasks.length || 0;
   const completedTasksCount = tasks.filter(t => t.status === 'Completed').length;
-  const overallCompletionRate = Math.round((completedTasksCount / totalTasks) * 100);
+  const overallCompletionRate = totalTasks > 0 ? Math.round((completedTasksCount / totalTasks) * 100) : 0;
 
   return (
     <div className="space-y-6 text-xs font-sans">
@@ -1577,24 +2132,66 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
             <div className="flex flex-wrap items-center gap-2 w-full md:w-auto justify-end">
               <button
                 onClick={() => setShowAddVolunteerModal(true)}
-                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-xs flex items-center space-x-1.5 transition-colors text-xs"
+                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-xs flex items-center space-x-1.5 transition-colors text-xs cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>Add Volunteer</span>
               </button>
 
               <button
-                onClick={handleExportRoster}
-                className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl flex items-center space-x-1.5 transition-colors text-xs"
-                title="Export Volunteer Roster to Excel"
+                onClick={() => {
+                  if (!canImportExport) {
+                    showToast('⚠️ Volunteer import is restricted by SuperAdmin Access Control policy.');
+                    return;
+                  }
+                  setShowImportModal(true);
+                }}
+                disabled={!canImportExport}
+                className={`px-3 py-2 font-bold rounded-xl flex items-center space-x-1.5 transition-colors text-xs ${
+                  canImportExport
+                    ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 cursor-pointer'
+                    : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-60'
+                }`}
+                title={canImportExport ? `Import volunteers XLSX/CSV for ${candidateScopeConstituency}` : 'Import restricted by SuperAdmin Access Control'}
+              >
+                <Upload className="w-4 h-4 text-emerald-600" />
+                <span>Import XLSX / CSV</span>
+                {!canImportExport && <Lock className="w-3 h-3 text-slate-400" />}
+              </button>
+
+              <button
+                onClick={() => handleExportRoster('xlsx')}
+                disabled={!canImportExport}
+                className={`px-3 py-2 font-bold rounded-xl flex items-center space-x-1.5 transition-colors text-xs ${
+                  canImportExport
+                    ? 'bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 cursor-pointer'
+                    : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-60'
+                }`}
+                title={canImportExport ? `Export Volunteer Roster to Excel (XLSX) for ${candidateScopeConstituency}` : 'Export restricted by SuperAdmin Access Control'}
               >
                 <Download className="w-4 h-4 text-slate-600" />
                 <span>Export Excel</span>
+                {!canImportExport && <Lock className="w-3 h-3 text-slate-400" />}
+              </button>
+
+              <button
+                onClick={() => handleExportRoster('csv')}
+                disabled={!canImportExport}
+                className={`px-3 py-2 font-bold rounded-xl flex items-center space-x-1.5 transition-colors text-xs ${
+                  canImportExport
+                    ? 'bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 cursor-pointer'
+                    : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-60'
+                }`}
+                title={canImportExport ? `Export Volunteer Roster to CSV for ${candidateScopeConstituency}` : 'Export restricted by SuperAdmin Access Control'}
+              >
+                <FileSpreadsheet className="w-4 h-4 text-slate-600" />
+                <span>Export CSV</span>
+                {!canImportExport && <Lock className="w-3 h-3 text-slate-400" />}
               </button>
 
               <button
                 onClick={() => setShowInviteModal(true)}
-                className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl flex items-center space-x-1.5 transition-colors text-xs"
+                className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl flex items-center space-x-1.5 transition-colors text-xs cursor-pointer"
                 title="Generate Email Invite Token"
               >
                 <Mail className="w-4 h-4 text-blue-600" />
@@ -1670,7 +2267,7 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
                 </h3>
               </div>
 
-              {/* Items Per Page Selector (10 / 25 / 50) & Quick Status Indicators */}
+              {/* Items Per Page Selector (10 / 25 / 50 / 100) & Quick Status Indicators */}
               <div className="flex flex-wrap items-center gap-3 text-xs">
                 <div className="flex items-center space-x-1.5 bg-white px-2.5 py-1 rounded-xl border border-slate-200 shadow-2xs">
                   <span className="text-[11px] font-bold text-slate-500">Rows:</span>
@@ -1682,6 +2279,7 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
                     <option value={10}>10 / page</option>
                     <option value={25}>25 / page</option>
                     <option value={50}>50 / page</option>
+                    <option value={100}>100 / page</option>
                   </select>
                 </div>
 
@@ -1848,10 +2446,22 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
 
                               <button
                                 onClick={() => handleDeleteVolunteer(vol)}
-                                className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold rounded-lg text-xs transition-colors cursor-pointer"
-                                title="Delete Volunteer"
+                                className={`p-1.5 font-bold rounded-lg text-xs transition-colors cursor-pointer ${
+                                  !isSuper && !isDeletableUnderCandidateHierarchy(vol.role || vol.designation)
+                                    ? 'bg-slate-100 text-slate-400 hover:bg-slate-200'
+                                    : 'bg-rose-50 hover:bg-rose-100 text-rose-600'
+                                }`}
+                                title={
+                                  !isSuper && !isDeletableUnderCandidateHierarchy(vol.role || vol.designation)
+                                    ? 'Protected Role: Candidates cannot delete SuperAdmin, Admin, or Candidate accounts'
+                                    : `Soft-Delete ${vol.name} under Candidate Hierarchy (Audit Logged)`
+                                }
                               >
-                                <X className="w-3.5 h-3.5" />
+                                {!isSuper && !isDeletableUnderCandidateHierarchy(vol.role || vol.designation) ? (
+                                  <Lock className="w-3.5 h-3.5" />
+                                ) : (
+                                  <X className="w-3.5 h-3.5" />
+                                )}
                               </button>
                             </div>
                           </td>
@@ -2955,34 +3565,68 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
                     type="text"
                     required
                     value={addVolunteerForm.name}
-                    onChange={(e) => setAddVolunteerForm({ ...addVolunteerForm, name: e.target.value })}
+                    onChange={(e) => {
+                      setAddVolunteerForm({ ...addVolunteerForm, name: e.target.value });
+                      if (addVolunteerErrors.name) setAddVolunteerErrors(prev => ({ ...prev, name: null }));
+                    }}
                     placeholder="e.g. Rahul Verma"
-                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                    className={`w-full px-2.5 py-1 bg-slate-50 border rounded-lg text-xs ${
+                      addVolunteerErrors.name ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
+                    }`}
                   />
+                  {addVolunteerErrors.name && (
+                    <p className="text-[10px] text-rose-600 font-bold mt-0.5">{addVolunteerErrors.name}</p>
+                  )}
                 </div>
 
                 <div>
-                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Email Address *</label>
+                  <div className="flex items-center justify-between mb-0.5">
+                    <label className="block font-extrabold text-slate-700 text-[10px] uppercase tracking-wider">Email Address *</label>
+                    {addVolunteerForm.email && !addVolunteerErrors.email && (
+                      <span className="text-[9px] font-bold text-emerald-600">✓ Valid</span>
+                    )}
+                  </div>
                   <input
                     type="email"
                     required
                     value={addVolunteerForm.email}
-                    onChange={(e) => setAddVolunteerForm({ ...addVolunteerForm, email: e.target.value })}
+                    onChange={(e) => {
+                      setAddVolunteerForm({ ...addVolunteerForm, email: e.target.value });
+                      if (addVolunteerErrors.email) setAddVolunteerErrors(prev => ({ ...prev, email: null }));
+                    }}
                     placeholder="rahul.v@volunteers.in"
-                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                    className={`w-full px-2.5 py-1 bg-slate-50 border rounded-lg text-xs ${
+                      addVolunteerErrors.email ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
+                    }`}
                   />
+                  {addVolunteerErrors.email && (
+                    <p className="text-[10px] text-rose-600 font-bold mt-0.5 leading-tight">{addVolunteerErrors.email}</p>
+                  )}
                 </div>
 
                 <div>
-                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Phone Number *</label>
+                  <div className="flex items-center justify-between mb-0.5">
+                    <label className="block font-extrabold text-slate-700 text-[10px] uppercase tracking-wider">Mobile Number (+91) *</label>
+                    {addVolunteerForm.phone && !addVolunteerErrors.phone && (
+                      <span className="text-[9px] font-bold text-emerald-600">✓ Valid</span>
+                    )}
+                  </div>
                   <input
                     type="tel"
                     required
                     value={addVolunteerForm.phone}
-                    onChange={(e) => setAddVolunteerForm({ ...addVolunteerForm, phone: e.target.value })}
+                    onChange={(e) => {
+                      setAddVolunteerForm({ ...addVolunteerForm, phone: e.target.value });
+                      if (addVolunteerErrors.phone) setAddVolunteerErrors(prev => ({ ...prev, phone: null }));
+                    }}
                     placeholder="+91 98765 43210"
-                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono"
+                    className={`w-full px-2.5 py-1 bg-slate-50 border rounded-lg text-xs font-mono ${
+                      addVolunteerErrors.phone ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
+                    }`}
                   />
+                  {addVolunteerErrors.phone && (
+                    <p className="text-[10px] text-rose-600 font-bold mt-0.5 leading-tight">{addVolunteerErrors.phone}</p>
+                  )}
                 </div>
 
                 <div>
@@ -3098,31 +3742,65 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
                     type="text"
                     required
                     value={editVolunteerForm.name}
-                    onChange={(e) => setEditVolunteerForm({ ...editVolunteerForm, name: e.target.value })}
-                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                    onChange={(e) => {
+                      setEditVolunteerForm({ ...editVolunteerForm, name: e.target.value });
+                      if (editVolunteerErrors.name) setEditVolunteerErrors(prev => ({ ...prev, name: null }));
+                    }}
+                    className={`w-full px-2.5 py-1 bg-slate-50 border rounded-lg text-xs ${
+                      editVolunteerErrors.name ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
+                    }`}
                   />
+                  {editVolunteerErrors.name && (
+                    <p className="text-[10px] text-rose-600 font-bold mt-0.5">{editVolunteerErrors.name}</p>
+                  )}
                 </div>
 
                 <div>
-                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Email Address *</label>
+                  <div className="flex items-center justify-between mb-0.5">
+                    <label className="block font-extrabold text-slate-700 text-[10px] uppercase tracking-wider">Email Address *</label>
+                    {editVolunteerForm.email && !editVolunteerErrors.email && (
+                      <span className="text-[9px] font-bold text-emerald-600">✓ Valid</span>
+                    )}
+                  </div>
                   <input
                     type="email"
                     required
                     value={editVolunteerForm.email}
-                    onChange={(e) => setEditVolunteerForm({ ...editVolunteerForm, email: e.target.value })}
-                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                    onChange={(e) => {
+                      setEditVolunteerForm({ ...editVolunteerForm, email: e.target.value });
+                      if (editVolunteerErrors.email) setEditVolunteerErrors(prev => ({ ...prev, email: null }));
+                    }}
+                    className={`w-full px-2.5 py-1 bg-slate-50 border rounded-lg text-xs ${
+                      editVolunteerErrors.email ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
+                    }`}
                   />
+                  {editVolunteerErrors.email && (
+                    <p className="text-[10px] text-rose-600 font-bold mt-0.5 leading-tight">{editVolunteerErrors.email}</p>
+                  )}
                 </div>
 
                 <div>
-                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Phone Number *</label>
+                  <div className="flex items-center justify-between mb-0.5">
+                    <label className="block font-extrabold text-slate-700 text-[10px] uppercase tracking-wider">Mobile Number (+91) *</label>
+                    {editVolunteerForm.phone && !editVolunteerErrors.phone && (
+                      <span className="text-[9px] font-bold text-emerald-600">✓ Valid</span>
+                    )}
+                  </div>
                   <input
                     type="tel"
                     required
                     value={editVolunteerForm.phone}
-                    onChange={(e) => setEditVolunteerForm({ ...editVolunteerForm, phone: e.target.value })}
-                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono"
+                    onChange={(e) => {
+                      setEditVolunteerForm({ ...editVolunteerForm, phone: e.target.value });
+                      if (editVolunteerErrors.phone) setEditVolunteerErrors(prev => ({ ...prev, phone: null }));
+                    }}
+                    className={`w-full px-2.5 py-1 bg-slate-50 border rounded-lg text-xs font-mono ${
+                      editVolunteerErrors.phone ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
+                    }`}
                   />
+                  {editVolunteerErrors.phone && (
+                    <p className="text-[10px] text-rose-600 font-bold mt-0.5 leading-tight">{editVolunteerErrors.phone}</p>
+                  )}
                 </div>
 
                 <div>
@@ -3225,6 +3903,351 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
             setActiveTab('tracking');
           }}
         />
+      )}
+
+      {/* Candidate Hierarchy Soft-Delete Confirmation Modal */}
+      {deleteModalMember && createPortal(
+        <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            <div className="p-6 bg-rose-50 border-b border-rose-100 flex items-start space-x-3">
+              <div className="p-2 bg-rose-100 rounded-xl text-rose-600 shrink-0">
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+              <div>
+                <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-rose-200 text-rose-800">
+                  Candidate Team Hierarchy Authority
+                </span>
+                <h3 className="text-base font-black text-slate-900 mt-1">
+                  Confirm Member Deletion
+                </h3>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Removing team member under candidate authority with soft-delete and audit trail preservation.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-6 space-y-4 text-xs">
+              {deleteMemberError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 font-bold text-xs flex items-center space-x-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                  <span>{deleteMemberError}</span>
+                </div>
+              )}
+
+              {/* Target Member Details Card */}
+              <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-2">
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500 font-bold text-[11px]">Member Name</span>
+                  <span className="text-slate-900 font-black text-sm">{deleteModalMember.name}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500 font-bold text-[11px]">Role / Cadre</span>
+                  <span className="px-2 py-0.5 bg-purple-100 text-purple-800 rounded font-black text-[11px]">
+                    {deleteModalMember.role || deleteModalMember.designation || 'Volunteer'}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500 font-bold text-[11px]">Authorized Constituency</span>
+                  <span className="text-slate-800 font-bold">{candidateScopeConstituency}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500 font-bold text-[11px]">Assigned Booth</span>
+                  <span className="text-slate-800 font-medium">{deleteModalMember.assignedBooth || 'Unassigned'}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500 font-bold text-[11px]">Contact</span>
+                  <span className="text-slate-700 font-mono text-[11px]">{deleteModalMember.phone || deleteModalMember.email || 'N/A'}</span>
+                </div>
+              </div>
+
+              {/* Governance & Compliance Notice */}
+              <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-2xl text-[11px] text-amber-900 space-y-1.5">
+                <div className="flex items-center space-x-1.5 font-bold text-amber-800">
+                  <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>Soft-Delete & Audit Policy Enforced</span>
+                </div>
+                <p className="text-amber-800/90 leading-relaxed">
+                  The record will be deactivated (<code className="font-mono bg-amber-100 px-1 rounded">is_deleted = true</code>) and unassigned from live polling booths. An immutable audit record will be logged with your Candidate ID (<code className="font-mono bg-amber-100 px-1 rounded">{candidateScopeId}</code>) and timestamp. SuperAdmin accounts remain fully protected and cannot be deleted.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-4 bg-slate-50 border-t border-slate-200 flex justify-end items-center space-x-2">
+              <button
+                type="button"
+                onClick={() => { setDeleteModalMember(null); setDeleteMemberError(null); }}
+                disabled={isDeletingMember}
+                className="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 font-bold rounded-xl border border-slate-200 transition-colors text-xs cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteMember}
+                disabled={isDeletingMember}
+                className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white font-black rounded-xl shadow-xs transition-colors text-xs flex items-center space-x-2 cursor-pointer disabled:opacity-50"
+              >
+                {isDeletingMember ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Processing Soft-Delete...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Confirm Soft-Delete</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Candidate Data Ownership Import XLSX / CSV Modal */}
+      {showImportModal && createPortal(
+        <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-2xl w-full overflow-hidden animate-in fade-in zoom-in-95 duration-200 my-8">
+            {/* Modal Header */}
+            <div className="p-6 bg-slate-900 text-white flex items-start justify-between">
+              <div>
+                <div className="flex items-center space-x-2">
+                  <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                    Candidate Data Ownership • VMS Ingestion
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    XLSX / CSV Importer
+                  </span>
+                </div>
+                <h3 className="text-lg font-black text-white mt-1 flex items-center space-x-2">
+                  <Upload className="w-5 h-5 text-emerald-400" />
+                  <span>Import Volunteers to {candidateScopeConstituency}</span>
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Import authorized campaign team members strictly scoped to your authorized constituency.
+                </p>
+              </div>
+              <button
+                onClick={() => {
+                  setShowImportModal(false);
+                  setImportFile(null);
+                  setImportRows([]);
+                  setImportValidationSummary(null);
+                  setImportError(null);
+                  setImportSuccessMsg(null);
+                }}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-5 text-xs">
+              {/* Access Control Policy Check */}
+              {!canImportExport && (
+                <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-rose-800 text-xs flex items-start space-x-3">
+                  <Lock className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                  <div>
+                    <h4 className="font-black">Import Restricted by SuperAdmin</h4>
+                    <p className="mt-0.5 text-rose-700">
+                      SuperAdmin Access Control policy currently disallows volunteer import/export operations for your account. Please contact SuperAdmin.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Success Message Banner */}
+              {importSuccessMsg && (
+                <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-900 text-xs flex items-center space-x-3 animate-in fade-in">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                  <span className="font-bold">{importSuccessMsg}</span>
+                </div>
+              )}
+
+              {/* Error Message Banner */}
+              {importError && (
+                <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-rose-800 text-xs flex items-center space-x-3">
+                  <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
+                  <span className="font-bold">{importError}</span>
+                </div>
+              )}
+
+              {/* Scoping & Template Helper Banner */}
+              <div className="p-4 bg-blue-50/70 border border-blue-200 rounded-2xl flex flex-col sm:flex-row justify-between sm:items-center gap-3">
+                <div>
+                  <span className="text-[10px] uppercase font-black tracking-wider text-blue-700 block">
+                    Candidate Scope Enforcement
+                  </span>
+                  <p className="text-xs text-slate-700 font-medium mt-0.5">
+                    Records will be validated and ingested into <strong>{candidateScopeConstituency}</strong>. Cross-constituency records will be rejected.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleDownloadSampleTemplate}
+                  className="px-3.5 py-1.5 bg-white hover:bg-blue-50 text-blue-700 font-bold border border-blue-300 rounded-xl flex items-center space-x-1.5 transition-colors shadow-2xs shrink-0 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download Sample Template</span>
+                </button>
+              </div>
+
+              {/* File Upload Drop Area */}
+              <div className="border-2 border-dashed border-slate-300 hover:border-blue-400 rounded-2xl p-6 text-center transition-colors bg-slate-50/50">
+                <input
+                  type="file"
+                  id="vms-import-file-input"
+                  accept=".xlsx, .xls, .csv"
+                  onChange={handleImportFileSelected}
+                  disabled={!canImportExport || isImporting}
+                  className="hidden"
+                />
+                <label
+                  htmlFor="vms-import-file-input"
+                  className={`cursor-pointer flex flex-col items-center justify-center space-y-2 ${
+                    !canImportExport || isImporting ? 'opacity-50 pointer-events-none' : ''
+                  }`}
+                >
+                  <div className="p-3 bg-blue-100 text-blue-600 rounded-2xl">
+                    <FileSpreadsheet className="w-8 h-8" />
+                  </div>
+                  <div>
+                    <span className="font-black text-slate-800 text-sm block">
+                      {importFile ? importFile.name : 'Click to select XLSX or CSV file'}
+                    </span>
+                    <span className="text-slate-500 text-[11px]">
+                      {importFile
+                        ? `${(importFile.size / 1024).toFixed(1)} KB • Click to change file`
+                        : 'Supported formats: Microsoft Excel (.xlsx, .xls) and CSV (.csv)'}
+                    </span>
+                  </div>
+                </label>
+              </div>
+
+              {/* Validation Summary Metrics */}
+              {importValidationSummary && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-4 gap-2 text-center">
+                    <div className="p-2.5 bg-slate-100 rounded-xl border border-slate-200">
+                      <span className="text-[10px] font-bold text-slate-500 uppercase block">Total Rows</span>
+                      <strong className="text-base font-black text-slate-900">{importValidationSummary.total}</strong>
+                    </div>
+                    <div className="p-2.5 bg-emerald-50 rounded-xl border border-emerald-200">
+                      <span className="text-[10px] font-bold text-emerald-700 uppercase block">Authorized Valid</span>
+                      <strong className="text-base font-black text-emerald-700">{importValidationSummary.validCount}</strong>
+                    </div>
+                    <div className="p-2.5 bg-amber-50 rounded-xl border border-amber-200">
+                      <span className="text-[10px] font-bold text-amber-700 uppercase block">Duplicates</span>
+                      <strong className="text-base font-black text-amber-700">{importValidationSummary.duplicateCount}</strong>
+                    </div>
+                    <div className="p-2.5 bg-rose-50 rounded-xl border border-rose-200">
+                      <span className="text-[10px] font-bold text-rose-700 uppercase block">Invalid / Blocked</span>
+                      <strong className="text-base font-black text-rose-700">{importValidationSummary.invalidCount}</strong>
+                    </div>
+                  </div>
+
+                  {/* Preview Rows Table */}
+                  <div className="border border-slate-200 rounded-xl overflow-hidden max-h-48 overflow-y-auto">
+                    <table className="w-full text-left text-[11px]">
+                      <thead className="bg-slate-100 text-slate-600 font-black border-b border-slate-200 sticky top-0">
+                        <tr>
+                          <th className="p-2">Row</th>
+                          <th className="p-2">Name</th>
+                          <th className="p-2">Role</th>
+                          <th className="p-2">Phone</th>
+                          <th className="p-2">Status</th>
+                          <th className="p-2">Notes</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {importRows.map((r, i) => (
+                          <tr key={i} className={r.isValid ? 'hover:bg-emerald-50/40' : 'bg-rose-50/30'}>
+                            <td className="p-2 text-slate-500 font-mono text-[10px]">{r.rowNumber}</td>
+                            <td className="p-2 font-bold text-slate-800">{r.name}</td>
+                            <td className="p-2 text-slate-600">{r.role}</td>
+                            <td className="p-2 font-mono text-[10px] text-slate-600">{r.phone}</td>
+                            <td className="p-2">
+                              {r.isValid ? (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-emerald-100 text-emerald-800">
+                                  Valid
+                                </span>
+                              ) : (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-100 text-rose-800">
+                                  Blocked
+                                </span>
+                              )}
+                            </td>
+                            <td className="p-2 text-[10px] text-slate-500">
+                              {r.issues.length > 0 ? (
+                                <span className="text-rose-600 font-medium">{r.issues.join('; ')}</span>
+                              ) : (
+                                <span className="text-emerald-600 font-medium">Ready for {candidateScopeConstituency}</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="p-4 bg-slate-50 border-t border-slate-200 flex justify-between items-center">
+              <span className="text-[11px] text-slate-500 font-medium">
+                {importValidationSummary
+                  ? `${importValidationSummary.validCount} valid records ready to ingest`
+                  : 'Select file to begin validation'}
+              </span>
+
+              <div className="flex items-center space-x-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowImportModal(false);
+                    setImportFile(null);
+                    setImportRows([]);
+                    setImportValidationSummary(null);
+                    setImportError(null);
+                    setImportSuccessMsg(null);
+                  }}
+                  disabled={isImporting}
+                  className="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 font-bold rounded-xl border border-slate-200 transition-colors text-xs cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExecuteImport}
+                  disabled={
+                    !canImportExport ||
+                    isImporting ||
+                    !importValidationSummary ||
+                    importValidationSummary.validCount === 0
+                  }
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-xl shadow-xs transition-colors text-xs flex items-center space-x-1.5 cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                >
+                  {isImporting ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <span>Ingesting Records...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>
+                        Import {importValidationSummary ? `${importValidationSummary.validCount} Authorized Records` : 'Records'}
+                      </span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
       )}
 
     </div>

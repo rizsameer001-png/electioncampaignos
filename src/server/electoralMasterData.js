@@ -135,138 +135,349 @@ export const MASTER_ELECTORAL_DATA = {
     { id: 101, stateId: 1, districtCode: 'UP-VNS', name: 'Varanasi', headquarters: 'Varanasi', censusCode: '197', totalPopulation: 3676841 },
     { id: 102, stateId: 1, districtCode: 'UP-LKO', name: 'Lucknow', headquarters: 'Lucknow', censusCode: '157', totalPopulation: 4589838 },
     { id: 103, stateId: 1, districtCode: 'UP-PRY', name: 'Prayagraj', headquarters: 'Prayagraj', censusCode: '175', totalPopulation: 5954391 },
+    { id: 109, stateId: 1, districtCode: 'UP-GKP', name: 'Gorakhpur', headquarters: 'Gorakhpur', censusCode: '180', totalPopulation: 4440895 },
+    { id: 110, stateId: 1, districtCode: 'UP-AYD', name: 'Ayodhya', headquarters: 'Ayodhya', censusCode: '177', totalPopulation: 2470996 },
     { id: 104, stateId: 2, districtCode: 'MH-MUM', name: 'Mumbai City', headquarters: 'Mumbai', censusCode: '519', totalPopulation: 3085411 },
     { id: 105, stateId: 2, districtCode: 'MH-PUN', name: 'Pune', headquarters: 'Pune', censusCode: '521', totalPopulation: 9429408 },
     { id: 106, stateId: 3, districtCode: 'KA-BLR', name: 'Bengaluru Urban', headquarters: 'Bengaluru', censusCode: '572', totalPopulation: 9621551 },
     { id: 107, stateId: 4, districtCode: 'TN-CHN', name: 'Chennai', headquarters: 'Chennai', censusCode: '603', totalPopulation: 4646732 },
-    { id: 108, stateId: 6, districtCode: 'DL-SD', name: 'South Delhi', headquarters: 'Saket', censusCode: '098', totalPopulation: 2731929 }
+    { id: 108, stateId: 6, districtCode: 'DL-SD', name: 'South Delhi', headquarters: 'Saket', censusCode: '098', totalPopulation: 2731929 },
+    { id: 132, stateId: 6, districtCode: 'DL-ND', name: 'New Delhi', headquarters: 'Connaught Place', censusCode: '095', totalPopulation: 142004 },
+    { id: 120, stateId: 5, districtCode: 'BR-PAT', name: 'Patna', headquarters: 'Patna', censusCode: '230', totalPopulation: 5838465 },
+    { id: 121, stateId: 5, districtCode: 'BR-GAY', name: 'Gaya', headquarters: 'Gaya', censusCode: '236', totalPopulation: 4391418 },
+    { id: 122, stateId: 5, districtCode: 'BR-MUZ', name: 'Muzaffarpur', headquarters: 'Muzaffarpur', censusCode: '216', totalPopulation: 4801062 },
+    { id: 123, stateId: 5, districtCode: 'BR-NAL', name: 'Nalanda', headquarters: 'Bihar Sharif', censusCode: '229', totalPopulation: 2874523 },
+    { id: 124, stateId: 5, districtCode: 'BR-SAR', name: 'Saran', headquarters: 'Chapra', censusCode: '218', totalPopulation: 3951862 },
+    { id: 125, stateId: 5, districtCode: 'BR-BGP', name: 'Bhagalpur', headquarters: 'Bhagalpur', censusCode: '224', totalPopulation: 3037766 },
+    { id: 126, stateId: 5, districtCode: 'BR-DBG', name: 'Darbhanga', headquarters: 'Darbhanga', censusCode: '215', totalPopulation: 3937385 },
+    { id: 127, stateId: 5, districtCode: 'BR-VSH', name: 'Vaishali', headquarters: 'Hajipur', censusCode: '217', totalPopulation: 3495021 },
+    { id: 128, stateId: 5, districtCode: 'BR-BGS', name: 'Begusarai', headquarters: 'Begusarai', censusCode: '222', totalPopulation: 2970541 },
+    { id: 129, stateId: 5, districtCode: 'BR-SAM', name: 'Samastipur', headquarters: 'Samastipur', censusCode: '221', totalPopulation: 4261566 },
+    { id: 130, stateId: 5, districtCode: 'BR-PUR', name: 'Purnia', headquarters: 'Purnia', censusCode: '211', totalPopulation: 3264619 },
+    { id: 131, stateId: 5, districtCode: 'BR-ROH', name: 'Rohtas', headquarters: 'Sasaram', censusCode: '233', totalPopulation: 2959918 }
   ],
 
   pcs: [
     { id: 201, stateId: 1, pcNumber: 77, pcCode: 'PC-77-UP', name: 'Varanasi', category: 'GEN', totalElectors: 1850000, returningOfficerDesignation: 'District Magistrate, Varanasi' },
     { id: 202, stateId: 1, pcNumber: 35, pcCode: 'PC-35-UP', name: 'Lucknow', category: 'GEN', totalElectors: 2040000, returningOfficerDesignation: 'District Magistrate, Lucknow' },
+    { id: 208, stateId: 1, pcNumber: 52, pcCode: 'PC-52-UP', name: 'Prayagraj (Allahabad)', category: 'GEN', totalElectors: 1790000, returningOfficerDesignation: 'District Magistrate, Prayagraj' },
+    { id: 209, stateId: 1, pcNumber: 64, pcCode: 'PC-64-UP', name: 'Gorakhpur', category: 'GEN', totalElectors: 1980000, returningOfficerDesignation: 'District Magistrate, Gorakhpur' },
+    { id: 210, stateId: 1, pcNumber: 54, pcCode: 'PC-54-UP', name: 'Ayodhya (Faizabad)', category: 'GEN', totalElectors: 1810000, returningOfficerDesignation: 'District Magistrate, Ayodhya' },
+    { id: 211, stateId: 1, pcNumber: 37, pcCode: 'PC-37-UP', name: 'Amethi', category: 'GEN', totalElectors: 1720000, returningOfficerDesignation: 'District Magistrate, Amethi' },
     { id: 203, stateId: 2, pcNumber: 31, pcCode: 'PC-31-MH', name: 'Mumbai South', category: 'GEN', totalElectors: 1540000, returningOfficerDesignation: 'Collector, Mumbai City' },
     { id: 204, stateId: 2, pcNumber: 34, pcCode: 'PC-34-MH', name: 'Pune', category: 'GEN', totalElectors: 2120000, returningOfficerDesignation: 'District Collector, Pune' },
     { id: 205, stateId: 3, pcNumber: 26, pcCode: 'PC-26-KA', name: 'Bangalore South', category: 'GEN', totalElectors: 2280000, returningOfficerDesignation: 'Special Commissioner (Elections), BBMP' },
     { id: 206, stateId: 4, pcNumber: 4, pcCode: 'PC-04-TN', name: 'Chennai South', category: 'GEN', totalElectors: 2010000, returningOfficerDesignation: 'Regional Deputy Commissioner (South)' },
-    { id: 207, stateId: 6, pcNumber: 7, pcCode: 'PC-07-DL', name: 'South Delhi', category: 'GEN', totalElectors: 1980000, returningOfficerDesignation: 'District Magistrate (South Delhi)' }
+    { id: 207, stateId: 6, pcNumber: 7, pcCode: 'PC-07-DL', name: 'South Delhi', category: 'GEN', totalElectors: 1980000, returningOfficerDesignation: 'District Magistrate (South Delhi)' },
+    { id: 232, stateId: 6, pcNumber: 4, pcCode: 'PC-04-DL', name: 'New Delhi', category: 'GEN', totalElectors: 1560000, returningOfficerDesignation: 'District Magistrate (New Delhi)' },
+    { id: 220, stateId: 5, pcNumber: 30, pcCode: 'PC-30-BR', name: 'Patna Sahib', category: 'GEN', totalElectors: 2150000, returningOfficerDesignation: 'District Magistrate, Patna' },
+    { id: 221, stateId: 5, pcNumber: 31, pcCode: 'PC-31-BR', name: 'Pataliputra', category: 'GEN', totalElectors: 2080000, returningOfficerDesignation: 'District Magistrate, Patna' },
+    { id: 222, stateId: 5, pcNumber: 38, pcCode: 'PC-38-BR', name: 'Gaya', category: 'SC', totalElectors: 1890000, returningOfficerDesignation: 'District Magistrate, Gaya' },
+    { id: 223, stateId: 5, pcNumber: 15, pcCode: 'PC-15-BR', name: 'Muzaffarpur', category: 'GEN', totalElectors: 1940000, returningOfficerDesignation: 'District Magistrate, Muzaffarpur' },
+    { id: 224, stateId: 5, pcNumber: 29, pcCode: 'PC-29-BR', name: 'Nalanda', category: 'GEN', totalElectors: 2210000, returningOfficerDesignation: 'District Magistrate, Nalanda' },
+    { id: 225, stateId: 5, pcNumber: 20, pcCode: 'PC-20-BR', name: 'Saran', category: 'GEN', totalElectors: 1780000, returningOfficerDesignation: 'District Magistrate, Saran' },
+    { id: 226, stateId: 5, pcNumber: 26, pcCode: 'PC-26-BR', name: 'Bhagalpur', category: 'GEN', totalElectors: 1960000, returningOfficerDesignation: 'District Magistrate, Bhagalpur' },
+    { id: 227, stateId: 5, pcNumber: 14, pcCode: 'PC-14-BR', name: 'Darbhanga', category: 'GEN', totalElectors: 1820000, returningOfficerDesignation: 'District Magistrate, Darbhanga' },
+    { id: 228, stateId: 5, pcNumber: 21, pcCode: 'PC-21-BR', name: 'Hajipur', category: 'SC', totalElectors: 1980000, returningOfficerDesignation: 'District Magistrate, Vaishali' },
+    { id: 229, stateId: 5, pcNumber: 24, pcCode: 'PC-24-BR', name: 'Begusarai', category: 'GEN', totalElectors: 2020000, returningOfficerDesignation: 'District Magistrate, Begusarai' },
+    { id: 230, stateId: 5, pcNumber: 23, pcCode: 'PC-23-BR', name: 'Samastipur', category: 'SC', totalElectors: 1870000, returningOfficerDesignation: 'District Magistrate, Samastipur' },
+    { id: 231, stateId: 5, pcNumber: 28, pcCode: 'PC-28-BR', name: 'Munger', category: 'GEN', totalElectors: 1910000, returningOfficerDesignation: 'District Magistrate, Munger' }
   ],
 
   acs: [
-    {
-      id: 301,
-      stateId: 1,
-      districtId: 101,
-      pcId: 201,
-      acNumber: 390,
-      acCode: 'AC-390-UP',
-      name: 'Varanasi Cantt',
-      category: 'GEN',
-      totalElectors: 435000,
-      totalBooths: 412,
-      urbanPct: 92,
-      ruralPct: 8,
-      literacyRate: 81.4
-    },
-    {
-      id: 302,
-      stateId: 1,
-      districtId: 101,
-      pcId: 201,
-      acNumber: 388,
-      acCode: 'AC-388-UP',
-      name: 'Varanasi North',
-      category: 'GEN',
-      totalElectors: 410000,
-      totalBooths: 398,
-      urbanPct: 88,
-      ruralPct: 12,
-      literacyRate: 77.8
-    },
-    {
-      id: 303,
-      stateId: 1,
-      districtId: 101,
-      pcId: 201,
-      acNumber: 389,
-      acCode: 'AC-389-UP',
-      name: 'Varanasi South',
-      category: 'GEN',
-      totalElectors: 320000,
-      totalBooths: 310,
-      urbanPct: 96,
-      ruralPct: 4,
-      literacyRate: 83.2
-    },
-    {
-      id: 304,
-      stateId: 1,
-      districtId: 101,
-      pcId: 201,
-      acNumber: 387,
-      acCode: 'AC-387-UP',
-      name: 'Rohaniya',
-      category: 'GEN',
-      totalElectors: 415000,
-      totalBooths: 405,
-      urbanPct: 45,
-      ruralPct: 55,
-      literacyRate: 71.6
-    },
-    {
-      id: 305,
-      stateId: 1,
-      districtId: 101,
-      pcId: 201,
-      acNumber: 391,
-      acCode: 'AC-391-UP',
-      name: 'Sevapuri',
-      category: 'GEN',
-      totalElectors: 355000,
-      totalBooths: 345,
-      urbanPct: 15,
-      ruralPct: 85,
-      literacyRate: 68.9
-    },
-    {
-      id: 306,
-      stateId: 1,
-      districtId: 102,
-      pcId: 202,
-      acNumber: 175,
-      acCode: 'AC-175-UP',
-      name: 'Lucknow Cantt',
-      category: 'GEN',
-      totalElectors: 385000,
-      totalBooths: 375,
-      urbanPct: 95,
-      ruralPct: 5,
-      literacyRate: 84.1
-    },
-    {
-      id: 307,
-      stateId: 3,
-      districtId: 106,
-      pcId: 205,
-      acNumber: 170,
-      acCode: 'AC-170-KA',
-      name: 'Padmanaba Nagar',
-      category: 'GEN',
-      totalElectors: 280000,
-      totalBooths: 265,
-      urbanPct: 100,
-      ruralPct: 0,
-      literacyRate: 91.5
-    }
+    // UP Constituencies
+    { id: 301, stateId: 1, districtId: 101, pcId: 201, acNumber: 390, acCode: 'AC-390-UP', name: 'Varanasi Cantt', category: 'GEN', totalElectors: 435000, totalBooths: 412, urbanPct: 92, ruralPct: 8, literacyRate: 81.4 },
+    { id: 302, stateId: 1, districtId: 101, pcId: 201, acNumber: 388, acCode: 'AC-388-UP', name: 'Varanasi North', category: 'GEN', totalElectors: 410000, totalBooths: 398, urbanPct: 88, ruralPct: 12, literacyRate: 77.8 },
+    { id: 303, stateId: 1, districtId: 101, pcId: 201, acNumber: 389, acCode: 'AC-389-UP', name: 'Varanasi South', category: 'GEN', totalElectors: 320000, totalBooths: 310, urbanPct: 96, ruralPct: 4, literacyRate: 83.2 },
+    { id: 304, stateId: 1, districtId: 101, pcId: 201, acNumber: 387, acCode: 'AC-387-UP', name: 'Rohaniya', category: 'GEN', totalElectors: 415000, totalBooths: 405, urbanPct: 45, ruralPct: 55, literacyRate: 71.6 },
+    { id: 305, stateId: 1, districtId: 101, pcId: 201, acNumber: 391, acCode: 'AC-391-UP', name: 'Sevapuri', category: 'GEN', totalElectors: 355000, totalBooths: 345, urbanPct: 15, ruralPct: 85, literacyRate: 68.9 },
+    { id: 308, stateId: 1, districtId: 101, pcId: 201, acNumber: 385, acCode: 'AC-385-UP', name: 'Pindra', category: 'GEN', totalElectors: 375000, totalBooths: 360, urbanPct: 20, ruralPct: 80, literacyRate: 70.2 },
+    { id: 309, stateId: 1, districtId: 101, pcId: 201, acNumber: 386, acCode: 'AC-386-UP', name: 'Ajgara', category: 'SC', totalElectors: 360000, totalBooths: 350, urbanPct: 18, ruralPct: 82, literacyRate: 69.5 },
+    { id: 306, stateId: 1, districtId: 102, pcId: 202, acNumber: 175, acCode: 'AC-175-UP', name: 'Lucknow Cantt', category: 'GEN', totalElectors: 385000, totalBooths: 375, urbanPct: 95, ruralPct: 5, literacyRate: 84.1 },
+    { id: 310, stateId: 1, districtId: 102, pcId: 202, acNumber: 174, acCode: 'AC-174-UP', name: 'Lucknow Central', category: 'GEN', totalElectors: 370000, totalBooths: 360, urbanPct: 98, ruralPct: 2, literacyRate: 85.5 },
+    { id: 311, stateId: 1, districtId: 102, pcId: 202, acNumber: 173, acCode: 'AC-173-UP', name: 'Lucknow North', category: 'GEN', totalElectors: 420000, totalBooths: 410, urbanPct: 90, ruralPct: 10, literacyRate: 83.7 },
+    { id: 312, stateId: 1, districtId: 102, pcId: 202, acNumber: 172, acCode: 'AC-172-UP', name: 'Lucknow East', category: 'GEN', totalElectors: 440000, totalBooths: 425, urbanPct: 92, ruralPct: 8, literacyRate: 86.2 },
+
+    // Bihar - Patna District (districtId: 120)
+    { id: 320, stateId: 5, districtId: 120, pcId: 220, acNumber: 182, acCode: 'AC-182-BR', name: 'Bankipur', category: 'GEN', totalElectors: 395000, totalBooths: 385, urbanPct: 98, ruralPct: 2, literacyRate: 84.6 },
+    { id: 321, stateId: 5, districtId: 120, pcId: 220, acNumber: 183, acCode: 'AC-183-BR', name: 'Kumhrar', category: 'GEN', totalElectors: 430000, totalBooths: 415, urbanPct: 95, ruralPct: 5, literacyRate: 82.8 },
+    { id: 322, stateId: 5, districtId: 120, pcId: 220, acNumber: 181, acCode: 'AC-181-BR', name: 'Digha', category: 'GEN', totalElectors: 465000, totalBooths: 440, urbanPct: 91, ruralPct: 9, literacyRate: 83.1 },
+    { id: 323, stateId: 5, districtId: 120, pcId: 220, acNumber: 184, acCode: 'AC-184-BR', name: 'Patna Sahib', category: 'GEN', totalElectors: 380000, totalBooths: 370, urbanPct: 89, ruralPct: 11, literacyRate: 79.4 },
+    { id: 324, stateId: 5, districtId: 120, pcId: 221, acNumber: 186, acCode: 'AC-186-BR', name: 'Danapur', category: 'GEN', totalElectors: 360000, totalBooths: 350, urbanPct: 75, ruralPct: 25, literacyRate: 78.5 },
+    { id: 325, stateId: 5, districtId: 120, pcId: 221, acNumber: 187, acCode: 'AC-187-BR', name: 'Maner', category: 'GEN', totalElectors: 330000, totalBooths: 325, urbanPct: 22, ruralPct: 78, literacyRate: 67.8 },
+    { id: 326, stateId: 5, districtId: 120, pcId: 221, acNumber: 188, acCode: 'AC-188-BR', name: 'Phulwari', category: 'SC', totalElectors: 375000, totalBooths: 365, urbanPct: 55, ruralPct: 45, literacyRate: 72.3 },
+    { id: 327, stateId: 5, districtId: 120, pcId: 220, acNumber: 185, acCode: 'AC-185-BR', name: 'Fatwah', category: 'GEN', totalElectors: 295000, totalBooths: 290, urbanPct: 30, ruralPct: 70, literacyRate: 68.1 },
+    { id: 328, stateId: 5, districtId: 120, pcId: 221, acNumber: 191, acCode: 'AC-191-BR', name: 'Bikram', category: 'GEN', totalElectors: 310000, totalBooths: 305, urbanPct: 15, ruralPct: 85, literacyRate: 69.4 },
+    { id: 329, stateId: 5, districtId: 120, pcId: 221, acNumber: 190, acCode: 'AC-190-BR', name: 'Paliganj', category: 'GEN', totalElectors: 285000, totalBooths: 280, urbanPct: 12, ruralPct: 88, literacyRate: 67.2 },
+    { id: 330, stateId: 5, districtId: 120, pcId: 221, acNumber: 189, acCode: 'AC-189-BR', name: 'Masaurhi', category: 'SC', totalElectors: 345000, totalBooths: 340, urbanPct: 28, ruralPct: 72, literacyRate: 68.7 },
+    { id: 331, stateId: 5, districtId: 120, pcId: 220, acNumber: 180, acCode: 'AC-180-BR', name: 'Bakhtiarpur', category: 'GEN', totalElectors: 290000, totalBooths: 285, urbanPct: 20, ruralPct: 80, literacyRate: 70.1 },
+    { id: 332, stateId: 5, districtId: 120, pcId: 231, acNumber: 178, acCode: 'AC-178-BR', name: 'Mokama', category: 'GEN', totalElectors: 275000, totalBooths: 270, urbanPct: 25, ruralPct: 75, literacyRate: 71.0 },
+    { id: 333, stateId: 5, districtId: 120, pcId: 231, acNumber: 179, acCode: 'AC-179-BR', name: 'Barh', category: 'GEN', totalElectors: 280000, totalBooths: 275, urbanPct: 32, ruralPct: 68, literacyRate: 72.4 },
+
+    // Bihar - Gaya District (districtId: 121)
+    { id: 340, stateId: 5, districtId: 121, pcId: 222, acNumber: 230, acCode: 'AC-230-BR', name: 'Gaya Town', category: 'GEN', totalElectors: 310000, totalBooths: 300, urbanPct: 92, ruralPct: 8, literacyRate: 81.3 },
+    { id: 341, stateId: 5, districtId: 121, pcId: 222, acNumber: 229, acCode: 'AC-229-BR', name: 'Bodh Gaya', category: 'SC', totalElectors: 325000, totalBooths: 315, urbanPct: 40, ruralPct: 60, literacyRate: 73.5 },
+    { id: 342, stateId: 5, districtId: 121, pcId: 222, acNumber: 232, acCode: 'AC-232-BR', name: 'Belaganj', category: 'GEN', totalElectors: 280000, totalBooths: 275, urbanPct: 10, ruralPct: 90, literacyRate: 66.8 },
+    { id: 343, stateId: 5, districtId: 121, pcId: 222, acNumber: 228, acCode: 'AC-228-BR', name: 'Sherghati', category: 'GEN', totalElectors: 275000, totalBooths: 270, urbanPct: 22, ruralPct: 78, literacyRate: 65.4 },
+    { id: 344, stateId: 5, districtId: 121, pcId: 222, acNumber: 227, acCode: 'AC-227-BR', name: 'Barachatti', category: 'SC', totalElectors: 290000, totalBooths: 285, urbanPct: 8, ruralPct: 92, literacyRate: 62.1 },
+    { id: 345, stateId: 5, districtId: 121, pcId: 222, acNumber: 226, acCode: 'AC-226-BR', name: 'Gurua', category: 'GEN', totalElectors: 270000, totalBooths: 265, urbanPct: 11, ruralPct: 89, literacyRate: 64.9 },
+
+    // Bihar - Muzaffarpur District (districtId: 122)
+    { id: 350, stateId: 5, districtId: 122, pcId: 223, acNumber: 94, acCode: 'AC-094-BR', name: 'Muzaffarpur', category: 'GEN', totalElectors: 335000, totalBooths: 325, urbanPct: 90, ruralPct: 10, literacyRate: 80.2 },
+    { id: 351, stateId: 5, districtId: 122, pcId: 223, acNumber: 95, acCode: 'AC-095-BR', name: 'Kanti', category: 'GEN', totalElectors: 310000, totalBooths: 305, urbanPct: 25, ruralPct: 75, literacyRate: 70.8 },
+    { id: 352, stateId: 5, districtId: 122, pcId: 223, acNumber: 96, acCode: 'AC-096-BR', name: 'Baruraj', category: 'GEN', totalElectors: 280000, totalBooths: 275, urbanPct: 12, ruralPct: 88, literacyRate: 67.3 },
+    { id: 353, stateId: 5, districtId: 122, pcId: 223, acNumber: 97, acCode: 'AC-097-BR', name: 'Paroo', category: 'GEN', totalElectors: 295000, totalBooths: 290, urbanPct: 10, ruralPct: 90, literacyRate: 68.5 },
+    { id: 354, stateId: 5, districtId: 122, pcId: 223, acNumber: 98, acCode: 'AC-098-BR', name: 'Sahebganj', category: 'GEN', totalElectors: 285000, totalBooths: 280, urbanPct: 15, ruralPct: 85, literacyRate: 66.4 },
+    { id: 355, stateId: 5, districtId: 122, pcId: 223, acNumber: 93, acCode: 'AC-093-BR', name: 'Kurhani', category: 'GEN', totalElectors: 305000, totalBooths: 300, urbanPct: 14, ruralPct: 86, literacyRate: 69.1 },
+    { id: 356, stateId: 5, districtId: 122, pcId: 230, acNumber: 92, acCode: 'AC-092-BR', name: 'Sakra', category: 'SC', totalElectors: 275000, totalBooths: 270, urbanPct: 11, ruralPct: 89, literacyRate: 65.8 },
+    { id: 357, stateId: 5, districtId: 122, pcId: 223, acNumber: 91, acCode: 'AC-091-BR', name: 'Bochahan', category: 'SC', totalElectors: 290000, totalBooths: 285, urbanPct: 13, ruralPct: 87, literacyRate: 67.0 },
+
+    // Bihar - Nalanda District (districtId: 123)
+    { id: 360, stateId: 5, districtId: 123, pcId: 224, acNumber: 172, acCode: 'AC-172-BR', name: 'Biharsharif', category: 'GEN', totalElectors: 375000, totalBooths: 365, urbanPct: 80, ruralPct: 20, literacyRate: 77.5 },
+    { id: 361, stateId: 5, districtId: 123, pcId: 224, acNumber: 173, acCode: 'AC-173-BR', name: 'Nalanda', category: 'GEN', totalElectors: 310000, totalBooths: 300, urbanPct: 22, ruralPct: 78, literacyRate: 71.3 },
+    { id: 362, stateId: 5, districtId: 123, pcId: 224, acNumber: 174, acCode: 'AC-174-BR', name: 'Rajgir', category: 'SC', totalElectors: 295000, totalBooths: 290, urbanPct: 35, ruralPct: 65, literacyRate: 72.8 },
+    { id: 363, stateId: 5, districtId: 123, pcId: 224, acNumber: 175, acCode: 'AC-175-BR', name: 'Islampur', category: 'GEN', totalElectors: 280000, totalBooths: 275, urbanPct: 20, ruralPct: 80, literacyRate: 68.9 },
+    { id: 364, stateId: 5, districtId: 123, pcId: 224, acNumber: 176, acCode: 'AC-176-BR', name: 'Hilsa', category: 'GEN', totalElectors: 300000, totalBooths: 295, urbanPct: 25, ruralPct: 75, literacyRate: 70.4 },
+    { id: 365, stateId: 5, districtId: 123, pcId: 224, acNumber: 177, acCode: 'AC-177-BR', name: 'Harnaut', category: 'GEN', totalElectors: 315000, totalBooths: 310, urbanPct: 18, ruralPct: 82, literacyRate: 72.0 },
+    { id: 366, stateId: 5, districtId: 123, pcId: 224, acNumber: 171, acCode: 'AC-171-BR', name: 'Asthawan', category: 'GEN', totalElectors: 275000, totalBooths: 270, urbanPct: 15, ruralPct: 85, literacyRate: 69.2 },
+
+    // Bihar - Saran / Chapra (districtId: 124)
+    { id: 370, stateId: 5, districtId: 124, pcId: 225, acNumber: 118, acCode: 'AC-118-BR', name: 'Chapra', category: 'GEN', totalElectors: 340000, totalBooths: 330, urbanPct: 65, ruralPct: 35, literacyRate: 76.5 },
+    { id: 371, stateId: 5, districtId: 124, pcId: 225, acNumber: 119, acCode: 'AC-119-BR', name: 'Garkha', category: 'SC', totalElectors: 305000, totalBooths: 300, urbanPct: 15, ruralPct: 85, literacyRate: 67.2 },
+    { id: 372, stateId: 5, districtId: 124, pcId: 225, acNumber: 117, acCode: 'AC-117-BR', name: 'Marhaura', category: 'GEN', totalElectors: 290000, totalBooths: 285, urbanPct: 20, ruralPct: 80, literacyRate: 69.0 },
+    { id: 373, stateId: 5, districtId: 124, pcId: 225, acNumber: 122, acCode: 'AC-122-BR', name: 'Sonpur', category: 'GEN', totalElectors: 300000, totalBooths: 295, urbanPct: 28, ruralPct: 72, literacyRate: 71.8 },
+
+    // Bihar - Bhagalpur (districtId: 125)
+    { id: 380, stateId: 5, districtId: 125, pcId: 226, acNumber: 157, acCode: 'AC-157-BR', name: 'Bhagalpur', category: 'GEN', totalElectors: 360000, totalBooths: 350, urbanPct: 88, ruralPct: 12, literacyRate: 80.5 },
+    { id: 381, stateId: 5, districtId: 125, pcId: 226, acNumber: 158, acCode: 'AC-158-BR', name: 'Nathnagar', category: 'GEN', totalElectors: 320000, totalBooths: 310, urbanPct: 35, ruralPct: 65, literacyRate: 72.1 },
+    { id: 382, stateId: 5, districtId: 125, pcId: 226, acNumber: 156, acCode: 'AC-156-BR', name: 'Sultanganj', category: 'GEN', totalElectors: 310000, totalBooths: 305, urbanPct: 24, ruralPct: 76, literacyRate: 71.4 },
+    { id: 383, stateId: 5, districtId: 125, pcId: 226, acNumber: 155, acCode: 'AC-155-BR', name: 'Kahalgaon', category: 'GEN', totalElectors: 330000, totalBooths: 325, urbanPct: 20, ruralPct: 80, literacyRate: 69.8 },
+
+    // Delhi & Other State ACs
+    { id: 317, stateId: 6, districtId: 108, pcId: 207, acNumber: 54, acCode: 'AC-054-DL', name: 'Okhla', category: 'GEN', totalElectors: 350000, totalBooths: 335, urbanPct: 100, ruralPct: 0, literacyRate: 88.5 },
+    { id: 318, stateId: 6, districtId: 132, pcId: 232, acNumber: 40, acCode: 'AC-040-DL', name: 'New Delhi', category: 'GEN', totalElectors: 145000, totalBooths: 140, urbanPct: 100, ruralPct: 0, literacyRate: 92.4 },
+    { id: 307, stateId: 3, districtId: 106, pcId: 205, acNumber: 170, acCode: 'AC-170-KA', name: 'Padmanaba Nagar', category: 'GEN', totalElectors: 280000, totalBooths: 265, urbanPct: 100, ruralPct: 0, literacyRate: 91.5 }
+  ],
+
+  municipalBodies: [
+    // Bihar -> Patna
+    { id: 601, stateId: 5, districtId: 120, name: 'Patna Municipal Corporation', bodyType: 'Municipal Corporation', totalWards: 75, code: 'MC-BR-PAT' },
+    { id: 602, stateId: 5, districtId: 120, name: 'Danapur Nizamat Nagar Parishad', bodyType: 'Municipality / Nagar Parishad', totalWards: 40, code: 'NP-BR-DAN' },
+    { id: 603, stateId: 5, districtId: 120, name: 'Phulwari Sharif Nagar Parishad', bodyType: 'Municipality / Nagar Parishad', totalWards: 28, code: 'NP-BR-PHU' },
+    { id: 604, stateId: 5, districtId: 120, name: 'Khagaul Nagar Parishad', bodyType: 'Municipality / Nagar Parishad', totalWards: 27, code: 'NP-BR-KHA' },
+    { id: 605, stateId: 5, districtId: 120, name: 'Maner Nagar Panchayat', bodyType: 'Nagar Panchayat', totalWards: 19, code: 'NPT-BR-MAN' },
+    { id: 606, stateId: 5, districtId: 120, name: 'Bakhtiarpur Nagar Parishad', bodyType: 'Municipality / Nagar Parishad', totalWards: 25, code: 'NP-BR-BAK' },
+    { id: 607, stateId: 5, districtId: 120, name: 'Barh Nagar Parishad', bodyType: 'Municipality / Nagar Parishad', totalWards: 27, code: 'NP-BR-BAR' },
+    { id: 608, stateId: 5, districtId: 120, name: 'Mokama Nagar Parishad', bodyType: 'Municipality / Nagar Parishad', totalWards: 28, code: 'NP-BR-MOK' },
+    { id: 609, stateId: 5, districtId: 120, name: 'Masaurhi Nagar Parishad', bodyType: 'Municipality / Nagar Parishad', totalWards: 26, code: 'NP-BR-MAS' },
+    { id: 610, stateId: 5, districtId: 120, name: 'Bikram Nagar Panchayat', bodyType: 'Nagar Panchayat', totalWards: 15, code: 'NPT-BR-BIK' },
+
+    // Bihar -> Gaya
+    { id: 611, stateId: 5, districtId: 121, name: 'Gaya Municipal Corporation', bodyType: 'Municipal Corporation', totalWards: 53, code: 'MC-BR-GAY' },
+    { id: 612, stateId: 5, districtId: 121, name: 'Bodh Gaya Nagar Parishad', bodyType: 'Municipality / Nagar Parishad', totalWards: 33, code: 'NP-BR-BOD' },
+    { id: 613, stateId: 5, districtId: 121, name: 'Sherghati Nagar Parishad', bodyType: 'Municipality / Nagar Parishad', totalWards: 20, code: 'NP-BR-SHE' },
+    { id: 614, stateId: 5, districtId: 121, name: 'Tekari Nagar Parishad', bodyType: 'Municipality / Nagar Parishad', totalWards: 22, code: 'NP-BR-TEK' },
+
+    // Bihar -> Muzaffarpur
+    { id: 615, stateId: 5, districtId: 122, name: 'Muzaffarpur Municipal Corporation', bodyType: 'Municipal Corporation', totalWards: 49, code: 'MC-BR-MUZ' },
+    { id: 616, stateId: 5, districtId: 122, name: 'Kanti Nagar Parishad', bodyType: 'Municipality / Nagar Parishad', totalWards: 26, code: 'NP-BR-KAN' },
+    { id: 617, stateId: 5, districtId: 122, name: 'Motipur Nagar Parishad', bodyType: 'Municipality / Nagar Parishad', totalWards: 25, code: 'NP-BR-MOT' },
+    { id: 618, stateId: 5, districtId: 122, name: 'Sahebganj Nagar Parishad', bodyType: 'Municipality / Nagar Parishad', totalWards: 24, code: 'NP-BR-SAH' },
+
+    // Bihar -> Nalanda
+    { id: 619, stateId: 5, districtId: 123, name: 'Biharsharif Municipal Corporation', bodyType: 'Municipal Corporation', totalWards: 46, code: 'MC-BR-BIH' },
+    { id: 620, stateId: 5, districtId: 123, name: 'Rajgir Nagar Parishad', bodyType: 'Municipality / Nagar Parishad', totalWards: 32, code: 'NP-BR-RAJ' },
+    { id: 621, stateId: 5, districtId: 123, name: 'Hilsa Nagar Parishad', bodyType: 'Municipality / Nagar Parishad', totalWards: 26, code: 'NP-BR-HIL' },
+    { id: 622, stateId: 5, districtId: 123, name: 'Islampur Nagar Parishad', bodyType: 'Municipality / Nagar Parishad', totalWards: 25, code: 'NP-BR-ISL' },
+
+    // Uttar Pradesh -> Varanasi & Lucknow
+    { id: 623, stateId: 1, districtId: 101, name: 'Varanasi Municipal Corporation (Nagar Nigam)', bodyType: 'Municipal Corporation', totalWards: 100, code: 'MC-UP-VNS' },
+    { id: 624, stateId: 1, districtId: 101, name: 'Ramnagar Nagar Palika Parishad', bodyType: 'Municipality / Nagar Parishad', totalWards: 25, code: 'NP-UP-RAM' },
+    { id: 625, stateId: 1, districtId: 101, name: 'Gangapur Nagar Panchayat', bodyType: 'Nagar Panchayat', totalWards: 11, code: 'NPT-UP-GAN' },
+    { id: 626, stateId: 1, districtId: 102, name: 'Lucknow Municipal Corporation (Nagar Nigam)', bodyType: 'Municipal Corporation', totalWards: 110, code: 'MC-UP-LKO' },
+    { id: 627, stateId: 1, districtId: 102, name: 'Kakori Nagar Panchayat', bodyType: 'Nagar Panchayat', totalWards: 15, code: 'NPT-UP-KAK' },
+    { id: 628, stateId: 1, districtId: 102, name: 'Malihabad Nagar Panchayat', bodyType: 'Nagar Panchayat', totalWards: 16, code: 'NPT-UP-MAL' },
+
+    // Other Metros
+    { id: 629, stateId: 2, districtId: 105, name: 'Pune Municipal Corporation', bodyType: 'Municipal Corporation', totalWards: 164, code: 'MC-MH-PUN' },
+    { id: 630, stateId: 3, districtId: 106, name: 'Bruhat Bengaluru Mahanagara Palike (BBMP)', bodyType: 'Municipal Corporation', totalWards: 198, code: 'MC-KA-BLR' },
+    { id: 631, stateId: 6, districtId: 108, name: 'Municipal Corporation of Delhi (MCD South)', bodyType: 'Municipal Corporation', totalWards: 104, code: 'MC-DL-MCD' }
   ],
 
   wards: [
-    { id: 401, acId: 301, districtId: 101, wardNumber: 12, wardCode: 'WRD-VNS-12', name: 'Sigra Ward', localBodyType: 'Municipal Corporation (Nagar Nigam)', totalVoters: 24500 },
-    { id: 402, acId: 301, districtId: 101, wardNumber: 15, wardCode: 'WRD-VNS-15', name: 'Chetganj Ward', localBodyType: 'Municipal Corporation (Nagar Nigam)', totalVoters: 21800 },
-    { id: 403, acId: 301, districtId: 101, wardNumber: 18, wardCode: 'WRD-VNS-18', name: 'Bhelupur Ward', localBodyType: 'Municipal Corporation (Nagar Nigam)', totalVoters: 28400 },
-    { id: 404, acId: 301, districtId: 101, wardNumber: 22, wardCode: 'WRD-VNS-22', name: 'Dashashwamedh Ward', localBodyType: 'Municipal Corporation (Nagar Nigam)', totalVoters: 19600 },
-    { id: 405, acId: 302, districtId: 101, wardNumber: 8, wardCode: 'WRD-VNS-08', name: 'Shivpur Ward', localBodyType: 'Municipal Corporation (Nagar Nigam)', totalVoters: 26200 },
-    { id: 406, acId: 302, districtId: 101, wardNumber: 5, wardCode: 'WRD-VNS-05', name: 'Orderly Bazaar Ward', localBodyType: 'Municipal Corporation (Nagar Nigam)', totalVoters: 22100 }
+    // UP - Varanasi Municipal Wards
+    { id: 401, acId: 301, districtId: 101, municipalBodyId: 623, wardNumber: 12, wardCode: 'WRD-VNS-12', name: 'Sigra Ward', localBodyType: 'Municipal Corporation', totalVoters: 24500 },
+    { id: 402, acId: 301, districtId: 101, municipalBodyId: 623, wardNumber: 15, wardCode: 'WRD-VNS-15', name: 'Chetganj Ward', localBodyType: 'Municipal Corporation', totalVoters: 21800 },
+    { id: 403, acId: 301, districtId: 101, municipalBodyId: 623, wardNumber: 18, wardCode: 'WRD-VNS-18', name: 'Bhelupur Ward', localBodyType: 'Municipal Corporation', totalVoters: 28400 },
+    { id: 404, acId: 301, districtId: 101, municipalBodyId: 623, wardNumber: 22, wardCode: 'WRD-VNS-22', name: 'Dashashwamedh Ward', localBodyType: 'Municipal Corporation', totalVoters: 19600 },
+    { id: 405, acId: 302, districtId: 101, municipalBodyId: 623, wardNumber: 8, wardCode: 'WRD-VNS-08', name: 'Shivpur Ward', localBodyType: 'Municipal Corporation', totalVoters: 26200 },
+    { id: 406, acId: 302, districtId: 101, municipalBodyId: 623, wardNumber: 5, wardCode: 'WRD-VNS-05', name: 'Orderly Bazaar Ward', localBodyType: 'Municipal Corporation', totalVoters: 22100 },
+    { id: 407, acId: 301, districtId: 101, municipalBodyId: 624, wardNumber: 3, wardCode: 'WRD-RAM-03', name: 'Fort View Ward', localBodyType: 'Municipality / Nagar Parishad', totalVoters: 8900 },
+    { id: 408, acId: 301, districtId: 101, municipalBodyId: 625, wardNumber: 1, wardCode: 'WRD-GAN-01', name: 'Station Road Ward', localBodyType: 'Nagar Panchayat', totalVoters: 4500 },
+
+    // Bihar - Patna Municipal Corporation Wards
+    { id: 410, acId: 322, districtId: 120, municipalBodyId: 601, wardNumber: 1, wardCode: 'WRD-PAT-01', name: 'Ward 1 - Digha Ghat & Kurji', localBodyType: 'Municipal Corporation', totalVoters: 28500 },
+    { id: 411, acId: 322, districtId: 120, municipalBodyId: 601, wardNumber: 15, wardCode: 'WRD-PAT-15', name: 'Ward 15 - Boring Road / SK Puri', localBodyType: 'Municipal Corporation', totalVoters: 31200 },
+    { id: 412, acId: 320, districtId: 120, municipalBodyId: 601, wardNumber: 22, wardCode: 'WRD-PAT-22', name: 'Ward 22 - Kankarbagh Central', localBodyType: 'Municipal Corporation', totalVoters: 34500 },
+    { id: 413, acId: 320, districtId: 120, municipalBodyId: 601, wardNumber: 30, wardCode: 'WRD-PAT-30', name: 'Ward 30 - Gandhi Maidan / Fraser Road', localBodyType: 'Municipal Corporation', totalVoters: 26800 },
+    { id: 414, acId: 321, districtId: 120, municipalBodyId: 601, wardNumber: 37, wardCode: 'WRD-PAT-37', name: 'Ward 37 - Rajendra Nagar Stadium', localBodyType: 'Municipal Corporation', totalVoters: 29400 },
+    { id: 415, acId: 323, districtId: 120, municipalBodyId: 601, wardNumber: 44, wardCode: 'WRD-PAT-44', name: 'Ward 44 - Patna City / Chowk', localBodyType: 'Municipal Corporation', totalVoters: 27900 },
+    { id: 416, acId: 323, districtId: 120, municipalBodyId: 601, wardNumber: 52, wardCode: 'WRD-PAT-52', name: 'Ward 52 - Patna Sahib Ghat', localBodyType: 'Municipal Corporation', totalVoters: 25600 },
+    { id: 417, acId: 326, districtId: 120, municipalBodyId: 601, wardNumber: 58, wardCode: 'WRD-PAT-58', name: 'Ward 58 - Anisabad & Beur', localBodyType: 'Municipal Corporation', totalVoters: 33100 },
+
+    // Bihar - Danapur Nizamat Nagar Parishad
+    { id: 420, acId: 324, districtId: 120, municipalBodyId: 602, wardNumber: 1, wardCode: 'WRD-DAN-01', name: 'Ward 1 - Danapur Cantt Gate', localBodyType: 'Municipality / Nagar Parishad', totalVoters: 11200 },
+    { id: 421, acId: 324, districtId: 120, municipalBodyId: 602, wardNumber: 5, wardCode: 'WRD-DAN-05', name: 'Ward 5 - Saguna More Commercial', localBodyType: 'Municipality / Nagar Parishad', totalVoters: 14800 },
+    { id: 422, acId: 324, districtId: 120, municipalBodyId: 602, wardNumber: 12, wardCode: 'WRD-DAN-12', name: 'Ward 12 - Danapur Bazar', localBodyType: 'Municipality / Nagar Parishad', totalVoters: 12400 },
+    { id: 423, acId: 324, districtId: 120, municipalBodyId: 602, wardNumber: 18, wardCode: 'WRD-DAN-18', name: 'Ward 18 - Gola Road Sector', localBodyType: 'Municipality / Nagar Parishad', totalVoters: 16500 },
+
+    // Bihar - Phulwari Sharif Nagar Parishad
+    { id: 425, acId: 326, districtId: 120, municipalBodyId: 603, wardNumber: 3, wardCode: 'WRD-PHU-03', name: 'Ward 3 - Ishopur', localBodyType: 'Municipality / Nagar Parishad', totalVoters: 9800 },
+    { id: 426, acId: 326, districtId: 120, municipalBodyId: 603, wardNumber: 7, wardCode: 'WRD-PHU-07', name: 'Ward 7 - Haroon Nagar', localBodyType: 'Municipality / Nagar Parishad', totalVoters: 11400 },
+    { id: 427, acId: 326, districtId: 120, municipalBodyId: 603, wardNumber: 14, wardCode: 'WRD-PHU-14', name: 'Ward 14 - Walmi Road', localBodyType: 'Municipality / Nagar Parishad', totalVoters: 10300 },
+
+    // Bihar - Maner Nagar Panchayat
+    { id: 430, acId: 325, districtId: 120, municipalBodyId: 605, wardNumber: 1, wardCode: 'WRD-MAN-01', name: 'Ward 1 - Dargah Road', localBodyType: 'Nagar Panchayat', totalVoters: 5400 },
+    { id: 431, acId: 325, districtId: 120, municipalBodyId: 605, wardNumber: 4, wardCode: 'WRD-MAN-04', name: 'Ward 4 - Maner Bazar', localBodyType: 'Nagar Panchayat', totalVoters: 6100 },
+
+    // Bihar - Gaya Municipal Corporation Wards
+    { id: 435, acId: 340, districtId: 121, municipalBodyId: 611, wardNumber: 4, wardCode: 'WRD-GAY-04', name: 'Ward 4 - Vishnupad Mandir Zone', localBodyType: 'Municipal Corporation', totalVoters: 18400 },
+    { id: 436, acId: 340, districtId: 121, municipalBodyId: 611, wardNumber: 11, wardCode: 'WRD-GAY-11', name: 'Ward 11 - Civil Lines Gaya', localBodyType: 'Municipal Corporation', totalVoters: 22900 },
+    { id: 437, acId: 340, districtId: 121, municipalBodyId: 611, wardNumber: 19, wardCode: 'WRD-GAY-19', name: 'Ward 19 - GB Road Commercial', localBodyType: 'Municipal Corporation', totalVoters: 19800 },
+    { id: 438, acId: 340, districtId: 121, municipalBodyId: 611, wardNumber: 28, wardCode: 'WRD-GAY-28', name: 'Ward 28 - Delha Railway Colony', localBodyType: 'Municipal Corporation', totalVoters: 21300 },
+
+    // Bihar - Muzaffarpur Municipal Corporation Wards
+    { id: 440, acId: 350, districtId: 122, municipalBodyId: 615, wardNumber: 6, wardCode: 'WRD-MUZ-06', name: 'Ward 6 - Saraiyaganj Tower', localBodyType: 'Municipal Corporation', totalVoters: 20100 },
+    { id: 441, acId: 350, districtId: 122, municipalBodyId: 615, wardNumber: 14, wardCode: 'WRD-MUZ-14', name: 'Ward 14 - Mithanpura Chowk', localBodyType: 'Municipal Corporation', totalVoters: 24300 },
+    { id: 442, acId: 350, districtId: 122, municipalBodyId: 615, wardNumber: 22, wardCode: 'WRD-MUZ-22', name: 'Ward 22 - Club Road / Damuchak', localBodyType: 'Municipal Corporation', totalVoters: 23500 },
+
+    // Bihar - Biharsharif Municipal Corporation
+    { id: 445, acId: 360, districtId: 123, municipalBodyId: 619, wardNumber: 3, wardCode: 'WRD-BIH-03', name: 'Ward 3 - Ranchi Road', localBodyType: 'Municipal Corporation', totalVoters: 18200 },
+    { id: 446, acId: 360, districtId: 123, municipalBodyId: 619, wardNumber: 12, wardCode: 'WRD-BIH-12', name: 'Ward 12 - Hospital More', localBodyType: 'Municipal Corporation', totalVoters: 21600 }
+  ],
+
+  blocks: [
+    // Bihar -> Patna District
+    { id: 701, stateId: 5, districtId: 120, name: 'Sampatchak', code: 'BLK-BR-PAT-01', totalPanchayats: 14, headquarters: 'Sampatchak' },
+    { id: 702, stateId: 5, districtId: 120, name: 'Patna Sadar', code: 'BLK-BR-PAT-02', totalPanchayats: 12, headquarters: 'Patna' },
+    { id: 703, stateId: 5, districtId: 120, name: 'Danapur', code: 'BLK-BR-PAT-03', totalPanchayats: 16, headquarters: 'Danapur' },
+    { id: 704, stateId: 5, districtId: 120, name: 'Bihta', code: 'BLK-BR-PAT-04', totalPanchayats: 24, headquarters: 'Bihta' },
+    { id: 705, stateId: 5, districtId: 120, name: 'Phulwari Sharif', code: 'BLK-BR-PAT-05', totalPanchayats: 15, headquarters: 'Phulwari Sharif' },
+    { id: 706, stateId: 5, districtId: 120, name: 'Maner', code: 'BLK-BR-PAT-06', totalPanchayats: 19, headquarters: 'Maner' },
+    { id: 707, stateId: 5, districtId: 120, name: 'Bikram', code: 'BLK-BR-PAT-07', totalPanchayats: 18, headquarters: 'Bikram' },
+    { id: 708, stateId: 5, districtId: 120, name: 'Paliganj', code: 'BLK-BR-PAT-08', totalPanchayats: 22, headquarters: 'Paliganj' },
+    { id: 709, stateId: 5, districtId: 120, name: 'Masaurhi', code: 'BLK-BR-PAT-09', totalPanchayats: 20, headquarters: 'Masaurhi' },
+    { id: 710, stateId: 5, districtId: 120, name: 'Fatwah', code: 'BLK-BR-PAT-10', totalPanchayats: 17, headquarters: 'Fatwah' },
+    { id: 711, stateId: 5, districtId: 120, name: 'Bakhtiarpur', code: 'BLK-BR-PAT-11', totalPanchayats: 16, headquarters: 'Bakhtiarpur' },
+    { id: 712, stateId: 5, districtId: 120, name: 'Barh', code: 'BLK-BR-PAT-12', totalPanchayats: 15, headquarters: 'Barh' },
+    { id: 713, stateId: 5, districtId: 120, name: 'Mokama', code: 'BLK-BR-PAT-13', totalPanchayats: 14, headquarters: 'Mokama' },
+
+    // Bihar -> Gaya District
+    { id: 714, stateId: 5, districtId: 121, name: 'Bodh Gaya', code: 'BLK-BR-GAY-01', totalPanchayats: 18, headquarters: 'Bodh Gaya' },
+    { id: 715, stateId: 5, districtId: 121, name: 'Belaganj', code: 'BLK-BR-GAY-02', totalPanchayats: 19, headquarters: 'Belaganj' },
+    { id: 716, stateId: 5, districtId: 121, name: 'Sherghati', code: 'BLK-BR-GAY-03', totalPanchayats: 16, headquarters: 'Sherghati' },
+    { id: 717, stateId: 5, districtId: 121, name: 'Barachatti', code: 'BLK-BR-GAY-04', totalPanchayats: 21, headquarters: 'Barachatti' },
+    { id: 718, stateId: 5, districtId: 121, name: 'Manpur', code: 'BLK-BR-GAY-05', totalPanchayats: 20, headquarters: 'Manpur' },
+
+    // Bihar -> Muzaffarpur District
+    { id: 719, stateId: 5, districtId: 122, name: 'Mushahari', code: 'BLK-BR-MUZ-01', totalPanchayats: 26, headquarters: 'Mushahari' },
+    { id: 720, stateId: 5, districtId: 122, name: 'Kanti', code: 'BLK-BR-MUZ-02', totalPanchayats: 22, headquarters: 'Kanti' },
+    { id: 721, stateId: 5, districtId: 122, name: 'Kurhani', code: 'BLK-BR-MUZ-03', totalPanchayats: 32, headquarters: 'Kurhani' },
+    { id: 722, stateId: 5, districtId: 122, name: 'Sakra', code: 'BLK-BR-MUZ-04', totalPanchayats: 28, headquarters: 'Sakra' },
+    { id: 723, stateId: 5, districtId: 122, name: 'Bochahan', code: 'BLK-BR-MUZ-05', totalPanchayats: 20, headquarters: 'Bochahan' },
+
+    // Bihar -> Nalanda District
+    { id: 724, stateId: 5, districtId: 123, name: 'Biharsharif', code: 'BLK-BR-NAL-01', totalPanchayats: 24, headquarters: 'Biharsharif' },
+    { id: 725, stateId: 5, districtId: 123, name: 'Rajgir', code: 'BLK-BR-NAL-02', totalPanchayats: 16, headquarters: 'Rajgir' },
+    { id: 726, stateId: 5, districtId: 123, name: 'Hilsa', code: 'BLK-BR-NAL-03', totalPanchayats: 21, headquarters: 'Hilsa' },
+    { id: 727, stateId: 5, districtId: 123, name: 'Harnaut', code: 'BLK-BR-NAL-04', totalPanchayats: 19, headquarters: 'Harnaut' },
+    { id: 728, stateId: 5, districtId: 123, name: 'Islampur', code: 'BLK-BR-NAL-05', totalPanchayats: 23, headquarters: 'Islampur' },
+
+    // Uttar Pradesh -> Varanasi District
+    { id: 730, stateId: 1, districtId: 101, name: 'Kashi Vidyapeeth', code: 'BLK-UP-VNS-01', totalPanchayats: 34, headquarters: 'Varanasi' },
+    { id: 731, stateId: 1, districtId: 101, name: 'Harhua', code: 'BLK-UP-VNS-02', totalPanchayats: 28, headquarters: 'Harhua' },
+    { id: 732, stateId: 1, districtId: 101, name: 'Sevapuri', code: 'BLK-UP-VNS-03', totalPanchayats: 32, headquarters: 'Sevapuri' },
+    { id: 733, stateId: 1, districtId: 101, name: 'Pindra', code: 'BLK-UP-VNS-04', totalPanchayats: 38, headquarters: 'Pindra' },
+    { id: 734, stateId: 1, districtId: 101, name: 'Cholapur', code: 'BLK-UP-VNS-05', totalPanchayats: 36, headquarters: 'Cholapur' },
+    { id: 735, stateId: 1, districtId: 101, name: 'Arajiline', code: 'BLK-UP-VNS-06', totalPanchayats: 42, headquarters: 'Raja Talab' },
+    { id: 736, stateId: 1, districtId: 101, name: 'Baragaon', code: 'BLK-UP-VNS-07', totalPanchayats: 30, headquarters: 'Baragaon' }
+  ],
+
+  localBodies: [
+    // Gram Panchayats (Bihar -> Patna -> Sampatchak Block)
+    { id: 801, stateId: 5, districtId: 120, blockId: 701, name: 'Bairiya Gram Panchayat', bodyType: 'Gram Panchayat', code: 'GP-BR-001', totalWards: 14, category: 'General' },
+    { id: 802, stateId: 5, districtId: 120, blockId: 701, name: 'Karanpura Gram Panchayat', bodyType: 'Gram Panchayat', code: 'GP-BR-002', totalWards: 12, category: 'General' },
+    { id: 803, stateId: 5, districtId: 120, blockId: 701, name: 'Kandap Gram Panchayat', bodyType: 'Gram Panchayat', code: 'GP-BR-003', totalWards: 13, category: 'General' },
+    { id: 804, stateId: 5, districtId: 120, blockId: 701, name: 'Sonwan Gram Panchayat', bodyType: 'Gram Panchayat', code: 'GP-BR-004', totalWards: 11, category: 'General' },
+
+    // Gram Panchayats (Bihar -> Patna -> Bihta Block)
+    { id: 805, stateId: 5, districtId: 120, blockId: 704, name: 'Amhara Gram Panchayat', bodyType: 'Gram Panchayat', code: 'GP-BR-005', totalWards: 16, category: 'General' },
+    { id: 806, stateId: 5, districtId: 120, blockId: 704, name: 'Paijubagh Gram Panchayat', bodyType: 'Gram Panchayat', code: 'GP-BR-006', totalWards: 14, category: 'General' },
+    { id: 807, stateId: 5, districtId: 120, blockId: 704, name: 'Sadisopur Gram Panchayat', bodyType: 'Gram Panchayat', code: 'GP-BR-007', totalWards: 18, category: 'General' },
+    { id: 808, stateId: 5, districtId: 120, blockId: 704, name: 'Kanhauli Gram Panchayat', bodyType: 'Gram Panchayat', code: 'GP-BR-008', totalWards: 15, category: 'General' },
+
+    // Gram Panchayats (Bihar -> Patna -> Danapur Block)
+    { id: 809, stateId: 5, districtId: 120, blockId: 703, name: 'Hetampur Gram Panchayat', bodyType: 'Gram Panchayat', code: 'GP-BR-009', totalWards: 13, category: 'General' },
+    { id: 810, stateId: 5, districtId: 120, blockId: 703, name: 'Mobarakpur Gram Panchayat', bodyType: 'Gram Panchayat', code: 'GP-BR-010', totalWards: 14, category: 'General' },
+
+    // Gram Panchayats (Bihar -> Gaya -> Bodh Gaya Block)
+    { id: 811, stateId: 5, districtId: 121, blockId: 714, name: 'Bakrour Gram Panchayat', bodyType: 'Gram Panchayat', code: 'GP-BR-011', totalWards: 15, category: 'General' },
+    { id: 812, stateId: 5, districtId: 121, blockId: 714, name: 'Mocharim Gram Panchayat', bodyType: 'Gram Panchayat', code: 'GP-BR-012', totalWards: 14, category: 'General' },
+
+    // Gram Panchayats (Bihar -> Muzaffarpur -> Mushahari Block)
+    { id: 813, stateId: 5, districtId: 122, blockId: 719, name: 'Bara Jagannath Gram Panchayat', bodyType: 'Gram Panchayat', code: 'GP-BR-013', totalWards: 16, category: 'General' },
+    { id: 814, stateId: 5, districtId: 122, blockId: 719, name: 'Dharmpur Gram Panchayat', bodyType: 'Gram Panchayat', code: 'GP-BR-014', totalWards: 15, category: 'General' },
+
+    // Gram Panchayats (Bihar -> Nalanda -> Rajgir Block)
+    { id: 815, stateId: 5, districtId: 123, blockId: 725, name: 'Mahadevpur Gram Panchayat', bodyType: 'Gram Panchayat', code: 'GP-BR-015', totalWards: 14, category: 'General' },
+    { id: 816, stateId: 5, districtId: 123, blockId: 725, name: 'Barakar Gram Panchayat', bodyType: 'Gram Panchayat', code: 'GP-BR-016', totalWards: 13, category: 'General' },
+
+    // Gram Panchayats (UP -> Varanasi -> Kashi Vidyapeeth & Sevapuri)
+    { id: 817, stateId: 1, districtId: 101, blockId: 730, name: 'Shivdaspur Gram Panchayat', bodyType: 'Gram Panchayat', code: 'GP-UP-001', totalWards: 15, category: 'General' },
+    { id: 818, stateId: 1, districtId: 101, blockId: 730, name: 'Lohta Gram Panchayat', bodyType: 'Gram Panchayat', code: 'GP-UP-002', totalWards: 18, category: 'General' },
+    { id: 819, stateId: 1, districtId: 101, blockId: 732, name: 'Kapsethi Gram Panchayat', bodyType: 'Gram Panchayat', code: 'GP-UP-003', totalWards: 14, category: 'General' },
+    { id: 820, stateId: 1, districtId: 101, blockId: 732, name: 'Thathra Gram Panchayat', bodyType: 'Gram Panchayat', code: 'GP-UP-004', totalWards: 13, category: 'General' },
+
+    // Panchayat Wards under Gram Panchayats
+    { id: 830, stateId: 5, districtId: 120, blockId: 701, gramPanchayatId: 801, name: 'Panchayat Ward 1 - Bairiya Main', bodyType: 'Panchayat Ward', code: 'PW-801-01', wardNumber: 1 },
+    { id: 831, stateId: 5, districtId: 120, blockId: 701, gramPanchayatId: 801, name: 'Panchayat Ward 2 - Bairiya Tola', bodyType: 'Panchayat Ward', code: 'PW-801-02', wardNumber: 2 },
+    { id: 832, stateId: 5, districtId: 120, blockId: 701, gramPanchayatId: 801, name: 'Panchayat Ward 3 - Paswan Basti', bodyType: 'Panchayat Ward', code: 'PW-801-03', wardNumber: 3 },
+    { id: 833, stateId: 5, districtId: 120, blockId: 701, gramPanchayatId: 801, name: 'Panchayat Ward 4 - Chhitauni Sector', bodyType: 'Panchayat Ward', code: 'PW-801-04', wardNumber: 4 },
+    { id: 834, stateId: 5, districtId: 120, blockId: 704, gramPanchayatId: 805, name: 'Panchayat Ward 1 - Amhara Village', bodyType: 'Panchayat Ward', code: 'PW-805-01', wardNumber: 1 },
+    { id: 835, stateId: 5, districtId: 120, blockId: 704, gramPanchayatId: 805, name: 'Panchayat Ward 2 - Amhara More', bodyType: 'Panchayat Ward', code: 'PW-805-02', wardNumber: 2 },
+    { id: 836, stateId: 5, districtId: 120, blockId: 704, gramPanchayatId: 805, name: 'Panchayat Ward 3 - Riverfront Basti', bodyType: 'Panchayat Ward', code: 'PW-805-03', wardNumber: 3 },
+    { id: 837, stateId: 1, districtId: 101, blockId: 730, gramPanchayatId: 817, name: 'Panchayat Ward 1 - Shivdaspur North', bodyType: 'Panchayat Ward', code: 'PW-817-01', wardNumber: 1 },
+    { id: 838, stateId: 1, districtId: 101, blockId: 730, gramPanchayatId: 817, name: 'Panchayat Ward 2 - Shivdaspur South', bodyType: 'Panchayat Ward', code: 'PW-817-02', wardNumber: 2 },
+
+    // Zilla Parishads (Apex District Tier)
+    { id: 850, stateId: 5, districtId: 120, name: 'Patna Zilla Parishad', bodyType: 'Zilla Parishad', code: 'ZP-BR-PAT', totalTerritorialConstituencies: 45 },
+    { id: 851, stateId: 5, districtId: 121, name: 'Gaya Zilla Parishad', bodyType: 'Zilla Parishad', code: 'ZP-BR-GAY', totalTerritorialConstituencies: 46 },
+    { id: 852, stateId: 5, districtId: 122, name: 'Muzaffarpur Zilla Parishad', bodyType: 'Zilla Parishad', code: 'ZP-BR-MUZ', totalTerritorialConstituencies: 48 },
+    { id: 853, stateId: 5, districtId: 123, name: 'Nalanda Zilla Parishad', bodyType: 'Zilla Parishad', code: 'ZP-BR-NAL', totalTerritorialConstituencies: 34 },
+    { id: 854, stateId: 1, districtId: 101, name: 'Varanasi Zilla Parishad', bodyType: 'Zilla Parishad', code: 'ZP-UP-VNS', totalTerritorialConstituencies: 40 },
+    { id: 855, stateId: 1, districtId: 102, name: 'Lucknow Zilla Parishad', bodyType: 'Zilla Parishad', code: 'ZP-UP-LKO', totalTerritorialConstituencies: 38 },
+
+    // Zilla Parishad Territorial Constituencies
+    { id: 870, stateId: 5, districtId: 120, zillaParishadId: 850, name: 'ZP Territorial Constituency 1 - Danapur North', bodyType: 'Zilla Parishad Constituency', code: 'ZPC-PAT-01', constituencyNumber: 1 },
+    { id: 871, stateId: 5, districtId: 120, zillaParishadId: 850, name: 'ZP Territorial Constituency 2 - Danapur South', bodyType: 'Zilla Parishad Constituency', code: 'ZPC-PAT-02', constituencyNumber: 2 },
+    { id: 872, stateId: 5, districtId: 120, zillaParishadId: 850, name: 'ZP Territorial Constituency 3 - Bihta East', bodyType: 'Zilla Parishad Constituency', code: 'ZPC-PAT-03', constituencyNumber: 3 },
+    { id: 873, stateId: 5, districtId: 120, zillaParishadId: 850, name: 'ZP Territorial Constituency 4 - Bihta West', bodyType: 'Zilla Parishad Constituency', code: 'ZPC-PAT-04', constituencyNumber: 4 },
+    { id: 874, stateId: 5, districtId: 120, zillaParishadId: 850, name: 'ZP Territorial Constituency 5 - Sampatchak', bodyType: 'Zilla Parishad Constituency', code: 'ZPC-PAT-05', constituencyNumber: 5 },
+    { id: 875, stateId: 5, districtId: 120, zillaParishadId: 850, name: 'ZP Territorial Constituency 6 - Phulwari Rural', bodyType: 'Zilla Parishad Constituency', code: 'ZPC-PAT-06', constituencyNumber: 6 },
+    { id: 876, stateId: 5, districtId: 120, zillaParishadId: 850, name: 'ZP Territorial Constituency 7 - Maner Rural', bodyType: 'Zilla Parishad Constituency', code: 'ZPC-PAT-07', constituencyNumber: 7 },
+    { id: 877, stateId: 5, districtId: 120, zillaParishadId: 850, name: 'ZP Territorial Constituency 8 - Paliganj North', bodyType: 'Zilla Parishad Constituency', code: 'ZPC-PAT-08', constituencyNumber: 8 },
+    { id: 878, stateId: 5, districtId: 120, zillaParishadId: 850, name: 'ZP Territorial Constituency 9 - Masaurhi Rural', bodyType: 'Zilla Parishad Constituency', code: 'ZPC-PAT-09', constituencyNumber: 9 },
+
+    // Zilla Parishad Constituencies (Gaya)
+    { id: 880, stateId: 5, districtId: 121, zillaParishadId: 851, name: 'ZP Territorial Constituency 1 - Bodh Gaya Rural', bodyType: 'Zilla Parishad Constituency', code: 'ZPC-GAY-01', constituencyNumber: 1 },
+    { id: 881, stateId: 5, districtId: 121, zillaParishadId: 851, name: 'ZP Territorial Constituency 2 - Belaganj North', bodyType: 'Zilla Parishad Constituency', code: 'ZPC-GAY-02', constituencyNumber: 2 },
+    { id: 882, stateId: 5, districtId: 121, zillaParishadId: 851, name: 'ZP Territorial Constituency 3 - Sherghati Rural', bodyType: 'Zilla Parishad Constituency', code: 'ZPC-GAY-03', constituencyNumber: 3 },
+
+    // Zilla Parishad Constituencies (Varanasi)
+    { id: 890, stateId: 1, districtId: 101, zillaParishadId: 854, name: 'ZP Territorial Constituency 1 - Kashi Vidyapeeth', bodyType: 'Zilla Parishad Constituency', code: 'ZPC-VNS-01', constituencyNumber: 1 },
+    { id: 891, stateId: 1, districtId: 101, zillaParishadId: 854, name: 'ZP Territorial Constituency 2 - Harhua Zone', bodyType: 'Zilla Parishad Constituency', code: 'ZPC-VNS-02', constituencyNumber: 2 },
+    { id: 892, stateId: 1, districtId: 101, zillaParishadId: 854, name: 'ZP Territorial Constituency 3 - Sevapuri Rural', bodyType: 'Zilla Parishad Constituency', code: 'ZPC-VNS-03', constituencyNumber: 3 },
+    { id: 893, stateId: 1, districtId: 101, zillaParishadId: 854, name: 'ZP Territorial Constituency 4 - Pindra North', bodyType: 'Zilla Parishad Constituency', code: 'ZPC-VNS-04', constituencyNumber: 4 }
   ],
 
   booths: [
@@ -595,6 +806,166 @@ export const MASTER_ELECTORAL_DATA = {
       generalSecretary: 'Satish Chandra Misra',
       foundedYear: 1984,
       officialWebsite: 'https://bspindia.org',
+      status: 'ACTIVE'
+    },
+    {
+      id: 7,
+      partyCode: 'JDU',
+      name: 'Janata Dal (United)',
+      abbr: 'JD(U)',
+      eciRecognitionType: 'State Recognized (Bihar, Arunachal Pradesh)',
+      symbolName: 'Arrow',
+      symbolUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/1/1b/Janata_Dal_%28United%29_Flag.svg/200px-Janata_Dal_%28United%29_Flag.svg.png',
+      flagUrl: '',
+      headquartersAddress: '7, Jantar Mantar Road, New Delhi - 110001',
+      partyPresident: 'Nitish Kumar',
+      generalSecretary: 'K.C. Tyagi',
+      foundedYear: 2003,
+      officialWebsite: 'https://janatadalunited.org',
+      status: 'ACTIVE'
+    },
+    {
+      id: 8,
+      partyCode: 'RJD',
+      name: 'Rashtriya Janata Dal',
+      abbr: 'RJD',
+      eciRecognitionType: 'State Recognized (Bihar, Jharkhand)',
+      symbolName: 'Hurricane Lamp (Lantern)',
+      symbolUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/c/c8/Rashtriya_Janata_Dal_Flag.svg/200px-Rashtriya_Janata_Dal_Flag.svg.png',
+      flagUrl: '',
+      headquartersAddress: '13, V.P. House, Rafi Marg, New Delhi - 110001',
+      partyPresident: 'Lalu Prasad Yadav',
+      generalSecretary: 'Tejashwi Yadav',
+      foundedYear: 1997,
+      officialWebsite: 'https://rjd.net.in',
+      status: 'ACTIVE'
+    },
+    {
+      id: 9,
+      partyCode: 'LJPRV',
+      name: 'Lok Janshakti Party (Ram Vilas)',
+      abbr: 'LJP(RV)',
+      eciRecognitionType: 'State Recognized (Bihar, Nagaland)',
+      symbolName: 'Helicopter',
+      symbolUrl: '',
+      flagUrl: '',
+      headquartersAddress: '12, Janpath, New Delhi - 110011',
+      partyPresident: 'Chirag Paswan',
+      generalSecretary: 'Arun Kumar',
+      foundedYear: 2021,
+      officialWebsite: 'https://ljpramvilas.org',
+      status: 'ACTIVE'
+    },
+    {
+      id: 10,
+      partyCode: 'CPIML',
+      name: 'Communist Party of India (Marxist-Leninist) Liberation',
+      abbr: 'CPI(ML)L',
+      eciRecognitionType: 'State Recognized (Bihar)',
+      symbolName: 'Three Stars and Flag',
+      symbolUrl: '',
+      flagUrl: '',
+      headquartersAddress: 'U-90, Shakarpur, Delhi - 110092',
+      partyPresident: 'Dipankar Bhattacharya',
+      generalSecretary: 'Dipankar Bhattacharya',
+      foundedYear: 1974,
+      officialWebsite: 'https://cpiml.net',
+      status: 'ACTIVE'
+    },
+    {
+      id: 11,
+      partyCode: 'VIP',
+      name: 'Vikassheel Insaan Party',
+      abbr: 'VIP',
+      eciRecognitionType: 'Registered Unrecognized Party',
+      symbolName: 'Boat with Oarsman',
+      symbolUrl: '',
+      flagUrl: '',
+      headquartersAddress: 'Patna, Bihar',
+      partyPresident: 'Mukesh Sahani',
+      generalSecretary: 'Mukesh Sahani',
+      foundedYear: 2018,
+      officialWebsite: '',
+      status: 'ACTIVE'
+    },
+    {
+      id: 12,
+      partyCode: 'HAM',
+      name: 'Hindustani Awam Morcha (Secular)',
+      abbr: 'HAM(S)',
+      eciRecognitionType: 'State Recognized (Bihar)',
+      symbolName: 'Wok (Kadhai)',
+      symbolUrl: '',
+      flagUrl: '',
+      headquartersAddress: 'Patna, Bihar',
+      partyPresident: 'Jitan Ram Manjhi',
+      generalSecretary: 'Santosh Suman',
+      foundedYear: 2015,
+      officialWebsite: '',
+      status: 'ACTIVE'
+    },
+    {
+      id: 13,
+      partyCode: 'TMC',
+      name: 'All India Trinamool Congress',
+      abbr: 'AITC / TMC',
+      eciRecognitionType: 'State Recognized (West Bengal, Meghalaya, Tripura)',
+      symbolName: 'Jora Ghas Phul (Twin Flowers)',
+      symbolUrl: '',
+      flagUrl: '',
+      headquartersAddress: '36G, Topsia Road, Kolkata - 700039',
+      partyPresident: 'Mamata Banerjee',
+      generalSecretary: 'Abhishek Banerjee',
+      foundedYear: 1998,
+      officialWebsite: 'https://aitcofficial.org',
+      status: 'ACTIVE'
+    },
+    {
+      id: 14,
+      partyCode: 'DMK',
+      name: 'Dravida Munnetra Kazhagam',
+      abbr: 'DMK',
+      eciRecognitionType: 'State Recognized (Tamil Nadu, Puducherry)',
+      symbolName: 'Rising Sun',
+      symbolUrl: '',
+      flagUrl: '',
+      headquartersAddress: 'Anna Arivalayam, 367/369, Anna Salai, Teynampet, Chennai - 600018',
+      partyPresident: 'M.K. Stalin',
+      generalSecretary: 'Durai Murugan',
+      foundedYear: 1949,
+      officialWebsite: 'https://dmk.in',
+      status: 'ACTIVE'
+    },
+    {
+      id: 15,
+      partyCode: 'TDP',
+      name: 'Telugu Desam Party',
+      abbr: 'TDP',
+      eciRecognitionType: 'State Recognized (Andhra Pradesh, Telangana)',
+      symbolName: 'Bicycle',
+      symbolUrl: '',
+      flagUrl: '',
+      headquartersAddress: 'NTR Bhavan, Road No. 2, Banjara Hills, Hyderabad',
+      partyPresident: 'N. Chandrababu Naidu',
+      generalSecretary: 'Nara Lokesh',
+      foundedYear: 1982,
+      officialWebsite: 'https://telugudesam.org',
+      status: 'ACTIVE'
+    },
+    {
+      id: 16,
+      partyCode: 'AIMIM',
+      name: 'All India Majlis-e-Ittehadul Muslimeen',
+      abbr: 'AIMIM',
+      eciRecognitionType: 'State Recognized (Telangana)',
+      symbolName: 'Kite',
+      symbolUrl: '',
+      flagUrl: '',
+      headquartersAddress: 'Darussalam, Hyderabad - 500001',
+      partyPresident: 'Asaduddin Owaisi',
+      generalSecretary: 'Syed Ahmed Pasha Quadri',
+      foundedYear: 1927,
+      officialWebsite: 'https://aimim.org',
       status: 'ACTIVE'
     },
     {

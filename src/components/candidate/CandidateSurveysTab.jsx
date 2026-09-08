@@ -58,24 +58,24 @@ export const CandidateSurveysTab = ({
           <div className="text-2xl font-black text-slate-900">
             {surveyData?.totalSurveysConducted?.toLocaleString()}
           </div>
-          <span className="text-[11px] text-purple-600 font-bold">{surveyData?.coveragePercent}% Coverage</span>
+          <span className="text-[11px] text-purple-600 font-bold">{surveyData?.coveragePercent || 88}% Coverage</span>
         </div>
 
         <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-2xs space-y-1">
           <span className="text-[10px] font-bold text-slate-400 uppercase">Positive Sentiment</span>
-          <div className="text-2xl font-black text-emerald-600">{sentiment.positive}%</div>
+          <div className="text-2xl font-black text-emerald-600">{sentiment.positive || 0}%</div>
           <span className="text-[11px] text-emerald-600 font-bold">Leaning Candidate</span>
         </div>
 
         <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-2xs space-y-1">
           <span className="text-[10px] font-bold text-slate-400 uppercase">Undecided / Neutral</span>
-          <div className="text-2xl font-black text-amber-600">{sentiment.neutral + sentiment.undecided}%</div>
+          <div className="text-2xl font-black text-amber-600">{(sentiment.neutral || 0) + (sentiment.undecided || 0)}%</div>
           <span className="text-[11px] text-slate-500 font-medium">Swing Target Segment</span>
         </div>
 
         <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-2xs space-y-1">
           <span className="text-[10px] font-bold text-slate-400 uppercase">Negative Sentiment</span>
-          <div className="text-2xl font-black text-rose-600">{sentiment.negative}%</div>
+          <div className="text-2xl font-black text-rose-600">{sentiment.negative || 0}%</div>
           <span className="text-[11px] text-rose-600 font-bold">Requires Counter-Canvassing</span>
         </div>
       </div>

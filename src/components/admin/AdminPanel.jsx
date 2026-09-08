@@ -13,7 +13,9 @@ import {
   ArrowRight,
   Globe,
   MessageSquare,
-  Mail
+  Mail,
+  UserCheck,
+  Clock
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { AdminDashboard } from './AdminDashboard.jsx';
@@ -28,10 +30,18 @@ import { AuditLogs } from './AuditLogs.jsx';
 import { PublicPagesCMS } from './cms/PublicPagesCMS.jsx';
 import { ContactMessagesManagement } from './ContactMessagesManagement.jsx';
 import { SubscribersManagement } from './SubscribersManagement.jsx';
+import { CandidateApprovalsQueue } from './CandidateApprovalsQueue.jsx';
+import { GrievanceManagement } from './GrievanceManagement.jsx';
+import { DatabaseMigrationHub } from './DatabaseMigrationHub.jsx';
+import { AlertTriangle, Database } from 'lucide-react';
 
 export function AdminPanel({ setActiveView }) {
-  const { role, switchRole, approveCandidate } = useAuth();
-  const [activeTab, setActiveTab] = useState('overview'); // 'overview', 'contact_messages', 'subscribers', 'users', 'campaigns', 'ai_usage', 'cms', 'reports', 'leads', 'audit_logs'
+  const { role, switchRole, approveCandidate, allUsers } = useAuth();
+  const [activeTab, setActiveTab] = useState('overview'); // 'overview', 'grievances', 'approvals', 'contact_messages', 'subscribers', 'users', 'campaigns', 'ai_usage', 'cms', 'reports', 'leads', 'audit_logs'
+
+  const pendingApprovalsCount = allUsers?.filter(
+    (u) => u.role === 'candidate' && u.status === 'pending_approval'
+  )?.length || 0;
 
   // Role Restriction Enforcement (AD-D-005)
   const isAuthorized = role === 'admin' || role === 'super_admin';
@@ -69,6 +79,8 @@ export function AdminPanel({ setActiveView }) {
 
   const tabs = [
     { id: 'overview', label: 'Dashboard Overview', icon: LayoutDashboard },
+    { id: 'grievances', label: 'Citizen Grievances', icon: AlertTriangle },
+    { id: 'approvals', label: 'Candidate Approvals', icon: UserCheck, badge: pendingApprovalsCount },
     { id: 'contact_messages', label: 'Contact Messages', icon: MessageSquare },
     { id: 'subscribers', label: 'Subscribers', icon: Mail },
     { id: 'cms', label: 'Public Pages & CMS', icon: Globe },
@@ -77,7 +89,10 @@ export function AdminPanel({ setActiveView }) {
     { id: 'ai_usage', label: 'AI Usage & Billing', icon: Sparkles },
     { id: 'leads', label: 'Lead CRM', icon: UserPlus },
     { id: 'reports', label: 'Reports & Analytics', icon: FileText },
-    { id: 'audit_logs', label: 'Audit Logs', icon: ShieldCheck }
+    { id: 'audit_logs', label: 'Audit Logs', icon: ShieldCheck },
+    ...(role === 'super_admin' ? [
+      { id: 'schema_migrations', label: 'Schema Migration & DB Export', icon: Database, isSuperAdminBadge: true }
+    ] : [])
   ];
 
   const handleNavigate = (tabId) => {
@@ -85,6 +100,8 @@ export function AdminPanel({ setActiveView }) {
       if (setActiveView) setActiveView('constituencies');
     } else if (tabId === 'settings' || tabId === 'system-settings') {
       if (setActiveView) setActiveView('system-settings');
+    } else if (tabId === 'schema_migrations' || tabId === 'db-export') {
+      setActiveTab('schema_migrations');
     } else {
       setActiveTab(tabId);
     }
@@ -94,6 +111,12 @@ export function AdminPanel({ setActiveView }) {
     switch (activeTab) {
       case 'overview':
         return <AdminDashboard onNavigate={handleNavigate} onApproveCandidate={approveCandidate} />;
+      case 'schema_migrations':
+        return <DatabaseMigrationHub />;
+      case 'grievances':
+        return <GrievanceManagement onOpenPublicPortal={() => { if (setActiveView) setActiveView('public-landing'); }} />;
+      case 'approvals':
+        return <CandidateApprovalsQueue onNavigateUserMgmt={() => setActiveTab('users')} />;
       case 'contact_messages':
         return <ContactMessagesManagement onOpenPublicContact={() => { if (setActiveView) setActiveView('public-landing'); }} />;
       case 'subscribers':
@@ -128,14 +151,32 @@ export function AdminPanel({ setActiveView }) {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`px-3.5 py-2 rounded-xl font-bold flex items-center space-x-2 shrink-0 transition-all ${
+              className={`px-3.5 py-2 rounded-xl font-bold flex items-center space-x-2 shrink-0 transition-all cursor-pointer ${
                 isActive
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
+                  ? tab.isSuperAdminBadge
+                    ? 'bg-purple-600 text-white shadow-md'
+                    : 'bg-blue-600 text-white shadow-xs'
+                  : tab.isSuperAdminBadge
+                    ? 'text-purple-700 bg-purple-50/80 hover:bg-purple-100 border border-purple-200/60'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
               }`}
             >
               <Icon className="w-4 h-4" />
               <span>{tab.label}</span>
+              {tab.isSuperAdminBadge && (
+                <span className={`px-1.5 py-0.2 text-[9px] font-black rounded-md uppercase tracking-wider ${
+                  isActive ? 'bg-purple-800 text-purple-200' : 'bg-purple-200 text-purple-900'
+                }`}>
+                  SUPER
+                </span>
+              )}
+              {Boolean(tab.badge && tab.badge > 0) && (
+                <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                  isActive ? 'bg-amber-400 text-amber-950' : 'bg-amber-100 text-amber-800'
+                }`}>
+                  {tab.badge}
+                </span>
+              )}
             </button>
           );
         })}

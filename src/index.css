@@ -214,3 +214,33 @@ body {
   scrollbar-width: none;
 }
 
+/* ========================================================================== */
+/* SUBTLE PREMIUM CARD ENTRY ANIMATIONS                                      */
+/* ========================================================================== */
+
+@keyframes cardEntrance {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-card-entrance {
+  animation: cardEntrance 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.animation-delay-75 { animation-delay: 75ms; }
+.animation-delay-150 { animation-delay: 150ms; }
+.animation-delay-225 { animation-delay: 225ms; }
+.animation-delay-300 { animation-delay: 300ms; }
+.animation-delay-375 { animation-delay: 375ms; }
+.animation-delay-450 { animation-delay: 450ms; }
+.animation-delay-525 { animation-delay: 525ms; }
+.animation-delay-600 { animation-delay: 600ms; }
+
+

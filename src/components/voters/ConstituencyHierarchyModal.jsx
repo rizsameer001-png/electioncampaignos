@@ -71,12 +71,22 @@ export default function ConstituencyHierarchyModal({
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center space-x-2">
+            <button
+              onClick={loadHierarchy}
+              disabled={loading}
+              title="Refresh Hierarchy Aggregation"
+              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-indigo-400' : ''}`} />
+            </button>
+            <button
+              onClick={onClose}
+              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Content Body */}
@@ -87,9 +97,16 @@ export default function ConstituencyHierarchyModal({
               <p className="text-xs font-semibold">Aggregating hierarchy statistics...</p>
             </div>
           ) : !hierarchyData ? (
-            <div className="py-12 text-center text-slate-400">
+            <div className="py-12 text-center text-slate-400 space-y-3">
               <AlertCircle className="w-8 h-8 mx-auto text-amber-500 mb-2" />
               <p className="text-xs font-bold text-slate-700">Unable to load hierarchy data</p>
+              <button
+                onClick={loadHierarchy}
+                className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Retry Aggregation
+              </button>
             </div>
           ) : (
             <>

@@ -80,6 +80,7 @@ import {
 import { useAuth } from '../../context/AuthContext.jsx';
 import { AccessControlMatrix } from './AccessControlMatrix.jsx';
 import { PermissionsAudit } from './PermissionsAudit.jsx';
+import { DatabaseMigrationHub } from './DatabaseMigrationHub.jsx';
 import { CandidateOnboardingForm } from '../public/CandidateOnboardingForm.jsx';
 import { CloudinaryImageUploader } from '../common/CloudinaryImageUploader.jsx';
 import { DynamicLogo } from '../common/DynamicLogo.jsx';
@@ -477,12 +478,12 @@ export function SystemSettings() {
   const [emailSmtpPort, setEmailSmtpPort] = useState(587);
   const [emailSecurity, setEmailSecurity] = useState('TLS'); // 'TLS', 'SSL', 'STARTTLS'
   const [emailAuthType, setEmailAuthType] = useState('app_password'); // 'app_password', 'user_pass', 'oauth'
-  const [emailAuthUser, setEmailAuthUser] = useState('campaign.alerts@gmail.com');
-  const [emailAuthPass, setEmailAuthPass] = useState('gmail_app_pass_9832049823');
+  const [emailAuthUser, setEmailAuthUser] = useState('rizsameer007@gmail.com');
+  const [emailAuthPass, setEmailAuthPass] = useState('omtwhgywbdpfuqad');
   const [showEmailPass, setShowEmailPass] = useState(false);
   const [emailFromName, setEmailFromName] = useState('AI Campaign HQ Command Center');
-  const [emailFromAddress, setEmailFromAddress] = useState('campaign.alerts@gmail.com');
-  const [emailReplyTo, setEmailReplyTo] = useState('support@electioncampaign.in');
+  const [emailFromAddress, setEmailFromAddress] = useState('rizsameer007@gmail.com');
+  const [emailReplyTo, setEmailReplyTo] = useState('rizsameer007@gmail.com');
 
   // SMS Gateway Config State (AD-S-002)
   const [smsGatewayEnabled, setSmsGatewayEnabled] = useState(true);
@@ -848,7 +849,8 @@ export function SystemSettings() {
             authUser: emailAuthUser,
             authPass: emailAuthPass,
             fromName: emailFromName,
-            fromEmail: emailFromAddress
+            fromEmail: emailFromAddress,
+            replyTo: emailReplyTo
           }
         })
       });
@@ -1343,6 +1345,7 @@ export function SystemSettings() {
             { id: 'ai', label: 'AI Models' },
             { id: 'security', label: 'Security' },
             ...(isSuperAdmin ? [
+              { id: 'schema_migration', label: 'Schema Migration & DB Export (Super Admin)' },
               { id: 'access_control', label: 'Access Matrix (Super Admin)' },
               { id: 'permissions_audit', label: 'Permissions Audit' }
             ] : []),
@@ -5431,6 +5434,11 @@ export function SystemSettings() {
             </div>
           )}
         </div>
+      )}
+
+      {/* Tab Content: Schema Migration & Full DB Export (SuperAdmin Only) */}
+      {activeTab === 'schema_migration' && (
+        <DatabaseMigrationHub />
       )}
 
       {/* Tab Content: Feature Flags (AD-S-007) */}

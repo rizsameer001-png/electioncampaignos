@@ -25,7 +25,9 @@ import {
   Send,
   DoorOpen,
   ClipboardList,
-  RotateCcw
+  RotateCcw,
+  PauseCircle,
+  Calendar
 } from 'lucide-react';
 
 export const CampaignManagerTeamView = ({
@@ -91,12 +93,29 @@ export const CampaignManagerTeamView = ({
   };
 
   const getStatusBadge = (status) => {
-    switch (status?.toLowerCase()) {
+    const s = (status || '').toLowerCase().trim();
+    switch (s) {
       case 'active':
         return (
           <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
             <span>Active</span>
+          </span>
+        );
+      case 'inactive':
+        return (
+          <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-300">
+            <PauseCircle className="w-3 h-3 text-slate-500" />
+            <span>Inactive</span>
+          </span>
+        );
+      case 'on-leave':
+      case 'on leave':
+      case 'onleave':
+        return (
+          <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300">
+            <Calendar className="w-3 h-3 text-amber-600" />
+            <span>On-Leave</span>
           </span>
         );
       case 'away':
@@ -343,10 +362,10 @@ export const CampaignManagerTeamView = ({
                 onChange={(e) => handlePageSizeChange(e.target.value)}
                 className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs text-slate-800 font-bold focus:ring-2 focus:ring-blue-500 focus:outline-hidden cursor-pointer"
               >
-                <option value={5}>5 / page</option>
                 <option value={10}>10 / page</option>
-                <option value={20}>20 / page</option>
+                <option value={25}>25 / page</option>
                 <option value={50}>50 / page</option>
+                <option value={100}>100 / page</option>
               </select>
             </div>
 

@@ -1055,6 +1055,228 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
       );
     `);
 
+    // X. Campaign Managers, Scoped Governance, Candidates, Surveys & Expenses Tables
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS campaign_managers (
+        id VARCHAR(100) PRIMARY KEY,
+        name VARCHAR(255) NOT NULL,
+        email VARCHAR(255) UNIQUE NOT NULL,
+        phone VARCHAR(50),
+        avatar TEXT,
+        primary_designation VARCHAR(150) DEFAULT 'Ground Operations Manager',
+        status VARCHAR(50) DEFAULT 'active',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS campaign_manager_assignments (
+        id VARCHAR(100) PRIMARY KEY,
+        manager_id VARCHAR(100) REFERENCES campaign_managers(id) ON DELETE CASCADE,
+        title VARCHAR(255) NOT NULL,
+        election_type VARCHAR(50) NOT NULL,
+        election_type_name VARCHAR(100),
+        candidate_id VARCHAR(100),
+        candidate_name VARCHAR(255),
+        candidate_party VARCHAR(150),
+        constituency_id VARCHAR(100),
+        constituency_name VARCHAR(255),
+        operational_scope VARCHAR(100) DEFAULT 'assembly_segment',
+        operational_scope_label VARCHAR(255),
+        operational_scope_details TEXT,
+        designation VARCHAR(150),
+        purpose VARCHAR(255),
+        booths_count INTEGER DEFAULT 0,
+        wards_count INTEGER DEFAULT 0,
+        team_count INTEGER DEFAULT 0,
+        permissions JSONB DEFAULT '[]'::jsonb,
+        metrics JSONB DEFAULT '{}'::jsonb,
+        is_active BOOLEAN DEFAULT true,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS scoped_team_members (
+        id VARCHAR(100) PRIMARY KEY,
+        assignment_id VARCHAR(100) REFERENCES campaign_manager_assignments(id) ON DELETE CASCADE,
+        manager_id VARCHAR(100) REFERENCES campaign_managers(id) ON DELETE SET NULL,
+        name VARCHAR(255) NOT NULL,
+        role VARCHAR(100) NOT NULL,
+        phone VARCHAR(50),
+        email VARCHAR(255),
+        assigned_area VARCHAR(255),
+        booths_count INTEGER DEFAULT 0,
+        status VARCHAR(50) DEFAULT 'active',
+        tasks_completed INTEGER DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS scoped_tasks (
+        id VARCHAR(100) PRIMARY KEY,
+        assignment_id VARCHAR(100) REFERENCES campaign_manager_assignments(id) ON DELETE CASCADE,
+        manager_id VARCHAR(100) REFERENCES campaign_managers(id) ON DELETE SET NULL,
+        title VARCHAR(255) NOT NULL,
+        description TEXT,
+        assigned_to VARCHAR(255),
+        assigned_role VARCHAR(100),
+        priority VARCHAR(50) DEFAULT 'Medium',
+        status VARCHAR(50) DEFAULT 'In Progress',
+        progress_pct INTEGER DEFAULT 0,
+        total_doors INTEGER DEFAULT 0,
+        completed_doors INTEGER DEFAULT 0,
+        target_booths JSONB DEFAULT '[]'::jsonb,
+        due_date TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS candidate_profiles (
+        id VARCHAR(100) PRIMARY KEY,
+        user_id VARCHAR(100),
+        db_id INTEGER,
+        name VARCHAR(255) NOT NULL,
+        title VARCHAR(255),
+        party VARCHAR(150) NOT NULL,
+        party_short VARCHAR(50),
+        party_symbol_url TEXT,
+        election_type VARCHAR(50) DEFAULT 'assembly',
+        election_type_name VARCHAR(100),
+        constituency_type VARCHAR(20) DEFAULT 'AC',
+        parliamentary_constituency VARCHAR(255),
+        assembly_constituency VARCHAR(255),
+        constituency_id VARCHAR(100),
+        constituency_name VARCHAR(255) NOT NULL,
+        state VARCHAR(150) NOT NULL,
+        slogan TEXT,
+        biography TEXT,
+        contact JSONB DEFAULT '{}'::jsonb,
+        profile_photo_url TEXT,
+        cloudinary_public_id VARCHAR(255),
+        readiness_score INTEGER DEFAULT 80,
+        readiness_breakdown JSONB DEFAULT '{}'::jsonb,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS candidate_change_requests (
+        id VARCHAR(100) PRIMARY KEY,
+        candidate_id VARCHAR(100) REFERENCES candidate_profiles(id) ON DELETE CASCADE,
+        field_name VARCHAR(100) NOT NULL,
+        field_label VARCHAR(150),
+        old_value TEXT,
+        new_value TEXT,
+        reason TEXT,
+        status VARCHAR(50) DEFAULT 'Pending Approval',
+        submitted_by VARCHAR(255),
+        submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+        reviewed_by VARCHAR(255),
+        reviewed_at TIMESTAMP,
+        review_notes TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS candidate_tasks (
+        id VARCHAR(100) PRIMARY KEY,
+        candidate_id VARCHAR(100) REFERENCES candidate_profiles(id) ON DELETE CASCADE,
+        title VARCHAR(255) NOT NULL,
+        description TEXT,
+        category VARCHAR(100) DEFAULT 'Strategy',
+        priority VARCHAR(50) DEFAULT 'Medium',
+        status VARCHAR(50) DEFAULT 'Pending',
+        assigned_to VARCHAR(255),
+        due_date TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS candidate_activities (
+        id VARCHAR(100) PRIMARY KEY,
+        candidate_id VARCHAR(100) REFERENCES candidate_profiles(id) ON DELETE CASCADE,
+        title VARCHAR(255) NOT NULL,
+        location VARCHAR(255),
+        activity_type VARCHAR(100) DEFAULT 'Padayatra',
+        scheduled_time TIMESTAMP,
+        expected_turnout INTEGER DEFAULT 0,
+        actual_turnout INTEGER DEFAULT 0,
+        status VARCHAR(50) DEFAULT 'Scheduled',
+        notes TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS public_issues (
+        id VARCHAR(100) PRIMARY KEY,
+        constituency_name VARCHAR(255) NOT NULL,
+        ward_name VARCHAR(150),
+        booth_id VARCHAR(100),
+        title VARCHAR(255) NOT NULL,
+        category VARCHAR(100) DEFAULT 'Civic Infrastructure',
+        severity VARCHAR(50) DEFAULT 'High',
+        status VARCHAR(50) DEFAULT 'Open',
+        reported_by VARCHAR(255),
+        reported_phone VARCHAR(50),
+        votes_impacted INTEGER DEFAULT 0,
+        sentiment_score INTEGER DEFAULT -5,
+        resolution_plan TEXT,
+        assigned_lead VARCHAR(255),
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS surveys (
+        id VARCHAR(100) PRIMARY KEY,
+        title VARCHAR(255) NOT NULL,
+        category VARCHAR(100) DEFAULT 'Voter Sentiment',
+        description TEXT,
+        target_audience VARCHAR(150),
+        sample_size INTEGER DEFAULT 1000,
+        responses_count INTEGER DEFAULT 0,
+        status VARCHAR(50) DEFAULT 'Active',
+        questions JSONB DEFAULT '[]'::jsonb,
+        summary_metrics JSONB DEFAULT '{}'::jsonb,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS survey_responses (
+        id VARCHAR(100) PRIMARY KEY,
+        survey_id VARCHAR(100) REFERENCES surveys(id) ON DELETE CASCADE,
+        booth_number INTEGER,
+        ward_name VARCHAR(150),
+        voter_id VARCHAR(100),
+        respondent_age INTEGER,
+        respondent_gender VARCHAR(20),
+        answers JSONB DEFAULT '{}'::jsonb,
+        sentiment_score INTEGER DEFAULT 0,
+        recorded_by VARCHAR(255),
+        recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS expense_categories (
+        id VARCHAR(100) PRIMARY KEY,
+        name VARCHAR(150) NOT NULL,
+        ceiling_amount NUMERIC(14, 2) DEFAULT 0.00 NOT NULL,
+        spent_amount NUMERIC(14, 2) DEFAULT 0.00,
+        description TEXT,
+        is_statutory BOOLEAN DEFAULT true,
+        eci_limit_code VARCHAR(50),
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS expenses (
+        id VARCHAR(100) PRIMARY KEY,
+        category_id VARCHAR(100) REFERENCES expense_categories(id) ON DELETE SET NULL,
+        category_name VARCHAR(150) NOT NULL,
+        amount NUMERIC(14, 2) NOT NULL,
+        vendor_name VARCHAR(255),
+        vendor_pan VARCHAR(50),
+        invoice_number VARCHAR(100),
+        invoice_url TEXT,
+        description TEXT,
+        payment_mode VARCHAR(50) DEFAULT 'Bank Transfer',
+        is_eci_verified BOOLEAN DEFAULT true,
+        candidate_id VARCHAR(100),
+        expense_date DATE DEFAULT CURRENT_DATE NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+      );
+    `);
+
     console.log('✅ [DB SYNC] All database table structures verified.');
 
     // ------------------------------------------------------------------------
@@ -1400,6 +1622,163 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
         ('bkp-2026-08-15', 'election_os_pre_rally_snapshot_20260815.json', 'Pre-Rally Milestone Backup', 1240.20, 68, 2450, 'Campaign Admin', 'Ready', '{"snapshotTimestamp": "2026-08-15T12:00:00Z", "constituency": "Varanasi", "dbVersion": "PostgreSQL 16"}'::jsonb)
         ON CONFLICT (id) DO NOTHING;
       `);
+    }
+
+    // 16. Seed Campaign Managers & Assignments if empty
+    const cmCount = await client.query('SELECT COUNT(*) FROM campaign_managers;');
+    if (parseInt(cmCount.rows[0].count, 10) === 0) {
+      console.log('🌱 Seeding Campaign Managers and Scoped Assignments...');
+      await client.query(`
+        INSERT INTO campaign_managers (id, name, email, phone, avatar, primary_designation, status)
+        VALUES
+        ('cm-rahul-kumar', 'Rahul Kumar', 'rahul.kumar@campaign.in', '+91 98101 23456', 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80', 'Ground Operations Manager', 'active'),
+        ('cm-priya-sharma', 'Priya Sharma', 'priya.sharma@campaign.in', '+91 98202 34567', 'https://images.unsplash.com/photo-1580489944761-15a19d654956?w=200&auto=format&fit=crop&q=80', 'Zonal Campaign Incharge', 'active'),
+        ('cm-amit-singh', 'Amit Singh', 'amit.singh@campaign.in', '+91 98303 45678', 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80', 'Constituency Coordinator', 'active')
+        ON CONFLICT (id) DO NOTHING;
+
+        INSERT INTO campaign_manager_assignments (id, manager_id, title, election_type, election_type_name, candidate_id, candidate_name, candidate_party, constituency_id, constituency_name, operational_scope, operational_scope_label, operational_scope_details, designation, purpose, booths_count, wards_count, team_count, permissions, metrics)
+        VALUES
+        (
+          'asg-ls-01', 'cm-rahul-kumar', 'New Delhi Parliamentary - AC 1 Operations', 'lok_sabha', 'Lok Sabha (Parliamentary)',
+          'cand-001', 'Vikramaditya Roy (MP Candidate)', 'Progressive Democratic Front', 'pc-delhi-01', 'New Delhi Parliamentary Constituency',
+          'assembly_segment', 'AC 1: Kasturba Nagar Assembly Constituency', 'Assembly Constituency #42 (Wards 141-144, Booths 01 to 45)',
+          'Ground Operations Manager', 'Parliamentary Campaign Ground Mobilization', 45, 4, 38,
+          '["view_team", "assign_tasks", "review_tasks", "monitor_performance", "view_team_activity", "manage_booth_coverage"]'::jsonb,
+          '{"teamMembers": 38, "activeTasks": 24, "completedTasks": 58, "booths": 45, "volunteers": 38, "performancePercent": 88, "doorVisits": 1420}'::jsonb
+        ),
+        (
+          'asg-ac-01', 'cm-priya-sharma', 'Varanasi Cantt - North Zone Ground Operations', 'assembly', 'Vidhan Sabha (Assembly MLA)',
+          'cand-002', 'Dr. Ananya Verma (MLA Candidate)', 'Independent / PDF', 'ac-vns-390', 'Varanasi Cantt.',
+          'zone_cluster', 'North Zone (Wards 12-18)', 'Cluster of 7 Urban Wards encompassing 52 polling stations',
+          'Zonal Campaign Incharge', 'Urban voter outreach and handloom weaver engagement', 52, 7, 28,
+          '["view_team", "assign_tasks", "review_tasks", "monitor_performance", "view_team_activity", "manage_booth_coverage"]'::jsonb,
+          '{"teamMembers": 28, "activeTasks": 18, "completedTasks": 42, "booths": 52, "volunteers": 28, "performancePercent": 92, "doorVisits": 1850}'::jsonb
+        )
+        ON CONFLICT (id) DO NOTHING;
+
+        INSERT INTO scoped_team_members (id, assignment_id, manager_id, name, role, phone, email, assigned_area, booths_count, status, tasks_completed)
+        VALUES
+        ('tm-01', 'asg-ls-01', 'cm-rahul-kumar', 'Aarav Kumar', 'Ward Operations Lead', '+91 98111 00001', 'aarav.k@volunteers.in', 'Ward 141 (Kasturba Nagar)', 12, 'active', 28),
+        ('tm-02', 'asg-ls-01', 'cm-rahul-kumar', 'Meera Joshi', 'Booth Network Director', '+91 98111 00002', 'meera.j@volunteers.in', 'Ward 142 (Aliganj)', 11, 'active', 32),
+        ('tm-03', 'asg-ac-01', 'cm-priya-sharma', 'Rajesh Patel', 'Voter Outreach Incharge', '+91 98222 00001', 'rajesh.p@volunteers.in', 'Ward 12 (Nadesar)', 8, 'active', 45)
+        ON CONFLICT (id) DO NOTHING;
+
+        INSERT INTO scoped_tasks (id, assignment_id, manager_id, title, description, assigned_to, assigned_role, priority, status, progress_pct, total_doors, completed_doors, target_booths)
+        VALUES
+        ('tsk-01', 'asg-ls-01', 'cm-rahul-kumar', 'Distribute Manifesto Flyers & Verify Voter Slips', 'Door-to-door distribution of candidate vision booklet across Booths 01-08.', 'Aarav Kumar', 'Ward Operations Lead', 'High', 'In Progress', 65, 500, 325, '["Booth 01", "Booth 02", "Booth 03"]'::jsonb),
+        ('tsk-02', 'asg-ac-01', 'cm-priya-sharma', 'Handloom Artisan Community Meeting', 'Coordinate townhall meeting with local weaver federation in Ward 14.', 'Rajesh Patel', 'Voter Outreach Incharge', 'Urgent', 'In Progress', 80, 200, 160, '["Booth 14", "Booth 15"]'::jsonb)
+        ON CONFLICT (id) DO NOTHING;
+      `);
+    }
+
+    // 17. Seed Candidate Profiles if empty
+    const candCount = await client.query('SELECT COUNT(*) FROM candidate_profiles;');
+    if (parseInt(candCount.rows[0].count, 10) === 0) {
+      console.log('🌱 Seeding Candidate Profiles, Activities, and Public Issues...');
+      await client.query(`
+        INSERT INTO candidate_profiles (id, user_id, name, title, party, party_short, party_symbol_url, election_type, election_type_name, constituency_type, parliamentary_constituency, assembly_constituency, constituency_id, constituency_name, state, slogan, biography, contact, profile_photo_url, readiness_score, readiness_breakdown)
+        VALUES
+        (
+          'usr-cand-1787300039192', 'usr-cand-1787300039192', 'A syed', 'A syed (AAP Candidate)', 'Aam Aadmi Party (AAP)', 'AAP',
+          'https://upload.wikimedia.org/wikipedia/commons/thumb/1/1a/Aam_Aadmi_Party_logo_%28English%29.svg/320px-Aam_Aadmi_Party_logo_%28English%29.svg.png',
+          'assembly', 'Vidhan Sabha (Assembly Election)', 'AC', 'East Delhi Parliamentary Constituency (PC #03)', 'Okhla Assembly Constituency (AC #54)',
+          'ac-dl-okhla-54', 'Okhla Assembly Constituency', 'Delhi (NCT)',
+          'Empowering Local Wards, Quality Public Education & Healthcare For All',
+          'Dedicated grassroots political leader and Aam Aadmi Party candidate committed to transparent governance, infrastructure development, healthcare accessibility, and youth welfare in Okhla.',
+          '{"email": "aftabsyyed007@gmail.com", "phone": "+91 98765 43210", "officeAddress": "AAP Campaign Central Office, Main Road, Jamia Nagar / Okhla, New Delhi 110025", "website": "https://aamaadmiparty.org"}'::jsonb,
+          'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&auto=format&fit=crop&q=80',
+          86, '{"overall": 86, "organization": 88, "booth": 85, "volunteer": 87, "budget": 80, "digital": 90}'::jsonb
+        ),
+        (
+          'cand-002', 'usr-cand1', 'Dr. Ananya Verma', 'Dr. Ananya Verma (MLA Candidate)', 'Independent / Progressive Democratic Front', 'PDF',
+          'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?w=100&auto=format&fit=crop&q=80',
+          'assembly', 'Vidhan Sabha (Assembly Election)', 'AC', 'Varanasi Parliamentary Constituency (PC #77)', 'Varanasi Cantt. Assembly Constituency (AC #390)',
+          'ac-vns-390', 'Varanasi Cantt.', 'Uttar Pradesh',
+          'Empowering Every Ward, Transparent Development for All',
+          'Physician, Social Reformer and Community Leader dedicated to healthcare accessibility, civic hygiene, handloom artisan welfare, and youth skill empowerment across Varanasi.',
+          '{"email": "ananya.verma@campaign.in", "phone": "+91 98112 23344", "officeAddress": "Campaign HQ, B-14 Ravindrapuri Extension, Varanasi, UP 221005", "website": "https://ananyaverma.in"}'::jsonb,
+          'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=400&auto=format&fit=crop&q=80',
+          78, '{"overall": 78, "organization": 84, "booth": 81, "volunteer": 76, "budget": 68, "digital": 82}'::jsonb
+        )
+        ON CONFLICT (id) DO NOTHING;
+
+        INSERT INTO candidate_activities (id, candidate_id, title, location, activity_type, scheduled_time, expected_turnout, status, notes)
+        VALUES
+        ('act-01', 'usr-cand-1787300039192', 'Morning Door-to-Door Jan Sampark', 'Jamia Nagar Ward 188', 'Padayatra', NOW() + INTERVAL '1 day', 250, 'Scheduled', 'Meeting local shopkeepers and youth groups'),
+        ('act-02', 'cand-002', 'Weavers Guild Policy Consultation', 'Nadesar Community Hall', 'Townhall', NOW() + INTERVAL '2 days', 400, 'Scheduled', 'Discussion on solar subsidies and yarn procurement')
+        ON CONFLICT (id) DO NOTHING;
+
+        INSERT INTO public_issues (id, constituency_name, ward_name, booth_id, title, category, severity, status, reported_by, votes_impacted, sentiment_score, resolution_plan)
+        VALUES
+        ('iss-01', 'Okhla Assembly Constituency', 'Ward 188', 'Booth 45', 'Drinking Water Pipeline Pressure & Quality Issue', 'Civic Infrastructure', 'High', 'Open', 'Resident Welfare Association', 1200, -8, 'Deploy booster pumps and petition Jal Board for replacement pipe.'),
+        ('iss-02', 'Varanasi Cantt.', 'Ward 14', 'Booth 18', 'Street Lighting Deficiencies & Road Potholes', 'Municipal Services', 'Medium', 'In Progress', 'Youth Forum Lead', 850, -4, 'Forwarded to Municipal Commissioner; 14 lights already replaced.')
+        ON CONFLICT (id) DO NOTHING;
+      `);
+    }
+
+    // 18. Seed Surveys & Intelligence if empty
+    const surveyCount = await client.query('SELECT COUNT(*) FROM surveys;');
+    if (parseInt(surveyCount.rows[0].count, 10) === 0) {
+      console.log('🌱 Seeding Surveys and Opinion Poll tables...');
+      await client.query(`
+        INSERT INTO surveys (id, title, category, description, target_audience, sample_size, responses_count, status, questions, summary_metrics)
+        VALUES
+        (
+          'srv-2026-01',
+          'Constituency Voter Priority & Public Sentiment Survey 2026',
+          'Voter Sentiment',
+          'Comprehensive baseline survey tracking top voting priorities, government satisfaction, and candidate favorability.',
+          'Registered Voters in AC Segment',
+          2500,
+          1840,
+          'Active',
+          '[
+            {"id": "q1", "text": "What is the single most critical issue in your locality?", "type": "single_choice", "options": ["Drinking Water", "Roads & Traffic", "Healthcare Access", "Youth Employment", "Cleanliness & Sanitation"]},
+            {"id": "q2", "text": "How satisfied are you with local representative accessibility?", "type": "rating", "min": 1, "max": 5},
+            {"id": "q3", "text": "Will candidate door-to-door interaction influence your voting decision?", "type": "single_choice", "options": ["Significantly", "Somewhat", "No impact"]}
+          ]'::jsonb,
+          '{"topPriority": "Drinking Water & Sewage", "satisfactionScore": 3.4, "doorToDoorImpact": "78% Positive", "sentimentRatio": {"positive": 62, "neutral": 24, "negative": 14}}'::jsonb
+        )
+        ON CONFLICT (id) DO NOTHING;
+
+        INSERT INTO survey_responses (id, survey_id, booth_number, ward_name, voter_id, respondent_age, respondent_gender, answers, sentiment_score, recorded_by)
+        VALUES
+        ('sr-01', 'srv-2026-01', 45, 'Ward 188', 'vtr-1001', 34, 'Male', '{"q1": "Drinking Water", "q2": 4, "q3": "Significantly"}'::jsonb, 7, 'Aarav Kumar'),
+        ('sr-02', 'srv-2026-01', 45, 'Ward 188', 'vtr-1002', 28, 'Female', '{"q1": "Youth Employment", "q2": 3, "q3": "Significantly"}'::jsonb, 5, 'Aarav Kumar'),
+        ('sr-03', 'srv-2026-01', 18, 'Ward 14', 'vtr-2001', 45, 'Male', '{"q1": "Roads & Traffic", "q2": 4, "q3": "Somewhat"}'::jsonb, 6, 'Rajesh Patel')
+        ON CONFLICT (id) DO NOTHING;
+      `);
+    }
+
+    // 19. Seed Expense Categories & Expenses if empty
+    const expCatCount = await client.query('SELECT COUNT(*) FROM expense_categories;');
+    if (parseInt(expCatCount.rows[0].count, 10) === 0) {
+      console.log('🌱 Seeding Expense Categories and ECI Expenditure records...');
+      await client.query(`
+        INSERT INTO expense_categories (id, name, ceiling_amount, spent_amount, description, is_statutory, eci_limit_code)
+        VALUES
+        ('cat-print', 'Printing & Campaign Literature', 800000.00, 245000.00, 'Flyers, posters, banners, pamphlets, manifesto booklets', true, 'ECI-EXP-01'),
+        ('cat-public-meetings', 'Public Meetings & Rallies', 1500000.00, 680000.00, 'Stage construction, sound systems, microphones, chairs, permits', true, 'ECI-EXP-02'),
+        ('cat-vehicles', 'Vehicles & Processions', 1000000.00, 390000.00, 'Campaign vehicles, fuel, driver allowances, loudspeaker permits', true, 'ECI-EXP-03'),
+        ('cat-digital', 'Digital & Social Media Outreach', 500000.00, 185000.00, 'WhatsApp broadcast channels, social media ads, campaign videos', true, 'ECI-EXP-04'),
+        ('cat-office', 'Campaign Office & Ground Operations', 600000.00, 210000.00, 'Office rent, volunteer refreshments, stationeries, utilities', true, 'ECI-EXP-05')
+        ON CONFLICT (id) DO NOTHING;
+
+        INSERT INTO expenses (id, category_id, category_name, amount, vendor_name, vendor_pan, invoice_number, description, payment_mode, is_eci_verified, expense_date)
+        VALUES
+        ('exp-01', 'cat-print', 'Printing & Campaign Literature', 45000.00, 'National Printers & Offset Works', 'ABCDE1234F', 'INV-2026-081', '50,000 Four-Color Manifesto Booklets & Door Slips', 'Bank Transfer', true, CURRENT_DATE - 5),
+        ('exp-02', 'cat-public-meetings', 'Public Meetings & Rallies', 120000.00, 'Om Sound & Stage Decorators', 'VWXYZ9876K', 'INV-2026-094', 'Stage setup, line-array speakers and generator for Ward 188 Townhall', 'Cheque / RTGS', true, CURRENT_DATE - 2),
+        ('exp-03', 'cat-vehicles', 'Vehicles & Processions', 35000.00, 'City Cab & Logistics', 'LMNOP4567Q', 'INV-2026-102', 'Fuel and vehicle hire for 3 campaign vans (7 days)', 'Bank Transfer', true, CURRENT_DATE - 1)
+        ON CONFLICT (id) DO NOTHING;
+      `);
+    }
+
+    // Call Phase 2 migration & seed to guarantee candidates, campaigns, teams, volunteers sync
+    try {
+      const { migrateAndSeedPhase2 } = await import('./migrate-and-seed-phase2.js');
+      await migrateAndSeedPhase2(pool);
+    } catch (phase2Err) {
+      console.warn('⚠️ [DB SYNC] Phase 2 sub-migration note:', phase2Err.message);
     }
 
     console.log('🎉 [DB SYNC] Master database synchronization and seed verification completed successfully!');

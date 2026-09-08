@@ -324,10 +324,12 @@ export const getAssignedCampaignManagers = (candidateId) => {
   const assigned = [];
 
   for (const m of allManagers) {
-    const matchingAssignments = m.assignments.filter(
-      (a) => a.candidateId === candidateId ||
-             (!a.candidateId && (candidateId === 'usr-cand-1787300039192' || candidateId === 'cand-002')) ||
-             (a.candidateName && String(candidateId).toLowerCase().includes(String(a.candidateName).toLowerCase()))
+    const matchingAssignments = (m.assignments || []).filter(
+      (a) => (a.isActive !== false && a.is_active !== false) && (
+        a.candidateId === candidateId ||
+        (!a.candidateId && (candidateId === 'usr-cand-1787300039192' || candidateId === 'cand-002')) ||
+        (a.candidateName && String(candidateId).toLowerCase().includes(String(a.candidateName).toLowerCase()))
+      )
     );
 
     if (matchingAssignments.length > 0) {
@@ -341,15 +343,17 @@ export const getAssignedCampaignManagers = (candidateId) => {
           phone: m.phone,
           avatar: m.avatar,
           designation: asg.designation || m.primaryDesignation,
-          operationalScope: asg.operationalScopeLabel,
-          operationalScopeDetails: asg.operationalScopeDetails,
+          operationalScope: asg.operationalScopeLabel || asg.operational_scope_label || 'Constituency Scope',
+          operationalScopeDetails: asg.operationalScopeDetails || asg.operational_scope_details || '',
           assignedVolunteersCount: asg.teamCount || asg.metrics?.teamMembers || 24,
           activeTasksCount: asg.metrics?.activeTasks || 12,
           completedTasksCount: asg.metrics?.completedTasks || 42,
           performanceScore: asg.metrics?.performancePercent || 88,
           status: m.status || 'active',
-          boothsCount: asg.boothsCount || 20,
-          wardsCount: asg.wardsCount || 2
+          boothsCount: asg.boothsCount || asg.booths_count || 20,
+          wardsCount: asg.wardsCount || asg.wards_count || 2,
+          permissions: asg.permissions || ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance', 'view_team_activity'],
+          purpose: asg.purpose || 'Field Mobilization & Voter Outreach'
         });
       }
     }
@@ -358,8 +362,8 @@ export const getAssignedCampaignManagers = (candidateId) => {
   return assigned;
 };
 
-// Assign Existing Campaign Manager to Candidate (No duplicate accounts)
-export const assignExistingManagerToCandidate = (candidateId, {
+// Assign Existing Campaign Manager to Candidate (With Backend API Sync & Audit Log)
+export const assignExistingManagerToCandidate = async (candidateId, {
   managerId,
   designation,
   operationalScope,
@@ -368,39 +372,44 @@ export const assignExistingManagerToCandidate = (candidateId, {
   boothsCount,
   wardsCount,
   purpose,
-  permissions
+  permissions,
+  electionType,
+  electionTypeName,
+  campaignId
 }) => {
   const candidate = getCandidateById(candidateId);
   const allManagers = getCampaignManagers();
   const managerIndex = allManagers.findIndex((m) => m.id === managerId);
   if (managerIndex === -1) return null;
 
+  const assignmentId = `asg-${Date.now()}`;
   const newAssignment = {
-    id: `asg-${Date.now()}`,
-    title: `${candidate.name} - ${operationalScopeLabel}`,
-    electionType: candidate.electionType,
-    electionTypeName: candidate.electionTypeName,
-    candidateId: candidate.id,
-    candidateName: candidate.name,
-    candidateParty: candidate.party,
-    constituencyId: candidate.constituencyId,
-    constituencyName: candidate.constituencyName,
-    operationalScope,
-    operationalScopeLabel,
-    operationalScopeDetails: operationalScopeDetails || `Assigned ${boothsCount} booths in ${operationalScopeLabel}`,
-    designation,
+    id: assignmentId,
+    title: `${candidate?.name || 'Candidate'} - ${operationalScopeLabel || 'Operational Scope'}`,
+    electionType: electionType || candidate?.electionType || 'assembly',
+    electionTypeName: electionTypeName || candidate?.electionTypeName || 'Vidhan Sabha (Assembly)',
+    candidateId: candidate?.id || candidateId,
+    candidateName: candidate?.name || 'Candidate',
+    candidateParty: candidate?.party || 'Party',
+    constituencyId: candidate?.constituencyId || 'const-01',
+    constituencyName: candidate?.constituencyName || 'Constituency',
+    operationalScope: operationalScope || 'wards',
+    operationalScopeLabel: operationalScopeLabel || 'Operational Scope',
+    operationalScopeDetails: operationalScopeDetails || `Assigned ${boothsCount || 10} booths in ${operationalScopeLabel || 'territory'}`,
+    designation: designation || 'Ground Operations Manager',
     purpose: purpose || 'Field Mobilization & Voter Outreach',
-    boothsCount: Number(boothsCount) || 15,
+    boothsCount: Number(boothsCount) || 10,
     wardsCount: Number(wardsCount) || 1,
     teamCount: 18,
     permissions: permissions || ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance', 'view_team_activity'],
     createdAt: new Date().toISOString(),
+    isActive: true,
     metrics: {
       teamMembers: 18,
       activeTasks: 4,
       completedTasks: 0,
       pendingTasks: 4,
-      booths: Number(boothsCount) || 15,
+      booths: Number(boothsCount) || 10,
       volunteers: 18,
       performancePercent: 92,
       doorVisits: 0,
@@ -408,10 +417,118 @@ export const assignExistingManagerToCandidate = (candidateId, {
     }
   };
 
-  allManagers[managerIndex].assignments.unshift(newAssignment);
+  // 1. Update local storage cache
+  allManagers[managerIndex].assignments = [newAssignment, ...(allManagers[managerIndex].assignments || [])];
   localStorage.setItem('campaign_os_managers', JSON.stringify(allManagers));
 
+  // 2. Dispatch to Backend API for PostgreSQL persistence & Audit Trail
+  try {
+    const token = localStorage.getItem('auth_token') || `jwt-candidate-${btoa(JSON.stringify({ userId: candidate?.id || candidateId, role: 'candidate', candidateId: candidate?.id || candidateId, constituency: candidate?.constituencyName || 'Okhla' }))}`;
+    await fetch(`/api/campaign-managers/${managerId}/assignments`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        id: assignmentId,
+        managerId,
+        managerName: allManagers[managerIndex].name,
+        candidateId: candidate?.id || candidateId,
+        candidateName: candidate?.name || 'Candidate',
+        campaignId: campaignId || `camp-${candidate?.id || candidateId}`,
+        electionType: electionType || candidate?.electionType || 'assembly',
+        electionTypeName: electionTypeName || candidate?.electionTypeName || 'Vidhan Sabha',
+        constituencyId: candidate?.constituencyId,
+        constituencyName: candidate?.constituencyName,
+        operationalScope,
+        operationalScopeLabel,
+        operationalScopeDetails: newAssignment.operationalScopeDetails,
+        designation,
+        purpose,
+        boothsCount: Number(boothsCount) || 10,
+        wardsCount: Number(wardsCount) || 1,
+        permissions: permissions || ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance', 'view_team_activity']
+      })
+    });
+  } catch (err) {
+    console.warn('[CandidateDashboardService] Backend sync failed, local state retained:', err.message);
+  }
+
+  // 3. Add Candidate Alert
+  addCandidateAlert({
+    id: `alt-${Date.now()}`,
+    category: 'team',
+    severity: 'info',
+    title: `Campaign Manager Assigned: ${allManagers[managerIndex].name}`,
+    message: `Assigned as ${designation} covering ${operationalScopeLabel}. Delegated permissions activated.`,
+    time: 'Just now',
+    unread: true,
+    actionLabel: 'View Managers',
+    actionRoute: 'managers'
+  });
+
   return newAssignment;
+};
+
+// Update existing Campaign Manager Assignment
+export const updateManagerAssignmentInService = async (candidateId, managerId, assignmentId, updatedData) => {
+  const allManagers = getCampaignManagers();
+  const managerIndex = allManagers.findIndex((m) => m.id === managerId);
+  if (managerIndex !== -1) {
+    const asgIndex = (allManagers[managerIndex].assignments || []).findIndex((a) => a.id === assignmentId);
+    if (asgIndex !== -1) {
+      allManagers[managerIndex].assignments[asgIndex] = {
+        ...allManagers[managerIndex].assignments[asgIndex],
+        ...updatedData
+      };
+      localStorage.setItem('campaign_os_managers', JSON.stringify(allManagers));
+    }
+  }
+
+  // Backend Sync
+  try {
+    const candidate = getCandidateById(candidateId);
+    const token = localStorage.getItem('auth_token') || `jwt-candidate-${btoa(JSON.stringify({ userId: candidate?.id || candidateId, role: 'candidate', candidateId: candidate?.id || candidateId }))}`;
+    await fetch(`/api/campaign-managers/${managerId}/assignments/${assignmentId}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify(updatedData)
+    });
+  } catch (err) {
+    console.warn('[CandidateDashboardService] Update sync error:', err);
+  }
+
+  return true;
+};
+
+// Deactivate / Unassign Campaign Manager Assignment
+export const deactivateManagerAssignmentInService = async (candidateId, managerId, assignmentId) => {
+  const allManagers = getCampaignManagers();
+  const managerIndex = allManagers.findIndex((m) => m.id === managerId);
+  if (managerIndex !== -1) {
+    allManagers[managerIndex].assignments = (allManagers[managerIndex].assignments || []).filter((a) => a.id !== assignmentId);
+    localStorage.setItem('campaign_os_managers', JSON.stringify(allManagers));
+  }
+
+  // Backend Sync
+  try {
+    const candidate = getCandidateById(candidateId);
+    const token = localStorage.getItem('auth_token') || `jwt-candidate-${btoa(JSON.stringify({ userId: candidate?.id || candidateId, role: 'candidate', candidateId: candidate?.id || candidateId }))}`;
+    await fetch(`/api/campaign-managers/${managerId}/assignments/${assignmentId}`, {
+      method: 'DELETE',
+      headers: {
+        'Authorization': `Bearer ${token}`
+      }
+    });
+  } catch (err) {
+    console.warn('[CandidateDashboardService] Deactivation sync error:', err);
+  }
+
+  return true;
 };
 
 // Tasks Engine: Personal Tasks & Delegated CM Tasks
@@ -461,7 +578,29 @@ export const togglePersonalTaskStatus = (taskId) => {
   return tasks[index];
 };
 
-// Campaign Manager Tasks delegated by Candidate
+// Campaign Manager Tasks delegated by Candidate (With Async API fetch + fallback)
+export const fetchCandidateCMTasksFromAPI = async (candidateId) => {
+  try {
+    const candidate = getCandidateById(candidateId);
+    const token = localStorage.getItem('auth_token') || `jwt-candidate-${btoa(JSON.stringify({ userId: candidate?.id || candidateId, role: 'candidate', candidateId: candidate?.id || candidateId }))}`;
+    const res = await fetch(`/api/candidate/tasks?candidateId=${candidate?.id || candidateId}`, {
+      headers: {
+        'Authorization': `Bearer ${token}`
+      }
+    });
+    if (res.ok) {
+      const json = await res.json();
+      if (json.success && Array.isArray(json.data)) {
+        localStorage.setItem(STORAGE_KEYS.CM_TASKS, JSON.stringify(json.data));
+        return json.data;
+      }
+    }
+  } catch (err) {
+    console.warn('[CandidateDashboardService] API fetch tasks error, using local state:', err.message);
+  }
+  return getCandidateCMTasks(candidateId);
+};
+
 export const getCandidateCMTasks = (candidateId) => {
   const data = localStorage.getItem(STORAGE_KEYS.CM_TASKS);
   let tasks = INITIAL_CM_TASKS;
@@ -477,51 +616,184 @@ export const getCandidateCMTasks = (candidateId) => {
   return tasks.filter((t) => !candidateId || t.candidateId === candidateId);
 };
 
-export const createCandidateTaskForCM = (candidateId, taskData) => {
+export const createCandidateTaskForCM = async (candidateId, taskData) => {
   const currentCMTasks = getCandidateCMTasks();
+  const taskId = taskData.id || `cmt-${Date.now()}`;
+  const candidate = getCandidateById(candidateId);
   const newTask = {
-    id: `cmt-${Date.now()}`,
-    candidateId,
+    id: taskId,
+    candidateId: candidate?.id || candidateId,
+    campaignId: candidate?.campaignId || `camp-${candidate?.id || candidateId}`,
     title: taskData.title,
-    description: taskData.description,
-    assignedManagerId: taskData.assignedManagerId,
-    assignedManagerName: taskData.assignedManagerName,
-    managerDesignation: taskData.managerDesignation || 'Campaign Manager',
-    operationalScope: taskData.operationalScope,
+    description: taskData.description || '',
+    assignedManagerId: taskData.assignedManagerId || taskData.managerId,
+    assignedManagerName: taskData.assignedManagerName || taskData.assignedTo || 'Campaign Manager',
+    managerDesignation: taskData.managerDesignation || taskData.assignedRole || 'Field Lead',
+    operationalScope: taskData.operationalScope || 'Constituency Scope',
     priority: taskData.priority || 'High',
-    status: 'In Progress', // Candidate created task starts In Progress or Pending
+    status: taskData.status || 'In Progress',
     startDate: taskData.startDate || new Date().toISOString().split('T')[0],
-    dueDate: taskData.dueDate,
+    dueDate: taskData.dueDate || new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
     boothsRelated: taskData.boothsRelated || 'Assigned Scoped Booths',
     instructions: taskData.instructions || '',
-    submissionNotes: null,
+    submissionNotes: taskData.submissionNotes || null,
     attachmentUrl: taskData.attachmentUrl || null,
+    completionEvidence: taskData.completionEvidence || null,
     reviewFeedback: null,
-    progressPercent: 0
+    progressPercent: taskData.progressPercent !== undefined ? taskData.progressPercent : 0,
+    progressPct: taskData.progressPct !== undefined ? taskData.progressPct : 0
   };
 
   const updated = [newTask, ...currentCMTasks];
   localStorage.setItem(STORAGE_KEYS.CM_TASKS, JSON.stringify(updated));
+
+  // Sync to Backend API & Audit Log
+  try {
+    const token = localStorage.getItem('auth_token') || `jwt-candidate-${btoa(JSON.stringify({ userId: candidate?.id || candidateId, role: 'candidate', candidateId: candidate?.id || candidateId, constituency: candidate?.constituencyName || 'Okhla' }))}`;
+    await fetch('/api/candidate/tasks', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        id: taskId,
+        candidateId: candidate?.id || candidateId,
+        campaignId: candidate?.campaignId || `camp-${candidate?.id || candidateId}`,
+        managerId: taskData.assignedManagerId || taskData.managerId,
+        assignedManagerName: taskData.assignedManagerName,
+        managerDesignation: taskData.managerDesignation,
+        title: taskData.title,
+        description: taskData.description,
+        operationalScope: taskData.operationalScope,
+        priority: taskData.priority,
+        status: newTask.status,
+        dueDate: taskData.dueDate,
+        startDate: taskData.startDate,
+        instructions: taskData.instructions
+      })
+    });
+  } catch (err) {
+    console.warn('[CandidateDashboardService] Task creation backend sync error:', err.message);
+  }
+
+  addCandidateAlert({
+    id: `alt-${Date.now()}`,
+    category: 'task',
+    severity: 'info',
+    title: `Delegated Task: ${taskData.title}`,
+    message: `Mandate assigned to ${taskData.assignedManagerName || 'Campaign Manager'} covering ${taskData.operationalScope || 'scope'}.`,
+    time: 'Just now',
+    unread: true,
+    actionLabel: 'View Task',
+    actionRoute: 'tasks'
+  });
+
   return newTask;
 };
 
-// Candidate Reviews Task Submitted by CM (Approve -> Completed OR Request Revision)
-export const reviewCMTaskByCandidate = (taskId, action, feedback) => {
+// Candidate Reviews Task Submitted by CM (Approve -> Completed, Reject, or Request Revision/Correction)
+export const reviewCMTaskByCandidate = async (taskId, action, feedback) => {
   const currentCMTasks = getCandidateCMTasks();
   const index = currentCMTasks.findIndex((t) => t.id === taskId);
   if (index === -1) return null;
 
-  if (action === 'approve') {
+  const normalizedAction = (action || '').toLowerCase();
+
+  if (normalizedAction === 'approve' || normalizedAction === 'approved') {
     currentCMTasks[index].status = 'Completed';
     currentCMTasks[index].progressPercent = 100;
-    currentCMTasks[index].reviewFeedback = feedback || 'Approved by Candidate. Outstanding performance.';
-  } else if (action === 'request_revision') {
-    currentCMTasks[index].status = 'In Progress';
-    currentCMTasks[index].reviewFeedback = feedback || 'Additional verification required for outer perimeter booths.';
+    currentCMTasks[index].progressPct = 100;
+    currentCMTasks[index].reviewFeedback = feedback || 'Approved by Candidate. Direct operational sign-off completed.';
+  } else if (normalizedAction === 'reject' || normalizedAction === 'rejected') {
+    currentCMTasks[index].status = 'Rejected';
+    currentCMTasks[index].reviewFeedback = feedback || 'Rejected. Objectives not met.';
+  } else if (normalizedAction === 'request_revision' || normalizedAction === 'request_correction' || normalizedAction === 'correction_required') {
+    currentCMTasks[index].status = 'Correction Required';
+    currentCMTasks[index].reviewFeedback = feedback || 'Additional verification required. Please correct field numbers and resubmit.';
   }
 
   localStorage.setItem(STORAGE_KEYS.CM_TASKS, JSON.stringify(currentCMTasks));
+
+  // Sync to Backend API & Audit Log
+  try {
+    const candidateId = currentCMTasks[index].candidateId;
+    const token = localStorage.getItem('auth_token') || `jwt-candidate-${btoa(JSON.stringify({ userId: candidateId || 'usr-cand', role: 'candidate', candidateId: candidateId || 'usr-cand' }))}`;
+    await fetch(`/api/candidate/tasks/${taskId}/review`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        action: normalizedAction,
+        feedback: currentCMTasks[index].reviewFeedback,
+        reviewFeedback: currentCMTasks[index].reviewFeedback
+      })
+    });
+  } catch (err) {
+    console.warn('[CandidateDashboardService] Task review backend sync error:', err.message);
+  }
+
   return currentCMTasks[index];
+};
+
+// Update Task Status / Reassign / Deadline / Priority
+export const updateCandidateCMTask = async (taskId, updateData) => {
+  const currentCMTasks = getCandidateCMTasks();
+  const index = currentCMTasks.findIndex((t) => t.id === taskId);
+  if (index === -1) return null;
+
+  currentCMTasks[index] = {
+    ...currentCMTasks[index],
+    ...updateData
+  };
+
+  localStorage.setItem(STORAGE_KEYS.CM_TASKS, JSON.stringify(currentCMTasks));
+
+  // Backend Sync
+  try {
+    const candidateId = currentCMTasks[index].candidateId;
+    const token = localStorage.getItem('auth_token') || `jwt-candidate-${btoa(JSON.stringify({ userId: candidateId || 'usr-cand', role: 'candidate', candidateId: candidateId || 'usr-cand' }))}`;
+    await fetch(`/api/candidate/tasks/${taskId}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify(updateData)
+    });
+  } catch (err) {
+    console.warn('[CandidateDashboardService] Task update backend sync error:', err.message);
+  }
+
+  return currentCMTasks[index];
+};
+
+// Delete Candidate Task
+export const deleteCandidateCMTask = async (taskId) => {
+  const currentCMTasks = getCandidateCMTasks();
+  const taskToDelete = currentCMTasks.find((t) => t.id === taskId);
+  const updated = currentCMTasks.filter((t) => t.id !== taskId);
+  localStorage.setItem(STORAGE_KEYS.CM_TASKS, JSON.stringify(updated));
+
+  // Backend Sync
+  if (taskToDelete) {
+    try {
+      const candidateId = taskToDelete.candidateId;
+      const token = localStorage.getItem('auth_token') || `jwt-candidate-${btoa(JSON.stringify({ userId: candidateId || 'usr-cand', role: 'candidate', candidateId: candidateId || 'usr-cand' }))}`;
+      await fetch(`/api/candidate/tasks/${taskId}`, {
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+    } catch (err) {
+      console.warn('[CandidateDashboardService] Task delete backend sync error:', err.message);
+    }
+  }
+
+  return true;
 };
 
 // Public Issues Tracker

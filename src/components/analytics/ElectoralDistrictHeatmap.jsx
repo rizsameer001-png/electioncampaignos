@@ -852,7 +852,7 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
             <div className="px-3 py-1.5 bg-emerald-50 rounded-xl border border-emerald-200 text-xs">
               <span className="text-emerald-700 font-medium">Avg Booth Coverage:</span>{' '}
               <strong className="text-emerald-900">
-                {Math.round(ELECTORAL_DISTRICTS_DATA.reduce((acc, d) => acc + d.campaignActivity.boothCoveragePct, 0) / ELECTORAL_DISTRICTS_DATA.length)}%
+                {ELECTORAL_DISTRICTS_DATA?.length > 0 ? Math.round(ELECTORAL_DISTRICTS_DATA.reduce((acc, d) => acc + (d.campaignActivity?.boothCoveragePct || 0), 0) / ELECTORAL_DISTRICTS_DATA.length) : 0}%
               </strong>
             </div>
           </div>
@@ -1294,10 +1294,10 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
                 <div className="p-3 bg-purple-50/70 border border-purple-100 rounded-xl space-y-0.5">
                   <span className="text-[10px] font-bold text-purple-600 uppercase">Electors</span>
                   <div className="text-base font-extrabold text-purple-900">
-                    {(selectedDistrict.registeredElectors / 1000).toFixed(1)}k
+                    {selectedDistrict?.registeredElectors ? (Number(selectedDistrict.registeredElectors) / 1000).toFixed(1) : '0'}k
                   </div>
                   <span className="text-[10px] text-purple-600 block">
-                    {selectedDistrict.turnoutLikelihood}% Turnout Rate
+                    {selectedDistrict?.turnoutLikelihood || 0}% Turnout Rate
                   </span>
                 </div>
 

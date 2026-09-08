@@ -27,6 +27,7 @@ import {
   STATUS_TAG_OPTIONS
 } from '../../services/voterService';
 import { useToast } from '../../context/ToastContext.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 
 export default function VoterBulkUploadModal({
   isOpen,
@@ -34,6 +35,9 @@ export default function VoterBulkUploadModal({
   currentConstituency = 'Varanasi',
   onImportSuccess
 }) {
+  const { role, isCandidateRestricted } = useAuth();
+  const isRestrictedRole = role === 'candidate' || role === 'campaign_manager' || role === 'volunteer' || isCandidateRestricted || (role !== 'super_admin' && role !== 'admin');
+
   const {
     showImportSuccess,
     showError,
@@ -60,25 +64,57 @@ export default function VoterBulkUploadModal({
 
   if (!isOpen) return null;
 
+  if (isRestrictedRole) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+        <div className="relative w-full max-w-lg bg-slate-900 text-white rounded-2xl shadow-2xl border border-slate-800 p-6 text-center space-y-4">
+          <div className="w-14 h-14 bg-rose-500/20 text-rose-400 border border-rose-500/30 rounded-2xl flex items-center justify-center mx-auto">
+            <AlertCircle className="w-7 h-7" />
+          </div>
+          <div className="space-y-1.5">
+            <span className="inline-flex items-center space-x-1.5 px-3 py-1 bg-rose-500/20 text-rose-300 rounded-full text-xs font-black uppercase tracking-wider border border-rose-500/30">
+              <span>Super Admin Restricted</span>
+            </span>
+            <h2 className="text-lg font-black text-white">Bulk Voter Upload Prohibited</h2>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Adding voters in bulk via Excel/CSV spreadsheets or modifying electoral data is strictly prohibited for Candidate, Campaign Manager, and Volunteer roles. Bulk ingestion is restricted exclusively to Super Admin.
+            </p>
+          </div>
+          <div className="p-3 bg-slate-800/80 rounded-xl border border-slate-700 text-xs text-slate-400 text-left font-mono space-y-1">
+            <div className="flex justify-between"><span>User Role:</span><strong className="text-amber-400 capitalize">{role || 'Candidate'}</strong></div>
+            <div className="flex justify-between"><span>Bulk Ingestion:</span><strong className="text-rose-400">Strictly Prohibited</strong></div>
+          </div>
+          <button
+            onClick={onClose}
+            className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold transition-all cursor-pointer"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const targetFields = [
-    { key: 'epic_No', label: 'EPIC / Voter ID No *', required: true, aliases: ['epic_no', 'epic', 'voter_id', 'epic_card_no', 'card_no'] },
-    { key: 'name', label: 'Constituent Full Name *', required: true, aliases: ['name', 'voter_name', 'full_name', 'elector_name'] },
-    { key: 'age', label: 'Age', required: false, aliases: ['age', 'voter_age'] },
+    { key: 'epic_No', label: 'EPIC / Voter ID No *', required: true, aliases: ['epic_no', 'epic', 'voter_id', 'epic_card_no', 'card_no', 'voter_card', 'epicno', 'voter_id_number', 'id', 'voter_code', 'epic_card', 'epic_card_no', 'voter_number'] },
+    { key: 'name', label: 'Constituent Full Name *', required: true, aliases: ['name', 'voter_name', 'full_name', 'elector_name', 'constituent_name', 'first_name'] },
+    { key: 'age', label: 'Age', required: false, aliases: ['age', 'voter_age', 'elector_age'] },
     { key: 'gender', label: 'Gender', required: false, aliases: ['gender', 'sex'] },
-    { key: 'phone', label: 'Mobile / Contact No', required: false, aliases: ['phone', 'mobile', 'contact', 'telephone', 'phone_number'] },
+    { key: 'phone', label: 'Mobile / Contact No', required: false, aliases: ['phone', 'mobile', 'contact', 'telephone', 'phone_number', 'mobile_number', 'contact_no'] },
     { key: 'email', label: 'Email Address', required: false, aliases: ['email', 'email_address', 'mail'] },
-    { key: 'state', label: 'State', required: false, aliases: ['state', 'state_name'] },
-    { key: 'constituency_name', label: 'Parliamentary / District Constituency', required: false, aliases: ['constituency', 'constituency_name', 'pc', 'pc_name', 'district'] },
-    { key: 'assembly_name', label: 'Assembly Segment (AC)', required: false, aliases: ['assembly', 'assembly_name', 'ac', 'ac_name', 'vidhan_sabha'] },
-    { key: 'ward', label: 'Municipal Ward / Zone', required: false, aliases: ['ward', 'ward_name', 'ward_no', 'zone'] },
-    { key: 'booth_id', label: 'Polling Booth Station / ID', required: false, aliases: ['booth', 'booth_id', 'booth_name', 'polling_station'] },
-    { key: 'booth_number', label: 'Booth Number', required: false, aliases: ['booth_number', 'booth_no', 'booth_num'] },
-    { key: 'locality', label: 'Locality / Colony / Address', required: false, aliases: ['locality', 'address', 'colony', 'mohalla', 'street'] },
+    { key: 'state', label: 'State', required: false, aliases: ['state', 'state_name', 'state_code'] },
+    { key: 'district_name', label: 'District Name', required: false, aliases: ['district_name', 'district', 'dist'] },
+    { key: 'constituency_name', label: 'Parliamentary Constituency (PC)', required: false, aliases: ['constituency', 'constituency_name', 'pc', 'pc_name', 'district', 'parliamentary_constituency', 'parliamentary'] },
+    { key: 'assembly_name', label: 'Assembly Segment (AC)', required: false, aliases: ['assembly', 'assembly_name', 'ac', 'ac_name', 'vidhan_sabha', 'assembly_constituency'] },
+    { key: 'ward', label: 'Municipal Ward / Zone', required: false, aliases: ['ward', 'ward_name', 'ward_no', 'zone', 'assigned_ward'] },
+    { key: 'booth_number', label: 'Booth Number', required: false, aliases: ['booth_number', 'booth_no', 'booth_num', 'part_no', 'assigned_booth', 'booth'] },
+    { key: 'booth_id', label: 'Polling Station Name / ID', required: false, aliases: ['booth', 'booth_id', 'booth_name', 'polling_station', 'booth_code', 'station_name', 'building_name', 'building'] },
+    { key: 'locality', label: 'Locality / Colony / Address', required: false, aliases: ['locality', 'address', 'colony', 'mohalla', 'street', 'residential_address'] },
     { key: 'pincode', label: 'Pincode', required: false, aliases: ['pincode', 'pin', 'postal_code', 'zip'] },
-    { key: 'status_tag', label: 'Status Tag (Supporter / Undecided / Opposition)', required: false, aliases: ['status_tag', 'status', 'support_status', 'leaning'] },
+    { key: 'status_tag', label: 'Status Tag (Supporter / Undecided / Opposition)', required: false, aliases: ['status_tag', 'status', 'support_status', 'leaning', 'support_likelihood'] },
+    { key: 'caste_community_tag', label: 'Community / Demographics Tag', required: false, aliases: ['caste_community_tag', 'caste', 'community', 'profession', 'category'] },
     { key: 'key_interests', label: 'Key Interests / Priority Issues', required: false, aliases: ['key_interests', 'interests', 'issues', 'priorities'] },
-    { key: 'caste_community_tag', label: 'Community / Demographics Tag', required: false, aliases: ['caste_community_tag', 'caste', 'community', 'profession'] },
-    { key: 'key_demands', label: 'Key Demands / Feedback Notes', required: false, aliases: ['key_demands', 'demands', 'feedback', 'notes'] }
+    { key: 'key_demands', label: 'Key Demands / Feedback Notes', required: false, aliases: ['key_demands', 'demands', 'feedback', 'notes', 'grievances'] }
   ];
 
   const handleFileChange = async (file) => {
@@ -104,14 +140,16 @@ export default function VoterBulkUploadModal({
       const headers = Object.keys(rows[0]);
       setFileHeaders(headers);
 
+      const normalizeStr = (s) => String(s || '').replace(/^\uFEFF/, '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+
       // Auto-match headers to target fields
       const autoMap = {};
       targetFields.forEach(tf => {
+        const normKey = normalizeStr(tf.key);
         const foundHeader = headers.find(h => {
-          const normH = h.toLowerCase().replace(/[^a-z0-9]/g, '');
-          const normKey = tf.key.toLowerCase().replace(/[^a-z0-9]/g, '');
+          const normH = normalizeStr(h);
           if (normH === normKey) return true;
-          return tf.aliases.some(alias => normH === alias.toLowerCase().replace(/[^a-z0-9]/g, ''));
+          return tf.aliases && tf.aliases.some(alias => normH === normalizeStr(alias));
         });
         if (foundHeader) {
           autoMap[tf.key] = foundHeader;

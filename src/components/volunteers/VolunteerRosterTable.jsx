@@ -749,7 +749,7 @@ export function VolunteerRosterTable({
             </select>
           </div>
 
-          {/* Rows Per Page (10 / 25 / 50) */}
+          {/* Rows Per Page (10 / 25 / 50 / 100) */}
           <div className="flex items-center space-x-1.5">
             <span className="text-[11px] font-bold text-slate-500">Rows:</span>
             <select
@@ -760,6 +760,7 @@ export function VolunteerRosterTable({
               <option value={10}>10 / page</option>
               <option value={25}>25 / page</option>
               <option value={50}>50 / page</option>
+              <option value={100}>100 / page</option>
             </select>
           </div>
 

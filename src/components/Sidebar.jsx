@@ -1,7 +1,9 @@
 import React, { useMemo, useState, useRef, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useTheme } from '../context/ThemeContext.jsx';
 import {
   LayoutDashboard,
+  BarChart3,
   Gauge,
   Briefcase,
   MapPin,
@@ -40,8 +42,7 @@ const NAVIGATION_REGISTRY = [
     label: 'Campaign Admin Dashboard',
     icon: LayoutDashboard,
     category: 'Core Operations',
-    perm: 'campaign_manager_access',
-    roles: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    perm: 'campaign_admin_dashboard',
     badge: 'Admin'
   },
   {
@@ -50,7 +51,6 @@ const NAVIGATION_REGISTRY = [
     icon: ShieldCheck,
     category: 'Core Operations',
     perm: 'campaign_manager_access',
-    roles: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
     badge: 'OS'
   },
   {
@@ -58,27 +58,71 @@ const NAVIGATION_REGISTRY = [
     label: (role) => (role === 'volunteer' ? 'My Ground Tasks' : 'Live Command Center'),
     icon: LayoutDashboard,
     category: 'Core Operations',
-    perm: (role) => (role === 'volunteer' ? 'task_management' : 'own_campaign_dashboard'),
-    roles: ['super_admin', 'admin', 'candidate', 'volunteer']
+    perm: (role) => (role === 'volunteer' ? 'task_management' : 'own_campaign_dashboard')
+  },
+  {
+    id: 'campaign-kpis',
+    label: 'Campaign KPIs Dashboard',
+    icon: BarChart3,
+    category: 'Core Operations',
+    perm: 'view_analytics',
+    badge: 'KPIs'
   },
   {
     id: 'public-landing',
     label: (role) => (role === 'public' ? 'Public Home Page' : 'Preview Public Site'),
     icon: Briefcase,
     category: 'Field Operations & Voters',
-    perm: 'preview_public_site',
-    roles: ['super_admin', 'admin', 'candidate', 'volunteer', 'public']
+    perm: 'preview_public_site'
   },
 
   // Geospatial & Telemetry Intelligence
-  // Electoral Data Hub & Party Lifecycle Architecture
+  {
+    id: 'constituency-intel',
+    label: 'Booth Map & GIS',
+    icon: MapPin,
+    category: 'Geospatial & Field Intelligence',
+    perm: 'booth_map_intel',
+    badge: 'GIS'
+  },
+  {
+    id: 'gps-tracking',
+    label: 'Volunteer GPS',
+    icon: Navigation,
+    category: 'Geospatial & Field Intelligence',
+    perm: 'gps_tracking',
+    badge: 'Live'
+  },
+  {
+    id: 'field-telemetry',
+    label: 'Field Telemetry',
+    icon: Radio,
+    category: 'Geospatial & Field Intelligence',
+    perm: 'field_telemetry',
+    badge: 'Telemetry'
+  },
+  {
+    id: 'booth-canvassing',
+    label: 'Turnout Forecast & Canvassing',
+    icon: Footprints,
+    category: 'Geospatial & Field Intelligence',
+    perm: 'booth_canvassing',
+    badge: 'Forecast'
+  },
+  {
+    id: 'electoral-heatmap',
+    label: 'Electoral District Heatmap',
+    icon: Flame,
+    category: 'Geospatial & Field Intelligence',
+    perm: 'electoral_heatmap',
+    badge: 'D3'
+  },
   {
     id: 'electoral-data-hub',
     label: 'Electoral Data Hub',
     icon: Globe,
     category: 'Geospatial & Field Intelligence',
-    perm: 'campaign_manager_access',
-    roles: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    perm: 'electoral_data_hub',
     badge: 'ECI'
   },
   {
@@ -86,8 +130,7 @@ const NAVIGATION_REGISTRY = [
     label: 'Party & Candidate Lifecycle',
     icon: ShieldCheck,
     category: 'Geospatial & Field Intelligence',
-    perm: 'campaign_manager_access',
-    roles: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+    perm: 'party_lifecycle',
     badge: 'Pipeline'
   },
   {
@@ -95,53 +138,8 @@ const NAVIGATION_REGISTRY = [
     label: 'Roll Ingestion Center',
     icon: ClipboardList,
     category: 'Geospatial & Field Intelligence',
-    perm: 'campaign_manager_access',
-    roles: ['super_admin', 'admin', 'candidate'],
+    perm: 'roll_ingestion',
     badge: 'Bulk'
-  },
-  {
-    id: 'constituency-intel',
-    label: 'Booth Map & Intel',
-    icon: MapPin,
-    category: 'Geospatial & Field Intelligence',
-    perm: 'booth_map_intel',
-    roles: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    badge: 'GIS'
-  },
-  {
-    id: 'electoral-heatmap',
-    label: 'Electoral Heatmap (D3)',
-    icon: Flame,
-    category: 'Geospatial & Field Intelligence',
-    perm: 'electoral_heatmap',
-    roles: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    badge: 'D3'
-  },
-  {
-    id: 'gps-tracking',
-    label: 'Volunteer GPS Tracking',
-    icon: Navigation,
-    category: 'Geospatial & Field Intelligence',
-    perm: 'gps_tracking',
-    roles: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    badge: 'Live'
-  },
-  {
-    id: 'field-telemetry',
-    label: 'Field Telemetry & Heatmap',
-    icon: Radio,
-    category: 'Geospatial & Field Intelligence',
-    perm: 'field_telemetry',
-    roles: ['super_admin', 'admin', 'candidate', 'volunteer', 'public']
-  },
-  {
-    id: 'booth-canvassing',
-    label: 'Booth Canvassing & Forecast',
-    icon: Footprints,
-    category: 'Geospatial & Field Intelligence',
-    perm: 'booth_map_intel',
-    roles: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    badge: 'Turnout'
   },
 
   // Campaign Strategy & AI
@@ -150,16 +148,14 @@ const NAVIGATION_REGISTRY = [
     label: 'AI Campaign Planner',
     icon: Calendar,
     category: 'Strategy & AI Operations',
-    perm: 'own_campaign_dashboard',
-    roles: ['super_admin', 'admin', 'candidate']
+    perm: 'campaign_planner'
   },
   {
     id: 'readiness',
     label: 'Readiness Score Engine',
     icon: Gauge,
     category: 'Strategy & AI Operations',
-    perm: 'own_campaign_dashboard',
-    roles: ['super_admin', 'admin', 'candidate']
+    perm: 'readiness'
   },
   {
     id: 'ai-hub',
@@ -167,7 +163,6 @@ const NAVIGATION_REGISTRY = [
     icon: Sparkles,
     category: 'Strategy & AI Operations',
     perm: 'ai_tools_access',
-    roles: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
     badge: 'AI'
   },
   {
@@ -175,16 +170,14 @@ const NAVIGATION_REGISTRY = [
     label: 'Campaign Financials (Recharts)',
     icon: DollarSign,
     category: 'Strategy & AI Operations',
-    perm: 'financial_dashboard',
-    roles: ['super_admin', 'admin', 'candidate', 'volunteer', 'public']
+    perm: 'financial_dashboard'
   },
   {
     id: 'fundraising',
     label: 'Fundraising & Budget Progress',
     icon: DollarSign,
     category: 'Strategy & AI Operations',
-    perm: 'financial_dashboard',
-    roles: ['super_admin', 'admin', 'candidate']
+    perm: 'financial_dashboard'
   },
 
   // Operations & Ground Outreach
@@ -193,58 +186,59 @@ const NAVIGATION_REGISTRY = [
     label: 'Action & Task Assignments',
     icon: CheckSquare,
     category: 'Field Operations & Voters',
-    perm: 'action_task_assignments',
-    roles: ['super_admin', 'admin', 'candidate', 'volunteer']
+    perm: 'action_task_assignments'
   },
   {
     id: 'voters',
     label: (role) => (role === 'volunteer' ? 'Voter Canvassing & Status' : 'Voter Database & Tags'),
     icon: Vote,
     category: 'Field Operations & Voters',
-    perm: 'voter_canvassing',
-    roles: ['super_admin', 'admin', 'candidate', 'volunteer']
+    perm: 'voter_canvassing'
   },
   {
     id: 'campaign-roadmap',
     label: 'Electoral Roadmap & Timeline',
     icon: Calendar,
     category: 'Field Operations & Voters',
-    perm: 'campaign_roadmap',
-    roles: ['super_admin', 'admin', 'candidate', 'volunteer']
+    perm: 'campaign_roadmap'
   },
   {
     id: 'volunteers',
     label: (role) => (role === 'volunteer' ? 'Log Activity Hours & Roster' : 'Volunteer Directory'),
     icon: Users,
     category: 'Field Operations & Voters',
-    perm: 'volunteer_roster',
-    roles: ['super_admin', 'admin', 'candidate', 'volunteer']
+    perm: 'volunteer_roster'
   },
   {
     id: 'crm',
     label: (role) => (role === 'super_admin' ? 'Candidate Approvals & CRM' : 'CRM & Candidate Profiles'),
     icon: Building,
     category: 'Field Operations & Voters',
-    perm: 'candidate_approval',
-    roles: ['super_admin', 'admin']
+    perm: 'candidate_approval'
   },
   {
     id: 'public-services',
     label: 'Services Catalog',
     icon: Briefcase,
     category: 'Field Operations & Voters',
-    perm: 'public_interface_view',
-    roles: ['public']
+    perm: 'preview_public_site'
   },
 
   // Administration & Security Governance
+  {
+    id: 'citizen-grievances',
+    label: 'Citizen Grievances',
+    icon: AlertTriangle,
+    category: 'Administration & Governance',
+    perm: 'grievance_management',
+    badge: 'Civic'
+  },
   {
     id: 'contact-messages',
     label: 'Contact Messages & Inquiries',
     icon: MessageSquare,
     category: 'Administration & Governance',
     perm: 'cms_management',
-    roles: ['super_admin', 'admin'],
     badge: 'Inbox'
   },
   {
@@ -253,7 +247,6 @@ const NAVIGATION_REGISTRY = [
     icon: Mail,
     category: 'Administration & Governance',
     perm: 'cms_management',
-    roles: ['super_admin', 'admin'],
     badge: 'Subscribers'
   },
   {
@@ -262,7 +255,6 @@ const NAVIGATION_REGISTRY = [
     icon: Globe,
     category: 'Administration & Governance',
     perm: 'cms_management',
-    roles: ['super_admin', 'admin'],
     badge: 'CMS'
   },
   {
@@ -270,24 +262,21 @@ const NAVIGATION_REGISTRY = [
     label: 'Campaign Admin Management',
     icon: ShieldCheck,
     category: 'Administration & Governance',
-    perm: (role) => (role === 'super_admin' ? 'user_management' : 'admin_management'),
-    roles: ['super_admin', 'admin']
+    perm: 'user_management'
   },
   {
     id: 'system-settings',
     label: 'System Settings',
     icon: Settings,
     category: 'Administration & Governance',
-    perm: 'system_settings',
-    roles: ['super_admin', 'admin']
+    perm: 'system_settings'
   },
   {
     id: 'settings',
     label: 'Campaign Settings',
     icon: Sliders,
     category: 'Administration & Governance',
-    perm: 'system_settings',
-    roles: ['admin']
+    perm: 'system_settings'
   }
 ];
 
@@ -303,7 +292,7 @@ export const Sidebar = ({
   const [canScrollUp, setCanScrollUp] = useState(false);
   const [canScrollDown, setCanScrollDown] = useState(false);
 
-  // Dynamic RBAC evaluation: Filter out unauthorized items so NO corresponding DOM node is rendered
+  // Dynamic RBAC evaluation: Filter out unauthorized items purely based on hasPermission
   const visibleCategories = useMemo(() => {
     // Dedicated 8-item navigation constraint for Volunteer role
     if (role === 'volunteer') {
@@ -324,13 +313,8 @@ export const Sidebar = ({
       ];
     }
 
-    // 1. Filter items strictly allowed for this role and permitted in the RBAC matrix
+    // Filter items permitted dynamically for the current role in the RBAC matrix
     const allowedItems = NAVIGATION_REGISTRY.filter((item) => {
-      // Role scope check
-      if (item.roles && !item.roles.includes(role)) {
-        return false;
-      }
-
       // Super admin has full access to all declared items
       if (role === 'super_admin') {
         return true;
@@ -341,11 +325,11 @@ export const Sidebar = ({
 
       if (!requiredPermKey) return true;
 
-      // Evaluate against dynamic RBAC configuration
+      // Pure permission-driven dynamic authorization
       return hasPermission(requiredPermKey);
     });
 
-    // 2. Group permitted items by category. Any category with 0 permitted items is omitted entirely.
+    // Group permitted items by category. Any category with 0 permitted items is omitted entirely.
     const grouped = {};
     allowedItems.forEach((item) => {
       const category = item.category || 'General';
@@ -365,6 +349,7 @@ export const Sidebar = ({
       items
     }));
   }, [role, hasPermission, accessMatrix]);
+
 
   // Monitor scroll position to render top/bottom scroll depth shadows & indicators
   const checkScrollPosition = () => {
@@ -459,7 +444,9 @@ export const Sidebar = ({
     }
   };
 
-  const currentTheme = roleThemes[role] || roleThemes.public;
+  const { activeTheme, scrollbarClass: contextScrollbarClass } = useTheme();
+  const currentTheme = activeTheme || roleThemes[role] || roleThemes.public;
+  const activeScrollbarClass = contextScrollbarClass || currentTheme.scrollbarClass;
 
   return (
     <>
@@ -486,7 +473,7 @@ export const Sidebar = ({
         {/* Scrollable Container with Vertical Premium Scrolling Bar */}
         <div
           ref={scrollContainerRef}
-          className={`p-3.5 overflow-y-auto flex-1 ${currentTheme.scrollbarClass} overscroll-contain relative`}
+          className={`p-3.5 overflow-y-auto flex-1 ${activeScrollbarClass} overscroll-contain relative`}
         >
           <div className="flex items-center justify-between mb-3 lg:hidden">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
