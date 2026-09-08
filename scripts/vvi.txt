@@ -1,0 +1,5 @@
+we should go with master-database-sync-and-seed.js as the single authoritative database migration/seed engine.
+covers 68+ tables
+
+alamelectionos/1
+npm run db:sync
