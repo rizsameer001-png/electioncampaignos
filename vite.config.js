@@ -44,8 +44,20 @@ export default defineConfig(() => {
         'electioncampaignos.onrender.com',
       ],
 
-      hmr: process.env.DISABLE_HMR !== 'true',
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      // HMR is for development, not the deployed Render service.
+      hmr: false,
+
+      watch: null,
+    },
+
+    preview: {
+      host: '0.0.0.0',
+      port: Number(process.env.PORT) || 10000,
+      allowedHosts: [
+        'voterise.in',
+        'www.voterise.in',
+        'electioncampaignos.onrender.com',
+      ],
     },
   };
 });
