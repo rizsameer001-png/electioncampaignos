@@ -27,6 +27,12 @@ export default defineConfig(() => {
       },
     },
     server: {
+      host: '0.0.0.0', // Essential for cloud deployment (Render, Docker, etc.)
+      port: process.env.PORT || 3000,
+      allowedHosts: [
+        'electioncampaignos.onrender.com', // Specific Render host
+        '.onrender.com',                  // Wildcard for any onrender.com subdomains
+      ],
       hmr: process.env.DISABLE_HMR !== 'true',
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
