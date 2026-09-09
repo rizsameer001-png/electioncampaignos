@@ -82,11 +82,11 @@ export function setupPerformanceRoutes(app, pool) {
           m.assigned_area,
           COUNT(t.id) as total_assigned_tasks,
           COUNT(CASE WHEN t.status IN ('completed', 'approved', 'Completed', 'Approved') THEN 1 END) as completed_tasks,
-          COUNT(CASE WHEN ((t.deadline IS NOT NULL AND t.deadline ~ '^\\d{4}-\\d{2}-\\d{2}' AND t.deadline::timestamptz < CURRENT_TIMESTAMP) OR (t.due_date IS NOT NULL AND t.due_date ~ '^\\d{4}-\\d{2}-\\d{2}' AND t.due_date::timestamptz < CURRENT_TIMESTAMP)) AND t.status NOT IN ('completed', 'approved', 'Completed', 'Approved') THEN 1 END) as overdue_tasks,
+          COUNT(CASE WHEN ((t.deadline::text IS NOT NULL AND t.deadline::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND t.deadline::timestamptz < CURRENT_TIMESTAMP) OR (t.due_date::text IS NOT NULL AND t.due_date::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND t.due_date::timestamptz < CURRENT_TIMESTAMP)) AND t.status NOT IN ('completed', 'approved', 'Completed', 'Approved') THEN 1 END) as overdue_tasks,
           COUNT(CASE WHEN t.status IN ('in_progress', 'assigned', 'pending') THEN 1 END) as active_tasks,
           COALESCE(COUNT(DISTINCT a.id), 0) as attendance_sessions
         FROM scoped_team_members m
-        LEFT JOIN tasks t ON (t.assigned_to = m.name OR t.assigned_to = m.id OR t.assigned_user_id = m.id)
+        LEFT JOIN tasks t ON (t.assigned_to = m.name OR t.assigned_to = m.id OR t.assigned_user_id::text = m.id::text)
         LEFT JOIN attendance a ON (a.volunteer_id = m.id OR a.volunteer_name = m.name)
         WHERE m.candidate_id = ANY($1::text[])
         GROUP BY m.id, m.name, m.role, m.designation, m.status, m.assigned_area
@@ -154,9 +154,9 @@ export function setupPerformanceRoutes(app, pool) {
           COUNT(DISTINCT CASE WHEN m.status = 'Active' THEN m.id END) as active_members,
           COUNT(t.id) as total_tasks,
           COUNT(CASE WHEN t.status IN ('completed', 'approved', 'Completed', 'Approved') THEN 1 END) as completed_tasks,
-          COUNT(CASE WHEN ((t.deadline IS NOT NULL AND t.deadline ~ '^\\d{4}-\\d{2}-\\d{2}' AND t.deadline::timestamptz < CURRENT_TIMESTAMP) OR (t.due_date IS NOT NULL AND t.due_date ~ '^\\d{4}-\\d{2}-\\d{2}' AND t.due_date::timestamptz < CURRENT_TIMESTAMP)) AND t.status NOT IN ('completed', 'approved', 'Completed', 'Approved') THEN 1 END) as overdue_tasks
+          COUNT(CASE WHEN ((t.deadline::text IS NOT NULL AND t.deadline::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND t.deadline::timestamptz < CURRENT_TIMESTAMP) OR (t.due_date::text IS NOT NULL AND t.due_date::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND t.due_date::timestamptz < CURRENT_TIMESTAMP)) AND t.status NOT IN ('completed', 'approved', 'Completed', 'Approved') THEN 1 END) as overdue_tasks
         FROM scoped_team_members m
-        LEFT JOIN tasks t ON (t.assigned_to = m.name OR t.assigned_to = m.id OR t.assigned_user_id = m.id)
+        LEFT JOIN tasks t ON (t.assigned_to = m.name OR t.assigned_to = m.id OR t.assigned_user_id::text = m.id::text)
         WHERE m.candidate_id = ANY($1::text[])
         GROUP BY m.assigned_area
         ORDER BY total_members DESC;
@@ -288,7 +288,7 @@ export function setupPerformanceRoutes(app, pool) {
           SELECT 
             COUNT(*) as total,
             COUNT(CASE WHEN status IN ('completed', 'approved', 'Completed', 'Approved') THEN 1 END) as completed,
-            COUNT(CASE WHEN ((deadline IS NOT NULL AND deadline ~ '^\\d{4}-\\d{2}-\\d{2}' AND deadline::timestamptz < CURRENT_TIMESTAMP) OR (due_date IS NOT NULL AND due_date ~ '^\\d{4}-\\d{2}-\\d{2}' AND due_date::timestamptz < CURRENT_TIMESTAMP)) AND status NOT IN ('completed', 'approved', 'Completed', 'Approved') THEN 1 END) as overdue
+            COUNT(CASE WHEN ((deadline::text IS NOT NULL AND deadline::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND deadline::timestamptz < CURRENT_TIMESTAMP) OR (due_date::text IS NOT NULL AND due_date::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND due_date::timestamptz < CURRENT_TIMESTAMP)) AND status NOT IN ('completed', 'approved', 'Completed', 'Approved') THEN 1 END) as overdue
           FROM tasks
           WHERE candidate_id = ANY($1::text[])
         `, [aliases]),
@@ -315,8 +315,8 @@ export function setupPerformanceRoutes(app, pool) {
             COUNT(*) as total_registered,
             COUNT(CASE WHEN created_at >= CURRENT_DATE - INTERVAL '7 days' THEN 1 END) as new_this_week,
             COUNT(CASE WHEN assigned_booth IS NOT NULL AND TRIM(assigned_booth) <> '' THEN 1 END) as booth_assigned_count,
-            COUNT(CASE WHEN is_active = true OR status ILIKE 'active%' THEN 1 END) as active_count,
-            COUNT(CASE WHEN is_verified = true OR kyc_status = 'verified' OR status ILIKE 'approved%' OR status ILIKE 'verified%' THEN 1 END) as verified_count
+            COUNT(CASE WHEN COALESCE(is_active, true) = true OR status ILIKE 'active%' THEN 1 END) as active_count,
+            COUNT(CASE WHEN COALESCE(is_verified, true) = true OR kyc_status = 'verified' OR status ILIKE 'approved%' OR status ILIKE 'verified%' THEN 1 END) as verified_count
           FROM volunteers
           WHERE candidate_id = ANY($1::text[]) AND (is_deleted = false OR is_deleted IS NULL)
         `, [aliases]),
@@ -333,8 +333,8 @@ export function setupPerformanceRoutes(app, pool) {
             COALESCE(SUM(vt.undecided_count), 0) as undecided_count,
             COALESCE(SUM(vt.opposition_count), 0) as opposition_count
           FROM volunteer_telemetries vt
-          JOIN volunteers v ON (vt.volunteer_id = v.id OR vt.name = v.name)
-          WHERE v.candidate_id = ANY($1::text[])
+          LEFT JOIN volunteers v ON (vt.volunteer_id = v.id OR (vt.name IS NOT NULL AND v.name IS NOT NULL AND vt.name = v.name))
+          WHERE (vt.candidate_id = ANY($1::text[]) OR v.candidate_id = ANY($1::text[]))
         `, [aliases]),
 
         // 6. Campaign Activities / Events
@@ -353,7 +353,7 @@ export function setupPerformanceRoutes(app, pool) {
         safeQuery(`
           SELECT 
             COUNT(DISTINCT manager_id) as total_managers,
-            COUNT(DISTINCT CASE WHEN is_active = true THEN manager_id END) as active_managers
+            COUNT(DISTINCT CASE WHEN COALESCE(is_active, true) = true THEN manager_id END) as active_managers
           FROM campaign_manager_assignments
           WHERE candidate_id = ANY($1::text[])
         `, [aliases])

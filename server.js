@@ -12013,19 +12013,33 @@ Respond strictly in JSON matching:
             meta JSONB DEFAULT '{}'::jsonb,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
           );
+
+          ALTER TABLE voter_backups ADD COLUMN IF NOT EXISTS backup_code VARCHAR(100);
+          ALTER TABLE voter_backups ADD COLUMN IF NOT EXISTS file_name VARCHAR(255);
+          ALTER TABLE voter_backups ADD COLUMN IF NOT EXISTS format VARCHAR(20);
+          ALTER TABLE voter_backups ADD COLUMN IF NOT EXISTS total_records INTEGER;
+          ALTER TABLE voter_backups ADD COLUMN IF NOT EXISTS constituency_scope VARCHAR(255) DEFAULT 'All';
+          ALTER TABLE voter_backups ADD COLUMN IF NOT EXISTS backup_date VARCHAR(50);
+          ALTER TABLE voter_backups ADD COLUMN IF NOT EXISTS created_by VARCHAR(150) DEFAULT 'SuperAdmin';
+          ALTER TABLE voter_backups ADD COLUMN IF NOT EXISTS meta JSONB DEFAULT '{}'::jsonb;
         `);
 
         // Check if voter_backups has initial records
-        const bkCheck = await initPool.query('SELECT COUNT(*) FROM voter_backups;');
-        if (parseInt(bkCheck.rows[0]?.count || 0, 10) === 0) {
-          const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-          const twoDaysAgo = new Date(Date.now() - 172800000).toISOString().slice(0, 10);
-          await initPool.query(`
-            INSERT INTO voter_backups (backup_code, file_name, format, total_records, constituency_scope, backup_date, created_by, meta)
-            VALUES 
-            ('VBK-SEED-001', 'Voter_Electorate_Backup_Varanasi_PC_${yesterday}.xlsx', 'xlsx', 42, 'Varanasi', '${yesterday}', 'SuperAdmin', '{"source": "Daily Scheduled Archive", "pc": "PC-77 Varanasi", "ac": "AC-388 Varanasi Cantt"}'::jsonb),
-            ('VBK-SEED-002', 'Voter_Electorate_Backup_All_Constituencies_${twoDaysAgo}.csv', 'csv', 42, 'All', '${twoDaysAgo}', 'SuperAdmin', '{"source": "Full Electorate Snapshot"}'::jsonb);
-          `);
+        try {
+          const bkCheck = await initPool.query('SELECT COUNT(*) FROM voter_backups;');
+          if (parseInt(bkCheck.rows[0]?.count || 0, 10) === 0) {
+            const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+            const twoDaysAgo = new Date(Date.now() - 172800000).toISOString().slice(0, 10);
+            await initPool.query(`
+              INSERT INTO voter_backups (backup_code, file_name, format, total_records, constituency_scope, backup_date, created_by, meta)
+              VALUES 
+              ('VBK-SEED-001', 'Voter_Electorate_Backup_Varanasi_PC_${yesterday}.xlsx', 'xlsx', 42, 'Varanasi', '${yesterday}', 'SuperAdmin', '{"source": "Daily Scheduled Archive", "pc": "PC-77 Varanasi", "ac": "AC-388 Varanasi Cantt"}'::jsonb),
+              ('VBK-SEED-002', 'Voter_Electorate_Backup_All_Constituencies_${twoDaysAgo}.csv', 'csv', 42, 'All', '${twoDaysAgo}', 'SuperAdmin', '{"source": "Full Electorate Snapshot"}'::jsonb)
+              ON CONFLICT DO NOTHING;
+            `);
+          }
+        } catch (bkErr) {
+          console.warn('Voter backups initialization notice:', bkErr.message);
         }
 
         // Check if voters table is empty, seed rich mapped records

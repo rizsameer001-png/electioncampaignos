@@ -140,14 +140,15 @@ export function registerElectoralRoutes(app, pool) {
         safeQuery(`
           SELECT 
             p.id, p.pc_number, p.pc_code, p.name, p.category, 
-            p.total_electors, p.total_acs,
+            p.total_electors,
+            COUNT(DISTINCT a.id) as total_acs,
             s.name as state_name,
             COUNT(DISTINCT a.id) as ac_count,
             COALESCE(SUM(a.total_electors), p.total_electors) as aggregate_electors
           FROM electoral_pcs p
           LEFT JOIN electoral_states s ON p.state_id = s.id
           LEFT JOIN electoral_acs a ON a.pc_id = p.id
-          GROUP BY p.id, p.pc_number, p.pc_code, p.name, p.category, p.total_electors, p.total_acs, s.name
+          GROUP BY p.id, p.pc_number, p.pc_code, p.name, p.category, p.total_electors, s.name
           ORDER BY p.pc_number ASC, p.name ASC
         `, [], () => memoryStore.pcs.map(p => ({
           ...p,

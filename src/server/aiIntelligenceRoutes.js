@@ -113,7 +113,7 @@ export function setupAiIntelligenceRoutes(app, pool) {
         SELECT 
           COUNT(*) as total,
           COUNT(CASE WHEN status IN ('completed', 'approved', 'Completed', 'Approved') THEN 1 END) as completed,
-          COUNT(CASE WHEN ((deadline IS NOT NULL AND deadline ~ '^\\d{4}-\\d{2}-\\d{2}' AND deadline::timestamptz < CURRENT_TIMESTAMP) OR (due_date IS NOT NULL AND due_date ~ '^\\d{4}-\\d{2}-\\d{2}' AND due_date::timestamptz < CURRENT_TIMESTAMP)) AND status NOT IN ('completed', 'approved', 'Completed', 'Approved') THEN 1 END) as overdue
+          COUNT(CASE WHEN ((deadline::text IS NOT NULL AND deadline::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND deadline::timestamptz < CURRENT_TIMESTAMP) OR (due_date::text IS NOT NULL AND due_date::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND due_date::timestamptz < CURRENT_TIMESTAMP)) AND status NOT IN ('completed', 'approved', 'Completed', 'Approved') THEN 1 END) as overdue
         FROM tasks
         WHERE (candidate_id = $1 OR ($1 IN ('usr-cand-1787300039192', 'usr-cand1') AND candidate_id IN ('usr-cand-1787300039192', 'usr-cand1')));
       `, [candidateId]),
@@ -323,7 +323,7 @@ Rules:
       const overdueRes = await safeQuery(`
         SELECT COUNT(*) as count, priority
         FROM tasks
-        WHERE ((deadline IS NOT NULL AND deadline ~ '^\\d{4}-\\d{2}-\\d{2}' AND deadline::timestamptz < CURRENT_TIMESTAMP) OR (due_date IS NOT NULL AND due_date ~ '^\\d{4}-\\d{2}-\\d{2}' AND due_date::timestamptz < CURRENT_TIMESTAMP))
+        WHERE ((deadline::text IS NOT NULL AND deadline::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND deadline::timestamptz < CURRENT_TIMESTAMP) OR (due_date::text IS NOT NULL AND due_date::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND due_date::timestamptz < CURRENT_TIMESTAMP))
           AND status NOT IN ('completed', 'approved', 'Completed', 'Approved')
           AND (candidate_id = $1 OR ($1 IN ('usr-cand-1787300039192', 'usr-cand1') AND candidate_id IN ('usr-cand-1787300039192', 'usr-cand1')))
         GROUP BY priority;

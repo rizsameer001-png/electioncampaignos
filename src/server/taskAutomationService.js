@@ -59,8 +59,8 @@ export function setupTaskAutomation(app, pool) {
         SELECT id, title, description, assigned_to, assigned_user_id, volunteer_id,
                candidate_id, campaign_id, priority, COALESCE(deadline::text, due_date::text) as deadline, status
         FROM tasks
-        WHERE ((deadline IS NOT NULL AND deadline ~ '^\\d{4}-\\d{2}-\\d{2}' AND deadline::timestamptz < CURRENT_TIMESTAMP)
-            OR (due_date IS NOT NULL AND due_date ~ '^\\d{4}-\\d{2}-\\d{2}' AND due_date::timestamptz < CURRENT_TIMESTAMP))
+        WHERE ((deadline::text IS NOT NULL AND deadline::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND deadline::timestamptz < CURRENT_TIMESTAMP)
+            OR (due_date::text IS NOT NULL AND due_date::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND due_date::timestamptz < CURRENT_TIMESTAMP))
           AND status NOT IN ('completed', 'approved', 'Completed', 'Approved')
       `;
       const params = [];
@@ -151,7 +151,7 @@ export function setupTaskAutomation(app, pool) {
         SELECT m.id, m.member_id, m.name, m.role, m.designation, m.assigned_area,
                COUNT(t.id) as active_tasks_count
         FROM scoped_team_members m
-        LEFT JOIN tasks t ON (t.assigned_to = m.name OR t.assigned_to = m.id OR t.assigned_user_id = m.id)
+        LEFT JOIN tasks t ON (t.assigned_to = m.name OR t.assigned_to = m.id OR t.assigned_user_id::text = m.id::text)
                          AND t.status IN ('pending', 'in_progress', 'Pending', 'In Progress', 'assigned')
         WHERE (m.candidate_id = $1 OR ($1 IN ('usr-cand-1787300039192', 'usr-cand1') AND m.candidate_id IN ('usr-cand-1787300039192', 'usr-cand1')))
           AND m.status = 'Active'

@@ -208,7 +208,22 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
           [JSON.stringify([loginEntry]), user.id]
         );
       } catch (logErr) {
-        console.warn('Could not update user login history:', logErr.message);
+        if (logErr.message && logErr.message.includes('login_history')) {
+          try {
+            await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS login_history JSONB DEFAULT '[]'::jsonb;`);
+            await pool.query(
+              `UPDATE users 
+               SET last_login_at = NOW(), 
+                   login_history = COALESCE(login_history, '[]'::jsonb) || $1::jsonb 
+               WHERE id = $2;`,
+              [JSON.stringify([loginEntry]), user.id]
+            );
+          } catch (retryErr) {
+            console.warn('Could not update user login history on retry:', retryErr.message);
+          }
+        } else {
+          console.warn('Could not update user login history:', logErr.message);
+        }
       }
 
       // 7. Generate server-signed JWT

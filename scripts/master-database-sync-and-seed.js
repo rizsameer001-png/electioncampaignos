@@ -135,6 +135,7 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
       ALTER TABLE users ADD COLUMN IF NOT EXISTS assigned_candidate_name VARCHAR(255);
       ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS social_media_links JSONB DEFAULT '{}'::jsonb;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS login_history JSONB DEFAULT '[]'::jsonb;
     `);
 
     // E. Campaign Settings Table
@@ -231,6 +232,51 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
       );
+
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS assigned_to VARCHAR(255);
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS candidate_id VARCHAR(100);
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS due_date VARCHAR(100);
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS volunteer_id VARCHAR(100);
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS assigned_user_id INTEGER;
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS assigned_type VARCHAR(100);
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS assigned_booth VARCHAR(255);
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT true;
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS is_overdue BOOLEAN DEFAULT false;
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS campaign_id_str VARCHAR(100);
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS assignment_id VARCHAR(100);
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS team_id VARCHAR(100);
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS created_by VARCHAR(100);
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS submitted_at TIMESTAMP;
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS approved_at TIMESTAMP;
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS rejected_at TIMESTAMP;
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS correction_requested_at TIMESTAMP;
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS review_notes TEXT;
+
+      -- Operational Candidate Attendance Table
+      CREATE TABLE IF NOT EXISTS attendance (
+        id VARCHAR(255) PRIMARY KEY,
+        candidate_id VARCHAR(255) NOT NULL,
+        campaign_id VARCHAR(255),
+        team_id VARCHAR(255),
+        volunteer_id VARCHAR(255) NOT NULL,
+        volunteer_name VARCHAR(255),
+        booth_code VARCHAR(100),
+        booth_name VARCHAR(255),
+        check_in_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        check_out_at TIMESTAMP,
+        duration_minutes INTEGER,
+        status VARCHAR(100) DEFAULT 'Checked-In',
+        latitude NUMERIC(10, 6),
+        longitude NUMERIC(10, 6),
+        location_name TEXT,
+        device_info VARCHAR(255),
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_attendance_candidate_id ON attendance(candidate_id);
+      CREATE INDEX IF NOT EXISTS idx_attendance_volunteer_id ON attendance(volunteer_id);
+      CREATE INDEX IF NOT EXISTS idx_attendance_campaign_id ON attendance(campaign_id);
+      CREATE INDEX IF NOT EXISTS idx_attendance_check_in ON attendance(check_in_at);
     `);
 
     // J. Volunteer Attendance Table
@@ -697,6 +743,40 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
 
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS name VARCHAR(255);
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS candidate_id VARCHAR(100);
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS phone VARCHAR(50);
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS email VARCHAR(255);
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS avatar TEXT;
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS role VARCHAR(100) DEFAULT 'Field Canvasser';
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS ward_id INTEGER DEFAULT 12;
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS ward_name VARCHAR(255) DEFAULT 'Ward #12 - Godowlia';
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS ward_code VARCHAR(50) DEFAULT 'W-12';
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS assigned_booth_id VARCHAR(100) DEFAULT 'BTH-104';
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS assigned_booth VARCHAR(255) DEFAULT 'Booth #104';
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'Active';
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS is_online BOOLEAN DEFAULT true;
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT true;
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS action_type VARCHAR(100) DEFAULT 'Door-to-door Canvassing';
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS latitude NUMERIC(10, 7) DEFAULT 25.3176;
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS longitude NUMERIC(10, 7) DEFAULT 82.9739;
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS map_x INTEGER DEFAULT 300;
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS map_y INTEGER DEFAULT 250;
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS battery_level INTEGER DEFAULT 85;
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS is_charging BOOLEAN DEFAULT false;
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS gps_accuracy NUMERIC(5, 2) DEFAULT 4.5;
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS speed_kmh NUMERIC(5, 2) DEFAULT 3.2;
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS heading NUMERIC(5, 2) DEFAULT 180;
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS today_distance_km NUMERIC(6, 2) DEFAULT 2.4;
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS doors_knocked INTEGER DEFAULT 0;
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS voters_surveyed INTEGER DEFAULT 0;
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS supporter_count INTEGER DEFAULT 0;
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS undecided_count INTEGER DEFAULT 0;
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS opposition_count INTEGER DEFAULT 0;
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS pamphlets_distributed INTEGER DEFAULT 0;
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS device_model VARCHAR(100) DEFAULT 'Campaign Tracker Pro';
+      ALTER TABLE volunteer_telemetries ADD COLUMN IF NOT EXISTS last_ping_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
+
       CREATE TABLE IF NOT EXISTS volunteer_location_breadcrumbs (
         id SERIAL PRIMARY KEY,
         volunteer_id VARCHAR(100) NOT NULL,
@@ -754,6 +834,14 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
         created_by VARCHAR(150) DEFAULT 'System Admin',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
+
+      ALTER TABLE voter_backups ADD COLUMN IF NOT EXISTS backup_code VARCHAR(100);
+      ALTER TABLE voter_backups ADD COLUMN IF NOT EXISTS file_name VARCHAR(255);
+      ALTER TABLE voter_backups ADD COLUMN IF NOT EXISTS format VARCHAR(20) DEFAULT 'csv';
+      ALTER TABLE voter_backups ADD COLUMN IF NOT EXISTS total_records INTEGER DEFAULT 0;
+      ALTER TABLE voter_backups ADD COLUMN IF NOT EXISTS constituency_scope VARCHAR(255) DEFAULT 'All';
+      ALTER TABLE voter_backups ADD COLUMN IF NOT EXISTS backup_date VARCHAR(50);
+      ALTER TABLE voter_backups ADD COLUMN IF NOT EXISTS meta JSONB DEFAULT '{}'::jsonb;
     `);
 
     // U. Leads, Volunteers, Projects, Services, Content
@@ -787,6 +875,12 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
         attendance_rate INTEGER DEFAULT 0,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
+
+      ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT true;
+      ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN DEFAULT false;
+      ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS kyc_status VARCHAR(50) DEFAULT 'verified';
+      ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT true;
+      ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS candidate_id VARCHAR(100);
 
       CREATE TABLE IF NOT EXISTS projects (
         id SERIAL PRIMARY KEY,
@@ -946,6 +1040,8 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
         returning_officer_designation VARCHAR(150) DEFAULT 'District Magistrate / Collector',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
       );
+
+      ALTER TABLE electoral_pcs ADD COLUMN IF NOT EXISTS total_acs INTEGER DEFAULT 5;
 
       CREATE TABLE IF NOT EXISTS electoral_acs (
         id SERIAL PRIMARY KEY,
@@ -1126,6 +1222,14 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
         tasks_completed INTEGER DEFAULT 0,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
       );
+
+      ALTER TABLE campaign_managers ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT true;
+      ALTER TABLE campaign_managers ADD COLUMN IF NOT EXISTS candidate_id VARCHAR(100);
+      ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT true;
+      ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS candidate_id VARCHAR(100);
+      ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'active';
+      ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT true;
+      ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS candidate_id VARCHAR(100);
 
       CREATE TABLE IF NOT EXISTS scoped_tasks (
         id VARCHAR(100) PRIMARY KEY,
