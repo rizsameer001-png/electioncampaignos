@@ -41,6 +41,7 @@ export default defineConfig(() => {
       allowedHosts: [
         'voterise.in',
         'www.voterise.in',
+        'electioncampaignos.onrender.com',
       ],
 
       hmr: process.env.DISABLE_HMR !== 'true',
