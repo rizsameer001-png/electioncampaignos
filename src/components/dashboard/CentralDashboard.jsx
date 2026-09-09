@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import {
@@ -20,7 +20,8 @@ import {
   Plus,
   Target,
   ShieldCheck,
-  ChevronRight
+  ChevronRight,
+  AlertCircle
 } from 'lucide-react';
 import { KpiMetricCards } from './kpi/KpiMetricCards.jsx';
 import { VolunteerSignupsSection } from './kpi/VolunteerSignupsSection.jsx';
@@ -32,7 +33,46 @@ import {
   ScheduleEventModal,
   ExportKpiModal
 } from './kpi/KpiActionModals.jsx';
-import { INITIAL_KPI_SUMMARY } from '../../data/campaignKpiData.js';
+import { getCampaignPerformanceApi } from '../../services/candidateDashboardService.js';
+
+const EMPTY_KPI_SUMMARY = {
+  volunteers: {
+    totalRegistered: 0,
+    newThisWeek: 0,
+    targetSignups: 500,
+    boothAssignedPercent: 0,
+    boothAssignedCount: 0,
+    verifiedPercent: 0,
+    dailyAverage: 0,
+    activeCount: 0
+  },
+  voterOutreach: {
+    percentCompleted: 0,
+    totalContacted: 0,
+    contactedThisWeek: 0,
+    targetGoal: 5000,
+    favorableSentimentPercent: 72,
+    totalHouseholdsVisited: 0,
+    overallCoveragePercent: 0
+  },
+  events: {
+    completedCount: 0,
+    totalScheduled: 0,
+    upcomingCount: 0,
+    completionRatePercent: 0,
+    totalAttendance: 0,
+    pledgeCardsCollected: 0,
+    averageAttendancePerEvent: 0
+  },
+  campaignVelocity: {
+    daysToPolling: 18,
+    compositeIndex: 0,
+    boothsCovered: 0,
+    totalBooths: 384,
+    boothCoveragePercent: 0,
+    pollingDate: 'T-18 Days to Polling'
+  }
+};
 
 export const CentralDashboard = ({
   candidate: propCandidate,
@@ -44,6 +84,7 @@ export const CentralDashboard = ({
 
   // Candidate identity fallback
   const candidate = propCandidate || {
+    id: currentUser?.candidateId || currentUser?.id || 'cand-001',
     name: currentUser?.name || 'Dr. Ananya Verma',
     party: currentUser?.party || 'Aam Aadmi Party (AAP)',
     partyShort: 'AAP',
@@ -60,8 +101,9 @@ export const CentralDashboard = ({
     voterCount: 284000
   };
 
-  // State
-  const [kpiSummary, setKpiSummary] = useState(INITIAL_KPI_SUMMARY);
+  // State initialized with safe empty schema
+  const [kpiSummary, setKpiSummary] = useState(EMPTY_KPI_SUMMARY);
+  const [isLoading, setIsLoading] = useState(true);
   const [activeSection, setActiveSection] = useState('all'); // 'all', 'volunteers', 'outreach', 'events'
   const [timeHorizon, setTimeHorizon] = useState('7d'); // 'today', '7d', '30d', 'all'
   const [selectedZone, setSelectedZone] = useState('all');
@@ -74,30 +116,58 @@ export const CentralDashboard = ({
   const [isScheduleEventOpen, setIsScheduleEventOpen] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
-  // Manual refresh action
-  const handleRefreshData = () => {
-    setIsRefreshing(true);
-    setTimeout(() => {
-      setIsRefreshing(false);
-      setLastRefreshedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-      if (addToast) {
-        addToast('High-level campaign KPIs synchronized with latest ground telemetry.', 'success');
+  // Fetch server-authoritative campaign performance from PostgreSQL
+  const fetchPerformanceData = useCallback(async () => {
+    const candidateId = candidate?.id || candidate?.candidateId || currentUser?.candidateId || currentUser?.id;
+    if (!candidateId) return;
+
+    try {
+      const liveData = await getCampaignPerformanceApi(candidateId);
+      if (liveData) {
+        setKpiSummary(liveData);
+        setLastRefreshedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
       }
-    }, 600);
+    } catch (err) {
+      console.warn('[CentralDashboard] Error loading live performance data:', err.message);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [candidate?.id, candidate?.candidateId, currentUser?.candidateId, currentUser?.id]);
+
+  useEffect(() => {
+    fetchPerformanceData();
+  }, [fetchPerformanceData]);
+
+  // Manual refresh action
+  const handleRefreshData = async () => {
+    setIsRefreshing(true);
+    try {
+      await fetchPerformanceData();
+      if (addToast) {
+        addToast('Campaign KPIs synchronized with latest live PostgreSQL telemetry.', 'success');
+      }
+    } catch (err) {
+      if (addToast) {
+        addToast('Telemetry synchronization error. Please check network connection.', 'error');
+      }
+    } finally {
+      setIsRefreshing(false);
+    }
   };
 
   // Handle Save New Volunteer
   const handleSaveVolunteer = (newVol) => {
     setKpiSummary((prev) => {
-      const updatedTotal = prev.volunteers.totalRegistered + 1;
-      const updatedWeek = prev.volunteers.newThisWeek + 1;
+      const vol = prev.volunteers || {};
+      const updatedTotal = (Number(vol.totalRegistered) || 0) + 1;
+      const updatedWeek = (Number(vol.newThisWeek) || 0) + 1;
       return {
         ...prev,
         volunteers: {
-          ...prev.volunteers,
+          ...vol,
           totalRegistered: updatedTotal,
           newThisWeek: updatedWeek,
-          boothAssignedCount: prev.volunteers.boothAssignedCount + 1
+          boothAssignedCount: (Number(vol.boothAssignedCount) || 0) + 1
         }
       };
     });
@@ -109,14 +179,16 @@ export const CentralDashboard = ({
   // Handle Save Voter Outreach
   const handleSaveOutreach = (data) => {
     setKpiSummary((prev) => {
-      const newContacted = prev.voterOutreach.totalContacted + data.contactedCount;
-      const newPct = Math.min(100, Math.round((newContacted / prev.voterOutreach.targetGoal) * 100));
+      const outreach = prev.voterOutreach || {};
+      const newContacted = (Number(outreach.totalContacted) || 0) + data.contactedCount;
+      const target = Number(outreach.targetGoal) || 5000;
+      const newPct = target > 0 ? Math.min(100, Math.round((newContacted / target) * 100)) : 0;
       return {
         ...prev,
         voterOutreach: {
-          ...prev.voterOutreach,
+          ...outreach,
           totalContacted: newContacted,
-          contactedThisWeek: prev.voterOutreach.contactedThisWeek + data.contactedCount,
+          contactedThisWeek: (Number(outreach.contactedThisWeek) || 0) + data.contactedCount,
           percentCompleted: newPct
         }
       };
@@ -129,12 +201,13 @@ export const CentralDashboard = ({
   // Handle Schedule Event
   const handleSaveEvent = (newEvent) => {
     setKpiSummary((prev) => {
+      const ev = prev.events || {};
       return {
         ...prev,
         events: {
-          ...prev.events,
-          totalScheduled: prev.events.totalScheduled + 1,
-          upcomingCount: prev.events.upcomingCount + 1
+          ...ev,
+          totalScheduled: (Number(ev.totalScheduled) || 0) + 1,
+          upcomingCount: (Number(ev.upcomingCount) || 0) + 1
         }
       };
     });
@@ -142,6 +215,12 @@ export const CentralDashboard = ({
       addToast(`Campaign program "${newEvent.title}" scheduled for ${newEvent.date}.`, 'success');
     }
   };
+
+  const isDbEmpty =
+    !isLoading &&
+    (Number(kpiSummary?.volunteers?.totalRegistered) || 0) === 0 &&
+    (Number(kpiSummary?.voterOutreach?.totalContacted) || 0) === 0 &&
+    (Number(kpiSummary?.events?.completedCount) || 0) === 0;
 
   return (
     <div className="space-y-6 pb-12" id="central-campaign-dashboard-root">
@@ -157,8 +236,8 @@ export const CentralDashboard = ({
                 Central Campaign KPI Dashboard
               </h1>
               <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>Live Ground Telemetry</span>
+                <span className={`w-2 h-2 rounded-full ${isLoading ? 'bg-amber-500 animate-spin' : 'bg-emerald-500 animate-pulse'}`} />
+                <span>{isLoading ? 'Connecting to PostgreSQL...' : 'Live PostgreSQL Telemetry'}</span>
               </span>
             </div>
 
@@ -258,15 +337,48 @@ export const CentralDashboard = ({
             </span>
             <button
               onClick={handleRefreshData}
-              disabled={isRefreshing}
+              disabled={isRefreshing || isLoading}
               className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 transition-all text-slate-600 cursor-pointer"
               title="Refresh Telemetry Sync"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-blue-600' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing || isLoading ? 'animate-spin text-blue-600' : ''}`} />
             </button>
           </div>
         </div>
       </div>
+
+      {/* Database Empty State Banner */}
+      {isDbEmpty && (
+        <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 text-slate-800 shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 animate-card-entrance" id="kpi-empty-state-banner">
+          <div className="flex items-start space-x-3 text-left">
+            <div className="w-9 h-9 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0 mt-0.5">
+              <Radio className="w-5 h-5 animate-pulse text-blue-600" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="text-sm font-bold text-slate-900">
+                PostgreSQL Live Telemetry Active: Awaiting Field Records
+              </h3>
+              <p className="text-xs text-slate-600 leading-relaxed max-w-2xl">
+                Connected to candidate-scoped database tables. No volunteers, outreach touches, or completed events have been recorded for <strong className="text-slate-800">{candidate.name}</strong> yet. Use the action buttons above to log field contacts, register new volunteers, or schedule events.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center space-x-2 shrink-0">
+            <button
+              onClick={() => setIsRegisterVolunteerOpen(true)}
+              className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
+            >
+              Add Volunteer
+            </button>
+            <button
+              onClick={() => setIsLogOutreachOpen(true)}
+              className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
+            >
+              Log Outreach
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 2. Top-Level Executive KPI Summary Metric Cards */}
       <KpiMetricCards
@@ -300,7 +412,7 @@ export const CentralDashboard = ({
           }`}
         >
           <Users className="w-4 h-4" />
-          <span>Volunteer Sign-Ups ({kpiSummary.volunteers.totalRegistered.toLocaleString()})</span>
+          <span>Volunteer Sign-Ups ({(Number(kpiSummary?.volunteers?.totalRegistered) || 0).toLocaleString()})</span>
         </button>
 
         <button
@@ -312,7 +424,7 @@ export const CentralDashboard = ({
           }`}
         >
           <Footprints className="w-4 h-4" />
-          <span>Voter Outreach ({kpiSummary.voterOutreach.percentCompleted}%)</span>
+          <span>Voter Outreach ({Number(kpiSummary?.voterOutreach?.percentCompleted) || 0}%)</span>
         </button>
 
         <button
@@ -324,7 +436,7 @@ export const CentralDashboard = ({
           }`}
         >
           <Calendar className="w-4 h-4" />
-          <span>Campaign Events ({kpiSummary.events.completedCount}/{kpiSummary.events.totalScheduled})</span>
+          <span>Campaign Events ({Number(kpiSummary?.events?.completedCount) || 0}/{Number(kpiSummary?.events?.totalScheduled) || 0})</span>
         </button>
       </div>
 
@@ -338,7 +450,7 @@ export const CentralDashboard = ({
 
       {(activeSection === 'all' || activeSection === 'outreach') && (
         <VoterOutreachSection
-          onOpenLogOutreachModal={() => setIsLogOutreachOpen(true)}
+          onOpenLogOutreachModal={() => setIsLogOutreachOpen(false)}
         />
       )}
 
@@ -378,3 +490,4 @@ export const CentralDashboard = ({
 };
 
 export default CentralDashboard;
+

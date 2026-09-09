@@ -894,3 +894,126 @@ export const applyAIRecommendedAction = (candidateId, weakAreaId) => {
 
   return { success: true, message: `Action "${insight.title}" successfully applied.` };
 };
+
+// ==========================================
+// Phase 4E: Live Campaign Performance & Telemetry APIs
+// ==========================================
+
+const getPerformanceAuthHeaders = (candidateId) => {
+  const token =
+    localStorage.getItem('campaign_os_token') ||
+    localStorage.getItem('auth_token') ||
+    `jwt-candidate-${btoa(
+      JSON.stringify({
+        userId: candidateId || 'cand-001',
+        role: 'candidate',
+        candidateId: candidateId || 'cand-001'
+      })
+    )}`;
+  return {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${token}`
+  };
+};
+
+/**
+ * Fetch server-authoritative live campaign KPIs from PostgreSQL
+ */
+export const getCampaignPerformanceApi = async (candidateId, campaignId) => {
+  try {
+    const params = new URLSearchParams();
+    if (candidateId) params.append('candidateId', candidateId);
+    if (campaignId) params.append('campaignId', campaignId);
+
+    const res = await fetch(`/api/performance/campaign?${params.toString()}`, {
+      headers: getPerformanceAuthHeaders(candidateId)
+    });
+    if (!res.ok) throw new Error(`HTTP error ${res.status}`);
+    const data = await res.json();
+    return data.success ? data.data : null;
+  } catch (err) {
+    console.warn('[Performance API] Failed to fetch live campaign KPIs:', err.message);
+    return null;
+  }
+};
+
+/**
+ * Fetch individual volunteer task and attendance performance from PostgreSQL
+ */
+export const getVolunteerPerformanceApi = async (candidateId) => {
+  try {
+    const params = new URLSearchParams();
+    if (candidateId) params.append('candidateId', candidateId);
+
+    const res = await fetch(`/api/performance/volunteers?${params.toString()}`, {
+      headers: getPerformanceAuthHeaders(candidateId)
+    });
+    if (!res.ok) throw new Error(`HTTP error ${res.status}`);
+    const data = await res.json();
+    return data.success ? data.data : [];
+  } catch (err) {
+    console.warn('[Performance API] Failed to fetch volunteer performance:', err.message);
+    return [];
+  }
+};
+
+/**
+ * Fetch team and cluster operational metrics from PostgreSQL
+ */
+export const getTeamPerformanceApi = async (candidateId) => {
+  try {
+    const params = new URLSearchParams();
+    if (candidateId) params.append('candidateId', candidateId);
+
+    const res = await fetch(`/api/performance/teams?${params.toString()}`, {
+      headers: getPerformanceAuthHeaders(candidateId)
+    });
+    if (!res.ok) throw new Error(`HTTP error ${res.status}`);
+    const data = await res.json();
+    return data.success ? data.data : [];
+  } catch (err) {
+    console.warn('[Performance API] Failed to fetch team performance:', err.message);
+    return [];
+  }
+};
+
+/**
+ * Fetch campaign manager supervision performance from PostgreSQL
+ */
+export const getManagerPerformanceApi = async (candidateId) => {
+  try {
+    const params = new URLSearchParams();
+    if (candidateId) params.append('candidateId', candidateId);
+
+    const res = await fetch(`/api/performance/managers?${params.toString()}`, {
+      headers: getPerformanceAuthHeaders(candidateId)
+    });
+    if (!res.ok) throw new Error(`HTTP error ${res.status}`);
+    const data = await res.json();
+    return data.success ? data.data : [];
+  } catch (err) {
+    console.warn('[Performance API] Failed to fetch manager performance:', err.message);
+    return [];
+  }
+};
+
+/**
+ * Fetch 7-day attendance trends from PostgreSQL
+ */
+export const getPerformanceTrendsApi = async (candidateId) => {
+  try {
+    const params = new URLSearchParams();
+    if (candidateId) params.append('candidateId', candidateId);
+
+    const res = await fetch(`/api/performance/trends?${params.toString()}`, {
+      headers: getPerformanceAuthHeaders(candidateId)
+    });
+    if (!res.ok) throw new Error(`HTTP error ${res.status}`);
+    const data = await res.json();
+    return data.success ? data.data : [];
+  } catch (err) {
+    console.warn('[Performance API] Failed to fetch performance trends:', err.message);
+    return [];
+  }
+};
+

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Map,
   ChevronDown,
@@ -12,9 +12,10 @@ import {
   Calendar,
   ArrowUpRight
 } from 'lucide-react';
-import { INITIAL_KPI_SUMMARY } from '../../data/campaignKpiData.js';
+import { getCampaignPerformanceApi } from '../../services/candidateDashboardService.js';
 
 import { CandidateIdentityHeader } from './CandidateIdentityHeader.jsx';
+import { CommandCenterKpis } from './CommandCenterKpis.jsx';
 import { CandidateConstituencyOverview } from './CandidateConstituencyOverview.jsx';
 import { CandidateManagerPerformance } from './CandidateManagerPerformance.jsx';
 import { CandidateVolunteerForce } from './CandidateVolunteerForce.jsx';
@@ -47,6 +48,54 @@ export const CandidateOverviewTab = ({
 }) => {
   const [showLiveMap, setShowLiveMap] = useState(false);
   const [selectedVolunteer, setSelectedVolunteer] = useState(null);
+  const [liveKpiData, setLiveKpiData] = useState(null);
+  const [isLoadingKpis, setIsLoadingKpis] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState('Just now');
+
+  const fetchLiveKpis = useCallback(async () => {
+    const candidateId = candidate?.id || candidate?.candidateId;
+    if (!candidateId) return;
+
+    setIsLoadingKpis(true);
+    try {
+      const data = await getCampaignPerformanceApi(candidateId);
+      if (data) {
+        setLiveKpiData(data);
+        setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      }
+    } catch (err) {
+      console.warn('[CandidateOverview] Live KPI fetch warning:', err.message);
+    } finally {
+      setIsLoadingKpis(false);
+    }
+  }, [candidate?.id, candidate?.candidateId]);
+
+  useEffect(() => {
+    fetchLiveKpis();
+  }, [fetchLiveKpis]);
+
+  // Derive metrics safely from live PostgreSQL data
+  const volunteers = liveKpiData?.volunteers || {};
+  const voterOutreach = liveKpiData?.voterOutreach || {};
+  const events = liveKpiData?.events || {};
+  const velocity = liveKpiData?.campaignVelocity || {};
+
+  const totalRegisteredVolunteers = Number(volunteers.totalRegistered) || 0;
+  const targetSignups = Number(volunteers.targetSignups) || 0;
+  const newVolunteersThisWeek = Number(volunteers.newThisWeek) || 0;
+  const volunteerProgress = targetSignups > 0 ? Math.min(100, Math.round((totalRegisteredVolunteers / targetSignups) * 100)) : 0;
+  const boothAssignedPercent = Number(volunteers.boothAssignedPercent) || 0;
+
+  const totalContactedVoters = Number(voterOutreach.totalContacted) || 0;
+  const targetGoalVoters = Number(voterOutreach.targetGoal) || 0;
+  const outreachCompletedPercent = Number(voterOutreach.percentCompleted) || (targetGoalVoters > 0 ? Math.min(100, Math.round((totalContactedVoters / targetGoalVoters) * 100)) : 0);
+  const favorableSentiment = Number(voterOutreach.favorableSentimentPercent) || 0;
+
+  const completedEventsCount = Number(events.completedCount) || 0;
+  const totalScheduledEvents = Number(events.totalScheduled) || 0;
+  const upcomingEventsCount = Number(events.upcomingCount) || 0;
+  const eventCompletionRate = Number(events.completionRatePercent) || (totalScheduledEvents > 0 ? Math.min(100, Math.round((completedEventsCount / totalScheduledEvents) * 100)) : 0);
+  const totalAttendance = Number(events.totalAttendance) || 0;
 
   return (
     <div className="space-y-6" id="candidate-personalized-dashboard-root">
@@ -60,63 +109,91 @@ export const CandidateOverviewTab = ({
         />
       </div>
 
-      {/* Central Campaign KPI Quick Glance Widget */}
+      {/* 2. Candidate Command Center Live 6-Pillar Telemetry Grid */}
+      <div className="animate-card-entrance animation-delay-75" id="command-center-live-kpis-wrapper">
+        <CommandCenterKpis
+          candidate={candidate}
+          constituency={constituency}
+          managers={managers}
+          personalTasks={personalTasks}
+          cmTasks={cmTasks}
+          surveyData={surveyData}
+          liveMetrics={liveKpiData}
+          onNavigateTab={onNavigateTab}
+        />
+      </div>
+
+      {/* 3. Central Campaign KPI Quick Glance Widget */}
       <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 rounded-2xl p-5 sm:p-6 text-white shadow-md border border-slate-700/60 animate-card-entrance animation-delay-75" id="campaign-kpi-glance-widget">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-700/70 pb-4 mb-4">
           <div className="space-y-1">
             <div className="flex items-center space-x-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span className="text-[11px] font-black uppercase tracking-widest text-emerald-400">Live Campaign Telemetry</span>
+              <span className={`w-2 h-2 rounded-full ${isLoadingKpis ? 'bg-amber-400 animate-spin' : 'bg-emerald-400 animate-pulse'}`} />
+              <span className="text-[11px] font-black uppercase tracking-widest text-emerald-400">
+                {liveKpiData ? 'PostgreSQL Live Telemetry Connected' : 'Connecting to Live Database...'}
+              </span>
               <span className="text-slate-500">•</span>
-              <span className="text-xs text-slate-300 font-medium">T-18 Days to Polling</span>
+              <span className="text-xs text-slate-300 font-medium">Synced: {lastSyncedAt}</span>
             </div>
             <h2 className="text-lg sm:text-xl font-black text-white tracking-tight">
-              High-Level Campaign Performance KPIs
+              Strategic Campaign Performance KPIs
             </h2>
           </div>
 
-          <button
-            onClick={() => onNavigateTab && onNavigateTab('kpis')}
-            className="flex items-center space-x-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-all shadow-sm shrink-0 cursor-pointer self-start sm:self-auto"
-            id="btn-goto-full-kpi-dashboard"
-          >
-            <BarChart3 className="w-4 h-4" />
-            <span>Open Central KPI Dashboard</span>
-            <ArrowUpRight className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center space-x-2 self-start sm:self-auto">
+            <button
+              onClick={fetchLiveKpis}
+              disabled={isLoadingKpis}
+              className="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white transition-all border border-slate-700/80 cursor-pointer"
+              title="Refresh Live Telemetry"
+              id="btn-refresh-live-kpis"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingKpis ? 'animate-spin text-blue-400' : ''}`} />
+            </button>
+
+            <button
+              onClick={() => onNavigateTab && onNavigateTab('kpis')}
+              className="flex items-center space-x-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-all shadow-sm shrink-0 cursor-pointer"
+              id="btn-goto-full-kpi-dashboard"
+            >
+              <BarChart3 className="w-4 h-4" />
+              <span>Open Central KPI Dashboard</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           {/* KPI 1: Volunteer Sign-Ups */}
           <div
             onClick={() => onNavigateTab && onNavigateTab('kpis')}
-            className="bg-white/5 hover:bg-white/10 transition-all rounded-xl p-4 border border-white/10 cursor-pointer space-y-2"
+            className="bg-white/5 hover:bg-white/10 transition-all rounded-xl p-4 border border-white/10 cursor-pointer space-y-2 text-left"
           >
             <div className="flex items-center justify-between text-xs text-slate-300">
               <span className="font-bold flex items-center space-x-1.5 text-blue-400">
                 <Users className="w-4 h-4" />
-                <span>Volunteer Sign-Ups</span>
+                <span>Volunteer Force</span>
               </span>
               <span className="text-[11px] font-bold text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded-full border border-emerald-800/40">
-                +{INITIAL_KPI_SUMMARY.volunteers.newThisWeek} this week
+                {newVolunteersThisWeek > 0 ? `+${newVolunteersThisWeek} this week` : 'Live Count'}
               </span>
             </div>
             <div className="flex items-baseline space-x-2">
               <span className="text-2xl font-black text-white tracking-tight">
-                {INITIAL_KPI_SUMMARY.volunteers.totalRegistered.toLocaleString()}
+                {totalRegisteredVolunteers.toLocaleString()}
               </span>
               <span className="text-xs text-slate-400">
-                / {INITIAL_KPI_SUMMARY.volunteers.targetSignups.toLocaleString()} Target
+                {targetSignups > 0 ? `/ ${targetSignups.toLocaleString()} Target` : 'Volunteers Registered'}
               </span>
             </div>
             <div className="w-full bg-slate-700/60 h-1.5 rounded-full overflow-hidden">
               <div
-                className="h-full bg-blue-500 rounded-full"
-                style={{ width: `${Math.round((INITIAL_KPI_SUMMARY.volunteers.totalRegistered / INITIAL_KPI_SUMMARY.volunteers.targetSignups) * 100)}%` }}
+                className="h-full bg-blue-500 rounded-full transition-all"
+                style={{ width: `${volunteerProgress}%` }}
               />
             </div>
             <div className="text-[11px] text-slate-400 flex justify-between pt-1">
-              <span>Booth Assigned: {INITIAL_KPI_SUMMARY.volunteers.boothAssignedPercent}%</span>
+              <span>Booth Assigned: {boothAssignedPercent}%</span>
               <span className="text-blue-300 font-semibold">Explore Force →</span>
             </div>
           </div>
@@ -124,7 +201,7 @@ export const CandidateOverviewTab = ({
           {/* KPI 2: Voter Outreach Progress */}
           <div
             onClick={() => onNavigateTab && onNavigateTab('kpis')}
-            className="bg-white/5 hover:bg-white/10 transition-all rounded-xl p-4 border border-white/10 cursor-pointer space-y-2"
+            className="bg-white/5 hover:bg-white/10 transition-all rounded-xl p-4 border border-white/10 cursor-pointer space-y-2 text-left"
           >
             <div className="flex items-center justify-between text-xs text-slate-300">
               <span className="font-bold flex items-center space-x-1.5 text-emerald-400">
@@ -132,25 +209,25 @@ export const CandidateOverviewTab = ({
                 <span>Voter Outreach</span>
               </span>
               <span className="text-[11px] font-bold text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded-full border border-emerald-800/40">
-                {INITIAL_KPI_SUMMARY.voterOutreach.percentCompleted}% of goal
+                {outreachCompletedPercent}% of goal
               </span>
             </div>
             <div className="flex items-baseline space-x-2">
               <span className="text-2xl font-black text-white tracking-tight">
-                {INITIAL_KPI_SUMMARY.voterOutreach.totalContacted.toLocaleString()}
+                {totalContactedVoters.toLocaleString()}
               </span>
               <span className="text-xs text-slate-400">
-                / {INITIAL_KPI_SUMMARY.voterOutreach.targetGoal.toLocaleString()} Target
+                {targetGoalVoters > 0 ? `/ ${targetGoalVoters.toLocaleString()} Target` : 'Voters Contacted'}
               </span>
             </div>
             <div className="w-full bg-slate-700/60 h-1.5 rounded-full overflow-hidden">
               <div
-                className="h-full bg-emerald-500 rounded-full"
-                style={{ width: `${INITIAL_KPI_SUMMARY.voterOutreach.percentCompleted}%` }}
+                className="h-full bg-emerald-500 rounded-full transition-all"
+                style={{ width: `${outreachCompletedPercent}%` }}
               />
             </div>
             <div className="text-[11px] text-slate-400 flex justify-between pt-1">
-              <span>{INITIAL_KPI_SUMMARY.voterOutreach.favorableSentimentPercent}% Favorable Sentiment</span>
+              <span>{favorableSentiment > 0 ? `${favorableSentiment}% Favorable Sentiment` : 'Direct Canvassing'}</span>
               <span className="text-emerald-300 font-semibold">View Wards →</span>
             </div>
           </div>
@@ -158,33 +235,35 @@ export const CandidateOverviewTab = ({
           {/* KPI 3: Event Counts */}
           <div
             onClick={() => onNavigateTab && onNavigateTab('kpis')}
-            className="bg-white/5 hover:bg-white/10 transition-all rounded-xl p-4 border border-white/10 cursor-pointer space-y-2"
+            className="bg-white/5 hover:bg-white/10 transition-all rounded-xl p-4 border border-white/10 cursor-pointer space-y-2 text-left"
           >
             <div className="flex items-center justify-between text-xs text-slate-300">
               <span className="font-bold flex items-center space-x-1.5 text-purple-400">
                 <Calendar className="w-4 h-4" />
-                <span>Event Counts & Turnout</span>
+                <span>Campaign Events</span>
               </span>
               <span className="text-[11px] font-bold text-purple-300 bg-purple-950/60 px-2 py-0.5 rounded-full border border-purple-800/40">
-                {INITIAL_KPI_SUMMARY.events.completedCount} Completed
+                {completedEventsCount} Completed
               </span>
             </div>
             <div className="flex items-baseline space-x-2">
               <span className="text-2xl font-black text-white tracking-tight">
-                {INITIAL_KPI_SUMMARY.events.completedCount} / {INITIAL_KPI_SUMMARY.events.totalScheduled}
+                {completedEventsCount} / {totalScheduledEvents}
               </span>
               <span className="text-xs text-slate-400">
-                ({INITIAL_KPI_SUMMARY.events.upcomingCount} Upcoming)
+                ({upcomingEventsCount} Upcoming)
               </span>
             </div>
             <div className="w-full bg-slate-700/60 h-1.5 rounded-full overflow-hidden">
               <div
-                className="h-full bg-purple-500 rounded-full"
-                style={{ width: `${Math.round(INITIAL_KPI_SUMMARY.events.completionRatePercent)}%` }}
+                className="h-full bg-purple-500 rounded-full transition-all"
+                style={{ width: `${eventCompletionRate}%` }}
               />
             </div>
             <div className="text-[11px] text-slate-400 flex justify-between pt-1">
-              <span>{(INITIAL_KPI_SUMMARY.events.totalAttendance / 1000).toFixed(1)}k Total Citizens</span>
+              <span>
+                {totalAttendance >= 1000 ? `${(totalAttendance / 1000).toFixed(1)}k Total Citizens` : `${totalAttendance} Citizens Reached`}
+              </span>
               <span className="text-purple-300 font-semibold">Event Schedule →</span>
             </div>
           </div>

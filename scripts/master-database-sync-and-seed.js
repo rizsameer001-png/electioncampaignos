@@ -6,6 +6,7 @@
 
 import pg from 'pg';
 import dotenv from 'dotenv';
+import bcrypt from 'bcryptjs';
 
 dotenv.config();
 
@@ -114,10 +115,26 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
         constituency_name VARCHAR(150),
         booth_number INTEGER,
         status VARCHAR(50) DEFAULT 'active' NOT NULL,
+        password_hash VARCHAR(255),
+        user_code VARCHAR(50),
+        party_affiliation VARCHAR(150),
+        state VARCHAR(100) DEFAULT 'Uttar Pradesh',
+        assigned_candidate_id VARCHAR(100),
+        assigned_candidate_name VARCHAR(255),
+        bio TEXT,
+        social_media_links JSONB DEFAULT '{}'::jsonb,
         last_login_at TIMESTAMP,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
       );
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash VARCHAR(255);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS user_code VARCHAR(50);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS party_affiliation VARCHAR(150);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS state VARCHAR(100) DEFAULT 'Uttar Pradesh';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS assigned_candidate_id VARCHAR(100);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS assigned_candidate_name VARCHAR(255);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS social_media_links JSONB DEFAULT '{}'::jsonb;
     `);
 
     // E. Campaign Settings Table
@@ -1282,6 +1299,51 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
     // ------------------------------------------------------------------------
     // 2. SEED EMPTY TABLES
     // ------------------------------------------------------------------------
+
+    // 0. Seed Roles Table
+    console.log('🌱 Seeding & Verifying Roles table...');
+    await client.query(`
+      INSERT INTO roles (id, code, name, description, permissions)
+      VALUES
+      (1, 'super_admin', 'Super Admin HQ', 'Full system control across all campaigns and candidates', '["all", "manage_system", "manage_candidates", "view_audit_logs"]'::jsonb),
+      (2, 'admin', 'Campaign Admin', 'Manages candidate campaign operations, volunteers, and budget', '["manage_campaign", "manage_volunteers", "manage_booths", "view_financials"]'::jsonb),
+      (3, 'candidate', 'Candidate', 'Views analytics, speeches, strategy insights, and public sentiment', '["view_analytics", "generate_speech", "view_strategy", "readiness_score"]'::jsonb),
+      (4, 'volunteer', 'Ground Volunteer', 'Ground booth worker updating voter responses and tasks', '["update_voters", "complete_tasks", "check_in_gps"]'::jsonb),
+      (5, 'public', 'Public Citizen / Supporter', 'Access to candidate manifesto, public updates, and feedback', '["view_public", "submit_lead"]'::jsonb)
+      ON CONFLICT (code) DO UPDATE SET 
+        name = EXCLUDED.name, 
+        description = EXCLUDED.description, 
+        permissions = EXCLUDED.permissions;
+    `);
+
+    // 0.1 Seed Users Table (Super Admin, Campaign Admin, Candidate, Volunteers)
+    console.log('🌱 Seeding & Verifying Users table with active credentials (Password@123)...');
+    const defaultPasswordHash = bcrypt.hashSync('Password@123', 10);
+
+    await client.query(`
+      INSERT INTO users (name, email, phone, role, role_id, constituency_name, party_affiliation, status, password_hash)
+      VALUES
+      ('Super Admin HQ', 'superadmin@aielection.in', '+919876543210', 'super_admin', 1, 'National HQ', 'Non-Partisan System Admin', 'active', $1),
+      ('Rajesh Sharma (Admin)', 'admin@aielection.in', '+919876543211', 'admin', 2, 'Varanasi', 'Independent / Progressive Front', 'active', $1),
+      ('Amit Verma (Admin)', 'amit.v@election.in', '+919876543212', 'admin', 2, 'Varanasi', 'Independent / Progressive Front', 'active', $1),
+      ('Vikram Malhotra (General Admin)', 'vikram.m@election.in', '+919876543213', 'admin', 2, 'Varanasi', 'Independent / Progressive Front', 'active', $1),
+      ('Dr. Ananya Verma', 'ananya.verma@campaign.in', '+919811223344', 'candidate', 3, 'Varanasi', 'Independent / Progressive Front', 'active', $1),
+      ('Aarav Kumar', 'aarav.vns@volunteers.in', '+919988776655', 'volunteer', 4, 'Varanasi', 'Independent / Progressive Front', 'active', $1),
+      ('Priya Sharma', 'priya.s@volunteers.in', '+919876512345', 'volunteer', 4, 'Varanasi', 'Independent / Progressive Front', 'active', $1),
+      ('Mohd. Salim Ansari', 'salim.weaver@volunteers.in', '+919123456789', 'volunteer', 4, 'Varanasi', 'Independent / Progressive Front', 'active', $1),
+      ('Vikram Singh', 'vikram.singh@volunteers.in', '+919415099887', 'volunteer', 4, 'Varanasi', 'Independent / Progressive Front', 'active', $1),
+      ('Sunita Meena', 'sunita.m@volunteers.in', '+919811234567', 'volunteer', 4, 'Varanasi', 'Independent / Progressive Front', 'active', $1),
+      ('Citizen Demo User', 'public@aielection.in', '+919900112233', 'public', 5, 'Varanasi', 'None', 'active', $1)
+      ON CONFLICT (email) DO UPDATE SET 
+        role = EXCLUDED.role, 
+        role_id = EXCLUDED.role_id,
+        name = EXCLUDED.name, 
+        phone = EXCLUDED.phone,
+        constituency_name = EXCLUDED.constituency_name,
+        party_affiliation = EXCLUDED.party_affiliation,
+        status = 'active',
+        password_hash = COALESCE(users.password_hash, EXCLUDED.password_hash);
+    `, [defaultPasswordHash]);
 
     // 1. Seed CMS Blogs if empty
     const blogCount = await client.query('SELECT COUNT(*) FROM cms_blogs;');

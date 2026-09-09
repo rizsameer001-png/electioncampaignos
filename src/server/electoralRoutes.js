@@ -1933,8 +1933,13 @@ export function registerElectoralRoutes(app, pool) {
             joined_at VARCHAR(50) DEFAULT CURRENT_DATE::text,
             avatar TEXT,
             recent_logs JSONB DEFAULT '[]'::jsonb,
+            is_verified BOOLEAN DEFAULT false,
+            kyc_status VARCHAR(50) DEFAULT 'unverified',
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
           );
+
+          ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT false;
+          ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS kyc_status VARCHAR(50) DEFAULT 'unverified';
 
           CREATE TABLE IF NOT EXISTS volunteer_telemetries (
             id SERIAL PRIMARY KEY,

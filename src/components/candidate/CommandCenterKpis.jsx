@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Users,
   ShieldCheck,
@@ -12,8 +12,10 @@ import {
   AlertTriangle,
   Flame,
   Layers,
-  MapPin
+  MapPin,
+  RefreshCw
 } from 'lucide-react';
+import { getCampaignPerformanceApi } from '../../services/candidateDashboardService.js';
 
 export const CommandCenterKpis = ({
   candidate,
@@ -22,68 +24,126 @@ export const CommandCenterKpis = ({
   personalTasks = [],
   cmTasks = [],
   surveyData,
+  liveMetrics: externalLiveMetrics,
   onNavigateTab
 }) => {
-  const totalVolunteers = 5240;
-  const activeVolunteers = 4180;
-  const onlineVolunteers = 94;
+  const [internalLiveMetrics, setInternalLiveMetrics] = useState(null);
+  const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    let isMounted = true;
+    if (externalLiveMetrics) {
+      setInternalLiveMetrics(externalLiveMetrics);
+      return;
+    }
+
+    const candidateId = candidate?.id || candidate?.candidateId;
+    if (candidateId) {
+      setLoading(true);
+      getCampaignPerformanceApi(candidateId)
+        .then((data) => {
+          if (isMounted && data) {
+            setInternalLiveMetrics(data);
+          }
+        })
+        .catch((err) => {
+          console.warn('[CommandCenterKpis] Error fetching telemetry:', err);
+        })
+        .finally(() => {
+          if (isMounted) setLoading(false);
+        });
+    }
+
+    return () => {
+      isMounted = false;
+    };
+  }, [candidate?.id, candidate?.candidateId, externalLiveMetrics]);
+
+  const metrics = externalLiveMetrics || internalLiveMetrics || {};
+  const volunteersData = metrics.volunteers || {};
+  const metricsData = metrics.metrics || {};
+  const managersData = metrics.managers || {};
+  const fieldActivityData = metrics.fieldActivity || {};
+  const voterOutreachData = metrics.voterOutreach || {};
+
+  // 1. Volunteers
+  const totalVolunteers = Number(volunteersData.totalRegistered) || 0;
+  const activeVolunteers = Number(volunteersData.activeCount) || 0;
+  const onlineVolunteers = Number(fieldActivityData.onlineVolunteers) || 0;
+  const volunteerProgress = totalVolunteers > 0 ? Math.min(100, Math.round((activeVolunteers / totalVolunteers) * 100)) : 0;
+
+  // 2. Field Teams
+  const totalTeams = Number(metricsData.teamTotal) || 0;
+  const activeTeams = Number(metricsData.teamActive) || 0;
+  const teamMobilization = Number(metricsData.teamMobilizationRate) || (totalTeams > 0 ? Math.min(100, Math.round((activeTeams / totalTeams) * 100)) : 0);
+
+  // 3. Campaign Managers
+  const totalManagers = Number(managersData.totalManagers) || (Array.isArray(managers) ? managers.length : 0);
+  const activeManagers = Number(managersData.activeManagers) || (Array.isArray(managers) ? managers.filter((m) => m.status === 'Active').length : 0);
+  const managerHealth = totalManagers > 0 ? Math.min(100, Math.round((activeManagers / totalManagers) * 100)) : 0;
+
+  // 4. Tasks
+  const totalTasks = Number(metricsData.tasksTotal) || (personalTasks.length + cmTasks.length);
+  const completedTasks = Number(metricsData.tasksCompleted) || (personalTasks.filter((t) => t.status === 'Completed').length + cmTasks.filter((t) => t.status === 'Completed').length);
+  const overdueTasks = Number(metricsData.tasksOverdue) || (personalTasks.filter((t) => t.status === 'Overdue').length + cmTasks.filter((t) => t.status === 'Overdue').length);
+  const taskCompletionRate = Number(metricsData.taskCompletionRate) || (totalTasks > 0 ? Math.min(100, Math.round((completedTasks / totalTasks) * 100)) : 0);
+
+  // 5. Voter Interactions / Field Activity
+  const doorsKnocked = Number(fieldActivityData.doorsKnocked) || 0;
+  const votersSurveyed = Number(fieldActivityData.votersSurveyed) || 0;
+  const totalInteractions = Number(voterOutreachData.totalContacted) || (doorsKnocked + votersSurveyed);
+  const favorableSentiment = Number(voterOutreachData.favorableSentimentPercent) || (surveyData?.sentimentDistribution?.positive || 72);
+
+  // 6. Booth Coverage
   const totalBooths = Number(constituency?.electoralStructure?.totalBooths) || 384;
-  const coveredBooths = Number(constituency?.electoralStructure?.coveredBooths) || 312;
-  const partialBooths = Number(constituency?.electoralStructure?.partiallyCoveredBooths) || 48;
-  const uncoveredBooths = Number(constituency?.electoralStructure?.uncoveredBooths) || 24;
+  const coveredBooths = Number(volunteersData.boothAssignedCount) || Number(constituency?.electoralStructure?.coveredBooths) || 0;
   const coveragePercent = totalBooths > 0 ? Math.min(100, Math.round((coveredBooths / totalBooths) * 100)) : 0;
-
-  const totalTasks = personalTasks.length + cmTasks.length;
-  const completedTasks = personalTasks.filter(t => t.status === 'Completed').length + cmTasks.filter(t => t.status === 'Completed').length;
-  const pendingReviewTasks = cmTasks.filter(t => t.status === 'Submitted for Review').length;
-  const overdueTasks = personalTasks.filter(t => t.status === 'Overdue').length + cmTasks.filter(t => t.status === 'Overdue').length;
-  const taskCompletionRate = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 86;
+  const uncoveredBooths = Math.max(0, totalBooths - coveredBooths);
 
   const kpis = [
     {
       id: 'volunteers',
       title: 'Active Volunteers',
       value: activeVolunteers.toLocaleString(),
-      subValue: `/ ${totalVolunteers.toLocaleString()} Force`,
-      trend: '+12% vs last week',
-      isPositive: true,
-      badge: `${onlineVolunteers} Online Now`,
-      badgeColor: 'emerald',
+      subValue: totalVolunteers > 0 ? `/ ${totalVolunteers.toLocaleString()} Force` : '0 Registered',
+      trend: totalVolunteers > 0 ? `+${volunteersData.newThisWeek || 0} this week` : 'No volunteers yet',
+      isPositive: activeVolunteers > 0,
+      badge: onlineVolunteers > 0 ? `${onlineVolunteers} Online Now` : (activeVolunteers > 0 ? `${activeVolunteers} Active` : '0 Active'),
+      badgeColor: onlineVolunteers > 0 ? 'emerald' : 'slate',
       icon: Users,
       color: 'blue',
       tab: 'volunteers',
-      progress: 80,
+      progress: volunteerProgress,
       description: 'Field workers, booth agents & survey canvassers'
     },
     {
       id: 'teams',
       title: 'Active Field Teams',
-      value: '14 Teams',
-      subValue: '/ 28 Zonal Units',
-      trend: '+2 Teams Deployed',
-      isPositive: true,
-      badge: '100% Deployed',
-      badgeColor: 'blue',
+      value: `${activeTeams} Teams`,
+      subValue: totalTeams > 0 ? `/ ${totalTeams} Total Units` : '0 Units',
+      trend: activeTeams > 0 ? `${activeTeams} Deployed` : 'No teams yet',
+      isPositive: activeTeams > 0,
+      badge: totalTeams > 0 ? `${teamMobilization}% Active` : '0 Active',
+      badgeColor: activeTeams > 0 ? 'blue' : 'slate',
       icon: Layers,
       color: 'indigo',
       tab: 'volunteers',
-      progress: 92,
+      progress: teamMobilization,
       description: 'Zonal rapid response & door-to-door units'
     },
     {
       id: 'managers',
       title: 'Campaign Managers',
-      value: `${managers.length || 4} Leads`,
-      subValue: 'Assigned',
-      trend: 'All Zones Active',
-      isPositive: true,
-      badge: '88% Score',
-      badgeColor: 'indigo',
+      value: `${activeManagers} Leads`,
+      subValue: totalManagers > 0 ? `/ ${totalManagers} Total` : 'Assigned',
+      trend: totalManagers > 0 ? `${activeManagers} Active Incharge` : 'No managers yet',
+      isPositive: activeManagers > 0,
+      badge: totalManagers > 0 ? `${managerHealth}% Operational` : '0 Assigned',
+      badgeColor: activeManagers > 0 ? 'indigo' : 'slate',
       icon: ShieldCheck,
       color: 'purple',
       tab: 'managers',
-      progress: 88,
+      progress: managerHealth,
       description: 'Operational managers leading field sectors'
     },
     {
@@ -91,10 +151,10 @@ export const CommandCenterKpis = ({
       title: 'Campaign Tasks',
       value: `${taskCompletionRate}%`,
       subValue: `${completedTasks} of ${totalTasks} Done`,
-      trend: pendingReviewTasks > 0 ? `${pendingReviewTasks} In Review` : 'On Schedule',
+      trend: overdueTasks > 0 ? `${overdueTasks} Overdue` : (totalTasks > 0 ? 'Pacing Well' : 'No tasks created'),
       isPositive: overdueTasks === 0,
-      badge: overdueTasks > 0 ? `${overdueTasks} Overdue` : 'Pacing Well',
-      badgeColor: overdueTasks > 0 ? 'rose' : 'emerald',
+      badge: overdueTasks > 0 ? `${overdueTasks} Overdue` : (totalTasks > 0 ? 'On Track' : 'Empty'),
+      badgeColor: overdueTasks > 0 ? 'rose' : (totalTasks > 0 ? 'emerald' : 'slate'),
       icon: CheckSquare,
       color: 'emerald',
       tab: 'tasks',
@@ -103,17 +163,17 @@ export const CommandCenterKpis = ({
     },
     {
       id: 'interactions',
-      title: 'Voter Interactions',
-      value: '3,820',
+      title: 'Voter Outreach',
+      value: totalInteractions.toLocaleString(),
       subValue: 'Touches Logged',
-      trend: '+14% Canvass Pace',
-      isPositive: true,
-      badge: `${surveyData?.sentimentDistribution?.positive || 42}% Supporter`,
-      badgeColor: 'purple',
+      trend: totalInteractions > 0 ? `${doorsKnocked.toLocaleString()} Doors Visited` : 'No contacts yet',
+      isPositive: totalInteractions > 0,
+      badge: totalInteractions > 0 ? `${favorableSentiment}% Supporter` : '0 Touches',
+      badgeColor: totalInteractions > 0 ? 'purple' : 'slate',
       icon: BarChart3,
       color: 'amber',
       tab: 'surveys',
-      progress: 78,
+      progress: Number(voterOutreachData.percentCompleted) || (totalInteractions > 0 ? 50 : 0),
       description: 'Door knocks, verified conversations & calls'
     },
     {
@@ -121,10 +181,10 @@ export const CommandCenterKpis = ({
       title: 'Booth Coverage',
       value: `${coveragePercent}%`,
       subValue: `${coveredBooths} / ${totalBooths} Booths`,
-      trend: `${uncoveredBooths} Gap Alerts`,
-      isPositive: uncoveredBooths < 30,
-      badge: `${partialBooths} Partial`,
-      badgeColor: 'amber',
+      trend: uncoveredBooths > 0 ? `${uncoveredBooths} Gaps` : 'Full Coverage',
+      isPositive: uncoveredBooths === 0 || coveragePercent >= 80,
+      badge: coveredBooths > 0 ? `${coveredBooths} Manned` : '0 Manned',
+      badgeColor: coveragePercent >= 80 ? 'emerald' : (coveredBooths > 0 ? 'amber' : 'slate'),
       icon: Building,
       color: 'rose',
       tab: 'constituency',
