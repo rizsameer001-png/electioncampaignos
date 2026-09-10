@@ -1947,6 +1947,73 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
       console.warn('⚠️ [DB SYNC] Phase 2 sub-migration note:', phase2Err.message);
     }
 
+    // Initialize user_manual_sections table & seed
+    try {
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS user_manual_sections (
+          id VARCHAR(100) PRIMARY KEY,
+          slug VARCHAR(150) UNIQUE NOT NULL,
+          category VARCHAR(100) NOT NULL,
+          title VARCHAR(255) NOT NULL,
+          short_description TEXT,
+          roles JSONB DEFAULT '[]'::jsonb,
+          steps JSONB DEFAULT '[]'::jsonb,
+          tips JSONB DEFAULT '[]'::jsonb,
+          important_notes JSONB DEFAULT '[]'::jsonb,
+          warnings JSONB DEFAULT '[]'::jsonb,
+          image_url TEXT,
+          related_modules JSONB DEFAULT '[]'::jsonb,
+          order_index INTEGER DEFAULT 0,
+          is_published BOOLEAN DEFAULT true,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          created_by VARCHAR(100) DEFAULT 'system',
+          updated_by VARCHAR(100) DEFAULT 'system'
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_user_manual_order ON user_manual_sections (order_index ASC, created_at ASC);
+        CREATE INDEX IF NOT EXISTS idx_user_manual_published ON user_manual_sections (is_published);
+      `);
+
+      const manualCheck = await client.query(`SELECT COUNT(*)::int AS count FROM user_manual_sections`);
+      if ((manualCheck.rows?.[0]?.count || 0) === 0) {
+        const { CANONICAL_MANUAL_SECTIONS } = await import('../src/server/userManualRoutes.js');
+        for (const item of CANONICAL_MANUAL_SECTIONS) {
+          await client.query(`
+            INSERT INTO user_manual_sections (
+              id, slug, category, title, short_description,
+              roles, steps, tips, important_notes, warnings,
+              image_url, related_modules, order_index, is_published,
+              created_by, updated_by
+            ) VALUES (
+              $1, $2, $3, $4, $5,
+              $6, $7, $8, $9, $10,
+              $11, $12, $13, $14,
+              'system_seed', 'system_seed'
+            ) ON CONFLICT (id) DO NOTHING
+          `, [
+            item.id,
+            item.slug,
+            item.category,
+            item.title,
+            item.short_description,
+            JSON.stringify(item.roles),
+            JSON.stringify(item.steps),
+            JSON.stringify(item.tips),
+            JSON.stringify(item.important_notes),
+            JSON.stringify(item.warnings),
+            item.image_url,
+            JSON.stringify(item.related_modules),
+            item.order_index,
+            item.is_published
+          ]);
+        }
+        console.log('✅ [DB SYNC] Initialized user_manual_sections with canonical operational guides.');
+      }
+    } catch (manualErr) {
+      console.warn('⚠️ [DB SYNC] User manual sync note:', manualErr.message);
+    }
+
     console.log('🎉 [DB SYNC] Master database synchronization and seed verification completed successfully!');
     return { success: true, message: 'All tables and seed data synchronized successfully.' };
   } catch (err) {

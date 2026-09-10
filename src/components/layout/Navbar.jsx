@@ -16,11 +16,13 @@ import {
   Trash2,
   Search,
   Sparkles,
-  Command
+  Command,
+  BookOpen
 } from 'lucide-react';
 
 export const Navbar = ({
   onOpenAuthModal: propOnOpenAuthModal,
+  onOpenManual,
   activeView,
   setActiveView,
   toggleMobileMenu,
@@ -35,11 +37,18 @@ export const Navbar = ({
     systemNotifications = [],
     markNotificationRead,
     clearAllNotifications,
-    allUsers
+    allUsers,
+    hasPermission
   } = useAuth();
   const { openSearch } = useSearch();
   const openAuthModal = propOnOpenAuthModal || contextOpenAuthModal;
   const [showNotifications, setShowNotifications] = useState(false);
+
+  const isUserManualAllowed = Boolean(
+    currentUser &&
+    role !== 'public' &&
+    (role === 'super_admin' || (hasPermission && hasPermission('user_manual')))
+  );
 
   const pendingApprovalsCount = allUsers?.filter(
     (u) => u.role === 'candidate' && u.status === 'pending_approval'
@@ -97,6 +106,27 @@ export const Navbar = ({
 
           {/* Right Action Menu */}
           <div className="flex items-center space-x-1.5 sm:space-x-3 shrink-0">
+            {/* User Manual Trigger Button - strictly requires login and Super Admin allowance */}
+            {isUserManualAllowed && (
+              <button
+                onClick={() => {
+                  if (onOpenManual) {
+                    onOpenManual();
+                  } else {
+                    setActiveView('user-manual');
+                  }
+                }}
+                className="flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-xs font-extrabold transition-colors cursor-pointer shadow-2xs"
+                title="Interactive User Manual & Role Guides"
+              >
+                <BookOpen className="w-4 h-4 text-blue-600" />
+                <span className="hidden sm:inline">User Manual</span>
+                <span className="px-1.5 py-0.2 bg-blue-600 text-white rounded text-[9px] font-black uppercase tracking-wider">
+                  Guide
+                </span>
+              </button>
+            )}
+
             {/* Global Sync Status Indicator */}
             <SyncStatusIndicator />
 

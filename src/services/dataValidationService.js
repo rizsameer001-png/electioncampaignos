@@ -121,19 +121,26 @@ export const MANDATORY_FIELDS_BY_SCHEMA = {
   acs: [
     {
       key: 'ac_number',
-      label: 'AC Number',
+      label: 'Assembly Constituency Number',
       required: true,
-      aliases: ['ac_number', 'ac_no', 'ac_num', 'assembly_no', 'ac_code'],
+      aliases: [
+        'ac_number', 'ac_no', 'acno', 'ac_num', 'assembly_no', 'assembly_number',
+        'ac', 'number', 'constituency_no', 'constituency_number', 'sl_no', 's_no', 'sno', 'id'
+      ],
       example: '388',
-      hint: 'Official ECI Assembly Constituency number'
+      hint: 'Official ECI Assembly Constituency number (1-403 for UP)'
     },
     {
-      key: 'name',
+      key: 'ac_name',
       label: 'Assembly Constituency Name',
       required: true,
-      aliases: ['name', 'ac_name', 'assembly_name', 'constituency', 'constituency_name'],
+      aliases: [
+        'ac_name', 'acname', 'name', 'assembly_name', 'assembly',
+        'constituency', 'constituency_name', 'vidhan_sabha', 'vidhansabha',
+        'assembly_constituency', 'assembly_constituency_name', 'segment_name'
+      ],
       example: 'Varanasi Cantt',
-      hint: 'Name of the Vidhan Sabha constituency'
+      hint: 'Official Vidhan Sabha constituency name'
     }
   ],
   pcs: [
@@ -141,17 +148,43 @@ export const MANDATORY_FIELDS_BY_SCHEMA = {
       key: 'pc_number',
       label: 'PC Number',
       required: true,
-      aliases: ['pc_number', 'pc_no', 'pc_num', 'parliamentary_no', 'pc_code'],
+      aliases: ['pc_number', 'pc_no', 'pc_num', 'parliamentary_no', 'pc_code', 'pc', 'number'],
       example: '77',
       hint: 'Official Lok Sabha Constituency number'
     },
     {
-      key: 'name',
+      key: 'pc_name',
       label: 'Parliamentary Constituency Name',
       required: true,
-      aliases: ['name', 'pc_name', 'pc_title', 'loksabha_name'],
+      aliases: ['pc_name', 'name', 'pc_title', 'loksabha_name', 'constituency_name', 'constituency'],
       example: 'Varanasi',
       hint: 'Name of the Lok Sabha constituency'
+    }
+  ],
+  nominations: [
+    {
+      key: 'candidate_name',
+      label: 'Candidate Full Name',
+      required: true,
+      aliases: ['candidate_name', 'name', 'candidate', 'full_name', 'elector_name'],
+      example: 'Rajesh Kumar Sharma',
+      hint: 'Full legal candidate name'
+    },
+    {
+      key: 'party_name',
+      label: 'Political Party Name',
+      required: true,
+      aliases: ['party_name', 'party', 'political_party'],
+      example: 'National Democratic Alliance',
+      hint: 'Official registered party'
+    },
+    {
+      key: 'election_type',
+      label: 'Election Type',
+      required: true,
+      aliases: ['election_type', 'type', 'election'],
+      example: 'Vidhan Sabha',
+      hint: 'Vidhan Sabha or Lok Sabha'
     }
   ],
   parties: [
@@ -159,7 +192,7 @@ export const MANDATORY_FIELDS_BY_SCHEMA = {
       key: 'party_code',
       label: 'Party Code',
       required: true,
-      aliases: ['party_code', 'party_abbr', 'code', 'party_id'],
+      aliases: ['party_code', 'party_abbr', 'code', 'party_id', 'abbr'],
       example: 'BJP, INC, AAP, SP, BSP',
       hint: 'Recognized party abbreviation or code'
     },
@@ -239,7 +272,13 @@ export function extractValueFromRow(row, fieldDef, columnMapping = {}) {
     return String(row[matchedKey]).trim();
   }
 
-  // 4. Normalized alias match
+  // 4. Normalized alias match (strips punctuation and whitespace)
+  const normKey = lowerKey.replace(/[^a-z0-9]/g, '');
+  const normRowKey = rowKeys.find(k => k.toLowerCase().replace(/[^a-z0-9]/g, '') === normKey);
+  if (normRowKey && row[normRowKey] !== undefined && row[normRowKey] !== null) {
+    return String(row[normRowKey]).trim();
+  }
+
   const aliases = fieldDef.aliases || [];
   for (const alias of aliases) {
     const normAlias = alias.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -247,6 +286,22 @@ export function extractValueFromRow(row, fieldDef, columnMapping = {}) {
     if (foundKey && row[foundKey] !== undefined && row[foundKey] !== null) {
       return String(row[foundKey]).trim();
     }
+  }
+
+  // 5. Common fallback pairs
+  if (fieldDef.key === 'ac_name') {
+    if (row.name !== undefined && row.name !== null) return String(row.name).trim();
+    if (row.constituency !== undefined && row.constituency !== null) return String(row.constituency).trim();
+    if (row.assembly !== undefined && row.assembly !== null) return String(row.assembly).trim();
+  }
+  if (fieldDef.key === 'name') {
+    if (row.ac_name !== undefined && row.ac_name !== null) return String(row.ac_name).trim();
+    if (row.booth_name !== undefined && row.booth_name !== null) return String(row.booth_name).trim();
+    if (row.pc_name !== undefined && row.pc_name !== null) return String(row.pc_name).trim();
+    if (row.candidate_name !== undefined && row.candidate_name !== null) return String(row.candidate_name).trim();
+  }
+  if (fieldDef.key === 'booth_name') {
+    if (row.name !== undefined && row.name !== null) return String(row.name).trim();
   }
 
   return '';
@@ -258,7 +313,7 @@ export function extractValueFromRow(row, fieldDef, columnMapping = {}) {
 export function validateConstituencyRecord(
   record,
   rowIndex = 1,
-  existingEpics = new Set(),
+  existingIdentifiers = new Set(),
   existingPhones = new Set(),
   entityType = 'voters',
   columnMapping = {}
@@ -266,9 +321,379 @@ export function validateConstituencyRecord(
   const errors = [];
   const warnings = [];
   const normalized = { ...record };
+  const normalizedType = String(entityType || 'voters').toLowerCase().trim();
 
-  // 1. Mandatory EPIC / Voter ID validation (for voters)
-  if (entityType === 'voters') {
+  // ==========================================
+  // 1. ASSEMBLY CONSTITUENCIES (ACs)
+  // ==========================================
+  if (normalizedType === 'acs' || normalizedType === 'assembly_constituencies') {
+    // 1a. Mandatory AC Number
+    const acNumDef = {
+      key: 'ac_number',
+      aliases: [
+        'ac_number', 'ac_no', 'acno', 'ac_num', 'assembly_no', 'assembly_number',
+        'ac', 'number', 'constituency_no', 'constituency_number', 'sl_no', 's_no', 'sno', 'id'
+      ]
+    };
+    const rawAcNum = extractValueFromRow(record, acNumDef, columnMapping);
+    if (!rawAcNum || !String(rawAcNum).trim()) {
+      errors.push({
+        row: rowIndex,
+        field: 'ac_number',
+        label: 'Assembly Constituency Number',
+        value: rawAcNum,
+        message: "Mandatory field missing: 'Assembly Constituency Number' cannot be empty.",
+        suggestion: 'Provide the official assembly constituency index number (e.g. 1-403 for UP).',
+        severity: 'error'
+      });
+    } else {
+      const numMatches = String(rawAcNum).match(/\d+/);
+      const parsedAcNum = numMatches ? parseInt(numMatches[0], 10) : NaN;
+      if (isNaN(parsedAcNum) || parsedAcNum <= 0) {
+        errors.push({
+          row: rowIndex,
+          field: 'ac_number',
+          label: 'Assembly Constituency Number',
+          value: rawAcNum,
+          message: `Invalid AC Number '${rawAcNum}'. Must be a positive integer (e.g. 1 to 403 for UP Vidhan Sabha).`,
+          suggestion: 'Provide a valid numeric constituency index number.',
+          severity: 'error'
+        });
+      } else {
+        normalized.ac_number = parsedAcNum;
+        const acKey = `AC_${parsedAcNum}`;
+        if (existingIdentifiers.has(acKey)) {
+          warnings.push({
+            row: rowIndex,
+            field: 'ac_number',
+            label: 'Assembly Constituency Number',
+            value: parsedAcNum,
+            message: `Duplicate Assembly Constituency Number '${parsedAcNum}' detected in dataset.`,
+            suggestion: 'Verify if multiple rows refer to the same assembly segment.',
+            severity: 'warning'
+          });
+        } else {
+          existingIdentifiers.add(acKey);
+        }
+      }
+    }
+
+    // 1b. Mandatory AC Name
+    const acNameDef = {
+      key: 'ac_name',
+      aliases: [
+        'ac_name', 'acname', 'name', 'assembly_name', 'assembly',
+        'constituency', 'constituency_name', 'vidhan_sabha', 'vidhansabha',
+        'assembly_constituency', 'assembly_constituency_name', 'segment_name'
+      ]
+    };
+    const rawAcName = extractValueFromRow(record, acNameDef, columnMapping);
+    if (!rawAcName || !String(rawAcName).trim()) {
+      errors.push({
+        row: rowIndex,
+        field: 'ac_name',
+        label: 'Assembly Constituency Name',
+        value: rawAcName,
+        message: "Mandatory field missing: 'Assembly Constituency Name' cannot be empty.",
+        suggestion: 'Provide the official name of the Vidhan Sabha segment (e.g. Varanasi Cantt).',
+        severity: 'error'
+      });
+    } else {
+      const cleanAcName = String(rawAcName).trim();
+      normalized.ac_name = cleanAcName;
+      normalized.name = cleanAcName;
+      if (cleanAcName.length < 2) {
+        errors.push({
+          row: rowIndex,
+          field: 'ac_name',
+          label: 'Assembly Constituency Name',
+          value: cleanAcName,
+          message: 'Assembly Constituency Name too short: minimum 2 characters required.',
+          suggestion: 'Provide official Vidhan Sabha constituency name.',
+          severity: 'error'
+        });
+      }
+    }
+
+    // 1c. AC Code (optional / auto-generated)
+    const acCodeDef = { key: 'ac_code', aliases: ['ac_code', 'accode', 'code', 'ac_id', 'acid'] };
+    const rawAcCode = extractValueFromRow(record, acCodeDef, columnMapping);
+    if (rawAcCode && String(rawAcCode).trim()) {
+      normalized.ac_code = String(rawAcCode).trim().toUpperCase();
+    } else if (normalized.ac_number) {
+      const st = (normalized.state_name || normalized.state || 'UP').slice(0, 2).toUpperCase();
+      normalized.ac_code = `AC-${normalized.ac_number}-${st}`;
+    }
+
+    // 1d. Optional fields: total_electors, total_booths, urban_pct, state_name, district_name, pc_name
+    const electorsDef = { key: 'total_electors', aliases: ['total_electors', 'electors', 'voters', 'total_voters', 'totalelectors'] };
+    const rawElectors = extractValueFromRow(record, electorsDef, columnMapping);
+    if (rawElectors) {
+      const cleanE = parseInt(String(rawElectors).replace(/[^\d]/g, ''), 10);
+      if (!isNaN(cleanE)) normalized.total_electors = cleanE;
+    }
+
+    const boothsDef = { key: 'total_booths', aliases: ['total_booths', 'booths', 'stations', 'totalbooths', 'polling_stations'] };
+    const rawBooths = extractValueFromRow(record, boothsDef, columnMapping);
+    if (rawBooths) {
+      const cleanB = parseInt(String(rawBooths).replace(/[^\d]/g, ''), 10);
+      if (!isNaN(cleanB)) normalized.total_booths = cleanB;
+    }
+
+    const urbanDef = { key: 'urban_pct', aliases: ['urban_pct', 'urban', 'urban_percentage', 'urban_percent', 'urbanpct'] };
+    const rawUrban = extractValueFromRow(record, urbanDef, columnMapping);
+    if (rawUrban) {
+      const cleanU = parseFloat(String(rawUrban).replace(/[^\d.]/g, ''));
+      if (!isNaN(cleanU)) normalized.urban_pct = cleanU;
+    }
+
+    const distDef = { key: 'district_name', aliases: ['district_name', 'district', 'dist', 'dist_name'] };
+    const rawDist = extractValueFromRow(record, distDef, columnMapping);
+    if (rawDist) normalized.district_name = String(rawDist).trim();
+
+    const pcDef = { key: 'pc_name', aliases: ['pc_name', 'constituency_name', 'pc', 'constituency', 'parliamentary', 'lok_sabha', 'loksabha'] };
+    const rawPc = extractValueFromRow(record, pcDef, columnMapping);
+    if (rawPc) normalized.pc_name = String(rawPc).trim();
+
+    const stateDef = { key: 'state_name', aliases: ['state_name', 'state', 'state_code'] };
+    const rawState = extractValueFromRow(record, stateDef, columnMapping);
+    if (rawState) normalized.state_name = String(rawState).trim();
+  }
+
+  // ==========================================
+  // 2. POLLING BOOTHS & STATIONS
+  // ==========================================
+  else if (normalizedType === 'booths' || normalizedType === 'polling_booths') {
+    // 2a. Mandatory Booth Number
+    const boothNumDef = { key: 'booth_number', aliases: ['booth_number', 'booth_no', 'booth_num', 'part_no', 'assigned_booth', 'booth', 'number'] };
+    const rawBoothNum = extractValueFromRow(record, boothNumDef, columnMapping);
+    if (!rawBoothNum || !String(rawBoothNum).trim()) {
+      errors.push({
+        row: rowIndex,
+        field: 'booth_number',
+        label: 'Booth Number',
+        value: rawBoothNum,
+        message: "Mandatory field missing: 'Booth Number' cannot be empty.",
+        suggestion: 'Provide a positive integer for the polling station number (e.g. 101).',
+        severity: 'error'
+      });
+    } else {
+      const numMatches = String(rawBoothNum).match(/\d+/);
+      const parsedBoothNum = numMatches ? parseInt(numMatches[0], 10) : NaN;
+      if (isNaN(parsedBoothNum) || parsedBoothNum <= 0) {
+        errors.push({
+          row: rowIndex,
+          field: 'booth_number',
+          label: 'Booth Number',
+          value: rawBoothNum,
+          message: `Invalid Booth Number '${rawBoothNum}'. Must be a positive integer.`,
+          suggestion: 'Provide a valid numeric booth number.',
+          severity: 'error'
+        });
+      } else {
+        normalized.booth_number = parsedBoothNum;
+        const bKey = `BTH_${parsedBoothNum}_${record.ac_name || record.ac_id || ''}`;
+        if (existingIdentifiers.has(bKey)) {
+          warnings.push({
+            row: rowIndex,
+            field: 'booth_number',
+            label: 'Booth Number',
+            value: parsedBoothNum,
+            message: `Duplicate Booth Number '${parsedBoothNum}' detected in dataset.`,
+            suggestion: 'Verify if multiple stations share this booth number.',
+            severity: 'warning'
+          });
+        } else {
+          existingIdentifiers.add(bKey);
+        }
+      }
+    }
+
+    // 2b. Mandatory Polling Station Name
+    const bNameDef = { key: 'booth_name', aliases: ['booth_name', 'name', 'station_name', 'building_name', 'location', 'polling_station'] };
+    const rawBoothName = extractValueFromRow(record, bNameDef, columnMapping);
+    if (!rawBoothName || !String(rawBoothName).trim()) {
+      errors.push({
+        row: rowIndex,
+        field: 'booth_name',
+        label: 'Polling Station Name',
+        value: rawBoothName,
+        message: "Mandatory field missing: 'Polling Station Name' cannot be empty.",
+        suggestion: 'Provide the official building or school name of the polling booth.',
+        severity: 'error'
+      });
+    } else {
+      normalized.booth_name = String(rawBoothName).trim();
+      normalized.name = normalized.booth_name;
+    }
+
+    // 2c. Booth Code (optional/auto-generated)
+    const bCodeDef = { key: 'booth_code', aliases: ['booth_code', 'code', 'booth_id', 'station_code'] };
+    const rawBoothCode = extractValueFromRow(record, bCodeDef, columnMapping);
+    if (rawBoothCode && String(rawBoothCode).trim()) {
+      normalized.booth_code = String(rawBoothCode).trim().toUpperCase();
+    } else if (normalized.booth_number) {
+      normalized.booth_code = `BTH-390-${normalized.booth_number}`;
+    }
+  }
+
+  // ==========================================
+  // 3. VOLUNTEERS & FIELD CADRE
+  // ==========================================
+  else if (normalizedType === 'volunteers' || normalizedType === 'volunteer') {
+    // 3a. Mandatory Volunteer Full Name
+    const nameDef = {
+      key: 'name',
+      aliases: ['name', 'full_name', 'volunteer_name', 'karyakarta_name', 'volunteer']
+    };
+    const rawName = extractValueFromRow(record, nameDef, columnMapping);
+    if (!rawName || !String(rawName).trim()) {
+      errors.push({
+        row: rowIndex,
+        field: 'name',
+        label: 'Volunteer Full Name',
+        value: rawName,
+        message: "Mandatory field missing: 'Volunteer Full Name' cannot be empty.",
+        suggestion: 'Provide the volunteer or cadre organizer full legal name.',
+        severity: 'error'
+      });
+    } else {
+      const cleanName = String(rawName).trim();
+      normalized.name = cleanName;
+      if (cleanName.length < 2) {
+        errors.push({
+          row: rowIndex,
+          field: 'name',
+          label: 'Volunteer Full Name',
+          value: cleanName,
+          message: 'Volunteer Name too short: minimum 2 characters required.',
+          suggestion: 'Provide full first and last name.',
+          severity: 'error'
+        });
+      }
+    }
+
+    // 3b. Mandatory Mobile Contact
+    const phoneDef = {
+      key: 'phone',
+      aliases: ['phone', 'mobile', 'contact', 'telephone', 'mobile_number', 'phone_number']
+    };
+    const rawPhone = extractValueFromRow(record, phoneDef, columnMapping);
+    if (!rawPhone || !String(rawPhone).trim()) {
+      errors.push({
+        row: rowIndex,
+        field: 'phone',
+        label: 'Mobile Contact',
+        value: rawPhone,
+        message: "Mandatory field missing: 'Mobile Contact' is required for volunteer coordination and task alerts.",
+        suggestion: 'Provide a 10-digit Indian mobile number (e.g. 9812345671).',
+        severity: 'error'
+      });
+    } else {
+      const cleanPhone = cleanPhoneNumber(rawPhone);
+      normalized.phone = cleanPhone;
+      if (!VALIDATION_PATTERNS.CLEAN_PHONE_10DIGIT.test(cleanPhone)) {
+        errors.push({
+          row: rowIndex,
+          field: 'phone',
+          label: 'Mobile Contact',
+          value: rawPhone,
+          message: `Invalid mobile format: '${rawPhone}'. Must be a valid 10-digit Indian mobile number starting with 6, 7, 8, or 9.`,
+          suggestion: 'Ensure the mobile number is 10 digits and starts with 6-9 (e.g. 9876543210).',
+          severity: 'error'
+        });
+      }
+    }
+  }
+
+  // ==========================================
+  // 4. CANDIDATE NOMINATIONS
+  // ==========================================
+  else if (normalizedType === 'nominations' || normalizedType === 'candidates') {
+    const candNameDef = {
+      key: 'candidate_name',
+      aliases: ['candidate_name', 'name', 'candidate', 'full_name', 'candidate_full_name']
+    };
+    const rawCandName = extractValueFromRow(record, candNameDef, columnMapping);
+    if (!rawCandName || !String(rawCandName).trim()) {
+      errors.push({
+        row: rowIndex,
+        field: 'candidate_name',
+        label: 'Candidate Full Legal Name',
+        value: rawCandName,
+        message: "Mandatory field missing: 'Candidate Full Legal Name' cannot be empty.",
+        suggestion: 'Provide official candidate name as filed with ECI.',
+        severity: 'error'
+      });
+    } else {
+      normalized.candidate_name = String(rawCandName).trim();
+      normalized.name = normalized.candidate_name;
+    }
+
+    const partyDef = { key: 'party_name', aliases: ['party_name', 'party', 'political_party'] };
+    const rawParty = extractValueFromRow(record, partyDef, columnMapping);
+    if (!rawParty || !String(rawParty).trim()) {
+      errors.push({
+        row: rowIndex,
+        field: 'party_name',
+        label: 'Political Party Name',
+        value: rawParty,
+        message: "Mandatory field missing: 'Political Party Name' cannot be empty.",
+        suggestion: 'Provide recognized party name or Independent.',
+        severity: 'error'
+      });
+    } else {
+      normalized.party_name = String(rawParty).trim();
+    }
+
+    const elecDef = { key: 'election_type', aliases: ['election_type', 'type', 'election'] };
+    const rawElec = extractValueFromRow(record, elecDef, columnMapping);
+    normalized.election_type = rawElec ? String(rawElec).trim() : 'Vidhan Sabha';
+  }
+
+  // ==========================================
+  // 5. PARLIAMENTARY CONSTITUENCIES (PCs)
+  // ==========================================
+  else if (normalizedType === 'pcs' || normalizedType === 'parliamentary_constituencies') {
+    const pcNumDef = { key: 'pc_number', aliases: ['pc_number', 'pc_no', 'pc_num', 'parliamentary_no', 'pc_code', 'pc', 'number'] };
+    const rawPcNum = extractValueFromRow(record, pcNumDef, columnMapping);
+    if (!rawPcNum || !String(rawPcNum).trim()) {
+      errors.push({
+        row: rowIndex,
+        field: 'pc_number',
+        label: 'PC Number',
+        value: rawPcNum,
+        message: "Mandatory field missing: 'PC Number' cannot be empty.",
+        suggestion: 'Provide official Lok Sabha constituency number.',
+        severity: 'error'
+      });
+    } else {
+      normalized.pc_number = parseInt(rawPcNum, 10) || 1;
+    }
+
+    const pcNameDef = { key: 'pc_name', aliases: ['pc_name', 'name', 'pc_title', 'loksabha_name', 'constituency_name', 'constituency'] };
+    const rawPcName = extractValueFromRow(record, pcNameDef, columnMapping);
+    if (!rawPcName || !String(rawPcName).trim()) {
+      errors.push({
+        row: rowIndex,
+        field: 'pc_name',
+        label: 'Parliamentary Constituency Name',
+        value: rawPcName,
+        message: "Mandatory field missing: 'Parliamentary Constituency Name' cannot be empty.",
+        suggestion: 'Provide official Lok Sabha constituency name.',
+        severity: 'error'
+      });
+    } else {
+      normalized.pc_name = String(rawPcName).trim();
+      normalized.name = normalized.pc_name;
+    }
+  }
+
+  // ==========================================
+  // 6. REGISTERED VOTERS (DEFAULT)
+  // ==========================================
+  else {
+    // 6a. Mandatory EPIC / Voter ID validation
     const epicDef = {
       key: 'epic_No',
       aliases: ['epic_no', 'epic', 'epic_number', 'voter_id', 'voterid', 'id_card', 'epicno', 'voter_id_number', 'voter_card', 'epic_card', 'epic_card_no']
@@ -313,7 +738,7 @@ export function validateConstituencyRecord(
       }
 
       // Check for duplicate EPICs in this batch
-      if (existingEpics.has(cleanEpic)) {
+      if (existingIdentifiers.has(cleanEpic)) {
         errors.push({
           row: rowIndex,
           field: 'epic_No',
@@ -324,56 +749,54 @@ export function validateConstituencyRecord(
           severity: 'error'
         });
       } else {
-        existingEpics.add(cleanEpic);
+        existingIdentifiers.add(cleanEpic);
       }
     }
-  }
 
-  // 2. Mandatory Full Name validation
-  const nameDef = {
-    key: 'name',
-    aliases: ['name', 'voter_name', 'full_name', 'elector_name', 'constituent_name', 'fullname', 'first_name']
-  };
-  const rawName = extractValueFromRow(record, nameDef, columnMapping);
-  if (!rawName || !String(rawName).trim()) {
-    errors.push({
-      row: rowIndex,
-      field: 'name',
-      label: 'Constituent Full Name',
-      value: rawName,
-      message: "Mandatory field missing: 'Constituent Full Name' cannot be empty.",
-      suggestion: 'Provide the elector or volunteer full legal name.',
-      severity: 'error'
-    });
-  } else {
-    const trimmedName = String(rawName).trim();
-    normalized.name = trimmedName;
-
-    if (trimmedName.length < 2) {
+    // 6b. Mandatory Full Name validation
+    const nameDef = {
+      key: 'name',
+      aliases: ['name', 'voter_name', 'full_name', 'elector_name', 'constituent_name', 'fullname', 'first_name']
+    };
+    const rawName = extractValueFromRow(record, nameDef, columnMapping);
+    if (!rawName || !String(rawName).trim()) {
       errors.push({
         row: rowIndex,
         field: 'name',
         label: 'Constituent Full Name',
-        value: trimmedName,
-        message: 'Name too short: minimum 2 characters required.',
-        suggestion: 'Provide full first and last name.',
+        value: rawName,
+        message: "Mandatory field missing: 'Constituent Full Name' cannot be empty.",
+        suggestion: 'Provide the elector full legal name.',
         severity: 'error'
       });
-    } else if (!VALIDATION_PATTERNS.NAME_PATTERN.test(trimmedName)) {
-      warnings.push({
-        row: rowIndex,
-        field: 'name',
-        label: 'Constituent Full Name',
-        value: trimmedName,
-        message: `Name '${trimmedName}' contains unusual characters or numeric symbols.`,
-        suggestion: 'Verify the elector name contains valid alphabetic text.',
-        severity: 'warning'
-      });
-    }
-  }
+    } else {
+      const trimmedName = String(rawName).trim();
+      normalized.name = trimmedName;
 
-  // 3. Mobile Contact validation (Mandatory for volunteers, Optional/Enrichment for voters)
-  if (entityType === 'voters' || entityType === 'volunteers') {
+      if (trimmedName.length < 2) {
+        errors.push({
+          row: rowIndex,
+          field: 'name',
+          label: 'Constituent Full Name',
+          value: trimmedName,
+          message: 'Name too short: minimum 2 characters required.',
+          suggestion: 'Provide full first and last name.',
+          severity: 'error'
+        });
+      } else if (!VALIDATION_PATTERNS.NAME_PATTERN.test(trimmedName)) {
+        warnings.push({
+          row: rowIndex,
+          field: 'name',
+          label: 'Constituent Full Name',
+          value: trimmedName,
+          message: `Name '${trimmedName}' contains unusual characters or numeric symbols.`,
+          suggestion: 'Verify the elector name contains valid alphabetic text.',
+          severity: 'warning'
+        });
+      }
+    }
+
+    // 6c. Mobile Contact validation (Optional/Enrichment for voters)
     const phoneDef = {
       key: 'phone',
       aliases: ['phone', 'mobile', 'mobile_no', 'phone_number', 'contact', 'mobile_number', 'contact_no', 'cell', 'mobile_contact']
@@ -381,56 +804,30 @@ export function validateConstituencyRecord(
     const rawPhone = extractValueFromRow(record, phoneDef, columnMapping);
 
     if (!rawPhone || !String(rawPhone).trim()) {
-      if (entityType === 'volunteers') {
-        errors.push({
-          row: rowIndex,
-          field: 'phone',
-          label: 'Mobile Contact',
-          value: rawPhone,
-          message: "Mandatory field missing: 'Mobile Contact' is required for volunteer coordination and task alerts.",
-          suggestion: 'Provide a 10-digit Indian mobile number (e.g. 9812345671).',
-          severity: 'error'
-        });
-      } else {
-        // For voters, missing phone is an optional field advisory, not a fatal blocking error
-        warnings.push({
-          row: rowIndex,
-          field: 'phone',
-          label: 'Mobile Contact',
-          value: '',
-          message: 'Voter mobile contact is unlisted. Record will be ingested (phone can be enriched via field cadre surveys).',
-          suggestion: 'Optional: Add 10-digit mobile if available for tele-calling outreach.',
-          severity: 'warning'
-        });
-      }
+      warnings.push({
+        row: rowIndex,
+        field: 'phone',
+        label: 'Mobile Contact',
+        value: '',
+        message: 'Voter mobile contact is unlisted. Record will be ingested (phone can be enriched via field cadre surveys).',
+        suggestion: 'Optional: Add 10-digit mobile if available for tele-calling outreach.',
+        severity: 'warning'
+      });
     } else {
       const cleanPhone = cleanPhoneNumber(rawPhone);
       normalized.phone = cleanPhone;
 
       if (!VALIDATION_PATTERNS.CLEAN_PHONE_10DIGIT.test(cleanPhone)) {
-        if (entityType === 'volunteers') {
-          errors.push({
-            row: rowIndex,
-            field: 'phone',
-            label: 'Mobile Contact',
-            value: rawPhone,
-            message: `Invalid mobile format: '${rawPhone}'. Must be a valid 10-digit Indian mobile number starting with 6, 7, 8, or 9.`,
-            suggestion: 'Ensure the mobile number is 10 digits and starts with 6-9 (e.g. 9876543210).',
-            severity: 'error'
-          });
-        } else {
-          warnings.push({
-            row: rowIndex,
-            field: 'phone',
-            label: 'Mobile Contact',
-            value: rawPhone,
-            message: `Non-standard mobile format: '${rawPhone}'. Stored as '${cleanPhone || rawPhone}'.`,
-            suggestion: 'Ensure 10-digit format starting with 6-9 when updating contact rosters.',
-            severity: 'warning'
-          });
-        }
+        warnings.push({
+          row: rowIndex,
+          field: 'phone',
+          label: 'Mobile Contact',
+          value: rawPhone,
+          message: `Non-standard mobile format: '${rawPhone}'. Stored as '${cleanPhone || rawPhone}'.`,
+          suggestion: 'Ensure 10-digit format starting with 6-9 when updating contact rosters.',
+          severity: 'warning'
+        });
       } else {
-        // Check repetitive dummy numbers like 9999999999 or 0000000000
         if (/^(\d)\1{9}$/.test(cleanPhone)) {
           warnings.push({
             row: rowIndex,
@@ -458,86 +855,52 @@ export function validateConstituencyRecord(
         }
       }
     }
-  }
 
-  // 4. Age constraint validation (if voter)
-  const ageDef = { key: 'age', aliases: ['age', 'voter_age', 'elector_age'] };
-  const rawAge = extractValueFromRow(record, ageDef, columnMapping);
-  if (rawAge !== undefined && rawAge !== null && String(rawAge).trim() !== '') {
-    const parsedAge = parseInt(rawAge, 10);
-    if (isNaN(parsedAge) || parsedAge < 18 || parsedAge > 125) {
-      errors.push({
-        row: rowIndex,
-        field: 'age',
-        label: 'Age',
-        value: rawAge,
-        message: `Invalid voter age '${rawAge}'. ECI statutory voting age must be between 18 and 125 years.`,
-        suggestion: 'Correct the elector age to an integer between 18 and 120.',
-        severity: 'error'
-      });
-    } else {
-      normalized.age = parsedAge;
+    // 6d. Age constraint validation
+    const ageDef = { key: 'age', aliases: ['age', 'voter_age', 'elector_age'] };
+    const rawAge = extractValueFromRow(record, ageDef, columnMapping);
+    if (rawAge !== undefined && rawAge !== null && String(rawAge).trim() !== '') {
+      const parsedAge = parseInt(rawAge, 10);
+      if (isNaN(parsedAge) || parsedAge < 18 || parsedAge > 125) {
+        errors.push({
+          row: rowIndex,
+          field: 'age',
+          label: 'Age',
+          value: rawAge,
+          message: `Invalid voter age '${rawAge}'. ECI statutory voting age must be between 18 and 125 years.`,
+          suggestion: 'Correct the elector age to an integer between 18 and 120.',
+          severity: 'error'
+        });
+      } else {
+        normalized.age = parsedAge;
+      }
     }
-  }
 
-  // 5. Gender normalization
-  const genderDef = { key: 'gender', aliases: ['gender', 'sex'] };
-  const rawGender = extractValueFromRow(record, genderDef, columnMapping);
-  if (rawGender) {
-    normalized.gender = normalizeGender(rawGender);
-  }
-
-  // 6. Booth Number & Polling Station checks
-  const boothNumDef = { key: 'booth_number', aliases: ['booth_number', 'booth_no', 'booth_num', 'part_no', 'assigned_booth', 'booth'] };
-  const rawBoothNum = extractValueFromRow(record, boothNumDef, columnMapping);
-  if (rawBoothNum) {
-    const bNum = parseInt(rawBoothNum, 10);
-    if (isNaN(bNum) || bNum <= 0) {
-      warnings.push({
-        row: rowIndex,
-        field: 'booth_number',
-        label: 'Booth Number',
-        value: rawBoothNum,
-        message: `Booth identifier '${rawBoothNum}' could not be parsed into a positive station number.`,
-        suggestion: 'Specify a numeric booth number (e.g. 101).',
-        severity: 'warning'
-      });
-    } else {
-      normalized.booth_number = bNum;
+    // 6e. Gender normalization
+    const genderDef = { key: 'gender', aliases: ['gender', 'sex'] };
+    const rawGender = extractValueFromRow(record, genderDef, columnMapping);
+    if (rawGender) {
+      normalized.gender = normalizeGender(rawGender);
     }
-  }
 
-  // 7. Booth validation for 'booths' entity
-  if (entityType === 'booths') {
-    const bNameDef = { key: 'name', aliases: ['name', 'booth_name', 'station_name', 'building_name', 'location'] };
-    const rawBoothName = extractValueFromRow(record, bNameDef, columnMapping);
-    if (!rawBoothName || !String(rawBoothName).trim()) {
-      errors.push({
-        row: rowIndex,
-        field: 'name',
-        label: 'Polling Station Name',
-        value: rawBoothName,
-        message: "Mandatory field missing: 'Polling Station Name' cannot be empty.",
-        suggestion: 'Provide the official building/school name of the polling booth.',
-        severity: 'error'
-      });
-    }
-  }
-
-  // 8. AC validation for 'acs' entity
-  if (entityType === 'acs') {
-    const acNumDef = { key: 'ac_number', aliases: ['ac_number', 'ac_no', 'ac_num', 'assembly_no'] };
-    const rawAcNum = extractValueFromRow(record, acNumDef, columnMapping);
-    if (!rawAcNum || !String(rawAcNum).trim()) {
-      errors.push({
-        row: rowIndex,
-        field: 'ac_number',
-        label: 'AC Number',
-        value: rawAcNum,
-        message: "Mandatory field missing: 'AC Number' cannot be empty.",
-        suggestion: 'Provide the official assembly constituency index number.',
-        severity: 'error'
-      });
+    // 6f. Booth Number & Polling Station checks
+    const boothNumDef = { key: 'booth_number', aliases: ['booth_number', 'booth_no', 'booth_num', 'part_no', 'assigned_booth', 'booth'] };
+    const rawBoothNum = extractValueFromRow(record, boothNumDef, columnMapping);
+    if (rawBoothNum) {
+      const bNum = parseInt(rawBoothNum, 10);
+      if (isNaN(bNum) || bNum <= 0) {
+        warnings.push({
+          row: rowIndex,
+          field: 'booth_number',
+          label: 'Booth Number',
+          value: rawBoothNum,
+          message: `Booth identifier '${rawBoothNum}' could not be parsed into a positive station number.`,
+          suggestion: 'Specify a numeric booth number (e.g. 101).',
+          severity: 'warning'
+        });
+      } else {
+        normalized.booth_number = bNum;
+      }
     }
   }
 
@@ -574,7 +937,7 @@ export function validateConstituencyDataset(records = [], options = {}, extraMap
     maxDetailedErrors = options.maxDetailedErrors || 200;
   }
 
-  const existingEpics = new Set();
+  const existingIdentifiers = new Set();
   const existingPhones = new Set();
 
   const allErrors = [];
@@ -586,27 +949,34 @@ export function validateConstituencyDataset(records = [], options = {}, extraMap
   let duplicateCount = 0;
   let warningCount = 0;
 
-  const fieldStats = {
-    epic_No: { valid: 0, missing: 0, invalid: 0 },
-    name: { valid: 0, missing: 0, invalid: 0 },
-    phone: { valid: 0, missing: 0, invalid: 0 },
-    age: { valid: 0, invalid: 0 },
-    gender: { valid: 0, invalid: 0 },
-    booth_number: { valid: 0, invalid: 0 }
-  };
+  const mandatoryDefinitions = MANDATORY_FIELDS_BY_SCHEMA[entityType] || MANDATORY_FIELDS_BY_SCHEMA.voters;
+
+  const fieldStats = {};
+  mandatoryDefinitions.forEach(field => {
+    fieldStats[field.key] = { label: field.label, valid: 0, missing: 0, invalid: 0 };
+  });
+
+  // Ensure standard stats keys exist for UI widgets that expect them
+  if (!fieldStats.epic_No) fieldStats.epic_No = { label: 'EPIC / Voter ID', valid: 0, missing: 0, invalid: 0 };
+  if (!fieldStats.name) fieldStats.name = { label: 'Name', valid: 0, missing: 0, invalid: 0 };
+  if (!fieldStats.phone) fieldStats.phone = { label: 'Mobile Contact', valid: 0, missing: 0, invalid: 0 };
 
   // Inspect headers for completely missing mandatory fields
   const firstRow = records[0] || {};
-  const mandatoryDefinitions = MANDATORY_FIELDS_BY_SCHEMA[entityType] || MANDATORY_FIELDS_BY_SCHEMA.voters;
+  const firstRowKeys = Object.keys(firstRow);
   const missingHeaders = [];
 
   for (const field of mandatoryDefinitions) {
     if (!field.required) continue;
     const hasMapped = columnMapping && columnMapping[field.key];
-    const hasHeader = hasMapped || Object.keys(firstRow).some(k =>
-      (field.aliases || []).some(alias => alias.toLowerCase() === k.trim().toLowerCase()) ||
-      k.trim().toLowerCase() === field.key.toLowerCase()
-    );
+    const normKey = field.key.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const aliases = (field.aliases || []).map(a => a.toLowerCase().replace(/[^a-z0-9]/g, ''));
+
+    const hasHeader = hasMapped || firstRowKeys.some(k => {
+      const normHeader = k.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+      return normHeader === normKey || aliases.includes(normHeader);
+    });
+
     if (!hasHeader && records.length > 0) {
       missingHeaders.push({
         key: field.key,
@@ -623,7 +993,7 @@ export function validateConstituencyDataset(records = [], options = {}, extraMap
     const res = validateConstituencyRecord(
       row,
       rowNum,
-      existingEpics,
+      existingIdentifiers,
       existingPhones,
       entityType,
       columnMapping
@@ -662,21 +1032,31 @@ export function validateConstituencyDataset(records = [], options = {}, extraMap
       allWarnings.push(...res.warnings);
     }
 
-    // Field-level metrics
-    const epicVal = extractValueFromRow(row, { key: 'epic_No', aliases: ['epic_no', 'epic', 'voter_id'] }, columnMapping);
-    if (!epicVal) fieldStats.epic_No.missing++;
-    else if (res.errors.some(e => e.field === 'epic_No')) fieldStats.epic_No.invalid++;
-    else fieldStats.epic_No.valid++;
+    // Dynamic field-level metrics tracking
+    mandatoryDefinitions.forEach(field => {
+      const val = extractValueFromRow(row, field, columnMapping);
+      const isFieldInvalid = res.errors.some(e => e.field === field.key);
+      if (!val) {
+        fieldStats[field.key].missing++;
+      } else if (isFieldInvalid) {
+        fieldStats[field.key].invalid++;
+      } else {
+        fieldStats[field.key].valid++;
+      }
+    });
 
-    const nameVal = extractValueFromRow(row, { key: 'name', aliases: ['name', 'voter_name', 'full_name', 'volunteer_name', 'cadre_name'] }, columnMapping);
-    if (!nameVal) fieldStats.name.missing++;
-    else if (res.errors.some(e => e.field === 'name')) fieldStats.name.invalid++;
-    else fieldStats.name.valid++;
+    // Fallback tracking for voter stats if voter
+    if (entityType === 'voters') {
+      const epicVal = extractValueFromRow(row, { key: 'epic_No', aliases: ['epic_no', 'epic', 'voter_id'] }, columnMapping);
+      if (!epicVal) fieldStats.epic_No.missing++;
+      else if (res.errors.some(e => e.field === 'epic_No')) fieldStats.epic_No.invalid++;
+      else fieldStats.epic_No.valid++;
 
-    const phoneVal = extractValueFromRow(row, { key: 'phone', aliases: ['phone', 'mobile', 'contact'] }, columnMapping);
-    if (!phoneVal) fieldStats.phone.missing++;
-    else if (res.errors.some(e => e.field === 'phone')) fieldStats.phone.invalid++;
-    else fieldStats.phone.valid++;
+      const phoneVal = extractValueFromRow(row, { key: 'phone', aliases: ['phone', 'mobile', 'contact'] }, columnMapping);
+      if (!phoneVal) fieldStats.phone.missing++;
+      else if (res.errors.some(e => e.field === 'phone')) fieldStats.phone.invalid++;
+      else fieldStats.phone.valid++;
+    }
   });
 
   const totalRows = records.length;
@@ -691,10 +1071,13 @@ export function validateConstituencyDataset(records = [], options = {}, extraMap
     cleanReadyToCommit: validCount,
     invalidRecords: errorCount,
     requiresFixing: errorCount,
+    duplicateCount,
+    warningCount,
     duplicateEpicsCount: duplicateCount,
     duplicatePhonesCount: duplicateCount,
     qualityScorePct,
-    uniqueEpicsFound: existingEpics.size,
+    uniqueIdentifiersFound: existingIdentifiers.size,
+    uniqueEpicsFound: existingIdentifiers.size,
     uniquePhonesFound: existingPhones.size
   };
 
@@ -721,16 +1104,96 @@ export function validateConstituencyDataset(records = [], options = {}, extraMap
 }
 
 /**
- * Auto-correct trivial format issues (e.g. trim strings, capitalize EPICs, strip phone non-digits)
+ * Auto-correct trivial format issues (e.g. trim strings, capitalize EPICs, strip phone non-digits, standardize ACs/booths)
  */
 export function autoFixDataset(records = [], entityType = 'voters', columnMapping = {}) {
   let fixedEpics = 0;
   let fixedPhones = 0;
   let fixedNames = 0;
+  let fixedAcNumbers = 0;
+  let fixedBooths = 0;
   let totalChanges = 0;
+
+  const normType = String(entityType || 'voters').toLowerCase().trim();
 
   const fixedDataset = records.map(r => {
     const fixed = { ...r };
+
+    // AC Auto-fixing
+    if (normType === 'acs' || normType === 'assembly_constituencies') {
+      // Clean ac_number
+      const rawAcNum = fixed.ac_number || fixed.ac_no || fixed.acno || fixed.ac_num || fixed.assembly_no || fixed.number || fixed.sl_no;
+      if (rawAcNum !== undefined && rawAcNum !== null) {
+        const numMatches = String(rawAcNum).match(/\d+/);
+        const parsed = numMatches ? parseInt(numMatches[0], 10) : NaN;
+        if (!isNaN(parsed) && fixed.ac_number !== parsed) {
+          fixed.ac_number = parsed;
+          fixedAcNumbers++;
+          totalChanges++;
+        }
+      }
+
+      // Clean ac_name
+      const rawAcName = fixed.ac_name || fixed.acname || fixed.name || fixed.assembly_name || fixed.constituency;
+      if (rawAcName) {
+        const cleanedName = String(rawAcName).trim();
+        if (cleanedName !== rawAcName || !fixed.ac_name) {
+          fixed.ac_name = cleanedName;
+          fixed.name = cleanedName;
+          fixedNames++;
+          totalChanges++;
+        }
+      }
+
+      // Auto-generate ac_code if missing
+      if (!fixed.ac_code && fixed.ac_number) {
+        const st = (fixed.state_name || fixed.state || 'UP').slice(0, 2).toUpperCase();
+        fixed.ac_code = `AC-${fixed.ac_number}-${st}`;
+        totalChanges++;
+      }
+
+      // Clean numeric stats
+      if (fixed.total_electors) {
+        const cleanE = parseInt(String(fixed.total_electors).replace(/[^\d]/g, ''), 10);
+        if (!isNaN(cleanE)) fixed.total_electors = cleanE;
+      }
+      if (fixed.total_booths) {
+        const cleanB = parseInt(String(fixed.total_booths).replace(/[^\d]/g, ''), 10);
+        if (!isNaN(cleanB)) fixed.total_booths = cleanB;
+      }
+      return fixed;
+    }
+
+    // Booth Auto-fixing
+    if (normType === 'booths' || normType === 'polling_booths') {
+      const rawBoothNum = fixed.booth_number || fixed.booth_no || fixed.booth_num || fixed.part_no || fixed.booth || fixed.number;
+      if (rawBoothNum !== undefined && rawBoothNum !== null) {
+        const numMatches = String(rawBoothNum).match(/\d+/);
+        const parsed = numMatches ? parseInt(numMatches[0], 10) : NaN;
+        if (!isNaN(parsed) && fixed.booth_number !== parsed) {
+          fixed.booth_number = parsed;
+          fixedBooths++;
+          totalChanges++;
+        }
+      }
+      const rawBoothName = fixed.booth_name || fixed.name || fixed.station_name || fixed.building_name;
+      if (rawBoothName) {
+        const cleanedName = String(rawBoothName).trim();
+        if (cleanedName !== rawBoothName || !fixed.booth_name) {
+          fixed.booth_name = cleanedName;
+          fixed.name = cleanedName;
+          fixedNames++;
+          totalChanges++;
+        }
+      }
+      if (!fixed.booth_code && fixed.booth_number) {
+        fixed.booth_code = `BTH-390-${fixed.booth_number}`;
+        totalChanges++;
+      }
+      return fixed;
+    }
+
+    // Default (Voter / Volunteer)
     if (fixed.epic_No || fixed.epic_no || fixed.epic) {
       const orig = fixed.epic_No || fixed.epic_no || fixed.epic;
       const cleaned = cleanEpicNumber(orig);
@@ -771,6 +1234,8 @@ export function autoFixDataset(records = [], entityType = 'voters', columnMappin
     fixedEpics,
     fixedPhones,
     fixedNames,
+    fixedAcNumbers,
+    fixedBooths,
     timestamp: new Date().toISOString()
   };
 

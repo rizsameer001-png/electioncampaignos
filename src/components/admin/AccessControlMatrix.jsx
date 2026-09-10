@@ -255,6 +255,13 @@ const DEFAULT_PERMISSIONS = [
     feature: 'Volunteer Task Operations',
     description: 'Assign, receive, and update campaign ground tasks, door-to-door canvassing, and rallies.',
     roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'own' }
+  },
+  {
+    id: 'user_manual',
+    category: 'Core Administration',
+    feature: 'User Manual & Guides',
+    description: 'Interactive operational user manual, role SOP guides, and system documentation. Strictly requires login and Super Admin allowance.',
+    roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' }
   }
 ];
 

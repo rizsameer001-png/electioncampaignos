@@ -67,7 +67,11 @@ export const ROLE_PERMISSIONS = {
     'settings',
     'analytics',
     'public-services',
-    'public-landing'
+    'public-landing',
+    'user-manual',
+    'manual',
+    'guide',
+    'user_manual'
   ],
   admin: [
     'dashboard',
@@ -359,7 +363,11 @@ export const FEATURE_PERMISSIONS = {
   reports: ['super_admin', 'admin', 'candidate', 'volunteer'],
   volunteer_profile: ['super_admin', 'admin', 'candidate', 'volunteer'],
   'volunteer-profile': ['super_admin', 'admin', 'candidate', 'volunteer'],
-  profile: ['super_admin', 'admin', 'candidate', 'volunteer']
+  profile: ['super_admin', 'admin', 'candidate', 'volunteer'],
+  user_manual: ['super_admin'],
+  'user-manual': ['super_admin'],
+  manual: ['super_admin'],
+  guide: ['super_admin']
 };
 
 /**
@@ -416,6 +424,9 @@ export function checkPermission({ role = 'public', requiredView, requiredFeature
             canonicalId = 'task_management';
           } else if (['dashboard', 'main-dashboard', 'home'].includes(normKey)) {
             canonicalId = role === 'volunteer' ? 'task_management' : 'own_campaign_dashboard';
+          } else if (['user_manual', 'user-manual', 'manual', 'guide', 'documentation', 'user_manual_access'].includes(normKey)) {
+            if (role === 'public') return false;
+            canonicalId = 'user_manual';
           }
 
           const keys = canonicalId

@@ -146,6 +146,13 @@ const DEFAULT_MATRIX = [
     feature: 'Export Reports',
     description: 'Export PDF/CSV reports on voter sentiment, campaign expenses, and volunteer performance.',
     roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none', public: 'none' }
+  },
+  {
+    id: 'user_manual',
+    category: 'Core Administration',
+    feature: 'User Manual & Guides',
+    description: 'Interactive operational user manual, role SOP guides, and system documentation. Strictly requires login and Super Admin allowance.',
+    roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none', public: 'none' }
   }
 ];
 
@@ -174,6 +181,7 @@ const ALL_VIEWS = [
   { id: 'crm', name: 'Voter CRM & Interactions', category: 'Constituents' },
   { id: 'user-management', name: 'User Management', category: 'Administration' },
   { id: 'system-settings', name: 'System Settings & Gateways', category: 'Administration' },
+  { id: 'user-manual', name: 'User Manual & Guides', category: 'Administration' },
   { id: 'analytics', name: 'Analytics & Sentiment Reports', category: 'Intelligence' },
   { id: 'public-services', name: 'Public Services Catalog', category: 'Public' },
   { id: 'public-landing', name: 'Public Landing Page', category: 'Public' }

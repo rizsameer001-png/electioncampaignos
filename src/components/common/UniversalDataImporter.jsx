@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import {
   Upload,
   Download,
@@ -28,7 +28,10 @@ import {
   BarChart3,
   FileCheck,
   AlertCircle,
-  Phone
+  Phone,
+  MapPin,
+  Building,
+  Users
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { useToast } from '../../context/ToastContext.jsx';
@@ -279,15 +282,15 @@ export const ENTITY_SCHEMAS = {
     color: 'blue',
     description: 'Delimited legislative assembly constituencies (Vidhan Sabha) mapped to Parliamentary constituencies.',
     fields: [
-      { key: 'ac_number', label: 'Assembly Constituency Number', required: true, type: 'number', aliases: ['ac_number', 'ac_no', 'assembly_no', 'number'], example: 388 },
-      { key: 'ac_code', label: 'Unique AC Code', required: true, type: 'string', aliases: ['ac_code', 'code', 'ac_id'], example: 'AC-388-UP' },
-      { key: 'ac_name', label: 'Assembly Constituency Name', required: true, type: 'string', aliases: ['ac_name', 'name', 'assembly_name', 'assembly', 'vidhan_sabha'], example: 'Varanasi Cantt' },
+      { key: 'ac_number', label: 'Assembly Constituency Number', required: true, type: 'number', aliases: ['ac_number', 'ac_no', 'acno', 'ac_num', 'assembly_no', 'assembly_number', 'ac', 'number', 'constituency_no', 'constituency_number', 'sl_no', 's_no', 'sno', 'id'], example: 388 },
+      { key: 'ac_name', label: 'Assembly Constituency Name', required: true, type: 'string', aliases: ['ac_name', 'acname', 'name', 'assembly_name', 'assembly', 'vidhan_sabha', 'vidhansabha', 'constituency', 'constituency_name', 'assembly_constituency', 'assembly_constituency_name', 'segment_name'], example: 'Varanasi Cantt' },
+      { key: 'ac_code', label: 'Unique AC Code', required: false, type: 'string', aliases: ['ac_code', 'accode', 'code', 'ac_id', 'acid'], example: 'AC-388-UP' },
       { key: 'state_name', label: 'State', required: false, type: 'string', aliases: ['state_name', 'state', 'state_code'], example: 'Uttar Pradesh' },
-      { key: 'district_name', label: 'District Name', required: false, type: 'string', aliases: ['district_name', 'district', 'dist'], example: 'Varanasi' },
-      { key: 'pc_name', label: 'Parliamentary Constituency (PC)', required: false, type: 'string', aliases: ['pc_name', 'constituency_name', 'pc', 'constituency', 'parliamentary'], example: 'Varanasi (PC-77)' },
-      { key: 'total_electors', label: 'Total Registered Electors', required: false, type: 'number', aliases: ['total_electors', 'electors', 'voters'], example: 420000 },
-      { key: 'total_booths', label: 'Total Polling Booths', required: false, type: 'number', aliases: ['total_booths', 'booths', 'stations'], example: 380 },
-      { key: 'urban_pct', label: 'Urban Population Percentage (%)', required: false, type: 'number', aliases: ['urban_pct', 'urban', 'urban_percentage'], example: 85.5 }
+      { key: 'district_name', label: 'District Name', required: false, type: 'string', aliases: ['district_name', 'district', 'dist', 'dist_name'], example: 'Varanasi' },
+      { key: 'pc_name', label: 'Parliamentary Constituency (PC)', required: false, type: 'string', aliases: ['pc_name', 'constituency_name', 'pc', 'constituency', 'parliamentary', 'lok_sabha', 'loksabha'], example: 'Varanasi (PC-77)' },
+      { key: 'total_electors', label: 'Total Registered Electors', required: false, type: 'number', aliases: ['total_electors', 'electors', 'voters', 'total_voters', 'totalelectors'], example: 420000 },
+      { key: 'total_booths', label: 'Total Polling Booths', required: false, type: 'number', aliases: ['total_booths', 'booths', 'stations', 'totalbooths', 'polling_stations'], example: 380 },
+      { key: 'urban_pct', label: 'Urban Population Percentage (%)', required: false, type: 'number', aliases: ['urban_pct', 'urban', 'urban_percentage', 'urban_percent', 'urbanpct'], example: 85.5 }
     ],
     sampleData: [
       {
@@ -404,11 +407,17 @@ export default function UniversalDataImporter({
   const { role, isCandidateRestricted } = useAuth();
   const isRestrictedRole = role === 'candidate' || role === 'campaign_manager' || role === 'volunteer' || isCandidateRestricted || (role !== 'super_admin' && role !== 'admin');
 
-  const { showSuccess, showError, showWarning, showInfo, startProgressToast, updateProgressToast, completeProgressToast } = useToast();
+  const { showToast, showSuccess, showError, showWarning, showInfo, startProgressToast, updateProgressToast, completeProgressToast } = useToast();
 
   // Active Entity Selection
   const [selectedEntityId, setSelectedEntityId] = useState(defaultEntity);
   const currentSchema = ENTITY_SCHEMAS[selectedEntityId] || ENTITY_SCHEMAS.voters;
+
+  useEffect(() => {
+    if (defaultEntity && ENTITY_SCHEMAS[defaultEntity]) {
+      setSelectedEntityId(defaultEntity);
+    }
+  }, [defaultEntity]);
 
   // Tab: 'importer' | 'schema_docs' | 'exporter'
   const [activeTab, setActiveTab] = useState('importer');
@@ -1039,9 +1048,18 @@ export default function UniversalDataImporter({
     setParsedRows(fixedDataset);
     setAutoFixNotice(autoFixSummary);
     runValidation(fixedDataset, columnMap);
-    showToast(
-      `Auto-formatted ${autoFixSummary.totalChanges} fields (${autoFixSummary.fixedEpics} EPICs capitalized, ${autoFixSummary.fixedPhones} mobile contacts cleaned).`,
-      'success'
+
+    const fixDetails = [];
+    if (autoFixSummary.fixedAcNumbers > 0) fixDetails.push(`${autoFixSummary.fixedAcNumbers} AC numbers aligned`);
+    if (autoFixSummary.fixedBooths > 0) fixDetails.push(`${autoFixSummary.fixedBooths} booth numbers aligned`);
+    if (autoFixSummary.fixedNames > 0) fixDetails.push(`${autoFixSummary.fixedNames} names trimmed`);
+    if (autoFixSummary.fixedEpics > 0) fixDetails.push(`${autoFixSummary.fixedEpics} EPICs capitalized`);
+    if (autoFixSummary.fixedPhones > 0) fixDetails.push(`${autoFixSummary.fixedPhones} mobile contacts cleaned`);
+
+    const summaryText = fixDetails.length > 0 ? ` (${fixDetails.join(', ')})` : '';
+    showSuccess(
+      'Auto-Formatting Applied',
+      `Auto-formatted ${autoFixSummary.totalChanges} fields for ${currentSchema.label}${summaryText}. Re-validating...`
     );
   };
 
@@ -1952,14 +1970,28 @@ export default function UniversalDataImporter({
 
                 {/* Specific Mandatory Fields Status Cards */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                  {/* EPIC / Voter ID Check */}
+                  {/* Entity Card 1: Primary Mandatory Field */}
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
                     <div className="flex items-center justify-between font-bold text-slate-800">
                       <span className="flex items-center gap-1.5">
                         <FileCheck className="w-4 h-4 text-indigo-600" />
-                        <span>EPIC / Voter ID Number</span>
+                        <span>
+                          {selectedEntityId === 'acs'
+                            ? 'AC Number (1-403)'
+                            : selectedEntityId === 'booths'
+                            ? 'Booth Number'
+                            : selectedEntityId === 'volunteers'
+                            ? 'Volunteer Name'
+                            : selectedEntityId === 'nominations'
+                            ? 'Candidate Name'
+                            : selectedEntityId === 'pcs'
+                            ? 'PC Number'
+                            : selectedEntityId === 'parties'
+                            ? 'Party Code'
+                            : 'EPIC / Voter ID Number'}
+                        </span>
                       </span>
-                      {validationOutput?.summary?.duplicateEpicsCount > 0 ? (
+                      {selectedEntityId === 'voters' && validationOutput?.summary?.duplicateEpicsCount > 0 ? (
                         <span className="text-[10px] bg-rose-100 text-rose-800 px-1.5 py-0.5 rounded font-bold">
                           {validationOutput.summary.duplicateEpicsCount} Dupes
                         </span>
@@ -1970,23 +2002,65 @@ export default function UniversalDataImporter({
                       )}
                     </div>
                     <p className="text-[11px] text-slate-500">
-                      Validates ECI alphanumeric regex (e.g. UP/54/218/100099, ABC1234567) & uniqueness.
+                      {selectedEntityId === 'acs'
+                        ? 'Validates positive integer assembly constituency numbers (e.g. 1 to 403).'
+                        : selectedEntityId === 'booths'
+                        ? 'Validates polling booth numeric index within assembly constituency.'
+                        : selectedEntityId === 'volunteers'
+                        ? 'Validates volunteer/cadre full name and identity.'
+                        : selectedEntityId === 'nominations'
+                        ? 'Candidate full legal name filed on official nomination forms.'
+                        : selectedEntityId === 'pcs'
+                        ? 'Validates official parliamentary constituency index.'
+                        : selectedEntityId === 'parties'
+                        ? 'Validates official ECI recognized party short code.'
+                        : 'Validates ECI alphanumeric regex (e.g. UP/54/218/100099, ABC1234567) & uniqueness.'}
                     </p>
                   </div>
 
-                  {/* Mobile Contact Check */}
+                  {/* Entity Card 2: Secondary Mandatory Field */}
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
                     <div className="flex items-center justify-between font-bold text-slate-800">
                       <span className="flex items-center gap-1.5">
-                        <Phone className="w-4 h-4 text-indigo-600" />
-                        <span>Mobile Contact</span>
+                        {selectedEntityId === 'acs' ? (
+                          <MapPin className="w-4 h-4 text-indigo-600" />
+                        ) : selectedEntityId === 'booths' ? (
+                          <Building className="w-4 h-4 text-indigo-600" />
+                        ) : selectedEntityId === 'nominations' ? (
+                          <Users className="w-4 h-4 text-indigo-600" />
+                        ) : (
+                          <Phone className="w-4 h-4 text-indigo-600" />
+                        )}
+                        <span>
+                          {selectedEntityId === 'acs'
+                            ? 'AC Name (Vidhan Sabha)'
+                            : selectedEntityId === 'booths'
+                            ? 'Polling Station Name'
+                            : selectedEntityId === 'nominations'
+                            ? 'Political Party'
+                            : selectedEntityId === 'pcs'
+                            ? 'PC Name'
+                            : selectedEntityId === 'parties'
+                            ? 'Party Full Name'
+                            : 'Mobile Contact'}
+                        </span>
                       </span>
                       <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-bold">
                         Mandatory ✓
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-500">
-                      Enforces Indian 10-digit format starting with digits 6-9 with automatic prefix stripping.
+                      {selectedEntityId === 'acs'
+                        ? 'Official delimited legislative assembly segment name (e.g. Varanasi Cantt).'
+                        : selectedEntityId === 'booths'
+                        ? 'Official polling station building or location description.'
+                        : selectedEntityId === 'nominations'
+                        ? 'Recognized political party affiliation or Independent candidate designation.'
+                        : selectedEntityId === 'pcs'
+                        ? 'Official Lok Sabha parliamentary seat designation.'
+                        : selectedEntityId === 'parties'
+                        ? 'Registered party official full name.'
+                        : 'Enforces Indian 10-digit format starting with digits 6-9 with automatic prefix stripping.'}
                     </p>
                   </div>
 
@@ -2018,14 +2092,33 @@ export default function UniversalDataImporter({
 
                 {/* If errors exist, show highlighted top error summary */}
                 {validationResults.errors > 0 && (
-                  <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs space-y-1.5 text-rose-900">
+                  <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs space-y-2 text-rose-900">
                     <div className="flex items-center gap-1.5 font-bold">
                       <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
                       <span>{validationResults.errors} row(s) failed mandatory schema validation rules.</span>
                     </div>
-                    <p className="text-[11px] text-rose-700">
-                      Records missing required fields (such as 'EPIC / Voter ID Number' or 'Mobile Contact') will be skipped or flagged. Use <strong>Auto-Fix Formatting</strong> or adjust the Column Mapping below.
+                    <p className="text-[11px] text-rose-700 leading-relaxed">
+                      {validationOutput?.allErrors?.length > 0 ? (
+                        <>
+                          <span className="font-semibold text-rose-900">Primary issue:</span> {validationOutput.allErrors[0]?.message}{' '}
+                          {validationOutput.allErrors.length > 1 && `(${validationOutput.allErrors.length} total validation warnings/errors). `}
+                          Records missing required fields for <strong>{currentSchema.label}</strong> (such as {currentSchema.fields.filter(f => f.required).map(f => `'${f.label}'`).join(' or ')}) will be flagged. Use <strong>Auto-Fix Formatting</strong> or map missing headers in the Column Mapping below.
+                        </>
+                      ) : (
+                        <>
+                          Records missing required fields for <strong>{currentSchema.label}</strong> (such as {currentSchema.fields.filter(f => f.required).map(f => `'${f.label}'`).join(' or ')}) will be flagged. Use <strong>Auto-Fix Formatting</strong> or adjust the Column Mapping below.
+                        </>
+                      )}
                     </p>
+                    {validationOutput?.allErrors?.length > 0 && (
+                      <div className="pt-1 flex flex-wrap gap-1.5">
+                        {Array.from(new Set(validationOutput.allErrors.map(e => e.field || 'schema'))).slice(0, 4).map(field => (
+                          <span key={field} className="px-2 py-0.5 bg-rose-100/80 border border-rose-300 text-rose-800 rounded text-[10px] font-mono">
+                            Field issue: {field}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

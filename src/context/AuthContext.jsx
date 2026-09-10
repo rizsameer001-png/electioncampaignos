@@ -465,7 +465,8 @@ export const AuthProvider = ({ children }) => {
     { id: 'volunteer_roster', label: 'Volunteer Directory & Roster', category: 'Field Operations & Voters', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
     { id: 'volunteer_import_export', label: 'Volunteer Import & Export (XLSX/CSV)', category: 'Field Operations & Voters', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
     { id: 'preview_public_site', label: 'Preview Public Site', category: 'Field Operations & Voters', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
-    { id: 'task_management', label: 'Volunteer Task Operations', category: 'Field Operations & Voters', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'own' } }
+    { id: 'task_management', label: 'Volunteer Task Operations', category: 'Field Operations & Voters', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'own' } },
+    { id: 'user_manual', label: 'User Manual & Guides', category: 'Core Administration', roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' } }
   ];
 
   const [accessMatrix, setAccessMatrix] = useState(() => {
@@ -616,7 +617,11 @@ export const AuthProvider = ({ children }) => {
     cm_manage_booth_coverage: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
     cm_manage_campaign_budget: ['super_admin', 'admin'],
     cm_manage_candidate_profile: ['super_admin', 'admin', 'candidate'],
-    cm_manage_candidate_approvals: ['super_admin', 'admin']
+    cm_manage_candidate_approvals: ['super_admin', 'admin'],
+    user_manual: ['super_admin'],
+    'user-manual': ['super_admin'],
+    manual: ['super_admin'],
+    guide: ['super_admin']
   };
 
   const hasPermission = (featureKey) => {
@@ -730,6 +735,13 @@ export const AuthProvider = ({ children }) => {
     // Dashboard aliases
     else if (['dashboard', 'main-dashboard', 'home'].includes(normalizedKey)) {
       canonicalMatrixId = role === 'volunteer' ? 'task_management' : 'own_campaign_dashboard';
+    }
+    // User Manual & Guides - strictly requires login and Super Admin allowance in Access Matrix
+    else if (['user_manual', 'user-manual', 'manual', 'guide', 'documentation', 'user_manual_access'].includes(normalizedKey)) {
+      if (!currentUser || role === 'public') {
+        return false;
+      }
+      canonicalMatrixId = 'user_manual';
     }
 
     // Keys to search strictly in dynamic accessMatrix

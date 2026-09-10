@@ -31,7 +31,8 @@ import {
   Globe,
   MessageSquare,
   Mail,
-  Footprints
+  Footprints,
+  BookOpen
 } from 'lucide-react';
 
 // Master list of all navigable items with metadata, icon, category, and permission requirements
@@ -277,6 +278,14 @@ const NAVIGATION_REGISTRY = [
     icon: Sliders,
     category: 'Administration & Governance',
     perm: 'system_settings'
+  },
+  {
+    id: 'user-manual',
+    label: 'User Manual & Guides',
+    icon: BookOpen,
+    category: 'Administration & Governance',
+    perm: 'user_manual',
+    badge: 'Manual'
   }
 ];
 
@@ -294,21 +303,28 @@ export const Sidebar = ({
 
   // Dynamic RBAC evaluation: Filter out unauthorized items purely based on hasPermission
   const visibleCategories = useMemo(() => {
-    // Dedicated 8-item navigation constraint for Volunteer role
+    // Dedicated navigation items for Volunteer role
     if (role === 'volunteer') {
+      const volunteerItems = [
+        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+        { id: 'volunteer-tasks', label: 'My Tasks', icon: Target },
+        { id: 'volunteer-surveys', label: 'My Surveys', icon: ClipboardList },
+        { id: 'volunteer-events', label: 'My Events', icon: Calendar },
+        { id: 'volunteer-booth', label: 'My Booth', icon: MapPin },
+        { id: 'volunteer-activity', label: 'Field Activity', icon: Navigation },
+        { id: 'volunteer-reports', label: 'My Reports', icon: AlertTriangle },
+        { id: 'volunteer-profile', label: 'Profile', icon: User }
+      ];
+
+      // Only show User Manual if explicitly permitted in Access Matrix by Super Admin
+      if (hasPermission('user_manual')) {
+        volunteerItems.push({ id: 'user-manual', label: 'User Manual', icon: BookOpen });
+      }
+
       return [
         {
           categoryName: 'Volunteer Operations',
-          items: [
-            { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-            { id: 'volunteer-tasks', label: 'My Tasks', icon: Target },
-            { id: 'volunteer-surveys', label: 'My Surveys', icon: ClipboardList },
-            { id: 'volunteer-events', label: 'My Events', icon: Calendar },
-            { id: 'volunteer-booth', label: 'My Booth', icon: MapPin },
-            { id: 'volunteer-activity', label: 'Field Activity', icon: Navigation },
-            { id: 'volunteer-reports', label: 'My Reports', icon: AlertTriangle },
-            { id: 'volunteer-profile', label: 'Profile', icon: User }
-          ]
+          items: volunteerItems
         }
       ];
     }

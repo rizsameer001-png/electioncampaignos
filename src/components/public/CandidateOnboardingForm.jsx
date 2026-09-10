@@ -26,7 +26,8 @@ import {
   TreePine,
   HelpCircle,
   Clock,
-  Database
+  Database,
+  AlertCircle
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { DatabaseDiagnosticModal } from '../diagnostics/DatabaseDiagnosticModal.jsx';

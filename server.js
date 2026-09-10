@@ -24,6 +24,7 @@ import { setupTaskAutomation } from './src/server/taskAutomationService.js';
 import { setupPerformanceRoutes } from './src/server/performanceRoutes.js';
 import { setupAiIntelligenceRoutes } from './src/server/aiIntelligenceRoutes.js';
 import { setupSystemHealthRoutes } from './src/server/systemHealthRoutes.js';
+import { registerUserManualRoutes } from './src/server/userManualRoutes.js';
 import { BackgroundJobManager } from './src/server/backgroundJobs.js';
 
 // Hybrid Safe __dirname & __filename resolution (supports both ESM and CJS bundling via esbuild --format=cjs)
@@ -680,6 +681,15 @@ async function startServer() {
     serverEmailLogs,
     getMailTransporter: (cfg) => createMailTransporter(cfg),
     getCommConfig: () => serverCommConfig
+  });
+
+  // Mount Dynamic User Manual & Operational Help System API (PostgreSQL / Neon)
+  registerUserManualRoutes(app, {
+    query: async (text, params) => {
+      const pool = getDbPool();
+      if (!pool) throw new Error('Database pool not initialized or DATABASE_URL not set');
+      return await pool.query(text, params);
+    }
   });
 
   // ==========================================================================

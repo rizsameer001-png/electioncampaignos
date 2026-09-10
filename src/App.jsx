@@ -40,6 +40,7 @@ import ElectoralDistrictHeatmap from './components/analytics/ElectoralDistrictHe
 import CampaignFinancialDashboard from './components/finance/CampaignFinancialDashboard.jsx';
 import CampaignManagerHub from './components/campaign_manager/CampaignManagerHub.jsx';
 import { CampaignAdminRoot } from './components/campaign_admin/CampaignAdminRoot.jsx';
+import { InteractiveUserManual } from './components/manual/InteractiveUserManual.jsx';
 import { ElectoralDataHub } from './components/electoral/ElectoralDataHub.jsx';
 import { PartyLifecycleBoard } from './components/electoral/PartyLifecycleBoard.jsx';
 import { ElectoralImportCenter } from './components/electoral/ElectoralImportCenter.jsx';
@@ -1266,6 +1267,11 @@ function MainApp() {
       case 'users':
       case 'admin-management':
         return <UserManagement />;
+      case 'user-manual':
+      case 'manual':
+      case 'guide':
+      case 'documentation':
+        return <InteractiveUserManual currentView={activeView} onNavigateToModule={(view) => setActiveView(view)} />;
       case 'settings':
         return <SettingsView />;
       default:

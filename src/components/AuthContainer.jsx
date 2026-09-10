@@ -4,6 +4,7 @@ import { Navbar } from './layout/Navbar.jsx';
 import { Sidebar } from './layout/Sidebar.jsx';
 import { AuthModal } from './auth/AuthModal.jsx';
 import { ProtectedRoute } from './auth/ProtectedRoute.jsx';
+import { UserManualModal } from './manual/UserManualModal.jsx';
 import {
   DEFAULT_ROLE_VIEWS,
   ROLE_PERMISSIONS,
@@ -19,7 +20,8 @@ import {
   LogOut,
   ChevronRight,
   Shield,
-  Key
+  Key,
+  BookOpen
 } from 'lucide-react';
 
 export const AuthContainer = ({ children, activeView, setActiveView }) => {
@@ -36,6 +38,7 @@ export const AuthContainer = ({ children, activeView, setActiveView }) => {
     hasPermission
   } = useAuth();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isManualModalOpen, setIsManualModalOpen] = useState(false);
   const [redirectNotice, setRedirectNotice] = useState(null);
   const [sessionTime, setSessionTime] = useState(new Date().toLocaleTimeString());
 
@@ -91,13 +94,34 @@ export const AuthContainer = ({ children, activeView, setActiveView }) => {
     'user-management': 'user_management',
     'system-settings': 'system_settings',
     settings: 'system_settings',
-    'public-services': 'preview_public_site'
+    'public-services': 'preview_public_site',
+    'user-manual': 'user_manual',
+    manual: 'user_manual',
+    guide: 'user_manual',
+    documentation: 'user_manual'
   };
+
+  // User manual should not be visible without login, and only if Super Admin allowed it in Access Matrix
+  const isUserManualAllowed = Boolean(
+    currentUser &&
+    role !== 'public' &&
+    (role === 'super_admin' || hasPermission('user_manual'))
+  );
+
+  // Close manual modal automatically if user logs out or loses permission
+  useEffect(() => {
+    if (!isUserManualAllowed && isManualModalOpen) {
+      setIsManualModalOpen(false);
+    }
+  }, [isUserManualAllowed, isManualModalOpen]);
 
   // Check if a view is allowed based on static role views and dynamic access matrix
   const isViewPermitted = (viewId) => {
     if (role === 'super_admin') return true;
     if (viewId === 'dashboard') return true;
+    if (viewId === 'user-manual' || viewId === 'manual' || viewId === 'guide' || viewId === 'documentation') {
+      return isUserManualAllowed;
+    }
     if (viewId === 'public-landing' && role === 'public') return true;
 
     const allowed = ROLE_PERMISSIONS[role] || ROLE_PERMISSIONS.public;
@@ -332,6 +356,7 @@ export const AuthContainer = ({ children, activeView, setActiveView }) => {
         <div className="flex-1 flex flex-col">
           <Navbar
             onOpenAuthModal={(tab) => openAuthModal(tab || 'candidate-signin')}
+            onOpenManual={() => setIsManualModalOpen(true)}
             activeView={activeView}
             setActiveView={navigateToView}
             toggleMobileMenu={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
@@ -357,6 +382,28 @@ export const AuthContainer = ({ children, activeView, setActiveView }) => {
             </main>
           </div>
         </div>
+      )}
+
+      {/* Floating Persistent User Manual Help Launcher - strictly requires login and Super Admin allowance */}
+      {isUserManualAllowed && (
+        <button
+          onClick={() => setIsManualModalOpen(true)}
+          className="fixed bottom-6 right-6 z-40 px-3.5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-black text-xs rounded-2xl shadow-xl flex items-center space-x-2 transition-all hover:scale-105 cursor-pointer border border-blue-400/40"
+          title="Open Interactive User Manual & Guide"
+        >
+          <BookOpen className="w-4 h-4 text-blue-200" />
+          <span className="hidden sm:inline">User Manual</span>
+        </button>
+      )}
+
+      {/* Interactive User Manual Modal */}
+      {isUserManualAllowed && (
+        <UserManualModal
+          isOpen={isManualModalOpen}
+          onClose={() => setIsManualModalOpen(false)}
+          currentView={activeView}
+          onNavigateToModule={navigateToView}
+        />
       )}
 
       {/* Authentication Modal */}

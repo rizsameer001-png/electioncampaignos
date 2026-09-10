@@ -49,7 +49,9 @@ import {
   ChevronLeft,
   ChevronsLeft,
   ChevronsRight,
-  Footprints
+  Footprints,
+  CheckCircle2,
+  Trash2
 } from 'lucide-react';
 import CampaignTaskManagementModule from '../tasks/CampaignTaskManagementModule.jsx';
 import VolunteerGpsTrackingModule from '../gps/VolunteerGpsTrackingModule.jsx';
