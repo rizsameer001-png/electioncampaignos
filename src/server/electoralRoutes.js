@@ -1783,7 +1783,8 @@ export function registerElectoralRoutes(app, pool) {
   // Universal Bulk Data Ingestion into PostgreSQL Tables
   app.post('/api/electoral/imports/bulk', requireAuth, requirePermission('electoral_bulk_import'), async (req, res) => {
     try {
-      const { entity, records } = req.body;
+      const entity = req.body.entity || req.body.entityType || req.body.targetEntity;
+      const records = req.body.records || req.body.data || req.body.rows;
       if (!entity || !Array.isArray(records) || records.length === 0) {
         return res.status(400).json({ success: false, error: 'entity and non-empty records array are required' });
       }
@@ -1792,55 +1793,122 @@ export function registerElectoralRoutes(app, pool) {
       const entityType = String(entity).toLowerCase().trim();
 
       if (entityType === 'acs' || entityType === 'assembly_constituencies') {
-        for (const row of records) {
-          const acNum = parseInt(row.ac_number || row.acNumber || row.code, 10) || 1;
-          const acCode = row.ac_code || row.acCode || `AC-${acNum}`;
-          const name = row.name || row.ac_name || `AC ${acNum}`;
-          const stateId = parseInt(row.state_id || row.stateId, 10) || 1;
-          const totalElectors = parseInt(row.total_electors || row.totalElectors, 10) || 350000;
-          const totalBooths = parseInt(row.total_booths || row.totalBooths, 10) || 350;
-          const urbanPct = parseInt(row.urban_pct || row.urbanPct, 10) || 50;
+        let defaultStateId = 1;
+        try {
+          const stRes = await safeQuery('SELECT id FROM electoral_states ORDER BY id ASC LIMIT 1');
+          if (stRes.rows.length > 0) defaultStateId = stRes.rows[0].id;
+        } catch (_) {}
 
-          await safeQuery(`
-            INSERT INTO electoral_acs (ac_number, ac_code, name, state_id, total_electors, total_booths, urban_pct, rural_pct)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-            ON CONFLICT (ac_code) DO UPDATE 
-            SET name = EXCLUDED.name, total_electors = EXCLUDED.total_electors, total_booths = EXCLUDED.total_booths;
-          `, [acNum, acCode, name, stateId, totalElectors, totalBooths, urbanPct, 100 - urbanPct]);
-          insertedCount++;
+        for (const row of records) {
+          try {
+            const acNum = parseInt(row.ac_number || row.acNumber || row.code, 10) || (insertedCount + 1);
+            const acCode = row.ac_code || row.acCode || `AC-${acNum}`;
+            const name = row.ac_name || row.name || `Assembly Constituency ${acNum}`;
+            
+            let stateId = parseInt(row.state_id || row.stateId, 10);
+            if (!stateId && (row.state_name || row.state)) {
+              try {
+                const sRow = await safeQuery('SELECT id FROM electoral_states WHERE name ILIKE $1 OR state_code ILIKE $1 LIMIT 1', [(row.state_name || row.state).trim()]);
+                if (sRow.rows.length > 0) stateId = sRow.rows[0].id;
+              } catch (_) {}
+            }
+            if (!stateId) stateId = defaultStateId;
+
+            const totalElectors = parseInt(row.total_electors || row.totalElectors, 10) || 350000;
+            const totalBooths = parseInt(row.total_booths || row.totalBooths, 10) || 350;
+            const urbanPct = Math.round(parseFloat(row.urban_pct || row.urbanPct || 50)) || 50;
+
+            await safeQuery(`
+              INSERT INTO electoral_acs (ac_number, ac_code, name, state_id, total_electors, total_booths, urban_pct, rural_pct)
+              VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+              ON CONFLICT (ac_code) DO UPDATE 
+              SET name = EXCLUDED.name, state_id = EXCLUDED.state_id, total_electors = EXCLUDED.total_electors, total_booths = EXCLUDED.total_booths, urban_pct = EXCLUDED.urban_pct, rural_pct = EXCLUDED.rural_pct;
+            `, [acNum, acCode, name, stateId, totalElectors, totalBooths, urbanPct, 100 - urbanPct]);
+            insertedCount++;
+          } catch (rowErr) {
+            console.warn('[BulkImport ACs] Row error:', rowErr.message);
+          }
         }
       } else if (entityType === 'pcs' || entityType === 'parliamentary_constituencies') {
-        for (const row of records) {
-          const pcNum = parseInt(row.pc_number || row.pcNumber || row.code, 10) || 1;
-          const pcCode = row.pc_code || row.pcCode || `PC-${pcNum}`;
-          const name = row.name || row.pc_name || `PC ${pcNum}`;
-          const stateId = parseInt(row.state_id || row.stateId, 10) || 1;
-          const totalElectors = parseInt(row.total_electors || row.totalElectors, 10) || 1800000;
+        let defaultStateId = 1;
+        try {
+          const stRes = await safeQuery('SELECT id FROM electoral_states ORDER BY id ASC LIMIT 1');
+          if (stRes.rows.length > 0) defaultStateId = stRes.rows[0].id;
+        } catch (_) {}
 
-          await safeQuery(`
-            INSERT INTO electoral_pcs (pc_number, pc_code, name, state_id, total_electors)
-            VALUES ($1, $2, $3, $4, $5)
-            ON CONFLICT (pc_code) DO UPDATE 
-            SET name = EXCLUDED.name, total_electors = EXCLUDED.total_electors;
-          `, [pcNum, pcCode, name, stateId, totalElectors]);
-          insertedCount++;
+        for (const row of records) {
+          try {
+            const pcNum = parseInt(row.pc_number || row.pcNumber || row.code, 10) || (insertedCount + 1);
+            const pcCode = row.pc_code || row.pcCode || `PC-${pcNum}`;
+            const name = row.pc_name || row.name || `Parliamentary Constituency ${pcNum}`;
+            let stateId = parseInt(row.state_id || row.stateId, 10);
+            if (!stateId && (row.state_name || row.state)) {
+              try {
+                const sRow = await safeQuery('SELECT id FROM electoral_states WHERE name ILIKE $1 OR state_code ILIKE $1 LIMIT 1', [(row.state_name || row.state).trim()]);
+                if (sRow.rows.length > 0) stateId = sRow.rows[0].id;
+              } catch (_) {}
+            }
+            if (!stateId) stateId = defaultStateId;
+            const totalElectors = parseInt(row.total_electors || row.totalElectors, 10) || 1800000;
+
+            await safeQuery(`
+              INSERT INTO electoral_pcs (pc_number, pc_code, name, state_id, total_electors)
+              VALUES ($1, $2, $3, $4, $5)
+              ON CONFLICT (pc_code) DO UPDATE 
+              SET name = EXCLUDED.name, total_electors = EXCLUDED.total_electors;
+            `, [pcNum, pcCode, name, stateId, totalElectors]);
+            insertedCount++;
+          } catch (rowErr) {
+            console.warn('[BulkImport PCs] Row error:', rowErr.message);
+          }
         }
       } else if (entityType === 'booths' || entityType === 'polling_booths') {
-        for (const row of records) {
-          const boothNum = parseInt(row.booth_number || row.boothNumber || row.code, 10) || (insertedCount + 1);
-          const boothCode = row.booth_code || row.boothCode || `BTH-${row.ac_id || 390}-${boothNum}`;
-          const name = row.name || row.booth_name || `Polling Station #${boothNum}`;
-          const buildingName = row.building_name || row.buildingName || name;
-          const acId = parseInt(row.ac_id || row.acId, 10) || 1;
-          const totalVoters = parseInt(row.total_voters || row.totalVoters, 10) || 1000;
+        let defaultAcId = 1;
+        try {
+          const acDef = await safeQuery('SELECT id FROM electoral_acs ORDER BY id ASC LIMIT 1');
+          if (acDef.rows.length > 0) defaultAcId = acDef.rows[0].id;
+        } catch (_) {}
 
-          await safeQuery(`
-            INSERT INTO electoral_booths (booth_code, booth_number, name, building_name, ac_id, total_voters)
-            VALUES ($1, $2, $3, $4, $5, $6)
-            ON CONFLICT (booth_code) DO UPDATE 
-            SET name = EXCLUDED.name, building_name = EXCLUDED.building_name, total_voters = EXCLUDED.total_voters;
-          `, [boothCode, boothNum, name, buildingName, acId, totalVoters]);
-          insertedCount++;
+        for (const row of records) {
+          try {
+            const boothNum = parseInt(row.booth_number || row.boothNumber || row.code, 10) || (insertedCount + 1);
+            const boothCode = row.booth_code || row.boothCode || `BTH-${row.ac_id || defaultAcId}-${boothNum}`;
+            const name = row.booth_name || row.name || `Polling Station #${boothNum}`;
+            const buildingName = row.building_name || row.buildingName || name || 'Polling Station Building';
+            
+            let acId = parseInt(row.ac_id || row.acId, 10);
+            if (!acId && (row.ac_name || row.assembly_name)) {
+              const acClean = String(row.ac_name || row.assembly_name).replace(/\(.*\)/, '').trim();
+              try {
+                const acLookup = await safeQuery('SELECT id FROM electoral_acs WHERE name ILIKE $1 OR name ILIKE $2 OR ac_code ILIKE $1 LIMIT 1', [acClean, `%${acClean}%`]);
+                if (acLookup.rows.length > 0) acId = acLookup.rows[0].id;
+              } catch (_) {}
+            }
+            if (!acId) acId = defaultAcId;
+
+            const totalVoters = parseInt(row.total_voters || row.totalVoters, 10) || 1000;
+            const maleVoters = parseInt(row.male_voters || row.maleVoters, 10) || Math.round(totalVoters * 0.52);
+            const femaleVoters = parseInt(row.female_voters || row.femaleVoters, 10) || Math.round(totalVoters * 0.48);
+            const isSensitive = Boolean(row.is_sensitive === true || row.is_sensitive === 'true');
+            const isModelBooth = Boolean(row.is_model_booth === true || row.is_model_booth === 'true');
+            const bloName = row.blo_name || row.bloName || null;
+            const bloPhone = row.blo_phone || row.bloPhone || null;
+            const lat = parseFloat(row.latitude) || null;
+            const lng = parseFloat(row.longitude) || null;
+
+            await safeQuery(`
+              INSERT INTO electoral_booths (booth_code, booth_number, name, building_name, ac_id, total_voters, male_voters, female_voters, is_sensitive, is_model_booth, blo_name, blo_phone, latitude, longitude)
+              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+              ON CONFLICT (booth_code) DO UPDATE 
+              SET name = EXCLUDED.name, building_name = EXCLUDED.building_name, ac_id = EXCLUDED.ac_id, total_voters = EXCLUDED.total_voters,
+                  male_voters = EXCLUDED.male_voters, female_voters = EXCLUDED.female_voters, is_sensitive = EXCLUDED.is_sensitive,
+                  is_model_booth = EXCLUDED.is_model_booth, blo_name = EXCLUDED.blo_name, blo_phone = EXCLUDED.blo_phone,
+                  latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude;
+            `, [boothCode, boothNum, name, buildingName, acId, totalVoters, maleVoters, femaleVoters, isSensitive, isModelBooth, bloName, bloPhone, lat, lng]);
+            insertedCount++;
+          } catch (rowErr) {
+            console.warn('[BulkImport Booths] Row error:', rowErr.message);
+          }
         }
       } else if (entityType === 'parties' || entityType === 'political_parties') {
         for (const row of records) {
@@ -1859,51 +1927,71 @@ export function registerElectoralRoutes(app, pool) {
         }
       } else if (entityType === 'voters') {
         for (const row of records) {
-          const epic = (row.epic_no || row.epic_No || row.epicNumber || row.epic_number || `UP/54/218/${100000 + insertedCount}`).trim();
-          const name = row.name || row.voter_name || 'Registered Voter';
-          const gender = row.gender || 'Male';
-          const age = parseInt(row.age, 10) || 35;
-          const phone = row.phone || row.mobile || '';
-          const boothNum = parseInt(row.booth_number || row.boothNumber || row.assigned_booth, 10) || 101;
-          const acName = row.assembly_name || row.ac_name || 'Varanasi Cantt';
-          const address = row.address || row.locality || row.ward_name || 'Varanasi';
+          try {
+            const epic = (row.epic_no || row.epic_No || row.epicNumber || row.epic_number || `UP/54/218/${100000 + insertedCount}`).trim();
+            const name = row.name || row.voter_name || row.full_name || 'Registered Voter';
+            const gender = row.gender || 'Male';
+            const age = parseInt(row.age, 10) || 35;
+            const phone = row.phone || row.mobile || '';
+            const email = row.email || '';
+            const boothNum = String(row.booth_number || row.boothNumber || row.assigned_booth || 101);
+            const acName = row.ac_name || row.assembly_name || 'Varanasi Cantt';
+            const address = row.locality || row.address || row.ward_name || 'Varanasi';
+            const ward = row.ward_name || row.ward || 'Ward #01';
+            const statusTag = row.status_tag || row.support_status || 'Undecided';
+            const casteTag = row.caste_community_tag || row.caste || '';
+            const keyInterests = JSON.stringify(Array.isArray(row.key_interests) ? row.key_interests : (row.key_interests ? [row.key_interests] : ['Local Governance']));
+            const keyDemands = row.key_demands || '';
+            const state = row.state_name || row.state || 'Uttar Pradesh';
 
-          await safeQuery(`
-            INSERT INTO voters (epic_no, name, gender, age, phone, booth_number, assembly_name, address)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-            ON CONFLICT (epic_no) DO UPDATE 
-            SET name = EXCLUDED.name, phone = EXCLUDED.phone, booth_number = EXCLUDED.booth_number, address = EXCLUDED.address;
-          `, [epic, name, gender, age, phone, boothNum, acName, address]);
+            await safeQuery(`
+              INSERT INTO voters (
+                epic_no, name, gender, age, phone, email, booth_number, assembly_name,
+                address, ward, support_status, status_tag, caste_community_tag,
+                key_interests, key_demands, state, created_at, updated_at
+              )
+              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+              ON CONFLICT (epic_no) DO UPDATE 
+              SET name = EXCLUDED.name, gender = EXCLUDED.gender, age = EXCLUDED.age, phone = EXCLUDED.phone,
+                  email = EXCLUDED.email, booth_number = EXCLUDED.booth_number, assembly_name = EXCLUDED.assembly_name,
+                  address = EXCLUDED.address, ward = EXCLUDED.ward, support_status = EXCLUDED.support_status,
+                  status_tag = EXCLUDED.status_tag, caste_community_tag = EXCLUDED.caste_community_tag,
+                  key_interests = EXCLUDED.key_interests, key_demands = EXCLUDED.key_demands,
+                  state = EXCLUDED.state, updated_at = CURRENT_TIMESTAMP;
+            `, [epic, name, gender, age, phone, email, boothNum, acName, address, ward, statusTag, statusTag, casteTag, keyInterests, keyDemands, state]);
 
-          // Synchronize in-memory fallback store
-          const exIdx = memoryStore.voters.findIndex(v => (v.epicNumber || v.epic_no || v.epic_No || '').toLowerCase() === epic.toLowerCase());
-          const voterRecord = {
-            id: exIdx >= 0 ? memoryStore.voters[exIdx].id : `VTR-${Date.now()}-${insertedCount + 1}`,
-            epic_no: epic,
-            epicNumber: epic,
-            epic_No: epic,
-            name,
-            gender,
-            age,
-            phone,
-            boothNumber: boothNum,
-            booth_number: boothNum,
-            assemblyName: acName,
-            assembly_name: acName,
-            address,
-            ward: row.ward || row.ward_name || 'Ward #01',
-            status_tag: row.status_tag || 'Undecided',
-            caste_community_tag: row.caste_community_tag || 'Resident',
-            key_interests: row.key_interests || ['Local Governance']
-          };
+            // Synchronize in-memory fallback store
+            const exIdx = memoryStore.voters.findIndex(v => (v.epicNumber || v.epic_no || v.epic_No || '').toLowerCase() === epic.toLowerCase());
+            const voterRecord = {
+              id: exIdx >= 0 ? memoryStore.voters[exIdx].id : `VTR-${Date.now()}-${insertedCount + 1}`,
+              epic_no: epic,
+              epicNumber: epic,
+              epic_No: epic,
+              name,
+              gender,
+              age,
+              phone,
+              boothNumber: boothNum,
+              booth_number: boothNum,
+              assemblyName: acName,
+              assembly_name: acName,
+              address,
+              ward,
+              status_tag: statusTag,
+              caste_community_tag: casteTag,
+              key_interests: row.key_interests || ['Local Governance']
+            };
 
-          if (exIdx >= 0) {
-            memoryStore.voters[exIdx] = { ...memoryStore.voters[exIdx], ...voterRecord };
-          } else {
-            memoryStore.voters.push(voterRecord);
+            if (exIdx >= 0) {
+              memoryStore.voters[exIdx] = { ...memoryStore.voters[exIdx], ...voterRecord };
+            } else {
+              memoryStore.voters.push(voterRecord);
+            }
+
+            insertedCount++;
+          } catch (rowErr) {
+            console.warn('[BulkImport Voters] Row error:', rowErr.message);
           }
-
-          insertedCount++;
         }
       } else if (entityType === 'volunteers' || entityType === 'volunteer' || entityType === 'cadre' || entityType === 'field_cadre') {
         memoryStore.volunteers = memoryStore.volunteers || [];
@@ -1977,26 +2065,27 @@ export function registerElectoralRoutes(app, pool) {
         `);
 
         for (const row of records) {
-          const volId = row.id || row.volunteer_id || row.volId || `vol-${Date.now()}-${insertedCount + 1}-${Math.random().toString(36).slice(2, 5)}`;
-          const name = row.name || row.volunteer_name || row.full_name || row.karyakarta_name || `Volunteer ${insertedCount + 1}`;
-          const phone = row.phone || row.mobile || row.contact || row.mobile_number || '+91 98112 00000';
-          const email = row.email || row.email_address || `volunteer-${insertedCount + 1}-${Date.now().toString().slice(-4)}@campaign.org`;
-          const address = row.address || row.locality || row.ward_name || row.district_name || 'Varanasi';
-          const role = row.role || row.cadre_role || 'volunteer';
-          const designation = row.designation || row.cadre_role || row.role || 'Booth Captain';
-          const region = row.region || row.ward_name || row.assigned_ward || row.ward || row.district_name || 'Ward #12 - Godowlia';
-          const boothNum = row.booth_number || row.booth_no || row.assigned_booth || 104;
-          const assignedBoothId = row.assigned_booth_id || row.booth_id || (boothNum ? `BTH-${boothNum}` : 'BTH-104');
-          const assignedBooth = row.assigned_booth || row.booth_name || (boothNum ? `Booth #${boothNum}` : 'Booth #104 (Godowlia Girls School)');
-          const boothPreference = row.booth_preference || assignedBooth;
-          const skills = Array.isArray(row.skills) ? row.skills : ['Door Canvassing', 'Community Outreach', 'Voter Contact'];
-          const totalHours = parseFloat(row.hours_logged || row.total_hours || row.hours || 0) || 0;
-          const tasksCompleted = parseInt(row.voters_contacted || row.tasks_completed || row.tasks || 0, 10) || 0;
-          const tasksTotal = parseInt(row.tasks_total || (tasksCompleted + 10), 10) || 25;
-          const attendanceRate = parseInt(row.attendance_rate || 95, 10) || 95;
-          const status = row.status || 'Approved';
-          const joinedDate = row.joined_at || row.joinedDate || new Date().toISOString().split('T')[0];
-          const avatar = row.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`;
+          try {
+            const volId = row.id || row.volunteer_id || row.volId || `vol-${Date.now()}-${insertedCount + 1}-${Math.random().toString(36).slice(2, 5)}`;
+            const name = row.name || row.volunteer_name || row.full_name || row.karyakarta_name || `Volunteer ${insertedCount + 1}`;
+            const phone = row.phone || row.mobile || row.contact || row.mobile_number || '+91 98112 00000';
+            const email = row.email || row.email_address || `volunteer-${insertedCount + 1}-${Date.now().toString().slice(-4)}@campaign.org`;
+            const address = row.address || row.locality || row.ward_name || row.district_name || 'Varanasi';
+            const role = row.role || row.cadre_role || 'volunteer';
+            const designation = row.designation || row.cadre_role || row.role || 'Booth Captain';
+            const region = row.region || row.ward_name || row.assigned_ward || row.ward || row.district_name || 'Ward #12 - Godowlia';
+            const boothNum = row.booth_number || row.booth_no || row.assigned_booth || 104;
+            const assignedBoothId = row.assigned_booth_id || row.booth_id || (boothNum ? `BTH-${boothNum}` : 'BTH-104');
+            const assignedBooth = row.assigned_booth || row.booth_name || (boothNum ? `Booth #${boothNum}` : 'Booth #104 (Godowlia Girls School)');
+            const boothPreference = row.booth_preference || assignedBooth;
+            const skills = Array.isArray(row.skills) ? row.skills : ['Door Canvassing', 'Community Outreach', 'Voter Contact'];
+            const totalHours = Math.round(parseFloat(row.hours_logged || row.total_hours || row.hours || 0)) || 0;
+            const tasksCompleted = parseInt(row.voters_contacted || row.tasks_completed || row.tasks || 0, 10) || 0;
+            const tasksTotal = parseInt(row.tasks_total || (tasksCompleted + 10), 10) || 25;
+            const attendanceRate = parseInt(row.attendance_rate || 95, 10) || 95;
+            const status = row.status || 'Approved';
+            const joinedDate = row.joined_at || row.joinedDate || new Date().toISOString().split('T')[0];
+            const avatar = row.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`;
 
           // 1. Direct SQL Upsert into PostgreSQL 'volunteers' Table
           await safeQuery(`
@@ -2123,8 +2212,11 @@ export function registerElectoralRoutes(app, pool) {
           }
 
           insertedCount++;
+        } catch (rowErr) {
+          console.warn('[BulkImport Volunteers] Row error:', rowErr.message);
         }
       }
+    }
 
       res.json({
         success: true,

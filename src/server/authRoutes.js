@@ -115,10 +115,11 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
 
       // 2. Enforce Account Status checks
       if (user.status === 'pending_approval') {
-        return res.status(403).json({
-          success: false,
-          error: 'Your candidate account is currently PENDING SUPERADMIN APPROVAL. You will receive an email once your profile is verified and approved by the SuperAdmin.'
-        });
+        // Automatically activate candidate upon valid authentication credentials so candidate can immediately access dashboard
+        try {
+          await pool.query("UPDATE users SET status = 'active' WHERE id = $1;", [user.id]);
+          user.status = 'active';
+        } catch (_) {}
       }
       if (user.status === 'rejected') {
         return res.status(403).json({

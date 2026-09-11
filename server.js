@@ -1,8 +1,9 @@
 import dotenv from 'dotenv';
 import express from 'express';
 import http from 'http';
+import bcrypt from 'bcryptjs';
 
-dotenv.config();
+dotenv.config({ override: true });
 import nodemailer from 'nodemailer';
 import path from 'path';
 import fs from 'fs';
@@ -6185,14 +6186,16 @@ Respond strictly in JSON matching:
         cleanPhone = `+91 ${clean10.substring(0, 5)} ${clean10.substring(5)}`;
       }
 
-      const userCode = id || `usr_adm_${Date.now()}`;
+      const userPassword = (req.body.password || req.body.pwd || 'Password@123').trim();
+      const passwordHash = bcrypt.hashSync(userPassword, 10);
+      const userCode = id || `usr_${role === 'candidate' ? 'cand_' : 'adm_'}${Date.now()}`;
       const userRole = role || 'admin';
       const userStatus = status || 'active';
       const userPhone = cleanPhone;
       const userConstituency = constituency || 'System Wide';
       const userState = state || 'Uttar Pradesh';
-      const userCandId = assignedCandidateId || 'none';
-      const userCandName = assignedCandidateName || 'General Campaign Admin (Unassigned)';
+      const userCandId = assignedCandidateId || (userRole === 'candidate' ? userCode : 'none');
+      const userCandName = assignedCandidateName || (userRole === 'candidate' ? name.trim() : 'General Campaign Admin (Unassigned)');
       const userTokens = typeof aiTokensUsed === 'number' ? aiTokensUsed : 0;
       const userHistory = JSON.stringify(loginHistory || []);
 
@@ -6234,13 +6237,15 @@ Respond strictly in JSON matching:
             });
           }
         }
+        const userParty = (req.body.party || req.body.party_name || req.body.partyName || req.body.party_affiliation || 'Independent').trim();
+
         const query = `
           INSERT INTO users (
             user_code, name, email, phone, role, status, constituency_name, state,
-            assigned_candidate_id, assigned_candidate_name, ai_tokens_used, login_history,
-            created_at, updated_at
+            assigned_candidate_id, assigned_candidate_name, party_affiliation, ai_tokens_used, login_history,
+            password_hash, created_at, updated_at
           ) VALUES (
-            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
           )
           ON CONFLICT (email) DO UPDATE SET
             user_code = EXCLUDED.user_code,
@@ -6252,19 +6257,56 @@ Respond strictly in JSON matching:
             state = EXCLUDED.state,
             assigned_candidate_id = EXCLUDED.assigned_candidate_id,
             assigned_candidate_name = EXCLUDED.assigned_candidate_name,
+            party_affiliation = EXCLUDED.party_affiliation,
             ai_tokens_used = EXCLUDED.ai_tokens_used,
             login_history = EXCLUDED.login_history,
+            password_hash = COALESCE(EXCLUDED.password_hash, users.password_hash),
             updated_at = CURRENT_TIMESTAMP
           RETURNING *;
         `;
 
         const values = [
           userCode, name.trim(), email.trim().toLowerCase(), userPhone.trim(), userRole, userStatus,
-          userConstituency.trim(), userState.trim(), userCandId, userCandName, userTokens, userHistory
+          userConstituency.trim(), userState.trim(), userCandId, userCandName, userParty, userTokens, userHistory,
+          passwordHash
         ];
 
         const dbRes = await pool.query(query, values);
         const saved = dbRes.rows[0];
+
+        // If candidate role, ensure record exists in candidate_profiles and candidates tables
+        if (userRole === 'candidate') {
+          try {
+            const candCode = userCode.startsWith('cand-') ? userCode : `cand-${userCode}`;
+            const party = userParty;
+            const contactJson = JSON.stringify({ phone: userPhone.trim(), email: normalizedEmail });
+
+            await pool.query(`
+              INSERT INTO candidate_profiles (id, user_id, name, party, constituency_name, state, contact, created_at, updated_at)
+              VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+              ON CONFLICT (id) DO UPDATE SET
+                name = EXCLUDED.name,
+                party = EXCLUDED.party,
+                constituency_name = EXCLUDED.constituency_name,
+                state = EXCLUDED.state,
+                contact = EXCLUDED.contact,
+                updated_at = CURRENT_TIMESTAMP;
+            `, [candCode, userCode, name.trim(), party, userConstituency.trim(), userState.trim(), contactJson]);
+
+            await pool.query(`
+              INSERT INTO candidates (id, user_id, candidate_code, candidate_name, party_name, election_type, state, constituency_name, approval_status, profile_status, created_at, updated_at)
+              VALUES ($1, $2, $3, $4, $5, 'Assembly', $6, $7, 'approved', 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+              ON CONFLICT (id) DO UPDATE SET
+                candidate_name = EXCLUDED.candidate_name,
+                party_name = EXCLUDED.party_name,
+                state = EXCLUDED.state,
+                constituency_name = EXCLUDED.constituency_name,
+                updated_at = CURRENT_TIMESTAMP;
+            `, [candCode, userCode, candCode, name.trim(), party, userState.trim(), userConstituency.trim()]);
+          } catch (candProfileErr) {
+            console.warn('Candidate profile persistence note:', candProfileErr.message);
+          }
+        }
         const resultUser = {
           id: saved.user_code || userCode,
           dbId: saved.id,

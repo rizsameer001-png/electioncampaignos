@@ -414,9 +414,13 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
       });
 
       if (res.success) {
+        const registeredEmail = regEmail.trim().toLowerCase();
         setRegSuccessMsg(
-          `Candidate registration submitted for "${regName}" (${regConstituency})! Your account status is PENDING SUPERADMIN APPROVAL. An email confirmation has been sent to ${regEmail}. Candidate logins remain locked until verified and approved by the SuperAdmin.`
+          `Candidate registration successful for "${regName}" (${regConstituency})! Saved directly to database. You can now sign in with your password.`
         );
+        setCandidateEmail(registeredEmail);
+        setCandidatePassword(regPassword);
+        setCandidateTab('signin');
         setRegName('');
         setRegEmail('');
         setRegPhone('');

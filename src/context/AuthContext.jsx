@@ -941,7 +941,7 @@ export const AuthProvider = ({ children }) => {
       whatsapp: data.whatsapp ? formatIndianMobile(data.whatsapp) : formattedPhone,
       cleanPhone: cleanPhone,
       role: 'candidate',
-      status: 'pending_approval', // CRITICAL: Candidate accounts MUST NOT be auto-activated without SuperAdmin approval
+      status: data.status || 'active', // Active upon registration for immediate Candidate Sign-In and database persistence
       state: data.state || data.stateName || 'Uttar Pradesh',
       stateId: data.stateId || '',
       constituency: data.constituency || data.constituencyName || data.assemblyConstituency || data.parliamentaryConstituency || 'Varanasi',

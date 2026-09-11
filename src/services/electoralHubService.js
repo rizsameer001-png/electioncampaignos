@@ -4,8 +4,24 @@
  */
 
 async function fetchJson(url, options = {}) {
+  let token = null;
+  let userRole = null;
+  let userId = null;
+  try {
+    token = localStorage.getItem('token') || localStorage.getItem('campaign_token') || localStorage.getItem('auth_token');
+    const userStr = localStorage.getItem('user') || localStorage.getItem('currentUser');
+    if (userStr) {
+      const u = JSON.parse(userStr);
+      userRole = u.role;
+      userId = u.id || u.user_code;
+    }
+  } catch (_) {}
+
   const defaultHeaders = {
     'Content-Type': 'application/json',
+    ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+    ...(userRole ? { 'x-user-role': userRole } : {}),
+    ...(userId ? { 'x-user-id': userId } : {}),
     ...(options.headers || {})
   };
 

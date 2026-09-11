@@ -317,6 +317,8 @@ export const CAPABILITY_MATRIX = {
     'campaign_roadmap',
     'volunteer_roster',
     'volunteer_import_export',
+    'electoral_bulk_import',
+    'electoral_data_admin',
     'ai_tools_access',
     'export_reports'
   ],
@@ -328,6 +330,8 @@ export const CAPABILITY_MATRIX = {
     'volunteer_view',
     'booth_map_intel',
     'voter_canvassing',
+    'electoral_bulk_import',
+    'electoral_data_admin',
     'ai_tools_access'
   ],
   volunteer: [
