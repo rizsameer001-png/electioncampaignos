@@ -1,0 +1,15 @@
+Create a main layout component with a sidebar, top navigation bar, and a main content area to structure the AI Election Campaign OS application.
+Create a placeholder dashboard component that renders key campaign analytics cards with the 'animate-card-entrance' class for a premium feel.   
+
+
+
+Add a 'Batch Progress Monitor' component to the Universal Electoral Data Hub that displays real-time processing status (Pending, Validating, Committed, Failed) for large data uploads.
+
+1.Enable inline editing functionality for ingested records directly within the dashboard table, allowing users to correct field-level data inconsistencies without re-uploading the entire file. 2.Implement a 'Batch Rollback' capability in the Universal Electoral Data Hub that allows SuperAdmin to undo a specific ingestion batch if errors were detected post-commit.
+
+Develop a 'Diff Viewer' modal that shows a side-by-side comparison of the original versus updated data fields during the inline editing process to ensure accountability.
+
+
+
+Volunteer Management System (VMS)
+

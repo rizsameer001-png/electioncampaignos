@@ -18,7 +18,9 @@ const getModuleDirname = () => {
 
 const __dirnameSafe = getModuleDirname();
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
+  const isProduction = mode === 'production' || process.env.NODE_ENV === 'production';
+
   return {
     plugins: [react(), tailwindcss()],
     resolve: {
@@ -27,8 +29,20 @@ export default defineConfig(() => {
       },
     },
     server: {
-      hmr: process.env.DISABLE_HMR !== 'true',
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      host: '0.0.0.0',
+      port: process.env.PORT || 3000,
+      allowedHosts: [
+        'voterise.in',
+        '.voterise.in',                   // Allows all subdomains (e.g. www.voterise.in, app.voterise.in)
+        'electioncampaignos.onrender.com',
+        '.onrender.com',
+      ],
+      hmr: isProduction ? false : (process.env.DISABLE_HMR !== 'true'),
+      watch: isProduction ? null : (process.env.DISABLE_HMR === 'true' ? null : {}),
+    },
+    build: {
+      outDir: 'dist',
+      sourcemap: false,
     },
   };
 });

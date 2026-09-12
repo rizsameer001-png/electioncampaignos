@@ -32,6 +32,8 @@ import { analyzeVoterSentimentApi, batchAnalyzeVotersApi } from '../../services/
 import {
   getStoredVoters,
   saveVoterInteraction,
+  fetchCanvassHistory,
+  saveCanvassLogToDb,
   SAMPLE_INTERACTION_PRESETS,
   KEY_INTERESTS_LIST,
   STATUS_TAG_OPTIONS
@@ -46,6 +48,27 @@ export default function AiVoterSentimentAnalyzer({
 }) {
   const [activeTab, setActiveTab] = useState('single'); // 'single' | 'batch' | 'history'
   const [votersList, setVotersList] = useState(() => getStoredVoters());
+  const [liveCanvassLogs, setLiveCanvassLogs] = useState([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+
+  // Load real canvass history from PostgreSQL
+  const loadLiveCanvassHistory = async () => {
+    setLoadingHistory(true);
+    try {
+      const logs = await fetchCanvassHistory();
+      if (Array.isArray(logs) && logs.length > 0) {
+        setLiveCanvassLogs(logs);
+      }
+    } catch (e) {
+      console.warn('Canvass history fetch notice:', e);
+    } finally {
+      setLoadingHistory(false);
+    }
+  };
+
+  useEffect(() => {
+    loadLiveCanvassHistory();
+  }, []);
 
   // Single Analyzer State
   const [selectedVoterId, setSelectedVoterId] = useState(selectedVoter?.id || 'VTR-1004');
@@ -75,9 +98,31 @@ export default function AiVoterSentimentAnalyzer({
     return votersList.find(v => v.id === selectedVoterId) || votersList[0] || null;
   }, [votersList, selectedVoterId]);
 
-  // Aggregate all interaction logs across all voters
+  // Aggregate all interaction logs across all voters + live PostgreSQL canvass logs
   const allInteractionLogs = useMemo(() => {
     const logs = [];
+
+    // 1. Live PostgreSQL logs
+    liveCanvassLogs.forEach(cl => {
+      logs.push({
+        id: cl.id,
+        voterId: cl.voterId || cl.epicNumber,
+        voterName: cl.voterName || 'Voter',
+        voterWard: cl.voterWard || 'Ward #12',
+        voterBooth: cl.voterBooth || 'Booth #1',
+        voterStatusTag: cl.supportLikelihood || 'Undecided',
+        date: cl.timestamp || new Date().toISOString(),
+        channel: cl.contactChannel || 'Door-to-door Canvass',
+        sentiment: cl.sentiment || 'Neutral',
+        confidenceScore: 0.92,
+        keyInterests: Array.isArray(cl.issuesDiscussed) ? cl.issuesDiscussed : [cl.issuesDiscussed || 'Civic Services'],
+        emotionalTone: cl.sentiment === 'Positive' ? 'Supportive' : (cl.sentiment === 'Negative' ? 'Concerned' : 'Neutral'),
+        suggestedNextAction: 'Follow up before election day',
+        raw_text: cl.notes || 'Canvass feedback logged to cloud database'
+      });
+    });
+
+    // 2. Local voter interaction history
     votersList.forEach(v => {
       if (Array.isArray(v.interaction_history)) {
         v.interaction_history.forEach(intLog => {
@@ -93,7 +138,7 @@ export default function AiVoterSentimentAnalyzer({
       }
     });
     return logs.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
-  }, [votersList]);
+  }, [votersList, liveCanvassLogs]);
 
   // Filtered logs
   const filteredLogs = useMemo(() => {
@@ -181,15 +226,33 @@ export default function AiVoterSentimentAnalyzer({
     }
   };
 
-  // Apply Tag to Voter Record
-  const handleApplyToVoter = () => {
+  // Apply Tag to Voter Record (Syncs to local state + PostgreSQL Cloud Database)
+  const handleApplyToVoter = async () => {
     if (!analysisResult || !activeVoterObj) return;
 
+    // 1. Update local reactive state
     const res = saveVoterInteraction(activeVoterObj.id, {
       ...analysisResult,
       channel,
       rawText: interactionText
     });
+
+    // 2. Persist real canvass log to PostgreSQL cloud database
+    try {
+      await saveCanvassLogToDb({
+        voterId: activeVoterObj.id,
+        canvasserName: candidateName ? `${candidateName}'s Field Officer` : 'Field Canvasser',
+        contactChannel: channel,
+        sentiment: analysisResult.detectedSentiment || 'Neutral',
+        supportLikelihood: analysisResult.recommendedStatus || 'Undecided',
+        issuesDiscussed: analysisResult.primaryIssues || [],
+        notes: interactionText || 'Analyzed interaction'
+      });
+      // Refresh live history list
+      loadLiveCanvassHistory();
+    } catch (dbErr) {
+      console.warn('Live PostgreSQL canvass sync notice:', dbErr);
+    }
 
     if (res.success) {
       setVotersList(res.allVoters);

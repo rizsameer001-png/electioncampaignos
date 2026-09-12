@@ -6,58 +6,43 @@ import { defineConfig } from 'vite';
 
 const getModuleDirname = () => {
   if (typeof __dirname !== 'undefined' && __dirname) return __dirname;
-
-  if (
-    typeof import.meta !== 'undefined' &&
-    import.meta &&
-    import.meta.url
-  ) {
+  if (typeof import.meta !== 'undefined' && import.meta && import.meta.url) {
     try {
       return path.dirname(fileURLToPath(import.meta.url));
     } catch (e) {
       // Fallback
     }
   }
-
   return process.cwd();
 };
 
 const __dirnameSafe = getModuleDirname();
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
+  const isProduction = mode === 'production' || process.env.NODE_ENV === 'production';
+
   return {
     plugins: [react(), tailwindcss()],
-
     resolve: {
       alias: {
         '@': path.resolve(__dirnameSafe, '.'),
       },
     },
-
     server: {
       host: '0.0.0.0',
-      port: Number(process.env.PORT) || 5173,
-
+      port: process.env.PORT || 3000,
       allowedHosts: [
         'voterise.in',
-        'www.voterise.in',
+        '.voterise.in',                   // Allows all subdomains (e.g. www.voterise.in, app.voterise.in)
         'electioncampaignos.onrender.com',
+        '.onrender.com',
       ],
-
-      // HMR is for development, not the deployed Render service.
-      hmr: false,
-
-      watch: null,
+      hmr: isProduction ? false : (process.env.DISABLE_HMR !== 'true'),
+      watch: isProduction ? null : (process.env.DISABLE_HMR === 'true' ? null : {}),
     },
-
-    preview: {
-      host: '0.0.0.0',
-      port: Number(process.env.PORT) || 10000,
-      allowedHosts: [
-        'voterise.in',
-        'www.voterise.in',
-        'electioncampaignos.onrender.com',
-      ],
+    build: {
+      outDir: 'dist',
+      sourcemap: false,
     },
   };
 });

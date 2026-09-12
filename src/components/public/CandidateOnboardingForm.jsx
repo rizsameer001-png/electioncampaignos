@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { DatabaseDiagnosticModal } from '../diagnostics/DatabaseDiagnosticModal.jsx';
+import { pushCandidateToDatabase } from '../../services/diagnosticService.js';
 import { electoralHubService } from '../../services/electoralHubService.js';
 import {
   validateEmail,
@@ -629,12 +630,39 @@ export const CandidateOnboardingForm = ({
       }
     }
 
-    // Store in localStorage for CRM integration
+    // Store in localStorage for CRM integration with deduplication
     try {
       const savedLeads = JSON.parse(localStorage.getItem('campaign_os_crm_leads') || '[]');
-      localStorage.setItem('campaign_os_crm_leads', JSON.stringify([newLead, ...savedLeads]));
+      const filteredLeads = savedLeads.filter(l => 
+        (l.email || '').toLowerCase().trim() !== (newLead.email || '').toLowerCase().trim() &&
+        (l.phone || '').replace(/\D/g, '') !== (newLead.phone || '').replace(/\D/g, '')
+      );
+      localStorage.setItem('campaign_os_crm_leads', JSON.stringify([newLead, ...filteredLeads]));
     } catch (err) {
       console.warn('Could not save lead to CRM localStorage:', err);
+    }
+
+    // Direct Cloud DB Push for immediate synchronization
+    try {
+      pushCandidateToDatabase({
+        name: newLead.name,
+        email: newLead.email,
+        phone: newLead.phone,
+        constituency: newLead.assemblyConstituency || newLead.parliamentaryConstituency || newLead.constituency || 'Varanasi',
+        state: newLead.state || 'Uttar Pradesh',
+        party: newLead.party || 'Independent',
+        role: 'candidate',
+        status: 'active'
+      }).then(res => {
+        if (res && res.success) {
+          newLead.syncedToCloud = true;
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('campaign_os_users_updated'));
+          }
+        }
+      }).catch(e => console.warn('Background candidate DB push notice:', e));
+    } catch (pushErr) {
+      console.warn('Could not trigger direct cloud push:', pushErr);
     }
 
     // Global Custom Event Dispatch for instant cross-tab & cross-component sync

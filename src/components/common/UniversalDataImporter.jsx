@@ -355,6 +355,38 @@ export const ENTITY_SCHEMAS = {
         lifecycle_stage: 'NOMINATION_FILED'
       }
     ]
+  },
+  managers: {
+    id: 'managers',
+    label: 'Campaign Managers & Leadership',
+    singular: 'Campaign Manager',
+    table: 'campaign_managers',
+    icon: UsersIcon,
+    color: 'purple',
+    description: 'Central strategists, ground directors, booth deployment managers, and regional leads.',
+    fields: [
+      { key: 'name', label: 'Manager Full Name', required: true, type: 'string', aliases: ['name', 'full_name', 'manager_name', 'lead_name'], example: 'Amitabh Sen' },
+      { key: 'primary_designation', label: 'Primary Designation', required: true, type: 'string', aliases: ['primary_designation', 'designation', 'role', 'title', 'position'], example: 'District Campaign Director' },
+      { key: 'phone', label: 'Mobile Contact', required: false, type: 'string', aliases: ['phone', 'mobile', 'contact', 'telephone', 'mobile_number'], example: '+91 98111 22334' },
+      { key: 'email', label: 'Email Address', required: false, type: 'string', aliases: ['email', 'email_address', 'mail'], example: 'amitabh.sen@campaign.org' },
+      { key: 'status', label: 'Status (Active / On Leave)', required: false, type: 'enum', options: ['Active', 'On Leave', 'Inactive'], aliases: ['status', 'state'], example: 'Active' }
+    ],
+    sampleData: [
+      {
+        name: 'Amitabh Sen',
+        primary_designation: 'District Campaign Director',
+        phone: '+91 98111 22334',
+        email: 'amitabh.sen@campaign.org',
+        status: 'Active'
+      },
+      {
+        name: 'Meenakshi Sundaram',
+        primary_designation: 'Booth Operations Chief',
+        phone: '+91 98222 33445',
+        email: 'meenakshi.s@campaign.org',
+        status: 'Active'
+      }
+    ]
   }
 };
 
@@ -402,7 +434,8 @@ export default function UniversalDataImporter({
   defaultEntity = 'voters',
   onClose,
   onImportComplete,
-  compact = false
+  compact = false,
+  onViewCommitted
 }) {
   const { role, isCandidateRestricted } = useAuth();
   const isRestrictedRole = role === 'candidate' || role === 'campaign_manager' || role === 'volunteer' || isCandidateRestricted || (role !== 'super_admin' && role !== 'admin');
@@ -2758,14 +2791,20 @@ export default function UniversalDataImporter({
                   Upload Another File
                 </button>
 
-                {onClose && (
-                  <button
-                    onClick={onClose}
-                    className="w-full sm:w-auto px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs rounded-xl shadow-md transition-all cursor-pointer"
-                  >
-                    View in Database View →
-                  </button>
-                )}
+                <button
+                  id="btn-view-committed-database"
+                  onClick={() => {
+                    if (onViewCommitted) {
+                      onViewCommitted(commitResult.entity, commitResult.batchId);
+                    } else if (onClose) {
+                      onClose();
+                    }
+                  }}
+                  className="w-full sm:w-auto px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <Database className="w-4 h-4" />
+                  <span>Verify Data Committed in Database →</span>
+                </button>
               </div>
             </div>
           )}

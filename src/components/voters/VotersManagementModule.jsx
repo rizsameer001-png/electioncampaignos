@@ -74,6 +74,8 @@ import VoterDistributionDashboard from './VoterDistributionDashboard';
 import UniversalDataImporter from '../common/UniversalDataImporter';
 import BulkExportGranularityModal from './BulkExportGranularityModal';
 import VoterGeographicMapExplorer from './VoterGeographicMapExplorer';
+import SyncDebuggerDashboardModal from './SyncDebuggerDashboardModal';
+import { getPendingSyncQueue } from '../../services/voterService';
 import { PermissionGuard } from '../auth/PermissionGuard.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -161,8 +163,34 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
   const [showHierarchyModal, setShowHierarchyModal] = useState(false);
   const [showHierarchySyncModal, setShowHierarchySyncModal] = useState(false);
   const [showAdvancedPipelineModal, setShowAdvancedPipelineModal] = useState(false);
+  const [showSyncDebuggerModal, setShowSyncDebuggerModal] = useState(false);
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [pendingSyncErrors, setPendingSyncErrors] = useState(0);
   const [backupCount, setBackupCount] = useState(0);
   const [hierarchySummary, setHierarchySummary] = useState(null);
+
+  // Monitor cloud sync queue and track failures for real-time alerting
+  useEffect(() => {
+    const updateSyncQueueState = () => {
+      try {
+        const queue = getPendingSyncQueue();
+        setPendingSyncCount(queue.length);
+        const errs = queue.filter(item => item.status === 'FAILED').length;
+        setPendingSyncErrors(errs);
+      } catch (e) {
+        console.warn('Sync queue monitor error:', e);
+      }
+    };
+    updateSyncQueueState();
+    window.addEventListener('electorate_sync_queue_updated', updateSyncQueueState);
+    window.addEventListener('storage', updateSyncQueueState);
+    const interval = setInterval(updateSyncQueueState, 4000);
+    return () => {
+      window.removeEventListener('electorate_sync_queue_updated', updateSyncQueueState);
+      window.removeEventListener('storage', updateSyncQueueState);
+      clearInterval(interval);
+    };
+  }, []);
 
   // Single Voter Create / Edit Modal
   const [showVoterModal, setShowVoterModal] = useState(false);
@@ -803,6 +831,29 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
               <span>Hierarchy Cross-Ref</span>
             </button>
 
+            {/* Cloud DB Sync Status & Debugger Modal Trigger */}
+            <button
+              onClick={() => setShowSyncDebuggerModal(true)}
+              className={`px-3.5 py-2 font-bold text-xs rounded-xl border flex items-center space-x-1.5 transition-all cursor-pointer shadow-xs ${
+                pendingSyncErrors > 0
+                  ? 'bg-rose-950 text-rose-200 border-rose-600 animate-pulse hover:bg-rose-900'
+                  : pendingSyncCount > 0
+                  ? 'bg-amber-950 text-amber-200 border-amber-600 hover:bg-amber-900'
+                  : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+              }`}
+              title="Cloud Database Sync Queue & Error Diagnostics"
+            >
+              <Database className="w-4 h-4 text-emerald-400" />
+              <span>DB Sync Debugger</span>
+              {pendingSyncCount > 0 && (
+                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                  pendingSyncErrors > 0 ? 'bg-rose-600 text-white' : 'bg-amber-500 text-slate-950'
+                }`}>
+                  {pendingSyncCount} {pendingSyncErrors > 0 ? `(${pendingSyncErrors} err)` : ''}
+                </span>
+              )}
+            </button>
+
             {/* Advanced Bulk Pipeline & Statutory Form Exporter - Admin Only */}
             {!isRestrictedRole && (
               <button
@@ -1156,9 +1207,16 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
       ) : moduleTab === 'analytics' ? (
         <VoterDistributionDashboard
           voters={voters}
+          constituency={constituencyFilter !== 'All' ? constituencyFilter : 'Varanasi'}
+          ac={assemblyFilter}
+          ward={wardFilter}
+          booth={boothFilter}
           onFilterSelect={(type, val) => {
             if (type === 'support') {
               setStatusTagFilter(val.includes('Supporter') ? 'Supporter' : val === 'Undecided' ? 'Undecided' : 'Opposition');
+              setModuleTab('directory');
+            } else if (type === 'caste') {
+              setSearchQuery(val);
               setModuleTab('directory');
             }
           }}
@@ -2409,6 +2467,18 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
           onExportStarted={(task) => {
             setActiveBackgroundTask(task);
             showInfo('Background Export Initialized', `Packaging ${task.scope} records. You can continue working safely.`);
+          }}
+        />
+      )}
+
+      {/* Cloud Database Sync Queue & Error Diagnostics Modal */}
+      {showSyncDebuggerModal && (
+        <SyncDebuggerDashboardModal
+          isOpen={showSyncDebuggerModal}
+          onClose={() => setShowSyncDebuggerModal(false)}
+          onSyncComplete={() => {
+            loadPaginatedVoters();
+            showSuccess('Cloud Sync Complete', 'Pending changes synchronized with PostgreSQL database.');
           }}
         />
       )}

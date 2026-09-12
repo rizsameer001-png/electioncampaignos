@@ -6,6 +6,9 @@ import {
   Landmark,
   Layers,
   ChevronRight,
+  ChevronLeft,
+  ChevronsLeft,
+  ChevronsRight,
   Search,
   Filter,
   Users,
@@ -41,6 +44,7 @@ import electoralHubService from '../../services/electoralHubService';
 import UniversalDataImporter from '../common/UniversalDataImporter';
 import { getConstituencyTemplate, triggerCsvDownload, generateCsvString } from '../../utils/csvConstituencyUtility';
 import ElectoralDataHealthDashboard from './ElectoralDataHealthDashboard';
+import CommittedDataVerificationHub from './CommittedDataVerificationHub';
 
 export const ElectoralDataHub = () => {
   // Navigation tab: 'hierarchy' | 'analytics' | 'importer' | 'exporter'
@@ -75,10 +79,21 @@ export const ElectoralDataHub = () => {
   const [exporting, setExporting] = useState(false);
   const [exportSuccessMessage, setExportSuccessMessage] = useState('');
 
-  // Voter Modal Data
+  // Voter Modal Data & Pagination
   const [boothVoters, setBoothVoters] = useState([]);
   const [voterLoading, setVoterLoading] = useState(false);
   const [voterSearch, setVoterSearch] = useState('');
+  const [voterModalPage, setVoterModalPage] = useState(1);
+  const [voterModalLimit, setVoterModalLimit] = useState(10); // 10, 25, 50, 100
+
+  // Assembly Table Search & Pagination (Analytics Tab)
+  const [acTableSearch, setAcTableSearch] = useState('');
+  const [acTablePage, setAcTablePage] = useState(1);
+  const [acTableLimit, setAcTableLimit] = useState(10); // 10, 25, 50, 100
+
+  // Database Commitment Hub Verification State
+  const [verificationEntity, setVerificationEntity] = useState('voters');
+  const [verificationBatchId, setVerificationBatchId] = useState(null);
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState('');
@@ -465,6 +480,23 @@ export const ElectoralDataHub = () => {
         </button>
 
         <button
+          id="tab-btn-verification"
+          onClick={() => setActiveHubTab('verification')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 cursor-pointer ${
+            activeHubTab === 'verification'
+              ? 'bg-slate-900 text-white shadow-md ring-2 ring-emerald-400'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Database className="w-3.5 h-3.5 text-emerald-400" />
+          <span>Committed Data Hub & Audit</span>
+          <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-800 text-[10px] rounded-full font-black flex items-center gap-1">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
+            DB Committed
+          </span>
+        </button>
+
+        <button
           onClick={() => setActiveHubTab('importer')}
           className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 cursor-pointer ${
             activeHubTab === 'importer'
@@ -592,48 +624,177 @@ export const ElectoralDataHub = () => {
           )}
 
           {/* Assembly Constituencies Table */}
-          {liveMetrics?.assemblyConstituencies && liveMetrics.assemblyConstituencies.length > 0 && (
-            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
-              <h4 className="text-sm font-black text-slate-900 flex items-center gap-2">
-                <Building className="w-4 h-4 text-purple-600" />
-                <span>Assembly Constituency (AC) Electorate & Demographic Directory</span>
-              </h4>
-              <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200">
-                    <tr>
-                      <th className="p-3">AC No. / Code</th>
-                      <th className="p-3">Constituency Name</th>
-                      <th className="p-3">Parent PC</th>
-                      <th className="p-3">Category</th>
-                      <th className="p-3">Total Electors</th>
-                      <th className="p-3">Booths</th>
-                      <th className="p-3">Urban / Rural %</th>
-                      <th className="p-3">Literacy</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-slate-700 font-medium">
-                    {liveMetrics.assemblyConstituencies.map((ac) => (
-                      <tr key={ac.id} className="hover:bg-slate-50/80">
-                        <td className="p-3 font-bold text-purple-700">#{ac.ac_number || ac.acNumber} ({ac.ac_code || ac.acCode || 'AC'})</td>
-                        <td className="p-3 font-bold text-slate-900">{ac.name}</td>
-                        <td className="p-3">{ac.pc_name || ac.pcName || 'Varanasi'}</td>
-                        <td className="p-3">
-                          <span className="px-2 py-0.5 bg-slate-100 text-slate-700 rounded font-bold">
-                            {ac.category || 'GEN'}
-                          </span>
-                        </td>
-                        <td className="p-3 font-bold text-slate-900">{(ac.total_electors || ac.totalElectors || 0).toLocaleString()}</td>
-                        <td className="p-3 font-semibold text-emerald-600">{ac.total_booths || ac.totalBooths || ac.booth_count || 0}</td>
-                        <td className="p-3">{ac.urban_pct || 80}% / {ac.rural_pct || 20}%</td>
-                        <td className="p-3">{ac.literacy_rate || 82.5}%</td>
+          {liveMetrics?.assemblyConstituencies && liveMetrics.assemblyConstituencies.length > 0 && (() => {
+            const filteredAcs = liveMetrics.assemblyConstituencies.filter(ac => {
+              if (!acTableSearch) return true;
+              const term = acTableSearch.toLowerCase();
+              return (
+                (ac.name && ac.name.toLowerCase().includes(term)) ||
+                (ac.ac_code && ac.ac_code.toLowerCase().includes(term)) ||
+                (ac.ac_number && String(ac.ac_number).includes(term)) ||
+                (ac.pc_name && ac.pc_name.toLowerCase().includes(term))
+              );
+            });
+            const totalPages = Math.ceil(filteredAcs.length / acTableLimit) || 1;
+            const currentAcPage = Math.min(acTablePage, totalPages);
+            const startIndex = (currentAcPage - 1) * acTableLimit;
+            const paginatedAcs = filteredAcs.slice(startIndex, startIndex + acTableLimit);
+
+            return (
+              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-slate-100 pb-4">
+                  <div>
+                    <h4 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                      <Building className="w-4 h-4 text-purple-600" />
+                      <span>Assembly Constituency (AC) Electorate & Demographic Directory</span>
+                    </h4>
+                    <p className="text-xs text-slate-500 font-medium mt-0.5">
+                      Legislative segments mapped with elector capacity, polling booths, and urbanization metrics.
+                    </p>
+                  </div>
+
+                  {/* Search and Limit Controls */}
+                  <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                    <div className="relative flex-1 sm:w-64">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        id="input-ac-table-search"
+                        type="text"
+                        value={acTableSearch}
+                        onChange={(e) => {
+                          setAcTableSearch(e.target.value);
+                          setAcTablePage(1);
+                        }}
+                        placeholder="Search AC name, code, or PC..."
+                        className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-purple-500 font-medium"
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-1.5 bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200">
+                      <span className="text-[11px] font-bold text-slate-600">Rows:</span>
+                      <select
+                        id="select-ac-table-limit"
+                        value={acTableLimit}
+                        onChange={(e) => {
+                          setAcTableLimit(Number(e.target.value));
+                          setAcTablePage(1);
+                        }}
+                        className="bg-transparent text-xs font-black text-purple-700 cursor-pointer focus:outline-none"
+                      >
+                        <option value={10}>10 per page</option>
+                        <option value={25}>25 per page</option>
+                        <option value={50}>50 per page</option>
+                        <option value={100}>100 per page</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200">
+                      <tr>
+                        <th className="p-3">AC No. / Code</th>
+                        <th className="p-3">Constituency Name</th>
+                        <th className="p-3">Parent PC</th>
+                        <th className="p-3">Category</th>
+                        <th className="p-3">Total Electors</th>
+                        <th className="p-3">Booths</th>
+                        <th className="p-3">Urban / Rural %</th>
+                        <th className="p-3">Literacy</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-slate-700 font-medium">
+                      {paginatedAcs.map((ac) => (
+                        <tr key={ac.id} className="hover:bg-slate-50/80">
+                          <td className="p-3 font-bold text-purple-700">#{ac.ac_number || ac.acNumber} ({ac.ac_code || ac.acCode || 'AC'})</td>
+                          <td className="p-3 font-bold text-slate-900">{ac.name}</td>
+                          <td className="p-3">{ac.pc_name || ac.pcName || 'Varanasi'}</td>
+                          <td className="p-3">
+                            <span className="px-2 py-0.5 bg-slate-100 text-slate-700 rounded font-bold">
+                              {ac.category || 'GEN'}
+                            </span>
+                          </td>
+                          <td className="p-3 font-bold text-slate-900">{(ac.total_electors || ac.totalElectors || 0).toLocaleString()}</td>
+                          <td className="p-3 font-semibold text-emerald-600">{ac.total_booths || ac.totalBooths || ac.booth_count || 0}</td>
+                          <td className="p-3">{ac.urban_pct || 80}% / {ac.rural_pct || 20}%</td>
+                          <td className="p-3">{ac.literacy_rate || 82.5}%</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Assembly Table Pagination Controls */}
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex flex-col sm:flex-row justify-between items-center gap-3">
+                  <div className="text-xs text-slate-600 font-medium">
+                    Showing <span className="font-bold text-slate-900">{filteredAcs.length === 0 ? 0 : startIndex + 1}</span> to{' '}
+                    <span className="font-bold text-slate-900">{Math.min(startIndex + acTableLimit, filteredAcs.length)}</span> of{' '}
+                    <span className="font-bold text-slate-900">{filteredAcs.length}</span> Assembly Constituencies
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => setAcTablePage(1)}
+                      disabled={currentAcPage <= 1}
+                      className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-30 transition-all cursor-pointer"
+                      title="First Page"
+                    >
+                      <ChevronsLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => setAcTablePage(p => Math.max(1, p - 1))}
+                      disabled={currentAcPage <= 1}
+                      className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-30 transition-all cursor-pointer"
+                      title="Previous Page"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
+
+                    <div className="flex items-center gap-1 px-1">
+                      {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                        let pNum = currentAcPage - 2 + i;
+                        if (currentAcPage < 3) pNum = i + 1;
+                        if (currentAcPage > totalPages - 2) pNum = totalPages - 4 + i;
+                        if (pNum < 1 || pNum > totalPages) return null;
+
+                        return (
+                          <button
+                            key={pNum}
+                            onClick={() => setAcTablePage(pNum)}
+                            className={`w-7 h-7 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                              currentAcPage === pNum
+                                ? 'bg-purple-600 text-white shadow-xs'
+                                : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            {pNum}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <button
+                      onClick={() => setAcTablePage(p => Math.min(totalPages, p + 1))}
+                      disabled={currentAcPage >= totalPages}
+                      className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-30 transition-all cursor-pointer"
+                      title="Next Page"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => setAcTablePage(totalPages)}
+                      disabled={currentAcPage >= totalPages}
+                      className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-30 transition-all cursor-pointer"
+                      title="Last Page"
+                    >
+                      <ChevronsRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Registered Political Parties Grid */}
           {liveMetrics?.politicalParties && (
@@ -677,10 +838,25 @@ export const ElectoralDataHub = () => {
       {activeHubTab === 'importer' && (
         <UniversalDataImporter
           defaultEntity="voters"
+          onClose={() => setActiveHubTab('hierarchy')}
+          onViewCommitted={(entity, batchId) => {
+            setVerificationEntity(entity || 'voters');
+            setVerificationBatchId(batchId || null);
+            setActiveHubTab('verification');
+          }}
           onImportComplete={() => {
             loadNationalData();
             loadLiveMetrics();
           }}
+        />
+      )}
+
+      {/* TAB: DATABASE COMMITTED DATA VERIFICATION HUB (Voters, Volunteers, Managers, Candidates, Assembly) */}
+      {activeHubTab === 'verification' && (
+        <CommittedDataVerificationHub
+          initialEntity={verificationEntity}
+          highlightBatchId={verificationBatchId}
+          onClose={() => setActiveHubTab('hierarchy')}
         />
       )}
 
@@ -1450,120 +1626,197 @@ export const ElectoralDataHub = () => {
             </div>
 
             {/* Filter & Search Bar */}
-            <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row justify-between items-center gap-3">
-              <div className="relative flex-1 w-full">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  placeholder="Search voter by EPIC, name, relative name, or house no..."
-                  value={voterSearch}
-                  onChange={(e) => setVoterSearch(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 shadow-xs"
-                />
-              </div>
-              <div className="text-xs text-slate-500 font-semibold whitespace-nowrap">
-                Showing <strong>{filteredModalVoters.length}</strong> Registered Electors
-              </div>
-            </div>
+            {(() => {
+              const totalModalPages = Math.ceil(filteredModalVoters.length / voterModalLimit) || 1;
+              const currentModalPage = Math.min(voterModalPage, totalModalPages);
+              const modalStartIndex = (currentModalPage - 1) * voterModalLimit;
+              const paginatedModalVoters = filteredModalVoters.slice(modalStartIndex, modalStartIndex + voterModalLimit);
 
-            {/* Voter Table */}
-            <div className="overflow-y-auto p-4 flex-1">
-              {voterLoading ? (
-                <div className="py-12 text-center text-slate-500 text-xs">
-                  <RefreshCw className="w-6 h-6 animate-spin mx-auto text-indigo-600 mb-2" />
-                  <span>Loading voter roll records...</span>
-                </div>
-              ) : filteredModalVoters.length === 0 ? (
-                <div className="py-12 text-center text-slate-500 text-xs">
-                  <Users className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                  <p className="font-bold text-slate-700">No voters found matching query</p>
-                  <p className="text-slate-400 mt-0.5">Try searching by a different name or EPIC number</p>
-                </div>
-              ) : (
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="bg-slate-100 text-slate-600 font-bold border-b border-slate-200">
-                      <th className="py-2.5 px-3">Serial & EPIC</th>
-                      <th className="py-2.5 px-3">Elector Name</th>
-                      <th className="py-2.5 px-3">Relative & Relation</th>
-                      <th className="py-2.5 px-3">Age / Gender</th>
-                      <th className="py-2.5 px-3">House & Section</th>
-                      <th className="py-2.5 px-3">Support Status</th>
-                      <th className="py-2.5 px-3">Slip Delivered</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {filteredModalVoters.map((v) => (
-                      <tr key={v.id} className="hover:bg-slate-50 transition-colors">
-                        <td className="py-3 px-3">
-                          <span className="font-bold text-slate-900">#{v.serialNumber}</span>
-                          <div className="font-mono text-[11px] text-indigo-700 font-semibold mt-0.5 bg-indigo-50 px-1.5 py-0.5 rounded w-fit">
-                            {v.epicNumber}
-                          </div>
-                        </td>
-                        <td className="py-3 px-3">
-                          <div className="font-bold text-slate-900">{v.name}</div>
-                          {v.isPwd && (
-                            <span className="inline-block mt-0.5 px-1.5 py-0.5 bg-purple-100 text-purple-700 font-bold text-[9px] rounded">
-                              PwD Assisted
-                            </span>
-                          )}
-                          {v.isSeniorCitizen && (
-                            <span className="inline-block ml-1 mt-0.5 px-1.5 py-0.5 bg-amber-100 text-amber-800 font-bold text-[9px] rounded">
-                              80+ Senior
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-3 text-slate-600">
-                          <div>{v.relativeName}</div>
-                          <div className="text-[10px] text-slate-400">({v.relationType})</div>
-                        </td>
-                        <td className="py-3 px-3 text-slate-700">
-                          {v.age} Yrs • {v.gender}
-                        </td>
-                        <td className="py-3 px-3 text-slate-600">
-                          <div className="font-semibold text-slate-800">{v.houseNumber}</div>
-                          <div className="text-[10px] text-slate-400">{v.sectionName}</div>
-                        </td>
-                        <td className="py-3 px-3">
-                          <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                            v.supportStatus === 'Strong Support' ? 'bg-emerald-100 text-emerald-800' :
-                            v.supportStatus === 'Leaning' ? 'bg-blue-100 text-blue-800' :
-                            v.supportStatus === 'Undecided' ? 'bg-amber-100 text-amber-800' :
-                            'bg-slate-100 text-slate-700'
-                          }`}>
-                            {v.supportStatus}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3">
-                          {v.slipDelivered ? (
-                            <span className="text-emerald-600 font-bold flex items-center gap-1">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              Delivered
-                            </span>
-                          ) : (
-                            <span className="text-slate-400 flex items-center gap-1">
-                              Pending
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
+              return (
+                <>
+                  <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row justify-between items-center gap-3">
+                    <div className="relative flex-1 w-full">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        placeholder="Search voter by EPIC, name, relative name, or house no..."
+                        value={voterSearch}
+                        onChange={(e) => {
+                          setVoterSearch(e.target.value);
+                          setVoterModalPage(1);
+                        }}
+                        className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 shadow-xs"
+                      />
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-1.5 bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-2xs">
+                        <span className="text-[11px] font-bold text-slate-500">Rows:</span>
+                        <select
+                          value={voterModalLimit}
+                          onChange={(e) => {
+                            setVoterModalLimit(Number(e.target.value));
+                            setVoterModalPage(1);
+                          }}
+                          className="bg-transparent text-xs font-black text-indigo-700 cursor-pointer focus:outline-none"
+                        >
+                          <option value={10}>10 per page</option>
+                          <option value={25}>25 per page</option>
+                          <option value={50}>50 per page</option>
+                          <option value={100}>100 per page</option>
+                        </select>
+                      </div>
+                      <div className="text-xs text-slate-500 font-semibold whitespace-nowrap">
+                        Total <strong>{filteredModalVoters.length}</strong> Electors
+                      </div>
+                    </div>
+                  </div>
 
-            {/* Modal Footer */}
-            <div className="p-4 bg-slate-50 border-t border-slate-200 flex justify-between items-center text-xs text-slate-500">
-              <span>ECI Form 6/7/8 Compliant • Dual Key Integrity Check</span>
-              <button
-                onClick={() => setSelectedBoothForModal(null)}
-                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold cursor-pointer transition-colors"
-              >
-                Close Voter Roll
-              </button>
-            </div>
+                  {/* Voter Table */}
+                  <div className="overflow-y-auto p-4 flex-1">
+                    {voterLoading ? (
+                      <div className="py-12 text-center text-slate-500 text-xs">
+                        <RefreshCw className="w-6 h-6 animate-spin mx-auto text-indigo-600 mb-2" />
+                        <span>Loading voter roll records...</span>
+                      </div>
+                    ) : filteredModalVoters.length === 0 ? (
+                      <div className="py-12 text-center text-slate-500 text-xs">
+                        <Users className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                        <p className="font-bold text-slate-700">No voters found matching query</p>
+                        <p className="text-slate-400 mt-0.5">Try searching by a different name or EPIC number</p>
+                      </div>
+                    ) : (
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead>
+                          <tr className="bg-slate-100 text-slate-600 font-bold border-b border-slate-200">
+                            <th className="py-2.5 px-3">Serial & EPIC</th>
+                            <th className="py-2.5 px-3">Elector Name</th>
+                            <th className="py-2.5 px-3">Relative & Relation</th>
+                            <th className="py-2.5 px-3">Age / Gender</th>
+                            <th className="py-2.5 px-3">House & Section</th>
+                            <th className="py-2.5 px-3">Support Status</th>
+                            <th className="py-2.5 px-3">Slip Delivered</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {paginatedModalVoters.map((v) => (
+                            <tr key={v.id} className="hover:bg-slate-50 transition-colors">
+                              <td className="py-3 px-3">
+                                <span className="font-bold text-slate-900">#{v.serialNumber}</span>
+                                <div className="font-mono text-[11px] text-indigo-700 font-semibold mt-0.5 bg-indigo-50 px-1.5 py-0.5 rounded w-fit">
+                                  {v.epicNumber}
+                                </div>
+                              </td>
+                              <td className="py-3 px-3">
+                                <div className="font-bold text-slate-900">{v.name}</div>
+                                {v.isPwd && (
+                                  <span className="inline-block mt-0.5 px-1.5 py-0.5 bg-purple-100 text-purple-700 font-bold text-[9px] rounded">
+                                    PwD Assisted
+                                  </span>
+                                )}
+                                {v.isSeniorCitizen && (
+                                  <span className="inline-block ml-1 mt-0.5 px-1.5 py-0.5 bg-amber-100 text-amber-800 font-bold text-[9px] rounded">
+                                    80+ Senior
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-3 px-3 text-slate-600">
+                                <div>{v.relativeName}</div>
+                                <div className="text-[10px] text-slate-400">({v.relationType})</div>
+                              </td>
+                              <td className="py-3 px-3 text-slate-700">
+                                {v.age} Yrs • {v.gender}
+                              </td>
+                              <td className="py-3 px-3 text-slate-600">
+                                <div className="font-semibold text-slate-800">{v.houseNumber}</div>
+                                <div className="text-[10px] text-slate-400">{v.sectionName}</div>
+                              </td>
+                              <td className="py-3 px-3">
+                                <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                  v.supportStatus === 'Strong Support' ? 'bg-emerald-100 text-emerald-800' :
+                                  v.supportStatus === 'Leaning' ? 'bg-blue-100 text-blue-800' :
+                                  v.supportStatus === 'Undecided' ? 'bg-amber-100 text-amber-800' :
+                                  'bg-slate-100 text-slate-700'
+                                }`}>
+                                  {v.supportStatus}
+                                </span>
+                              </td>
+                              <td className="py-3 px-3">
+                                {v.slipDelivered ? (
+                                  <span className="text-emerald-600 font-bold flex items-center gap-1">
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    Delivered
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400 flex items-center gap-1">
+                                    Pending
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+
+                  {/* Modal Footer with Pagination */}
+                  <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-slate-600">
+                    <div className="font-medium">
+                      Showing <strong className="text-slate-900">{filteredModalVoters.length === 0 ? 0 : modalStartIndex + 1}</strong> to{' '}
+                      <strong className="text-slate-900">{Math.min(modalStartIndex + voterModalLimit, filteredModalVoters.length)}</strong> of{' '}
+                      <strong className="text-slate-900">{filteredModalVoters.length}</strong> Registered Electors
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1">
+                        <button
+                          onClick={() => setVoterModalPage(1)}
+                          disabled={currentModalPage <= 1}
+                          className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
+                          title="First Page"
+                        >
+                          <ChevronsLeft className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => setVoterModalPage(p => Math.max(1, p - 1))}
+                          disabled={currentModalPage <= 1}
+                          className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
+                          title="Previous Page"
+                        >
+                          <ChevronLeft className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="px-2.5 py-1 bg-indigo-50 border border-indigo-200 text-indigo-800 font-black rounded-lg text-xs">
+                          Page {currentModalPage} of {totalModalPages}
+                        </span>
+                        <button
+                          onClick={() => setVoterModalPage(p => Math.min(totalModalPages, p + 1))}
+                          disabled={currentModalPage >= totalModalPages}
+                          className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
+                          title="Next Page"
+                        >
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => setVoterModalPage(totalModalPages)}
+                          disabled={currentModalPage >= totalModalPages}
+                          className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
+                          title="Last Page"
+                        >
+                          <ChevronsRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      <button
+                        onClick={() => setSelectedBoothForModal(null)}
+                        className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold cursor-pointer transition-colors shrink-0"
+                      >
+                        Close Roll
+                      </button>
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}

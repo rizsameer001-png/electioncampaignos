@@ -27,7 +27,7 @@ import {
   Vote
 } from 'lucide-react';
 import { ELECTORAL_DISTRICTS_DATA } from '../analytics/ElectoralDistrictHeatmap.jsx';
-import { fetchVoterHierarchySummary, canUserExportVoters } from '../../services/voterService';
+import { fetchVoterHierarchySummary, canUserExportVoters, fetchVotersMapIntelligence } from '../../services/voterService';
 import { useAuth } from '../../context/AuthContext.jsx';
 
 export default function VoterGeographicMapExplorer({
@@ -59,24 +59,29 @@ export default function VoterGeographicMapExplorer({
   const [selectedBoothInfo, setSelectedBoothInfo] = useState(null);
   const [zoomLevel, setZoomLevel] = useState(1);
 
-  // Live Hierarchy Data
+  // Live Hierarchy & Map Intelligence Data
   const [hierarchyData, setHierarchyData] = useState(null);
-  const [loadingHierarchy, setLoadingHierarchy] = useState(false);
+  const [mapIntelligence, setMapIntelligence] = useState(null);
+  const [loadingMapData, setLoadingMapData] = useState(false);
 
-  // Load Hierarchy Meta
+  // Load Hierarchy & Live GIS Map Intelligence Meta
   useEffect(() => {
-    loadHierarchy();
-  }, [selectedPc]);
+    loadHierarchyAndMapData();
+  }, [selectedPc, selectedConstituency, activeAc]);
 
-  const loadHierarchy = async () => {
-    setLoadingHierarchy(true);
+  const loadHierarchyAndMapData = async () => {
+    setLoadingMapData(true);
     try {
-      const data = await fetchVoterHierarchySummary('Varanasi');
-      setHierarchyData(data);
+      const [hier, mapData] = await Promise.all([
+        fetchVoterHierarchySummary(selectedConstituency || 'Varanasi'),
+        fetchVotersMapIntelligence({ constituency: selectedConstituency || 'Varanasi', ac: activeAc })
+      ]);
+      if (hier) setHierarchyData(hier);
+      if (mapData) setMapIntelligence(mapData);
     } catch (e) {
-      console.warn('Hierarchy fetch error:', e);
+      console.warn('Hierarchy/Map fetch error:', e);
     } finally {
-      setLoadingHierarchy(false);
+      setLoadingMapData(false);
     }
   };
 
@@ -103,8 +108,32 @@ export default function VoterGeographicMapExplorer({
     ) || districts[0];
   }, [districts, activeAc]);
 
-  // Polling Booths dataset for the map
+  // Polling Booths dataset for the map (Live PostgreSQL Priority)
   const activeBoothsList = useMemo(() => {
+    if (mapIntelligence?.booths?.length) {
+      // Map live booths from PostgreSQL
+      return mapIntelligence.booths.map((b, idx) => ({
+        id: b.id || `BOOTH-${b.number}`,
+        number: b.number,
+        name: b.name,
+        ac: b.ac,
+        ward: b.ward,
+        x: b.x || (150 + ((idx * 67) % 320)),
+        y: b.y || (130 + ((idx * 53) % 360)),
+        voters: b.registeredVoters || b.totalElectors || 120,
+        totalElectors: b.totalElectors,
+        supporters: b.supporters || Math.round((b.registeredVoters || 100) * 0.65),
+        undecided: b.undecided || Math.round((b.registeredVoters || 100) * 0.30),
+        opposition: b.opposition || Math.round((b.registeredVoters || 100) * 0.05),
+        density: b.density || 'High',
+        status: b.isSensitive ? 'Sensitive' : (b.isModel ? 'Model' : 'Normal'),
+        bloName: b.bloName,
+        bloMobile: b.bloMobile,
+        latitude: b.latitude,
+        longitude: b.longitude
+      }));
+    }
+
     const defaultBooths = [
       { id: 'VNS-BTH-01', number: 1, name: 'Booth #1 - Govt Inter College', ac: 'Varanasi North', ward: 'Ward #12 Sigra', x: 290, y: 140, voters: 110, supporters: 68, undecided: 38, opposition: 4, density: 'Very High', status: 'Normal' },
       { id: 'VNS-BTH-07', number: 7, name: 'Booth #7 - Nadesar Primary School', ac: 'Varanasi North', ward: 'Ward #15 Nadesar', x: 330, y: 160, voters: 125, supporters: 82, undecided: 39, opposition: 4, density: 'High', status: 'Critical' },
@@ -118,7 +147,7 @@ export default function VoterGeographicMapExplorer({
 
     if (activeAc === 'All') return defaultBooths;
     return defaultBooths.filter(b => b.ac.toLowerCase().includes(activeAc.toLowerCase()) || activeAc.toLowerCase().includes(b.ac.toLowerCase()));
-  }, [activeAc]);
+  }, [mapIntelligence, activeAc]);
 
   // Aggregate stats based on active boundaries
   const boundaryStats = useMemo(() => {

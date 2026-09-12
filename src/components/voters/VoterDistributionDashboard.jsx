@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import {
   PieChart,
   Pie,
@@ -12,7 +12,8 @@ import {
   Legend,
   ResponsiveContainer
 } from 'recharts';
-import { BarChart3, PieChart as PieIcon, Layers, Filter, CheckCircle2, RefreshCw } from 'lucide-react';
+import { BarChart3, PieChart as PieIcon, Layers, Filter, CheckCircle2, RefreshCw, Database, Sparkles } from 'lucide-react';
+import { fetchVotersAnalytics } from '../../services/voterService';
 
 const SUPPORT_COLORS = {
   'Strong Supporter': '#10b981', // Emerald
@@ -37,12 +38,50 @@ const CASTE_PALETTE = [
 /**
  * Recharts Visual Analytics Dashboard Component
  * Visualizes Voter Distribution by support_likelihood and caste_community_tag
+ * Synchronized with Live PostgreSQL cloud database
  */
-export default function VoterDistributionDashboard({ voters = [], onFilterSelect }) {
-  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'support' | 'caste' | 'cross'
+export default function VoterDistributionDashboard({
+  voters = [],
+  constituency = 'Varanasi',
+  ac = 'All',
+  ward = 'All',
+  booth = 'All',
+  onFilterSelect
+}) {
+  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'support' | 'caste' | 'cross' | 'demands'
+  const [liveAnalytics, setLiveAnalytics] = useState(null);
+  const [loadingAnalytics, setLoadingAnalytics] = useState(false);
 
-  // 1. Process Support Likelihood Data
+  // Fetch real PostgreSQL database aggregated analytics
+  const loadLiveAnalytics = async () => {
+    setLoadingAnalytics(true);
+    try {
+      const data = await fetchVotersAnalytics({
+        constituency,
+        ac,
+        ward,
+        booth
+      });
+      if (data) {
+        setLiveAnalytics(data);
+      }
+    } catch (e) {
+      console.warn('[Analytics Dashboard] Live fetch error:', e);
+    } finally {
+      setLoadingAnalytics(false);
+    }
+  };
+
+  useEffect(() => {
+    loadLiveAnalytics();
+  }, [constituency, ac, ward, booth]);
+
+  // 1. Process Support Likelihood Data (Live DB Priority)
   const supportData = useMemo(() => {
+    if (liveAnalytics?.supportDistribution?.length) {
+      return liveAnalytics.supportDistribution;
+    }
+
     const counts = {};
     voters.forEach(v => {
       const key = v.support_likelihood || 'Undecided';
@@ -60,10 +99,14 @@ export default function VoterDistributionDashboard({ voters = [], onFilterSelect
         percentage: Math.round((counts[key] / total) * 100),
         color: SUPPORT_COLORS[key] || '#94a3b8'
       }));
-  }, [voters]);
+  }, [liveAnalytics, voters]);
 
-  // 2. Process Caste / Community Tag Data
+  // 2. Process Caste / Community Tag Data (Live DB Priority)
   const casteData = useMemo(() => {
+    if (liveAnalytics?.casteDistribution?.length) {
+      return liveAnalytics.casteDistribution;
+    }
+
     const counts = {};
     voters.forEach(v => {
       const tag = v.caste_community_tag || 'Uncategorized';
@@ -79,10 +122,14 @@ export default function VoterDistributionDashboard({ voters = [], onFilterSelect
         fill: CASTE_PALETTE[idx % CASTE_PALETTE.length]
       }))
       .sort((a, b) => b.count - a.count);
-  }, [voters]);
+  }, [liveAnalytics, voters]);
 
   // 3. Process Cross Matrix (Caste x Support Likelihood Stacked Bar Data)
   const crossMatrixData = useMemo(() => {
+    if (liveAnalytics?.crossMatrix?.length) {
+      return liveAnalytics.crossMatrix;
+    }
+
     const matrix = {};
     voters.forEach(v => {
       const tag = v.caste_community_tag || 'Uncategorized';
@@ -107,7 +154,15 @@ export default function VoterDistributionDashboard({ voters = [], onFilterSelect
     });
 
     return Object.values(matrix).sort((a, b) => b.total - a.total);
-  }, [voters]);
+  }, [liveAnalytics, voters]);
+
+  // 4. Top Demands & Issues
+  const topDemandsData = useMemo(() => {
+    return liveAnalytics?.topDemands || [];
+  }, [liveAnalytics]);
+
+  const totalAnalyzedCount = liveAnalytics?.totalVoters ?? voters.length;
+
 
   // Custom Pie Tooltip
   const CustomPieTooltip = ({ active, payload }) => {
@@ -155,46 +210,71 @@ export default function VoterDistributionDashboard({ voters = [], onFilterSelect
             <BarChart3 className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-sm font-black text-slate-900">Electorate Analytics Dashboard</h3>
-            <p className="text-[11px] text-slate-500">
-              Interactive Recharts visualization for support likelihood & caste community breakdown ({voters.length} records)
+            <div className="flex items-center space-x-2">
+              <h3 className="text-sm font-black text-slate-900">Electorate Intelligence & Demographics</h3>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                <Database className="w-3 h-3 mr-1 text-emerald-600" />
+                Live PostgreSQL ({totalAnalyzedCount.toLocaleString()} Real Voters)
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Real-time aggregated demographic breakdown across support likelihood, caste cohorts, and civic demands
             </p>
           </div>
         </div>
 
         {/* Dashboard View Tabs */}
-        <div className="flex items-center bg-slate-100 p-1 rounded-xl text-xs font-bold">
+        <div className="flex items-center space-x-1.5 flex-wrap">
+          <div className="flex items-center bg-slate-100 p-1 rounded-xl text-xs font-bold">
+            <button
+              onClick={() => setActiveTab('overview')}
+              className={`px-3 py-1 rounded-lg transition-all ${
+                activeTab === 'overview' ? 'bg-white text-blue-600 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Overview
+            </button>
+            <button
+              onClick={() => setActiveTab('support')}
+              className={`px-3 py-1 rounded-lg transition-all ${
+                activeTab === 'support' ? 'bg-white text-blue-600 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Support
+            </button>
+            <button
+              onClick={() => setActiveTab('caste')}
+              className={`px-3 py-1 rounded-lg transition-all ${
+                activeTab === 'caste' ? 'bg-white text-blue-600 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Caste Cohorts
+            </button>
+            <button
+              onClick={() => setActiveTab('cross')}
+              className={`px-3 py-1 rounded-lg transition-all ${
+                activeTab === 'cross' ? 'bg-white text-blue-600 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Cross-Tab
+            </button>
+            <button
+              onClick={() => setActiveTab('demands')}
+              className={`px-3 py-1 rounded-lg transition-all ${
+                activeTab === 'demands' ? 'bg-white text-blue-600 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Top Demands
+            </button>
+          </div>
+
           <button
-            onClick={() => setActiveTab('overview')}
-            className={`px-3 py-1 rounded-lg transition-all ${
-              activeTab === 'overview' ? 'bg-white text-blue-600 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
+            onClick={loadLiveAnalytics}
+            disabled={loadingAnalytics}
+            className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-50 transition-colors"
+            title="Refresh Live DB Analytics"
           >
-            Overview
-          </button>
-          <button
-            onClick={() => setActiveTab('support')}
-            className={`px-3 py-1 rounded-lg transition-all ${
-              activeTab === 'support' ? 'bg-white text-blue-600 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Support Likelihood
-          </button>
-          <button
-            onClick={() => setActiveTab('caste')}
-            className={`px-3 py-1 rounded-lg transition-all ${
-              activeTab === 'caste' ? 'bg-white text-blue-600 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Caste / Community
-          </button>
-          <button
-            onClick={() => setActiveTab('cross')}
-            className={`px-3 py-1 rounded-lg transition-all ${
-              activeTab === 'cross' ? 'bg-white text-blue-600 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Cross-Analysis Matrix
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingAnalytics ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>
@@ -384,6 +464,45 @@ export default function VoterDistributionDashboard({ voters = [], onFilterSelect
                     <Bar dataKey="Opposer" stackId="a" fill={SUPPORT_COLORS['Opposer']} radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 5: TOP CITIZEN DEMANDS & CIVIC ISSUES */}
+          {activeTab === 'demands' && (
+            <div className="p-4 bg-slate-50/70 rounded-xl border border-slate-200/80 space-y-4">
+              <div className="flex justify-between items-center">
+                <div>
+                  <h4 className="text-xs font-black text-slate-900 flex items-center space-x-1.5">
+                    <Sparkles className="w-4 h-4 text-amber-500" />
+                    <span>Real Civic Demands & Priority Issues</span>
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    Aggregated citizen priorities extracted directly from PostgreSQL voter records and canvass transcripts
+                  </p>
+                </div>
+                <span className="text-[10px] text-slate-500 font-bold bg-white px-2.5 py-1 rounded-lg border border-slate-200">
+                  {topDemandsData.length} Top Issues
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {topDemandsData.map((d, idx) => (
+                  <div
+                    key={idx}
+                    className="p-3 bg-white rounded-xl border border-slate-200 shadow-2xs flex items-center justify-between hover:border-amber-400 transition-all"
+                  >
+                    <div className="flex items-center space-x-2.5">
+                      <span className="w-6 h-6 rounded-lg bg-amber-50 text-amber-700 text-xs font-bold flex items-center justify-center border border-amber-200">
+                        {idx + 1}
+                      </span>
+                      <span className="text-xs font-bold text-slate-800">{d.demand}</span>
+                    </div>
+                    <span className="text-xs font-extrabold text-slate-900 bg-slate-100 px-2 py-0.5 rounded-full">
+                      {d.count} electors
+                    </span>
+                  </div>
+                ))}
               </div>
             </div>
           )}

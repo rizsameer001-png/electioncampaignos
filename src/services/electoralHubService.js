@@ -264,6 +264,23 @@ export const electoralHubService = {
     if (params.format) query.append('format', params.format);
 
     return await fetchJson(`/api/electoral/constituency/export?${query.toString()}`);
+  },
+
+  // 20. Dedicated Database Commitment & Data Verification Engine (Voters, Volunteers, Managers, Candidates, Assembly)
+  async getCommittedDataVerification(params = {}) {
+    const query = new URLSearchParams();
+    if (params.entity) query.append('entity', params.entity);
+    if (params.search) query.append('search', params.search);
+    if (params.page) query.append('page', params.page);
+    if (params.limit) query.append('limit', params.limit);
+    if (params.filter) query.append('filter', params.filter);
+
+    return await fetchJson(`/api/electoral/verification/committed-data?${query.toString()}`);
+  },
+
+  // 21. Real-time PostgreSQL Database Health & Row Commit Ping
+  async getDatabaseCommitmentHealth() {
+    return await fetchJson('/api/electoral/verification/db-health');
   }
 };
 
