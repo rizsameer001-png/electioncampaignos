@@ -204,6 +204,90 @@ export const MANDATORY_FIELDS_BY_SCHEMA = {
       example: 'Bharatiya Janata Party',
       hint: 'Official registered name with Election Commission of India'
     }
+  ],
+  managers: [
+    {
+      key: 'name',
+      label: 'Manager Full Name',
+      required: true,
+      aliases: ['name', 'full_name', 'manager_name', 'lead_name', 'leader_name', 'contact_name', 'fullname'],
+      example: 'Amitabh Sen',
+      hint: 'Full legal name of the campaign manager'
+    },
+    {
+      key: 'primary_designation',
+      label: 'Primary Designation',
+      required: true,
+      aliases: ['primary_designation', 'designation', 'role', 'title', 'position', 'job_title', 'leadership_role'],
+      example: 'District Campaign Director',
+      hint: 'Leadership designation or title'
+    },
+    {
+      key: 'phone',
+      label: 'Mobile Contact',
+      required: false,
+      aliases: ['phone', 'mobile', 'contact', 'telephone', 'phone_number', 'mobile_number', 'contact_no', 'cell'],
+      example: '+91 98110 20000',
+      hint: '10-digit Indian mobile contact number'
+    },
+    {
+      key: 'email',
+      label: 'Email Address',
+      required: false,
+      aliases: ['email', 'email_address', 'mail'],
+      example: 'amitabh.sen@demo.com',
+      hint: 'Valid email address'
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      required: false,
+      aliases: ['status', 'state', 'current_status'],
+      example: 'Active',
+      hint: 'Active, Inactive, or Suspended'
+    }
+  ],
+  campaign_managers: [
+    {
+      key: 'name',
+      label: 'Manager Full Name',
+      required: true,
+      aliases: ['name', 'full_name', 'manager_name', 'lead_name', 'leader_name', 'contact_name', 'fullname'],
+      example: 'Amitabh Sen',
+      hint: 'Full legal name of the campaign manager'
+    },
+    {
+      key: 'primary_designation',
+      label: 'Primary Designation',
+      required: true,
+      aliases: ['primary_designation', 'designation', 'role', 'title', 'position', 'job_title', 'leadership_role'],
+      example: 'District Campaign Director',
+      hint: 'Leadership designation or title'
+    },
+    {
+      key: 'phone',
+      label: 'Mobile Contact',
+      required: false,
+      aliases: ['phone', 'mobile', 'contact', 'telephone', 'phone_number', 'mobile_number', 'contact_no', 'cell'],
+      example: '+91 98110 20000',
+      hint: '10-digit Indian mobile contact number'
+    },
+    {
+      key: 'email',
+      label: 'Email Address',
+      required: false,
+      aliases: ['email', 'email_address', 'mail'],
+      example: 'amitabh.sen@demo.com',
+      hint: 'Valid email address'
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      required: false,
+      aliases: ['status', 'state', 'current_status'],
+      example: 'Active',
+      hint: 'Active, Inactive, or Suspended'
+    }
   ]
 };
 
@@ -690,7 +774,172 @@ export function validateConstituencyRecord(
   }
 
   // ==========================================
-  // 6. REGISTERED VOTERS (DEFAULT)
+  // 6. CAMPAIGN MANAGERS & LEADERSHIP
+  // ==========================================
+  else if (
+    normalizedType === 'managers' ||
+    normalizedType === 'campaign_managers' ||
+    normalizedType === 'leadership' ||
+    normalizedType === 'manager'
+  ) {
+    // 6a. Mandatory Full Name validation
+    const nameDef = {
+      key: 'name',
+      aliases: ['name', 'full_name', 'manager_name', 'lead_name', 'leader_name', 'contact_name', 'fullname', 'first_name']
+    };
+    const rawName = extractValueFromRow(record, nameDef, columnMapping);
+    if (!rawName || !String(rawName).trim()) {
+      errors.push({
+        row: rowIndex,
+        field: 'name',
+        label: 'Manager Full Name',
+        value: rawName,
+        message: "Mandatory field missing: 'Manager Full Name' cannot be empty.",
+        suggestion: 'Provide the full legal name of the campaign manager or director.',
+        severity: 'error'
+      });
+    } else {
+      const trimmedName = String(rawName).trim();
+      normalized.name = trimmedName;
+      normalized.full_name = trimmedName;
+      if (trimmedName.length < 2) {
+        errors.push({
+          row: rowIndex,
+          field: 'name',
+          label: 'Manager Full Name',
+          value: trimmedName,
+          message: 'Name too short: minimum 2 characters required for leadership record.',
+          suggestion: 'Ensure full name includes first and last name.',
+          severity: 'error'
+        });
+      }
+    }
+
+    // 6b. Mandatory Primary Designation
+    const desigDef = {
+      key: 'primary_designation',
+      aliases: ['primary_designation', 'designation', 'role', 'title', 'position', 'job_title', 'leadership_role']
+    };
+    const rawDesig = extractValueFromRow(record, desigDef, columnMapping);
+    if (!rawDesig || !String(rawDesig).trim()) {
+      errors.push({
+        row: rowIndex,
+        field: 'primary_designation',
+        label: 'Primary Designation',
+        value: rawDesig,
+        message: "Mandatory field missing: 'Primary Designation' cannot be empty.",
+        suggestion: 'Provide official campaign designation (e.g. District Campaign Director, Booth Operations Chief).',
+        severity: 'error'
+      });
+    } else {
+      const trimmedDesig = String(rawDesig).trim();
+      normalized.primary_designation = trimmedDesig;
+      normalized.designation = trimmedDesig;
+    }
+
+    // 6c. Mobile Contact Phone (Optional)
+    const phoneDef = {
+      key: 'phone',
+      aliases: ['phone', 'mobile', 'contact', 'telephone', 'phone_number', 'mobile_number', 'contact_no', 'cell']
+    };
+    const rawPhone = extractValueFromRow(record, phoneDef, columnMapping);
+    if (rawPhone && String(rawPhone).trim()) {
+      const cleanPhone = cleanPhoneNumber(rawPhone);
+      if (cleanPhone) {
+        normalized.phone = `+91 ${cleanPhone}`;
+        normalized.mobile = `+91 ${cleanPhone}`;
+      } else {
+        warnings.push({
+          row: rowIndex,
+          field: 'phone',
+          label: 'Mobile Contact',
+          value: rawPhone,
+          message: `Phone number '${rawPhone}' is not a valid 10-digit Indian mobile number.`,
+          suggestion: 'Provide a 10-digit number starting with 6, 7, 8, or 9.',
+          severity: 'warning'
+        });
+        normalized.phone = String(rawPhone).trim();
+      }
+    }
+
+    // 6d. Email Address (Optional)
+    const emailDef = {
+      key: 'email',
+      aliases: ['email', 'email_address', 'mail']
+    };
+    const rawEmail = extractValueFromRow(record, emailDef, columnMapping);
+    if (rawEmail && String(rawEmail).trim()) {
+      const cleanEmail = String(rawEmail).trim().toLowerCase();
+      if (!VALIDATION_PATTERNS.EMAIL_PATTERN.test(cleanEmail)) {
+        warnings.push({
+          row: rowIndex,
+          field: 'email',
+          label: 'Email Address',
+          value: rawEmail,
+          message: `Email format '${rawEmail}' does not appear to be a standard RFC email address.`,
+          suggestion: 'Check for typos in domain or missing @ symbol.',
+          severity: 'warning'
+        });
+      }
+      normalized.email = cleanEmail;
+    }
+
+    // 6e. Status (Optional - default Active)
+    const statusDef = {
+      key: 'status',
+      aliases: ['status', 'state', 'current_status']
+    };
+    const rawStatus = extractValueFromRow(record, statusDef, columnMapping);
+    normalized.status = rawStatus && String(rawStatus).trim() ? String(rawStatus).trim() : 'Active';
+
+    // 6f. Assigned Role (Optional - default campaign_manager)
+    const roleDef = {
+      key: 'assigned_role',
+      aliases: ['assigned_role', 'security_role', 'permission_role']
+    };
+    const rawRole = extractValueFromRow(record, roleDef, columnMapping);
+    normalized.assigned_role = rawRole && String(rawRole).trim() ? String(rawRole).trim() : 'campaign_manager';
+  }
+
+  // ==========================================
+  // 7. POLITICAL PARTIES
+  // ==========================================
+  else if (normalizedType === 'parties' || normalizedType === 'political_parties') {
+    const codeDef = { key: 'party_code', aliases: ['party_code', 'party_abbr', 'code', 'party_id', 'abbr'] };
+    const rawCode = extractValueFromRow(record, codeDef, columnMapping);
+    if (!rawCode || !String(rawCode).trim()) {
+      errors.push({
+        row: rowIndex,
+        field: 'party_code',
+        label: 'Party Code',
+        value: rawCode,
+        message: "Mandatory field missing: 'Party Code' cannot be empty.",
+        suggestion: 'Provide recognized party abbreviation or symbol code.',
+        severity: 'error'
+      });
+    } else {
+      normalized.party_code = String(rawCode).trim().toUpperCase();
+    }
+
+    const partyNameDef = { key: 'name', aliases: ['name', 'party_name', 'full_name'] };
+    const rawPartyName = extractValueFromRow(record, partyNameDef, columnMapping);
+    if (!rawPartyName || !String(rawPartyName).trim()) {
+      errors.push({
+        row: rowIndex,
+        field: 'name',
+        label: 'Party Full Name',
+        value: rawPartyName,
+        message: "Mandatory field missing: 'Party Full Name' cannot be empty.",
+        suggestion: 'Provide official registered party name.',
+        severity: 'error'
+      });
+    } else {
+      normalized.name = String(rawPartyName).trim();
+    }
+  }
+
+  // ==========================================
+  // 8. REGISTERED VOTERS (DEFAULT)
   // ==========================================
   else {
     // 6a. Mandatory EPIC / Voter ID validation
@@ -935,6 +1184,26 @@ export function validateConstituencyDataset(records = [], options = {}, extraMap
     entityType = options.entityType || options.entity || 'voters';
     columnMapping = options.columnMapping || options.mapping || {};
     maxDetailedErrors = options.maxDetailedErrors || 200;
+  }
+
+  // Safety auto-detection: if entityType is 'voters' or unset, but the records have fields for Campaign Managers or others without EPIC
+  if ((!entityType || entityType === 'voters') && records.length > 0) {
+    const firstRow = records[0] || {};
+    const normKeys = Object.keys(firstRow).map(k => k.toLowerCase().replace(/[^a-z0-9]/g, ''));
+    const hasEpic = normKeys.some(k => k.includes('epic') || k.includes('voterid'));
+    if (!hasEpic) {
+      if (normKeys.includes('primarydesignation') || normKeys.includes('designation') || normKeys.includes('managername')) {
+        entityType = 'managers';
+      } else if (normKeys.includes('acnumber') || (normKeys.includes('acname') && normKeys.includes('totalelectors'))) {
+        entityType = 'acs';
+      } else if (normKeys.includes('boothnumber') && normKeys.includes('totalvoters')) {
+        entityType = 'booths';
+      } else if (normKeys.includes('hourslogged') || normKeys.includes('voterscontacted')) {
+        entityType = 'volunteers';
+      } else if (normKeys.includes('candidatename') || normKeys.includes('nominationnumber')) {
+        entityType = 'nominations';
+      }
+    }
   }
 
   const existingIdentifiers = new Set();
@@ -1189,6 +1458,46 @@ export function autoFixDataset(records = [], entityType = 'voters', columnMappin
       if (!fixed.booth_code && fixed.booth_number) {
         fixed.booth_code = `BTH-390-${fixed.booth_number}`;
         totalChanges++;
+      }
+      return fixed;
+    }
+
+    // Campaign Managers & Leadership Auto-fixing
+    if (normType === 'managers' || normType === 'campaign_managers' || normType === 'leadership') {
+      if (fixed.name) {
+        const orig = fixed.name;
+        const cleaned = String(orig).trim();
+        if (orig !== cleaned) {
+          fixedNames++;
+          totalChanges++;
+        }
+        fixed.name = cleaned;
+      }
+      if (fixed.primary_designation || fixed.designation) {
+        const orig = fixed.primary_designation || fixed.designation;
+        const cleaned = String(orig).trim();
+        if (orig !== cleaned || !fixed.primary_designation) {
+          fixed.primary_designation = cleaned;
+          totalChanges++;
+        }
+      }
+      if (fixed.phone || fixed.mobile) {
+        const orig = fixed.phone || fixed.mobile;
+        const cleaned = cleanPhoneNumber(orig);
+        if (cleaned) {
+          const formatted = `+91 ${cleaned}`;
+          if (orig !== formatted) {
+            fixedPhones++;
+            totalChanges++;
+          }
+          fixed.phone = formatted;
+        }
+      }
+      if (fixed.email) {
+        fixed.email = String(fixed.email).trim().toLowerCase();
+      }
+      if (!fixed.status) {
+        fixed.status = 'Active';
       }
       return fixed;
     }

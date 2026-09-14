@@ -686,6 +686,28 @@ export default function UniversalDataImporter({
       return 'pcs';
     }
 
+    // 7. Check Campaign Managers & Leadership
+    if (
+      normHeaders.includes('primarydesignation') ||
+      normHeaders.includes('designation') ||
+      normHeaders.includes('managername') ||
+      normHeaders.includes('leadname') ||
+      (normHeaders.includes('name') && (normHeaders.includes('primarydesignation') || normHeaders.includes('designation'))) ||
+      (normHeaders.includes('role') && normHeaders.includes('email') && normHeaders.includes('name') && !normHeaders.includes('epicno') && !normHeaders.includes('voterscontacted')) ||
+      (normHeaders.includes('name') && normHeaders.includes('phone') && normHeaders.includes('email') && normHeaders.includes('status') && !normHeaders.includes('epicno') && !normHeaders.includes('hourslogged'))
+    ) {
+      return 'managers';
+    }
+
+    // 8. Check Candidates & Nominations
+    if (
+      normHeaders.includes('candidatename') ||
+      normHeaders.includes('nominationnumber') ||
+      (normHeaders.includes('partyname') && normHeaders.includes('electiontype'))
+    ) {
+      return 'nominations';
+    }
+
     return null;
   };
 
@@ -1337,6 +1359,12 @@ export default function UniversalDataImporter({
           mappedObj.name = mappedObj.name || extractRowValue(rowData, { key: 'name', aliases: ['name', 'full_name', 'volunteer_name'] }, columnMap);
         } else if (selectedEntityId === 'booths') {
           mappedObj.name = mappedObj.booth_name || mappedObj.name || '';
+        } else if (selectedEntityId === 'managers') {
+          mappedObj.name = mappedObj.name || extractRowValue(rowData, { key: 'name', aliases: ['name', 'full_name', 'manager_name', 'lead_name'] }, columnMap);
+          mappedObj.primary_designation = mappedObj.primary_designation || extractRowValue(rowData, { key: 'primary_designation', aliases: ['primary_designation', 'designation', 'role', 'title', 'position'] }, columnMap) || 'Ground Operations Manager';
+          mappedObj.phone = mappedObj.phone || extractRowValue(rowData, { key: 'phone', aliases: ['phone', 'mobile', 'contact'] }, columnMap) || '';
+          mappedObj.email = mappedObj.email || extractRowValue(rowData, { key: 'email', aliases: ['email', 'email_address', 'mail'] }, columnMap) || '';
+          mappedObj.status = mappedObj.status || 'Active';
         }
 
         return mappedObj;
@@ -1420,6 +1448,20 @@ export default function UniversalDataImporter({
             }));
           } catch (e) {
             console.warn('Could not cache volunteers in localStorage:', e);
+          }
+        }
+
+        // Direct dedicated cache for managers & leadership
+        if (selectedEntityId === 'managers') {
+          try {
+            const currentStored = JSON.parse(localStorage.getItem('campaign_managers_custom') || '[]');
+            const updated = [...currentStored, ...normalizedPayload];
+            localStorage.setItem('campaign_managers_custom', JSON.stringify(updated));
+            window.dispatchEvent(new CustomEvent('campaign_managers_updated', {
+              detail: { count: normalizedPayload.length, records: normalizedPayload }
+            }));
+          } catch (e) {
+            console.warn('Could not cache managers in localStorage:', e);
           }
         }
 
