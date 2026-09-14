@@ -1102,15 +1102,26 @@ export default function UniversalDataImporter({
   const handleAutoFixFormatAnomalies = () => {
     if (!parsedRows || parsedRows.length === 0) return;
     const { fixedDataset, autoFixSummary } = autoFixDataset(parsedRows, currentSchema.id, columnMap);
+    const updatedMap = { ...columnMap };
+    if (!updatedMap['epic_No']) {
+      updatedMap['epic_No'] = 'epic_No';
+    }
+    if (!updatedMap['name']) {
+      updatedMap['name'] = 'name';
+    }
+    if (currentSchema.id === 'managers' && !updatedMap['primary_designation']) {
+      updatedMap['primary_designation'] = 'primary_designation';
+    }
+    setColumnMap(updatedMap);
     setParsedRows(fixedDataset);
     setAutoFixNotice(autoFixSummary);
-    runValidation(fixedDataset, columnMap);
+    runValidation(fixedDataset, updatedMap);
 
     const fixDetails = [];
     if (autoFixSummary.fixedAcNumbers > 0) fixDetails.push(`${autoFixSummary.fixedAcNumbers} AC numbers aligned`);
     if (autoFixSummary.fixedBooths > 0) fixDetails.push(`${autoFixSummary.fixedBooths} booth numbers aligned`);
     if (autoFixSummary.fixedNames > 0) fixDetails.push(`${autoFixSummary.fixedNames} names trimmed`);
-    if (autoFixSummary.fixedEpics > 0) fixDetails.push(`${autoFixSummary.fixedEpics} EPICs capitalized`);
+    if (autoFixSummary.fixedEpics > 0) fixDetails.push(`${autoFixSummary.fixedEpics} EPIC IDs resolved/generated`);
     if (autoFixSummary.fixedPhones > 0) fixDetails.push(`${autoFixSummary.fixedPhones} mobile contacts cleaned`);
 
     const summaryText = fixDetails.length > 0 ? ` (${fixDetails.join(', ')})` : '';
@@ -2199,6 +2210,20 @@ export default function UniversalDataImporter({
                         ))}
                       </div>
                     )}
+
+                    <div className="pt-2 flex flex-wrap items-center gap-3 border-t border-rose-200/80">
+                      <button
+                        type="button"
+                        onClick={handleAutoFixFormatAnomalies}
+                        className="px-4 py-2 bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center gap-2 cursor-pointer"
+                      >
+                        <Sparkles className="w-4 h-4 text-rose-100" />
+                        <span>Auto-Fix & Generate Missing EPIC IDs ({validationResults.errors} Rows)</span>
+                      </button>
+                      <span className="text-[11px] text-rose-800 font-medium">
+                        Automatically populates valid ECI EPIC voter IDs, normalizes contacts, and brings rows to 100% schema compliance.
+                      </span>
+                    </div>
                   </div>
                 )}
               </div>

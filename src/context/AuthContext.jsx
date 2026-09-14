@@ -11,7 +11,8 @@ import {
   changePasswordApi,
   loginApi,
   getCurrentUserApi,
-  logoutApi
+  logoutApi,
+  quickApproveCandidateApi
 } from '../services/api.js';
 import { applyFavicon } from '../utils/faviconManager.js';
 import {
@@ -941,7 +942,7 @@ export const AuthProvider = ({ children }) => {
       whatsapp: data.whatsapp ? formatIndianMobile(data.whatsapp) : formattedPhone,
       cleanPhone: cleanPhone,
       role: 'candidate',
-      status: data.status || 'active', // Active upon registration for immediate Candidate Sign-In and database persistence
+      status: data.status || 'pending_approval', // Pending approval by default until SuperAdmin authorization
       state: data.state || data.stateName || 'Uttar Pradesh',
       stateId: data.stateId || '',
       constituency: data.constituency || data.constituencyName || data.assemblyConstituency || data.parliamentaryConstituency || 'Varanasi',
@@ -1235,8 +1236,14 @@ export const AuthProvider = ({ children }) => {
     }
     updateUserStatus(userId, 'active');
     
-    // Automatically fire SuperAdmin Approval Email to the candidate
+    // Automatically fire SuperAdmin Approval Email & update Postgres candidates state
     if (targetUser) {
+      try {
+        await quickApproveCandidateApi({ email: targetUser.email, id: targetUser.id });
+      } catch (quickErr) {
+        console.warn('Backend quickApproveCandidateApi warning:', quickErr.message);
+      }
+
       try {
         await sendEmailNotificationApi({
           type: 'candidate_approval',

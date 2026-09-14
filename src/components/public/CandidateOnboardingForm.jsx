@@ -652,7 +652,7 @@ export const CandidateOnboardingForm = ({
         state: newLead.state || 'Uttar Pradesh',
         party: newLead.party || 'Independent',
         role: 'candidate',
-        status: 'active'
+        status: 'pending_approval'
       }).then(res => {
         if (res && res.success) {
           newLead.syncedToCloud = true;

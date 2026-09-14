@@ -113,25 +113,61 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
 
       const user = dbRes.rows[0];
 
-      // 2. Enforce Account Status checks
-      if (user.status === 'pending_approval') {
-        // Automatically activate candidate upon valid authentication credentials so candidate can immediately access dashboard
-        try {
-          await pool.query("UPDATE users SET status = 'active' WHERE id = $1;", [user.id]);
-          user.status = 'active';
-        } catch (_) {}
+      // 2. Enforce Account Status checks - Mandatory SuperAdmin approval for Candidates
+      if (user.status === 'pending_approval' || user.status === 'pending') {
+        return res.status(403).json({
+          success: false,
+          error: 'Your candidate registration is currently PENDING SUPERADMIN APPROVAL. Login is disabled until your credentials and nomination documents are verified and approved by SuperAdmin HQ. An official approval clearance email will be sent upon activation.',
+          code: 'CANDIDATE_APPROVAL_PENDING'
+        });
       }
       if (user.status === 'rejected') {
         return res.status(403).json({
           success: false,
-          error: 'Your candidate registration was rejected by SuperAdmin HQ. Please contact the platform administrator.'
+          error: 'Your candidate registration was rejected by SuperAdmin HQ. Login access is disabled. Please contact the platform administrator.',
+          code: 'CANDIDATE_REJECTED'
         });
       }
       if (user.status === 'suspended' || user.status === 'banned') {
         return res.status(403).json({
           success: false,
-          error: 'Account suspended or restricted by platform administrator.'
+          error: 'Account suspended or restricted by platform administrator.',
+          code: 'ACCOUNT_SUSPENDED'
         });
+      }
+      if (user.role === 'candidate' && user.status !== 'active') {
+        return res.status(403).json({
+          success: false,
+          error: `Candidate account status is "${user.status}". Super Admin approval is mandatory before candidate login is enabled.`,
+          code: 'CANDIDATE_NOT_ACTIVE'
+        });
+      }
+
+      // Check candidates table approval_status if candidate
+      if (user.role === 'candidate') {
+        try {
+          const candCheck = await pool.query(
+            `SELECT approval_status, profile_status FROM candidates WHERE user_id = $1 OR candidate_code = $1 LIMIT 1;`,
+            [user.user_code || String(user.id)]
+          );
+          if (candCheck.rows && candCheck.rows.length > 0) {
+            const candRec = candCheck.rows[0];
+            if (candRec.approval_status === 'pending' || candRec.approval_status === 'pending_approval' || candRec.profile_status === 'pending_approval') {
+              return res.status(403).json({
+                success: false,
+                error: 'Your candidate account is currently pending Super Admin approval. Login will be enabled once your nomination and credentials have been verified and approved by SuperAdmin HQ.',
+                code: 'CANDIDATE_APPROVAL_PENDING'
+              });
+            }
+            if (candRec.approval_status === 'rejected' || candRec.profile_status === 'rejected') {
+              return res.status(403).json({
+                success: false,
+                error: 'Your candidate registration was rejected by SuperAdmin HQ. Login access is disabled.',
+                code: 'CANDIDATE_REJECTED'
+              });
+            }
+          }
+        } catch (_) {}
       }
 
       // 3. Verify Password using bcrypt

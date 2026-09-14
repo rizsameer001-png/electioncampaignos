@@ -505,5 +505,32 @@ export async function logoutApi(token) {
   }
 }
 
+export async function bulkImportCandidatesApi(candidates) {
+  const res = await fetch('/api/candidates/bulk', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ candidates })
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || 'Failed to bulk import candidates');
+  }
+  return data;
+}
+
+export async function quickApproveCandidateApi(target) {
+  const payload = typeof target === 'string' ? { email: target } : target;
+  const res = await fetch('/api/diagnostics/approve-candidate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || 'Failed to approve candidate');
+  }
+  return data;
+}
+
 
 

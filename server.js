@@ -487,7 +487,7 @@ async function startServer() {
       const cleanName = name.trim();
       const cleanPhone = rawPhone || '+91 90000 00000';
       const userCode = `cand_${Date.now()}`;
-      const candidateStatus = status || 'active';
+      const candidateStatus = status || 'pending_approval';
       const cleanParty = (party || 'Independent').trim();
       const cleanConstituency = (constituency || 'Varanasi Cantt.').trim();
       const cleanState = (state || 'Uttar Pradesh').trim();
@@ -553,19 +553,25 @@ async function startServer() {
         console.warn('Sync into candidate_profiles warning:', cpErr.message);
       }
 
-      // Sync into candidates table
+      // Sync into candidates table with pending approval status by default
       try {
+        const isApproved = candidateStatus === 'active' || candidateStatus === 'approved';
+        const candApprovalStatus = isApproved ? 'approved' : 'pending';
+        const candProfileStatus = isApproved ? 'active' : 'pending_approval';
+
         await pool.query(`
           INSERT INTO candidates (
             id, user_id, candidate_code, candidate_name, party_name, election_type, state, constituency_name, approval_status, profile_status, created_at, updated_at
           ) VALUES (
-            $1, $2, $1, $3, $4, 'Assembly', $5, $6, 'approved', 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+            $1, $2, $1, $3, $4, 'Assembly', $5, $6, $7, $8, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
           )
           ON CONFLICT (id) DO UPDATE SET
             candidate_name = EXCLUDED.candidate_name,
             party_name = EXCLUDED.party_name,
             state = EXCLUDED.state,
             constituency_name = EXCLUDED.constituency_name,
+            approval_status = EXCLUDED.approval_status,
+            profile_status = EXCLUDED.profile_status,
             updated_at = CURRENT_TIMESTAMP;
         `, [
           targetUserCode,
@@ -573,7 +579,9 @@ async function startServer() {
           cleanName,
           cleanParty,
           cleanState,
-          cleanConstituency
+          cleanConstituency,
+          candApprovalStatus,
+          candProfileStatus
         ]);
       } catch (cErr) {
         console.warn('Sync into candidates warning:', cErr.message);
@@ -590,7 +598,7 @@ async function startServer() {
     }
   });
 
-  // POST /api/diagnostics/approve-candidate - Quick Approve Candidate from Diagnostics
+  // POST /api/diagnostics/approve-candidate - Quick Approve Candidate & Send Official Approval Email
   app.post('/api/diagnostics/approve-candidate', async (req, res) => {
     try {
       const pool = getDbPool();
@@ -598,24 +606,82 @@ async function startServer() {
         return res.status(503).json({ success: false, error: 'Database not connected.' });
       }
 
-      const { email } = req.body || {};
-      if (!email) {
-        return res.status(400).json({ success: false, error: 'Email is required.' });
+      const { email, id, userCode } = req.body || {};
+      const target = (email || id || userCode || '').trim().toLowerCase();
+      if (!target) {
+        return res.status(400).json({ success: false, error: 'Email, ID or User Code is required.' });
       }
 
       const result = await pool.query(
-        `UPDATE users SET status = 'active', updated_at = CURRENT_TIMESTAMP WHERE LOWER(email) = LOWER($1) RETURNING *;`,
-        [email.trim().toLowerCase()]
+        `UPDATE users 
+         SET status = 'active', updated_at = CURRENT_TIMESTAMP 
+         WHERE LOWER(email) = $1 OR LOWER(user_code) = $1 OR CAST(id AS TEXT) = $1 
+         RETURNING *;`,
+        [target]
       );
 
       if (result.rows.length === 0) {
-        return res.status(404).json({ success: false, error: `Candidate with email ${email} not found in database.` });
+        return res.status(404).json({ success: false, error: `Candidate "${target}" not found in database.` });
+      }
+
+      const approvedUser = result.rows[0];
+
+      // Update candidates table approval_status
+      try {
+        await pool.query(
+          `UPDATE candidates 
+           SET approval_status = 'approved', profile_status = 'active', updated_at = CURRENT_TIMESTAMP 
+           WHERE user_id = $1 OR candidate_code = $1 OR LOWER(candidate_name) = LOWER($2);`,
+          [approvedUser.user_code || String(approvedUser.id), approvedUser.name]
+        );
+      } catch (candUpErr) {
+        console.warn('Candidate approval status update warning:', candUpErr.message);
+      }
+
+      // Send approval notification email with login instructions
+      try {
+        const loginUrl = req.headers.origin || 'https://chunavjsx.onrender.com';
+        const candName = approvedUser.name || 'Candidate';
+        const candConst = approvedUser.constituency_name || 'Assembly Constituency';
+        const candParty = approvedUser.party_affiliation || 'Independent';
+
+        const transporter = createMailTransporter();
+        const fromName = serverCommConfig.email.fromName || 'AI Campaign HQ Command Center';
+        const fromEmail = serverCommConfig.email.fromEmail || serverCommConfig.email.authUser || 'rizsameer007@gmail.com';
+
+        await transporter.sendMail({
+          from: `"${fromName}" <${fromEmail}>`,
+          to: approvedUser.email,
+          subject: `✅ Official Approval Clearance: Candidate ${candName} Approved by SuperAdmin HQ - Please Verify & Sign In`,
+          text: `Dear ${candName},\n\nWe are pleased to inform you that your candidate profile for ${candConst} (${candParty}) has been officially REVIEWED & APPROVED by SuperAdmin HQ.\n\nYour candidate login has been ENABLED. Please verify your credentials and sign in:\n\n🔗 Login URL: ${loginUrl}\n👤 Registered Email: ${approvedUser.email}\n🔑 Instructions: Open the application, switch to the "Candidate Portal" tab on the login screen, and enter your registered email and password.\n\nStatus: VERIFIED & ACTIVE (SuperAdmin Clearance Granted)\n\nBest Regards,\nSuperAdmin HQ Command Center`,
+          html: `<div style="font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; padding: 24px; color: #1e293b; max-width: 600px; margin: 0 auto; border-radius: 12px; border: 1px solid #e2e8f0;">
+            <div style="background-color: #059669; color: white; padding: 16px 20px; border-radius: 8px; margin-bottom: 20px;">
+              <h2 style="margin: 0; font-size: 20px;">AI Election Campaign OS • Official Clearance</h2>
+              <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.9;">SuperAdmin Candidate Approval & Full Activation</p>
+            </div>
+            <p>Dear <strong>${candName}</strong>,</p>
+            <p style="font-size: 14px; line-height: 1.6;">Congratulations! Your candidate profile for <strong>${candConst} (${candParty})</strong> has been <strong>OFFICIALLY APPROVED</strong> by the SuperAdmin HQ.</p>
+            <div style="background-color: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 16px; margin: 16px 0;">
+              <h4 style="margin: 0 0 10px; color: #065f46;">Approved Clearance & Login Credentials</h4>
+              <p style="margin: 4px 0; font-size: 13px;"><strong>Candidate:</strong> ${candName}</p>
+              <p style="margin: 4px 0; font-size: 13px;"><strong>Constituency:</strong> ${candConst}, ${approvedUser.state || 'State'}</p>
+              <p style="margin: 4px 0; font-size: 13px;"><strong>Registered Email:</strong> ${approvedUser.email}</p>
+              <p style="margin: 4px 0; font-size: 13px;"><strong>Approval Status:</strong> <span style="background-color: #059669; color: white; padding: 2px 8px; border-radius: 4px; font-weight: bold; font-size: 11px;">VERIFIED & ACTIVE</span></p>
+              <p style="margin: 4px 0; font-size: 13px;"><strong>Login Portal:</strong> Candidate Portal tab on login screen</p>
+            </div>
+            <div style="text-align: center; margin: 24px 0;">
+              <a href="${loginUrl}" style="background-color: #059669; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; display: inline-block;">Access Candidate War Room →</a>
+            </div>
+          </div>`
+        });
+      } catch (mailErr) {
+        console.warn('Auto approval mail dispatch warning:', mailErr.message);
       }
 
       res.json({
         success: true,
-        message: `Candidate "${result.rows[0].name}" has been APPROVED and is now LIVE & ACTIVE across all instances.`,
-        candidate: result.rows[0]
+        message: `Candidate "${approvedUser.name}" has been APPROVED and is now LIVE & ACTIVE across all instances. Approval email dispatched to ${approvedUser.email}.`,
+        candidate: approvedUser
       });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
@@ -3152,8 +3218,9 @@ async function startServer() {
         </div>
       `;
     } else if (type === 'candidate_approval') {
-      emailSubject = `✅ Official Approval Clearance: Candidate ${candName} (${candParty}) Approved by SuperAdmin HQ`;
-      emailTextBody = `Dear ${candName},\n\nWe are pleased to inform you that your candidate profile for ${candConst} (${candParty}) has been officially REVIEWED & APPROVED by SuperAdmin HQ.\n\nYour campaign workspace is fully active with unrestricted access to:\n- AI Speech & Manifesto Generator\n- Polling Booth Telemetry & Volunteer Canvassing\n- Strategic Voter Sentiment Matrix\n- Financial Donation & Expense Gateways\n\nLogin Email: ${targetRecipient}\nStatus: VERIFIED & ACTIVE\n\nCampaign HQ Command Center`;
+      const loginUrl = req.headers.origin || 'https://chunavjsx.onrender.com';
+      emailSubject = `✅ Official Approval Clearance: Candidate ${candName} Approved by SuperAdmin HQ - Please Verify & Sign In`;
+      emailTextBody = `Dear ${candName},\n\nWe are pleased to inform you that your candidate profile for ${candConst} (${candParty}) has been officially REVIEWED & APPROVED by SuperAdmin HQ.\n\nYour candidate login has been ENABLED. Please verify your credentials and sign in:\n\n🔗 Login URL: ${loginUrl}\n👤 Registered Email: ${targetRecipient}\n🔑 Instructions: Open the application, switch to the "Candidate Portal" tab on the login screen, and enter your registered email and password.\n\nYour campaign workspace is fully active with unrestricted access to:\n- AI Speech & Manifesto Generator\n- Polling Booth Telemetry & Volunteer Canvassing\n- Strategic Voter Sentiment Matrix\n- Financial Donation & Expense Gateways\n\nLogin Email: ${targetRecipient}\nStatus: VERIFIED & ACTIVE (SuperAdmin Clearance Granted)\n\nCampaign HQ Command Center`;
       emailHtmlBody = `
         <div style="font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; padding: 24px; color: #1e293b; max-width: 600px; margin: 0 auto; border-radius: 12px; border: 1px solid #e2e8f0;">
           <div style="background-color: #059669; color: white; padding: 16px 20px; border-radius: 8px; margin-bottom: 20px;">
@@ -3163,17 +3230,42 @@ async function startServer() {
           <p>Dear <strong>${candName}</strong>,</p>
           <p style="font-size: 14px; line-height: 1.6;">Congratulations! Your candidate profile for <strong>${candConst} (${candParty})</strong> has been <strong>OFFICIALLY APPROVED</strong> by the SuperAdmin HQ.</p>
           <div style="background-color: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 16px; margin: 16px 0;">
-            <h4 style="margin: 0 0 10px; color: #065f46;">Approved Clearance Details</h4>
+            <h4 style="margin: 0 0 10px; color: #065f46;">Approved Clearance & Login Credentials</h4>
             <p style="margin: 4px 0; font-size: 13px;"><strong>Candidate:</strong> ${candName}</p>
             <p style="margin: 4px 0; font-size: 13px;"><strong>Party:</strong> ${candParty}</p>
             <p style="margin: 4px 0; font-size: 13px;"><strong>Constituency:</strong> ${candConst}, ${candState}</p>
+            <p style="margin: 4px 0; font-size: 13px;"><strong>Registered Email:</strong> ${targetRecipient}</p>
             <p style="margin: 4px 0; font-size: 13px;"><strong>Approval Status:</strong> <span style="background-color: #059669; color: white; padding: 2px 8px; border-radius: 4px; font-weight: bold; font-size: 11px;">VERIFIED & ACTIVE</span></p>
-            <p style="margin: 4px 0; font-size: 13px;"><strong>Verified By:</strong> SuperAdmin HQ Command</p>
+            <p style="margin: 4px 0; font-size: 13px;"><strong>Login Portal:</strong> Switch to "Candidate Portal" tab on the login screen</p>
           </div>
-          <p style="font-size: 13px; line-height: 1.6;">All campaign operations, real-time GPS telemetry, speech generators, voter lists, and volunteer management tools are now operational.</p>
+          <p style="font-size: 13px; line-height: 1.6;">Your account is now activated. Please verify your credentials and sign in to begin managing your campaign operations, polling booth telemetry, AI speech generators, and volunteer canvassing.</p>
           <div style="text-align: center; margin: 24px 0;">
-            <a href="${req.headers.origin || 'https://electioncampaign.in'}" style="background-color: #059669; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; display: inline-block;">Open Verified Candidate Workspace →</a>
+            <a href="${loginUrl}" style="background-color: #059669; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; display: inline-block;">Verify & Sign In to Candidate War Room →</a>
           </div>
+          <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
+          <p style="font-size: 11px; color: #64748b; text-align: center;">Official Notification • AI Election OS Platform Verification Engine</p>
+        </div>
+      `;
+    } else if (type === 'candidate_rejected') {
+      const reason = statusReason || customMessage || req.body.reason || 'Nomination or constituency credential verification criteria not met during SuperAdmin review.';
+      emailSubject = `❌ Candidate Registration Update: Application Status for ${candName}`;
+      emailTextBody = `Dear ${candName},\n\nThank you for submitting your candidate registration on AI Election Campaign OS for ${candConst} (${candParty}).\n\nFollowing review by SuperAdmin HQ, we regret to inform you that your candidate registration has not been approved at this time.\n\nStatus: REJECTED\nReason: ${reason}\n\nLogin access for this candidate profile remains disabled. If you believe this is in error or have updated nomination documents, please contact SuperAdmin HQ.\n\nBest Regards,\nSuperAdmin HQ Command Center`;
+      emailHtmlBody = `
+        <div style="font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; padding: 24px; color: #1e293b; max-width: 600px; margin: 0 auto; border-radius: 12px; border: 1px solid #e2e8f0;">
+          <div style="background-color: #dc2626; color: white; padding: 16px 20px; border-radius: 8px; margin-bottom: 20px;">
+            <h2 style="margin: 0; font-size: 20px;">AI Election Campaign OS • Registration Update</h2>
+            <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.9;">SuperAdmin Candidate Application Review</p>
+          </div>
+          <p>Dear <strong>${candName}</strong>,</p>
+          <p style="font-size: 14px; line-height: 1.6;">Thank you for your interest and candidate registration for <strong>${candConst} (${candParty})</strong>.</p>
+          <div style="background-color: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 16px; margin: 16px 0;">
+            <h4 style="margin: 0 0 10px; color: #991b1b;">Review Determination</h4>
+            <p style="margin: 4px 0; font-size: 13px;"><strong>Candidate:</strong> ${candName}</p>
+            <p style="margin: 4px 0; font-size: 13px;"><strong>Application Status:</strong> <span style="background-color: #dc2626; color: white; padding: 2px 8px; border-radius: 4px; font-weight: bold; font-size: 11px;">REJECTED</span></p>
+            <p style="margin: 4px 0; font-size: 13px;"><strong>Reason / Notes:</strong> ${reason}</p>
+            <p style="margin: 4px 0; font-size: 13px;"><strong>Login Access:</strong> Disabled (Candidate Portal blocked)</p>
+          </div>
+          <p style="font-size: 13px; line-height: 1.6; color: #475569;">Candidate logins remain disabled. If you have valid nomination records or wish to request an administrative re-evaluation, please reach out to the SuperAdmin team.</p>
           <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
           <p style="font-size: 11px; color: #64748b; text-align: center;">Official Notification • AI Election OS Platform Verification Engine</p>
         </div>
@@ -7249,7 +7341,7 @@ Respond strictly in JSON matching:
       const passwordHash = bcrypt.hashSync(userPassword, 10);
       const userCode = id || `usr_${role === 'candidate' ? 'cand_' : 'adm_'}${Date.now()}`;
       const userRole = role || 'admin';
-      const userStatus = status || 'active';
+      const userStatus = status || (userRole === 'candidate' ? 'pending_approval' : 'active');
       const userPhone = cleanPhone;
       const userConstituency = constituency || 'System Wide';
       const userState = state || 'Uttar Pradesh';
@@ -7352,16 +7444,22 @@ Respond strictly in JSON matching:
                 updated_at = CURRENT_TIMESTAMP;
             `, [candCode, userCode, name.trim(), party, userConstituency.trim(), userState.trim(), contactJson]);
 
+            const isApproved = userStatus === 'active' || userStatus === 'approved';
+            const candApprovalStatus = isApproved ? 'approved' : 'pending';
+            const candProfileStatus = isApproved ? 'active' : 'pending_approval';
+
             await pool.query(`
               INSERT INTO candidates (id, user_id, candidate_code, candidate_name, party_name, election_type, state, constituency_name, approval_status, profile_status, created_at, updated_at)
-              VALUES ($1, $2, $3, $4, $5, 'Assembly', $6, $7, 'approved', 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+              VALUES ($1, $2, $3, $4, $5, 'Assembly', $6, $7, $8, $9, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
               ON CONFLICT (id) DO UPDATE SET
                 candidate_name = EXCLUDED.candidate_name,
                 party_name = EXCLUDED.party_name,
                 state = EXCLUDED.state,
                 constituency_name = EXCLUDED.constituency_name,
+                approval_status = EXCLUDED.approval_status,
+                profile_status = EXCLUDED.profile_status,
                 updated_at = CURRENT_TIMESTAMP;
-            `, [candCode, userCode, candCode, name.trim(), party, userState.trim(), userConstituency.trim()]);
+            `, [candCode, userCode, candCode, name.trim(), party, userState.trim(), userConstituency.trim(), candApprovalStatus, candProfileStatus]);
           } catch (candProfileErr) {
             console.warn('Candidate profile persistence note:', candProfileErr.message);
           }
@@ -7480,6 +7578,26 @@ Respond strictly in JSON matching:
           return res.status(404).json({ success: false, error: 'User record not found' });
         }
         const saved = dbRes.rows[0];
+
+        // If user is candidate, synchronize status with candidates table
+        if (saved.role === 'candidate') {
+          try {
+            const isApproved = saved.status === 'active' || saved.status === 'approved';
+            const isRejected = saved.status === 'rejected';
+            const candApprovalStatus = isApproved ? 'approved' : (isRejected ? 'rejected' : 'pending');
+            const candProfileStatus = isApproved ? 'active' : (isRejected ? 'rejected' : 'pending_approval');
+
+            await pool.query(
+              `UPDATE candidates 
+               SET approval_status = $1, profile_status = $2, updated_at = CURRENT_TIMESTAMP 
+               WHERE user_id = $3 OR candidate_code = $3 OR id = $3 OR LOWER(candidate_name) = LOWER($4);`,
+              [candApprovalStatus, candProfileStatus, saved.user_code || String(saved.id), saved.name]
+            );
+          } catch (cSyncErr) {
+            console.warn('Candidate sync update warning in PUT /api/users:', cSyncErr.message);
+          }
+        }
+
         const updatedUser = {
           id: saved.user_code || `usr_${saved.id}`,
           dbId: saved.id,
@@ -7561,7 +7679,9 @@ Respond strictly in JSON matching:
         let paramIdx = 1;
 
         chunk.forEach((item, idx) => {
-          const userCode = item.id || `usr_adm_csv_${Date.now()}_${i + idx + 1}`;
+          const itemRole = item.role || 'admin';
+          const itemStatus = item.status || (itemRole === 'candidate' ? 'pending_approval' : 'active');
+          const userCode = item.id || `usr_${itemRole === 'candidate' ? 'cand_' : 'adm_'}_csv_${Date.now()}_${i + idx + 1}`;
           valueRows.push(`(
             $${paramIdx}, $${paramIdx+1}, $${paramIdx+2}, $${paramIdx+3}, $${paramIdx+4}, $${paramIdx+5},
             $${paramIdx+6}, $${paramIdx+7}, $${paramIdx+8}, $${paramIdx+9}, $${paramIdx+10}, $${paramIdx+11},
@@ -7572,12 +7692,12 @@ Respond strictly in JSON matching:
             item.name.trim(),
             item.email.trim().toLowerCase(),
             item.phone ? item.phone.trim() : '+91 90000 00000',
-            item.role || 'admin',
-            item.status || 'active',
+            itemRole,
+            itemStatus,
             item.constituency ? item.constituency.trim() : 'System Wide',
             item.state ? item.state.trim() : 'Uttar Pradesh',
-            item.assignedCandidateId || 'none',
-            item.assignedCandidateName || 'General Campaign Admin (Unassigned)',
+            item.assignedCandidateId || (itemRole === 'candidate' ? userCode : 'none'),
+            item.assignedCandidateName || (itemRole === 'candidate' ? item.name.trim() : 'General Campaign Admin (Unassigned)'),
             typeof item.aiTokensUsed === 'number' ? item.aiTokensUsed : 0,
             JSON.stringify(item.loginHistory || [])
           );
@@ -7605,6 +7725,39 @@ Respond strictly in JSON matching:
 
         await pool.query(query, params);
         insertedCount += chunk.length;
+
+        // Also sync any candidates into candidates & candidate_profiles tables
+        const candidateItems = chunk.filter(it => it.role === 'candidate');
+        for (const candItem of candidateItems) {
+          try {
+            const candCode = candItem.id || `cand_${Date.now()}`;
+            const candStatus = candItem.status || 'pending_approval';
+            const isApproved = candStatus === 'active' || candStatus === 'approved';
+            await pool.query(`
+              INSERT INTO candidates (
+                id, user_id, candidate_code, candidate_name, party_name, election_type, state, constituency_name, approval_status, profile_status, created_at, updated_at
+              ) VALUES ($1, $1, $1, $2, $3, 'Assembly', $4, $5, $6, $7, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+              ON CONFLICT (id) DO UPDATE SET
+                candidate_name = EXCLUDED.candidate_name,
+                party_name = EXCLUDED.party_name,
+                state = EXCLUDED.state,
+                constituency_name = EXCLUDED.constituency_name,
+                approval_status = EXCLUDED.approval_status,
+                profile_status = EXCLUDED.profile_status,
+                updated_at = CURRENT_TIMESTAMP;
+            `, [
+              candCode,
+              candItem.name.trim(),
+              candItem.party || candItem.partyName || 'Independent',
+              candItem.state || 'Uttar Pradesh',
+              candItem.constituency || 'Varanasi Cantt.',
+              isApproved ? 'approved' : 'pending',
+              isApproved ? 'active' : 'pending_approval'
+            ]);
+          } catch (candErr) {
+            console.warn('Sync bulk candidate item warning:', candErr.message);
+          }
+        }
       }
 
       return res.json({
@@ -7614,6 +7767,158 @@ Respond strictly in JSON matching:
       });
     } catch (err) {
       console.error('Postgres error bulk inserting users:', err);
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/candidates/bulk - Bulk Import Candidates with Mandatory Pending Approval & Submission Email
+  app.post('/api/candidates/bulk', async (req, res) => {
+    try {
+      const candidates = req.body.candidates || req.body.items || [];
+      if (!candidates || !Array.isArray(candidates) || candidates.length === 0) {
+        return res.status(400).json({ success: false, error: 'No candidate records provided.' });
+      }
+
+      const pool = getDbPool();
+      if (!pool) {
+        return res.status(503).json({ success: false, error: 'Database not connected.' });
+      }
+
+      const imported = [];
+      const errors = [];
+
+      for (let i = 0; i < candidates.length; i++) {
+        const row = candidates[i];
+        const rawName = (row.name || row.candidateName || row.candidate_name || '').trim();
+        const rawEmail = (row.email || '').trim().toLowerCase();
+        if (!rawName || !rawEmail) {
+          errors.push(`Row ${i + 1}: Missing mandatory Name or Email.`);
+          continue;
+        }
+
+        const rawPhone = (row.phone || row.mobile || row.contact || '').trim();
+        let cleanPhone = rawPhone || '+91 90000 00000';
+        const userCode = row.id || row.userCode || `usr_cand_bulk_${Date.now()}_${i + 1}`;
+        const candCode = `cand_${userCode.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+        const party = (row.party || row.partyName || row.party_name || 'Independent').trim();
+        const constituency = (row.constituency || row.constituencyName || row.assemblyConstituency || 'Varanasi Cantt.').trim();
+        const state = (row.state || 'Uttar Pradesh').trim();
+        const electionType = (row.electionType || row.election_type || 'Vidhan Sabha (Assembly)').trim();
+        
+        // CRITICAL REQUIREMENT: Bulk-uploaded candidates must start as Pending Approval, never automatically Approved
+        const status = 'pending_approval';
+
+        try {
+          // 1. Insert/Update users table
+          const userRes = await pool.query(`
+            INSERT INTO users (
+              user_code, name, email, phone, role, status, constituency_name, state, party_affiliation,
+              assigned_candidate_id, assigned_candidate_name, created_at, updated_at
+            ) VALUES (
+              $1, $2, $3, $4, 'candidate', $5, $6, $7, $8, $1, $2, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+            )
+            ON CONFLICT (email) DO UPDATE SET
+              name = EXCLUDED.name,
+              phone = EXCLUDED.phone,
+              status = EXCLUDED.status,
+              constituency_name = EXCLUDED.constituency_name,
+              state = EXCLUDED.state,
+              party_affiliation = EXCLUDED.party_affiliation,
+              assigned_candidate_name = EXCLUDED.name,
+              updated_at = CURRENT_TIMESTAMP
+            RETURNING *;
+          `, [userCode, rawName, rawEmail, cleanPhone, status, constituency, state, party]);
+
+          const savedUser = userRes.rows[0];
+
+          // 2. Insert/Update candidate_profiles table
+          await pool.query(`
+            INSERT INTO candidate_profiles (id, user_id, name, party, constituency_name, state, contact, election_type, created_at, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+            ON CONFLICT (id) DO UPDATE SET
+              name = EXCLUDED.name,
+              party = EXCLUDED.party,
+              constituency_name = EXCLUDED.constituency_name,
+              state = EXCLUDED.state,
+              contact = EXCLUDED.contact,
+              election_type = EXCLUDED.election_type,
+              updated_at = CURRENT_TIMESTAMP;
+          `, [candCode, savedUser.user_code || userCode, rawName, party, constituency, state, JSON.stringify({ email: rawEmail, phone: cleanPhone }), electionType]);
+
+          // 3. Insert/Update candidates table with approval_status = 'pending' and profile_status = 'pending_approval'
+          await pool.query(`
+            INSERT INTO candidates (
+              id, user_id, candidate_code, candidate_name, party_name, election_type, state, constituency_name, approval_status, profile_status, created_at, updated_at
+            ) VALUES (
+              $1, $2, $1, $3, $4, $5, $6, $7, 'pending', 'pending_approval', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+            )
+            ON CONFLICT (id) DO UPDATE SET
+              candidate_name = EXCLUDED.candidate_name,
+              party_name = EXCLUDED.party_name,
+              election_type = EXCLUDED.election_type,
+              state = EXCLUDED.state,
+              constituency_name = EXCLUDED.constituency_name,
+              approval_status = EXCLUDED.approval_status,
+              profile_status = EXCLUDED.profile_status,
+              updated_at = CURRENT_TIMESTAMP;
+          `, [candCode, savedUser.user_code || userCode, rawName, party, electionType, state, constituency]);
+
+          // 4. Send submission / pending approval email individually
+          try {
+            const transporter = createMailTransporter();
+            const fromName = serverCommConfig.email.fromName || 'AI Campaign HQ Command Center';
+            const fromEmail = serverCommConfig.email.fromEmail || serverCommConfig.email.authUser || 'rizsameer007@gmail.com';
+
+            await transporter.sendMail({
+              from: `"${fromName}" <${fromEmail}>`,
+              to: rawEmail,
+              subject: `⏳ Candidate Registration Submitted - Awaiting SuperAdmin Approval: ${rawName}`,
+              text: `Dear ${rawName},\n\nYour candidate onboarding profile for ${constituency} (${party}) has been registered on AI Election Campaign OS.\n\nAccount Status: Pending SuperAdmin Approval\nEmail: ${rawEmail}\n\nCandidate logins are disabled until your nomination and credentials have been verified and approved by SuperAdmin HQ. An official approval clearance email with login instructions will be dispatched upon activation.\n\nBest Regards,\nCampaign HQ Command Center`,
+              html: `<div style="font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; padding: 24px; color: #1e293b; max-width: 600px; margin: 0 auto; border-radius: 12px; border: 1px solid #e2e8f0;">
+                <div style="background-color: #d97706; color: white; padding: 16px 20px; border-radius: 8px; margin-bottom: 20px;">
+                  <h2 style="margin: 0; font-size: 20px;">AI Election Campaign OS</h2>
+                  <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.9;">Candidate Registration Queued • SuperAdmin Verification Required</p>
+                </div>
+                <p>Dear <strong>${rawName}</strong>,</p>
+                <p>Your candidate registration on <strong>AI Election Campaign Command Center</strong> has been received.</p>
+                <div style="background-color: #ffffff; border: 1px solid #fde68a; border-radius: 8px; padding: 16px; margin: 16px 0;">
+                  <p style="margin: 6px 0; font-size: 13px;"><strong>Candidate:</strong> ${rawName}</p>
+                  <p style="margin: 6px 0; font-size: 13px;"><strong>Affiliation / Party:</strong> ${party}</p>
+                  <p style="margin: 6px 0; font-size: 13px;"><strong>Constituency:</strong> ${constituency}, ${state}</p>
+                  <p style="margin: 6px 0; font-size: 13px;"><strong>Registered Email:</strong> ${rawEmail}</p>
+                  <p style="margin: 6px 0; font-size: 13px;"><strong>Current Status:</strong> <span style="background-color: #fef3c7; color: #92400e; padding: 2px 8px; border-radius: 4px; font-weight: bold;">⏳ Pending SuperAdmin Approval</span></p>
+                </div>
+                <p style="font-size: 13px; line-height: 1.6; color: #475569;">Candidate logins are restricted until your profile and credentials are verified by SuperAdmin HQ. Once approved, you will automatically receive an official approval email with direct login instructions.</p>
+              </div>`
+            });
+          } catch (mErr) {
+            console.warn('Bulk candidate mail notice:', mErr.message);
+          }
+
+          imported.push({
+            id: savedUser.user_code || userCode,
+            name: savedUser.name,
+            email: savedUser.email,
+            role: 'candidate',
+            status: 'pending_approval',
+            constituency: savedUser.constituency_name,
+            state: savedUser.state,
+            party: party
+          });
+        } catch (itemErr) {
+          errors.push(`Row ${i + 1} (${rawName}): ${itemErr.message}`);
+        }
+      }
+
+      return res.json({
+        success: true,
+        message: `Successfully imported ${imported.length} candidates as Pending Approval.`,
+        importedCount: imported.length,
+        errors: errors.length > 0 ? errors : undefined,
+        candidates: imported
+      });
+    } catch (err) {
+      console.error('Postgres error bulk inserting candidates:', err);
       return res.status(500).json({ success: false, error: err.message });
     }
   });

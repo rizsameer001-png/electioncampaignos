@@ -27,10 +27,17 @@ import {
   Users,
   Paperclip,
   CheckSquare,
-  MapPin
+  MapPin,
+  UploadCloud,
+  FileSpreadsheet,
+  Download,
+  Square,
+  CheckCheck,
+  Trash2
 } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { sendEmailNotificationApi } from '../../services/api.js';
+import { sendEmailNotificationApi, bulkImportCandidatesApi } from '../../services/api.js';
 
 export function CandidateApprovalsQueue({ onNavigateUserMgmt }) {
   const {
@@ -52,6 +59,14 @@ export function CandidateApprovalsQueue({ onNavigateUserMgmt }) {
   const [toastMessage, setToastMessage] = useState(null);
   const [emailPreviewModal, setEmailPreviewModal] = useState(null);
   const [localLeadsList, setLocalLeadsList] = useState([]);
+
+  // Batch Selection & Bulk Upload States
+  const [selectedCandidateIds, setSelectedCandidateIds] = useState([]);
+  const [showBulkUploadModal, setShowBulkUploadModal] = useState(false);
+  const [bulkFile, setBulkFile] = useState(null);
+  const [parsedBulkCandidates, setParsedBulkCandidates] = useState([]);
+  const [bulkUploadLoading, setBulkUploadLoading] = useState(false);
+  const [bulkApprovingLoading, setBulkApprovingLoading] = useState(false);
 
   const isSuperAdmin = currentRole === 'super_admin';
 
@@ -232,6 +247,141 @@ export function CandidateApprovalsQueue({ onNavigateUserMgmt }) {
     }
   };
 
+  const toggleSelectCandidate = (id) => {
+    setSelectedCandidateIds(prev =>
+      prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedCandidateIds.length === currentList.length && currentList.length > 0) {
+      setSelectedCandidateIds([]);
+    } else {
+      setSelectedCandidateIds(currentList.map(c => c.id));
+    }
+  };
+
+  const handleBatchApprove = async () => {
+    if (selectedCandidateIds.length === 0) return;
+    setBulkApprovingLoading(true);
+    let successCount = 0;
+    const toApprove = currentList.filter(c => selectedCandidateIds.includes(c.id));
+
+    for (const cand of toApprove) {
+      try {
+        await approveCandidate(cand.id);
+        successCount++;
+      } catch (err) {
+        console.warn(`Failed approving candidate ${cand.name}:`, err);
+      }
+    }
+
+    setBulkApprovingLoading(false);
+    setSelectedCandidateIds([]);
+    showToast(`Approved ${successCount} candidate(s)! Login clearance enabled and individual approval emails dispatched to each.`);
+    loadStoredLeads();
+  };
+
+  const handleDownloadSampleCsv = () => {
+    const sampleCsvContent = `Candidate Name,Email,Phone,Constituency,State,Party,Election Tier,Budget Range,Key Priorities
+Dr. Rajesh Sharma,rajesh.sharma.mp@electionwarroom.in,+91 9811223344,Varanasi,Uttar Pradesh,BJP,Lok Sabha (MP),₹50L - ₹1Cr,Infrastructure Development & Clean Ganga Project
+Priya Nair,priya.nair.mla@campaignos.org,+91 9844556677,Thiruvananthapuram Central,Kerala,INC,Vidhan Sabha (MLA),₹25L - ₹50L,Youth Employment & Digital Governance
+Sanjay Deshmukh,sanjay.deshmukh.zp@campaignos.in,+91 9877889900,Pune Zila Parishad - Ward 14,Maharashtra,NCP,Zila Parishad,₹10L - ₹25L,Rural Road Connectivity & Farmer Subsidies
+Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata Municipal Corp,West Bengal,AITC,Mayor / Municipal Corporation,₹25L - ₹50L,Urban Water Drainage & Solar Street Lighting`;
+
+    const blob = new Blob([sampleCsvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', 'candidate_onboarding_bulk_template.csv');
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const handleBulkFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBulkFile(file);
+
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      try {
+        const data = new Uint8Array(evt.target.result);
+        const workbook = XLSX.read(data, { type: 'array' });
+        const firstSheetName = workbook.SheetNames[0];
+        const worksheet = workbook.Sheets[firstSheetName];
+        const rows = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+
+        if (!rows || rows.length === 0) {
+          showToast('The uploaded spreadsheet contains no data rows.', 'warning');
+          return;
+        }
+
+        const candidatesFormatted = rows.map((r, idx) => {
+          const getVal = (...keys) => {
+            for (const k of keys) {
+              const found = Object.keys(r).find(x => x.trim().toLowerCase() === k.toLowerCase());
+              if (found && r[found] !== undefined && r[found] !== null && String(r[found]).trim() !== '') {
+                return String(r[found]).trim();
+              }
+            }
+            return '';
+          };
+
+          const name = getVal('Candidate Name', 'name', 'candidate_name', 'full_name', 'candidate') || `Candidate ${idx + 1}`;
+          const email = getVal('Email', 'email_address', 'mail') || `candidate.${Date.now().toString().slice(-4)}.${idx + 1}@campaignos.internal`;
+          const phone = getVal('Phone', 'mobile', 'contact', 'phone_number') || '+91 9800000000';
+          const constituency = getVal('Constituency', 'constituency_name', 'seat') || 'Varanasi';
+          const state = getVal('State', 'state_name') || 'Uttar Pradesh';
+          const party = getVal('Party', 'party_name', 'political_party') || 'Independent';
+          const electionType = getVal('Election Tier', 'election_type', 'tier', 'type') || 'Vidhan Sabha (MLA)';
+          const budgetRange = getVal('Budget Range', 'budget') || '₹25L - ₹50L';
+          const keyPriorities = getVal('Key Priorities', 'priorities', 'focus_areas') || 'Constituency Development & Good Governance';
+
+          return {
+            id: `bulk-${Date.now()}-${idx}`,
+            name,
+            email,
+            phone,
+            constituency,
+            constituencyName: constituency,
+            state,
+            party,
+            electionType,
+            budgetRange,
+            keyPriorities,
+            status: 'pending_approval',
+            submittedAt: new Date().toISOString()
+          };
+        });
+
+        setParsedBulkCandidates(candidatesFormatted);
+        showToast(`Parsed ${candidatesFormatted.length} candidates from ${file.name}. All ready for Pending Approval import.`);
+      } catch (err) {
+        showToast(`Error parsing candidate file: ${err.message}`, 'error');
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  };
+
+  const handleConfirmBulkUpload = async () => {
+    if (parsedBulkCandidates.length === 0) return;
+    setBulkUploadLoading(true);
+    try {
+      const res = await bulkImportCandidatesApi(parsedBulkCandidates);
+      showToast(`Bulk import complete! ${res.importedCount || parsedBulkCandidates.length} candidate(s) registered as Pending Approval. Submission emails dispatched.`);
+      setShowBulkUploadModal(false);
+      setBulkFile(null);
+      setParsedBulkCandidates([]);
+      loadStoredLeads();
+    } catch (err) {
+      showToast(`Bulk upload error: ${err.message}`, 'error');
+    } finally {
+      setBulkUploadLoading(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Toast Notification */}
@@ -286,6 +436,15 @@ export function CandidateApprovalsQueue({ onNavigateUserMgmt }) {
         </div>
 
         <div className="flex items-center space-x-2 shrink-0">
+          <button
+            onClick={() => setShowBulkUploadModal(true)}
+            className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center space-x-1.5 cursor-pointer"
+            title="Bulk import candidates from CSV or Excel file"
+          >
+            <UploadCloud className="w-4 h-4" />
+            <span>Bulk Upload Candidates</span>
+          </button>
+
           <button
             onClick={loadStoredLeads}
             className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-colors flex items-center space-x-1.5 cursor-pointer"
@@ -498,10 +657,60 @@ export function CandidateApprovalsQueue({ onNavigateUserMgmt }) {
             </button>
           </div>
 
-          <span className="text-xs text-slate-400 font-medium">
-            Showing {currentList.length} candidate{currentList.length === 1 ? '' : 's'}
-          </span>
+          <div className="flex items-center space-x-3">
+            {currentList.length > 0 && (
+              <button
+                type="button"
+                onClick={toggleSelectAll}
+                className="flex items-center space-x-1.5 text-xs text-slate-600 font-bold hover:text-indigo-600 cursor-pointer"
+              >
+                {selectedCandidateIds.length === currentList.length ? (
+                  <CheckSquare className="w-4 h-4 text-indigo-600" />
+                ) : (
+                  <Square className="w-4 h-4 text-slate-400" />
+                )}
+                <span>Select All ({currentList.length})</span>
+              </button>
+            )}
+            <span className="text-xs text-slate-400 font-medium">
+              Showing {currentList.length} candidate{currentList.length === 1 ? '' : 's'}
+            </span>
+          </div>
         </div>
+
+        {/* Sticky Batch Actions Bar */}
+        {selectedCandidateIds.length > 0 && (
+          <div className="p-3 bg-indigo-950 text-white flex flex-wrap items-center justify-between gap-3 px-6 border-b border-indigo-800 animate-in fade-in duration-150">
+            <div className="flex items-center space-x-2 text-xs">
+              <span className="px-2.5 py-0.5 bg-indigo-600 font-extrabold rounded-md text-white">
+                {selectedCandidateIds.length} Candidate{selectedCandidateIds.length === 1 ? '' : 's'} Selected
+              </span>
+              <span className="text-indigo-200 hidden sm:inline text-[11px]">
+                Perform verified bulk actions across all selected candidate onboarding records.
+              </span>
+            </div>
+            <div className="flex items-center space-x-2">
+              <button
+                onClick={handleBatchApprove}
+                disabled={bulkApprovingLoading}
+                className="px-3.5 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs rounded-xl transition-all flex items-center space-x-1.5 cursor-pointer shadow-xs disabled:opacity-50"
+              >
+                {bulkApprovingLoading ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CheckCheck className="w-3.5 h-3.5" />
+                )}
+                <span>Approve Selected ({selectedCandidateIds.length})</span>
+              </button>
+              <button
+                onClick={() => setSelectedCandidateIds([])}
+                className="px-3 py-1.5 bg-indigo-800 hover:bg-indigo-700 text-indigo-200 font-bold text-xs rounded-xl transition-colors cursor-pointer"
+              >
+                Deselect All
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Content Body */}
         {currentList.length === 0 ? (
@@ -528,16 +737,34 @@ export function CandidateApprovalsQueue({ onNavigateUserMgmt }) {
               const isPending = cand.status === 'pending_approval';
               const isApproved = cand.status === 'active';
               const isProcessing = processingId === cand.id;
+              const isSelected = selectedCandidateIds.includes(cand.id);
 
               return (
                 <div
                   key={cand.id}
                   className={`p-5 transition-colors flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 ${
-                    isPending ? 'bg-amber-50/20 hover:bg-amber-50/40' : 'hover:bg-slate-50/80'
+                    isSelected
+                      ? 'bg-indigo-50/50'
+                      : isPending
+                      ? 'bg-amber-50/20 hover:bg-amber-50/40'
+                      : 'hover:bg-slate-50/80'
                   }`}
                 >
-                  {/* Left: Avatar + Details */}
-                  <div className="flex items-start space-x-4">
+                  {/* Left: Checkbox + Avatar + Details */}
+                  <div className="flex items-start space-x-3">
+                    <button
+                      type="button"
+                      onClick={() => toggleSelectCandidate(cand.id)}
+                      className="mt-3 text-slate-400 hover:text-indigo-600 transition-colors cursor-pointer"
+                      title={isSelected ? 'Deselect candidate' : 'Select candidate'}
+                    >
+                      {isSelected ? (
+                        <CheckSquare className="w-5 h-5 text-indigo-600" />
+                      ) : (
+                        <Square className="w-5 h-5 text-slate-300" />
+                      )}
+                    </button>
+
                     <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center font-black text-lg shadow-sm shrink-0">
                       {cand.name ? cand.name.charAt(0) : 'C'}
                     </div>
@@ -947,6 +1174,177 @@ export function CandidateApprovalsQueue({ onNavigateUserMgmt }) {
                 className="px-4 py-2 bg-emerald-600 text-white font-bold text-xs rounded-xl shadow-xs hover:bg-emerald-700 cursor-pointer"
               >
                 Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Upload Candidates Modal */}
+      {showBulkUploadModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] flex flex-col">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-3 shrink-0">
+              <div className="flex items-center space-x-2.5 text-indigo-600 font-bold">
+                <div className="p-2 bg-indigo-50 rounded-xl">
+                  <UploadCloud className="w-5 h-5 text-indigo-600" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Bulk Upload Candidates</h3>
+                  <p className="text-xs text-slate-500 font-normal">Import candidates in bulk from spreadsheet (.csv or .xlsx)</p>
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  setShowBulkUploadModal(false);
+                  setBulkFile(null);
+                  setParsedBulkCandidates([]);
+                }}
+                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Workflow Policy Box */}
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-2xl text-xs space-y-1 shrink-0">
+              <div className="flex items-center space-x-1.5 text-amber-800 font-bold">
+                <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>Strict Security Policy: Pending Approval by Default</span>
+              </div>
+              <p className="text-[11px] text-amber-700 leading-relaxed">
+                All bulk-uploaded candidates will be imported with status <strong>Pending Approval</strong>. SuperAdmin approval is strictly mandatory before candidate login credentials are activated. Each candidate will receive an immediate onboarding submission email.
+              </p>
+            </div>
+
+            <div className="overflow-y-auto space-y-4 flex-1 pr-1">
+              {/* Sample Template & Upload Area */}
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3.5 bg-slate-50 border border-slate-200 rounded-2xl">
+                <div className="flex items-center space-x-2 text-xs text-slate-700 font-medium">
+                  <FileSpreadsheet className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>Need the standard CSV structure?</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleDownloadSampleCsv}
+                  className="px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-xl shadow-2xs transition-colors flex items-center space-x-1.5 cursor-pointer shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download Sample Template (.csv)</span>
+                </button>
+              </div>
+
+              {/* File Dropzone */}
+              <div className="border-2 border-dashed border-slate-200 hover:border-indigo-400 rounded-2xl p-6 text-center transition-colors bg-white relative">
+                <input
+                  type="file"
+                  accept=".csv, .xlsx, .xls"
+                  onChange={handleBulkFileChange}
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                />
+                <div className="space-y-2">
+                  <div className="w-10 h-10 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center mx-auto">
+                    <UploadCloud className="w-5 h-5" />
+                  </div>
+                  <div className="text-xs">
+                    <span className="font-bold text-indigo-600">Click to upload</span> or drag and drop
+                    <p className="text-slate-400 text-[11px] mt-0.5">Supports CSV, XLSX, XLS spreadsheets</p>
+                  </div>
+                  {bulkFile && (
+                    <div className="pt-2">
+                      <span className="inline-flex items-center space-x-1.5 px-3 py-1 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-full text-xs font-semibold">
+                        <FileSpreadsheet className="w-3.5 h-3.5" />
+                        <span>{bulkFile.name} ({(bulkFile.size / 1024).toFixed(1)} KB)</span>
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Preview Table if candidates parsed */}
+              {parsedBulkCandidates.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-900">
+                      Parsed Candidates Preview ({parsedBulkCandidates.length} Rows)
+                    </span>
+                    <span className="text-amber-700 font-semibold text-[11px]">
+                      Default: Pending Approval
+                    </span>
+                  </div>
+
+                  <div className="border border-slate-200 rounded-xl overflow-hidden max-h-48 overflow-y-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 text-slate-600 text-[11px] uppercase font-bold border-b border-slate-200">
+                        <tr>
+                          <th className="p-2.5">Candidate</th>
+                          <th className="p-2.5">Email / Contact</th>
+                          <th className="p-2.5">Constituency</th>
+                          <th className="p-2.5">Tier / Party</th>
+                          <th className="p-2.5 text-center">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {parsedBulkCandidates.slice(0, 10).map((c, i) => (
+                          <tr key={i} className="hover:bg-slate-50/60">
+                            <td className="p-2.5 font-bold text-slate-900">{c.name}</td>
+                            <td className="p-2.5 text-slate-600 font-mono text-[11px]">
+                              <div>{c.email}</div>
+                              <div className="text-slate-400 text-[10px]">{c.phone}</div>
+                            </td>
+                            <td className="p-2.5 text-slate-700 font-medium">
+                              <div>{c.constituency}</div>
+                              <div className="text-[10px] text-slate-400">{c.state}</div>
+                            </td>
+                            <td className="p-2.5 text-slate-700">
+                              <span className="px-1.5 py-0.5 bg-slate-100 rounded text-[10px] font-bold">
+                                {c.party}
+                              </span>
+                              <div className="text-[10px] text-slate-500 mt-0.5">{c.electionType}</div>
+                            </td>
+                            <td className="p-2.5 text-center">
+                              <span className="px-2 py-0.5 bg-amber-100 text-amber-800 text-[10px] font-bold rounded-full">
+                                Pending Approval
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {parsedBulkCandidates.length > 10 && (
+                    <p className="text-[11px] text-slate-400 text-right">
+                      + {parsedBulkCandidates.length - 10} more candidate rows...
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end space-x-2 pt-3 border-t border-slate-100 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowBulkUploadModal(false);
+                  setBulkFile(null);
+                  setParsedBulkCandidates([]);
+                }}
+                className="px-4 py-2 bg-slate-100 text-slate-700 font-bold text-xs rounded-xl hover:bg-slate-200 transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmBulkUpload}
+                disabled={parsedBulkCandidates.length === 0 || bulkUploadLoading}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {bulkUploadLoading ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                )}
+                <span>Confirm Bulk Import ({parsedBulkCandidates.length} Candidates)</span>
               </button>
             </div>
           </div>

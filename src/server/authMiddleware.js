@@ -199,6 +199,8 @@ export function createAuthMiddleware(pool) {
       let campaignId = payload.campaignId || xCampaignId;
       let permissions = payload.permissions || [];
 
+      let userStatus = payload.status || 'active';
+
       // Query database if pool is available to enrich candidate / user details
       if (pool && (userId || email)) {
         try {
@@ -209,6 +211,7 @@ export function createAuthMiddleware(pool) {
           if (userQuery.rows.length > 0) {
             const dbUser = userQuery.rows[0];
             role = dbUser.role || role;
+            userStatus = dbUser.status || userStatus;
             if (dbUser.constituency_name) constituencyName = dbUser.constituency_name;
             if (dbUser.constituency_id) constituencyId = dbUser.constituency_id;
             if (!candidateName) candidateName = dbUser.name;
@@ -260,6 +263,7 @@ export function createAuthMiddleware(pool) {
         email: email || `${role}@campaign.in`,
         name: candidateName || payload.name || 'Campaign User',
         role: role,
+        status: userStatus,
         candidateId: candidateId || null,
         candidateAliases: candidateAliases,
         campaignId: campaignId || (candidateId ? `camp-${candidateId}` : null),
@@ -295,6 +299,15 @@ export function requireAuth(req, res, next) {
       success: false,
       error: 'Forbidden: Account suspended or restricted by platform administrator.',
       code: 'ACCOUNT_SUSPENDED'
+    });
+  }
+  if (req.user.role === 'candidate' && (req.user.status === 'pending_approval' || req.user.status === 'pending' || req.user.status === 'rejected' || req.user.status !== 'active')) {
+    return res.status(403).json({
+      success: false,
+      error: req.user.status === 'rejected'
+        ? 'Forbidden: Your candidate registration was rejected by SuperAdmin HQ. API access is disabled.'
+        : 'Forbidden: Your candidate account is currently pending Super Admin approval. API access is disabled until approved.',
+      code: 'CANDIDATE_APPROVAL_REQUIRED'
     });
   }
   next();
