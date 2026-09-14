@@ -33,7 +33,11 @@ export class BackgroundJobManager {
     try {
       if (this.pool) return await this.pool.query(text, params);
     } catch (e) {
-      console.warn(`[BackgroundJobs DB] Error:`, e.message);
+      if (e?.message?.includes('timeout') || e?.message?.includes('terminated')) {
+        console.warn(`[BackgroundJobs DB] Database connection warming up / reconnecting. Background worker will retry next interval.`);
+      } else {
+        console.warn(`[BackgroundJobs DB] Notice:`, e.message);
+      }
     }
     return { rows: [] };
   }
@@ -58,10 +62,10 @@ export class BackgroundJobManager {
     }, 120000);
     this.timers.push(inactiveVolTimer);
 
-    // Initial run after 5 seconds
+    // Initial run after 15 seconds to let DB connection pool initialize
     setTimeout(() => {
       this.processOverdueTasksJob();
-    }, 5000);
+    }, 15000);
   }
 
   stop() {

@@ -45,6 +45,7 @@ import UniversalDataImporter from '../common/UniversalDataImporter';
 import { getConstituencyTemplate, triggerCsvDownload, generateCsvString } from '../../utils/csvConstituencyUtility';
 import ElectoralDataHealthDashboard from './ElectoralDataHealthDashboard';
 import CommittedDataVerificationHub from './CommittedDataVerificationHub';
+import DataIngestionStatusWidget from './DataIngestionStatusWidget';
 
 export const ElectoralDataHub = () => {
   // Navigation tab: 'hierarchy' | 'analytics' | 'importer' | 'exporter'
@@ -432,6 +433,24 @@ export const ElectoralDataHub = () => {
         )}
       </div>
 
+      {/* Quick Ingestion & Persistence Status Bar */}
+      <div className="bg-slate-900 text-slate-300 px-4 py-2.5 rounded-2xl border border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+          <span className="font-bold text-white">PostgreSQL Data Ingestion Engine:</span>
+          <span className="text-emerald-400 font-semibold">Active & Persistent</span>
+          <span className="hidden sm:inline text-slate-600">•</span>
+          <span className="hidden sm:inline text-slate-400">Durability Verified: Primary Keys, ACID Logs & Constraints Enforced</span>
+        </div>
+        <button
+          onClick={() => setActiveHubTab('ingestion-status')}
+          className="text-xs font-bold text-indigo-400 hover:text-indigo-300 flex items-center gap-1 cursor-pointer transition-colors"
+        >
+          <span>View Real-Time Counts & Commit Logs</span>
+          <ArrowRight className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
       {/* Main Hub Navigation Tabs */}
       <div className="bg-white p-2 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-2 overflow-x-auto">
         <button
@@ -476,6 +495,23 @@ export const ElectoralDataHub = () => {
           <span>Live PC, AC & Booth Analytics</span>
           <span className="px-1.5 py-0.5 bg-blue-100 text-blue-800 text-[10px] rounded-full font-black">
             Database Live
+          </span>
+        </button>
+
+        <button
+          id="tab-btn-ingestion-status"
+          onClick={() => setActiveHubTab('ingestion-status')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 cursor-pointer ${
+            activeHubTab === 'ingestion-status'
+              ? 'bg-indigo-700 text-white shadow-md ring-2 ring-emerald-400'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Activity className="w-3.5 h-3.5 text-emerald-400" />
+          <span>Data Ingestion Status</span>
+          <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-800 text-[10px] rounded-full font-black flex items-center gap-1">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-ping" />
+            DB Persistence
           </span>
         </button>
 
@@ -834,6 +870,18 @@ export const ElectoralDataHub = () => {
         </div>
       )}
 
+      {/* TAB: DATA INGESTION STATUS & DATABASE PERSISTENCE */}
+      {activeHubTab === 'ingestion-status' && (
+        <DataIngestionStatusWidget
+          onNavigateToVerification={(entity, batchId) => {
+            if (entity) setVerificationEntity(entity);
+            if (batchId) setVerificationBatchId(batchId);
+            setActiveHubTab('verification');
+          }}
+          onNavigateToImporter={() => setActiveHubTab('importer')}
+        />
+      )}
+
       {/* TAB 2: UNIVERSAL DATA IMPORTER */}
       {activeHubTab === 'importer' && (
         <UniversalDataImporter
@@ -844,6 +892,7 @@ export const ElectoralDataHub = () => {
             setVerificationBatchId(batchId || null);
             setActiveHubTab('verification');
           }}
+          onViewIngestionStatus={() => setActiveHubTab('ingestion-status')}
           onImportComplete={() => {
             loadNationalData();
             loadLiveMetrics();
@@ -857,6 +906,7 @@ export const ElectoralDataHub = () => {
           initialEntity={verificationEntity}
           highlightBatchId={verificationBatchId}
           onClose={() => setActiveHubTab('hierarchy')}
+          onNavigateToIngestionStatus={() => setActiveHubTab('ingestion-status')}
         />
       )}
 

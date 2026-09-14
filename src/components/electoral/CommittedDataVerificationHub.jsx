@@ -23,7 +23,8 @@ import {
   Copy,
   ExternalLink,
   Layers,
-  Sparkles
+  Sparkles,
+  Activity
 } from 'lucide-react';
 import electoralHubService from '../../services/electoralHubService';
 
@@ -36,7 +37,8 @@ import electoralHubService from '../../services/electoralHubService';
 export const CommittedDataVerificationHub = ({
   initialEntity = 'voters',
   onClose,
-  highlightBatchId = null
+  highlightBatchId = null,
+  onNavigateToIngestionStatus = null
 }) => {
   // Active Entity: 'voters' | 'volunteers' | 'managers' | 'candidates' | 'acs'
   const [activeEntity, setActiveEntity] = useState(initialEntity);
@@ -264,6 +266,17 @@ export const CommittedDataVerificationHub = ({
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
               <span>{refreshing ? 'Verifying Live DB...' : 'Verify in PostgreSQL'}</span>
             </button>
+
+            {onNavigateToIngestionStatus && (
+              <button
+                id="btn-nav-to-ingestion-status"
+                onClick={onNavigateToIngestionStatus}
+                className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black rounded-2xl transition-all shadow-md flex items-center gap-2 cursor-pointer"
+              >
+                <Activity className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Ingestion Status & Commit Logs</span>
+              </button>
+            )}
 
             {onClose && (
               <button

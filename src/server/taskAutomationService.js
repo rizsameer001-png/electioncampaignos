@@ -13,16 +13,20 @@ export function setupTaskAutomation(app, pool) {
     try {
       if (pool) return await pool.query(text, params);
     } catch (err) {
-      console.warn('[TaskAutomation DB] Query error:', err.message);
+      if (err?.message?.includes('timeout') || err?.message?.includes('terminated')) {
+        console.warn('[TaskAutomation DB] Database connection warming up / reconnecting. Query will retry on next schedule.');
+      } else {
+        console.warn('[TaskAutomation DB] Query notice:', err.message);
+      }
     }
     return { rows: [] };
   };
 
-  // Ensure automation tracking table exists for idempotency
-  (async () => {
+  // Ensure automation tracking table exists for idempotency (delayed to ensure DB pool is ready)
+  setTimeout(async () => {
     try {
       if (pool) {
-        await pool.query(`
+        await safeQuery(`
           CREATE TABLE IF NOT EXISTS task_automation_alerts (
             id SERIAL PRIMARY KEY,
             task_id VARCHAR(100) NOT NULL,
@@ -37,9 +41,9 @@ export function setupTaskAutomation(app, pool) {
         `);
       }
     } catch (err) {
-      console.warn('[TaskAutomation DB] Init warning:', err.message);
+      console.warn('[TaskAutomation DB] Init notice:', err.message);
     }
-  })();
+  }, 4000);
 
   // In-memory alert cache for deduplication
   const alertCache = new Set();

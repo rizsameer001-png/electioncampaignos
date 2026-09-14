@@ -69,6 +69,15 @@ export default function VoterGeographicMapExplorer({
     loadHierarchyAndMapData();
   }, [selectedPc, selectedConstituency, activeAc]);
 
+  // Real-time synchronization when voters are bulk ingested or saved
+  useEffect(() => {
+    const handleVotersUpdated = () => {
+      loadHierarchyAndMapData();
+    };
+    window.addEventListener('voters_updated', handleVotersUpdated);
+    return () => window.removeEventListener('voters_updated', handleVotersUpdated);
+  }, [selectedPc, selectedConstituency, activeAc]);
+
   const loadHierarchyAndMapData = async () => {
     setLoadingMapData(true);
     try {

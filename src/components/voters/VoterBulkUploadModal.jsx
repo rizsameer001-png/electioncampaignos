@@ -293,6 +293,8 @@ export default function VoterBulkUploadModal({
         }
       });
 
+      window.dispatchEvent(new CustomEvent('voters_updated', { detail: result }));
+
       if (onImportSuccess) {
         onImportSuccess(result);
       }

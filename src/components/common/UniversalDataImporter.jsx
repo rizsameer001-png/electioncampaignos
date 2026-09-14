@@ -31,7 +31,8 @@ import {
   Phone,
   MapPin,
   Building,
-  Users
+  Users,
+  Activity
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { useToast } from '../../context/ToastContext.jsx';
@@ -435,7 +436,8 @@ export default function UniversalDataImporter({
   onClose,
   onImportComplete,
   compact = false,
-  onViewCommitted
+  onViewCommitted,
+  onViewIngestionStatus
 }) {
   const { role, isCandidateRestricted } = useAuth();
   const isRestrictedRole = role === 'candidate' || role === 'campaign_manager' || role === 'volunteer' || isCandidateRestricted || (role !== 'super_admin' && role !== 'admin');
@@ -1473,6 +1475,9 @@ export default function UniversalDataImporter({
       });
 
       showSuccess('Ingestion Complete', `Successfully loaded ${normalizedPayload.length} records into ${currentSchema.label}.`);
+      if (selectedEntityId === 'voters') {
+        window.dispatchEvent(new CustomEvent('voters_updated', { detail: finalResult }));
+      }
       if (onImportComplete) onImportComplete(finalResult);
 
     } catch (err) {
@@ -2805,6 +2810,17 @@ export default function UniversalDataImporter({
                   <Database className="w-4 h-4" />
                   <span>Verify Data Committed in Database →</span>
                 </button>
+
+                {onViewIngestionStatus && (
+                  <button
+                    id="btn-view-ingestion-status"
+                    onClick={onViewIngestionStatus}
+                    className="w-full sm:w-auto px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2"
+                  >
+                    <Activity className="w-4 h-4 text-emerald-300" />
+                    <span>View Ingestion Status & Commit Logs</span>
+                  </button>
+                )}
               </div>
             </div>
           )}

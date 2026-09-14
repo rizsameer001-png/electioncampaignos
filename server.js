@@ -120,14 +120,19 @@ async function startServer() {
       dbPool = new Pool({
         connectionString,
         ssl: connectionString.includes('sslmode=disable') ? false : { rejectUnauthorized: false },
-        idleTimeoutMillis: 30000,
-        connectionTimeoutMillis: 5000,
+        idleTimeoutMillis: 60000,
+        connectionTimeoutMillis: 30000,
+        max: 20,
+        keepAlive: true,
+        keepAliveInitialDelayMillis: 10000,
       });
       dbPool.on('error', (err) => {
-        console.error('Unexpected error on idle DB client:', err?.message || err);
-        // Reset pool if connection was closed abruptly
-        if (err?.code === '57P01' || err?.message?.includes('terminated')) {
+        // Log brief notice and reset pool if connection was closed or terminated
+        if (err?.code === '57P01' || err?.message?.includes('terminated') || err?.message?.includes('timeout')) {
+          console.warn('[DB Pool] Re-initializing pool after connection event:', err?.message || err?.code);
           resetDbPool();
+        } else {
+          console.error('Unexpected error on idle DB client:', err?.message || err);
         }
       });
     }
@@ -1141,9 +1146,32 @@ async function startServer() {
 
   const phase4DbHelper = {
     query: async (text, params) => {
-      const pool = getDbPool();
-      if (!pool) throw new Error('Database pool not initialized or DATABASE_URL not set');
-      return await pool.query(text, params);
+      let pool = getDbPool();
+      if (!pool) return { rows: [], rowCount: 0 };
+      try {
+        return await pool.query(text, params);
+      } catch (err) {
+        // If connection timed out or socket dropped on Neon serverless, reset pool and retry once
+        if (
+          err?.message?.includes('timeout') ||
+          err?.message?.includes('terminated') ||
+          err?.message?.includes('closed') ||
+          err?.code === '57P01' ||
+          err?.code === 'ECONNRESET'
+        ) {
+          await resetDbPool();
+          const retryPool = getDbPool();
+          if (retryPool) {
+            try {
+              return await retryPool.query(text, params);
+            } catch (retryErr) {
+              console.warn('[phase4DbHelper] Query retry after connection reset failed:', retryErr.message);
+              return { rows: [], rowCount: 0 };
+            }
+          }
+        }
+        throw err;
+      }
     }
   };
 
@@ -5160,22 +5188,23 @@ Respond strictly in JSON matching:
         // INSERT
         const insertQuery = `
           INSERT INTO voters (
-            voter_code, name, epic_no, epic_card_no, age, gender, phone, email,
+            voter_code, name, epic_no, epic_number, epic_card_no, age, gender, phone, email,
             state, constituency_name, parliamentary_constituency, assembly_name, ward,
             booth_id, booth_number, locality, pincode, caste_community_tag,
-            status_tag, support_likelihood, voter_status, key_interests,
+            status_tag, support_status, support_likelihood, voter_status, key_interests,
             last_contacted_date, key_demands, created_at, updated_at
           ) VALUES (
-            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-            $16, $17, $18, $19, $20, $21, $22::jsonb, $23, $24, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+            $15, $16, $17, $18, $19, $20, $21, $22, $23, $24::jsonb,
+            $25, $26, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
           )
           RETURNING *;
         `;
         const inserted = await pool.query(insertQuery, [
-          voterCode, name, epicNo, epicCardNo, age, gender, phone, email,
+          voterCode, name, epicNo, epicNo, epicCardNo, age, gender, phone, email,
           state, constituencyName, parliamentaryConstituency, assemblyName, ward,
           boothId, boothNumber, locality, pincode, casteTag, statusTag,
-          supportLikelihood, voterStatus, keyInterests, lastContactedDate, keyDemands
+          statusTag, supportLikelihood, voterStatus, keyInterests, lastContactedDate, keyDemands
         ]);
         const record = mapDbRowToVoter(inserted.rows[0]);
         return res.status(201).json({ success: true, isUpdate: false, message: `New constituent "${name}" saved in Neon PostgreSQL.`, data: record });
@@ -5896,22 +5925,43 @@ Respond strictly in JSON matching:
 
       const [statesRes, constRes, assembliesRes, wardsRes, boothsRes, castesRes] = await Promise.all([
         pool.query("SELECT DISTINCT state FROM voters WHERE state IS NOT NULL AND state != '' ORDER BY state;"),
-        pool.query("SELECT DISTINCT name FROM constituencies WHERE name IS NOT NULL UNION SELECT DISTINCT constituency_name FROM voters WHERE constituency_name IS NOT NULL AND constituency_name != '' ORDER BY name;"),
-        pool.query("SELECT DISTINCT assembly_name FROM voters WHERE assembly_name IS NOT NULL AND assembly_name != '' UNION SELECT DISTINCT name FROM electoral_acs WHERE name IS NOT NULL ORDER BY assembly_name;"),
+        pool.query("SELECT DISTINCT name FROM constituencies WHERE name IS NOT NULL AND name != '' UNION SELECT DISTINCT constituency_name FROM voters WHERE constituency_name IS NOT NULL AND constituency_name != '' UNION SELECT DISTINCT parliamentary_constituency FROM voters WHERE parliamentary_constituency IS NOT NULL AND parliamentary_constituency != '';"),
+        pool.query("SELECT DISTINCT assembly_name FROM voters WHERE assembly_name IS NOT NULL AND assembly_name != '' UNION SELECT DISTINCT name FROM electoral_acs WHERE name IS NOT NULL AND name != '';"),
         pool.query("SELECT DISTINCT ward FROM voters WHERE ward IS NOT NULL AND ward != '' ORDER BY ward;"),
-        pool.query("SELECT DISTINCT booth_id, booth_number FROM voters WHERE (booth_id IS NOT NULL AND booth_id != '') OR booth_number IS NOT NULL ORDER BY booth_number ASC;"),
+        pool.query("SELECT DISTINCT booth_id, booth_number FROM voters WHERE (booth_id IS NOT NULL AND booth_id != '') OR booth_number IS NOT NULL;"),
         pool.query("SELECT DISTINCT caste_community_tag FROM voters WHERE caste_community_tag IS NOT NULL AND caste_community_tag != '' ORDER BY caste_community_tag;")
       ]);
+
+      const stateSet = new Set(['Uttar Pradesh', 'Delhi NCR', 'Bihar', 'Maharashtra', 'Karnataka', 'West Bengal']);
+      statesRes.rows.forEach(r => { if (r.state) stateSet.add(r.state.trim()); });
+
+      const constSet = new Set(['Varanasi', 'South Delhi', 'Lucknow', 'Gorakhpur', 'Patna Sahib', 'Mumbai North']);
+      constRes.rows.forEach(r => { if (r.name) constSet.add(r.name.trim()); });
+
+      const acSet = new Set(['Varanasi Cantt Assembly (AC-388)', 'Varanasi South Assembly (AC-389)', 'Varanasi North Assembly (AC-390)', 'Rohaniya Assembly (AC-387)', 'Sevapuri Assembly (AC-391)', 'Kalka Ji Assembly (AC-51)']);
+      assembliesRes.rows.forEach(r => { if (r.assembly_name) acSet.add(r.assembly_name.trim()); });
+
+      const wardSet = new Set(['Ward #14 Dashaswamedh', 'Ward #08 Godowlia', 'Ward #22 Bhelupur', 'Ward #14 Assi', 'Ward #35 Sigra']);
+      wardsRes.rows.forEach(r => { if (r.ward) wardSet.add(r.ward.trim()); });
+
+      const boothSet = new Set(['Booth #42 - Govt Inter College', 'Booth #18 - Bengali Tola School', 'Booth #09 - Bhelupur Community Hall']);
+      boothsRes.rows.forEach(r => {
+        const val = (r.booth_id || (r.booth_number ? `Booth #${r.booth_number}` : '')).trim();
+        if (val) boothSet.add(val);
+      });
+
+      const casteSet = new Set(['General / Resident', 'OBC', 'SC / ST', 'Minority']);
+      castesRes.rows.forEach(r => { if (r.caste_community_tag) casteSet.add(r.caste_community_tag.trim()); });
 
       return res.json({
         success: true,
         data: {
-          states: ['All', ...statesRes.rows.map(r => r.state)],
-          constituencies: ['All', ...constRes.rows.map(r => r.name)],
-          assemblies: ['All', ...assembliesRes.rows.map(r => r.assembly_name)],
-          wards: ['All', ...wardsRes.rows.map(r => r.ward)],
-          booths: ['All', ...boothsRes.rows.map(r => r.booth_id || `Booth #${r.booth_number}`)],
-          castes: ['All', ...castesRes.rows.map(r => r.caste_community_tag)],
+          states: ['All', ...Array.from(stateSet)],
+          constituencies: ['All', ...Array.from(constSet)],
+          assemblies: ['All', ...Array.from(acSet)],
+          wards: ['All', ...Array.from(wardSet)],
+          booths: ['All', ...Array.from(boothSet)],
+          castes: ['All', ...Array.from(casteSet)],
           statusTags: ['All', 'Supporter', 'Undecided', 'Opposition', 'First-Time Voter', 'Influencer']
         }
       });
@@ -13060,6 +13110,14 @@ Respond strictly in JSON matching:
           ALTER TABLE voters ADD COLUMN IF NOT EXISTS key_interests JSONB DEFAULT '["🧵 Handloom & Small Business", "⚡ Power & Solar Subsidy"]'::jsonb;
           ALTER TABLE voters ADD COLUMN IF NOT EXISTS key_demands TEXT;
           ALTER TABLE voters ADD COLUMN IF NOT EXISTS last_contacted_date VARCHAR(50);
+
+          -- Ensure unique constraint on epic_no for UPSERT and ON CONFLICT handling
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'voters_epic_no_key') THEN
+              ALTER TABLE voters ADD CONSTRAINT voters_epic_no_key UNIQUE (epic_no);
+            END IF;
+          END $$;
 
           -- Create Voter Backups table for Date-stamped CSV & Excel backups
           CREATE TABLE IF NOT EXISTS voter_backups (

@@ -60,6 +60,7 @@ import {
   getVoterImportTemplateCsv,
   getVoterImportTemplateExcel,
   fetchVoterHierarchySummary,
+  fetchVoterFilterOptions,
   fetchVoterBackups,
   KEY_INTERESTS_LIST,
   STATUS_TAG_OPTIONS
@@ -168,6 +169,7 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
   const [pendingSyncErrors, setPendingSyncErrors] = useState(0);
   const [backupCount, setBackupCount] = useState(0);
   const [hierarchySummary, setHierarchySummary] = useState(null);
+  const [dbFilterOptions, setDbFilterOptions] = useState(null);
 
   // Monitor cloud sync queue and track failures for real-time alerting
   useEffect(() => {
@@ -247,13 +249,19 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
 
   const loadMetaInfo = async () => {
     try {
-      const backups = await fetchVoterBackups();
+      const [backups, hier, filterOpts] = await Promise.all([
+        fetchVoterBackups().catch(() => []),
+        fetchVoterHierarchySummary(constituencyFilter === 'All' ? '' : constituencyFilter).catch(() => null),
+        fetchVoterFilterOptions().catch(() => null)
+      ]);
       if (Array.isArray(backups)) {
         setBackupCount(backups.length);
       }
-      const hier = await fetchVoterHierarchySummary(constituencyFilter === 'All' ? '' : constituencyFilter);
       if (hier) {
         setHierarchySummary(hier);
+      }
+      if (filterOpts) {
+        setDbFilterOptions(filterOpts);
       }
     } catch (e) {
       console.warn('Meta info loading notice:', e);
@@ -323,6 +331,16 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
     return () => clearTimeout(timer);
   }, [loadPaginatedVoters]);
 
+  // Listen for voters_updated custom event (from bulk upload or single save)
+  useEffect(() => {
+    const handleVotersUpdated = () => {
+      loadPaginatedVoters();
+      loadMetaInfo();
+    };
+    window.addEventListener('voters_updated', handleVotersUpdated);
+    return () => window.removeEventListener('voters_updated', handleVotersUpdated);
+  }, [loadPaginatedVoters]);
+
   // Reset page to 1 when filters or search change
   const handleFilterChange = (setter, value) => {
     setter(value);
@@ -341,33 +359,71 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
     setTimeout(() => setErrorMsg(''), 4000);
   };
 
-  // Geographic Hierarchical Options (derived from hierarchySummary or active state)
+  // Geographic Hierarchical Options (derived dynamically from database, current voters, hierarchySummary and defaults)
   const stateOptions = useMemo(() => {
-    return ['All', 'Uttar Pradesh', 'Delhi NCR', 'Bihar', 'Maharashtra', 'Karnataka', 'West Bengal'];
-  }, []);
+    const set = new Set(['All']);
+    if (dbFilterOptions?.states) {
+      dbFilterOptions.states.forEach(s => { if (s && s !== 'All') set.add(s); });
+    }
+    ['Uttar Pradesh', 'Delhi NCR', 'Bihar', 'Maharashtra', 'Karnataka', 'West Bengal'].forEach(s => set.add(s));
+    if (Array.isArray(voters)) {
+      voters.forEach(v => { if (v.state) set.add(v.state); });
+    }
+    return Array.from(set);
+  }, [dbFilterOptions, voters]);
 
   const constituencyOptions = useMemo(() => {
-    return ['All', 'Varanasi', 'South Delhi', 'Lucknow', 'Gorakhpur', 'Patna Sahib', 'Mumbai North'];
-  }, []);
+    const set = new Set(['All']);
+    if (dbFilterOptions?.constituencies) {
+      dbFilterOptions.constituencies.forEach(c => { if (c && c !== 'All') set.add(c); });
+    }
+    ['Varanasi', 'South Delhi', 'Lucknow', 'Gorakhpur', 'Patna Sahib', 'Mumbai North'].forEach(c => set.add(c));
+    if (Array.isArray(voters)) {
+      voters.forEach(v => {
+        if (v.constituency_name) set.add(v.constituency_name);
+        if (v.parliamentary_constituency) set.add(v.parliamentary_constituency);
+      });
+    }
+    return Array.from(set);
+  }, [dbFilterOptions, voters]);
 
   const assemblyOptions = useMemo(() => {
-    if (hierarchySummary && hierarchySummary.assemblies) {
-      return ['All', ...hierarchySummary.assemblies.map(a => a.name)];
+    const set = new Set(['All']);
+    if (dbFilterOptions?.assemblies) {
+      dbFilterOptions.assemblies.forEach(a => { if (a && a !== 'All') set.add(a); });
     }
-    return [
-      'All',
+    if (hierarchySummary && hierarchySummary.assemblies) {
+      hierarchySummary.assemblies.forEach(a => { if (a.name) set.add(a.name); });
+    }
+    [
       'Varanasi Cantt Assembly (AC-388)',
       'Varanasi South Assembly (AC-389)',
       'Varanasi North Assembly (AC-390)',
       'Rohaniya Assembly (AC-387)',
       'Sevapuri Assembly (AC-391)',
       'Kalka Ji Assembly (AC-51)'
-    ];
-  }, [hierarchySummary]);
+    ].forEach(a => set.add(a));
+    if (Array.isArray(voters)) {
+      voters.forEach(v => {
+        if (v.assembly_name) set.add(v.assembly_name);
+      });
+    }
+    return Array.from(set);
+  }, [dbFilterOptions, hierarchySummary, voters]);
 
   const wardOptions = useMemo(() => {
-    return [
-      'All',
+    const set = new Set(['All']);
+    if (dbFilterOptions?.wards) {
+      dbFilterOptions.wards.forEach(w => { if (w && w !== 'All') set.add(w); });
+    }
+    if (hierarchySummary && hierarchySummary.assemblies) {
+      hierarchySummary.assemblies.forEach(a => {
+        if (Array.isArray(a.wards)) {
+          a.wards.forEach(w => { if (w.name) set.add(w.name); });
+        }
+      });
+    }
+    [
       'Ward #14 Dashaswamedh',
       'Ward #08 Godowlia',
       'Ward #22 Bhelupur',
@@ -375,20 +431,50 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
       'Ward #35 Sigra',
       'Ward #67 Chittaranjan Park',
       'Ward #68 Greater Kailash'
-    ];
-  }, []);
+    ].forEach(w => set.add(w));
+    if (Array.isArray(voters)) {
+      voters.forEach(v => {
+        if (v.ward) set.add(v.ward);
+      });
+    }
+    return Array.from(set);
+  }, [dbFilterOptions, hierarchySummary, voters]);
 
   const boothOptions = useMemo(() => {
-    return [
-      'All',
+    const set = new Set(['All']);
+    if (dbFilterOptions?.booths) {
+      dbFilterOptions.booths.forEach(b => { if (b && b !== 'All') set.add(b); });
+    }
+    if (hierarchySummary && hierarchySummary.assemblies) {
+      hierarchySummary.assemblies.forEach(a => {
+        if (Array.isArray(a.wards)) {
+          a.wards.forEach(w => {
+            if (Array.isArray(w.booths)) {
+              w.booths.forEach(b => {
+                if (b.name) set.add(b.name);
+                else if (b.id) set.add(b.id);
+              });
+            }
+          });
+        }
+      });
+    }
+    [
       'Booth #42 - Govt Inter College',
       'Booth #18 - Bengali Tola School',
       'Booth #09 - Bhelupur Community Hall',
       'Booth #42 - Govt Primary School, Assi Ghat',
       'Booth #12 - CR Park Boys School',
       'Booth #05 - GK Community Hall'
-    ];
-  }, []);
+    ].forEach(b => set.add(b));
+    if (Array.isArray(voters)) {
+      voters.forEach(v => {
+        if (v.booth_id) set.add(v.booth_id);
+        else if (v.booth_number) set.add(`Booth #${v.booth_number}`);
+      });
+    }
+    return Array.from(set);
+  }, [dbFilterOptions, hierarchySummary, voters]);
 
   // Open Create Form
   const handleOpenCreateModal = () => {
