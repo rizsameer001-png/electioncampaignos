@@ -101,6 +101,17 @@ export const SYSTEM_MODULES = [
     tags: ['import', 'bulk upload', 'excel', 'csv', 'electoral roll import', 'voter upload']
   },
   {
+    id: 'mod-candidate-management',
+    type: 'module',
+    viewId: 'candidate-management',
+    title: 'Candidate Management & Roster Grid',
+    description: 'Comprehensive candidate roster data grid, pagination, search, status filtering, and ECI nomination lifecycle management.',
+    category: 'Electoral Operations',
+    iconName: 'Users',
+    badge: 'Roster',
+    tags: ['candidate', 'candidates', 'nomination', 'roster', 'data grid', 'search', 'pagination', 'eci', 'symbol', 'contesting']
+  },
+  {
     id: 'mod-party-lifecycle',
     type: 'module',
     viewId: 'party-lifecycle',

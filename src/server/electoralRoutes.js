@@ -1732,14 +1732,28 @@ export function registerElectoralRoutes(app, pool) {
     }
   });
 
-  // Get all Candidate Nominations
+  // Get all Candidate Nominations (with search, status & stage filter, party filter, sorting, and pagination)
   app.get('/api/nominations', async (req, res) => {
     try {
-      const { partyId, stage, electionType, acId, pcId } = req.query;
-      let sql = `
-        SELECT n.*, 
-               p.name as party_full_name, p.symbol_name as party_symbol, p.symbol_url as party_symbol_img,
-               s.name as state_name, a.name as ac_name, a.ac_code, pc.name as pc_name, pc.pc_code 
+      const { 
+        partyId, 
+        party,
+        stage, 
+        status,
+        scrutinyStatus,
+        electionType, 
+        acId, 
+        pcId, 
+        stateId,
+        search, 
+        q, 
+        page, 
+        limit, 
+        sortBy, 
+        sortOrder 
+      } = req.query;
+
+      let baseSql = `
         FROM candidate_nominations n 
         LEFT JOIN political_parties p ON n.party_id = p.id 
         LEFT JOIN electoral_states s ON n.state_id = s.id 
@@ -1748,36 +1762,167 @@ export function registerElectoralRoutes(app, pool) {
         WHERE 1=1
       `;
       const params = [];
-      if (partyId) {
-        params.push(parseInt(partyId, 10));
-        sql += ` AND n.party_id = $${params.length}`;
-      }
-      if (stage) {
-        params.push(stage);
-        sql += ` AND n.lifecycle_stage = $${params.length}`;
-      }
-      if (electionType) {
-        params.push(electionType);
-        sql += ` AND n.election_type ILIKE $${params.length}`;
-      }
-      if (acId) {
-        params.push(parseInt(acId, 10));
-        sql += ` AND n.ac_id = $${params.length}`;
-      }
-      if (pcId) {
-        params.push(parseInt(pcId, 10));
-        sql += ` AND n.pc_id = $${params.length}`;
-      }
-      sql += ' ORDER BY n.id DESC';
 
-      const rows = await safeQuery(sql, params, () => {
-        let list = memoryStore.nominations;
-        if (partyId) list = list.filter(n => n.partyId === parseInt(partyId, 10));
-        if (stage) list = list.filter(n => n.lifecycleStage === stage);
+      // Full-text search (candidate name, nomination number, party, symbol, AC name, PC name)
+      const searchQuery = (search || q || '').trim();
+      if (searchQuery) {
+        params.push(`%${searchQuery}%`);
+        baseSql += ` AND (
+          n.candidate_name ILIKE $${params.length} OR 
+          n.nomination_number ILIKE $${params.length} OR 
+          n.party_name ILIKE $${params.length} OR 
+          n.party_abbr ILIKE $${params.length} OR 
+          n.symbol_allocated ILIKE $${params.length} OR
+          a.name ILIKE $${params.length} OR 
+          pc.name ILIKE $${params.length}
+        )`;
+      }
+
+      // Party filter (by ID or name/abbr)
+      if (partyId && partyId !== 'ALL') {
+        params.push(parseInt(partyId, 10));
+        baseSql += ` AND n.party_id = $${params.length}`;
+      } else if (party && party !== 'ALL') {
+        params.push(party.trim());
+        baseSql += ` AND (n.party_abbr ILIKE $${params.length} OR n.party_name ILIKE $${params.length})`;
+      }
+
+      // Status / Lifecycle Stage filter
+      const effectiveStage = stage || (status && status !== 'ALL' && !['Accepted', 'Rejected', 'Under Scrutiny', 'Pending'].includes(status) ? status : null);
+      if (effectiveStage && effectiveStage !== 'ALL') {
+        params.push(effectiveStage.trim());
+        baseSql += ` AND n.lifecycle_stage = $${params.length}`;
+      }
+
+      // Scrutiny status filter
+      const effectiveScrutiny = scrutinyStatus || (status && ['Accepted', 'Rejected', 'Under Scrutiny', 'Pending'].includes(status) ? status : null);
+      if (effectiveScrutiny && effectiveScrutiny !== 'ALL') {
+        params.push(effectiveScrutiny.trim());
+        baseSql += ` AND n.scrutiny_status ILIKE $${params.length}`;
+      }
+
+      // Election Type
+      if (electionType && electionType !== 'ALL') {
+        params.push(`%${electionType.trim()}%`);
+        baseSql += ` AND n.election_type ILIKE $${params.length}`;
+      }
+
+      // Constituency filters
+      if (acId && acId !== 'ALL') {
+        params.push(parseInt(acId, 10));
+        baseSql += ` AND n.ac_id = $${params.length}`;
+      }
+      if (pcId && pcId !== 'ALL') {
+        params.push(parseInt(pcId, 10));
+        baseSql += ` AND n.pc_id = $${params.length}`;
+      }
+      if (stateId && stateId !== 'ALL') {
+        params.push(parseInt(stateId, 10));
+        baseSql += ` AND n.state_id = $${params.length}`;
+      }
+
+      // Count query for total filtered records
+      const countSql = `SELECT COUNT(*) as count ${baseSql}`;
+      const countRows = await safeQuery(countSql, params, () => [{ count: 0 }]);
+      const totalRecords = parseInt(countRows[0]?.count || 0, 10);
+
+      // Sorting
+      const validSortCols = {
+        name: 'n.candidate_name',
+        candidate_name: 'n.candidate_name',
+        nomination_number: 'n.nomination_number',
+        party: 'n.party_name',
+        party_name: 'n.party_name',
+        stage: 'n.lifecycle_stage',
+        lifecycle_stage: 'n.lifecycle_stage',
+        status: 'n.scrutiny_status',
+        scrutiny_status: 'n.scrutiny_status',
+        constituency: 'a.name',
+        ac_name: 'a.name',
+        created_at: 'n.created_at',
+        id: 'n.id'
+      };
+      const sortColumn = validSortCols[sortBy] || 'n.id';
+      const order = (sortOrder || 'DESC').toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
+
+      // Data query
+      let dataSql = `
+        SELECT n.*, 
+               p.name as party_full_name, p.symbol_name as party_symbol, p.symbol_url as party_symbol_img,
+               s.name as state_name, a.name as ac_name, a.ac_code, pc.name as pc_name, pc.pc_code 
+        ${baseSql}
+        ORDER BY ${sortColumn} ${order}
+      `;
+
+      const parsedLimit = limit ? parseInt(limit, 10) : null;
+      const parsedPage = page ? parseInt(page, 10) : 1;
+
+      if (parsedLimit && parsedLimit > 0) {
+        const offset = (Math.max(1, parsedPage) - 1) * parsedLimit;
+        params.push(parsedLimit);
+        dataSql += ` LIMIT $${params.length}`;
+        params.push(offset);
+        dataSql += ` OFFSET $${params.length}`;
+      }
+
+      const rows = await safeQuery(dataSql, params, () => {
+        let list = memoryStore.nominations || [];
+        if (searchQuery) {
+          const qLower = searchQuery.toLowerCase();
+          list = list.filter(n => 
+            (n.candidate_name || n.candidateName || '').toLowerCase().includes(qLower) ||
+            (n.nomination_number || n.nominationNumber || '').toLowerCase().includes(qLower) ||
+            (n.party_name || n.partyName || '').toLowerCase().includes(qLower)
+          );
+        }
+        if (effectiveStage && effectiveStage !== 'ALL') {
+          list = list.filter(n => (n.lifecycle_stage || n.lifecycleStage) === effectiveStage);
+        }
         return list;
       });
 
-      res.json({ success: true, data: rows });
+      // Quick summary metrics across candidate database
+      const statsRes = await safeQuery(`
+        SELECT 
+          COUNT(*) as total_all,
+          COUNT(*) FILTER (WHERE lifecycle_stage = 'CONTESTING_CANDIDATE') as contesting_count,
+          COUNT(*) FILTER (WHERE lifecycle_stage = 'SYMBOL_ALLOCATED') as symbol_count,
+          COUNT(*) FILTER (WHERE lifecycle_stage = 'NOMINATION_FILED') as filed_count,
+          COUNT(*) FILTER (WHERE lifecycle_stage = 'SCRUTINY_APPROVED' OR scrutiny_status = 'Accepted') as approved_count,
+          COUNT(*) FILTER (WHERE is_independent = true OR party_abbr = 'IND') as independent_count
+        FROM candidate_nominations
+      `, [], () => [{ total_all: totalRecords }]);
+
+      const stats = statsRes[0] || { total_all: totalRecords };
+
+      res.json({ 
+        success: true, 
+        data: rows,
+        records: rows,
+        pagination: parsedLimit ? {
+          totalRecords,
+          totalPages: Math.max(1, Math.ceil(totalRecords / parsedLimit)),
+          currentPage: parsedPage,
+          limit: parsedLimit,
+          hasNextPage: parsedPage < Math.ceil(totalRecords / parsedLimit),
+          hasPrevPage: parsedPage > 1
+        } : {
+          totalRecords,
+          totalPages: 1,
+          currentPage: 1,
+          limit: totalRecords,
+          hasNextPage: false,
+          hasPrevPage: false
+        },
+        stats: {
+          total: parseInt(stats.total_all || totalRecords, 10),
+          contesting: parseInt(stats.contesting_count || 0, 10),
+          symbolAllocated: parseInt(stats.symbol_count || 0, 10),
+          filed: parseInt(stats.filed_count || 0, 10),
+          approved: parseInt(stats.approved_count || 0, 10),
+          independent: parseInt(stats.independent_count || 0, 10)
+        }
+      });
     } catch (err) {
       console.error('Error fetching nominations:', err);
       res.status(500).json({ success: false, error: err.message });
@@ -1849,6 +1994,56 @@ export function registerElectoralRoutes(app, pool) {
       }
 
       res.json({ success: true, data: updateRes[0] });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Update Full Candidate Details
+  app.patch('/api/nominations/:id', async (req, res) => {
+    try {
+      const { id } = req.params;
+      const nId = parseInt(id, 10);
+      const b = req.body;
+
+      const updateRes = await safeQuery(`
+        UPDATE candidate_nominations 
+        SET candidate_name = COALESCE($1, candidate_name),
+            party_name = COALESCE($2, party_name),
+            party_abbr = COALESCE($3, party_abbr),
+            symbol_allocated = COALESCE($4, symbol_allocated),
+            lifecycle_stage = COALESCE($5, lifecycle_stage),
+            scrutiny_status = COALESCE($6, scrutiny_status),
+            result_outcome = COALESCE($7, result_outcome),
+            election_type = COALESCE($8, election_type),
+            ac_id = COALESCE($9, ac_id),
+            pc_id = COALESCE($10, pc_id),
+            state_id = COALESCE($11, state_id),
+            nomination_number = COALESCE($12, nomination_number),
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = $13
+        RETURNING *;
+      `, [
+        b.candidate_name || b.candidateName || null,
+        b.party_name || b.partyName || null,
+        b.party_abbr || b.partyAbbr || null,
+        b.symbol_allocated || b.symbolAllocated || null,
+        b.lifecycle_stage || b.lifecycleStage || null,
+        b.scrutiny_status || b.scrutinyStatus || null,
+        b.result_outcome || b.resultOutcome || null,
+        b.election_type || b.electionType || null,
+        b.ac_id || b.acId || null,
+        b.pc_id || b.pcId || null,
+        b.state_id || b.stateId || null,
+        b.nomination_number || b.nominationNumber || null,
+        nId
+      ]);
+
+      if (!updateRes || updateRes.length === 0) {
+        return res.status(404).json({ success: false, error: 'Candidate nomination record not found' });
+      }
+
+      res.json({ success: true, data: updateRes[0], message: 'Candidate details updated successfully' });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
@@ -2396,32 +2591,166 @@ export function registerElectoralRoutes(app, pool) {
         }
       }
     } else if (entityType === 'candidates' || entityType === 'nominations' || entityType === 'candidate_nominations') {
+      // Pre-load reference caches from database to resolve foreign keys without constraint violations
+      let stateCache = [];
+      let pcCache = [];
+      let acCache = [];
+      let partyCache = [];
+      try {
+        stateCache = await safeQuery('SELECT id, name FROM electoral_states');
+        pcCache = await safeQuery('SELECT id, name, pc_code FROM electoral_pcs');
+        acCache = await safeQuery('SELECT id, name, ac_code FROM electoral_acs');
+        partyCache = await safeQuery('SELECT id, name, abbr FROM political_parties');
+      } catch (cacheErr) {
+        console.warn('[BulkImport Candidates] Cache preload notice:', cacheErr.message);
+      }
+
       for (const row of records) {
         try {
-          const candidateName = row.candidate_name || row.name || row.full_name || 'Nominated Candidate';
-          const partyName = row.party_name || row.party || 'Independent';
-          const partyAbbr = row.party_abbr || (partyName.length > 4 ? partyName.slice(0, 3).toUpperCase() : partyName.toUpperCase());
-          const isIndependent = Boolean(row.is_independent === true || row.is_independent === 'true' || partyName.toLowerCase() === 'independent');
-          const electionType = row.election_type || row.electionType || 'Lok Sabha 2024';
-          const electionYear = parseInt(row.election_year || row.electionYear || 2024, 10);
-          const stateId = parseInt(row.state_id || row.stateId, 10) || 1;
-          const pcId = parseInt(row.pc_id || row.pcId, 10) || 54;
-          const acId = parseInt(row.ac_id || row.acId, 10) || 388;
-          const nominationNumber = row.nomination_number || row.nominationNumber || `NOM-${electionYear}-${Date.now().toString().slice(-4)}-${insertedCount + 1}`;
-          const symbolAllocated = row.symbol_allocated || row.symbolAllocated || (isIndependent ? 'Torch' : `${partyAbbr} Official Symbol`);
-          const lifecycleStage = row.lifecycle_stage || row.lifecycleStage || 'NOMINATION_SCRUTINIZED';
-          const scrutinyStatus = row.scrutiny_status || row.scrutinyStatus || 'Accepted';
+          const candidateName = (row.candidate_name || row.name || row.full_name || 'Nominated Candidate').trim();
+          const partyName = (row.party_name || row.party || 'Independent').trim();
+          const partyAbbr = (row.party_abbr || row.abbr || (partyName.length > 4 ? partyName.slice(0, 3).toUpperCase() : partyName.toUpperCase())).trim();
+          const isIndependent = Boolean(row.is_independent === true || row.is_independent === 'true' || partyAbbr === 'IND' || partyName.toLowerCase() === 'independent');
+          const electionType = (row.election_type || row.electionType || 'Vidhan Sabha').trim();
+          const electionYear = parseInt(row.election_year || row.electionYear || 2027, 10);
 
-          await safeQuery(`
-            INSERT INTO candidate_nominations (
-              candidate_name, party_name, party_abbr, is_independent, election_type, election_year,
-              state_id, pc_id, ac_id, nomination_number, nomination_filing_date,
-              symbol_allocated, lifecycle_stage, scrutiny_status, result_outcome, created_at
-            )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_DATE, $11, $12, $13, 'Under Contest', CURRENT_TIMESTAMP);
-          `, [candidateName, partyName, partyAbbr, isIndependent, electionType, electionYear, stateId, pcId, acId, nominationNumber, symbolAllocated, lifecycleStage, scrutinyStatus]);
+          // Resolve state_id (fallback to 1 if not matched or out of range)
+          let stateId = parseInt(row.state_id || row.stateId, 10);
+          if (!stateId && (row.state_name || row.state)) {
+            const sTerm = (row.state_name || row.state).toLowerCase().trim();
+            const matchedState = stateCache.find(s => s.name?.toLowerCase() === sTerm || s.name?.toLowerCase().includes(sTerm));
+            if (matchedState) stateId = matchedState.id;
+          }
+          if (!stateId || !stateCache.some(s => s.id === stateId)) {
+            stateId = stateCache.length > 0 ? stateCache[0].id : 1;
+          }
 
-          insertedCount++;
+          // Resolve pc_id (nullable foreign key - NEVER use invalid foreign key)
+          let pcId = parseInt(row.pc_id || row.pcId, 10) || null;
+          if (!pcId && (row.pc_name || row.pc || row.district_name || row.district)) {
+            const pcTerm = (row.pc_name || row.pc || row.district_name || row.district).toLowerCase().trim();
+            const matchedPc = pcCache.find(p => p.name?.toLowerCase() === pcTerm || p.name?.toLowerCase().includes(pcTerm));
+            if (matchedPc) pcId = matchedPc.id;
+          }
+          if (pcId && !pcCache.some(p => p.id === pcId)) {
+            pcId = null;
+          }
+
+          // Resolve ac_id (nullable foreign key - NEVER use invalid foreign key)
+          let acId = parseInt(row.ac_id || row.acId, 10) || null;
+          if (!acId && (row.ac_name || row.ac || row.constituency_name)) {
+            const acTerm = (row.ac_name || row.ac || row.constituency_name).toLowerCase().trim();
+            const matchedAc = acCache.find(a => a.name?.toLowerCase() === acTerm || a.name?.toLowerCase().includes(acTerm));
+            if (matchedAc) acId = matchedAc.id;
+          }
+          if (acId && !acCache.some(a => a.id === acId)) {
+            acId = null;
+          }
+
+          // Resolve party_id (nullable foreign key)
+          let partyId = parseInt(row.party_id || row.partyId, 10) || null;
+          if (!partyId && (partyAbbr || partyName)) {
+            const pAbbrLower = partyAbbr.toLowerCase();
+            const pNameLower = partyName.toLowerCase();
+            const matchedParty = partyCache.find(p => 
+              (p.abbr && p.abbr.toLowerCase() === pAbbrLower) ||
+              (p.name && p.name.toLowerCase() === pNameLower) ||
+              (p.name && p.name.toLowerCase().includes(pNameLower))
+            );
+            if (matchedParty) partyId = matchedParty.id;
+          }
+          if (partyId && !partyCache.some(p => p.id === partyId)) {
+            partyId = null;
+          }
+
+          const nominationNumber = (row.nomination_number || row.nominationNumber || `NOM-${electionYear}-${Date.now().toString().slice(-4)}-${insertedCount + 1}`).trim();
+          const symbolAllocated = (row.symbol_allocated || row.symbolAllocated || (isIndependent ? 'Torch' : `${partyAbbr} Official Symbol`)).trim();
+          const lifecycleStage = (row.lifecycle_stage || row.lifecycleStage || 'NOMINATION_FILED').trim();
+          const scrutinyStatus = (row.scrutiny_status || row.scrutinyStatus || 'Accepted').trim();
+          const resultOutcome = (row.result_outcome || row.resultOutcome || 'Under Contest').trim();
+          const filingDate = row.nomination_filing_date || row.filing_date || new Date().toISOString().slice(0, 10);
+
+          // Check if nomination number already exists in DB for UPSERT
+          const existing = await safeQuery('SELECT id FROM candidate_nominations WHERE nomination_number = $1 LIMIT 1', [nominationNumber]);
+          let saveRes = null;
+
+          if (existing && existing.length > 0) {
+            saveRes = await safeQuery(`
+              UPDATE candidate_nominations SET
+                candidate_name = $1,
+                party_id = $2,
+                party_name = $3,
+                party_abbr = $4,
+                is_independent = $5,
+                election_type = $6,
+                election_year = $7,
+                state_id = $8,
+                pc_id = $9,
+                ac_id = $10,
+                symbol_allocated = $11,
+                lifecycle_stage = $12,
+                scrutiny_status = $13,
+                result_outcome = $14,
+                updated_at = CURRENT_TIMESTAMP
+              WHERE id = $15
+              RETURNING id;
+            `, [candidateName, partyId, partyName, partyAbbr, isIndependent, electionType, electionYear, stateId, pcId, acId, symbolAllocated, lifecycleStage, scrutinyStatus, resultOutcome, existing[0].id]);
+          } else {
+            saveRes = await safeQuery(`
+              INSERT INTO candidate_nominations (
+                candidate_name, party_id, party_name, party_abbr, is_independent, election_type, election_year,
+                state_id, pc_id, ac_id, nomination_number, nomination_filing_date,
+                symbol_allocated, lifecycle_stage, scrutiny_status, result_outcome, created_at, updated_at
+              )
+              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+              RETURNING id;
+            `, [candidateName, partyId, partyName, partyAbbr, isIndependent, electionType, electionYear, stateId, pcId, acId, nominationNumber, filingDate, symbolAllocated, lifecycleStage, scrutinyStatus, resultOutcome]);
+          }
+
+          if (saveRes && saveRes.length > 0) {
+            insertedCount++;
+
+            // Also keep memoryStore synchronized
+            const memIdx = memoryStore.nominations.findIndex(n => n.nominationNumber === nominationNumber || n.nomination_number === nominationNumber);
+            const memItem = {
+              id: saveRes[0].id,
+              candidateName,
+              candidate_name: candidateName,
+              partyId,
+              party_id: partyId,
+              partyName,
+              party_name: partyName,
+              partyAbbr,
+              party_abbr: partyAbbr,
+              isIndependent,
+              is_independent: isIndependent,
+              electionType,
+              election_type: electionType,
+              electionYear,
+              election_year: electionYear,
+              stateId,
+              state_id: stateId,
+              pcId,
+              pc_id: pcId,
+              acId,
+              ac_id: acId,
+              nominationNumber,
+              nomination_number: nominationNumber,
+              symbolAllocated,
+              symbol_allocated: symbolAllocated,
+              lifecycleStage,
+              lifecycle_stage: lifecycleStage,
+              scrutinyStatus,
+              scrutiny_status: scrutinyStatus,
+              resultOutcome,
+              result_outcome: resultOutcome
+            };
+            if (memIdx >= 0) {
+              memoryStore.nominations[memIdx] = { ...memoryStore.nominations[memIdx], ...memItem };
+            } else {
+              memoryStore.nominations.push(memItem);
+            }
+          }
         } catch (rowErr) {
           console.warn('[BulkImport Candidates] Row error:', rowErr.message);
         }
@@ -2497,22 +2826,20 @@ export function registerElectoralRoutes(app, pool) {
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
           completed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
-        INSERT INTO import_batches (batch_number, data_type, entity, table_name, file_name, total_records, valid_records, invalid_records, status, error_log, reconciliation_summary, transaction_id, created_at, completed_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        INSERT INTO import_batches (batch_number, data_type, file_name, total_records, valid_records, invalid_records, duplicate_records, status, error_log, reconciliation_summary, created_at, completed_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
         ON CONFLICT (batch_number) DO NOTHING;
       `, [
         newBatchRecord.batch_number,
         newBatchRecord.data_type,
-        newBatchRecord.entity,
-        newBatchRecord.table_name,
         newBatchRecord.file_name,
         newBatchRecord.total_records,
         newBatchRecord.valid_records,
         newBatchRecord.invalid_records,
+        newBatchRecord.duplicate_records || 0,
         newBatchRecord.status,
         JSON.stringify(newBatchRecord.error_log),
-        JSON.stringify(newBatchRecord.reconciliation_summary),
-        newBatchRecord.transaction_id
+        JSON.stringify(newBatchRecord.reconciliation_summary)
       ]);
     } catch (ibErr) {
       console.warn('Could not insert to import_batches table:', ibErr.message);

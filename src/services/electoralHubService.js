@@ -227,10 +227,20 @@ export const electoralHubService = {
   async getNominations(params = {}) {
     const query = new URLSearchParams();
     if (params.partyId) query.append('partyId', params.partyId);
+    if (params.party) query.append('party', params.party);
     if (params.stage) query.append('stage', params.stage);
+    if (params.status) query.append('status', params.status);
+    if (params.scrutinyStatus) query.append('scrutinyStatus', params.scrutinyStatus);
     if (params.electionType) query.append('electionType', params.electionType);
     if (params.acId) query.append('acId', params.acId);
     if (params.pcId) query.append('pcId', params.pcId);
+    if (params.stateId) query.append('stateId', params.stateId);
+    if (params.search) query.append('search', params.search);
+    if (params.q) query.append('q', params.q);
+    if (params.page) query.append('page', params.page);
+    if (params.limit) query.append('limit', params.limit);
+    if (params.sortBy) query.append('sortBy', params.sortBy);
+    if (params.sortOrder) query.append('sortOrder', params.sortOrder);
 
     return await fetchJson(`/api/nominations?${query.toString()}`);
   },
@@ -246,6 +256,13 @@ export const electoralHubService = {
     return await fetchJson(`/api/nominations/${id}/stage`, {
       method: 'PATCH',
       body: JSON.stringify(stageData)
+    });
+  },
+
+  async updateCandidate(id, candidateData) {
+    return await fetchJson(`/api/nominations/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(candidateData)
     });
   },
 

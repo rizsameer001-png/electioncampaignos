@@ -319,6 +319,9 @@ export const FEATURE_PERMISSIONS = {
   'electoral-data-hub': ['super_admin', 'admin'],
   party_lifecycle: ['super_admin', 'admin'],
   'party-lifecycle': ['super_admin', 'admin'],
+  candidate_management: ['super_admin', 'admin', 'candidate'],
+  'candidate-management': ['super_admin', 'admin', 'candidate'],
+  candidates: ['super_admin', 'admin', 'candidate'],
   roll_ingestion: ['super_admin', 'admin'],
   'roll-ingestion': ['super_admin', 'admin'],
   electoral_import: ['super_admin', 'admin'],
@@ -398,7 +401,7 @@ export function checkPermission({ role = 'public', requiredView, requiredFeature
             canonicalId = 'field_telemetry';
           } else if (['electoral_data_hub', 'electoral-data-hub', 'electoral-hub', 'electoral_data_admin'].includes(normKey)) {
             canonicalId = 'electoral_data_hub';
-          } else if (['party_lifecycle', 'party-lifecycle', 'candidate-lifecycle', 'nominations'].includes(normKey)) {
+          } else if (['party_lifecycle', 'party-lifecycle', 'candidate-lifecycle', 'nominations', 'candidate_management', 'candidate-management', 'candidates', 'candidate-roster'].includes(normKey)) {
             canonicalId = 'party_lifecycle';
           } else if (['roll_ingestion', 'roll-ingestion', 'electoral_import', 'electoral-import', 'electoral_bulk_import'].includes(normKey)) {
             canonicalId = 'roll_ingestion';

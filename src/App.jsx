@@ -44,6 +44,7 @@ import { InteractiveUserManual } from './components/manual/InteractiveUserManual
 import { ElectoralDataHub } from './components/electoral/ElectoralDataHub.jsx';
 import { PartyLifecycleBoard } from './components/electoral/PartyLifecycleBoard.jsx';
 import { ElectoralImportCenter } from './components/electoral/ElectoralImportCenter.jsx';
+import { CandidateManagementView } from './components/candidate/CandidateManagementView.jsx';
 import { PermissionGuard } from './components/auth/PermissionGuard.jsx';
 import {
   INITIAL_CONSTITUENCIES,
@@ -1151,7 +1152,17 @@ function MainApp() {
       case 'nominations':
         return (
           <PermissionGuard module="party_lifecycle" allowedRoles={['super_admin', 'admin']}>
-            <PartyLifecycleBoard />
+            <PartyLifecycleBoard onNavigateToModule={(view) => setActiveView(view)} />
+          </PermissionGuard>
+        );
+      case 'candidate-management':
+      case 'candidate_management':
+      case 'candidates':
+      case 'candidate-directory':
+      case 'candidate-roster':
+        return (
+          <PermissionGuard module="party_lifecycle" allowedRoles={['super_admin', 'admin', 'candidate']}>
+            <CandidateManagementView onNavigateToModule={(view) => setActiveView(view)} />
           </PermissionGuard>
         );
       case 'electoral-import':

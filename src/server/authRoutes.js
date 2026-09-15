@@ -531,11 +531,11 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
           }
         }
 
-        // Build HTTPS Reset Link
+        // Build HTTPS Reset Link using browser origin or forwarded headers
         const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'https';
-        const host = req.headers.host || 'localhost:3000';
-        const baseUrl = `${protocol}://${host}`;
-        const resetLink = `${baseUrl}/reset-password?token=${rawToken}`;
+        const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000';
+        const origin = req.headers.origin || `${protocol}://${host}`;
+        const resetLink = `${origin}/reset-password?token=${rawToken}`;
 
         // Dispatch official branded Password Reset Email
         const emailSubject = `🔐 Password Reset Request - AI Election Campaign OS`;
@@ -645,18 +645,16 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         };
         serverEmailLogs.unshift(logEntry);
 
-        // Always return safe response with simulation & delivery flags
+        // Return safe response indicating password reset link dispatched
         return res.json({
           success: true,
           message: genericSuccessMessage,
           sentViaSmtp,
-          smtpError,
-          smtpResponse,
-          smtpMessageId,
+          smtpError: smtpError || null,
+          smtpResponse: smtpResponse || null,
+          smtpMessageId: smtpMessageId || null,
           targetEmail: matchedUser.email,
-          candidateName: matchedUser.name,
-          previewResetLink: resetLink, // Provided in development for fast testing
-          rawToken: rawToken // Provided for direct test simulation in preview
+          candidateName: matchedUser.name
         });
       }
 
@@ -689,8 +687,8 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
 
     try {
       const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'https';
-      const host = req.headers.host || 'localhost:3000';
-      const baseUrl = `${protocol}://${host}`;
+      const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000';
+      const origin = req.headers.origin || `${protocol}://${host}`;
 
       let rawToken = token;
       if (!rawToken) {
@@ -711,7 +709,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         });
       }
 
-      const resetLink = `${baseUrl}/reset-password?token=${rawToken}`;
+      const resetLink = `${origin}/reset-password?token=${rawToken}`;
       const transporter = getMailTransporter ? getMailTransporter() : null;
 
       if (!transporter) {

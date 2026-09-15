@@ -2,6 +2,12 @@ import dotenv from 'dotenv';
 import express from 'express';
 import http from 'http';
 import bcrypt from 'bcryptjs';
+import dns from 'dns';
+
+// Ensure IPv4 is preferred over IPv6 for outbound SMTP and external connections to prevent ENETUNREACH
+if (dns && typeof dns.setDefaultResultOrder === 'function') {
+  dns.setDefaultResultOrder('ipv4first');
+}
 
 const initialDatabaseUrl = process.env.DATABASE_URL;
 dotenv.config();
@@ -638,9 +644,13 @@ async function startServer() {
         console.warn('Candidate approval status update warning:', candUpErr.message);
       }
 
-      // Send approval notification email with login instructions
+      // Send real approval notification email with login instructions
+      let sentViaSmtp = false;
+      let smtpError = null;
+      let smtpMessageId = null;
+
       try {
-        const loginUrl = req.headers.origin || 'https://chunavjsx.onrender.com';
+        const loginUrl = req.headers.origin || `${req.headers['x-forwarded-proto'] || 'https'}://${req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000'}`;
         const candName = approvedUser.name || 'Candidate';
         const candConst = approvedUser.constituency_name || 'Assembly Constituency';
         const candParty = approvedUser.party_affiliation || 'Independent';
@@ -649,7 +659,7 @@ async function startServer() {
         const fromName = serverCommConfig.email.fromName || 'AI Campaign HQ Command Center';
         const fromEmail = serverCommConfig.email.fromEmail || serverCommConfig.email.authUser || 'rizsameer007@gmail.com';
 
-        await transporter.sendMail({
+        const mailInfo = await transporter.sendMail({
           from: `"${fromName}" <${fromEmail}>`,
           to: approvedUser.email,
           subject: `✅ Official Approval Clearance: Candidate ${candName} Approved by SuperAdmin HQ - Please Verify & Sign In`,
@@ -674,13 +684,21 @@ async function startServer() {
             </div>
           </div>`
         });
+
+        sentViaSmtp = true;
+        smtpMessageId = mailInfo.messageId;
+        console.log(`[Approval Email SMTP Dispatch] Delivered to ${approvedUser.email}:`, mailInfo.messageId);
       } catch (mailErr) {
-        console.warn('Auto approval mail dispatch warning:', mailErr.message);
+        smtpError = mailErr.message;
+        console.error('Auto approval mail dispatch error:', mailErr.message);
       }
 
       res.json({
         success: true,
-        message: `Candidate "${approvedUser.name}" has been APPROVED and is now LIVE & ACTIVE across all instances. Approval email dispatched to ${approvedUser.email}.`,
+        sentViaSmtp,
+        smtpMessageId,
+        smtpError,
+        message: `Candidate "${approvedUser.name}" has been APPROVED and is now LIVE & ACTIVE across all instances.${sentViaSmtp ? ` Official clearance email dispatched to ${approvedUser.email}.` : ` (Email delivery error: ${smtpError})`}`,
         candidate: approvedUser
       });
     } catch (err) {
@@ -2785,6 +2803,7 @@ async function startServer() {
       host,
       port,
       secure: isSecure,
+      family: 4, // Force IPv4 routing to prevent ENETUNREACH on platforms where IPv6 route is unreachable
       auth: {
         user,
         pass
@@ -3411,8 +3430,28 @@ async function startServer() {
       smtpDeliveryNote = ` (Delivered via Gmail SMTP - ${info.response || '250 OK'})`;
       console.log(`[SMTP Live Dispatch] Sent to ${targetRecipient}: ${info.messageId}`);
     } catch (mailErr) {
-      console.warn('[SMTP Dispatch Warning] Real SMTP delivery failed, recorded log entry:', mailErr.message);
-      smtpDeliveryNote = ` (SMTP Warning: ${mailErr.message})`;
+      console.error('[SMTP Dispatch Error] Real SMTP delivery failed:', mailErr.message);
+      const failedLogEntry = {
+        id: `email_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+        recipient: targetRecipient,
+        candidateName: candName,
+        type: type || 'custom',
+        subject: emailSubject,
+        status: 'FAILED',
+        messageId: actualMessageId,
+        timestamp,
+        error: mailErr.message,
+        preview: emailTextBody.slice(0, 150) + '...'
+      };
+      serverEmailLogs.unshift(failedLogEntry);
+      return res.status(500).json({
+        success: false,
+        sentViaSmtp: false,
+        error: mailErr.message,
+        message: `Failed to deliver email to ${targetRecipient} via SMTP: ${mailErr.message}`,
+        recipient: targetRecipient,
+        subject: emailSubject
+      });
     }
 
     const logEntry = {

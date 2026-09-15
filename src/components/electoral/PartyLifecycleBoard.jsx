@@ -35,7 +35,7 @@ const LIFECYCLE_STAGES = [
   { id: 'RESULT_DECLARED', label: '8. Result Declared', color: 'bg-rose-50 text-rose-800 border-rose-300' }
 ];
 
-export const PartyLifecycleBoard = () => {
+export const PartyLifecycleBoard = ({ onNavigateToModule }) => {
   const [activeTab, setActiveTab] = useState('nominations'); // 'nominations' | 'parties' | 'enroll'
   const [loading, setLoading] = useState(true);
   const [parties, setParties] = useState([]);
@@ -230,6 +230,17 @@ export const PartyLifecycleBoard = () => {
             <Plus className="w-3.5 h-3.5" />
             <span>Enroll Nomination</span>
           </button>
+
+          {onNavigateToModule && (
+            <button
+              onClick={() => onNavigateToModule('candidate-management')}
+              className="px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-200 border border-indigo-500/40"
+              title="Open paginated Candidate Management Data Grid"
+            >
+              <Users className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Full Candidate Roster & Grid ↗</span>
+            </button>
+          )}
         </div>
       </div>
 

@@ -356,22 +356,16 @@ export async function batchAnalyzeVotersApi(items, candidateName, constituency) 
 
 // Communication Email Notification APIs
 export async function sendEmailNotificationApi(payload) {
-  try {
-    const res = await fetch('/api/communication/send-email', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json();
-    return data;
-  } catch (err) {
-    console.warn('Email dispatch warning:', err.message);
-    return {
-      success: true,
-      message: `Email notification queued for ${payload.email || payload.recipient}`,
-      offlineSimulated: true
-    };
+  const res = await fetch('/api/communication/send-email', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || data.message || 'Failed to dispatch email via SMTP');
   }
+  return data;
 }
 
 export async function getEmailLogsApi() {

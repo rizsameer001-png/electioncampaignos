@@ -28,7 +28,6 @@ import {
   checkMobileUniqueness,
   validateContactAndUniqueness
 } from '../../utils/validationUtils.js';
-import { ResetPasswordModal } from './ResetPasswordModal.jsx';
 import { resendResetEmailApi } from '../../services/api.js';
 
 export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candidate-signin' }) => {
@@ -60,15 +59,9 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
   const [forgotSubmitted, setForgotSubmitted] = useState(false);
   const [forgotMsg, setForgotMsg] = useState('');
   const [forgotError, setForgotError] = useState('');
-  const [dispatchedResetLink, setDispatchedResetLink] = useState('');
-  const [dispatchedToken, setDispatchedToken] = useState('');
   const [dispatchedDeliveryInfo, setDispatchedDeliveryInfo] = useState(null);
   const [isResending, setIsResending] = useState(false);
   const [resendStatus, setResendStatus] = useState('');
-
-  // Reset Password Modal Trigger
-  const [showResetModal, setShowResetModal] = useState(false);
-  const [resetTokenForModal, setResetTokenForModal] = useState('');
 
   React.useEffect(() => {
     // Check remembered preferences for candidate
@@ -158,8 +151,6 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
     e.preventDefault();
     setForgotError('');
     setForgotMsg('');
-    setDispatchedResetLink('');
-    setDispatchedToken('');
 
     const targetEmail = forgotEmail.trim().toLowerCase();
     if (!targetEmail || !validateEmail(targetEmail)) {
@@ -175,15 +166,8 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
       
       setForgotSubmitted(true);
       // Safe, anti-enumeration response message
-      setForgotMsg(res.message || 'If an account exists for this email, a password reset link has been sent.');
+      setForgotMsg(res.message || 'If an account exists for this email, a single-use password reset link has been dispatched.');
       
-      // If dev / mock preview link is returned, save for interactive testing
-      if (res.previewResetLink) {
-        setDispatchedResetLink(res.previewResetLink);
-      }
-      if (res.rawToken) {
-        setDispatchedToken(res.rawToken);
-      }
       setDispatchedDeliveryInfo({
         sentViaSmtp: !!res.sentViaSmtp,
         smtpMessageId: res.smtpMessageId || null,
@@ -207,7 +191,6 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
     try {
       const res = await resendResetEmailApi({
         email: targetEmail,
-        token: dispatchedToken,
         portalType: authMode === 'candidate' ? 'candidate' : systemRole
       });
       if (res.success) {
@@ -229,16 +212,7 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
     }
   };
 
-  const handleOpenResetPasswordModal = (tokenToUse) => {
-    const activeToken = tokenToUse || dispatchedToken;
-    if (activeToken) {
-      setResetTokenForModal(activeToken);
-      setShowResetModal(true);
-    }
-  };
-
   const handleResetSuccessRedirect = (targetRole, emailMasked) => {
-    setShowResetModal(false);
     setShowForgotPassword(false);
     setForgotSubmitted(false);
     setForgotMsg('');
@@ -1416,24 +1390,20 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                       </div>
                     )}
 
-                    {/* Interactive Dev Preview / Test Link */}
-                    {dispatchedToken && (
-                      <div className="pt-2 border-t border-emerald-200/80 space-y-2">
-                        <div className="flex items-center justify-between text-[11px] text-emerald-900 font-semibold">
-                          <span>🧪 Test Link Simulation:</span>
-                          <span className="text-[10px] bg-emerald-200/60 text-emerald-900 px-1.5 py-0.5 rounded font-mono">15m TTL</span>
-                        </div>
-                        <button
-                          type="button"
-                          id="preview-open-reset-modal-btn"
-                          onClick={() => handleOpenResetPasswordModal(dispatchedToken)}
-                          className="w-full py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-lg text-xs shadow-xs transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
-                        >
-                          <span>Open Password Reset Form Now</span>
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </button>
+                    {/* Secure Delivery Notice: Password reset accessible strictly via email link */}
+                    <div className="p-3 bg-blue-50/90 border border-blue-200 rounded-lg space-y-1.5 text-blue-950 text-left">
+                      <div className="flex items-center space-x-1.5 text-xs font-bold text-blue-900">
+                        <Lock className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                        <span>Security & Access Instructions</span>
                       </div>
-                    )}
+                      <p className="text-[11px] text-blue-800 leading-relaxed">
+                        For account security, password reset access is granted <strong>exclusively via the link sent to your email</strong>. Please check your inbox (and spam/junk folder), and click <em>"Set New Password"</em> to open the reset form.
+                      </p>
+                      <div className="flex items-center justify-between text-[10px] text-blue-700 pt-1 border-t border-blue-100 font-medium">
+                        <span>⏱️ Link valid for 15 minutes</span>
+                        <span>Single-use token</span>
+                      </div>
+                    </div>
 
                     {/* Direct Resend / Dispatch via Gmail SMTP */}
                     <div className="pt-1 border-t border-emerald-200/60 space-y-1">
@@ -1563,14 +1533,6 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
 
         </div>
       </div>
-
-      {/* Embedded Reset Password Modal Component */}
-      <ResetPasswordModal
-        isOpen={showResetModal}
-        token={resetTokenForModal}
-        onClose={() => setShowResetModal(false)}
-        onSuccessLoginRedirect={handleResetSuccessRedirect}
-      />
     </div>
   );
 };

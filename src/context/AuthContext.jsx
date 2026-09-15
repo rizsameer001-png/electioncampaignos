@@ -577,6 +577,9 @@ export const AuthProvider = ({ children }) => {
     'electoral-data-hub': ['super_admin', 'admin'],
     party_lifecycle: ['super_admin', 'admin'],
     'party-lifecycle': ['super_admin', 'admin'],
+    candidate_management: ['super_admin', 'admin', 'candidate'],
+    'candidate-management': ['super_admin', 'admin', 'candidate'],
+    candidates: ['super_admin', 'admin', 'candidate'],
     roll_ingestion: ['super_admin', 'admin'],
     'roll-ingestion': ['super_admin', 'admin'],
     electoral_import: ['super_admin', 'admin'],
@@ -656,7 +659,7 @@ export const AuthProvider = ({ children }) => {
       canonicalMatrixId = 'electoral_data_hub';
     }
     // Party & Candidate Lifecycle
-    else if (['party_lifecycle', 'party-lifecycle', 'candidate-lifecycle', 'nominations'].includes(normalizedKey)) {
+    else if (['party_lifecycle', 'party-lifecycle', 'candidate-lifecycle', 'nominations', 'candidate_management', 'candidate-management', 'candidates', 'candidate-roster'].includes(normalizedKey)) {
       canonicalMatrixId = 'party_lifecycle';
     }
     // Roll Ingestion Center

@@ -127,6 +127,14 @@ const NAVIGATION_REGISTRY = [
     badge: 'ECI'
   },
   {
+    id: 'candidate-management',
+    label: 'Candidate Management',
+    icon: Users,
+    category: 'Geospatial & Field Intelligence',
+    perm: 'candidate_management',
+    badge: 'Roster'
+  },
+  {
     id: 'party-lifecycle',
     label: 'Party & Candidate Lifecycle',
     icon: ShieldCheck,

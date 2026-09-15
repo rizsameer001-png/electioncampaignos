@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { Navbar } from './layout/Navbar.jsx';
 import { Sidebar } from './layout/Sidebar.jsx';
 import { AuthModal } from './auth/AuthModal.jsx';
+import { ResetPasswordModal } from './auth/ResetPasswordModal.jsx';
 import { ProtectedRoute } from './auth/ProtectedRoute.jsx';
 import { UserManualModal } from './manual/UserManualModal.jsx';
 import {
@@ -41,6 +42,43 @@ export const AuthContainer = ({ children, activeView, setActiveView }) => {
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
   const [redirectNotice, setRedirectNotice] = useState(null);
   const [sessionTime, setSessionTime] = useState(new Date().toLocaleTimeString());
+
+  // Password reset via secure email link
+  const [resetTokenFromUrl, setResetTokenFromUrl] = useState('');
+  const [isResetPasswordModalOpen, setIsResetPasswordModalOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      const urlParams = new URLSearchParams(window.location.search);
+      const hashParams = new URLSearchParams(window.location.hash.split('?')[1] || '');
+      const token = urlParams.get('token') || hashParams.get('token') || '';
+      const isResetPath = window.location.pathname.includes('/reset-password');
+      if (token) {
+        setResetTokenFromUrl(token);
+        setIsResetPasswordModalOpen(true);
+      } else if (isResetPath) {
+        // Direct navigation to reset path without token
+        setResetTokenFromUrl('');
+        setIsResetPasswordModalOpen(true);
+      }
+    } catch (e) {
+      console.warn('URL reset token detection error:', e);
+    }
+  }, []);
+
+  const handleCloseResetModal = () => {
+    setIsResetPasswordModalOpen(false);
+    setResetTokenFromUrl('');
+    try {
+      const cleanPath = window.location.pathname.includes('/reset-password') ? '/' : window.location.pathname;
+      window.history.replaceState({}, document.title, cleanPath);
+    } catch (e) {}
+  };
+
+  const handleResetPasswordSuccess = (targetRole) => {
+    handleCloseResetModal();
+    openAuthModal(targetRole === 'candidate' ? 'candidate-signin' : 'system');
+  };
 
   // Update clock ticker
   useEffect(() => {
@@ -412,6 +450,14 @@ export const AuthContainer = ({ children, activeView, setActiveView }) => {
         initialTab={authInitialTab}
         onClose={closeAuthModal}
         onLoginSuccess={handleLoginSuccess}
+      />
+
+      {/* Password Reset Modal - accessible exclusively via valid 15-minute token link sent to user email */}
+      <ResetPasswordModal
+        isOpen={isResetPasswordModalOpen}
+        token={resetTokenFromUrl}
+        onClose={handleCloseResetModal}
+        onSuccessLoginRedirect={handleResetPasswordSuccess}
       />
     </div>
   );
