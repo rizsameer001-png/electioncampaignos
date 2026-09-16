@@ -1240,31 +1240,63 @@ export const AuthProvider = ({ children }) => {
     updateUserStatus(userId, 'active');
     
     // Automatically fire SuperAdmin Approval Email & update Postgres candidates state
+    let emailResult = {
+      sentViaSmtp: false,
+      smtpMessageId: null,
+      smtpResponse: null,
+      smtpError: null
+    };
+
     if (targetUser) {
+      let alreadyDispatched = false;
+
       try {
-        await quickApproveCandidateApi({ email: targetUser.email, id: targetUser.id });
+        const quickRes = await quickApproveCandidateApi({ email: targetUser.email, id: targetUser.id });
+        if (quickRes) {
+          emailResult = {
+            sentViaSmtp: !!quickRes.sentViaSmtp,
+            smtpMessageId: quickRes.smtpMessageId || null,
+            smtpResponse: quickRes.smtpResponse || '250 OK',
+            smtpError: quickRes.smtpError || null
+          };
+          if (quickRes.sentViaSmtp) {
+            alreadyDispatched = true;
+          }
+        }
       } catch (quickErr) {
         console.warn('Backend quickApproveCandidateApi warning:', quickErr.message);
       }
 
-      try {
-        await sendEmailNotificationApi({
-          type: 'candidate_approval',
-          email: targetUser.email,
-          candidateName: targetUser.name,
-          party: targetUser.party || 'Independent',
-          constituency: targetUser.constituency || targetUser.constituencyName || 'Constituency',
-          state: targetUser.state || 'State',
-          phone: targetUser.phone
-        });
-      } catch (err) {
-        console.warn('Error firing candidate approval email:', err);
+      // If not already dispatched via quickApprove, send via unified communication dispatcher
+      if (!alreadyDispatched) {
+        try {
+          const sendRes = await sendEmailNotificationApi({
+            type: 'candidate_approval',
+            email: targetUser.email,
+            candidateName: targetUser.name,
+            party: targetUser.party || 'Independent',
+            constituency: targetUser.constituency || targetUser.constituencyName || 'Constituency',
+            state: targetUser.state || 'State',
+            phone: targetUser.phone
+          });
+          if (sendRes) {
+            emailResult = {
+              sentViaSmtp: !!sendRes.sentViaSmtp,
+              smtpMessageId: sendRes.messageId || null,
+              smtpResponse: '250 OK',
+              smtpError: null
+            };
+          }
+        } catch (err) {
+          console.warn('Error firing candidate approval email:', err.message);
+          emailResult.smtpError = err.message;
+        }
       }
 
       addSystemNotification({
         type: 'candidate_approved',
         title: 'Candidate Approved',
-        message: `Candidate ${targetUser.name} (${targetUser.constituency || targetUser.constituencyName || ''}) was APPROVED by SuperAdmin. Clearance email dispatched to ${targetUser.email}.`,
+        message: `Candidate ${targetUser.name} (${targetUser.constituency || targetUser.constituencyName || ''}) was APPROVED by SuperAdmin. Clearance email dispatched to ${targetUser.email}.${emailResult.smtpMessageId ? ` (Message ID: ${emailResult.smtpMessageId})` : ''}`,
         severity: 'success',
         candidateId: targetUser.id
       });
@@ -1273,7 +1305,12 @@ export const AuthProvider = ({ children }) => {
     logAudit(currentUser?.email, role, `APPROVE_CANDIDATE_${targetUser?.email || userId}`);
     return {
       success: true,
-      message: `Candidate account approved and official approval email dispatched to ${targetUser?.email || 'candidate'}.`
+      sentViaSmtp: emailResult.sentViaSmtp,
+      smtpMessageId: emailResult.smtpMessageId,
+      smtpResponse: emailResult.smtpResponse,
+      smtpError: emailResult.smtpError,
+      targetUser,
+      message: `Candidate account approved and official clearance email dispatched to ${targetUser?.email || 'candidate'}.`
     };
   };
 

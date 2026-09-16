@@ -1453,38 +1453,8 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                           value={forgotEmail}
                           onChange={(e) => setForgotEmail(e.target.value)}
                           className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden transition-all"
-                          placeholder={authMode === 'candidate' ? 'aftabsyyed007@gmail.com' : 'registered.email@aielection.in'}
+                          placeholder="Enter your registered email address"
                         />
-                      </div>
-
-                      {/* Quick Fill Demo Candidates */}
-                      <div className="mt-2 pt-2 border-t border-slate-100">
-                        <span className="text-[10px] font-semibold text-slate-400 block mb-1.5">
-                          Quick-Select Registered Accounts:
-                        </span>
-                        <div className="flex flex-wrap gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setForgotEmail('aftabsyyed007@gmail.com')}
-                            className="text-[10px] font-medium bg-blue-50 hover:bg-blue-100 text-blue-700 px-2 py-1 rounded-md border border-blue-200/60 transition-colors cursor-pointer"
-                          >
-                            Candidate: aftabsyyed007@gmail.com
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setForgotEmail('ananya.verma@campaign.in')}
-                            className="text-[10px] font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 px-2 py-1 rounded-md border border-slate-200 transition-colors cursor-pointer"
-                          >
-                            Candidate: ananya.verma@campaign.in
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setForgotEmail('superadmin@aielection.in')}
-                            className="text-[10px] font-medium bg-purple-50 hover:bg-purple-100 text-purple-700 px-2 py-1 rounded-md border border-purple-200/60 transition-colors cursor-pointer"
-                          >
-                            SuperAdmin: superadmin@aielection.in
-                          </button>
-                        </div>
                       </div>
 
                       <span className="text-[10px] text-slate-400 block mt-2">

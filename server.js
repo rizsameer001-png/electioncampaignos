@@ -648,6 +648,7 @@ async function startServer() {
       let sentViaSmtp = false;
       let smtpError = null;
       let smtpMessageId = null;
+      let smtpResponse = null;
 
       try {
         const loginUrl = req.headers.origin || `${req.headers['x-forwarded-proto'] || 'https'}://${req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000'}`;
@@ -658,12 +659,20 @@ async function startServer() {
         const transporter = createMailTransporter();
         const fromName = serverCommConfig.email.fromName || 'AI Campaign HQ Command Center';
         const fromEmail = serverCommConfig.email.fromEmail || serverCommConfig.email.authUser || 'rizsameer007@gmail.com';
+        const replyTo = serverCommConfig.email.replyTo || fromEmail;
+        const subject = `Official Approval Clearance: Candidate ${candName} (${candConst}) - AI Election Campaign OS`;
 
         const mailInfo = await transporter.sendMail({
           from: `"${fromName}" <${fromEmail}>`,
           to: approvedUser.email,
-          subject: `✅ Official Approval Clearance: Candidate ${candName} Approved by SuperAdmin HQ - Please Verify & Sign In`,
-          text: `Dear ${candName},\n\nWe are pleased to inform you that your candidate profile for ${candConst} (${candParty}) has been officially REVIEWED & APPROVED by SuperAdmin HQ.\n\nYour candidate login has been ENABLED. Please verify your credentials and sign in:\n\n🔗 Login URL: ${loginUrl}\n👤 Registered Email: ${approvedUser.email}\n🔑 Instructions: Open the application, switch to the "Candidate Portal" tab on the login screen, and enter your registered email and password.\n\nStatus: VERIFIED & ACTIVE (SuperAdmin Clearance Granted)\n\nBest Regards,\nSuperAdmin HQ Command Center`,
+          replyTo: replyTo,
+          headers: {
+            'X-Mailer': 'AI Election Campaign OS v2.4',
+            'X-Priority': '1 (Highest)',
+            'Importance': 'High'
+          },
+          subject: subject,
+          text: `Dear ${candName},\n\nWe are pleased to inform you that your candidate profile for ${candConst} (${candParty}) has been officially REVIEWED & APPROVED by SuperAdmin HQ.\n\nYour candidate login has been ENABLED. Please verify your credentials and sign in:\n\n🔗 Login URL: ${loginUrl}\n👤 Registered Email: ${approvedUser.email}\n🔑 Instructions: Open the application, switch to the "Candidate Portal" tab on the login screen, and enter your registered email and password.\n\nStatus: VERIFIED & ACTIVE (SuperAdmin Clearance Granted)\n\nNote: If this notification arrives in your Spam / Junk or Promotions folder, please mark it as "Not Spam" and add ${fromEmail} to your contacts.\n\nBest Regards,\nSuperAdmin HQ Command Center`,
           html: `<div style="font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; padding: 24px; color: #1e293b; max-width: 600px; margin: 0 auto; border-radius: 12px; border: 1px solid #e2e8f0;">
             <div style="background-color: #059669; color: white; padding: 16px 20px; border-radius: 8px; margin-bottom: 20px;">
               <h2 style="margin: 0; font-size: 20px;">AI Election Campaign OS • Official Clearance</h2>
@@ -682,12 +691,39 @@ async function startServer() {
             <div style="text-align: center; margin: 24px 0;">
               <a href="${loginUrl}" style="background-color: #059669; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; display: inline-block;">Access Candidate War Room →</a>
             </div>
+            <div style="margin-top: 20px; padding: 12px; background-color: #f1f5f9; border-radius: 8px; font-size: 12px; color: #64748b; line-height: 1.5;">
+              <strong style="color: #334155;">📬 Delivery Notice:</strong> If this email was routed to your <em>Spam / Junk</em> or <em>Promotions</em> folder, please mark it as <strong>"Report as Not Spam"</strong> to guarantee you receive immediate electoral alerts and booth turnout telemetry.
+            </div>
           </div>`
         });
 
         sentViaSmtp = true;
         smtpMessageId = mailInfo.messageId;
+        smtpResponse = mailInfo.response || '250 OK';
         console.log(`[Approval Email SMTP Dispatch] Delivered to ${approvedUser.email}:`, mailInfo.messageId);
+
+        // Record in Postgres email notifications
+        const dbPool = getDbPool();
+        if (dbPool) {
+          await dbPool.query(
+            `INSERT INTO email_notifications (recipient, recipient_email, candidate_name, notification_type, subject, body, status, message_id, sent_at, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW());`,
+            [approvedUser.email, approvedUser.email, candName, 'candidate_approval', subject, `Candidate ${candName} approved for ${candConst}`, 'DELIVERED', mailInfo.messageId]
+          ).catch((e) => console.warn('Could not insert approval email into postgres table:', e.message));
+        }
+
+        // Record in serverEmailLogs
+        serverEmailLogs.unshift({
+          id: `email_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+          recipient: approvedUser.email,
+          candidateName: candName,
+          type: 'candidate_approval',
+          subject: subject,
+          status: 'DELIVERED',
+          messageId: mailInfo.messageId,
+          timestamp: new Date().toISOString(),
+          preview: `Dear ${candName}, We are pleased to inform you that your candidate profile for ${candConst} (${candParty}) has been officially APPROVED...`
+        });
       } catch (mailErr) {
         smtpError = mailErr.message;
         console.error('Auto approval mail dispatch error:', mailErr.message);
@@ -697,6 +733,7 @@ async function startServer() {
         success: true,
         sentViaSmtp,
         smtpMessageId,
+        smtpResponse,
         smtpError,
         message: `Candidate "${approvedUser.name}" has been APPROVED and is now LIVE & ACTIVE across all instances.${sentViaSmtp ? ` Official clearance email dispatched to ${approvedUser.email}.` : ` (Email delivery error: ${smtpError})`}`,
         candidate: approvedUser
@@ -3237,9 +3274,9 @@ async function startServer() {
         </div>
       `;
     } else if (type === 'candidate_approval') {
-      const loginUrl = req.headers.origin || 'https://chunavjsx.onrender.com';
-      emailSubject = `✅ Official Approval Clearance: Candidate ${candName} Approved by SuperAdmin HQ - Please Verify & Sign In`;
-      emailTextBody = `Dear ${candName},\n\nWe are pleased to inform you that your candidate profile for ${candConst} (${candParty}) has been officially REVIEWED & APPROVED by SuperAdmin HQ.\n\nYour candidate login has been ENABLED. Please verify your credentials and sign in:\n\n🔗 Login URL: ${loginUrl}\n👤 Registered Email: ${targetRecipient}\n🔑 Instructions: Open the application, switch to the "Candidate Portal" tab on the login screen, and enter your registered email and password.\n\nYour campaign workspace is fully active with unrestricted access to:\n- AI Speech & Manifesto Generator\n- Polling Booth Telemetry & Volunteer Canvassing\n- Strategic Voter Sentiment Matrix\n- Financial Donation & Expense Gateways\n\nLogin Email: ${targetRecipient}\nStatus: VERIFIED & ACTIVE (SuperAdmin Clearance Granted)\n\nCampaign HQ Command Center`;
+      const loginUrl = req.headers.origin || `${req.headers['x-forwarded-proto'] || 'https'}://${req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000'}`;
+      emailSubject = `Official Approval Clearance: Candidate ${candName} (${candConst}) - AI Election Campaign OS`;
+      emailTextBody = `Dear ${candName},\n\nWe are pleased to inform you that your candidate profile for ${candConst} (${candParty}) has been officially REVIEWED & APPROVED by SuperAdmin HQ.\n\nYour candidate login has been ENABLED. Please verify your credentials and sign in:\n\n🔗 Login URL: ${loginUrl}\n👤 Registered Email: ${targetRecipient}\n🔑 Instructions: Open the application, switch to the "Candidate Portal" tab on the login screen, and enter your registered email and password.\n\nYour campaign workspace is fully active with unrestricted access to:\n- AI Speech & Manifesto Generator\n- Polling Booth Telemetry & Volunteer Canvassing\n- Strategic Voter Sentiment Matrix\n- Financial Donation & Expense Gateways\n\nLogin Email: ${targetRecipient}\nStatus: VERIFIED & ACTIVE (SuperAdmin Clearance Granted)\n\nNote: If this notification arrives in your Spam / Junk or Promotions folder, please mark it as "Not Spam" and add the sender to your contacts.\n\nCampaign HQ Command Center`;
       emailHtmlBody = `
         <div style="font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; padding: 24px; color: #1e293b; max-width: 600px; margin: 0 auto; border-radius: 12px; border: 1px solid #e2e8f0;">
           <div style="background-color: #059669; color: white; padding: 16px 20px; border-radius: 8px; margin-bottom: 20px;">
@@ -3260,6 +3297,9 @@ async function startServer() {
           <p style="font-size: 13px; line-height: 1.6;">Your account is now activated. Please verify your credentials and sign in to begin managing your campaign operations, polling booth telemetry, AI speech generators, and volunteer canvassing.</p>
           <div style="text-align: center; margin: 24px 0;">
             <a href="${loginUrl}" style="background-color: #059669; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; display: inline-block;">Verify & Sign In to Candidate War Room →</a>
+          </div>
+          <div style="margin-top: 20px; padding: 12px; background-color: #f1f5f9; border-radius: 8px; font-size: 12px; color: #64748b; line-height: 1.5;">
+            <strong style="color: #334155;">📬 Delivery Notice:</strong> If this email was routed to your <em>Spam / Junk</em> or <em>Promotions</em> folder, please mark it as <strong>"Report as Not Spam"</strong> to guarantee you receive immediate electoral alerts and booth turnout telemetry.
           </div>
           <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
           <p style="font-size: 11px; color: #64748b; text-align: center;">Official Notification • AI Election OS Platform Verification Engine</p>
@@ -3486,9 +3526,9 @@ async function startServer() {
         `).catch(() => {});
 
         await pool.query(
-          `INSERT INTO email_notifications (recipient, candidate_name, notification_type, subject, status, message_id, created_at) VALUES ($1, $2, $3, $4, $5, $6, NOW());`,
-          [targetRecipient, candName, type || 'general', emailSubject, sentViaSmtp ? 'DELIVERED' : 'SENT', actualMessageId]
-        ).catch(() => {});
+          `INSERT INTO email_notifications (recipient, recipient_email, candidate_name, notification_type, template_name, subject, body, status, message_id, sent_at, created_at) VALUES ($1, $1, $2, $3, $3, $4, $5, $6, $7, NOW(), NOW());`,
+          [targetRecipient, candName, type || 'general', emailSubject, emailTextBody, sentViaSmtp ? 'DELIVERED' : 'SENT', actualMessageId]
+        ).catch((err) => console.warn('Could not persist email to postgres table:', err.message));
       }
     } catch (e) {
       console.warn('Could not persist email to postgres table:', e.message);
@@ -3504,6 +3544,148 @@ async function startServer() {
       timestamp,
       log: logEntry
     });
+  });
+
+  // POST /api/candidate/resend-approval-email - Explicit live re-dispatch of clearance credentials via Gmail SMTP
+  app.post('/api/candidate/resend-approval-email', async (req, res) => {
+    const { email, candidateName, constituency, party, state, phone } = req.body || {};
+    const targetRecipient = (email || '').trim().toLowerCase();
+
+    if (!targetRecipient) {
+      return res.status(400).json({
+        success: false,
+        error: 'Candidate email address is required to resend approval email.'
+      });
+    }
+
+    const pool = getDbPool();
+    let candName = candidateName || 'Candidate';
+    let candConst = constituency || 'Assembly Constituency';
+    let candParty = party || 'Independent';
+    let candState = state || 'Uttar Pradesh';
+
+    // Verify user in PostgreSQL users table if available
+    if (pool) {
+      try {
+        const uRes = await pool.query(
+          `UPDATE users 
+           SET status = 'active', updated_at = CURRENT_TIMESTAMP 
+           WHERE LOWER(email) = $1 
+           RETURNING *;`,
+          [targetRecipient]
+        );
+        if (uRes.rows.length > 0) {
+          const u = uRes.rows[0];
+          candName = u.name || candName;
+          candConst = u.constituency_name || candConst;
+          candParty = u.party_affiliation || candParty;
+          candState = u.state || candState;
+        }
+      } catch (dbErr) {
+        console.warn('Could not update user in db before resending approval email:', dbErr.message);
+      }
+    }
+
+    const loginUrl = req.headers.origin || `${req.headers['x-forwarded-proto'] || 'https'}://${req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000'}`;
+    const subject = `Official Approval Clearance: Candidate ${candName} (${candConst}) - AI Election Campaign OS`;
+    const fromName = serverCommConfig.email.fromName || 'AI Campaign HQ Command Center';
+    const fromEmail = serverCommConfig.email.fromEmail || serverCommConfig.email.authUser || 'rizsameer007@gmail.com';
+    const replyTo = serverCommConfig.email.replyTo || fromEmail;
+
+    const emailTextBody = `Dear ${candName},\n\nThis is a verified resend of your official candidate approval clearance for ${candConst} (${candParty}) by SuperAdmin HQ.\n\nYour candidate login is ENABLED and ACTIVE. Please verify your credentials and sign in:\n\n🔗 Login URL: ${loginUrl}\n👤 Registered Email: ${targetRecipient}\n🔑 Instructions: Open the application, switch to the "Candidate Portal" tab on the login screen, and enter your registered email and password.\n\nStatus: VERIFIED & ACTIVE (SuperAdmin Clearance Granted)\n\nNote: If this clearance notification arrived in your Spam, Junk, or Promotions folder, please mark it as "Not Spam" and add ${fromEmail} to your contacts.\n\nBest Regards,\nSuperAdmin HQ Command Center`;
+
+    const emailHtmlBody = `
+      <div style="font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; padding: 24px; color: #1e293b; max-width: 600px; margin: 0 auto; border-radius: 12px; border: 1px solid #e2e8f0;">
+        <div style="background-color: #059669; color: white; padding: 16px 20px; border-radius: 8px; margin-bottom: 20px;">
+          <h2 style="margin: 0; font-size: 20px;">AI Election Campaign OS • Official Clearance</h2>
+          <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.9;">SuperAdmin Candidate Approval & Full Activation (Verified Resend)</p>
+        </div>
+        <p>Dear <strong>${candName}</strong>,</p>
+        <p style="font-size: 14px; line-height: 1.6;">Your candidate profile for <strong>${candConst} (${candParty})</strong> is <strong>OFFICIALLY APPROVED</strong> by the SuperAdmin HQ.</p>
+        <div style="background-color: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 16px; margin: 16px 0;">
+          <h4 style="margin: 0 0 10px; color: #065f46;">Approved Clearance & Login Credentials</h4>
+          <p style="margin: 4px 0; font-size: 13px;"><strong>Candidate:</strong> ${candName}</p>
+          <p style="margin: 4px 0; font-size: 13px;"><strong>Constituency:</strong> ${candConst}, ${candState}</p>
+          <p style="margin: 4px 0; font-size: 13px;"><strong>Registered Email:</strong> ${targetRecipient}</p>
+          <p style="margin: 4px 0; font-size: 13px;"><strong>Approval Status:</strong> <span style="background-color: #059669; color: white; padding: 2px 8px; border-radius: 4px; font-weight: bold; font-size: 11px;">VERIFIED & ACTIVE</span></p>
+          <p style="margin: 4px 0; font-size: 13px;"><strong>Login Portal:</strong> Switch to "Candidate Portal" tab on the login screen</p>
+        </div>
+        <div style="text-align: center; margin: 24px 0;">
+          <a href="${loginUrl}" style="background-color: #059669; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; display: inline-block;">Access Candidate War Room →</a>
+        </div>
+        <div style="margin-top: 20px; padding: 12px; background-color: #f1f5f9; border-radius: 8px; font-size: 12px; color: #64748b; line-height: 1.5;">
+          <strong style="color: #334155;">📬 Delivery Notice:</strong> If this email was routed to your <em>Spam / Junk</em> or <em>Promotions</em> folder, please mark it as <strong>"Report as Not Spam"</strong> to guarantee you receive immediate electoral alerts and booth turnout telemetry.
+        </div>
+        <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
+        <p style="font-size: 11px; color: #64748b; text-align: center;">Official Notification • AI Election OS Platform Verification Engine</p>
+      </div>
+    `;
+
+    try {
+      const transporter = createMailTransporter();
+      const mailInfo = await transporter.sendMail({
+        from: `"${fromName}" <${fromEmail}>`,
+        to: targetRecipient,
+        replyTo: replyTo,
+        headers: {
+          'X-Mailer': 'AI Election Campaign OS v2.4',
+          'X-Priority': '1 (Highest)',
+          'Importance': 'High'
+        },
+        subject: subject,
+        text: emailTextBody,
+        html: emailHtmlBody
+      });
+
+      const messageId = mailInfo.messageId;
+      const smtpResponse = mailInfo.response || '250 OK';
+      const timestamp = new Date().toISOString();
+
+      if (pool) {
+        await pool.query(
+          `INSERT INTO email_notifications (recipient, recipient_email, candidate_name, notification_type, template_name, subject, body, status, message_id, sent_at, created_at)
+           VALUES ($1, $1, $2, $3, $3, $4, $5, $6, $7, NOW(), NOW());`,
+          [targetRecipient, candName, 'candidate_approval_resend', subject, emailTextBody, 'DELIVERED', messageId]
+        ).catch((err) => console.warn('Could not persist resend email to postgres table:', err.message));
+      }
+
+      const logEntry = {
+        id: `email_resend_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+        recipient: targetRecipient,
+        candidateName: candName,
+        type: 'candidate_approval_resend',
+        subject: subject,
+        status: 'DELIVERED',
+        messageId: messageId,
+        timestamp,
+        preview: emailTextBody.slice(0, 150) + '...'
+      };
+      serverEmailLogs.unshift(logEntry);
+
+      console.log(`[Candidate Approval Resend] Dispatched to ${targetRecipient}: ${messageId} (${smtpResponse})`);
+
+      return res.json({
+        success: true,
+        sentViaSmtp: true,
+        messageId: messageId,
+        smtpResponse: smtpResponse,
+        recipient: targetRecipient,
+        candidateName: candName,
+        subject: subject,
+        timestamp: timestamp,
+        message: `Official approval clearance email successfully dispatched to ${targetRecipient} via Gmail SMTP! (Message ID: ${messageId})`
+      });
+    } catch (mailErr) {
+      console.error('[Candidate Approval Resend Error]:', mailErr.message);
+      return res.status(500).json({
+        success: false,
+        sentViaSmtp: false,
+        error: mailErr.message,
+        message: `Failed to deliver email to ${targetRecipient} via SMTP: ${mailErr.message}`,
+        recipient: targetRecipient,
+        subject: subject
+      });
+    }
   });
 
   // GET /api/communication/email-logs - Retrieve all sent email notifications

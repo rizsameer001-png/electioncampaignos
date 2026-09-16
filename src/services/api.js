@@ -526,5 +526,19 @@ export async function quickApproveCandidateApi(target) {
   return data;
 }
 
+export async function resendCandidateApprovalEmailApi(payload) {
+  const res = await fetch('/api/candidate/resend-approval-email', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || data.message || 'Failed to resend clearance email via SMTP');
+  }
+  return data;
+}
+
+
 
 
