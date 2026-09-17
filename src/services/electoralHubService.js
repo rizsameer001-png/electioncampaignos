@@ -64,6 +64,11 @@ async function fetchJson(url, options = {}) {
 }
 
 export const electoralHubService = {
+  // 0. Election Types from Universal Electoral Geography Hub
+  async getElectionTypes() {
+    return await fetchJson('/api/electoral/election-types');
+  },
+
   // 1. National Overview & Country Metadata
   async getNationalSummary() {
     return await fetchJson('/api/electoral/national-summary');
@@ -93,20 +98,41 @@ export const electoralHubService = {
   },
 
   // 4. States & UTs
-  async getStates() {
-    return await fetchJson('/api/electoral/states');
+  async getStates(params = {}) {
+    const query = new URLSearchParams();
+    if (typeof params === 'string') query.append('q', params);
+    else {
+      if (params.query || params.q) query.append('q', params.query || params.q);
+    }
+    const qStr = query.toString();
+    return await fetchJson(qStr ? `/api/electoral/states?${qStr}` : '/api/electoral/states');
   },
 
   // 5. Districts
-  async getDistricts(stateId) {
-    const url = stateId ? `/api/electoral/districts?stateId=${stateId}` : '/api/electoral/districts';
-    return await fetchJson(url);
+  async getDistricts(params = {}) {
+    const query = new URLSearchParams();
+    if (typeof params === 'number' || typeof params === 'string') {
+      query.append('stateId', String(params));
+    } else if (params && typeof params === 'object') {
+      if (params.stateId) query.append('stateId', params.stateId);
+      if (params.query || params.q) query.append('q', params.query || params.q);
+    }
+    const qStr = query.toString();
+    return await fetchJson(qStr ? `/api/electoral/districts?${qStr}` : '/api/electoral/districts');
   },
 
   // 6. Parliamentary Constituencies (PCs)
-  async getPCs(stateId) {
-    const url = stateId ? `/api/electoral/pcs?stateId=${stateId}` : '/api/electoral/pcs';
-    return await fetchJson(url);
+  async getPCs(params = {}) {
+    const query = new URLSearchParams();
+    if (typeof params === 'number' || typeof params === 'string') {
+      query.append('stateId', String(params));
+    } else if (params && typeof params === 'object') {
+      if (params.stateId) query.append('stateId', params.stateId);
+      if (params.districtId) query.append('districtId', params.districtId);
+      if (params.query || params.q) query.append('q', params.query || params.q);
+    }
+    const qStr = query.toString();
+    return await fetchJson(qStr ? `/api/electoral/pcs?${qStr}` : '/api/electoral/pcs');
   },
 
   // 7. Assembly Constituencies (ACs)
@@ -115,8 +141,10 @@ export const electoralHubService = {
     if (params.stateId) query.append('stateId', params.stateId);
     if (params.districtId) query.append('districtId', params.districtId);
     if (params.pcId) query.append('pcId', params.pcId);
+    if (params.query || params.q) query.append('q', params.query || params.q);
 
-    return await fetchJson(`/api/electoral/acs?${query.toString()}`);
+    const qStr = query.toString();
+    return await fetchJson(qStr ? `/api/electoral/acs?${qStr}` : '/api/electoral/acs');
   },
 
   // 8. Wards
@@ -125,8 +153,10 @@ export const electoralHubService = {
     if (params.acId) query.append('acId', params.acId);
     if (params.districtId) query.append('districtId', params.districtId);
     if (params.municipalBodyId) query.append('municipalBodyId', params.municipalBodyId);
+    if (params.query || params.q) query.append('q', params.query || params.q);
 
-    return await fetchJson(`/api/electoral/wards?${query.toString()}`);
+    const qStr = query.toString();
+    return await fetchJson(qStr ? `/api/electoral/wards?${qStr}` : '/api/electoral/wards');
   },
 
   // 8b. Municipal Bodies
@@ -135,6 +165,7 @@ export const electoralHubService = {
     if (params.stateId) query.append('stateId', params.stateId);
     if (params.districtId) query.append('districtId', params.districtId);
     if (params.bodyType) query.append('bodyType', params.bodyType);
+    if (params.query || params.q) query.append('q', params.query || params.q);
 
     return await fetchJson(`/api/electoral/municipal-bodies?${query.toString()}`);
   },
@@ -166,9 +197,12 @@ export const electoralHubService = {
     const query = new URLSearchParams();
     if (params.acId) query.append('acId', params.acId);
     if (params.wardId) query.append('wardId', params.wardId);
+    if (params.districtId) query.append('districtId', params.districtId);
     if (params.sensitiveOnly) query.append('sensitiveOnly', 'true');
+    if (params.query || params.q) query.append('q', params.query || params.q);
 
-    return await fetchJson(`/api/electoral/booths?${query.toString()}`);
+    const qStr = query.toString();
+    return await fetchJson(qStr ? `/api/electoral/booths?${qStr}` : '/api/electoral/booths');
   },
 
   // 10. Create Polling Booth

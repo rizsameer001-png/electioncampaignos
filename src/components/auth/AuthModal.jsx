@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import {
   Vote,
@@ -18,7 +18,18 @@ import {
   ArrowRight,
   Send,
   RefreshCw,
-  ExternalLink
+  ExternalLink,
+  Flag,
+  Search,
+  ChevronDown,
+  Loader2,
+  Building2,
+  Landmark,
+  Layers,
+  MapPin,
+  Scale,
+  Sparkles,
+  Upload
 } from 'lucide-react';
 import {
   validateEmail,
@@ -29,6 +40,8 @@ import {
   validateContactAndUniqueness
 } from '../../utils/validationUtils.js';
 import { resendResetEmailApi } from '../../services/api.js';
+import ElectoralGeographySelector from '../common/ElectoralGeographySelector.jsx';
+import { electoralHubService } from '../../services/electoralHubService.js';
 
 export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candidate-signin' }) => {
   const { login, registerCandidate, platformBranding, allUsers, forgotPassword } = useAuth();
@@ -114,9 +127,82 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
   const [regName, setRegName] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPhone, setRegPhone] = useState('');
-  const [regState, setRegState] = useState('Uttar Pradesh');
-  const [regConstituency, setRegConstituency] = useState('Varanasi');
-  const [regParty, setRegParty] = useState('Independent');
+  const [regParty, setRegParty] = useState('');
+  const [regElectionType, setRegElectionType] = useState('Lok Sabha (PC)');
+  
+  // Political Affiliation & Live Party Hub State
+  const [affiliationType, setAffiliationType] = useState('party'); // 'party' | 'independent'
+  const [partiesList, setPartiesList] = useState([]);
+  const [loadingParties, setLoadingParties] = useState(false);
+  const [selectedParty, setSelectedParty] = useState(null);
+  const [customPartyName, setCustomPartyName] = useState('');
+  const [partyDropdownOpen, setPartyDropdownOpen] = useState(false);
+  const [partySearchQuery, setPartySearchQuery] = useState('');
+  const partyDropdownRef = useRef(null);
+
+  // Fetch live political parties from database/API
+  useEffect(() => {
+    let isMounted = true;
+    async function loadParties() {
+      setLoadingParties(true);
+      try {
+        const res = await electoralHubService.getParties();
+        if (isMounted) {
+          const list = res.success && Array.isArray(res.data) ? res.data : [];
+          // Keep recognized parties (exclude IND as it is handled by Independent option)
+          const validParties = list.filter(p => (p.abbr || p.party_code) !== 'IND');
+          setPartiesList(validParties);
+          if (validParties.length > 0) {
+            setSelectedParty(validParties[0]);
+            setRegParty(validParties[0].name);
+          }
+        }
+      } catch (err) {
+        console.warn('Failed to load political parties from live hub:', err.message);
+      } finally {
+        if (isMounted) setLoadingParties(false);
+      }
+    }
+    loadParties();
+    return () => { isMounted = false; };
+  }, []);
+
+  // Close party dropdown on outside click
+  useEffect(() => {
+    function handleClickOutside(e) {
+      if (partyDropdownRef.current && !partyDropdownRef.current.contains(e.target)) {
+        setPartyDropdownOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const [electoralGeo, setElectoralGeo] = useState({
+    stateId: '',
+    stateName: '',
+    stateCode: '',
+    districtId: '',
+    districtName: '',
+    districtCode: '',
+    pcId: '',
+    pcName: '',
+    pcCode: '',
+    pcNumber: '',
+    acId: '',
+    acName: '',
+    acCode: '',
+    acNumber: '',
+    wardId: '',
+    wardName: '',
+    wardCode: '',
+    wardNumber: '',
+    boothId: '',
+    boothName: '',
+    boothCode: '',
+    boothNumber: '',
+    constituency: ''
+  });
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
   const [regSuccessMsg, setRegSuccessMsg] = useState('');
@@ -362,6 +448,47 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
       return;
     }
 
+    // Political Affiliation Validation
+    if (affiliationType === 'party') {
+      if (!selectedParty && !customPartyName.trim()) {
+        setRegError('Please select a Recognized Political Party or enter a custom party name.');
+        return;
+      }
+    }
+
+    // 6-Tier Universal Electoral Hub Geography Validations
+    if (!electoralGeo.stateId || !electoralGeo.stateName) {
+      setRegError('Please select a State / UT from the Universal Electoral Data Hub.');
+      return;
+    }
+    if (!electoralGeo.districtId || !electoralGeo.districtName) {
+      setRegError('Please select a District from the Universal Electoral Data Hub.');
+      return;
+    }
+
+    const typeLower = (regElectionType || '').toLowerCase();
+    if (typeLower.includes('lok sabha') || typeLower.includes('pc')) {
+      if (!electoralGeo.pcId || !electoralGeo.pcName) {
+        setRegError('Please select your Parliamentary Constituency (PC) from the Universal Electoral Data Hub.');
+        return;
+      }
+    } else if (typeLower.includes('vidhan sabha') || typeLower.includes('ac')) {
+      if (!electoralGeo.acId || !electoralGeo.acName) {
+        setRegError('Please select your Assembly Constituency (AC) from the Universal Electoral Data Hub.');
+        return;
+      }
+    } else if (typeLower.includes('municipal') || typeLower.includes('nigam')) {
+      if (!electoralGeo.wardId && !electoralGeo.acId) {
+        setRegError('Please select your Municipal Ward / Assembly Constituency from the Universal Electoral Data Hub.');
+        return;
+      }
+    } else if (typeLower.includes('panchayat') || typeLower.includes('gram') || typeLower.includes('block')) {
+      if (!electoralGeo.wardId && !electoralGeo.acId) {
+        setRegError('Please select your Gram Panchayat / Block Ward from the Universal Electoral Data Hub.');
+        return;
+      }
+    }
+
     // Trigger OTP Step
     setShowOtpStep(true);
   };
@@ -377,24 +504,69 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
     setShowOtpStep(false);
     try {
       const formattedPhone = formatIndianMobile(regPhone) || regPhone;
+      const targetConstituency = electoralGeo.constituency || electoralGeo.acName || electoralGeo.pcName || electoralGeo.wardName || 'Constituency';
+      
+      const chosenParty = affiliationType === 'independent'
+        ? 'Independent'
+        : (customPartyName ? customPartyName.trim() : (selectedParty?.name || regParty || 'Independent'));
+
+      const partyCode = affiliationType === 'independent'
+        ? 'IND'
+        : (selectedParty ? (selectedParty.party_code || selectedParty.abbr || '') : 'OTH');
+
+      const symbol = affiliationType === 'independent'
+        ? 'Free Symbols List (ECI)'
+        : (selectedParty ? (selectedParty.symbol_name || '') : '');
+
+      const symbolUrl = affiliationType === 'independent'
+        ? ''
+        : (selectedParty ? (selectedParty.symbol_url || '') : '');
+
       const res = await registerCandidate({
         name: regName,
         email: regEmail.trim().toLowerCase(),
         phone: formattedPhone,
-        state: regState,
-        constituencyName: regConstituency,
-        party: regParty,
+        electionType: regElectionType,
+        state: electoralGeo.stateName,
+        stateId: electoralGeo.stateId,
+        stateCode: electoralGeo.stateCode,
+        district: electoralGeo.districtName,
+        districtId: electoralGeo.districtId,
+        districtCode: electoralGeo.districtCode,
+        parliamentaryConstituency: electoralGeo.pcName,
+        parliamentaryConstituencyId: electoralGeo.pcId,
+        pcCode: electoralGeo.pcCode,
+        pcNumber: electoralGeo.pcNumber,
+        assemblyConstituency: electoralGeo.acName,
+        assemblyConstituencyId: electoralGeo.acId,
+        acCode: electoralGeo.acCode,
+        acNumber: electoralGeo.acNumber,
+        ward: electoralGeo.wardName,
+        wardId: electoralGeo.wardId,
+        wardCode: electoralGeo.wardCode,
+        wardNumber: electoralGeo.wardNumber,
+        booth: electoralGeo.boothName,
+        boothId: electoralGeo.boothId,
+        boothCode: electoralGeo.boothCode,
+        boothNumber: electoralGeo.boothNumber,
+        constituencyName: targetConstituency,
+        party: chosenParty,
+        affiliationType: affiliationType,
+        isIndependent: affiliationType === 'independent',
+        partyId: affiliationType === 'party' && selectedParty ? selectedParty.id : '',
+        partyCode: partyCode,
+        symbol: symbol,
+        symbolUrl: symbolUrl,
         password: regPassword
       });
 
       if (res.success) {
         const registeredEmail = regEmail.trim().toLowerCase();
         setRegSuccessMsg(
-          `Candidate registration successful for "${regName}" (${regConstituency})! Saved directly to database. You can now sign in with your password.`
+          'Your candidate registration has been submitted successfully and is pending SuperAdmin verification.'
         );
-        setCandidateEmail(registeredEmail);
-        setCandidatePassword(regPassword);
-        setCandidateTab('signin');
+        setEmail(registeredEmail);
+        setPassword(regPassword);
         setRegName('');
         setRegEmail('');
         setRegPhone('');
@@ -426,31 +598,35 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-hidden">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full border border-slate-200 overflow-hidden relative flex flex-col max-h-[92vh] animate-in fade-in zoom-in duration-200">
+    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-3 overflow-hidden">
+      <div className={`bg-white rounded-2xl shadow-2xl w-full border border-slate-200 overflow-hidden relative flex flex-col max-h-[90vh] transition-all duration-300 animate-in fade-in zoom-in duration-200 ${
+        authMode === 'candidate' && candidateTab === 'signup'
+          ? 'max-w-3xl'
+          : 'max-w-md'
+      }`}>
         
         {/* Header - Fixed Top */}
-        <div className="bg-slate-900 p-4 sm:p-5 text-white relative border-b border-slate-800 shrink-0">
+        <div className="bg-slate-900 px-3.5 py-2 sm:px-4 sm:py-2.5 text-white relative border-b border-slate-800 shrink-0">
           <button
             onClick={onClose}
-            className="absolute top-3.5 right-3.5 text-slate-400 hover:text-white p-1 rounded-full hover:bg-white/10 transition-colors"
+            className="absolute top-2 right-2 text-slate-400 hover:text-white p-1 rounded-full hover:bg-white/10 transition-colors"
             title="Close authentication"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center shadow-xs shrink-0">
-              <Vote className="w-6 h-6 text-white" />
+          <div className="flex items-center space-x-2">
+            <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-blue-600 flex items-center justify-center shadow-xs shrink-0">
+              <Vote className="w-3.5 h-3.5 text-white" />
             </div>
             <div>
-              <h3 className="text-base sm:text-lg font-black tracking-tight">{brandName} Authentication</h3>
-              <p className="text-xs text-slate-400 font-medium">Smart Election Management Portal</p>
+              <h3 className="text-xs sm:text-sm font-black tracking-tight leading-tight">{brandName} Authentication</h3>
+              <p className="text-[9.5px] text-slate-400 font-medium leading-tight">Smart Election Management Portal</p>
             </div>
           </div>
         </div>
 
         {/* Outer Role Tabs - Fixed Top */}
-        <div className="grid grid-cols-2 bg-slate-100 p-1.5 border-b border-slate-200 text-xs font-bold shrink-0">
+        <div className="grid grid-cols-2 bg-slate-100 p-1 border-b border-slate-200 text-xs font-bold shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -458,13 +634,13 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
               setEmail('ananya.verma@campaign.in');
               setLoginError('');
             }}
-            className={`py-2 rounded-xl transition-all flex items-center justify-center space-x-1.5 ${
+            className={`py-1.5 rounded-lg transition-all flex items-center justify-center space-x-1.5 ${
               authMode === 'candidate'
                 ? 'bg-white text-blue-600 shadow-xs border border-slate-200'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <UserCheck className="w-4 h-4 text-blue-600" />
+            <UserCheck className="w-3.5 h-3.5 text-blue-600" />
             <span>Candidate Portal</span>
           </button>
 
@@ -474,26 +650,26 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
               setAuthMode('system');
               handleSelectSystemRole('admin');
             }}
-            className={`py-2 rounded-xl transition-all flex items-center justify-center space-x-1.5 ${
+            className={`py-1.5 rounded-lg transition-all flex items-center justify-center space-x-1.5 ${
               authMode === 'system'
                 ? 'bg-purple-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <ShieldCheck className="w-4 h-4" />
+            <ShieldCheck className="w-3.5 h-3.5" />
             <span>System Login</span>
           </button>
         </div>
 
         {/* Scrollable Form Content Body */}
-        <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4 text-xs">
+        <div className="p-3 sm:p-3.5 overflow-y-auto flex-1 space-y-3 text-xs">
           {/* ==================================================================== */}
           {/* MODE 1: CANDIDATE PORTAL (Sign In / Sign Up)                          */}
           {/* ==================================================================== */}
           {authMode === 'candidate' && (
-            <div className="space-y-4">
+            <div className="space-y-3">
               {/* Candidate Sub-toggle: Sign In vs Sign Up */}
-              <div className="flex border-b border-slate-200 pb-1.5">
+              <div className="flex border-b border-slate-200 pb-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -672,321 +848,637 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
               {/* Candidate Registration (Sign Up) Form */}
               {candidateTab === 'signup' && (
                 <form onSubmit={handleRegisterSubmit} className="space-y-3 text-xs">
-                  <div className="p-2.5 bg-blue-50/70 border border-blue-200 rounded-xl text-[11px] text-blue-900 flex items-center space-x-2">
-                    <UserCheck className="w-4 h-4 text-blue-600 shrink-0" />
-                    <span>Register your candidate profile for smart campaign AI analytics & ground portal access.</span>
+                  {/* Top Header Banner */}
+                  <div className="px-3 py-2 bg-linear-to-r from-blue-50/90 via-indigo-50/70 to-slate-50 border border-blue-200/80 rounded-xl flex items-center justify-between gap-2">
+                    <div className="flex items-center space-x-2 min-w-0">
+                      <div className="w-6 h-6 rounded-md bg-blue-600 text-white flex items-center justify-center font-black shadow-2xs shrink-0">
+                        <Vote className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="truncate">
+                        <h4 className="text-xs font-black text-slate-900 truncate">
+                          Candidate Registration & Campaign Onboarding
+                        </h4>
+                        <p className="text-[10px] text-slate-500 font-medium truncate">
+                          Universal Electoral Geography Hub 6-Tier Cascade
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center space-x-1 text-[9.5px] text-slate-600 font-bold bg-white/90 px-2 py-0.5 rounded-lg border border-slate-200 shrink-0">
+                      <ShieldCheck className="w-3 h-3 text-emerald-600" />
+                      <span>ECI Data Standards</span>
+                    </div>
                   </div>
 
                   {regError && (
-                    <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 flex items-center space-x-2">
+                    <div className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 flex items-center space-x-2 animate-in fade-in duration-150">
                       <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
-                      <span>{regError}</span>
+                      <span className="font-semibold">{regError}</span>
                     </div>
                   )}
 
-                  {regSuccessMsg && (
-                    <div className="p-4 bg-amber-50/90 border border-amber-300 rounded-2xl text-xs text-amber-950 space-y-2.5 shadow-sm animate-in fade-in zoom-in-95 duration-200">
-                      <div className="flex items-center space-x-2 text-amber-900 font-black">
-                        <span className="w-6 h-6 rounded-full bg-amber-200 flex items-center justify-center text-amber-900 text-xs">⏳</span>
-                        <span className="text-sm">Candidate Registration Submitted</span>
-                      </div>
-                      <p className="text-xs text-amber-900 leading-relaxed font-medium">
-                        {regSuccessMsg}
-                      </p>
-                      <div className="p-2.5 bg-white/80 rounded-xl border border-amber-200 text-[11px] text-slate-700 space-y-1">
-                        <div className="flex items-center space-x-1.5 font-bold text-slate-900">
-                          <Mail className="w-3.5 h-3.5 text-blue-600" />
-                          <span>Check your inbox for registration receipt & next steps.</span>
+                  {regSuccessMsg ? (
+                    <div className="p-4 sm:p-5 bg-amber-50/90 border border-amber-300 rounded-xl text-xs text-amber-950 space-y-3.5 shadow-xs animate-in fade-in zoom-in-95 duration-200">
+                      <div className="flex items-center space-x-3 text-amber-900">
+                        <div className="w-10 h-10 rounded-full bg-amber-200 text-amber-900 flex items-center justify-center font-bold text-base shrink-0 shadow-xs">
+                          ⏳
                         </div>
-                        <p className="text-slate-600">
-                          SuperAdmin HQ has received your candidate nomination. Once verified, you will receive your official clearance email to access your campaign workspace.
+                        <div>
+                          <h4 className="text-sm font-black text-amber-950">Registration Submitted</h4>
+                          <span className="inline-block mt-0.5 px-2 py-0.5 bg-amber-200/80 text-amber-900 rounded-md text-[10px] font-bold tracking-wide uppercase">
+                            Pending SuperAdmin Verification
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="p-3 bg-white/95 rounded-lg border border-amber-200 space-y-2 text-slate-800 shadow-xs">
+                        <p className="text-xs font-bold text-slate-900 leading-snug">
+                          Your candidate registration has been submitted successfully and is pending SuperAdmin verification.
+                        </p>
+                        <p className="text-[11.5px] text-slate-600 leading-relaxed">
+                          SuperAdmin HQ has received your nomination. You will receive an email after your registration has been verified and approved.
                         </p>
                       </div>
-                      <div className="pt-1 flex space-x-2">
+
+                      <div className="p-2.5 bg-amber-100/70 rounded-lg border border-amber-300/80 text-[10.5px] text-amber-950 space-y-1">
+                        <div className="flex items-center space-x-1.5 font-bold">
+                          <AlertCircle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                          <span>Login Access Notice</span>
+                        </div>
+                        <p className="text-slate-600 text-[10px] leading-relaxed">
+                          Candidate login is locked pending SuperAdmin verification. Attempting to sign in prior to approval will be blocked by the server.
+                        </p>
+                      </div>
+
+                      <div className="pt-2 flex flex-col sm:flex-row items-center gap-2">
                         <button
                           type="button"
+                          id="candidate-signin-from-pending-btn"
                           onClick={() => {
                             setCandidateTab('signin');
                             setRegSuccessMsg('');
                           }}
-                          className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-xs"
+                          className="w-full sm:w-auto px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs transition-colors flex items-center justify-center space-x-1.5 cursor-pointer shadow-xs"
                         >
-                          Go to Candidate Sign In →
+                          <span>Candidate Sign In</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRegSuccessMsg('');
+                            setRegError('');
+                          }}
+                          className="w-full sm:w-auto px-3 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-medium rounded-lg text-xs transition-colors"
+                        >
+                          Register Another Candidate
                         </button>
                       </div>
                     </div>
+                  ) : (
+                    /* 2-Column Responsive Layout */
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
+                    
+                    {/* LEFT COLUMN: Personal Info, Credentials & Political Affiliation */}
+                    <div className="space-y-3">
+                      
+                      {/* Sub-Card 1: Identity & Security */}
+                      <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-3 space-y-2.5">
+                        <div className="flex items-center space-x-2 pb-1.5 border-b border-slate-200/80">
+                          <div className="w-5 h-5 rounded-md bg-blue-100 text-blue-700 flex items-center justify-center font-bold">
+                            <UserCheck className="w-3 h-3" />
+                          </div>
+                          <div>
+                            <h5 className="font-bold text-slate-900 text-xs">1. Candidate Identity & Credentials</h5>
+                            <p className="text-[9.5px] text-slate-500 font-medium">Official details for campaign administrative records</p>
+                          </div>
+                        </div>
+
+                        {/* Full Name & Email */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-700 mb-0.5">Full Legal Name *</label>
+                            <input
+                              type="text"
+                              required
+                              value={regName}
+                              onChange={(e) => {
+                                setRegName(e.target.value);
+                                if (regFieldErrors.name) setRegFieldErrors(prev => ({ ...prev, name: null }));
+                              }}
+                              className={`w-full px-2.5 py-1.5 bg-white border rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden transition-all ${
+                                regFieldErrors.name ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
+                              }`}
+                              placeholder="e.g. Ananya Verma"
+                            />
+                            {regFieldErrors.name && (
+                              <p className="text-[10px] text-rose-600 font-bold mt-0.5 flex items-center space-x-1">
+                                <AlertCircle className="w-3 h-3 inline shrink-0" />
+                                <span>{regFieldErrors.name}</span>
+                              </p>
+                            )}
+                          </div>
+
+                          <div>
+                            <div className="flex items-center justify-between mb-0.5">
+                              <label className="block text-[10.5px] font-bold text-slate-700">Official Email *</label>
+                              {regEmail && !regFieldErrors.email && (
+                                <span className="text-[9px] font-bold text-emerald-600 flex items-center space-x-0.5">
+                                  <CheckCircle2 className="w-2.5 h-2.5" />
+                                  <span>Valid</span>
+                                </span>
+                              )}
+                            </div>
+                            <input
+                              type="email"
+                              required
+                              value={regEmail}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setRegEmail(val);
+                                if (!val) {
+                                  setRegFieldErrors(prev => ({ ...prev, email: 'Email is required' }));
+                                } else {
+                                  const valRes = validateEmail(val, true);
+                                  if (!valRes.isValid) {
+                                    setRegFieldErrors(prev => ({ ...prev, email: valRes.error }));
+                                  } else {
+                                    const uniqueRes = checkEmailUniqueness(val, allUsers);
+                                    if (!uniqueRes.isUnique) {
+                                      setRegFieldErrors(prev => ({ ...prev, email: uniqueRes.error }));
+                                    } else {
+                                      setRegFieldErrors(prev => ({ ...prev, email: null }));
+                                    }
+                                  }
+                                }
+                              }}
+                              className={`w-full px-2.5 py-1.5 bg-white border rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden transition-all ${
+                                regFieldErrors.email ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
+                              }`}
+                              placeholder="candidate@campaign.in"
+                            />
+                            {regFieldErrors.email && (
+                              <p className="text-[10px] text-rose-600 font-bold mt-0.5 flex items-center space-x-1">
+                                <AlertCircle className="w-3 h-3 inline shrink-0" />
+                                <span>{regFieldErrors.email}</span>
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Phone & Photo */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <div className="flex items-center justify-between mb-0.5">
+                              <label className="block text-[10.5px] font-bold text-slate-700">Mobile (+91) *</label>
+                              {regPhone && !regFieldErrors.phone && (
+                                <span className="text-[9px] font-bold text-emerald-600 flex items-center space-x-0.5">
+                                  <CheckCircle2 className="w-2.5 h-2.5" />
+                                  <span>Valid</span>
+                                </span>
+                              )}
+                            </div>
+                            <input
+                              type="tel"
+                              required
+                              value={regPhone}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setRegPhone(val);
+                                if (!val) {
+                                  setRegFieldErrors(prev => ({ ...prev, phone: 'Phone is required' }));
+                                } else {
+                                  const valRes = validateIndianMobile(val, true);
+                                  if (!valRes.isValid) {
+                                    setRegFieldErrors(prev => ({ ...prev, phone: valRes.error }));
+                                  } else {
+                                    const uniqueRes = checkMobileUniqueness(val, allUsers);
+                                    if (!uniqueRes.isUnique) {
+                                      setRegFieldErrors(prev => ({ ...prev, phone: uniqueRes.error }));
+                                    } else {
+                                      setRegFieldErrors(prev => ({ ...prev, phone: null }));
+                                    }
+                                  }
+                                }
+                              }}
+                              onBlur={() => {
+                                if (regPhone) {
+                                  const fmt = formatIndianMobile(regPhone);
+                                  if (fmt && fmt !== regPhone) setRegPhone(fmt);
+                                }
+                              }}
+                              className={`w-full px-2.5 py-1.5 bg-white border rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden transition-all ${
+                                regFieldErrors.phone ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
+                              }`}
+                              placeholder="+91 98765 43210"
+                            />
+                            {regFieldErrors.phone && (
+                              <p className="text-[10px] text-rose-600 font-bold mt-0.5 flex items-center space-x-1">
+                                <AlertCircle className="w-3 h-3 inline shrink-0" />
+                                <span>{regFieldErrors.phone}</span>
+                              </p>
+                            )}
+                          </div>
+
+                          <div>
+                            <label className="block text-[10.5px] font-bold text-slate-700 mb-0.5">Profile Photo (Optional)</label>
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file && file.size > 5 * 1024 * 1024) {
+                                  setRegError('Image file size must be less than 5MB.');
+                                  return;
+                                }
+                                setPhotoFile(file || null);
+                              }}
+                              className="w-full text-[10px] text-slate-500 file:mr-2 file:py-0.5 file:px-2 file:rounded file:border-0 file:text-[10px] file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
+                            />
+                            <p className="text-[9px] text-slate-400 mt-0.5">JPEG/PNG max 5MB</p>
+                          </div>
+                        </div>
+
+                        {/* Password & Confirm Password */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <label htmlFor="reg-password" className="block text-[10.5px] font-bold text-slate-700 mb-0.5">Create Password *</label>
+                            <div className="relative">
+                              <input
+                                id="reg-password"
+                                type={showRegPassword ? 'text' : 'password'}
+                                required
+                                value={regPassword}
+                                onChange={(e) => setRegPassword(e.target.value)}
+                                className="w-full pl-2.5 pr-7 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden transition-all"
+                                placeholder="Min 8 chars, 1 Upper, 1 Num"
+                              />
+                              <button
+                                type="button"
+                                id="reg-password-toggle-btn"
+                                onClick={() => setShowRegPassword((prev) => !prev)}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 focus:outline-hidden p-0.5 rounded transition-colors"
+                                title={showRegPassword ? 'Hide password' : 'Show password'}
+                              >
+                                {showRegPassword ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                              </button>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label htmlFor="reg-confirm-password" className="block text-[10.5px] font-bold text-slate-700 mb-0.5">Confirm Password *</label>
+                            <div className="relative">
+                              <input
+                                id="reg-confirm-password"
+                                type={showRegConfirmPassword ? 'text' : 'password'}
+                                required
+                                value={regConfirmPassword}
+                                onChange={(e) => setRegConfirmPassword(e.target.value)}
+                                className="w-full pl-2.5 pr-7 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden transition-all"
+                                placeholder="Re-enter password"
+                              />
+                              <button
+                                type="button"
+                                id="reg-confirm-password-toggle-btn"
+                                onClick={() => setShowRegConfirmPassword((prev) => !prev)}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 focus:outline-hidden p-0.5 rounded transition-colors"
+                                title={showRegConfirmPassword ? 'Hide password' : 'Show password'}
+                              >
+                                {showRegConfirmPassword ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Sub-Card 2: Political Affiliation (Live ECI Data Hub) */}
+                      <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-3 space-y-2.5">
+                        <div className="flex items-center justify-between pb-1.5 border-b border-slate-200/80">
+                          <div className="flex items-center space-x-2">
+                            <div className="w-5 h-5 rounded-md bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold">
+                              <Flag className="w-3 h-3" />
+                            </div>
+                            <div>
+                              <h5 className="font-bold text-slate-900 text-xs">2. Political Affiliation *</h5>
+                              <p className="text-[9.5px] text-slate-500 font-medium">ECI Symbol Allotment & Party Form A/B status</p>
+                            </div>
+                          </div>
+                          {affiliationType === 'party' && (
+                            <span className="text-[9px] font-bold px-2 py-0.5 bg-blue-100 text-blue-700 rounded-full">
+                              {partiesList.length} Live Parties
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Compact 2-Option Segmented Pill Toggle */}
+                        <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-200/60 rounded-lg">
+                          <button
+                            type="button"
+                            id="affiliation-toggle-party"
+                            onClick={() => {
+                              setAffiliationType('party');
+                              if (selectedParty) {
+                                setRegParty(selectedParty.name);
+                              } else if (customPartyName) {
+                                setRegParty(customPartyName);
+                              }
+                            }}
+                            className={`py-1.5 px-2 rounded-md font-bold text-xs flex items-center justify-center space-x-1.5 transition-all ${
+                              affiliationType === 'party'
+                                ? 'bg-white text-blue-700 shadow-2xs border border-slate-200 ring-1 ring-blue-500/20'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            <Landmark className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                            <span>Party Affiliated</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            id="affiliation-toggle-independent"
+                            onClick={() => {
+                              setAffiliationType('independent');
+                              setRegParty('Independent');
+                              setPartyDropdownOpen(false);
+                            }}
+                            className={`py-1.5 px-2 rounded-md font-bold text-xs flex items-center justify-center space-x-1.5 transition-all ${
+                              affiliationType === 'independent'
+                                ? 'bg-white text-emerald-700 shadow-2xs border border-slate-200 ring-1 ring-emerald-500/20'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            <Scale className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                            <span>Independent</span>
+                          </button>
+                        </div>
+
+                        {/* When Party Affiliated: Live Party Dropdown */}
+                        {affiliationType === 'party' && (
+                          <div className="space-y-1.5 pt-0.5">
+                            <label className="block text-[10.5px] font-bold text-slate-700">
+                              Select Political Party (Live Electoral Hub) *
+                            </label>
+                            
+                            <div className="relative" ref={partyDropdownRef}>
+                              <button
+                                type="button"
+                                onClick={() => setPartyDropdownOpen(prev => !prev)}
+                                className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-medium text-left flex items-center justify-between hover:border-blue-400 focus:ring-2 focus:ring-blue-500 outline-hidden transition-all"
+                              >
+                                {selectedParty ? (
+                                  <div className="flex items-center space-x-2 min-w-0">
+                                    {selectedParty.symbol_url ? (
+                                      <img
+                                        src={selectedParty.symbol_url}
+                                        alt={selectedParty.symbol_name || selectedParty.name}
+                                        referrerPolicy="no-referrer"
+                                        className="w-4 h-4 object-contain rounded shrink-0 bg-slate-50 p-0.5 border border-slate-200"
+                                      />
+                                    ) : (
+                                      <div className="w-4 h-4 rounded bg-blue-100 text-blue-700 flex items-center justify-center text-[9px] font-black shrink-0">
+                                        {(selectedParty.abbr || selectedParty.party_code || 'P').slice(0, 2)}
+                                      </div>
+                                    )}
+                                    <div className="truncate">
+                                      <span className="font-bold text-slate-900">{selectedParty.name}</span>
+                                      <span className="ml-1 text-[9.5px] text-slate-500 font-semibold">
+                                        ({selectedParty.abbr || selectedParty.party_code})
+                                      </span>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <span className="text-slate-400">Choose from registered parties...</span>
+                                )}
+                                <div className="flex items-center space-x-1 shrink-0 text-slate-400 ml-1.5">
+                                  {loadingParties ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
+                                  ) : (
+                                    <ChevronDown className={`w-3.5 h-3.5 transition-transform ${partyDropdownOpen ? 'rotate-180 text-blue-600' : ''}`} />
+                                  )}
+                                </div>
+                              </button>
+
+                              {/* Party Dropdown Menu */}
+                              {partyDropdownOpen && (
+                                <div className="absolute left-0 right-0 top-full mt-1.5 z-40 bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden max-h-52 flex flex-col animate-in fade-in zoom-in-95 duration-150">
+                                  {/* Search Field */}
+                                  <div className="p-2 border-b border-slate-100 bg-slate-50">
+                                    <div className="relative">
+                                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                                      <input
+                                        type="text"
+                                        value={partySearchQuery}
+                                        onChange={(e) => setPartySearchQuery(e.target.value)}
+                                        placeholder="Search party name or abbreviation..."
+                                        className="w-full pl-8 pr-3 py-1 text-xs bg-white border border-slate-200 rounded-md outline-hidden focus:ring-1 focus:ring-blue-500"
+                                        autoFocus
+                                      />
+                                    </div>
+                                  </div>
+
+                                  {/* Parties List */}
+                                  <div className="overflow-y-auto divide-y divide-slate-100 flex-1 max-h-44">
+                                    {partiesList
+                                      .filter(p => {
+                                        if (!partySearchQuery.trim()) return true;
+                                        const q = partySearchQuery.toLowerCase();
+                                        return (
+                                          (p.name && p.name.toLowerCase().includes(q)) ||
+                                          (p.abbr && p.abbr.toLowerCase().includes(q)) ||
+                                          (p.party_code && p.party_code.toLowerCase().includes(q)) ||
+                                          (p.symbol_name && p.symbol_name.toLowerCase().includes(q))
+                                        );
+                                      })
+                                      .map((party) => {
+                                        const isSelected = selectedParty?.id === party.id;
+                                        return (
+                                          <button
+                                            key={party.id}
+                                            type="button"
+                                            onClick={() => {
+                                              setSelectedParty(party);
+                                              setCustomPartyName('');
+                                              setRegParty(party.name);
+                                              setPartyDropdownOpen(false);
+                                              setPartySearchQuery('');
+                                            }}
+                                            className={`w-full px-2.5 py-1.5 text-left flex items-center justify-between hover:bg-blue-50/70 transition-colors ${
+                                              isSelected ? 'bg-blue-50 text-blue-900 font-bold' : 'text-slate-700'
+                                            }`}
+                                          >
+                                            <div className="flex items-center space-x-2 min-w-0">
+                                              {party.symbol_url ? (
+                                                <img
+                                                  src={party.symbol_url}
+                                                  alt={party.symbol_name || party.name}
+                                                  referrerPolicy="no-referrer"
+                                                  className="w-5 h-5 object-contain rounded bg-white p-0.5 border border-slate-200 shrink-0"
+                                                />
+                                              ) : (
+                                                <div className="w-5 h-5 rounded bg-slate-100 text-slate-700 flex items-center justify-center text-[9px] font-black shrink-0">
+                                                  {(party.abbr || party.party_code || 'P').slice(0, 2)}
+                                                </div>
+                                              )}
+                                              <div className="truncate">
+                                                <div className="font-bold text-xs text-slate-900 truncate">
+                                                  {party.name}
+                                                </div>
+                                                <div className="text-[9.5px] text-slate-500 font-medium flex items-center space-x-1">
+                                                  <span className="font-bold text-blue-700">{party.abbr || party.party_code}</span>
+                                                  {party.eci_recognition_type && (
+                                                    <span>• {party.eci_recognition_type}</span>
+                                                  )}
+                                                </div>
+                                              </div>
+                                            </div>
+                                            {isSelected && <CheckCircle className="w-3.5 h-3.5 text-blue-600 shrink-0 ml-1.5" />}
+                                          </button>
+                                        );
+                                      })}
+
+                                    {/* Other / Unregistered Party Option */}
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedParty(null);
+                                        setPartyDropdownOpen(false);
+                                        setPartySearchQuery('');
+                                        setRegParty(customPartyName || 'Other Party');
+                                      }}
+                                      className="w-full px-2.5 py-1.5 text-left flex items-center justify-between hover:bg-slate-50 text-slate-600 font-bold text-xs"
+                                    >
+                                      <span>+ Other / Regional / Unregistered Party</span>
+                                      <span className="text-[9px] text-slate-400">Custom</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Selected Party Summary Pill / Custom Party Name */}
+                            {selectedParty ? (
+                              <div className="p-1.5 bg-white rounded-lg border border-blue-200/80 flex items-center justify-between text-[10.5px]">
+                                <div className="flex items-center space-x-1.5 truncate">
+                                  <span className="font-bold text-slate-800">Allotted Symbol:</span>
+                                  <span className="text-blue-700 font-bold truncate">{selectedParty.symbol_name || 'Official Party Symbol'}</span>
+                                </div>
+                                <span className="text-[8.5px] font-bold px-1.5 py-0.2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded shrink-0">
+                                  Form A/B Active
+                                </span>
+                              </div>
+                            ) : (
+                              <div className="space-y-1 pt-0.5">
+                                <label className="block text-[9.5px] font-bold text-slate-700">Enter Registered Party Name *</label>
+                                <input
+                                  type="text"
+                                  value={customPartyName}
+                                  onChange={(e) => {
+                                    setCustomPartyName(e.target.value);
+                                    setRegParty(e.target.value);
+                                  }}
+                                  placeholder="e.g. Rashtriya Lok Dal, Shiromani Akali Dal"
+                                  className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-medium outline-hidden focus:ring-2 focus:ring-blue-500"
+                                />
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* When Independent: Info Callout */}
+                        {affiliationType === 'independent' && (
+                          <div className="p-2.5 bg-emerald-50/80 border border-emerald-200 rounded-lg space-y-1 text-[10.5px] animate-in fade-in duration-150">
+                            <div className="flex items-center space-x-1.5 font-bold text-emerald-900">
+                              <Scale className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                              <span>ECI Free Symbol Allotment — Independent Contender</span>
+                            </div>
+                            <p className="text-emerald-800 text-[9.5px] leading-relaxed">
+                              Candidate will contest without a recognized party whip. A free election symbol will be allotted from the ECI approved pool following scrutiny.
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* RIGHT COLUMN: Universal Electoral Data Hub 6-Tier Cascade & Submission */}
+                    <div className="space-y-3">
+                      
+                      {/* Sub-Card 3: Universal Electoral Data Hub */}
+                      <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-3 space-y-2.5">
+                        <div className="flex items-center justify-between pb-1.5 border-b border-slate-200/80">
+                          <div className="flex items-center space-x-2">
+                            <div className="w-5 h-5 rounded-md bg-blue-100 text-blue-700 flex items-center justify-center font-bold">
+                              <MapPin className="w-3 h-3" />
+                            </div>
+                            <div>
+                              <h5 className="font-bold text-slate-900 text-xs">3. Universal Electoral Geography Hub *</h5>
+                              <p className="text-[9.5px] text-slate-500 font-medium">Live 6-tier cascading architecture from official roll</p>
+                            </div>
+                          </div>
+                          <span className="text-[9px] font-black px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full">
+                            PostgreSQL Live
+                          </span>
+                        </div>
+
+                        {/* 6-Tier Cascading Selector Component */}
+                        <ElectoralGeographySelector
+                          value={electoralGeo}
+                          onChange={setElectoralGeo}
+                          electionType={regElectionType}
+                          onElectionTypeChange={setRegElectionType}
+                        />
+                      </div>
+
+                      {/* Sub-Card 4: Security, Compliance & Proceed Button */}
+                      <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-3 space-y-2">
+                        <div className="flex items-center justify-between text-[10px] p-2 bg-white border border-slate-200 rounded-lg">
+                          <span className="text-slate-600 font-semibold flex items-center space-x-1.5">
+                            <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
+                            <span>reCAPTCHA v3 Protection</span>
+                          </span>
+                          <span className="text-emerald-700 font-bold flex items-center space-x-1 text-[9.5px]">
+                            <CheckCircle className="w-3 h-3 text-emerald-600" />
+                            <span>Security Score 0.9 Verified</span>
+                          </span>
+                        </div>
+
+                        <label className="flex items-start space-x-2 text-[10px] text-slate-600 cursor-pointer p-0.5">
+                          <input
+                            type="checkbox"
+                            required
+                            checked={agreeTerms}
+                            onChange={(e) => setAgreeTerms(e.target.checked)}
+                            className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-3.5 h-3.5 cursor-pointer"
+                          />
+                          <span className="leading-snug">
+                            I solemnly affirm that the nominated geography details are accurate, and I agree to the <strong className="text-slate-800">Terms of Service</strong> and <strong className="text-slate-800">Campaign Privacy Policy</strong>. *
+                          </span>
+                        </label>
+
+                        {/* Primary Submit CTA */}
+                        <button
+                          type="submit"
+                          disabled={loading}
+                          className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs shadow-xs hover:shadow-sm transition-all disabled:opacity-50 flex items-center justify-center space-x-2 cursor-pointer min-h-[38px]"
+                        >
+                          {loading ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>Validating Electoral Nomination...</span>
+                            </>
+                          ) : (
+                            <>
+                              <span>Proceed to Phone SMS Verification</span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </>
+                          )}
+                        </button>
+                        
+                        <p className="text-center text-[9px] text-slate-400 font-medium">
+                          Upon phone verification, your credentials will be staged for SuperAdmin clearance.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
                   )}
-
-                  {/* Field Row 1: Full Name & Email */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-0.5">Full Name *</label>
-                      <input
-                        type="text"
-                        required
-                        value={regName}
-                        onChange={(e) => {
-                          setRegName(e.target.value);
-                          if (regFieldErrors.name) setRegFieldErrors(prev => ({ ...prev, name: null }));
-                        }}
-                        className={`w-full px-3 py-1.5 bg-slate-50 border rounded-lg text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500 outline-hidden ${
-                          regFieldErrors.name ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
-                        }`}
-                        placeholder="Dr. Ananya Verma"
-                      />
-                      {regFieldErrors.name && (
-                        <p className="text-[10px] text-rose-600 font-bold mt-1 flex items-center space-x-1">
-                          <AlertCircle className="w-3 h-3 inline shrink-0" />
-                          <span>{regFieldErrors.name}</span>
-                        </p>
-                      )}
-                    </div>
-                    <div>
-                      <div className="flex items-center justify-between mb-0.5">
-                        <label className="block text-[11px] font-bold text-slate-700">Email Address *</label>
-                        {regEmail && !regFieldErrors.email && (
-                          <span className="text-[9px] font-bold text-emerald-600 flex items-center space-x-0.5">
-                            <CheckCircle2 className="w-2.5 h-2.5" />
-                            <span>Valid & Unique</span>
-                          </span>
-                        )}
-                      </div>
-                      <input
-                        type="email"
-                        required
-                        value={regEmail}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setRegEmail(val);
-                          if (!val) {
-                            setRegFieldErrors(prev => ({ ...prev, email: 'Email is required' }));
-                          } else {
-                            const valRes = validateEmail(val, true);
-                            if (!valRes.isValid) {
-                              setRegFieldErrors(prev => ({ ...prev, email: valRes.error }));
-                            } else {
-                              const uniqueRes = checkEmailUniqueness(val, allUsers);
-                              if (!uniqueRes.isUnique) {
-                                setRegFieldErrors(prev => ({ ...prev, email: uniqueRes.error }));
-                              } else {
-                                setRegFieldErrors(prev => ({ ...prev, email: null }));
-                              }
-                            }
-                          }
-                        }}
-                        className={`w-full px-3 py-1.5 bg-slate-50 border rounded-lg text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500 outline-hidden ${
-                          regFieldErrors.email ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
-                        }`}
-                        placeholder="candidate@campaign.in"
-                      />
-                      {regFieldErrors.email ? (
-                        <p className="text-[10px] text-rose-600 font-bold mt-1 flex items-center space-x-1">
-                          <AlertCircle className="w-3 h-3 inline shrink-0" />
-                          <span>{regFieldErrors.email}</span>
-                        </p>
-                      ) : (
-                        <p className="text-[9px] text-slate-400 mt-0.5">Unique candidate login email</p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Field Row 2: Phone & State */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                      <div className="flex items-center justify-between mb-0.5">
-                        <label className="block text-[11px] font-bold text-slate-700">Phone Number (+91) *</label>
-                        {regPhone && !regFieldErrors.phone && (
-                          <span className="text-[9px] font-bold text-emerald-600 flex items-center space-x-0.5">
-                            <CheckCircle2 className="w-2.5 h-2.5" />
-                            <span>Valid & Unique</span>
-                          </span>
-                        )}
-                      </div>
-                      <input
-                        type="tel"
-                        required
-                        value={regPhone}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setRegPhone(val);
-                          if (!val) {
-                            setRegFieldErrors(prev => ({ ...prev, phone: 'Phone is required' }));
-                          } else {
-                            const valRes = validateIndianMobile(val, true);
-                            if (!valRes.isValid) {
-                              setRegFieldErrors(prev => ({ ...prev, phone: valRes.error }));
-                            } else {
-                              const uniqueRes = checkMobileUniqueness(val, allUsers);
-                              if (!uniqueRes.isUnique) {
-                                setRegFieldErrors(prev => ({ ...prev, phone: uniqueRes.error }));
-                              } else {
-                                setRegFieldErrors(prev => ({ ...prev, phone: null }));
-                              }
-                            }
-                          }
-                        }}
-                        onBlur={() => {
-                          if (regPhone) {
-                            const fmt = formatIndianMobile(regPhone);
-                            if (fmt && fmt !== regPhone) setRegPhone(fmt);
-                          }
-                        }}
-                        className={`w-full px-3 py-1.5 bg-slate-50 border rounded-lg text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500 outline-hidden ${
-                          regFieldErrors.phone ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
-                        }`}
-                        placeholder="+91 98765 43210"
-                      />
-                      {regFieldErrors.phone ? (
-                        <p className="text-[10px] text-rose-600 font-bold mt-1 flex items-center space-x-1">
-                          <AlertCircle className="w-3 h-3 inline shrink-0" />
-                          <span>{regFieldErrors.phone}</span>
-                        </p>
-                      ) : (
-                        <p className="text-[9px] text-slate-400 mt-0.5">10-digit Indian mobile starting with 6-9</p>
-                      )}
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-0.5">State / UT *</label>
-                      <select
-                        value={regState}
-                        onChange={(e) => setRegState(e.target.value)}
-                        className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500 outline-hidden"
-                      >
-                        <option value="Uttar Pradesh">Uttar Pradesh</option>
-                        <option value="Delhi">Delhi</option>
-                        <option value="Karnataka">Karnataka</option>
-                        <option value="Maharashtra">Maharashtra</option>
-                        <option value="Kerala">Kerala</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Field Row 3: Constituency & Party */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-0.5">Constituency *</label>
-                      <input
-                        type="text"
-                        required
-                        value={regConstituency}
-                        onChange={(e) => setRegConstituency(e.target.value)}
-                        className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500 outline-hidden"
-                        placeholder="Varanasi"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-0.5">Party Affiliation</label>
-                      <input
-                        type="text"
-                        value={regParty}
-                        onChange={(e) => setRegParty(e.target.value)}
-                        className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500 outline-hidden"
-                        placeholder="Independent / Party Name"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Profile Photo Upload */}
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-0.5">Profile Photo (Optional, Max 5MB)</label>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file && file.size > 5 * 1024 * 1024) {
-                          setRegError('Image file size must be less than 5MB.');
-                          return;
-                        }
-                        setPhotoFile(file || null);
-                      }}
-                      className="w-full text-[11px] text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
-                    />
-                  </div>
-
-                  {/* Password & Confirm Password */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                      <label htmlFor="reg-password" className="block text-[11px] font-bold text-slate-700 mb-0.5">Password *</label>
-                      <div className="relative">
-                        <input
-                          id="reg-password"
-                          type={showRegPassword ? 'text' : 'password'}
-                          required
-                          value={regPassword}
-                          onChange={(e) => setRegPassword(e.target.value)}
-                          className="w-full pl-3 pr-8 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500 outline-hidden"
-                          placeholder="Min 8 chars, Upper, Number"
-                        />
-                        <button
-                          type="button"
-                          id="reg-password-toggle-btn"
-                          onClick={() => setShowRegPassword((prev) => !prev)}
-                          className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 focus:outline-hidden p-0.5 rounded transition-colors"
-                          title={showRegPassword ? 'Hide password' : 'Show password'}
-                          aria-label={showRegPassword ? 'Hide password' : 'Show password'}
-                        >
-                          {showRegPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                        </button>
-                      </div>
-                    </div>
-                    <div>
-                      <label htmlFor="reg-confirm-password" className="block text-[11px] font-bold text-slate-700 mb-0.5">Confirm Password *</label>
-                      <div className="relative">
-                        <input
-                          id="reg-confirm-password"
-                          type={showRegConfirmPassword ? 'text' : 'password'}
-                          required
-                          value={regConfirmPassword}
-                          onChange={(e) => setRegConfirmPassword(e.target.value)}
-                          className="w-full pl-3 pr-8 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500 outline-hidden"
-                          placeholder="Confirm password"
-                        />
-                        <button
-                          type="button"
-                          id="reg-confirm-password-toggle-btn"
-                          onClick={() => setShowRegConfirmPassword((prev) => !prev)}
-                          className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 focus:outline-hidden p-0.5 rounded transition-colors"
-                          title={showRegConfirmPassword ? 'Hide password' : 'Show password'}
-                          aria-label={showRegConfirmPassword ? 'Hide password' : 'Show password'}
-                        >
-                          {showRegConfirmPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Security Protection & Terms Checkbox */}
-                  <div className="space-y-1.5 pt-1">
-                    <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between text-[10px]">
-                      <span className="text-slate-600 font-medium">🤖 reCAPTCHA v3 Protection</span>
-                      <span className="text-emerald-700 font-bold flex items-center space-x-1">
-                        <CheckCircle className="w-3 h-3 text-emerald-600" />
-                        <span>Verified Score 0.9</span>
-                      </span>
-                    </div>
-
-                    <label className="flex items-start space-x-2 text-[11px] text-slate-600 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        required
-                        checked={agreeTerms}
-                        onChange={(e) => setAgreeTerms(e.target.checked)}
-                        className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                      />
-                      <span>
-                        I agree to the <strong className="text-slate-800">Terms of Service</strong> and <strong className="text-slate-800">Privacy Policy</strong> for campaign data management. *
-                      </span>
-                    </label>
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-xs transition-all disabled:opacity-50 mt-1"
-                  >
-                    {loading ? 'Submitting...' : 'Proceed to Phone SMS Verification →'}
-                  </button>
                 </form>
               )}
             </div>

@@ -539,6 +539,21 @@ export async function resendCandidateApprovalEmailApi(payload) {
   return data;
 }
 
+export async function updateCandidateSymbolApi(payload) {
+  const id = payload.id || payload.candidateId || payload.email;
+  const res = await fetch(`/api/candidates/${encodeURIComponent(id)}/symbol`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || data.message || 'Failed to save symbol to PostgreSQL');
+  }
+  return data;
+}
+
+
 
 
 

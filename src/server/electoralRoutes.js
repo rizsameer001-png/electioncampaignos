@@ -24,6 +24,7 @@ const memoryStore = {
   voters: [...MASTER_ELECTORAL_DATA.voters],
   parties: [...MASTER_ELECTORAL_DATA.parties],
   elections: [...MASTER_ELECTORAL_DATA.elections],
+  electionTypes: [...(MASTER_ELECTORAL_DATA.electionTypes || [])],
   nominations: [...MASTER_ELECTORAL_DATA.nominations],
   importBatches: [...MASTER_ELECTORAL_DATA.importBatches],
   volunteers: []
@@ -881,10 +882,77 @@ export function registerElectoralRoutes(app, pool) {
   // 2. INDIVIDUAL ENTITY RETRIEVAL & CRUD (DATABASE-FIRST)
   // =========================================================================
 
+  // Universal Election Types Master (Database-First with PostgreSQL persistence & memory fallback)
+  app.get('/api/electoral/election-types', async (req, res) => {
+    try {
+      await safeQuery(`
+        CREATE TABLE IF NOT EXISTS electoral_election_types (
+          id VARCHAR(100) PRIMARY KEY,
+          code VARCHAR(50) UNIQUE NOT NULL,
+          name VARCHAR(100) NOT NULL,
+          label VARCHAR(100) NOT NULL,
+          full_name VARCHAR(255),
+          tier VARCHAR(100),
+          scope VARCHAR(50),
+          description TEXT,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+      `);
+
+      const rows = await safeQuery(
+        'SELECT id, code, name, label, full_name as "fullName", tier, scope, description FROM electoral_election_types ORDER BY id ASC',
+        [],
+        () => memoryStore.electionTypes
+      );
+
+      if (rows && rows.length > 0) {
+        return res.json({ success: true, data: rows });
+      }
+
+      // Seed table if empty
+      for (const item of memoryStore.electionTypes) {
+        await safeQuery(
+          `INSERT INTO electoral_election_types (id, code, name, label, full_name, tier, scope, description)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           ON CONFLICT (id) DO UPDATE SET 
+             name = EXCLUDED.name,
+             label = EXCLUDED.label,
+             full_name = EXCLUDED.full_name,
+             tier = EXCLUDED.tier,
+             scope = EXCLUDED.scope,
+             description = EXCLUDED.description`,
+          [item.id, item.code, item.name, item.label, item.fullName, item.tier, item.scope, item.description]
+        );
+      }
+      res.json({ success: true, data: memoryStore.electionTypes });
+    } catch (err) {
+      console.warn('Electoral election-types API fallback:', err.message);
+      res.json({ success: true, data: memoryStore.electionTypes });
+    }
+  });
+
   // States & UTs (All 36 Master Units)
   app.get('/api/electoral/states', async (req, res) => {
     try {
-      const rows = await safeQuery('SELECT * FROM electoral_states ORDER BY name ASC', [], () => memoryStore.states);
+      const { query: searchQuery, q } = req.query;
+      const searchStr = (searchQuery || q || '').trim();
+      let sql = 'SELECT * FROM electoral_states';
+      const params = [];
+
+      if (searchStr) {
+        params.push(`%${searchStr}%`);
+        sql += ` WHERE (name ILIKE $1 OR state_code ILIKE $1 OR capital ILIKE $1)`;
+      }
+      sql += ' ORDER BY name ASC';
+
+      const rows = await safeQuery(sql, params, () => {
+        let list = memoryStore.states;
+        if (searchStr) {
+          const sLower = searchStr.toLowerCase();
+          list = list.filter(s => (s.name || '').toLowerCase().includes(sLower) || (s.stateCode || '').toLowerCase().includes(sLower));
+        }
+        return list;
+      });
       res.json({ success: true, data: rows });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
@@ -894,22 +962,32 @@ export function registerElectoralRoutes(app, pool) {
   // Districts
   app.get('/api/electoral/districts', async (req, res) => {
     try {
-      const { stateId } = req.query;
+      const { stateId, query: searchQuery, q } = req.query;
+      const searchStr = (searchQuery || q || '').trim();
       let sql = `
         SELECT d.*, s.name as state_name, s.state_code 
         FROM electoral_districts d 
         LEFT JOIN electoral_states s ON d.state_id = s.id
+        WHERE 1=1
       `;
       const params = [];
       if (stateId) {
-        sql += ' WHERE d.state_id = $1';
         params.push(parseInt(stateId, 10));
+        sql += ` AND d.state_id = $${params.length}`;
+      }
+      if (searchStr) {
+        params.push(`%${searchStr}%`);
+        sql += ` AND (d.name ILIKE $${params.length} OR d.district_code ILIKE $${params.length} OR d.headquarters ILIKE $${params.length})`;
       }
       sql += ' ORDER BY d.name ASC';
 
       const rows = await safeQuery(sql, params, () => {
         let list = memoryStore.districts;
         if (stateId) list = list.filter(d => d.stateId === parseInt(stateId, 10));
+        if (searchStr) {
+          const sLower = searchStr.toLowerCase();
+          list = list.filter(d => (d.name || '').toLowerCase().includes(sLower) || (d.districtCode || '').toLowerCase().includes(sLower));
+        }
         return list.map(d => {
           const state = memoryStore.states.find(s => s.id === d.stateId);
           return { ...d, state_name: state?.name || '', state_code: state?.stateCode || '' };
@@ -925,22 +1003,51 @@ export function registerElectoralRoutes(app, pool) {
   // Parliamentary Constituencies (PCs)
   app.get('/api/electoral/pcs', async (req, res) => {
     try {
-      const { stateId } = req.query;
+      const { stateId, districtId, query: searchQuery, q } = req.query;
+      const searchStr = (searchQuery || q || '').trim();
       let sql = `
-        SELECT p.*, s.name as state_name, s.state_code 
+        SELECT DISTINCT p.*, s.name as state_name, s.state_code 
         FROM electoral_pcs p 
         LEFT JOIN electoral_states s ON p.state_id = s.id
+        WHERE 1=1
       `;
       const params = [];
       if (stateId) {
-        sql += ' WHERE p.state_id = $1';
         params.push(parseInt(stateId, 10));
+        sql += ` AND p.state_id = $${params.length}`;
+      }
+      if (districtId) {
+        const dId = parseInt(districtId, 10);
+        params.push(dId);
+        // Match PCs that have ACs in this district, or fall back to district's state
+        sql += ` AND (
+          p.id IN (SELECT DISTINCT pc_id FROM electoral_acs WHERE district_id = $${params.length} AND pc_id IS NOT NULL)
+          OR p.state_id = (SELECT state_id FROM electoral_districts WHERE id = $${params.length})
+        )`;
+      }
+      if (searchStr) {
+        params.push(`%${searchStr}%`);
+        sql += ` AND (p.name ILIKE $${params.length} OR p.pc_code ILIKE $${params.length})`;
       }
       sql += ' ORDER BY p.pc_number ASC, p.name ASC';
 
       const rows = await safeQuery(sql, params, () => {
         let list = memoryStore.pcs;
         if (stateId) list = list.filter(p => p.stateId === parseInt(stateId, 10));
+        if (districtId) {
+          const dId = parseInt(districtId, 10);
+          const acPcs = memoryStore.acs.filter(a => a.districtId === dId).map(a => a.pcId);
+          if (acPcs.length > 0) {
+            list = list.filter(p => acPcs.includes(p.id));
+          } else {
+            const dist = memoryStore.districts.find(d => d.id === dId);
+            if (dist) list = list.filter(p => p.stateId === dist.stateId);
+          }
+        }
+        if (searchStr) {
+          const sLower = searchStr.toLowerCase();
+          list = list.filter(p => (p.name || '').toLowerCase().includes(sLower) || (p.pcCode || '').toLowerCase().includes(sLower));
+        }
         return list.map(p => {
           const state = memoryStore.states.find(s => s.id === p.stateId);
           return { ...p, state_name: state?.name || '', state_code: state?.stateCode || '' };
@@ -956,7 +1063,8 @@ export function registerElectoralRoutes(app, pool) {
   // Assembly Constituencies (ACs)
   app.get('/api/electoral/acs', async (req, res) => {
     try {
-      const { stateId, districtId, pcId } = req.query;
+      const { stateId, districtId, pcId, query: searchQuery, q } = req.query;
+      const searchStr = (searchQuery || q || '').trim();
       let sql = `
         SELECT a.*, s.name as state_name, s.state_code, d.name as district_name, p.name as pc_name, p.pc_code 
         FROM electoral_acs a 
@@ -978,6 +1086,10 @@ export function registerElectoralRoutes(app, pool) {
         params.push(parseInt(pcId, 10));
         sql += ` AND a.pc_id = $${params.length}`;
       }
+      if (searchStr) {
+        params.push(`%${searchStr}%`);
+        sql += ` AND (a.name ILIKE $${params.length} OR a.ac_code ILIKE $${params.length})`;
+      }
       sql += ' ORDER BY a.ac_number ASC, a.name ASC';
 
       const rows = await safeQuery(sql, params, () => {
@@ -985,6 +1097,10 @@ export function registerElectoralRoutes(app, pool) {
         if (stateId) list = list.filter(a => a.stateId === parseInt(stateId, 10));
         if (districtId) list = list.filter(a => a.districtId === parseInt(districtId, 10));
         if (pcId) list = list.filter(a => a.pcId === parseInt(pcId, 10));
+        if (searchStr) {
+          const sLower = searchStr.toLowerCase();
+          list = list.filter(a => (a.name || '').toLowerCase().includes(sLower) || (a.acCode || '').toLowerCase().includes(sLower));
+        }
         return list.map(a => {
           const state = memoryStore.states.find(s => s.id === a.stateId);
           const district = memoryStore.districts.find(d => d.id === a.districtId);
@@ -1162,13 +1278,13 @@ export function registerElectoralRoutes(app, pool) {
   // Wards (Supports AC, District, and Municipal Body filtering)
   app.get('/api/electoral/wards', async (req, res) => {
     try {
-      const { acId, districtId, municipalBodyId } = req.query;
+      const { acId, districtId, municipalBodyId, query: searchQuery, q } = req.query;
+      const searchStr = (searchQuery || q || '').trim();
       let sql = `
-        SELECT w.*, a.name as ac_name, a.ac_code, d.name as district_name, m.name as municipal_body_name
+        SELECT w.*, a.name as ac_name, a.ac_code, d.name as district_name, w.local_body_type as municipal_body_name
         FROM electoral_wards w 
         LEFT JOIN electoral_acs a ON w.ac_id = a.id 
         LEFT JOIN electoral_districts d ON w.district_id = d.id 
-        LEFT JOIN electoral_municipal_bodies m ON w.municipal_body_id = m.id
         WHERE 1=1
       `;
       const params = [];
@@ -1178,11 +1294,11 @@ export function registerElectoralRoutes(app, pool) {
       }
       if (districtId) {
         params.push(parseInt(districtId, 10));
-        sql += ` AND w.district_id = $${params.length}`;
+        sql += ` AND (w.district_id = $${params.length} OR a.district_id = $${params.length})`;
       }
-      if (municipalBodyId) {
-        params.push(parseInt(municipalBodyId, 10));
-        sql += ` AND w.municipal_body_id = $${params.length}`;
+      if (searchStr) {
+        params.push(`%${searchStr}%`);
+        sql += ` AND (w.name ILIKE $${params.length} OR w.ward_code ILIKE $${params.length} OR w.local_body_type ILIKE $${params.length})`;
       }
       sql += ' ORDER BY w.ward_number ASC, w.name ASC';
 
@@ -1191,6 +1307,10 @@ export function registerElectoralRoutes(app, pool) {
         if (acId) list = list.filter(w => w.acId === parseInt(acId, 10));
         if (districtId) list = list.filter(w => w.districtId === parseInt(districtId, 10));
         if (municipalBodyId) list = list.filter(w => w.municipalBodyId === parseInt(municipalBodyId, 10));
+        if (searchStr) {
+          const sLower = searchStr.toLowerCase();
+          list = list.filter(w => (w.name || '').toLowerCase().includes(sLower) || (w.wardCode || '').toLowerCase().includes(sLower));
+        }
         return list.map(w => {
           const ac = memoryStore.acs.find(a => a.id === w.acId);
           const dist = memoryStore.districts.find(d => d.id === w.districtId);
@@ -1214,7 +1334,8 @@ export function registerElectoralRoutes(app, pool) {
   // Polling Booths
   app.get('/api/electoral/booths', async (req, res) => {
     try {
-      const { acId, wardId, sensitiveOnly } = req.query;
+      const { acId, wardId, districtId, sensitiveOnly, query: searchQuery, q } = req.query;
+      const searchStr = (searchQuery || q || '').trim();
       let sql = `
         SELECT b.*, a.name as ac_name, a.ac_code, w.name as ward_name, d.name as district_name 
         FROM electoral_booths b 
@@ -1232,8 +1353,16 @@ export function registerElectoralRoutes(app, pool) {
         params.push(parseInt(wardId, 10));
         sql += ` AND b.ward_id = $${params.length}`;
       }
+      if (districtId) {
+        params.push(parseInt(districtId, 10));
+        sql += ` AND b.district_id = $${params.length}`;
+      }
       if (sensitiveOnly === 'true') {
         sql += ' AND b.is_sensitive = true';
+      }
+      if (searchStr) {
+        params.push(`%${searchStr}%`);
+        sql += ` AND (b.name ILIKE $${params.length} OR b.booth_code ILIKE $${params.length} OR b.building_name ILIKE $${params.length})`;
       }
       sql += ' ORDER BY b.booth_number ASC, b.name ASC';
 
@@ -1241,7 +1370,12 @@ export function registerElectoralRoutes(app, pool) {
         let list = memoryStore.booths;
         if (acId) list = list.filter(b => b.acId === parseInt(acId, 10));
         if (wardId) list = list.filter(b => b.wardId === parseInt(wardId, 10));
+        if (districtId) list = list.filter(b => b.districtId === parseInt(districtId, 10));
         if (sensitiveOnly === 'true') list = list.filter(b => b.isSensitive);
+        if (searchStr) {
+          const sLower = searchStr.toLowerCase();
+          list = list.filter(b => (b.name || '').toLowerCase().includes(sLower) || (b.boothCode || '').toLowerCase().includes(sLower) || (b.buildingName || '').toLowerCase().includes(sLower));
+        }
         return list.map(b => {
           const ac = memoryStore.acs.find(a => a.id === b.acId);
           const ward = memoryStore.wards.find(w => w.id === b.wardId);

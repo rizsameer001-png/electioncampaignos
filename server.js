@@ -7473,9 +7473,20 @@ Respond strictly in JSON matching:
             role: r.role,
             status: r.status,
             constituency: r.constituency_name || 'System Wide',
+            constituencyName: r.constituency_name || 'System Wide',
             state: r.state || 'Uttar Pradesh',
             assignedCandidateId: r.assigned_candidate_id || 'none',
             assignedCandidateName: r.assigned_candidate_name || 'General Campaign Admin (Unassigned)',
+            party: r.party_affiliation || (r.is_independent ? 'Independent' : 'Indian National Congress (INC)'),
+            party_affiliation: r.party_affiliation,
+            partyName: r.party_affiliation || (r.is_independent ? 'Independent' : 'Indian National Congress (INC)'),
+            symbol: r.symbol_name,
+            symbolName: r.symbol_name,
+            symbolUrl: r.symbol_url,
+            isIndependent: Boolean(r.is_independent || (r.party_affiliation && r.party_affiliation.toLowerCase() === 'independent')),
+            electionType: r.election_type || 'Vidhan Sabha (Assembly)',
+            submittedDocuments: r.submitted_documents || [],
+            dossierData: r.dossier_data || {},
             aiTokensUsed: r.ai_tokens_used || 0,
             loginHistory: r.login_history || [],
             createdAt: r.created_at ? new Date(r.created_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]
@@ -7610,14 +7621,21 @@ Respond strictly in JSON matching:
           }
         }
         const userParty = (req.body.party || req.body.party_name || req.body.partyName || req.body.party_affiliation || 'Independent').trim();
+        const userSymbolName = (req.body.symbolName || req.body.symbol_name || req.body.symbol || req.body.independentSymbolName || '').trim();
+        const userSymbolUrl = (req.body.symbolUrl || req.body.symbol_url || req.body.symbolLogo || req.body.independentSymbolLogo || '').trim();
+        const isIndependent = Boolean(req.body.isIndependent || req.body.is_independent || req.body.affiliationType === 'independent' || userParty.toLowerCase() === 'independent');
+        const submittedDocs = JSON.stringify(req.body.submittedDocuments || req.body.submitted_documents || req.body.documents || (req.body.uploadedAsset ? [req.body.uploadedAsset] : []));
+        const dossierObj = JSON.stringify(req.body.dossierData || req.body.dossier_data || req.body.dossier || req.body);
+        const electionType = req.body.electionType || req.body.election_type || 'Vidhan Sabha (Assembly)';
 
         const query = `
           INSERT INTO users (
             user_code, name, email, phone, role, status, constituency_name, state,
             assigned_candidate_id, assigned_candidate_name, party_affiliation, ai_tokens_used, login_history,
-            password_hash, created_at, updated_at
+            password_hash, symbol_name, symbol_url, is_independent, submitted_documents, dossier_data, election_type,
+            created_at, updated_at
           ) VALUES (
-            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::jsonb, $19::jsonb, $20, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
           )
           ON CONFLICT (email) DO UPDATE SET
             user_code = EXCLUDED.user_code,
@@ -7633,6 +7651,12 @@ Respond strictly in JSON matching:
             ai_tokens_used = EXCLUDED.ai_tokens_used,
             login_history = EXCLUDED.login_history,
             password_hash = COALESCE(EXCLUDED.password_hash, users.password_hash),
+            symbol_name = COALESCE(EXCLUDED.symbol_name, users.symbol_name),
+            symbol_url = COALESCE(EXCLUDED.symbol_url, users.symbol_url),
+            is_independent = EXCLUDED.is_independent,
+            submitted_documents = COALESCE(EXCLUDED.submitted_documents, users.submitted_documents),
+            dossier_data = COALESCE(EXCLUDED.dossier_data, users.dossier_data),
+            election_type = COALESCE(EXCLUDED.election_type, users.election_type),
             updated_at = CURRENT_TIMESTAMP
           RETURNING *;
         `;
@@ -7640,7 +7664,7 @@ Respond strictly in JSON matching:
         const values = [
           userCode, name.trim(), email.trim().toLowerCase(), userPhone.trim(), userRole, userStatus,
           userConstituency.trim(), userState.trim(), userCandId, userCandName, userParty, userTokens, userHistory,
-          passwordHash
+          passwordHash, userSymbolName || null, userSymbolUrl || null, isIndependent, submittedDocs, dossierObj, electionType
         ];
 
         const dbRes = await pool.query(query, values);
@@ -7654,33 +7678,73 @@ Respond strictly in JSON matching:
             const contactJson = JSON.stringify({ phone: userPhone.trim(), email: normalizedEmail });
 
             await pool.query(`
-              INSERT INTO candidate_profiles (id, user_id, name, party, constituency_name, state, contact, created_at, updated_at)
-              VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+              INSERT INTO candidate_profiles (
+                id, user_id, name, party, constituency_name, state, contact, 
+                symbol_name, symbol_url, is_independent, submitted_documents, dossier_data,
+                created_at, updated_at
+              )
+              VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11::jsonb, $12::jsonb, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
               ON CONFLICT (id) DO UPDATE SET
                 name = EXCLUDED.name,
                 party = EXCLUDED.party,
                 constituency_name = EXCLUDED.constituency_name,
                 state = EXCLUDED.state,
                 contact = EXCLUDED.contact,
+                symbol_name = COALESCE(EXCLUDED.symbol_name, candidate_profiles.symbol_name),
+                symbol_url = COALESCE(EXCLUDED.symbol_url, candidate_profiles.symbol_url),
+                is_independent = EXCLUDED.is_independent,
+                submitted_documents = COALESCE(EXCLUDED.submitted_documents, candidate_profiles.submitted_documents),
+                dossier_data = COALESCE(EXCLUDED.dossier_data, candidate_profiles.dossier_data),
                 updated_at = CURRENT_TIMESTAMP;
-            `, [candCode, userCode, name.trim(), party, userConstituency.trim(), userState.trim(), contactJson]);
+            `, [
+              candCode, userCode, name.trim(), party, userConstituency.trim(), userState.trim(), contactJson,
+              userSymbolName || null, userSymbolUrl || null, isIndependent, submittedDocs, dossierObj
+            ]);
 
             const isApproved = userStatus === 'active' || userStatus === 'approved';
             const candApprovalStatus = isApproved ? 'approved' : 'pending';
             const candProfileStatus = isApproved ? 'active' : 'pending_approval';
 
+            const stateCode = req.body.stateCode || req.body.state_code || '';
+            const districtCode = req.body.districtCode || req.body.district_code || '';
+            const pcCode = req.body.pcCode || req.body.pc_code || '';
+            const acCode = req.body.acCode || req.body.ac_code || '';
+            const wardCode = req.body.wardCode || req.body.ward_code || '';
+            const boothCode = req.body.boothCode || req.body.booth_code || '';
+
             await pool.query(`
-              INSERT INTO candidates (id, user_id, candidate_code, candidate_name, party_name, election_type, state, constituency_name, approval_status, profile_status, created_at, updated_at)
-              VALUES ($1, $2, $3, $4, $5, 'Assembly', $6, $7, $8, $9, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+              INSERT INTO candidates (
+                id, user_id, candidate_code, candidate_name, party_name, election_type, state, constituency_name, 
+                approval_status, profile_status, state_code, district_code, pc_code, ac_code, ward_code, booth_code,
+                symbol_name, symbol_url, is_independent, submitted_documents, dossier_data,
+                created_at, updated_at
+              )
+              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20::jsonb, $21::jsonb, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
               ON CONFLICT (id) DO UPDATE SET
                 candidate_name = EXCLUDED.candidate_name,
                 party_name = EXCLUDED.party_name,
+                election_type = EXCLUDED.election_type,
                 state = EXCLUDED.state,
                 constituency_name = EXCLUDED.constituency_name,
                 approval_status = EXCLUDED.approval_status,
                 profile_status = EXCLUDED.profile_status,
+                state_code = COALESCE(EXCLUDED.state_code, candidates.state_code),
+                district_code = COALESCE(EXCLUDED.district_code, candidates.district_code),
+                pc_code = COALESCE(EXCLUDED.pc_code, candidates.pc_code),
+                ac_code = COALESCE(EXCLUDED.ac_code, candidates.ac_code),
+                ward_code = COALESCE(EXCLUDED.ward_code, candidates.ward_code),
+                booth_code = COALESCE(EXCLUDED.booth_code, candidates.booth_code),
+                symbol_name = COALESCE(EXCLUDED.symbol_name, candidates.symbol_name),
+                symbol_url = COALESCE(EXCLUDED.symbol_url, candidates.symbol_url),
+                is_independent = EXCLUDED.is_independent,
+                submitted_documents = COALESCE(EXCLUDED.submitted_documents, candidates.submitted_documents),
+                dossier_data = COALESCE(EXCLUDED.dossier_data, candidates.dossier_data),
                 updated_at = CURRENT_TIMESTAMP;
-            `, [candCode, userCode, candCode, name.trim(), party, userState.trim(), userConstituency.trim(), candApprovalStatus, candProfileStatus]);
+            `, [
+              candCode, userCode, candCode, name.trim(), party, electionType, userState.trim(), userConstituency.trim(),
+              candApprovalStatus, candProfileStatus, stateCode, districtCode, pcCode, acCode, wardCode, boothCode,
+              userSymbolName || null, userSymbolUrl || null, isIndependent, submittedDocs, dossierObj
+            ]);
           } catch (candProfileErr) {
             console.warn('Candidate profile persistence note:', candProfileErr.message);
           }
@@ -7721,6 +7785,13 @@ Respond strictly in JSON matching:
     try {
       const targetId = req.params.id;
       const { name, email, phone, role, status, constituency, state, assignedCandidateId, assignedCandidateName, aiTokensUsed } = req.body;
+      const party = req.body.party || req.body.party_name || req.body.partyName || req.body.party_affiliation;
+      const symbolName = req.body.symbolName || req.body.symbol_name || req.body.symbol || req.body.independentSymbolName;
+      const symbolUrl = req.body.symbolUrl || req.body.symbol_url || req.body.symbolLogo || req.body.independentSymbolLogo;
+      const isIndependent = req.body.isIndependent !== undefined ? req.body.isIndependent : (req.body.is_independent !== undefined ? req.body.is_independent : (party && party.toLowerCase() === 'independent' ? true : undefined));
+      const submittedDocuments = req.body.submittedDocuments || req.body.submitted_documents;
+      const dossierData = req.body.dossierData || req.body.dossier_data;
+      const electionType = req.body.electionType || req.body.election_type;
 
       const pool = getDbPool();
       if (pool) {
@@ -7775,8 +7846,15 @@ Respond strictly in JSON matching:
             assigned_candidate_id = COALESCE($8, assigned_candidate_id),
             assigned_candidate_name = COALESCE($9, assigned_candidate_name),
             ai_tokens_used = COALESCE($10, ai_tokens_used),
+            party_affiliation = COALESCE($11, party_affiliation),
+            symbol_name = COALESCE($12, symbol_name),
+            symbol_url = COALESCE($13, symbol_url),
+            is_independent = COALESCE($14, is_independent),
+            submitted_documents = COALESCE($15::jsonb, submitted_documents),
+            dossier_data = COALESCE($16::jsonb, dossier_data),
+            election_type = COALESCE($17, election_type),
             updated_at = CURRENT_TIMESTAMP
-          WHERE user_code = $11 OR email = $11 OR CAST(id AS TEXT) = $11
+          WHERE user_code = $18 OR email = $18 OR CAST(id AS TEXT) = $18
           RETURNING *;
         `;
 
@@ -7791,6 +7869,13 @@ Respond strictly in JSON matching:
           assignedCandidateId || null,
           assignedCandidateName || null,
           typeof aiTokensUsed === 'number' ? aiTokensUsed : null,
+          party ? party.trim() : null,
+          symbolName ? symbolName.trim() : null,
+          symbolUrl ? symbolUrl.trim() : null,
+          isIndependent !== undefined ? isIndependent : null,
+          submittedDocuments ? JSON.stringify(submittedDocuments) : null,
+          dossierData ? JSON.stringify(dossierData) : null,
+          electionType || null,
           targetId
         ];
 
@@ -7810,9 +7895,33 @@ Respond strictly in JSON matching:
 
             await pool.query(
               `UPDATE candidates 
-               SET approval_status = $1, profile_status = $2, updated_at = CURRENT_TIMESTAMP 
+               SET approval_status = $1, profile_status = $2,
+                   party_name = COALESCE($5, party_name),
+                   symbol_name = COALESCE($6, symbol_name),
+                   symbol_url = COALESCE($7, symbol_url),
+                   is_independent = COALESCE($8, is_independent),
+                   updated_at = CURRENT_TIMESTAMP 
                WHERE user_id = $3 OR candidate_code = $3 OR id = $3 OR LOWER(candidate_name) = LOWER($4);`,
-              [candApprovalStatus, candProfileStatus, saved.user_code || String(saved.id), saved.name]
+              [
+                candApprovalStatus, candProfileStatus, saved.user_code || String(saved.id), saved.name,
+                saved.party_affiliation, saved.symbol_name, saved.symbol_url, saved.is_independent
+              ]
+            );
+
+            await pool.query(
+              `UPDATE candidate_profiles 
+               SET party = COALESCE($3, party),
+                   symbol_name = COALESCE($4, symbol_name),
+                   symbol_url = COALESCE($5, symbol_url),
+                   party_symbol_url = COALESCE($5, party_symbol_url),
+                   is_independent = COALESCE($6, is_independent),
+                   updated_at = CURRENT_TIMESTAMP 
+               WHERE user_id = $1 OR id = $1 OR id = $2;`,
+              [
+                saved.user_code || String(saved.id),
+                `cand-${saved.user_code || saved.id}`,
+                saved.party_affiliation, saved.symbol_name, saved.symbol_url, saved.is_independent
+              ]
             );
           } catch (cSyncErr) {
             console.warn('Candidate sync update warning in PUT /api/users:', cSyncErr.message);
@@ -7828,9 +7937,19 @@ Respond strictly in JSON matching:
           role: saved.role,
           status: saved.status,
           constituency: saved.constituency_name,
+          constituencyName: saved.constituency_name,
           state: saved.state,
           assignedCandidateId: saved.assigned_candidate_id,
           assignedCandidateName: saved.assigned_candidate_name,
+          party: saved.party_affiliation,
+          party_affiliation: saved.party_affiliation,
+          partyName: saved.party_affiliation,
+          symbol: saved.symbol_name,
+          symbolName: saved.symbol_name,
+          symbolUrl: saved.symbol_url,
+          isIndependent: saved.is_independent,
+          submittedDocuments: saved.submitted_documents || [],
+          dossierData: saved.dossier_data || {},
           aiTokensUsed: saved.ai_tokens_used,
           loginHistory: saved.login_history || [],
           createdAt: saved.created_at ? new Date(saved.created_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]
@@ -7845,6 +7964,82 @@ Respond strictly in JSON matching:
       return res.status(500).json({ success: false, error: err.message });
     }
   });
+
+  // POST or PUT /api/candidates/:id/symbol - SuperAdmin update candidate symbol & logo & party
+  const handleUpdateCandidateSymbol = async (req, res) => {
+    try {
+      const candidateId = req.params.id || req.body.id || req.body.candidateId;
+      const { symbolName, symbolUrl, party, isIndependent } = req.body;
+      const pool = getDbPool();
+      if (!pool) {
+        return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+      }
+
+      const sName = symbolName ? String(symbolName).trim() : null;
+      const sUrl = symbolUrl ? String(symbolUrl).trim() : null;
+      const pName = party ? String(party).trim() : null;
+      const isInd = isIndependent !== undefined ? Boolean(isIndependent) : (pName && pName.toLowerCase() === 'independent' ? true : null);
+
+      // 1. Update users table
+      const userUpdateRes = await pool.query(`
+        UPDATE users
+        SET 
+          symbol_name = COALESCE($1, symbol_name),
+          symbol_url = COALESCE($2, symbol_url),
+          party_affiliation = COALESCE($3, party_affiliation),
+          is_independent = COALESCE($4, is_independent),
+          updated_at = CURRENT_TIMESTAMP
+        WHERE user_code = $5 OR email = $5 OR CAST(id AS TEXT) = $5 OR assigned_candidate_id = $5
+        RETURNING *;
+      `, [sName, sUrl, pName, isInd, candidateId]);
+
+      // 2. Update candidates table
+      await pool.query(`
+        UPDATE candidates
+        SET 
+          symbol_name = COALESCE($1, symbol_name),
+          symbol_url = COALESCE($2, symbol_url),
+          party_name = COALESCE($3, party_name),
+          is_independent = COALESCE($4, is_independent),
+          updated_at = CURRENT_TIMESTAMP
+        WHERE user_id = $5 OR candidate_code = $5 OR id = $5;
+      `, [sName, sUrl, pName, isInd, candidateId]);
+
+      // 3. Update candidate_profiles table
+      await pool.query(`
+        UPDATE candidate_profiles
+        SET 
+          symbol_name = COALESCE($1, symbol_name),
+          symbol_url = COALESCE($2, symbol_url),
+          party_symbol_url = COALESCE($2, party_symbol_url),
+          party = COALESCE($3, party),
+          is_independent = COALESCE($4, is_independent),
+          updated_at = CURRENT_TIMESTAMP
+        WHERE user_id = $5 OR id = $5 OR id = $6;
+      `, [sName, sUrl, pName, isInd, candidateId, `cand-${candidateId}`]);
+
+      const updatedUser = userUpdateRes.rows[0] || null;
+
+      return res.json({
+        success: true,
+        message: 'Candidate symbol, logo, and party affiliation saved directly to Neon PostgreSQL database.',
+        data: {
+          id: candidateId,
+          symbolName: sName || updatedUser?.symbol_name,
+          symbolUrl: sUrl || updatedUser?.symbol_url,
+          party: pName || updatedUser?.party_affiliation,
+          isIndependent: isInd !== null ? isInd : updatedUser?.is_independent
+        }
+      });
+    } catch (err) {
+      console.error('Error updating candidate symbol in PostgreSQL:', err);
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  };
+
+  app.put('/api/candidates/:id/symbol', handleUpdateCandidateSymbol);
+  app.post('/api/candidates/:id/symbol', handleUpdateCandidateSymbol);
+  app.post('/api/diagnostics/update-candidate-symbol', handleUpdateCandidateSymbol);
 
   // DELETE /api/users/scale - Clear scale benchmark records
   app.delete('/api/users/scale', async (req, res) => {

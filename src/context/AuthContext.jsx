@@ -953,30 +953,58 @@ export const AuthProvider = ({ children }) => {
       
       // Electoral Scope & Hierarchy
       electionType: data.electionType || 'Vidhan Sabha (Assembly)',
-      parliamentaryConstituencyId: data.parliamentaryConstituencyId || '',
-      parliamentaryConstituency: data.parliamentaryConstituency || data.parliamentaryConstituencyName || '',
-      assemblyConstituencyId: data.assemblyConstituencyId || '',
-      assemblyConstituency: data.assemblyConstituency || data.assemblyConstituencyName || '',
+      stateCode: data.stateCode || '',
       districtId: data.districtId || '',
       district: data.district || data.districtName || '',
+      districtCode: data.districtCode || '',
+      parliamentaryConstituencyId: data.parliamentaryConstituencyId || '',
+      parliamentaryConstituency: data.parliamentaryConstituency || data.parliamentaryConstituencyName || '',
+      pcCode: data.pcCode || '',
+      pcNumber: data.pcNumber || '',
+      assemblyConstituencyId: data.assemblyConstituencyId || '',
+      assemblyConstituency: data.assemblyConstituency || data.assemblyConstituencyName || '',
+      acCode: data.acCode || '',
+      acNumber: data.acNumber || '',
       municipalBodyType: data.municipalBodyType || '',
       municipalBodyId: data.municipalBodyId || '',
       municipalBody: data.municipalBody || data.municipalBodyName || '',
       wardId: data.wardId || '',
       ward: data.ward || data.wardName || '',
+      wardCode: data.wardCode || '',
+      wardNumber: data.wardNumber || '',
       blockId: data.blockId || '',
       block: data.block || data.blockName || '',
       localBodyTier: data.localBodyTier || '',
       localBodyId: data.localBodyId || '',
       localBody: data.localBody || data.localBodyName || '',
+      boothId: data.boothId || '',
+      boothName: data.boothName || '',
+      boothCode: data.boothCode || '',
+      boothNumber: data.boothNumber || '',
 
       // Affiliation
       affiliationType: data.affiliationType || 'party',
       partyId: data.partyId || '',
-      party: data.party || data.partyName || 'Independent',
+      party: data.party || data.partyName || (data.isIndependent ? 'Independent' : 'Indian National Congress (INC)'),
+      party_affiliation: data.party || data.partyName || (data.isIndependent ? 'Independent' : 'Indian National Congress (INC)'),
       partyCode: data.partyCode || '',
-      isIndependent: data.isIndependent || data.affiliationType === 'independent',
-      symbol: data.symbol || data.independentSymbolChoice || '',
+      isIndependent: Boolean(data.isIndependent || data.affiliationType === 'independent' || (data.party && data.party.toLowerCase() === 'independent')),
+      symbol: data.symbol || data.symbolName || data.independentSymbolName || data.independentSymbolChoice || '',
+      symbolName: data.symbolName || data.symbol || data.independentSymbolName || data.independentSymbolChoice || '',
+      symbolUrl: data.symbolUrl || data.symbolLogo || data.independentSymbolLogo || '',
+      independentSymbolName: data.independentSymbolName || data.symbolName || '',
+      independentSymbolLogo: data.independentSymbolLogo || data.symbolUrl || '',
+      submittedDocuments: data.submittedDocuments || (data.uploadedAsset ? [data.uploadedAsset] : []),
+      dossierData: data.dossierData || {
+        notes: data.notes || data.specialNotes || '',
+        budgetRange: data.budgetRange || '',
+        candidateType: data.candidateType || '',
+        volunteerCount: data.volunteerCount || '',
+        socialMediaPresence: data.socialMediaPresence || '',
+        mainIssue: data.mainIssue || '',
+        opponent: data.opponent || '',
+        selectedServices: data.selectedServices || []
+      },
       
       // Campaign details
       candidateType: data.candidateType || 'Challenger',
@@ -1000,9 +1028,17 @@ export const AuthProvider = ({ children }) => {
     };
 
     try {
-      await createUserApi(newUser);
+      const dbSaveResult = await createUserApi(newUser);
+      if (dbSaveResult && dbSaveResult.data) {
+        newUser.dbId = dbSaveResult.data.dbId || dbSaveResult.data.id;
+        newUser.id = dbSaveResult.data.id || newUser.id;
+      }
     } catch (e) {
-      console.warn('Could not save candidate to Neon DB:', e.message);
+      console.error('Candidate registration database save error:', e.message);
+      return {
+        success: false,
+        message: e.message || 'Failed to save candidate registration to PostgreSQL database.'
+      };
     }
 
     // Automatically trigger candidate signup confirmation email (explaining status is pending SuperAdmin review)

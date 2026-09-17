@@ -123,6 +123,8 @@ export const CandidateOnboardingForm = ({
     partyName: '',
     partyCode: '',
     independentSymbolChoice: '',
+    independentSymbolName: '',
+    independentSymbolLogo: '',
 
     candidateType: 'Challenger', // Incumbent, Challenger, First-timer
     budgetRange: initialTier === 'Basic' ? '₹ 5L - 25L' : initialTier === 'War Room' ? '₹ 1Cr+' : '₹ 25L - 1Cr',

@@ -114,32 +114,47 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       const user = dbRes.rows[0];
 
       // 2. Enforce Account Status checks - Mandatory SuperAdmin approval for Candidates
-      if (user.status === 'pending_approval' || user.status === 'pending') {
+      const rawUserStatus = (user.status || '').toLowerCase().trim();
+      const isPendingStatus = (
+        rawUserStatus === 'pending_approval' ||
+        rawUserStatus === 'pending' ||
+        rawUserStatus === 'pending_verification' ||
+        rawUserStatus.includes('pending')
+      );
+
+      if (user.role === 'candidate' && isPendingStatus) {
         return res.status(403).json({
           success: false,
-          error: 'Your candidate registration is currently PENDING SUPERADMIN APPROVAL. Login is disabled until your credentials and nomination documents are verified and approved by SuperAdmin HQ. An official approval clearance email will be sent upon activation.',
+          error: 'Your registration is pending SuperAdmin verification.',
           code: 'CANDIDATE_APPROVAL_PENDING'
         });
       }
-      if (user.status === 'rejected') {
+      if (isPendingStatus) {
+        return res.status(403).json({
+          success: false,
+          error: 'Your registration is pending SuperAdmin verification.',
+          code: 'CANDIDATE_APPROVAL_PENDING'
+        });
+      }
+      if (rawUserStatus === 'rejected') {
         return res.status(403).json({
           success: false,
           error: 'Your candidate registration was rejected by SuperAdmin HQ. Login access is disabled. Please contact the platform administrator.',
           code: 'CANDIDATE_REJECTED'
         });
       }
-      if (user.status === 'suspended' || user.status === 'banned') {
+      if (rawUserStatus === 'suspended' || rawUserStatus === 'banned') {
         return res.status(403).json({
           success: false,
           error: 'Account suspended or restricted by platform administrator.',
           code: 'ACCOUNT_SUSPENDED'
         });
       }
-      if (user.role === 'candidate' && user.status !== 'active') {
+      if (user.role === 'candidate' && rawUserStatus !== 'active' && rawUserStatus !== 'approved') {
         return res.status(403).json({
           success: false,
-          error: `Candidate account status is "${user.status}". Super Admin approval is mandatory before candidate login is enabled.`,
-          code: 'CANDIDATE_NOT_ACTIVE'
+          error: 'Your registration is pending SuperAdmin verification.',
+          code: 'CANDIDATE_APPROVAL_PENDING'
         });
       }
 
@@ -147,19 +162,31 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       if (user.role === 'candidate') {
         try {
           const candCheck = await pool.query(
-            `SELECT approval_status, profile_status FROM candidates WHERE user_id = $1 OR candidate_code = $1 LIMIT 1;`,
-            [user.user_code || String(user.id)]
+            `SELECT approval_status, profile_status FROM candidates WHERE user_id = $1 OR candidate_code = $1 OR user_id = $2 OR candidate_code = $2 OR LOWER(candidate_name) = LOWER($3) LIMIT 1;`,
+            [user.user_code || String(user.id), String(user.id), user.name]
           );
           if (candCheck.rows && candCheck.rows.length > 0) {
             const candRec = candCheck.rows[0];
-            if (candRec.approval_status === 'pending' || candRec.approval_status === 'pending_approval' || candRec.profile_status === 'pending_approval') {
+            const candAppStatus = (candRec.approval_status || '').toLowerCase().trim();
+            const candProfStatus = (candRec.profile_status || '').toLowerCase().trim();
+
+            if (
+              candAppStatus === 'pending' ||
+              candAppStatus === 'pending_approval' ||
+              candAppStatus === 'pending_verification' ||
+              candAppStatus.includes('pending') ||
+              candProfStatus === 'pending_approval' ||
+              candProfStatus === 'pending_verification' ||
+              candProfStatus.includes('pending') ||
+              (candAppStatus !== 'approved' && candProfStatus !== 'active')
+            ) {
               return res.status(403).json({
                 success: false,
-                error: 'Your candidate account is currently pending Super Admin approval. Login will be enabled once your nomination and credentials have been verified and approved by SuperAdmin HQ.',
+                error: 'Your registration is pending SuperAdmin verification.',
                 code: 'CANDIDATE_APPROVAL_PENDING'
               });
             }
-            if (candRec.approval_status === 'rejected' || candRec.profile_status === 'rejected') {
+            if (candAppStatus === 'rejected' || candProfStatus === 'rejected') {
               return res.status(403).json({
                 success: false,
                 error: 'Your candidate registration was rejected by SuperAdmin HQ. Login access is disabled.',
@@ -288,6 +315,16 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         phone: user.phone || '+91 90000 00000',
         role: user.role,
         status: user.status || 'active',
+        party: user.party_affiliation || (user.is_independent ? 'Independent' : 'Indian National Congress (INC)'),
+        party_affiliation: user.party_affiliation,
+        partyName: user.party_affiliation || (user.is_independent ? 'Independent' : 'Indian National Congress (INC)'),
+        symbol: user.symbol_name,
+        symbolName: user.symbol_name,
+        symbolUrl: user.symbol_url,
+        isIndependent: Boolean(user.is_independent || (user.party_affiliation && user.party_affiliation.toLowerCase() === 'independent')),
+        submittedDocuments: user.submitted_documents || [],
+        dossierData: user.dossier_data || {},
+        electionType: user.election_type || 'Vidhan Sabha (Assembly)',
         constituencyName,
         constituency: constituencyName,
         constituencyId,
@@ -372,6 +409,16 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       phone: dbUser ? dbUser.phone : (user.phone || '+91 90000 00000'),
       role: dbUser ? dbUser.role : user.role,
       status: dbUser ? dbUser.status : (user.status || 'active'),
+      party: dbUser ? (dbUser.party_affiliation || (dbUser.is_independent ? 'Independent' : 'Indian National Congress (INC)')) : (user.party || 'Indian National Congress (INC)'),
+      party_affiliation: dbUser ? dbUser.party_affiliation : user.party_affiliation,
+      partyName: dbUser ? (dbUser.party_affiliation || (dbUser.is_independent ? 'Independent' : 'Indian National Congress (INC)')) : (user.party || 'Indian National Congress (INC)'),
+      symbol: dbUser ? dbUser.symbol_name : user.symbol,
+      symbolName: dbUser ? dbUser.symbol_name : user.symbolName,
+      symbolUrl: dbUser ? dbUser.symbol_url : user.symbolUrl,
+      isIndependent: dbUser ? Boolean(dbUser.is_independent || (dbUser.party_affiliation && dbUser.party_affiliation.toLowerCase() === 'independent')) : Boolean(user.isIndependent),
+      submittedDocuments: dbUser ? (dbUser.submitted_documents || []) : (user.submittedDocuments || []),
+      dossierData: dbUser ? (dbUser.dossier_data || {}) : (user.dossierData || {}),
+      electionType: dbUser ? (dbUser.election_type || 'Vidhan Sabha (Assembly)') : (user.electionType || 'Vidhan Sabha (Assembly)'),
       constituencyName: dbUser ? (dbUser.cand_constituency_name || dbUser.constituency_name || user.constituencyName) : user.constituencyName,
       constituency: dbUser ? (dbUser.cand_constituency_name || dbUser.constituency_name || user.constituencyName) : user.constituencyName,
       constituencyId: dbUser ? (dbUser.cand_constituency_id || dbUser.constituency_id || user.constituencyId) : user.constituencyId,

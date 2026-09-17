@@ -986,6 +986,53 @@ export const MASTER_ELECTORAL_DATA = {
     }
   ],
 
+  electionTypes: [
+    {
+      id: 'lok_sabha',
+      code: 'LOK_SABHA',
+      name: 'Lok Sabha',
+      label: 'Lok Sabha',
+      fullName: 'Lok Sabha (PC) — Parliamentary Constituency',
+      tier: 'Parliamentary',
+      scope: 'PC',
+      description: 'Parliamentary Constituency (House of the People)',
+      hierarchyLevels: ['State', 'District', 'PC', 'AC', 'Booth']
+    },
+    {
+      id: 'vidhan_sabha',
+      code: 'VIDHAN_SABHA',
+      name: 'Vidhan Sabha',
+      label: 'Vidhan Sabha',
+      fullName: 'Vidhan Sabha (AC) — Assembly Constituency',
+      tier: 'Assembly',
+      scope: 'AC',
+      description: 'Legislative Assembly Constituency (Vidhan Sabha)',
+      hierarchyLevels: ['State', 'District', 'PC', 'AC', 'Booth']
+    },
+    {
+      id: 'municipal',
+      code: 'MUNICIPAL',
+      name: 'Municipal',
+      label: 'Municipal',
+      fullName: 'Municipal (Ward / Nigam) — Urban Local Body',
+      tier: 'Urban Local Body',
+      scope: 'Ward',
+      description: 'Municipal Corporation / Ward (Nagar Nigam / Palika)',
+      hierarchyLevels: ['State', 'District', 'Municipal Body', 'Ward', 'Booth']
+    },
+    {
+      id: 'panchayat',
+      code: 'PANCHAYAT',
+      name: 'Panchayat',
+      label: 'Panchayat',
+      fullName: 'Panchayat (Gram / Block) — Rural Local Government',
+      tier: 'Rural Local Body',
+      scope: 'Panchayat',
+      description: 'Gram Panchayat / Block Samiti / Zilla Parishad',
+      hierarchyLevels: ['State', 'District', 'Block', 'Gram Panchayat', 'Booth']
+    }
+  ],
+
   elections: [
     {
       id: 'ELEC-2026-UP-AE',
