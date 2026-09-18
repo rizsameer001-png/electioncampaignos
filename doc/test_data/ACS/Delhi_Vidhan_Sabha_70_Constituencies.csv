@@ -1,0 +1,71 @@
+ac_number,ac_name,ac_code,state_name,district_name,pc_name,total_electors,total_booths,urban_pct
+1,Narela,AC-01-DL,Delhi,North Delhi,North West Delhi,170530,164,79.5
+2,Burari,AC-02-DL,Delhi,Central Delhi,North East Delhi,171060,168,97.0
+3,Timarpur,AC-03-DL,Delhi,North Delhi,North East Delhi,171590,172,98.0
+4,Adarsh Nagar,AC-04-DL,Delhi,North Delhi,Chandni Chowk,172120,176,99.0
+5,Badli,AC-05-DL,Delhi,North Delhi,Chandni Chowk,172650,180,95.0
+6,Rithala,AC-06-DL,Delhi,North West Delhi,North West Delhi,173180,184,96.0
+7,Bawana (SC),AC-07-DL,Delhi,North West Delhi,North West Delhi,173710,188,85.5
+8,Mundka,AC-08-DL,Delhi,North West Delhi,North West Delhi,174240,192,98.0
+9,Kirari,AC-09-DL,Delhi,North West Delhi,North West Delhi,174770,196,99.0
+10,Sultanpur Majra (SC),AC-10-DL,Delhi,North West Delhi,North West Delhi,175300,200,95.0
+11,Nangloi Jat,AC-11-DL,Delhi,West Delhi,North West Delhi,175830,204,96.0
+12,Mangol Puri (SC),AC-12-DL,Delhi,North West Delhi,North West Delhi,176360,208,97.0
+13,Rohini,AC-13-DL,Delhi,North West Delhi,Chandni Chowk,176890,212,98.0
+14,Shalimar Bagh,AC-14-DL,Delhi,North West Delhi,Chandni Chowk,177420,161,99.0
+15,Shakur Basti,AC-15-DL,Delhi,North West Delhi,Chandni Chowk,177950,165,95.0
+16,Tri Nagar,AC-16-DL,Delhi,North Delhi,Chandni Chowk,178480,169,96.0
+17,Wazirpur,AC-17-DL,Delhi,North Delhi,Chandni Chowk,179010,173,97.0
+18,Model Town,AC-18-DL,Delhi,North Delhi,Chandni Chowk,179540,177,98.0
+19,Sadar Bazar,AC-19-DL,Delhi,North Delhi,Chandni Chowk,180070,181,99.0
+20,Chandni Chowk,AC-20-DL,Delhi,Central Delhi,Chandni Chowk,180600,185,95.0
+21,Matia Mahal,AC-21-DL,Delhi,Central Delhi,Chandni Chowk,181130,189,96.0
+22,Ballimaran,AC-22-DL,Delhi,Central Delhi,Chandni Chowk,181660,193,97.0
+23,Karol Bagh (SC),AC-23-DL,Delhi,Central Delhi,New Delhi,182190,197,98.0
+24,Patel Nagar (SC),AC-24-DL,Delhi,New Delhi,New Delhi,182720,201,99.0
+25,Moti Nagar,AC-25-DL,Delhi,West Delhi,New Delhi,183250,205,95.0
+26,Madipur (SC),AC-26-DL,Delhi,West Delhi,New Delhi,183780,209,96.0
+27,Rajouri Garden,AC-27-DL,Delhi,West Delhi,West Delhi,184310,213,97.0
+28,Hari Nagar,AC-28-DL,Delhi,West Delhi,West Delhi,184840,162,98.0
+29,Tilak Nagar,AC-29-DL,Delhi,West Delhi,West Delhi,185370,166,99.0
+30,Janakpuri,AC-30-DL,Delhi,West Delhi,West Delhi,185900,170,95.0
+31,Vikaspuri,AC-31-DL,Delhi,West Delhi,West Delhi,186430,174,96.0
+32,Uttam Nagar,AC-32-DL,Delhi,West Delhi,West Delhi,186960,178,97.0
+33,Dwarka,AC-33-DL,Delhi,South West Delhi,West Delhi,187490,182,98.0
+34,Matiala,AC-34-DL,Delhi,South West Delhi,West Delhi,188020,186,99.0
+35,Najafgarh,AC-35-DL,Delhi,South West Delhi,West Delhi,188550,190,83.5
+36,Bijwasan,AC-36-DL,Delhi,South West Delhi,South Delhi,189080,194,96.0
+37,Palam,AC-37-DL,Delhi,South West Delhi,South Delhi,189610,198,97.0
+38,Delhi Cantt,AC-38-DL,Delhi,New Delhi,New Delhi,190140,202,98.0
+39,Rajinder Nagar,AC-39-DL,Delhi,New Delhi,New Delhi,190670,206,99.0
+40,New Delhi,AC-40-DL,Delhi,New Delhi,New Delhi,191200,210,95.0
+41,Jangpura,AC-41-DL,Delhi,South East Delhi,East Delhi,191730,214,96.0
+42,Kasturba Nagar,AC-42-DL,Delhi,South East Delhi,New Delhi,192260,163,97.0
+43,Malviya Nagar,AC-43-DL,Delhi,South Delhi,New Delhi,192790,167,98.0
+44,R K Puram,AC-44-DL,Delhi,South Delhi,New Delhi,193320,171,99.0
+45,Mehrauli,AC-45-DL,Delhi,South Delhi,South Delhi,193850,175,95.0
+46,Chhatarpur,AC-46-DL,Delhi,South Delhi,South Delhi,194380,179,84.5
+47,Deoli (SC),AC-47-DL,Delhi,South Delhi,South Delhi,194910,183,97.0
+48,Ambedkar Nagar (SC),AC-48-DL,Delhi,South Delhi,South Delhi,195440,187,98.0
+49,Sangam Vihar,AC-49-DL,Delhi,South East Delhi,South Delhi,195970,191,99.0
+50,Greater Kailash,AC-50-DL,Delhi,South Delhi,New Delhi,196500,195,95.0
+51,Kalkaji,AC-51-DL,Delhi,South East Delhi,South Delhi,197030,199,96.0
+52,Tughlakabad,AC-52-DL,Delhi,South East Delhi,South Delhi,197560,203,97.0
+53,Badarpur,AC-53-DL,Delhi,South East Delhi,South Delhi,198090,207,98.0
+54,Okhla,AC-54-DL,Delhi,South East Delhi,East Delhi,198620,211,99.0
+55,Trilokpuri (SC),AC-55-DL,Delhi,East Delhi,East Delhi,199150,160,95.0
+56,Kondli (SC),AC-56-DL,Delhi,East Delhi,East Delhi,199680,164,96.0
+57,Patparganj,AC-57-DL,Delhi,East Delhi,East Delhi,200210,168,97.0
+58,Laxmi Nagar,AC-58-DL,Delhi,East Delhi,East Delhi,200740,172,98.0
+59,Vishwas Nagar,AC-59-DL,Delhi,Shahdara,East Delhi,201270,176,99.0
+60,Krishna Nagar,AC-60-DL,Delhi,East Delhi,East Delhi,201800,180,95.0
+61,Gandhi Nagar,AC-61-DL,Delhi,East Delhi,East Delhi,202330,184,96.0
+62,Shahdara,AC-62-DL,Delhi,Shahdara,East Delhi,202860,188,97.0
+63,Seemapuri (SC),AC-63-DL,Delhi,Shahdara,North East Delhi,203390,192,98.0
+64,Rohtas Nagar,AC-64-DL,Delhi,Shahdara,North East Delhi,203920,196,99.0
+65,Seelampur,AC-65-DL,Delhi,North East Delhi,North East Delhi,204450,200,95.0
+66,Ghonda,AC-66-DL,Delhi,North East Delhi,North East Delhi,204980,204,96.0
+67,Babarpur,AC-67-DL,Delhi,North East Delhi,North East Delhi,205510,208,97.0
+68,Gokhale Pur,AC-68-DL,Delhi,North East Delhi,North East Delhi,206040,212,98.0
+69,Mustafabad,AC-69-DL,Delhi,North East Delhi,North East Delhi,206570,161,99.0
+70,Karawal Nagar,AC-70-DL,Delhi,North East Delhi,North East Delhi,207100,165,95.0

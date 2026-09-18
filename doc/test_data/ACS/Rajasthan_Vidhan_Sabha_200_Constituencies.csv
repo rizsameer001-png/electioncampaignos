@@ -1,0 +1,201 @@
+ac_number,ac_name,ac_code,state_name,district_name,pc_name,total_electors,total_booths,urban_pct
+1,Sadulshahar,AC-001-RJ,Rajasthan,Sri Ganganagar,Ganganagar,240175,233,11.0
+2,Ganganagar,AC-002-RJ,Rajasthan,Sri Ganganagar,Ganganagar,240350,236,12.0
+3,Karanpur,AC-003-RJ,Rajasthan,Sri Ganganagar,Ganganagar,240525,239,13.0
+4,Suratgarh,AC-004-RJ,Rajasthan,Sri Ganganagar,Ganganagar,240700,242,14.0
+5,Raisinghnagar (SC),AC-005-RJ,Rajasthan,Sri Ganganagar,Ganganagar,240875,245,15.0
+6,Anupgarh (SC),AC-006-RJ,Rajasthan,Anupgarh,Bikaner,241050,248,16.0
+7,Sangaria,AC-007-RJ,Rajasthan,Hanumangarh,Ganganagar,241225,251,17.0
+8,Hanumangarh,AC-008-RJ,Rajasthan,Hanumangarh,Ganganagar,241400,254,18.0
+9,Pilibanga (SC),AC-009-RJ,Rajasthan,Hanumangarh,Ganganagar,241575,257,19.0
+10,Nohar,AC-010-RJ,Rajasthan,Hanumangarh,Churu,241750,260,20.0
+11,Bhadra,AC-011-RJ,Rajasthan,Hanumangarh,Churu,241925,263,21.0
+12,Khajuwala (SC),AC-012-RJ,Rajasthan,Bikaner,Bikaner,242100,266,72.0
+13,Bikaner West,AC-013-RJ,Rajasthan,Bikaner,Bikaner,242275,269,73.0
+14,Bikaner East,AC-014-RJ,Rajasthan,Bikaner,Bikaner,242450,272,74.0
+15,Kolayat,AC-015-RJ,Rajasthan,Bikaner,Bikaner,242625,275,75.0
+16,Lunkaransar,AC-016-RJ,Rajasthan,Bikaner,Bikaner,242800,278,76.0
+17,Dungargarh,AC-017-RJ,Rajasthan,Bikaner,Bikaner,242975,281,77.0
+18,Nokha,AC-018-RJ,Rajasthan,Bikaner,Bikaner,243150,284,78.0
+19,Sadulpur,AC-019-RJ,Rajasthan,Churu,Churu,243325,287,29.0
+20,Taranagar,AC-020-RJ,Rajasthan,Churu,Churu,243500,290,30.0
+21,Sardarshahar,AC-021-RJ,Rajasthan,Churu,Churu,243675,293,31.0
+22,Churu,AC-022-RJ,Rajasthan,Churu,Churu,243850,296,32.0
+23,Ratangarh,AC-023-RJ,Rajasthan,Churu,Churu,244025,299,33.0
+24,Sujangarh (SC),AC-024-RJ,Rajasthan,Churu,Churu,244200,232,34.0
+25,Pilani (SC),AC-025-RJ,Rajasthan,Jhunjhunu,Jhunjhunu,244375,235,35.0
+26,Surajgarh,AC-026-RJ,Rajasthan,Jhunjhunu,Jhunjhunu,244550,238,36.0
+27,Jhunjhunu,AC-027-RJ,Rajasthan,Jhunjhunu,Jhunjhunu,244725,241,37.0
+28,Mandawa,AC-028-RJ,Rajasthan,Jhunjhunu,Jhunjhunu,244900,244,10.0
+29,Nawalgarh,AC-029-RJ,Rajasthan,Jhunjhunu,Jhunjhunu,245075,247,11.0
+30,Udaipurwati,AC-030-RJ,Rajasthan,Jhunjhunu,Jhunjhunu,245250,250,12.0
+31,Khetri,AC-031-RJ,Rajasthan,Jhunjhunu,Jhunjhunu,245425,253,13.0
+32,Fatehpur,AC-032-RJ,Rajasthan,Sikar,Jhunjhunu,245600,256,14.0
+33,Lachhmangarh,AC-033-RJ,Rajasthan,Sikar,Sikar,245775,259,15.0
+34,Dhod (SC),AC-034-RJ,Rajasthan,Sikar,Sikar,245950,262,16.0
+35,Sikar,AC-035-RJ,Rajasthan,Sikar,Sikar,246125,265,17.0
+36,Danta Ramgarh,AC-036-RJ,Rajasthan,Sikar,Sikar,246300,268,18.0
+37,Khandela,AC-037-RJ,Rajasthan,Sikar,Sikar,246475,271,19.0
+38,Neem Ka Thana,AC-038-RJ,Rajasthan,Neem Ka Thana,Sikar,246650,274,20.0
+39,Srimadhopur,AC-039-RJ,Rajasthan,Neem Ka Thana,Sikar,246825,277,21.0
+40,Kotputli,AC-040-RJ,Rajasthan,Kotputli-Behror,Jaipur Rural,247000,280,22.0
+41,Viratnagar,AC-041-RJ,Rajasthan,Kotputli-Behror,Jaipur Rural,247175,283,23.0
+42,Shahpura,AC-042-RJ,Rajasthan,Jaipur,Jaipur Rural,247350,286,85.0
+43,Chomu,AC-043-RJ,Rajasthan,Jaipur,Jaipur Rural,247525,289,86.0
+44,Phulera,AC-044-RJ,Rajasthan,Jaipur,Rajsamand,247700,292,87.0
+45,Dudu (SC),AC-045-RJ,Rajasthan,Dudu,Ajmer,247875,295,27.0
+46,Jhotwara,AC-046-RJ,Rajasthan,Jaipur,Jaipur Rural,248050,298,89.0
+47,Amber,AC-047-RJ,Rajasthan,Jaipur,Jaipur Rural,248225,231,90.0
+48,Jamwa Ramgarh (ST),AC-048-RJ,Rajasthan,Jaipur,Jaipur Rural,248400,234,91.0
+49,Hawa Mahal,AC-049-RJ,Rajasthan,Jaipur,Jaipur,248575,237,92.0
+50,Vidhyadhar Nagar,AC-050-RJ,Rajasthan,Jaipur,Jaipur,248750,240,93.0
+51,Civil Lines,AC-051-RJ,Rajasthan,Jaipur,Jaipur,248925,243,94.0
+52,Kishanpole,AC-052-RJ,Rajasthan,Jaipur,Jaipur,249100,246,95.0
+53,Adarsh Nagar,AC-053-RJ,Rajasthan,Jaipur,Jaipur,249275,249,96.0
+54,Malviya Nagar,AC-054-RJ,Rajasthan,Jaipur,Jaipur,249450,252,97.0
+55,Sanganer,AC-055-RJ,Rajasthan,Jaipur,Jaipur,249625,255,98.0
+56,Bagru (SC),AC-056-RJ,Rajasthan,Jaipur,Jaipur,249800,258,85.0
+57,Bassi (ST),AC-057-RJ,Rajasthan,Jaipur,Dausa,249975,261,86.0
+58,Chaksu (SC),AC-058-RJ,Rajasthan,Jaipur,Dausa,250150,264,87.0
+59,Tijara,AC-059-RJ,Rajasthan,Khairthal-Tijara,Alwar,250325,267,13.0
+60,Kishangarh Bas,AC-060-RJ,Rajasthan,Khairthal-Tijara,Alwar,250500,270,14.0
+61,Mundawar,AC-061-RJ,Rajasthan,Khairthal-Tijara,Alwar,250675,273,15.0
+62,Behror,AC-062-RJ,Rajasthan,Kotputli-Behror,Alwar,250850,276,16.0
+63,Bansur,AC-063-RJ,Rajasthan,Kotputli-Behror,Jaipur Rural,251025,279,17.0
+64,Thanagazi,AC-064-RJ,Rajasthan,Alwar,Dausa,251200,282,18.0
+65,Alwar Urban,AC-065-RJ,Rajasthan,Alwar,Alwar,251375,285,87.0
+66,Rajgarh Laxmangarh (ST),AC-066-RJ,Rajasthan,Alwar,Alwar,251550,288,20.0
+67,Lachhmangarh,AC-067-RJ,Rajasthan,Alwar,Alwar,251725,291,21.0
+68,Kathumar (SC),AC-068-RJ,Rajasthan,Alwar,Bharatpur,251900,294,22.0
+69,Kaman,AC-069-RJ,Rajasthan,Deeg,Bharatpur,252075,297,23.0
+70,Nagar,AC-070-RJ,Rajasthan,Deeg,Bharatpur,252250,230,24.0
+71,Deeg-Kumber,AC-071-RJ,Rajasthan,Deeg,Bharatpur,252425,233,25.0
+72,Bharatpur,AC-072-RJ,Rajasthan,Bharatpur,Bharatpur,252600,236,26.0
+73,Nadbai,AC-073-RJ,Rajasthan,Bharatpur,Bharatpur,252775,239,27.0
+74,Weer (SC),AC-074-RJ,Rajasthan,Bharatpur,Bharatpur,252950,242,28.0
+75,Bayana (SC),AC-075-RJ,Rajasthan,Bharatpur,Bharatpur,253125,245,29.0
+76,Baseri (SC),AC-076-RJ,Rajasthan,Dholpur,Karauli-Dholpur,253300,248,30.0
+77,Bari,AC-077-RJ,Rajasthan,Dholpur,Karauli-Dholpur,253475,251,31.0
+78,Dholpur,AC-078-RJ,Rajasthan,Dholpur,Karauli-Dholpur,253650,254,32.0
+79,Rajakhera,AC-079-RJ,Rajasthan,Dholpur,Karauli-Dholpur,253825,257,33.0
+80,Todabhim (ST),AC-080-RJ,Rajasthan,Karauli,Karauli-Dholpur,254000,260,34.0
+81,Hindaun (SC),AC-081-RJ,Rajasthan,Karauli,Karauli-Dholpur,254175,263,35.0
+82,Karauli,AC-082-RJ,Rajasthan,Karauli,Karauli-Dholpur,254350,266,36.0
+83,Sapotra (ST),AC-083-RJ,Rajasthan,Karauli,Karauli-Dholpur,254525,269,37.0
+84,Bandikui,AC-084-RJ,Rajasthan,Dausa,Dausa,254700,272,10.0
+85,Sikrai (SC),AC-085-RJ,Rajasthan,Dausa,Dausa,254875,275,11.0
+86,Dausa,AC-086-RJ,Rajasthan,Dausa,Dausa,255050,278,12.0
+87,Lalsot (ST),AC-087-RJ,Rajasthan,Dausa,Dausa,255225,281,13.0
+88,Bamanwas (ST),AC-088-RJ,Rajasthan,Gangapur City,Tonk-Sawai Madhopur,255400,284,14.0
+89,Sawai Madhopur,AC-089-RJ,Rajasthan,Sawai Madhopur,Tonk-Sawai Madhopur,255575,287,15.0
+90,Khandar (SC),AC-090-RJ,Rajasthan,Sawai Madhopur,Tonk-Sawai Madhopur,255750,290,16.0
+91,Malpura,AC-091-RJ,Rajasthan,Tonk,Tonk-Sawai Madhopur,255925,293,17.0
+92,Niwai (SC),AC-092-RJ,Rajasthan,Tonk,Tonk-Sawai Madhopur,256100,296,18.0
+93,Tonk,AC-093-RJ,Rajasthan,Tonk,Tonk-Sawai Madhopur,256275,299,19.0
+94,Deoli-Uniara,AC-094-RJ,Rajasthan,Tonk,Tonk-Sawai Madhopur,256450,232,20.0
+95,Kishangarh,AC-095-RJ,Rajasthan,Ajmer,Ajmer,256625,235,79.0
+96,Pushkar,AC-096-RJ,Rajasthan,Ajmer,Ajmer,256800,238,80.0
+97,Ajmer North,AC-097-RJ,Rajasthan,Ajmer,Ajmer,256975,241,81.0
+98,Ajmer South (SC),AC-098-RJ,Rajasthan,Ajmer,Ajmer,257150,244,82.0
+99,Nasirabad,AC-099-RJ,Rajasthan,Ajmer,Ajmer,257325,247,83.0
+100,Beawar,AC-100-RJ,Rajasthan,Beawar,Rajsamand,257500,250,26.0
+101,Masuda,AC-101-RJ,Rajasthan,Beawar,Ajmer,257675,253,27.0
+102,Kekri,AC-102-RJ,Rajasthan,Kekri,Ajmer,257850,256,28.0
+103,Ladnun,AC-103-RJ,Rajasthan,Didwana-Kuchaman,Nagaur,258025,259,29.0
+104,Deedwana,AC-104-RJ,Rajasthan,Didwana-Kuchaman,Nagaur,258200,262,30.0
+105,Jayal (SC),AC-105-RJ,Rajasthan,Nagaur,Nagaur,258375,265,31.0
+106,Nagaur,AC-106-RJ,Rajasthan,Nagaur,Nagaur,258550,268,32.0
+107,Khinvsar,AC-107-RJ,Rajasthan,Nagaur,Nagaur,258725,271,33.0
+108,Merta (SC),AC-108-RJ,Rajasthan,Nagaur,Rajsamand,258900,274,34.0
+109,Degana,AC-109-RJ,Rajasthan,Nagaur,Rajsamand,259075,277,35.0
+110,Makrana,AC-110-RJ,Rajasthan,Didwana-Kuchaman,Nagaur,259250,280,36.0
+111,Parbatsar,AC-111-RJ,Rajasthan,Didwana-Kuchaman,Nagaur,259425,283,37.0
+112,Nawan,AC-112-RJ,Rajasthan,Didwana-Kuchaman,Nagaur,259600,286,10.0
+113,Jaitaran,AC-113-RJ,Rajasthan,Beawar,Rajsamand,259775,289,11.0
+114,Sojat (SC),AC-114-RJ,Rajasthan,Pali,Pali,259950,292,12.0
+115,Pali,AC-115-RJ,Rajasthan,Pali,Pali,260125,295,13.0
+116,Marwar Junction,AC-116-RJ,Rajasthan,Pali,Pali,260300,298,14.0
+117,Bali,AC-117-RJ,Rajasthan,Pali,Pali,260475,231,15.0
+118,Sumerpur,AC-118-RJ,Rajasthan,Pali,Pali,260650,234,16.0
+119,Phalodi,AC-119-RJ,Rajasthan,Phalodi,Jodhpur,260825,237,17.0
+120,Lohawat,AC-120-RJ,Rajasthan,Phalodi,Jodhpur,261000,240,18.0
+121,Shergarh,AC-121-RJ,Rajasthan,Jodhpur Rural,Jodhpur,261175,243,19.0
+122,Osian,AC-122-RJ,Rajasthan,Jodhpur Rural,Jodhpur,261350,246,20.0
+123,Bhopalgarh (SC),AC-123-RJ,Rajasthan,Jodhpur Rural,Pali,261525,249,21.0
+124,Sardarpura,AC-124-RJ,Rajasthan,Jodhpur,Jodhpur,261700,252,97.0
+125,Jodhpur,AC-125-RJ,Rajasthan,Jodhpur,Jodhpur,261875,255,98.0
+126,Soorsagar,AC-126-RJ,Rajasthan,Jodhpur,Jodhpur,262050,258,85.0
+127,Luni,AC-127-RJ,Rajasthan,Jodhpur Rural,Jodhpur,262225,261,25.0
+128,Bilara (SC),AC-128-RJ,Rajasthan,Jodhpur Rural,Pali,262400,264,26.0
+129,Jaisalmer,AC-129-RJ,Rajasthan,Jaisalmer,Barmer,262575,267,27.0
+130,Pokaran,AC-130-RJ,Rajasthan,Jaisalmer,Barmer,262750,270,28.0
+131,Sheo,AC-131-RJ,Rajasthan,Barmer,Barmer,262925,273,29.0
+132,Barmer,AC-132-RJ,Rajasthan,Barmer,Barmer,263100,276,30.0
+133,Baytoo,AC-133-RJ,Rajasthan,Barmer,Barmer,263275,279,31.0
+134,Pachpadra,AC-134-RJ,Rajasthan,Balotra,Barmer,263450,282,32.0
+135,Siwana,AC-135-RJ,Rajasthan,Balotra,Barmer,263625,285,33.0
+136,Guda Malani,AC-136-RJ,Rajasthan,Barmer,Barmer,263800,288,34.0
+137,Chohtan (SC),AC-137-RJ,Rajasthan,Barmer,Barmer,263975,291,35.0
+138,Ahor,AC-138-RJ,Rajasthan,Jalore,Jalore,264150,294,36.0
+139,Jalore (SC),AC-139-RJ,Rajasthan,Jalore,Jalore,264325,297,37.0
+140,Bhinmal,AC-140-RJ,Rajasthan,Jalore,Jalore,264500,230,10.0
+141,Sanchore,AC-141-RJ,Rajasthan,Sanchore,Jalore,264675,233,11.0
+142,Raniwara,AC-142-RJ,Rajasthan,Sanchore,Jalore,264850,236,12.0
+143,Sirohi,AC-143-RJ,Rajasthan,Sirohi,Jalore,265025,239,13.0
+144,Pindwara-Abu (ST),AC-144-RJ,Rajasthan,Sirohi,Jalore,265200,242,14.0
+145,Reodar (SC),AC-145-RJ,Rajasthan,Sirohi,Jalore,265375,245,15.0
+146,Gogunda (ST),AC-146-RJ,Rajasthan,Udaipur,Udaipur,265550,248,92.0
+147,Jhadol (ST),AC-147-RJ,Rajasthan,Udaipur,Udaipur,265725,251,93.0
+148,Kherwara (ST),AC-148-RJ,Rajasthan,Udaipur,Udaipur,265900,254,94.0
+149,Udaipur Rural (ST),AC-149-RJ,Rajasthan,Udaipur,Udaipur,266075,257,95.0
+150,Udaipur,AC-150-RJ,Rajasthan,Udaipur,Udaipur,266250,260,96.0
+151,Mavli,AC-151-RJ,Rajasthan,Udaipur,Chittorgarh,266425,263,97.0
+152,Vallabhnagar,AC-152-RJ,Rajasthan,Udaipur,Chittorgarh,266600,266,60.0
+153,Salumber (ST),AC-153-RJ,Rajasthan,Salumbar,Udaipur,266775,269,23.0
+154,Dhariawad (ST),AC-154-RJ,Rajasthan,Salumbar,Udaipur,266950,272,24.0
+155,Dungarpur (ST),AC-155-RJ,Rajasthan,Dungarpur,Banswara,267125,275,25.0
+156,Aspur (ST),AC-156-RJ,Rajasthan,Dungarpur,Udaipur,267300,278,26.0
+157,Chorasi (ST),AC-157-RJ,Rajasthan,Dungarpur,Banswara,267475,281,27.0
+158,Ghatol (ST),AC-158-RJ,Rajasthan,Banswara,Banswara,267650,284,28.0
+159,Garhi (ST),AC-159-RJ,Rajasthan,Banswara,Banswara,267825,287,29.0
+160,Banswara (ST),AC-160-RJ,Rajasthan,Banswara,Banswara,268000,290,30.0
+161,Bagidora (ST),AC-161-RJ,Rajasthan,Banswara,Banswara,268175,293,31.0
+162,Kushalgarh (ST),AC-162-RJ,Rajasthan,Banswara,Banswara,268350,296,32.0
+163,Kapasan (SC),AC-163-RJ,Rajasthan,Chittorgarh,Chittorgarh,268525,299,33.0
+164,Begun,AC-164-RJ,Rajasthan,Chittorgarh,Chittorgarh,268700,232,34.0
+165,Chittorgarh,AC-165-RJ,Rajasthan,Chittorgarh,Chittorgarh,268875,235,35.0
+166,Nimbahera,AC-166-RJ,Rajasthan,Chittorgarh,Chittorgarh,269050,238,36.0
+167,Bari Sadri,AC-167-RJ,Rajasthan,Chittorgarh,Chittorgarh,269225,241,37.0
+168,Pratapgarh (ST),AC-168-RJ,Rajasthan,Pratapgarh,Chittorgarh,269400,244,10.0
+169,Bhim,AC-169-RJ,Rajasthan,Rajsamand,Rajsamand,269575,247,11.0
+170,Kumbhalgarh,AC-170-RJ,Rajasthan,Rajsamand,Rajsamand,269750,250,12.0
+171,Rajsamand,AC-171-RJ,Rajasthan,Rajsamand,Rajsamand,269925,253,13.0
+172,Nathdwara,AC-172-RJ,Rajasthan,Rajsamand,Rajsamand,270100,256,14.0
+173,Asind,AC-173-RJ,Rajasthan,Bhilwara,Bhilwara,270275,259,15.0
+174,Mandal,AC-174-RJ,Rajasthan,Bhilwara,Bhilwara,270450,262,16.0
+175,Sahara,AC-175-RJ,Rajasthan,Bhilwara,Bhilwara,270625,265,17.0
+176,Bhilwara,AC-176-RJ,Rajasthan,Bhilwara,Bhilwara,270800,268,18.0
+177,Shahpura (SC),AC-177-RJ,Rajasthan,Shahpura,Bhilwara,270975,271,19.0
+178,Jahazpur,AC-178-RJ,Rajasthan,Shahpura,Bhilwara,271150,274,20.0
+179,Mandalgarh,AC-179-RJ,Rajasthan,Bhilwara,Bhilwara,271325,277,21.0
+180,Hindoli,AC-180-RJ,Rajasthan,Bundi,Bhilwara,271500,280,22.0
+181,Keshoraipatan (SC),AC-181-RJ,Rajasthan,Bundi,Kota,271675,283,23.0
+182,Bundi,AC-182-RJ,Rajasthan,Bundi,Kota,271850,286,24.0
+183,Pipalda,AC-183-RJ,Rajasthan,Kota,Kota,272025,289,86.0
+184,Sangod,AC-184-RJ,Rajasthan,Kota,Kota,272200,292,87.0
+185,Kota North,AC-185-RJ,Rajasthan,Kota,Kota,272375,295,88.0
+186,Kota South,AC-186-RJ,Rajasthan,Kota,Kota,272550,298,89.0
+187,Ladpura,AC-187-RJ,Rajasthan,Kota,Kota,272725,231,90.0
+188,Ramganj Mandi (SC),AC-188-RJ,Rajasthan,Kota,Kota,272900,234,91.0
+189,Anta,AC-189-RJ,Rajasthan,Baran,Jhalawar-Baran,273075,237,31.0
+190,Kishan Ganj (ST),AC-190-RJ,Rajasthan,Baran,Jhalawar-Baran,273250,240,32.0
+191,Baran-Atru (SC),AC-191-RJ,Rajasthan,Baran,Jhalawar-Baran,273425,243,33.0
+192,Chhabra,AC-192-RJ,Rajasthan,Baran,Jhalawar-Baran,273600,246,34.0
+193,Dag (SC),AC-193-RJ,Rajasthan,Jhalawar,Jhalawar-Baran,273775,249,35.0
+194,Jhalrapatan,AC-194-RJ,Rajasthan,Jhalawar,Jhalawar-Baran,273950,252,36.0
+195,Khanpur,AC-195-RJ,Rajasthan,Jhalawar,Jhalawar-Baran,274125,255,37.0
+196,Manohar Thana,AC-196-RJ,Rajasthan,Jhalawar,Jhalawar-Baran,274300,258,10.0
+197,Dag (SC),AC-197-RJ,Rajasthan,Jhalawar,Jhalawar-Baran,274475,261,11.0
+198,Jhalrapatan,AC-198-RJ,Rajasthan,Jhalawar,Jhalawar-Baran,274650,264,12.0
+199,Khanpur,AC-199-RJ,Rajasthan,Jhalawar,Jhalawar-Baran,274825,267,13.0
+200,Manohar Thana,AC-200-RJ,Rajasthan,Jhalawar,Jhalawar-Baran,275000,270,14.0

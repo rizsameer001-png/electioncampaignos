@@ -1,0 +1,183 @@
+ac_number,ac_name,ac_code,state_name,district_name,pc_name,total_electors,total_booths,urban_pct
+1,Abdasa,AC-001-GJ,Gujarat,Kutch,Kachchh,230165,253,16.0
+2,Mandvi (Kachchh),AC-002-GJ,Gujarat,Kutch,Kachchh,230330,256,17.0
+3,Bhuj,AC-003-GJ,Gujarat,Kutch,Kachchh,230495,259,18.0
+4,Anjar,AC-004-GJ,Gujarat,Kutch,Kachchh,230660,262,19.0
+5,Gandhidham (SC),AC-005-GJ,Gujarat,Kutch,Kachchh,230825,265,20.0
+6,Rapar,AC-006-GJ,Gujarat,Kutch,Kachchh,230990,268,21.0
+7,Vav,AC-007-GJ,Gujarat,Banaskantha,Banaskantha,231155,271,22.0
+8,Tharad,AC-008-GJ,Gujarat,Banaskantha,Banaskantha,231320,274,23.0
+9,Dhanera,AC-009-GJ,Gujarat,Banaskantha,Banaskantha,231485,277,24.0
+10,Danta (ST),AC-010-GJ,Gujarat,Banaskantha,Banaskantha,231650,280,25.0
+11,Vadgam (SC),AC-011-GJ,Gujarat,Banaskantha,Patan,231815,283,26.0
+12,Palanpur,AC-012-GJ,Gujarat,Banaskantha,Banaskantha,231980,286,27.0
+13,Deesa,AC-013-GJ,Gujarat,Banaskantha,Banaskantha,232145,289,28.0
+14,Deodar,AC-014-GJ,Gujarat,Banaskantha,Banaskantha,232310,292,29.0
+15,Kankrej,AC-015-GJ,Gujarat,Banaskantha,Patan,232475,295,30.0
+16,Radhanpur,AC-016-GJ,Gujarat,Patan,Patan,232640,298,31.0
+17,Chanasma,AC-017-GJ,Gujarat,Patan,Patan,232805,301,32.0
+18,Patan,AC-018-GJ,Gujarat,Patan,Patan,232970,304,33.0
+19,Sidhpur,AC-019-GJ,Gujarat,Patan,Patan,233135,307,34.0
+20,Kheralu,AC-020-GJ,Gujarat,Mehsana,Patan,233300,310,35.0
+21,Unjha,AC-021-GJ,Gujarat,Mehsana,Mahesana,233465,313,36.0
+22,Visnagar,AC-022-GJ,Gujarat,Mehsana,Mahesana,233630,316,37.0
+23,Becharaji,AC-023-GJ,Gujarat,Mehsana,Mahesana,233795,319,38.0
+24,Kadi (SC),AC-024-GJ,Gujarat,Mehsana,Mahesana,233960,322,39.0
+25,Mahesana,AC-025-GJ,Gujarat,Mehsana,Mahesana,234125,325,40.0
+26,Vijapur,AC-026-GJ,Gujarat,Mehsana,Mahesana,234290,328,41.0
+27,Himatnagar,AC-027-GJ,Gujarat,Sabarkantha,Sabarkantha,234455,251,42.0
+28,Idar (SC),AC-028-GJ,Gujarat,Sabarkantha,Sabarkantha,234620,254,43.0
+29,Khedbrahma (ST),AC-029-GJ,Gujarat,Sabarkantha,Sabarkantha,234785,257,44.0
+30,Bhiloda (ST),AC-030-GJ,Gujarat,Aravalli,Sabarkantha,234950,260,15.0
+31,Modasa,AC-031-GJ,Gujarat,Aravalli,Sabarkantha,235115,263,16.0
+32,Bayad,AC-032-GJ,Gujarat,Aravalli,Sabarkantha,235280,266,17.0
+33,Prantij,AC-033-GJ,Gujarat,Sabarkantha,Sabarkantha,235445,269,18.0
+34,Dahegam,AC-034-GJ,Gujarat,Gandhinagar,Ahmedabad East,235610,272,99.0
+35,Gandhinagar South,AC-035-GJ,Gujarat,Gandhinagar,Gandhinagar,235775,275,65.0
+36,Gandhinagar North,AC-036-GJ,Gujarat,Gandhinagar,Gandhinagar,235940,278,66.0
+37,Mansa,AC-037-GJ,Gujarat,Gandhinagar,Mahesana,236105,281,67.0
+38,Kalol (Gandhinagar),AC-038-GJ,Gujarat,Gandhinagar,Gandhinagar,236270,284,68.0
+39,Viramgam,AC-039-GJ,Gujarat,Ahmedabad,Surendranagar,236435,287,91.0
+40,Sanand,AC-040-GJ,Gujarat,Ahmedabad,Gandhinagar,236600,290,92.0
+41,Ghatlodia,AC-041-GJ,Gujarat,Ahmedabad,Gandhinagar,236765,293,93.0
+42,Vejalpur,AC-042-GJ,Gujarat,Ahmedabad,Gandhinagar,236930,296,94.0
+43,Vatva,AC-043-GJ,Gujarat,Ahmedabad,Ahmedabad East,237095,299,95.0
+44,Ellisbridge,AC-044-GJ,Gujarat,Ahmedabad,Ahmedabad West,237260,302,96.0
+45,Naranpura,AC-045-GJ,Gujarat,Ahmedabad,Gandhinagar,237425,305,97.0
+46,Nikol,AC-046-GJ,Gujarat,Ahmedabad,Ahmedabad East,237590,308,98.0
+47,Naroda,AC-047-GJ,Gujarat,Ahmedabad,Ahmedabad East,237755,311,99.0
+48,Thakkarbapa Nagar,AC-048-GJ,Gujarat,Ahmedabad,Ahmedabad East,237920,314,88.0
+49,Bapunagar,AC-049-GJ,Gujarat,Ahmedabad,Ahmedabad East,238085,317,89.0
+50,Amraiwadi,AC-050-GJ,Gujarat,Ahmedabad,Ahmedabad West,238250,320,90.0
+51,Dariapur,AC-051-GJ,Gujarat,Ahmedabad,Ahmedabad West,238415,323,91.0
+52,Jamalpur-Khadia,AC-052-GJ,Gujarat,Ahmedabad,Ahmedabad West,238580,326,92.0
+53,Maninagar,AC-053-GJ,Gujarat,Ahmedabad,Ahmedabad West,238745,329,93.0
+54,Danilimda (SC),AC-054-GJ,Gujarat,Ahmedabad,Ahmedabad West,238910,252,94.0
+55,Sabarmati,AC-055-GJ,Gujarat,Ahmedabad,Gandhinagar,239075,255,95.0
+56,Asarwa (SC),AC-056-GJ,Gujarat,Ahmedabad,Ahmedabad West,239240,258,96.0
+57,Daskroi,AC-057-GJ,Gujarat,Ahmedabad,Kheda,239405,261,97.0
+58,Dholka,AC-058-GJ,Gujarat,Ahmedabad,Kheda,239570,264,98.0
+59,Dhandhuka,AC-059-GJ,Gujarat,Ahmedabad,Surendranagar,239735,267,99.0
+60,Dasada (SC),AC-060-GJ,Gujarat,Surendranagar,Surendranagar,239900,270,15.0
+61,Limbdi,AC-061-GJ,Gujarat,Surendranagar,Surendranagar,240065,273,16.0
+62,Wadhwan,AC-062-GJ,Gujarat,Surendranagar,Surendranagar,240230,276,17.0
+63,Chotila,AC-063-GJ,Gujarat,Surendranagar,Surendranagar,240395,279,18.0
+64,Dhrangadhra,AC-064-GJ,Gujarat,Surendranagar,Surendranagar,240560,282,19.0
+65,Morbi,AC-065-GJ,Gujarat,Morbi,Kachchh,240725,285,20.0
+66,Tankara,AC-066-GJ,Gujarat,Morbi,Rajkot,240890,288,21.0
+67,Wankaner,AC-067-GJ,Gujarat,Morbi,Rajkot,241055,291,22.0
+68,Rajkot East,AC-068-GJ,Gujarat,Rajkot,Rajkot,241220,294,98.0
+69,Rajkot West,AC-069-GJ,Gujarat,Rajkot,Rajkot,241385,297,99.0
+70,Rajkot South,AC-070-GJ,Gujarat,Rajkot,Rajkot,241550,300,65.0
+71,Rajkot Rural (SC),AC-071-GJ,Gujarat,Rajkot,Rajkot,241715,303,66.0
+72,Jasdan,AC-072-GJ,Gujarat,Rajkot,Rajkot,241880,306,67.0
+73,Gondal,AC-073-GJ,Gujarat,Rajkot,Porbandar,242045,309,68.0
+74,Jetpur,AC-074-GJ,Gujarat,Rajkot,Porbandar,242210,312,69.0
+75,Dhoraji,AC-075-GJ,Gujarat,Rajkot,Porbandar,242375,315,70.0
+76,Kalavad (SC),AC-076-GJ,Gujarat,Jamnagar,Jamnagar,242540,318,31.0
+77,Jamnagar Rural,AC-077-GJ,Gujarat,Jamnagar,Jamnagar,242705,321,32.0
+78,Jamnagar North,AC-078-GJ,Gujarat,Jamnagar,Jamnagar,242870,324,73.0
+79,Jamnagar South,AC-079-GJ,Gujarat,Jamnagar,Jamnagar,243035,327,74.0
+80,Jamjodhpur,AC-080-GJ,Gujarat,Jamnagar,Jamnagar,243200,250,35.0
+81,Khambhalia,AC-081-GJ,Gujarat,Devbhumi Dwarka,Jamnagar,243365,253,36.0
+82,Dwarka,AC-082-GJ,Gujarat,Devbhumi Dwarka,Jamnagar,243530,256,37.0
+83,Porbandar,AC-083-GJ,Gujarat,Porbandar,Porbandar,243695,259,38.0
+84,Kutiyana,AC-084-GJ,Gujarat,Porbandar,Porbandar,243860,262,39.0
+85,Manavadar,AC-085-GJ,Gujarat,Junagadh,Porbandar,244025,265,40.0
+86,Junagadh,AC-086-GJ,Gujarat,Junagadh,Junagadh,244190,268,41.0
+87,Visavadar,AC-087-GJ,Gujarat,Junagadh,Junagadh,244355,271,42.0
+88,Keshod,AC-088-GJ,Gujarat,Junagadh,Junagadh,244520,274,43.0
+89,Mangrol (Junagadh),AC-089-GJ,Gujarat,Junagadh,Junagadh,244685,277,44.0
+90,Somnath,AC-090-GJ,Gujarat,Gir Somnath,Junagadh,244850,280,15.0
+91,Talala,AC-091-GJ,Gujarat,Gir Somnath,Junagadh,245015,283,16.0
+92,Kodinar (SC),AC-092-GJ,Gujarat,Gir Somnath,Junagadh,245180,286,17.0
+93,Una,AC-093-GJ,Gujarat,Gir Somnath,Junagadh,245345,289,18.0
+94,Dhari,AC-094-GJ,Gujarat,Amreli,Amreli,245510,292,19.0
+95,Amreli,AC-095-GJ,Gujarat,Amreli,Amreli,245675,295,20.0
+96,Lathi,AC-096-GJ,Gujarat,Amreli,Amreli,245840,298,21.0
+97,Savarkundla,AC-097-GJ,Gujarat,Amreli,Amreli,246005,301,22.0
+98,Rajula,AC-098-GJ,Gujarat,Amreli,Amreli,246170,304,23.0
+99,Mahuva (Bhavnagar),AC-099-GJ,Gujarat,Bhavnagar,Amreli,246335,307,24.0
+100,Talaja,AC-100-GJ,Gujarat,Bhavnagar,Bhavnagar,246500,310,25.0
+101,Gariadhar,AC-101-GJ,Gujarat,Bhavnagar,Amreli,246665,313,26.0
+102,Palitana,AC-102-GJ,Gujarat,Bhavnagar,Bhavnagar,246830,316,27.0
+103,Bhavnagar Rural,AC-103-GJ,Gujarat,Bhavnagar,Bhavnagar,246995,319,28.0
+104,Bhavnagar East,AC-104-GJ,Gujarat,Bhavnagar,Bhavnagar,247160,322,99.0
+105,Bhavnagar West,AC-105-GJ,Gujarat,Bhavnagar,Bhavnagar,247325,325,65.0
+106,Gadhada (SC),AC-106-GJ,Gujarat,Botad,Bhavnagar,247490,328,31.0
+107,Botad,AC-107-GJ,Gujarat,Botad,Bhavnagar,247655,251,32.0
+108,Khambhat,AC-108-GJ,Gujarat,Anand,Anand,247820,254,33.0
+109,Borsad,AC-109-GJ,Gujarat,Anand,Anand,247985,257,34.0
+110,Anklav,AC-110-GJ,Gujarat,Anand,Anand,248150,260,35.0
+111,Umreth,AC-111-GJ,Gujarat,Anand,Anand,248315,263,36.0
+112,Anand,AC-112-GJ,Gujarat,Anand,Anand,248480,266,37.0
+113,Petlad,AC-113-GJ,Gujarat,Anand,Anand,248645,269,38.0
+114,Sohitra,AC-114-GJ,Gujarat,Anand,Anand,248810,272,39.0
+115,Matar,AC-115-GJ,Gujarat,Kheda,Kheda,248975,275,40.0
+116,Nadiad,AC-116-GJ,Gujarat,Kheda,Kheda,249140,278,41.0
+117,Mehmedabad,AC-117-GJ,Gujarat,Kheda,Kheda,249305,281,42.0
+118,Mahudha,AC-118-GJ,Gujarat,Kheda,Kheda,249470,284,43.0
+119,Thasra,AC-119-GJ,Gujarat,Kheda,Panchmahal,249635,287,44.0
+120,Kapadvanj,AC-120-GJ,Gujarat,Kheda,Kheda,249800,290,15.0
+121,Balasinor,AC-121-GJ,Gujarat,Mahisagar,Panchmahal,249965,293,16.0
+122,Lunawada,AC-122-GJ,Gujarat,Mahisagar,Panchmahal,250130,296,17.0
+123,Santrampur (ST),AC-123-GJ,Gujarat,Mahisagar,Dahod,250295,299,18.0
+124,Shehra,AC-124-GJ,Gujarat,Panchmahal,Panchmahal,250460,302,19.0
+125,Morva Hadaf (ST),AC-125-GJ,Gujarat,Panchmahal,Dahod,250625,305,20.0
+126,Godhra,AC-126-GJ,Gujarat,Panchmahal,Panchmahal,250790,308,21.0
+127,Kalol (Panchmahal),AC-127-GJ,Gujarat,Panchmahal,Panchmahal,250955,311,22.0
+128,Halol,AC-128-GJ,Gujarat,Panchmahal,Panchmahal,251120,314,23.0
+129,Fatepura (ST),AC-129-GJ,Gujarat,Dahod,Dahod,251285,317,24.0
+130,Jhalod (ST),AC-130-GJ,Gujarat,Dahod,Dahod,251450,320,25.0
+131,Limkheda (ST),AC-131-GJ,Gujarat,Dahod,Dahod,251615,323,26.0
+132,Dahod (ST),AC-132-GJ,Gujarat,Dahod,Dahod,251780,326,27.0
+133,Garbada (ST),AC-133-GJ,Gujarat,Dahod,Dahod,251945,329,28.0
+134,Devgadhbaria,AC-134-GJ,Gujarat,Dahod,Dahod,252110,252,29.0
+135,Savli,AC-135-GJ,Gujarat,Vadodara,Vadodara,252275,255,95.0
+136,Vaghodia,AC-136-GJ,Gujarat,Vadodara,Vadodara,252440,258,96.0
+137,Chhota Udaipur (ST),AC-137-GJ,Gujarat,Chhota Udaipur,Chhota Udaipur,252605,261,32.0
+138,Jetpur (Chhota Udaipur) (ST),AC-138-GJ,Gujarat,Chhota Udaipur,Chhota Udaipur,252770,264,33.0
+139,Sankheda (ST),AC-139-GJ,Gujarat,Chhota Udaipur,Chhota Udaipur,252935,267,34.0
+140,Dabhoi,AC-140-GJ,Gujarat,Vadodara,Chhota Udaipur,253100,270,65.0
+141,Vadodara City (SC),AC-141-GJ,Gujarat,Vadodara,Vadodara,253265,273,66.0
+142,Sayajigunj,AC-142-GJ,Gujarat,Vadodara,Vadodara,253430,276,67.0
+143,Akota,AC-143-GJ,Gujarat,Vadodara,Vadodara,253595,279,68.0
+144,Raopura,AC-144-GJ,Gujarat,Vadodara,Vadodara,253760,282,69.0
+145,Manjalpur,AC-145-GJ,Gujarat,Vadodara,Vadodara,253925,285,70.0
+146,Padra,AC-146-GJ,Gujarat,Vadodara,Chhota Udaipur,254090,288,71.0
+147,Karjan,AC-147-GJ,Gujarat,Vadodara,Chhota Udaipur,254255,291,72.0
+148,Nandod (ST),AC-148-GJ,Gujarat,Narmada,Chhota Udaipur,254420,294,43.0
+149,Dediapada (ST),AC-149-GJ,Gujarat,Narmada,Bharuch,254585,297,44.0
+150,Jambusar,AC-150-GJ,Gujarat,Bharuch,Bharuch,254750,300,15.0
+151,Vagra,AC-151-GJ,Gujarat,Bharuch,Bharuch,254915,303,16.0
+152,Jhagadia (ST),AC-152-GJ,Gujarat,Bharuch,Bharuch,255080,306,17.0
+153,Bharuch,AC-153-GJ,Gujarat,Bharuch,Bharuch,255245,309,18.0
+154,Ankleshwar,AC-154-GJ,Gujarat,Bharuch,Bharuch,255410,312,19.0
+155,Olpad,AC-155-GJ,Gujarat,Surat,Navsari,255575,315,99.0
+156,Mangrol (Surat) (ST),AC-156-GJ,Gujarat,Surat,Bardoli,255740,318,88.0
+157,Mandvi (Surat) (ST),AC-157-GJ,Gujarat,Surat,Bardoli,255905,321,89.0
+158,Kamrej,AC-158-GJ,Gujarat,Surat,Bardoli,256070,324,90.0
+159,Surat East,AC-159-GJ,Gujarat,Surat,Surat,256235,327,91.0
+160,Surat North,AC-160-GJ,Gujarat,Surat,Surat,256400,250,92.0
+161,Varachha Road,AC-161-GJ,Gujarat,Surat,Surat,256565,253,93.0
+162,Karanj,AC-162-GJ,Gujarat,Surat,Surat,256730,256,94.0
+163,Limbayat,AC-163-GJ,Gujarat,Surat,Surat,256895,259,95.0
+164,Udhna,AC-164-GJ,Gujarat,Surat,Surat,257060,262,96.0
+165,Majura,AC-165-GJ,Gujarat,Surat,Surat,257225,265,97.0
+166,Katargam,AC-166-GJ,Gujarat,Surat,Surat,257390,268,98.0
+167,Surat West,AC-167-GJ,Gujarat,Surat,Surat,257555,271,99.0
+168,Choryasi,AC-168-GJ,Gujarat,Surat,Navsari,257720,274,88.0
+169,Bardoli (SC),AC-169-GJ,Gujarat,Surat,Bardoli,257885,277,89.0
+170,Mahuva (Surat) (ST),AC-170-GJ,Gujarat,Surat,Bardoli,258050,280,90.0
+171,Vyara (ST),AC-171-GJ,Gujarat,Tapi,Bardoli,258215,283,36.0
+172,Nizar (ST),AC-172-GJ,Gujarat,Tapi,Bardoli,258380,286,37.0
+173,Dangs (ST),AC-173-GJ,Gujarat,Dang,Valsad,258545,289,38.0
+174,Jalalpore,AC-174-GJ,Gujarat,Navsari,Navsari,258710,292,39.0
+175,Navsari,AC-175-GJ,Gujarat,Navsari,Navsari,258875,295,40.0
+176,Gandevi (ST),AC-176-GJ,Gujarat,Navsari,Navsari,259040,298,41.0
+177,Bansda (ST),AC-177-GJ,Gujarat,Navsari,Valsad,259205,301,42.0
+178,Dharampur (ST),AC-178-GJ,Gujarat,Valsad,Valsad,259370,304,43.0
+179,Valsad,AC-179-GJ,Gujarat,Valsad,Valsad,259535,307,44.0
+180,Pardi,AC-180-GJ,Gujarat,Valsad,Valsad,259700,310,15.0
+181,Kaprada (ST),AC-181-GJ,Gujarat,Valsad,Valsad,259865,313,16.0
+182,Umbergaon (ST),AC-182-GJ,Gujarat,Valsad,Valsad,260030,316,17.0

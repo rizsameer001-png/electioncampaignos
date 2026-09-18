@@ -1,0 +1,82 @@
+ac_number,ac_name,ac_code,state_name,district_name,pc_name,total_electors,total_booths,urban_pct
+1,Rajmahal,AC-01-JH,Jharkhand,Sahibgunj,Rajmahal,180410,193,11.0
+2,Borio (ST),AC-02-JH,Jharkhand,Sahibgunj,Rajmahal,180820,196,12.0
+3,Barhait (ST),AC-03-JH,Jharkhand,Sahibgunj,Rajmahal,181230,199,13.0
+4,Litipara (ST),AC-04-JH,Jharkhand,Pakur,Rajmahal,181640,202,14.0
+5,Pakur,AC-05-JH,Jharkhand,Pakur,Rajmahal,182050,205,15.0
+6,Maheshpur (ST),AC-06-JH,Jharkhand,Pakur,Rajmahal,182460,208,16.0
+7,Sikaripara (ST),AC-07-JH,Jharkhand,Dumka,Dumka,182870,211,17.0
+8,Nala,AC-08-JH,Jharkhand,Jamtara,Dumka,183280,214,18.0
+9,Jamtara,AC-09-JH,Jharkhand,Jamtara,Dumka,183690,217,19.0
+10,Dumka (ST),AC-10-JH,Jharkhand,Dumka,Dumka,184100,220,20.0
+11,Jama (ST),AC-11-JH,Jharkhand,Dumka,Dumka,184510,223,21.0
+12,Jarmundi,AC-12-JH,Jharkhand,Dumka,Dumka,184920,226,22.0
+13,Madhupur,AC-13-JH,Jharkhand,Deoghar,Godda,185330,229,23.0
+14,Sarath,AC-14-JH,Jharkhand,Deoghar,Dumka,185740,232,24.0
+15,Deoghar (SC),AC-15-JH,Jharkhand,Deoghar,Godda,186150,235,25.0
+16,Poreyahat,AC-16-JH,Jharkhand,Godda,Godda,186560,238,26.0
+17,Godda,AC-17-JH,Jharkhand,Godda,Godda,186970,191,27.0
+18,Mahagama,AC-18-JH,Jharkhand,Godda,Godda,187380,194,28.0
+19,Kodarma,AC-19-JH,Jharkhand,Koderma,Kodarma,187790,197,29.0
+20,Barkatha,AC-20-JH,Jharkhand,Hazaribagh,Kodarma,188200,200,10.0
+21,Barhi,AC-21-JH,Jharkhand,Hazaribagh,Hazaribagh,188610,203,11.0
+22,Barkagaon,AC-22-JH,Jharkhand,Hazaribagh,Hazaribagh,189020,206,12.0
+23,Hazaribagh,AC-23-JH,Jharkhand,Hazaribagh,Hazaribagh,189430,209,13.0
+24,Simaria (SC),AC-24-JH,Jharkhand,Chatra,Chatra,189840,212,14.0
+25,Chatra,AC-25-JH,Jharkhand,Chatra,Chatra,190250,215,15.0
+26,Dhanwar,AC-26-JH,Jharkhand,Giridih,Kodarma,190660,218,16.0
+27,Bagodar,AC-27-JH,Jharkhand,Giridih,Giridih,191070,221,17.0
+28,Jamua (SC),AC-28-JH,Jharkhand,Giridih,Kodarma,191480,224,18.0
+29,Gandey,AC-29-JH,Jharkhand,Giridih,Giridih,191890,227,19.0
+30,Giridih,AC-30-JH,Jharkhand,Giridih,Giridih,192300,230,20.0
+31,Dumri,AC-31-JH,Jharkhand,Giridih,Giridih,192710,233,21.0
+32,Bermo,AC-32-JH,Jharkhand,Bokaro,Giridih,193120,236,82.0
+33,Bokaro,AC-33-JH,Jharkhand,Bokaro,Dhanbad,193530,239,83.0
+34,Chandankiyari (SC),AC-34-JH,Jharkhand,Bokaro,Dhanbad,193940,192,84.0
+35,Sindri,AC-35-JH,Jharkhand,Dhanbad,Dhanbad,194350,195,50.0
+36,Nirsa,AC-36-JH,Jharkhand,Dhanbad,Dhanbad,194760,198,51.0
+37,Dhanbad,AC-37-JH,Jharkhand,Dhanbad,Dhanbad,195170,201,52.0
+38,Jharia,AC-38-JH,Jharkhand,Dhanbad,Dhanbad,195580,204,53.0
+39,Tundi,AC-39-JH,Jharkhand,Dhanbad,Giridih,195990,207,54.0
+40,Baghmara,AC-40-JH,Jharkhand,Dhanbad,Dhanbad,196400,210,55.0
+41,Baharagora,AC-41-JH,Jharkhand,East Singhbhum,Jamshedpur,196810,213,56.0
+42,Ghatsila (ST),AC-42-JH,Jharkhand,East Singhbhum,Jamshedpur,197220,216,57.0
+43,Potka (ST),AC-43-JH,Jharkhand,East Singhbhum,Jamshedpur,197630,219,58.0
+44,Jugsalai (SC),AC-44-JH,Jharkhand,East Singhbhum,Jamshedpur,198040,222,59.0
+45,Jamshedpur East,AC-45-JH,Jharkhand,East Singhbhum,Jamshedpur,198450,225,60.0
+46,Jamshedpur West,AC-46-JH,Jharkhand,East Singhbhum,Jamshedpur,198860,228,61.0
+47,Ichagarh,AC-47-JH,Jharkhand,Seraikela Kharsawan,Ranchi,199270,231,17.0
+48,Seraikela (ST),AC-48-JH,Jharkhand,Seraikela Kharsawan,Singhbhum,199680,234,18.0
+49,Kharsawan (ST),AC-49-JH,Jharkhand,Seraikela Kharsawan,Singhbhum,200090,237,19.0
+50,Tamku (ST),AC-50-JH,Jharkhand,West Singhbhum,Singhbhum,200500,190,20.0
+51,Chaibasa (ST),AC-51-JH,Jharkhand,West Singhbhum,Singhbhum,200910,193,21.0
+52,Majhgaon (ST),AC-52-JH,Jharkhand,West Singhbhum,Singhbhum,201320,196,22.0
+53,Jaganathpur (ST),AC-53-JH,Jharkhand,West Singhbhum,Singhbhum,201730,199,23.0
+54,Manoharpur (ST),AC-54-JH,Jharkhand,West Singhbhum,Singhbhum,202140,202,24.0
+55,Chakradharpur (ST),AC-55-JH,Jharkhand,West Singhbhum,Singhbhum,202550,205,25.0
+56,Khararsawan,AC-56-JH,Jharkhand,Khunti,Khunti,202960,208,26.0
+57,Khunti (ST),AC-57-JH,Jharkhand,Khunti,Khunti,203370,211,27.0
+58,Silli,AC-58-JH,Jharkhand,Ranchi,Ranchi,203780,214,73.0
+59,Khijri (ST),AC-59-JH,Jharkhand,Ranchi,Ranchi,204190,217,74.0
+60,Ranchi,AC-60-JH,Jharkhand,Ranchi,Ranchi,204600,220,75.0
+61,Hatia,AC-61-JH,Jharkhand,Ranchi,Ranchi,205010,223,76.0
+62,Kanke (SC),AC-62-JH,Jharkhand,Ranchi,Ranchi,205420,226,77.0
+63,Mandar (ST),AC-63-JH,Jharkhand,Ranchi,Lohardaga,205830,229,78.0
+64,Sisai (ST),AC-64-JH,Jharkhand,Gumla,Lohardaga,206240,232,14.0
+65,Gumla (ST),AC-65-JH,Jharkhand,Gumla,Lohardaga,206650,235,15.0
+66,Bishunpur (ST),AC-66-JH,Jharkhand,Gumla,Lohardaga,207060,238,16.0
+67,Simdega (ST),AC-67-JH,Jharkhand,Simdega,Khunti,207470,191,17.0
+68,Kolebira (ST),AC-68-JH,Jharkhand,Simdega,Khunti,207880,194,18.0
+69,Lohardaga (ST),AC-69-JH,Jharkhand,Lohardaga,Lohardaga,208290,197,19.0
+70,Manika (ST),AC-70-JH,Jharkhand,Latehar,Chatra,208700,200,20.0
+71,Latehar (SC),AC-71-JH,Jharkhand,Latehar,Chatra,209110,203,21.0
+72,Panki,AC-72-JH,Jharkhand,Palamu,Palamu,209520,206,22.0
+73,Daltonganj,AC-73-JH,Jharkhand,Palamu,Palamu,209930,209,23.0
+74,Bishrampur,AC-74-JH,Jharkhand,Palamu,Palamu,210340,212,24.0
+75,Chhatarpur (SC),AC-75-JH,Jharkhand,Palamu,Palamu,210750,215,25.0
+76,Hussainabad,AC-76-JH,Jharkhand,Palamu,Palamu,211160,218,26.0
+77,Garhwa,AC-77-JH,Jharkhand,Garhwa,Palamu,211570,221,27.0
+78,Bhawanathpur,AC-78-JH,Jharkhand,Garhwa,Palamu,211980,224,28.0
+79,Manika,AC-79-JH,Jharkhand,Latehar,Chatra,212390,227,29.0
+80,Torpa,AC-80-JH,Jharkhand,Khunti,Khunti,212800,230,10.0
+81,Kolebira,AC-81-JH,Jharkhand,Simdega,Khunti,213210,233,11.0

@@ -1,0 +1,71 @@
+ac_number,ac_name,ac_code,state_name,district_name,pc_name,total_electors,total_booths,urban_pct
+1,Purola (SC),AC-01-UK,Uttarakhand,Uttarkashi,Tehri Garhwal,110450,143,11.0
+2,Yamunotri,AC-02-UK,Uttarakhand,Uttarkashi,Tehri Garhwal,110900,146,12.0
+3,Gangotri,AC-03-UK,Uttarakhand,Uttarkashi,Tehri Garhwal,111350,149,13.0
+4,Badrinath,AC-04-UK,Uttarakhand,Chamoli,Garhwal,111800,152,14.0
+5,Tharali (SC),AC-05-UK,Uttarakhand,Chamoli,Garhwal,112250,155,15.0
+6,Karnaprayag,AC-06-UK,Uttarakhand,Chamoli,Garhwal,112700,158,16.0
+7,Kedarnath,AC-07-UK,Uttarakhand,Rudraprayag,Garhwal,113150,161,17.0
+8,Rudraprayag,AC-08-UK,Uttarakhand,Rudraprayag,Garhwal,113600,164,18.0
+9,Ghansali (SC),AC-09-UK,Uttarakhand,Tehri Garhwal,Tehri Garhwal,114050,167,19.0
+10,Devprayag,AC-10-UK,Uttarakhand,Tehri Garhwal,Tehri Garhwal,114500,170,20.0
+11,Narendranagar,AC-11-UK,Uttarakhand,Tehri Garhwal,Tehri Garhwal,114950,173,21.0
+12,Pratapnagar,AC-12-UK,Uttarakhand,Tehri Garhwal,Tehri Garhwal,115400,176,22.0
+13,Tehri,AC-13-UK,Uttarakhand,Tehri Garhwal,Tehri Garhwal,115850,179,23.0
+14,Dhanaulti,AC-14-UK,Uttarakhand,Tehri Garhwal,Tehri Garhwal,116300,182,24.0
+15,Chakrata (ST),AC-15-UK,Uttarakhand,Dehradun,Tehri Garhwal,116750,140,80.0
+16,Vikasnagar,AC-16-UK,Uttarakhand,Dehradun,Tehri Garhwal,117200,143,81.0
+17,Sahaspur,AC-17-UK,Uttarakhand,Dehradun,Tehri Garhwal,117650,146,82.0
+18,Dharampur,AC-18-UK,Uttarakhand,Dehradun,Tehri Garhwal,118100,149,83.0
+19,Raipur,AC-19-UK,Uttarakhand,Dehradun,Tehri Garhwal,118550,152,84.0
+20,Rajpur Road (SC),AC-20-UK,Uttarakhand,Dehradun,Tehri Garhwal,119000,155,85.0
+21,Dehradun Cantt,AC-21-UK,Uttarakhand,Dehradun,Tehri Garhwal,119450,158,86.0
+22,Mussoorie,AC-22-UK,Uttarakhand,Dehradun,Tehri Garhwal,119900,161,87.0
+23,Doiwala,AC-23-UK,Uttarakhand,Dehradun,Hardwar,120350,164,88.0
+24,Rishikesh,AC-24-UK,Uttarakhand,Dehradun,Hardwar,120800,167,89.0
+25,Haridwar,AC-25-UK,Uttarakhand,Haridwar,Hardwar,121250,170,65.0
+26,Bhel Ranipur,AC-26-UK,Uttarakhand,Haridwar,Hardwar,121700,173,16.0
+27,Jwalapur (SC),AC-27-UK,Uttarakhand,Haridwar,Hardwar,122150,176,17.0
+28,Bhagwanpur (SC),AC-28-UK,Uttarakhand,Haridwar,Hardwar,122600,179,18.0
+29,Jhabreda (SC),AC-29-UK,Uttarakhand,Haridwar,Hardwar,123050,182,19.0
+30,Pirankaliyar,AC-30-UK,Uttarakhand,Haridwar,Hardwar,123500,140,20.0
+31,Roorkee,AC-31-UK,Uttarakhand,Haridwar,Hardwar,123950,143,71.0
+32,Khanpur,AC-32-UK,Uttarakhand,Haridwar,Hardwar,124400,146,22.0
+33,Manglaur,AC-33-UK,Uttarakhand,Haridwar,Hardwar,124850,149,23.0
+34,Laksar,AC-34-UK,Uttarakhand,Haridwar,Hardwar,125300,152,24.0
+35,Haridwar Rural,AC-35-UK,Uttarakhand,Haridwar,Hardwar,125750,155,25.0
+36,Yamkeshwar,AC-36-UK,Uttarakhand,Pauri Garhwal,Garhwal,126200,158,26.0
+37,Pauri (SC),AC-37-UK,Uttarakhand,Pauri Garhwal,Garhwal,126650,161,27.0
+38,Srinagar,AC-38-UK,Uttarakhand,Pauri Garhwal,Garhwal,127100,164,28.0
+39,Chaubattakhal,AC-39-UK,Uttarakhand,Pauri Garhwal,Garhwal,127550,167,29.0
+40,Lansdowne,AC-40-UK,Uttarakhand,Pauri Garhwal,Garhwal,128000,170,10.0
+41,Kotdwar,AC-41-UK,Uttarakhand,Pauri Garhwal,Garhwal,128450,173,11.0
+42,Dharchula,AC-42-UK,Uttarakhand,Pithoragarh,Almora,128900,176,12.0
+43,Didihat,AC-43-UK,Uttarakhand,Pithoragarh,Almora,129350,179,13.0
+44,Pithoragarh,AC-44-UK,Uttarakhand,Pithoragarh,Almora,129800,182,14.0
+45,Gangolihat (SC),AC-45-UK,Uttarakhand,Pithoragarh,Almora,130250,140,15.0
+46,Kapurkot,AC-46-UK,Uttarakhand,Bageshwar,Almora,130700,143,16.0
+47,Bageshwar (SC),AC-47-UK,Uttarakhand,Bageshwar,Almora,131150,146,17.0
+48,Dwarahat,AC-48-UK,Uttarakhand,Almora,Almora,131600,149,18.0
+49,Salt,AC-49-UK,Uttarakhand,Almora,Almora,132050,152,19.0
+50,Ranikhet,AC-50-UK,Uttarakhand,Almora,Almora,132500,155,20.0
+51,Someshwar (SC),AC-51-UK,Uttarakhand,Almora,Almora,132950,158,21.0
+52,Almora,AC-52-UK,Uttarakhand,Almora,Almora,133400,161,22.0
+53,Jagdeshwar,AC-53-UK,Uttarakhand,Almora,Almora,133850,164,23.0
+54,Lohaghat,AC-54-UK,Uttarakhand,Champawat,Almora,134300,167,24.0
+55,Champawat,AC-55-UK,Uttarakhand,Champawat,Almora,134750,170,25.0
+56,Lalkuan,AC-56-UK,Uttarakhand,Nainital,Nainital-Udhamsingh Nagar,135200,173,26.0
+57,Bhimtal,AC-57-UK,Uttarakhand,Nainital,Nainital-Udhamsingh Nagar,135650,176,27.0
+58,Nainital (SC),AC-58-UK,Uttarakhand,Nainital,Nainital-Udhamsingh Nagar,136100,179,28.0
+59,Haldwani,AC-59-UK,Uttarakhand,Nainital,Nainital-Udhamsingh Nagar,136550,182,74.0
+60,Kaladhungi,AC-60-UK,Uttarakhand,Nainital,Nainital-Udhamsingh Nagar,137000,140,10.0
+61,Ramnagar,AC-61-UK,Uttarakhand,Nainital,Nainital-Udhamsingh Nagar,137450,143,11.0
+62,Jaspur,AC-62-UK,Uttarakhand,Udham Singh Nagar,Nainital-Udhamsingh Nagar,137900,146,12.0
+63,Kashipur,AC-63-UK,Uttarakhand,Udham Singh Nagar,Nainital-Udhamsingh Nagar,138350,149,78.0
+64,Bazpur (SC),AC-64-UK,Uttarakhand,Udham Singh Nagar,Nainital-Udhamsingh Nagar,138800,152,14.0
+65,Gadarpur,AC-65-UK,Uttarakhand,Udham Singh Nagar,Nainital-Udhamsingh Nagar,139250,155,15.0
+66,Rudrapur,AC-66-UK,Uttarakhand,Udham Singh Nagar,Nainital-Udhamsingh Nagar,139700,158,81.0
+67,Kichha,AC-67-UK,Uttarakhand,Udham Singh Nagar,Nainital-Udhamsingh Nagar,140150,161,17.0
+68,Sitarganj,AC-68-UK,Uttarakhand,Udham Singh Nagar,Nainital-Udhamsingh Nagar,140600,164,18.0
+69,Nanakmatta (ST),AC-69-UK,Uttarakhand,Udham Singh Nagar,Nainital-Udhamsingh Nagar,141050,167,19.0
+70,Khatima,AC-70-UK,Uttarakhand,Udham Singh Nagar,Nainital-Udhamsingh Nagar,141500,170,20.0

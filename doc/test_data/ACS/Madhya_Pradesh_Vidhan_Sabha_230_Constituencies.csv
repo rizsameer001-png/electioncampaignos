@@ -1,0 +1,231 @@
+ac_number,ac_name,ac_code,state_name,district_name,pc_name,total_electors,total_booths,urban_pct
+1,Sheopur,AC-001-MP,Madhya Pradesh,Sheopur,Morena (PC-01),245000,265,18.2
+2,Vijaypur,AC-002-MP,Madhya Pradesh,Sheopur,Morena (PC-01),245000,265,18.2
+3,Sabalgarh,AC-003-MP,Madhya Pradesh,Morena,Morena (PC-01),245000,265,18.2
+4,Joura,AC-004-MP,Madhya Pradesh,Morena,Morena (PC-01),245000,265,18.2
+5,Sumawali,AC-005-MP,Madhya Pradesh,Morena,Morena (PC-01),245000,265,18.2
+6,Morena,AC-006-MP,Madhya Pradesh,Morena,Morena (PC-01),245000,265,18.2
+7,Dimani,AC-007-MP,Madhya Pradesh,Morena,Morena (PC-01),245000,265,18.2
+8,Ambah (SC),AC-008-MP,Madhya Pradesh,Morena,Morena (PC-01),245000,265,18.2
+9,Ater,AC-009-MP,Madhya Pradesh,Bhind,Bhind (PC-02),245000,265,18.2
+10,Bhind,AC-010-MP,Madhya Pradesh,Bhind,Bhind (PC-02),245000,265,18.2
+11,Lhar,AC-011-MP,Madhya Pradesh,Bhind,Bhind (PC-02),245000,265,18.2
+12,Mehgaon,AC-012-MP,Madhya Pradesh,Bhind,Bhind (PC-02),245000,265,18.2
+13,Gohad (SC),AC-013-MP,Madhya Pradesh,Bhind,Bhind (PC-02),245000,265,18.2
+14,Gwalior Rural,AC-014-MP,Madhya Pradesh,Gwalior,Gwalior (PC-03),245000,265,18.2
+15,Gwalior,AC-015-MP,Madhya Pradesh,Gwalior,Gwalior (PC-03),245000,265,18.2
+16,Gwalior East,AC-016-MP,Madhya Pradesh,Gwalior,Gwalior (PC-03),245000,265,18.2
+17,Gwalior South,AC-017-MP,Madhya Pradesh,Gwalior,Gwalior (PC-03),245000,265,18.2
+18,Bhantarwar,AC-018-MP,Madhya Pradesh,Gwalior,Gwalior (PC-03),245000,265,18.2
+19,Dabra (SC),AC-019-MP,Madhya Pradesh,Gwalior,Gwalior (PC-03),245000,265,18.2
+20,Sewda,AC-020-MP,Madhya Pradesh,Datia,Bhind (PC-02),245000,265,18.2
+21,Bhander (SC),AC-021-MP,Madhya Pradesh,Datia,Bhind (PC-02),245000,265,18.2
+22,Datia,AC-022-MP,Madhya Pradesh,Datia,Bhind (PC-02),245000,265,18.2
+23,Karera (SC),AC-023-MP,Madhya Pradesh,Shivpuri,Guna (PC-04),245000,265,18.2
+24,Pohari,AC-024-MP,Madhya Pradesh,Shivpuri,Guna (PC-04),245000,265,18.2
+25,Shivpuri,AC-025-MP,Madhya Pradesh,Shivpuri,Guna (PC-04),245000,265,18.2
+26,Pichhore,AC-026-MP,Madhya Pradesh,Shivpuri,Guna (PC-04),245000,265,18.2
+27,Kolaras,AC-027-MP,Madhya Pradesh,Shivpuri,Guna (PC-04),245000,265,18.2
+28,Bamori,AC-028-MP,Madhya Pradesh,Guna,Guna (PC-04),245000,265,18.2
+29,Guna (SC),AC-029-MP,Madhya Pradesh,Guna,Guna (PC-04),245000,265,18.2
+30,Chachoura,AC-030-MP,Madhya Pradesh,Guna,Rajgarh (PC-20),245000,265,18.2
+31,Raghogarh,AC-031-MP,Madhya Pradesh,Guna,Rajgarh (PC-20),245000,265,18.2
+32,Ashok Nagar (SC),AC-032-MP,Madhya Pradesh,Ashoknagar,Guna (PC-04),245000,265,18.2
+33,Chanderi,AC-033-MP,Madhya Pradesh,Ashoknagar,Guna (PC-04),245000,265,18.2
+34,Mungaoli,AC-034-MP,Madhya Pradesh,Ashoknagar,Guna (PC-04),245000,265,18.2
+35,Bina (SC),AC-035-MP,Madhya Pradesh,Sagar,Sagar (PC-05),245000,265,18.2
+36,Khurai,AC-036-MP,Madhya Pradesh,Sagar,Sagar (PC-05),245000,265,18.2
+37,Surkhi,AC-037-MP,Madhya Pradesh,Sagar,Sagar (PC-05),245000,265,18.2
+38,Deori,AC-038-MP,Madhya Pradesh,Sagar,Damoh (PC-07),245000,265,18.2
+39,Rehli,AC-039-MP,Madhya Pradesh,Sagar,Damoh (PC-07),245000,265,18.2
+40,Naryavali (SC),AC-040-MP,Madhya Pradesh,Sagar,Sagar (PC-05),245000,265,18.2
+41,Sagar,AC-041-MP,Madhya Pradesh,Sagar,Sagar (PC-05),245000,265,18.2
+42,Banda,AC-042-MP,Madhya Pradesh,Sagar,Damoh (PC-07),245000,265,18.2
+43,Tikamgarh,AC-043-MP,Madhya Pradesh,Tikamgarh,Tikamgarh (PC-06),245000,265,18.2
+44,Jatara (SC),AC-044-MP,Madhya Pradesh,Tikamgarh,Tikamgarh (PC-06),245000,265,18.2
+45,Prithvipur,AC-045-MP,Madhya Pradesh,Niwari,Tikamgarh (PC-06),245000,265,18.2
+46,Niwari,AC-046-MP,Madhya Pradesh,Niwari,Tikamgarh (PC-06),245000,265,18.2
+47,Khargapur,AC-047-MP,Madhya Pradesh,Tikamgarh,Tikamgarh (PC-06),245000,265,18.2
+48,Maharajpur,AC-048-MP,Madhya Pradesh,Chhatarpur,Tikamgarh (PC-06),245000,265,18.2
+49,Chhatarpur,AC-049-MP,Madhya Pradesh,Chhatarpur,Tikamgarh (PC-06),245000,265,18.2
+50,Bijawar,AC-050-MP,Madhya Pradesh,Chhatarpur,Damoh (PC-07),245000,265,18.2
+51,Malhara,AC-051-MP,Madhya Pradesh,Chhatarpur,Damoh (PC-07),245000,265,18.2
+52,Pathariya,AC-052-MP,Madhya Pradesh,Damoh,Damoh (PC-07),245000,265,18.2
+53,Damoh,AC-053-MP,Madhya Pradesh,Damoh,Damoh (PC-07),245000,265,18.2
+54,Jabera,AC-054-MP,Madhya Pradesh,Damoh,Damoh (PC-07),245000,265,18.2
+55,Hatta (SC),AC-055-MP,Madhya Pradesh,Damoh,Damoh (PC-07),245000,265,18.2
+56,Panna,AC-056-MP,Madhya Pradesh,Panna,Khajuraho (PC-08),245000,265,18.2
+57,Gunnaor (SC),AC-057-MP,Madhya Pradesh,Panna,Khajuraho (PC-08),245000,265,18.2
+58,Pawai,AC-058-MP,Madhya Pradesh,Panna,Khajuraho (PC-08),245000,265,18.2
+59,Chitrakoot,AC-059-MP,Madhya Pradesh,Satna,Satna (PC-09),245000,265,18.2
+60,Raigaon (SC),AC-060-MP,Madhya Pradesh,Satna,Satna (PC-09),245000,265,18.2
+61,Satna,AC-061-MP,Madhya Pradesh,Satna,Satna (PC-09),245000,265,18.2
+62,Nagaod,AC-062-MP,Madhya Pradesh,Satna,Satna (PC-09),245000,265,18.2
+63,Maihar,AC-063-MP,Madhya Pradesh,Maihar,Satna (PC-09),245000,265,18.2
+64,Amarpatan,AC-064-MP,Madhya Pradesh,Maihar,Satna (PC-09),245000,265,18.2
+65,Rampur-Baghelan,AC-065-MP,Madhya Pradesh,Satna,Satna (PC-09),245000,265,18.2
+66,Sirmour,AC-066-MP,Madhya Pradesh,Rewa,Rewa (PC-10),245000,265,18.2
+67,Semariya,AC-067-MP,Madhya Pradesh,Rewa,Rewa (PC-10),245000,265,18.2
+68,Teonthar,AC-068-MP,Madhya Pradesh,Rewa,Rewa (PC-10),245000,265,18.2
+69,Mauganj,AC-069-MP,Madhya Pradesh,Mauganj,Rewa (PC-10),245000,265,18.2
+70,Deotalab,AC-070-MP,Madhya Pradesh,Mauganj,Rewa (PC-10),245000,265,18.2
+71,Mangawan (SC),AC-071-MP,Madhya Pradesh,Rewa,Rewa (PC-10),245000,265,18.2
+72,Rewa,AC-072-MP,Madhya Pradesh,Rewa,Rewa (PC-10),245000,265,18.2
+73,Gurh,AC-073-MP,Madhya Pradesh,Rewa,Rewa (PC-10),245000,265,18.2
+74,Churhat,AC-074-MP,Madhya Pradesh,Sidhi,Sidhi (PC-11),245000,265,18.2
+75,Sidhi,AC-075-MP,Madhya Pradesh,Sidhi,Sidhi (PC-11),245000,265,18.2
+76,Sihawal,AC-076-MP,Madhya Pradesh,Sidhi,Sidhi (PC-11),245000,265,18.2
+77,Chitrangi (ST),AC-077-MP,Madhya Pradesh,Singrauli,Sidhi (PC-11),245000,265,18.2
+78,Singrauli,AC-078-MP,Madhya Pradesh,Singrauli,Sidhi (PC-11),245000,265,18.2
+79,Devsar (SC),AC-079-MP,Madhya Pradesh,Singrauli,Sidhi (PC-11),245000,265,18.2
+80,Dhauhani (ST),AC-080-MP,Madhya Pradesh,Sidhi,Sidhi (PC-11),245000,265,18.2
+81,Beohari (ST),AC-081-MP,Madhya Pradesh,Shahdol,Sidhi (PC-11),245000,265,18.2
+82,Jaisinghnagar (ST),AC-082-MP,Madhya Pradesh,Shahdol,Shahdol (PC-12),245000,265,18.2
+83,Jaitpur (ST),AC-083-MP,Madhya Pradesh,Shahdol,Shahdol (PC-12),245000,265,18.2
+84,Kotma,AC-084-MP,Madhya Pradesh,Anuppur,Shahdol (PC-12),245000,265,18.2
+85,Anuppur (ST),AC-085-MP,Madhya Pradesh,Anuppur,Shahdol (PC-12),245000,265,18.2
+86,Pushprajgarh (ST),AC-086-MP,Madhya Pradesh,Anuppur,Shahdol (PC-12),245000,265,18.2
+87,Bandhavgarh (ST),AC-087-MP,Madhya Pradesh,Umaria,Shahdol (PC-12),245000,265,18.2
+88,Manpur (ST),AC-088-MP,Madhya Pradesh,Umaria,Shahdol (PC-12),245000,265,18.2
+89,Barwara (ST),AC-089-MP,Madhya Pradesh,Katni,Shahdol (PC-12),245000,265,18.2
+90,Vijayraghavgarh,AC-090-MP,Madhya Pradesh,Katni,Khajuraho (PC-08),245000,265,18.2
+91,Murwara,AC-091-MP,Madhya Pradesh,Katni,Khajuraho (PC-08),245000,265,18.2
+92,Bahoriband,AC-092-MP,Madhya Pradesh,Katni,Khajuraho (PC-08),245000,265,18.2
+93,Patan,AC-093-MP,Madhya Pradesh,Jabalpur,Jabalpur (PC-13),245000,265,18.2
+94,Bargi,AC-094-MP,Madhya Pradesh,Jabalpur,Jabalpur (PC-13),245000,265,18.2
+95,Jabalpur Purba (SC),AC-095-MP,Madhya Pradesh,Jabalpur,Jabalpur (PC-13),245000,265,18.2
+96,Jabalpur Uttar,AC-096-MP,Madhya Pradesh,Jabalpur,Jabalpur (PC-13),245000,265,18.2
+97,Jabalpur Cantt,AC-097-MP,Madhya Pradesh,Jabalpur,Jabalpur (PC-13),245000,265,18.2
+98,Jabalpur Paschim,AC-098-MP,Madhya Pradesh,Jabalpur,Jabalpur (PC-13),245000,265,18.2
+99,Panagar,AC-099-MP,Madhya Pradesh,Jabalpur,Jabalpur (PC-13),245000,265,18.2
+100,Sihora (ST),AC-100-MP,Madhya Pradesh,Jabalpur,Jabalpur (PC-13),245000,265,18.2
+101,Shahpura (ST),AC-101-MP,Madhya Pradesh,Dindori,Mandla (PC-14),245000,265,18.2
+102,Dindori (ST),AC-102-MP,Madhya Pradesh,Dindori,Mandla (PC-14),245000,265,18.2
+103,Bichhiya (ST),AC-103-MP,Madhya Pradesh,Mandla,Mandla (PC-14),245000,265,18.2
+104,Niwas (ST),AC-104-MP,Madhya Pradesh,Mandla,Mandla (PC-14),245000,265,18.2
+105,Mandla (ST),AC-105-MP,Madhya Pradesh,Mandla,Mandla (PC-14),245000,265,18.2
+106,Baihar (ST),AC-106-MP,Madhya Pradesh,Balaghat,Balaghat (PC-15),245000,265,18.2
+107,Lanji,AC-107-MP,Madhya Pradesh,Balaghat,Balaghat (PC-15),245000,265,18.2
+108,Paraswada,AC-108-MP,Madhya Pradesh,Balaghat,Balaghat (PC-15),245000,265,18.2
+109,Balaghat,AC-109-MP,Madhya Pradesh,Balaghat,Balaghat (PC-15),245000,265,18.2
+110,Waraseoni,AC-110-MP,Madhya Pradesh,Balaghat,Balaghat (PC-15),245000,265,18.2
+111,Katangi,AC-111-MP,Madhya Pradesh,Balaghat,Balaghat (PC-15),245000,265,18.2
+112,Barghat (ST),AC-112-MP,Madhya Pradesh,Seoni,Balaghat (PC-15),245000,265,18.2
+113,Seoni,AC-113-MP,Madhya Pradesh,Seoni,Balaghat (PC-15),245000,265,18.2
+114,Keolari,AC-114-MP,Madhya Pradesh,Seoni,Mandla (PC-14),245000,265,18.2
+115,Lakhnadon (ST),AC-115-MP,Madhya Pradesh,Seoni,Mandla (PC-14),245000,265,18.2
+116,Gotegaon (SC),AC-116-MP,Madhya Pradesh,Narsinghpur,Mandla (PC-14),245000,265,18.2
+117,Narsingpur,AC-117-MP,Madhya Pradesh,Narsinghpur,Hoshangabad (PC-17),245000,265,18.2
+118,Tendukheda,AC-118-MP,Madhya Pradesh,Narsinghpur,Hoshangabad (PC-17),245000,265,18.2
+119,Gadarwara,AC-119-MP,Madhya Pradesh,Narsinghpur,Hoshangabad (PC-17),245000,265,18.2
+120,Junnardeo (ST),AC-120-MP,Madhya Pradesh,Chhindwara,Chhindwara (PC-16),245000,265,18.2
+121,Amarwara (ST),AC-121-MP,Madhya Pradesh,Chhindwara,Chhindwara (PC-16),245000,265,18.2
+122,Churai,AC-122-MP,Madhya Pradesh,Chhindwara,Chhindwara (PC-16),245000,265,18.2
+123,Saunsar,AC-123-MP,Madhya Pradesh,Chhindwara,Chhindwara (PC-16),245000,265,18.2
+124,Chhindwara,AC-124-MP,Madhya Pradesh,Chhindwara,Chhindwara (PC-16),245000,265,18.2
+125,Parasia (SC),AC-125-MP,Madhya Pradesh,Chhindwara,Chhindwara (PC-16),245000,265,18.2
+126,Pandhurna (ST),AC-126-MP,Madhya Pradesh,Pandhurna,Chhindwara (PC-16),245000,265,18.2
+127,Multai,AC-127-MP,Madhya Pradesh,Betul,Betul (PC-29),245000,265,18.2
+128,Amla (SC),AC-128-MP,Madhya Pradesh,Betul,Betul (PC-29),245000,265,18.2
+129,Betul,AC-129-MP,Madhya Pradesh,Betul,Betul (PC-29),245000,265,18.2
+130,Ghoradongri (ST),AC-130-MP,Madhya Pradesh,Betul,Betul (PC-29),245000,265,18.2
+131,Bhainsdehi (ST),AC-131-MP,Madhya Pradesh,Betul,Betul (PC-29),245000,265,18.2
+132,Timarni (ST),AC-132-MP,Madhya Pradesh,Harda,Betul (PC-29),245000,265,18.2
+133,Harda,AC-133-MP,Madhya Pradesh,Harda,Betul (PC-29),245000,265,18.2
+134,Seoni-Malwa,AC-134-MP,Madhya Pradesh,Narmadapuram,Hoshangabad (PC-17),245000,265,18.2
+135,Narmadapuram,AC-135-MP,Madhya Pradesh,Narmadapuram,Hoshangabad (PC-17),245000,265,18.2
+136,Sohagpur,AC-136-MP,Madhya Pradesh,Narmadapuram,Hoshangabad (PC-17),245000,265,18.2
+137,Pipariya (SC),AC-137-MP,Madhya Pradesh,Narmadapuram,Hoshangabad (PC-17),245000,265,18.2
+138,Udaipura,AC-138-MP,Madhya Pradesh,Raisen,Hoshangabad (PC-17),245000,265,18.2
+139,Bhojpur,AC-139-MP,Madhya Pradesh,Raisen,Vidisha (PC-18),245000,265,18.2
+140,Sanchi (SC),AC-140-MP,Madhya Pradesh,Raisen,Vidisha (PC-18),245000,265,18.2
+141,Silwani,AC-141-MP,Madhya Pradesh,Raisen,Vidisha (PC-18),245000,265,18.2
+142,Vidisha,AC-142-MP,Madhya Pradesh,Vidisha,Vidisha (PC-18),245000,265,18.2
+143,Basoda,AC-143-MP,Madhya Pradesh,Vidisha,Vidisha (PC-18),245000,265,18.2
+144,Kurwai (SC),AC-144-MP,Madhya Pradesh,Vidisha,Sagar (PC-05),245000,265,18.2
+145,Sironj,AC-145-MP,Madhya Pradesh,Vidisha,Sagar (PC-05),245000,265,18.2
+146,Shamshabad,AC-146-MP,Madhya Pradesh,Vidisha,Sagar (PC-05),245000,265,18.2
+147,Berasia (SC),AC-147-MP,Madhya Pradesh,Bhopal,Bhopal (PC-19),245000,265,18.2
+148,Bhopal Uttar,AC-148-MP,Madhya Pradesh,Bhopal,Bhopal (PC-19),245000,265,18.2
+149,Narela,AC-149-MP,Madhya Pradesh,Bhopal,Bhopal (PC-19),245000,265,18.2
+150,Bhopal Dakshin-Paschim,AC-150-MP,Madhya Pradesh,Bhopal,Bhopal (PC-19),245000,265,18.2
+151,Bhopal Madhya,AC-151-MP,Madhya Pradesh,Bhopal,Bhopal (PC-19),245000,265,18.2
+152,Govindpura,AC-152-MP,Madhya Pradesh,Bhopal,Bhopal (PC-19),245000,265,18.2
+153,Huzur,AC-153-MP,Madhya Pradesh,Bhopal,Bhopal (PC-19),245000,265,18.2
+154,Budhni,AC-154-MP,Madhya Pradesh,Sehore,Vidisha (PC-18),245000,265,18.2
+155,Ashta (SC),AC-155-MP,Madhya Pradesh,Sehore,Dewas (PC-21),245000,265,18.2
+156,Ichhawar,AC-156-MP,Madhya Pradesh,Sehore,Vidisha (PC-18),245000,265,18.2
+157,Sehore,AC-157-MP,Madhya Pradesh,Sehore,Bhopal (PC-19),245000,265,18.2
+158,Narsinghgarh,AC-158-MP,Madhya Pradesh,Rajgarh,Rajgarh (PC-20),245000,265,18.2
+159,Biaora,AC-159-MP,Madhya Pradesh,Rajgarh,Rajgarh (PC-20),245000,265,18.2
+160,Rajgarh,AC-160-MP,Madhya Pradesh,Rajgarh,Rajgarh (PC-20),245000,265,18.2
+161,Khilchipur,AC-161-MP,Madhya Pradesh,Rajgarh,Rajgarh (PC-20),245000,265,18.2
+162,Sarangpur (SC),AC-162-MP,Madhya Pradesh,Rajgarh,Rajgarh (PC-20),245000,265,18.2
+163,Susner,AC-163-MP,Madhya Pradesh,Agar Malwa,Rajgarh (PC-20),245000,265,18.2
+164,Agar (SC),AC-164-MP,Madhya Pradesh,Agar Malwa,Ujjain (PC-22),245000,265,18.2
+165,Shajapur,AC-165-MP,Madhya Pradesh,Shajapur,Dewas (PC-21),245000,265,18.2
+166,Shujalpur,AC-166-MP,Madhya Pradesh,Shajapur,Dewas (PC-21),245000,265,18.2
+167,Kalapipal,AC-167-MP,Madhya Pradesh,Shajapur,Dewas (PC-21),245000,265,18.2
+168,Sonkatch (SC),AC-168-MP,Madhya Pradesh,Dewas,Dewas (PC-21),245000,265,18.2
+169,Dewas,AC-169-MP,Madhya Pradesh,Dewas,Dewas (PC-21),245000,265,18.2
+170,Hatpipliya,AC-170-MP,Madhya Pradesh,Dewas,Dewas (PC-21),245000,265,18.2
+171,Khategaon,AC-171-MP,Madhya Pradesh,Dewas,Vidisha (PC-18),245000,265,18.2
+172,Bagli (ST),AC-172-MP,Madhya Pradesh,Dewas,Khandwa (PC-28),245000,265,18.2
+173,Mandhata,AC-173-MP,Madhya Pradesh,Khandwa,Khandwa (PC-28),245000,265,18.2
+174,Harsud (ST),AC-174-MP,Madhya Pradesh,Khandwa,Betul (PC-29),245000,265,18.2
+175,Khandwa (SC),AC-175-MP,Madhya Pradesh,Khandwa,Khandwa (PC-28),245000,265,18.2
+176,Pandhana (ST),AC-176-MP,Madhya Pradesh,Khandwa,Khandwa (PC-28),245000,265,18.2
+177,Nepanagar (ST),AC-177-MP,Madhya Pradesh,Burhanpur,Khandwa (PC-28),245000,265,18.2
+178,Burhanpur,AC-178-MP,Madhya Pradesh,Burhanpur,Khandwa (PC-28),245000,265,18.2
+179,Bhikangaon (ST),AC-179-MP,Madhya Pradesh,Khargone,Khargone (PC-27),245000,265,18.2
+180,Badwah,AC-180-MP,Madhya Pradesh,Khargone,Khandwa (PC-28),245000,265,18.2
+181,Maheshwar (SC),AC-181-MP,Madhya Pradesh,Khargone,Khargone (PC-27),245000,265,18.2
+182,Kasrawad,AC-182-MP,Madhya Pradesh,Khargone,Khargone (PC-27),245000,265,18.2
+183,Khargone,AC-183-MP,Madhya Pradesh,Khargone,Khargone (PC-27),245000,265,18.2
+184,Bhagwanpura (ST),AC-184-MP,Madhya Pradesh,Khargone,Khargone (PC-27),245000,265,18.2
+185,Sendhawa (ST),AC-185-MP,Madhya Pradesh,Barwani,Khargone (PC-27),245000,265,18.2
+186,Rajpur (ST),AC-186-MP,Madhya Pradesh,Barwani,Khargone (PC-27),245000,265,18.2
+187,Pansemal (ST),AC-187-MP,Madhya Pradesh,Barwani,Khargone (PC-27),245000,265,18.2
+188,Barwani (ST),AC-188-MP,Madhya Pradesh,Barwani,Khargone (PC-27),245000,265,18.2
+189,Alirajpur (ST),AC-189-MP,Madhya Pradesh,Alirajpur,Ratlam (PC-24),245000,265,18.2
+190,Jobat (ST),AC-190-MP,Madhya Pradesh,Alirajpur,Ratlam (PC-24),245000,265,18.2
+191,Jhabua (ST),AC-191-MP,Madhya Pradesh,Jhabua,Ratlam (PC-24),245000,265,18.2
+192,Thandla (ST),AC-192-MP,Madhya Pradesh,Jhabua,Ratlam (PC-24),245000,265,18.2
+193,Petlawad (ST),AC-193-MP,Madhya Pradesh,Jhabua,Ratlam (PC-24),245000,265,18.2
+194,Sardarpur (ST),AC-194-MP,Madhya Pradesh,Dhar,Dhar (PC-25),245000,265,18.2
+195,Gandhwani (ST),AC-195-MP,Madhya Pradesh,Dhar,Dhar (PC-25),245000,265,18.2
+196,Kukshi (ST),AC-196-MP,Madhya Pradesh,Dhar,Dhar (PC-25),245000,265,18.2
+197,Manawar (ST),AC-197-MP,Madhya Pradesh,Dhar,Dhar (PC-25),245000,265,18.2
+198,Dharampuri (ST),AC-198-MP,Madhya Pradesh,Dhar,Dhar (PC-25),245000,265,18.2
+199,Dhar,AC-199-MP,Madhya Pradesh,Dhar,Dhar (PC-25),245000,265,18.2
+200,Badnawar,AC-200-MP,Madhya Pradesh,Dhar,Dhar (PC-25),245000,265,18.2
+201,Depalpur,AC-201-MP,Madhya Pradesh,Indore,Indore (PC-26),245000,265,18.2
+202,Indore-1,AC-202-MP,Madhya Pradesh,Indore,Indore (PC-26),245000,265,18.2
+203,Indore-2,AC-203-MP,Madhya Pradesh,Indore,Indore (PC-26),245000,265,18.2
+204,Indore-3,AC-204-MP,Madhya Pradesh,Indore,Indore (PC-26),245000,265,18.2
+205,Indore-4,AC-205-MP,Madhya Pradesh,Indore,Indore (PC-26),245000,265,18.2
+206,Indore-5,AC-206-MP,Madhya Pradesh,Indore,Indore (PC-26),245000,265,18.2
+207,Dr. Ambedkar Nagar-Mhow,AC-207-MP,Madhya Pradesh,Indore,Dhar (PC-25),245000,265,18.2
+208,Rau,AC-208-MP,Madhya Pradesh,Indore,Indore (PC-26),245000,265,18.2
+209,Sanwer (SC),AC-209-MP,Madhya Pradesh,Indore,Ujjain (PC-22),245000,265,18.2
+210,Nagada-Khachrod,AC-210-MP,Madhya Pradesh,Ujjain,Ujjain (PC-22),245000,265,18.2
+211,Mahidpur,AC-211-MP,Madhya Pradesh,Ujjain,Ujjain (PC-22),245000,265,18.2
+212,Tarana (SC),AC-212-MP,Madhya Pradesh,Ujjain,Ujjain (PC-22),245000,265,18.2
+213,Ghatiya (SC),AC-213-MP,Madhya Pradesh,Ujjain,Ujjain (PC-22),245000,265,18.2
+214,Ujjain Uttar,AC-214-MP,Madhya Pradesh,Ujjain,Ujjain (PC-22),245000,265,18.2
+215,Ujjain Dakshin,AC-215-MP,Madhya Pradesh,Ujjain,Ujjain (PC-22),245000,265,18.2
+216,Badnagar,AC-216-MP,Madhya Pradesh,Ujjain,Ujjain (PC-22),245000,265,18.2
+217,Ratlam Rural (ST),AC-217-MP,Madhya Pradesh,Ratlam,Ratlam (PC-24),245000,265,18.2
+218,Ratlam City,AC-218-MP,Madhya Pradesh,Ratlam,Ratlam (PC-24),245000,265,18.2
+219,Sailana (ST),AC-219-MP,Madhya Pradesh,Ratlam,Ratlam (PC-24),245000,265,18.2
+220,Jaora,AC-220-MP,Madhya Pradesh,Ratlam,Mandsaur (PC-23),245000,265,18.2
+221,Alot (SC),AC-221-MP,Madhya Pradesh,Ratlam,Ujjain (PC-22),245000,265,18.2
+222,Mandsaur,AC-222-MP,Madhya Pradesh,Mandsaur,Mandsaur (PC-23),245000,265,18.2
+223,Malhargarh (SC),AC-223-MP,Madhya Pradesh,Mandsaur,Mandsaur (PC-23),245000,265,18.2
+224,Suwasra,AC-224-MP,Madhya Pradesh,Mandsaur,Mandsaur (PC-23),245000,265,18.2
+225,Garoth,AC-225-MP,Madhya Pradesh,Mandsaur,Mandsaur (PC-23),245000,265,18.2
+226,Manasa,AC-226-MP,Madhya Pradesh,Neemuch,Mandsaur (PC-23),245000,265,18.2
+227,Neemuch,AC-227-MP,Madhya Pradesh,Neemuch,Mandsaur (PC-23),245000,265,18.2
+228,Jawad,AC-228-MP,Madhya Pradesh,Neemuch,Mandsaur (PC-23),245000,265,18.2
+229,Bhopal Narela,AC-229-MP,Madhya Pradesh,Bhopal,Bhopal (PC-19),245000,265,18.2
+230,Bijawar-North,AC-230-MP,Madhya Pradesh,Chhatarpur,Tikamgarh (PC-06),245000,265,18.2

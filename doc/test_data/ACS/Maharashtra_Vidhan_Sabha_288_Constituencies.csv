@@ -1,0 +1,289 @@
+ac_number,ac_name,ac_code,state_name,district_name,pc_name,total_electors,total_booths,urban_pct
+1,Akkalkuwa (ST),AC-001-MH,Maharashtra,Nandurbar,Nandurbar,270185,284,13.0
+2,Shahada (ST),AC-002-MH,Maharashtra,Nandurbar,Nandurbar,270370,288,14.0
+3,Nandurbar (ST),AC-003-MH,Maharashtra,Nandurbar,Nandurbar,270555,292,15.0
+4,Navapur (ST),AC-004-MH,Maharashtra,Nandurbar,Nandurbar,270740,296,16.0
+5,Sakri (ST),AC-005-MH,Maharashtra,Dhule,Nandurbar,270925,300,17.0
+6,Dhule Rural,AC-006-MH,Maharashtra,Dhule,Dhule,271110,304,18.0
+7,Dhule City,AC-007-MH,Maharashtra,Dhule,Dhule,271295,308,75.0
+8,Sindkheda,AC-008-MH,Maharashtra,Dhule,Dhule,271480,312,20.0
+9,Shirpur (ST),AC-009-MH,Maharashtra,Dhule,Nandurbar,271665,316,21.0
+10,Chopda (ST),AC-010-MH,Maharashtra,Jalgaon,Raver,271850,320,22.0
+11,Raver,AC-011-MH,Maharashtra,Jalgaon,Raver,272035,324,23.0
+12,Bhusawal (SC),AC-012-MH,Maharashtra,Jalgaon,Raver,272220,328,24.0
+13,Jalgaon City,AC-013-MH,Maharashtra,Jalgaon,Jalgaon,272405,332,81.0
+14,Jalgaon Rural,AC-014-MH,Maharashtra,Jalgaon,Jalgaon,272590,336,26.0
+15,Amalner,AC-015-MH,Maharashtra,Jalgaon,Jalgaon,272775,340,27.0
+16,Erandol,AC-016-MH,Maharashtra,Jalgaon,Jalgaon,272960,344,28.0
+17,Chalisgaon,AC-017-MH,Maharashtra,Jalgaon,Jalgaon,273145,348,29.0
+18,Pachora,AC-018-MH,Maharashtra,Jalgaon,Jalgaon,273330,352,30.0
+19,Jamner,AC-019-MH,Maharashtra,Jalgaon,Raver,273515,356,31.0
+20,Muktainagar,AC-020-MH,Maharashtra,Jalgaon,Raver,273700,360,32.0
+21,Malkapur,AC-021-MH,Maharashtra,Buldhana,Raver,273885,364,33.0
+22,Buldhana,AC-022-MH,Maharashtra,Buldhana,Buldhana,274070,368,34.0
+23,Chikhli,AC-023-MH,Maharashtra,Buldhana,Buldhana,274255,372,35.0
+24,Khamgaon,AC-024-MH,Maharashtra,Buldhana,Buldhana,274440,281,36.0
+25,Jalgaon (Jamod),AC-025-MH,Maharashtra,Buldhana,Buldhana,274625,285,37.0
+26,Mehkar (SC),AC-026-MH,Maharashtra,Buldhana,Buldhana,274810,289,38.0
+27,Sindkhed Raja,AC-027-MH,Maharashtra,Buldhana,Buldhana,274995,293,39.0
+28,Aot,AC-028-MH,Maharashtra,Akola,Akola,275180,297,12.0
+29,Akola West,AC-029-MH,Maharashtra,Akola,Akola,275365,301,72.0
+30,Akola East,AC-030-MH,Maharashtra,Akola,Akola,275550,305,73.0
+31,Balapur,AC-031-MH,Maharashtra,Akola,Akola,275735,309,15.0
+32,Murtizapur (SC),AC-032-MH,Maharashtra,Akola,Akola,275920,313,16.0
+33,Risod,AC-033-MH,Maharashtra,Washim,Akola,276105,317,17.0
+34,Washim (SC),AC-034-MH,Maharashtra,Washim,Yavatmal-Washim,276290,321,18.0
+35,Karanja,AC-035-MH,Maharashtra,Washim,Yavatmal-Washim,276475,325,19.0
+36,Dhamamgaon Railway,AC-036-MH,Maharashtra,Amravati,Wardha,276660,329,20.0
+37,Badnera,AC-037-MH,Maharashtra,Amravati,Amravati,276845,333,21.0
+38,Amravati,AC-038-MH,Maharashtra,Amravati,Amravati,277030,337,22.0
+39,Teosa,AC-039-MH,Maharashtra,Amravati,Amravati,277215,341,23.0
+40,Daryapur (SC),AC-040-MH,Maharashtra,Amravati,Amravati,277400,345,24.0
+41,Melghat (ST),AC-041-MH,Maharashtra,Amravati,Amravati,277585,349,25.0
+42,Achalpur,AC-042-MH,Maharashtra,Amravati,Amravati,277770,353,26.0
+43,Morshi,AC-043-MH,Maharashtra,Amravati,Wardha,277955,357,27.0
+44,Arvi,AC-044-MH,Maharashtra,Wardha,Wardha,278140,361,28.0
+45,Deoli,AC-045-MH,Maharashtra,Wardha,Wardha,278325,365,29.0
+46,Hinganghat,AC-046-MH,Maharashtra,Wardha,Wardha,278510,369,30.0
+47,Wardha,AC-047-MH,Maharashtra,Wardha,Wardha,278695,373,31.0
+48,Katol,AC-048-MH,Maharashtra,Nagpur,Ramtek,278880,282,77.0
+49,Savner,AC-049-MH,Maharashtra,Nagpur,Ramtek,279065,286,78.0
+50,Hingna,AC-050-MH,Maharashtra,Nagpur,Ramtek,279250,290,79.0
+51,Umred (SC),AC-051-MH,Maharashtra,Nagpur,Ramtek,279435,294,80.0
+52,Nagpur South West,AC-052-MH,Maharashtra,Nagpur,Nagpur,279620,298,81.0
+53,Nagpur South,AC-053-MH,Maharashtra,Nagpur,Nagpur,279805,302,82.0
+54,Nagpur East,AC-054-MH,Maharashtra,Nagpur,Nagpur,279990,306,83.0
+55,Nagpur Central,AC-055-MH,Maharashtra,Nagpur,Nagpur,280175,310,84.0
+56,Nagpur West,AC-056-MH,Maharashtra,Nagpur,Nagpur,280360,314,85.0
+57,Nagpur North (SC),AC-057-MH,Maharashtra,Nagpur,Nagpur,280545,318,86.0
+58,Kamthi,AC-058-MH,Maharashtra,Nagpur,Ramtek,280730,322,87.0
+59,Ramtek,AC-059-MH,Maharashtra,Nagpur,Ramtek,280915,326,88.0
+60,Tumsar,AC-060-MH,Maharashtra,Bhandara,Bhandara-Gondiya,281100,330,16.0
+61,Bhandara (SC),AC-061-MH,Maharashtra,Bhandara,Bhandara-Gondiya,281285,334,17.0
+62,Sakoli,AC-062-MH,Maharashtra,Bhandara,Bhandara-Gondiya,281470,338,18.0
+63,Arjuni-Morgaon (SC),AC-063-MH,Maharashtra,Gondia,Bhandara-Gondiya,281655,342,19.0
+64,Tirora,AC-064-MH,Maharashtra,Gondia,Bhandara-Gondiya,281840,346,20.0
+65,Gondiya,AC-065-MH,Maharashtra,Gondia,Bhandara-Gondiya,282025,350,21.0
+66,Amgaon (ST),AC-066-MH,Maharashtra,Gondia,Gadchiroli-Chimur,282210,354,22.0
+67,Armori (ST),AC-067-MH,Maharashtra,Gadchiroli,Gadchiroli-Chimur,282395,358,23.0
+68,Gadchiroli (ST),AC-068-MH,Maharashtra,Gadchiroli,Gadchiroli-Chimur,282580,362,24.0
+69,Aheri (ST),AC-069-MH,Maharashtra,Gadchiroli,Gadchiroli-Chimur,282765,366,25.0
+70,Rajura,AC-070-MH,Maharashtra,Chandrapur,Chandrapur,282950,370,26.0
+71,Chandrapur (SC),AC-071-MH,Maharashtra,Chandrapur,Chandrapur,283135,374,27.0
+72,Ballarpur,AC-072-MH,Maharashtra,Chandrapur,Chandrapur,283320,283,28.0
+73,Bramhapuri,AC-073-MH,Maharashtra,Chandrapur,Gadchiroli-Chimur,283505,287,29.0
+74,Chimur,AC-074-MH,Maharashtra,Chandrapur,Gadchiroli-Chimur,283690,291,30.0
+75,Warora,AC-075-MH,Maharashtra,Chandrapur,Chandrapur,283875,295,31.0
+76,Wani,AC-076-MH,Maharashtra,Yavatmal,Chandrapur,284060,299,32.0
+77,Ralegaon (ST),AC-077-MH,Maharashtra,Yavatmal,Yavatmal-Washim,284245,303,33.0
+78,Yavatmal,AC-078-MH,Maharashtra,Yavatmal,Yavatmal-Washim,284430,307,34.0
+79,Digras,AC-079-MH,Maharashtra,Yavatmal,Yavatmal-Washim,284615,311,35.0
+80,Arni (ST),AC-080-MH,Maharashtra,Yavatmal,Chandrapur,284800,315,36.0
+81,Pusad,AC-081-MH,Maharashtra,Yavatmal,Yavatmal-Washim,284985,319,37.0
+82,Umarkhed (SC),AC-082-MH,Maharashtra,Yavatmal,Hingoli,285170,323,38.0
+83,Kinwat,AC-083-MH,Maharashtra,Nanded,Hingoli,285355,327,39.0
+84,Hadgaon,AC-084-MH,Maharashtra,Nanded,Hingoli,285540,331,12.0
+85,Bhokar,AC-085-MH,Maharashtra,Nanded,Nanded,285725,335,13.0
+86,Nanded North,AC-086-MH,Maharashtra,Nanded,Nanded,285910,339,79.0
+87,Nanded South,AC-087-MH,Maharashtra,Nanded,Nanded,286095,343,80.0
+88,Loha,AC-088-MH,Maharashtra,Nanded,Latur,286280,347,16.0
+89,Naigaon,AC-089-MH,Maharashtra,Nanded,Nanded,286465,351,17.0
+90,Deglur (SC),AC-090-MH,Maharashtra,Nanded,Nanded,286650,355,18.0
+91,Mukhed,AC-091-MH,Maharashtra,Nanded,Nanded,286835,359,19.0
+92,Basmath,AC-092-MH,Maharashtra,Hingoli,Hingoli,287020,363,20.0
+93,Kalamnuri,AC-093-MH,Maharashtra,Hingoli,Hingoli,287205,367,21.0
+94,Hingoli,AC-094-MH,Maharashtra,Hingoli,Hingoli,287390,371,22.0
+95,Jintur,AC-095-MH,Maharashtra,Parbhani,Parbhani,287575,280,23.0
+96,Parbhani,AC-096-MH,Maharashtra,Parbhani,Parbhani,287760,284,24.0
+97,Gangakhed,AC-097-MH,Maharashtra,Parbhani,Parbhani,287945,288,25.0
+98,Pathri,AC-098-MH,Maharashtra,Parbhani,Parbhani,288130,292,26.0
+99,Partur,AC-099-MH,Maharashtra,Jalna,Parbhani,288315,296,27.0
+100,Ghansawangi,AC-100-MH,Maharashtra,Jalna,Parbhani,288500,300,28.0
+101,Jalna,AC-101-MH,Maharashtra,Jalna,Jalna,288685,304,29.0
+102,Badnapur (SC),AC-102-MH,Maharashtra,Jalna,Jalna,288870,308,30.0
+103,Bhokardan,AC-103-MH,Maharashtra,Jalna,Jalna,289055,312,31.0
+104,Sillod,AC-104-MH,Maharashtra,Chhatrapati Sambhajinagar,Jalna,289240,316,32.0
+105,Kannad,AC-105-MH,Maharashtra,Chhatrapati Sambhajinagar,Aurangabad,289425,320,33.0
+106,Phulambri,AC-106-MH,Maharashtra,Chhatrapati Sambhajinagar,Jalna,289610,324,34.0
+107,Aurangabad Central,AC-107-MH,Maharashtra,Chhatrapati Sambhajinagar,Aurangabad,289795,328,75.0
+108,Aurangabad West (SC),AC-108-MH,Maharashtra,Chhatrapati Sambhajinagar,Aurangabad,289980,332,76.0
+109,Aurangabad East,AC-109-MH,Maharashtra,Chhatrapati Sambhajinagar,Aurangabad,290165,336,77.0
+110,Paithan,AC-110-MH,Maharashtra,Chhatrapati Sambhajinagar,Aurangabad,290350,340,38.0
+111,Gangapur,AC-111-MH,Maharashtra,Chhatrapati Sambhajinagar,Aurangabad,290535,344,39.0
+112,Vaijapur,AC-112-MH,Maharashtra,Chhatrapati Sambhajinagar,Aurangabad,290720,348,12.0
+113,Nandgaon,AC-113-MH,Maharashtra,Nashik,Dindori,290905,352,96.0
+114,Malegaon Central,AC-114-MH,Maharashtra,Nashik,Dhule,291090,356,97.0
+115,Malegaon Outer,AC-115-MH,Maharashtra,Nashik,Dhule,291275,360,75.0
+116,Baglan (ST),AC-116-MH,Maharashtra,Nashik,Dindori,291460,364,76.0
+117,Kalwan (ST),AC-117-MH,Maharashtra,Nashik,Dindori,291645,368,77.0
+118,Chandwad,AC-118-MH,Maharashtra,Nashik,Dindori,291830,372,78.0
+119,Yevla,AC-119-MH,Maharashtra,Nashik,Dindori,292015,281,79.0
+120,Sinnar,AC-120-MH,Maharashtra,Nashik,Nashik,292200,285,80.0
+121,Niphad,AC-121-MH,Maharashtra,Nashik,Nashik,292385,289,81.0
+122,Dindori (ST),AC-122-MH,Maharashtra,Nashik,Dindori,292570,293,82.0
+123,Nashik East,AC-123-MH,Maharashtra,Nashik,Nashik,292755,297,83.0
+124,Nashik Central,AC-124-MH,Maharashtra,Nashik,Nashik,292940,301,84.0
+125,Nashik West,AC-125-MH,Maharashtra,Nashik,Nashik,293125,305,85.0
+126,Deolali (SC),AC-126-MH,Maharashtra,Nashik,Nashik,293310,309,86.0
+127,Igatpuri (ST),AC-127-MH,Maharashtra,Nashik,Nashik,293495,313,87.0
+128,Dahanu (ST),AC-128-MH,Maharashtra,Palghar,Palghar,293680,317,28.0
+129,Vikramgad (ST),AC-129-MH,Maharashtra,Palghar,Palghar,293865,321,29.0
+130,Palghar (ST),AC-130-MH,Maharashtra,Palghar,Palghar,294050,325,30.0
+131,Boisar (ST),AC-131-MH,Maharashtra,Palghar,Palghar,294235,329,31.0
+132,Nalasopara,AC-132-MH,Maharashtra,Palghar,Palghar,294420,333,32.0
+133,Vasai,AC-133-MH,Maharashtra,Palghar,Palghar,294605,337,33.0
+134,Bhiwandi Rural (ST),AC-134-MH,Maharashtra,Thane,Bhiwandi,294790,341,29.0
+135,Shahapur (ST),AC-135-MH,Maharashtra,Thane,Bhiwandi,294975,345,95.0
+136,Bhiwandi West,AC-136-MH,Maharashtra,Thane,Bhiwandi,295160,349,96.0
+137,Bhiwandi East,AC-137-MH,Maharashtra,Thane,Bhiwandi,295345,353,97.0
+138,Kalyan West,AC-138-MH,Maharashtra,Thane,Kalyan,295530,357,75.0
+139,Murbad,AC-139-MH,Maharashtra,Thane,Bhiwandi,295715,361,76.0
+140,Ambernath (SC),AC-140-MH,Maharashtra,Thane,Kalyan,295900,365,77.0
+141,Ulhasnagar,AC-141-MH,Maharashtra,Thane,Kalyan,296085,369,78.0
+142,Kalyan East,AC-142-MH,Maharashtra,Thane,Kalyan,296270,373,79.0
+143,Dombivali,AC-143-MH,Maharashtra,Thane,Kalyan,296455,282,80.0
+144,Kalyan Rural,AC-144-MH,Maharashtra,Thane,Kalyan,296640,286,39.0
+145,Meera Bhayandar,AC-145-MH,Maharashtra,Thane,Thane,296825,290,82.0
+146,Ovala-Majiwada,AC-146-MH,Maharashtra,Thane,Thane,297010,294,83.0
+147,Kopri-Pachpakhadi,AC-147-MH,Maharashtra,Thane,Thane,297195,298,84.0
+148,Thane,AC-148-MH,Maharashtra,Thane,Thane,297380,302,85.0
+149,Mumbra-Kalwa,AC-149-MH,Maharashtra,Thane,Thane,297565,306,86.0
+150,Airoli,AC-150-MH,Maharashtra,Thane,Thane,297750,310,87.0
+151,Belapur,AC-151-MH,Maharashtra,Thane,Thane,297935,314,88.0
+152,Borivali,AC-152-MH,Maharashtra,Mumbai Suburban,Mumbai North,298120,318,96.0
+153,Dahisar,AC-153-MH,Maharashtra,Mumbai Suburban,Mumbai North,298305,322,97.0
+154,Magathane,AC-154-MH,Maharashtra,Mumbai Suburban,Mumbai North,298490,326,98.0
+155,Mulund,AC-155-MH,Maharashtra,Mumbai Suburban,Mumbai North East,298675,330,99.0
+156,Vikhroli,AC-156-MH,Maharashtra,Mumbai Suburban,Mumbai North East,298860,334,96.0
+157,Bhandup West,AC-157-MH,Maharashtra,Mumbai Suburban,Mumbai North East,299045,338,97.0
+158,Jogeshwari East,AC-158-MH,Maharashtra,Mumbai Suburban,Mumbai North West,299230,342,98.0
+159,Dindoshi,AC-159-MH,Maharashtra,Mumbai Suburban,Mumbai North West,299415,346,99.0
+160,Kandivali East,AC-160-MH,Maharashtra,Mumbai Suburban,Mumbai North,299600,350,96.0
+161,Charkop,AC-161-MH,Maharashtra,Mumbai Suburban,Mumbai North,299785,354,97.0
+162,Malad West,AC-162-MH,Maharashtra,Mumbai Suburban,Mumbai North,299970,358,98.0
+163,Goregaon,AC-163-MH,Maharashtra,Mumbai Suburban,Mumbai North West,300155,362,99.0
+164,Versova,AC-164-MH,Maharashtra,Mumbai Suburban,Mumbai North West,300340,366,96.0
+165,Andheri West,AC-165-MH,Maharashtra,Mumbai Suburban,Mumbai North West,300525,370,97.0
+166,Andheri East,AC-166-MH,Maharashtra,Mumbai Suburban,Mumbai North West,300710,374,98.0
+167,Vile Parle,AC-167-MH,Maharashtra,Mumbai Suburban,Mumbai North Central,300895,283,99.0
+168,Chandivali,AC-168-MH,Maharashtra,Mumbai Suburban,Mumbai North Central,301080,287,96.0
+169,Ghatkopar West,AC-169-MH,Maharashtra,Mumbai Suburban,Mumbai North East,301265,291,97.0
+170,Ghatkopar East,AC-170-MH,Maharashtra,Mumbai Suburban,Mumbai North East,301450,295,98.0
+171,Mankhurd Shivaji Nagar,AC-171-MH,Maharashtra,Mumbai Suburban,Mumbai North East,301635,299,99.0
+172,Anushakti Nagar,AC-172-MH,Maharashtra,Mumbai Suburban,Mumbai South Central,301820,303,96.0
+173,Chembur,AC-173-MH,Maharashtra,Mumbai Suburban,Mumbai South Central,302005,307,97.0
+174,Kurla (SC),AC-174-MH,Maharashtra,Mumbai Suburban,Mumbai North Central,302190,311,98.0
+175,Kalina,AC-175-MH,Maharashtra,Mumbai Suburban,Mumbai North Central,302375,315,99.0
+176,Vandre East,AC-176-MH,Maharashtra,Mumbai Suburban,Mumbai North Central,302560,319,96.0
+177,Vandre West,AC-177-MH,Maharashtra,Mumbai Suburban,Mumbai North Central,302745,323,97.0
+178,Dharavi (SC),AC-178-MH,Maharashtra,Mumbai City,Mumbai South Central,302930,327,98.0
+179,Sion Koliwada,AC-179-MH,Maharashtra,Mumbai City,Mumbai South Central,303115,331,99.0
+180,Wadala,AC-180-MH,Maharashtra,Mumbai City,Mumbai South Central,303300,335,96.0
+181,Mahim,AC-181-MH,Maharashtra,Mumbai City,Mumbai South Central,303485,339,97.0
+182,Worli,AC-182-MH,Maharashtra,Mumbai City,Mumbai South,303670,343,98.0
+183,Shivadi,AC-183-MH,Maharashtra,Mumbai City,Mumbai South,303855,347,99.0
+184,Byculla,AC-184-MH,Maharashtra,Mumbai City,Mumbai South,304040,351,96.0
+185,Malabar Hill,AC-185-MH,Maharashtra,Mumbai City,Mumbai South,304225,355,97.0
+186,Mumbadevi,AC-186-MH,Maharashtra,Mumbai City,Mumbai South,304410,359,98.0
+187,Colaba,AC-187-MH,Maharashtra,Mumbai City,Mumbai South,304595,363,99.0
+188,Panvel,AC-188-MH,Maharashtra,Raigad,Maval,304780,367,32.0
+189,Karjat,AC-189-MH,Maharashtra,Raigad,Maval,304965,371,33.0
+190,Uran,AC-190-MH,Maharashtra,Raigad,Maval,305150,280,34.0
+191,Pen,AC-191-MH,Maharashtra,Raigad,Raigad,305335,284,35.0
+192,Alibag,AC-192-MH,Maharashtra,Raigad,Raigad,305520,288,36.0
+193,Shrivardhan,AC-193-MH,Maharashtra,Raigad,Raigad,305705,292,37.0
+194,Mahad,AC-194-MH,Maharashtra,Raigad,Raigad,305890,296,38.0
+195,Junnar,AC-195-MH,Maharashtra,Pune,Shirur,306075,300,40.0
+196,Ambegaon,AC-196-MH,Maharashtra,Pune,Shirur,306260,304,41.0
+197,Khed Alandi,AC-197-MH,Maharashtra,Pune,Shirur,306445,308,42.0
+198,Shirur,AC-198-MH,Maharashtra,Pune,Shirur,306630,312,43.0
+199,Daund,AC-199-MH,Maharashtra,Pune,Baramati,306815,316,44.0
+200,Indapur,AC-200-MH,Maharashtra,Pune,Baramati,307000,320,20.0
+201,Baramati,AC-201-MH,Maharashtra,Pune,Baramati,307185,324,92.0
+202,Purandar,AC-202-MH,Maharashtra,Pune,Baramati,307370,328,93.0
+203,Bhor,AC-203-MH,Maharashtra,Pune,Baramati,307555,332,23.0
+204,Maval,AC-204-MH,Maharashtra,Pune,Maval,307740,336,24.0
+205,Chinchwad,AC-205-MH,Maharashtra,Pune,Maval,307925,340,96.0
+206,Pimpri (SC),AC-206-MH,Maharashtra,Pune,Maval,308110,344,97.0
+207,Bhosari,AC-207-MH,Maharashtra,Pune,Shirur,308295,348,75.0
+208,Vadgaon Sheri,AC-208-MH,Maharashtra,Pune,Pune,308480,352,76.0
+209,Shivajinagar,AC-209-MH,Maharashtra,Pune,Pune,308665,356,77.0
+210,Kothrud,AC-210-MH,Maharashtra,Pune,Pune,308850,360,78.0
+211,Khadakwasla,AC-211-MH,Maharashtra,Pune,Baramati,309035,364,79.0
+212,Parvati,AC-212-MH,Maharashtra,Pune,Pune,309220,368,80.0
+213,Hadapsar,AC-213-MH,Maharashtra,Pune,Shirur,309405,372,81.0
+214,Pune Cantonment (SC),AC-214-MH,Maharashtra,Pune,Pune,309590,281,82.0
+215,Kasba Peth,AC-215-MH,Maharashtra,Pune,Pune,309775,285,83.0
+216,Akole (ST),AC-216-MH,Maharashtra,Ahilya Nagar,Shirdi,309960,289,32.0
+217,Sangamner,AC-217-MH,Maharashtra,Ahilya Nagar,Shirdi,310145,293,33.0
+218,Shirdi,AC-218-MH,Maharashtra,Ahilya Nagar,Shirdi,310330,297,34.0
+219,Kopargaon,AC-219-MH,Maharashtra,Ahilya Nagar,Shirdi,310515,301,35.0
+220,Shrampur (SC),AC-220-MH,Maharashtra,Ahilya Nagar,Shirdi,310700,305,36.0
+221,Nevasa,AC-221-MH,Maharashtra,Ahilya Nagar,Shirdi,310885,309,37.0
+222,Shevgaon,AC-222-MH,Maharashtra,Ahilya Nagar,Ahmednagar,311070,313,38.0
+223,Rahuri,AC-223-MH,Maharashtra,Ahilya Nagar,Ahmednagar,311255,317,39.0
+224,Parner,AC-224-MH,Maharashtra,Ahilya Nagar,Ahmednagar,311440,321,12.0
+225,Ahmednagar City,AC-225-MH,Maharashtra,Ahilya Nagar,Ahmednagar,311625,325,68.0
+226,Shrigonda,AC-226-MH,Maharashtra,Ahilya Nagar,Ahmednagar,311810,329,14.0
+227,Karjat Jamkhed,AC-227-MH,Maharashtra,Ahilya Nagar,Ahmednagar,311995,333,15.0
+228,Georai,AC-228-MH,Maharashtra,Beed,Beed,312180,337,16.0
+229,Majalgaon,AC-229-MH,Maharashtra,Beed,Beed,312365,341,17.0
+230,Beed,AC-230-MH,Maharashtra,Beed,Beed,312550,345,18.0
+231,Ashti,AC-231-MH,Maharashtra,Beed,Beed,312735,349,19.0
+232,Kaij (SC),AC-232-MH,Maharashtra,Beed,Beed,312920,353,20.0
+233,Parli,AC-233-MH,Maharashtra,Beed,Beed,313105,357,21.0
+234,Latur Rural,AC-234-MH,Maharashtra,Latur,Latur,313290,361,22.0
+235,Latur City,AC-235-MH,Maharashtra,Latur,Latur,313475,365,78.0
+236,Ahmadpur,AC-236-MH,Maharashtra,Latur,Latur,313660,369,24.0
+237,Udgir (SC),AC-237-MH,Maharashtra,Latur,Latur,313845,373,25.0
+238,Nilanga,AC-238-MH,Maharashtra,Latur,Latur,314030,282,26.0
+239,Ausa,AC-239-MH,Maharashtra,Latur,Latur,314215,286,27.0
+240,Umarga (SC),AC-240-MH,Maharashtra,Dharashiv,Osmanabad,314400,290,28.0
+241,Tuljapur,AC-241-MH,Maharashtra,Dharashiv,Osmanabad,314585,294,29.0
+242,Osmanabad,AC-242-MH,Maharashtra,Dharashiv,Osmanabad,314770,298,30.0
+243,Paranda,AC-243-MH,Maharashtra,Dharashiv,Osmanabad,314955,302,31.0
+244,Karmala,AC-244-MH,Maharashtra,Solapur,Madha,315140,306,32.0
+245,Madha,AC-245-MH,Maharashtra,Solapur,Madha,315325,310,33.0
+246,Barshi,AC-246-MH,Maharashtra,Solapur,Osmanabad,315510,314,34.0
+247,Mohol (SC),AC-247-MH,Maharashtra,Solapur,Solapur,315695,318,35.0
+248,Solapur City North,AC-248-MH,Maharashtra,Solapur,Solapur,315880,322,91.0
+249,Solapur City Central,AC-249-MH,Maharashtra,Solapur,Solapur,316065,326,92.0
+250,Akkalkot,AC-250-MH,Maharashtra,Solapur,Solapur,316250,330,38.0
+251,Solapur South,AC-251-MH,Maharashtra,Solapur,Solapur,316435,334,69.0
+252,Pandharpur,AC-252-MH,Maharashtra,Solapur,Madha,316620,338,12.0
+253,Sangole,AC-253-MH,Maharashtra,Solapur,Madha,316805,342,13.0
+254,Malshiras (SC),AC-254-MH,Maharashtra,Solapur,Madha,316990,346,14.0
+255,Phaltan (SC),AC-255-MH,Maharashtra,Satara,Madha,317175,350,15.0
+256,Wai,AC-256-MH,Maharashtra,Satara,Satara,317360,354,16.0
+257,Koregaon,AC-257-MH,Maharashtra,Satara,Satara,317545,358,17.0
+258,Man,AC-258-MH,Maharashtra,Satara,Madha,317730,362,18.0
+259,Karad North,AC-259-MH,Maharashtra,Satara,Satara,317915,366,77.0
+260,Karad South,AC-260-MH,Maharashtra,Satara,Satara,318100,370,78.0
+261,Patan,AC-261-MH,Maharashtra,Satara,Satara,318285,374,21.0
+262,Satara,AC-262-MH,Maharashtra,Satara,Satara,318470,283,22.0
+263,Dapoli,AC-263-MH,Maharashtra,Ratnagiri,Ratnagiri-Sindhudurg,318655,287,23.0
+264,Guhagar,AC-264-MH,Maharashtra,Ratnagiri,Ratnagiri-Sindhudurg,318840,291,24.0
+265,Chiplun,AC-265-MH,Maharashtra,Ratnagiri,Ratnagiri-Sindhudurg,319025,295,25.0
+266,Ratnagiri,AC-266-MH,Maharashtra,Ratnagiri,Ratnagiri-Sindhudurg,319210,299,26.0
+267,Rajapur,AC-267-MH,Maharashtra,Ratnagiri,Ratnagiri-Sindhudurg,319395,303,27.0
+268,Kankavli,AC-268-MH,Maharashtra,Sindhudurg,Ratnagiri-Sindhudurg,319580,307,28.0
+269,Kudal,AC-269-MH,Maharashtra,Sindhudurg,Ratnagiri-Sindhudurg,319765,311,29.0
+270,Sawantwadi,AC-270-MH,Maharashtra,Sindhudurg,Ratnagiri-Sindhudurg,319950,315,30.0
+271,Chandgad,AC-271-MH,Maharashtra,Kolhapur,Kolhapur,320135,319,31.0
+272,Radhanagari,AC-272-MH,Maharashtra,Kolhapur,Kolhapur,320320,323,32.0
+273,Kagal,AC-273-MH,Maharashtra,Kolhapur,Kolhapur,320505,327,33.0
+274,Kolhapur South,AC-274-MH,Maharashtra,Kolhapur,Kolhapur,320690,331,92.0
+275,Karvir,AC-275-MH,Maharashtra,Kolhapur,Kolhapur,320875,335,35.0
+276,Kolhapur North,AC-276-MH,Maharashtra,Kolhapur,Kolhapur,321060,339,69.0
+277,Shahuwadi,AC-277-MH,Maharashtra,Kolhapur,Hatkanangle,321245,343,37.0
+278,Hatkanangle (SC),AC-278-MH,Maharashtra,Kolhapur,Hatkanangle,321430,347,38.0
+279,Ichalkaranji,AC-279-MH,Maharashtra,Kolhapur,Hatkanangle,321615,351,39.0
+280,Shirol,AC-280-MH,Maharashtra,Kolhapur,Hatkanangle,321800,355,12.0
+281,Miraj (SC),AC-281-MH,Maharashtra,Sangli,Sangli,321985,359,13.0
+282,Sangli,AC-282-MH,Maharashtra,Sangli,Sangli,322170,363,14.0
+283,Islampur,AC-283-MH,Maharashtra,Sangli,Hatkanangle,322355,367,15.0
+284,Shirala,AC-284-MH,Maharashtra,Sangli,Hatkanangle,322540,371,16.0
+285,Palus-Kadegaon,AC-285-MH,Maharashtra,Sangli,Sangli,322725,280,17.0
+286,Khanapur,AC-286-MH,Maharashtra,Sangli,Sangli,322910,284,18.0
+287,Tasgaon-Kavathe Mahankal,AC-287-MH,Maharashtra,Sangli,Sangli,323095,288,19.0
+288,Jat,AC-288-MH,Maharashtra,Sangli,Sangli,323280,292,20.0

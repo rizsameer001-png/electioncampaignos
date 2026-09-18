@@ -1,0 +1,225 @@
+ac_number,ac_name,ac_code,state_name,district_name,pc_name,total_electors,total_booths,urban_pct
+1,Nippani,AC-001-KA,Karnataka,Belagavi,Chikkodi,210180,233,11.0
+2,Chikkodi-Sadalga,AC-002-KA,Karnataka,Belagavi,Chikkodi,210360,236,12.0
+3,Athani,AC-003-KA,Karnataka,Belagavi,Chikkodi,210540,239,13.0
+4,Kagwad,AC-004-KA,Karnataka,Belagavi,Chikkodi,210720,242,14.0
+5,Kudachi (SC),AC-005-KA,Karnataka,Belagavi,Chikkodi,210900,245,15.0
+6,Raybag (SC),AC-006-KA,Karnataka,Belagavi,Chikkodi,211080,248,16.0
+7,Hukkeri,AC-007-KA,Karnataka,Belagavi,Chikkodi,211260,251,17.0
+8,Arabhavi,AC-008-KA,Karnataka,Belagavi,Belgaum,211440,254,18.0
+9,Gokak,AC-009-KA,Karnataka,Belagavi,Belgaum,211620,257,19.0
+10,Yemkanmardi (ST),AC-010-KA,Karnataka,Belagavi,Chikkodi,211800,260,20.0
+11,Belgaum Uttar,AC-011-KA,Karnataka,Belagavi,Belgaum,211980,263,21.0
+12,Belgaum Dakshin,AC-012-KA,Karnataka,Belagavi,Belgaum,212160,266,22.0
+13,Belgaum Rural,AC-013-KA,Karnataka,Belagavi,Belgaum,212340,269,23.0
+14,Khanapur,AC-014-KA,Karnataka,Belagavi,Uttara Kannada,212520,272,24.0
+15,Kittur,AC-015-KA,Karnataka,Belagavi,Belgaum,212700,275,25.0
+16,Bailhongal,AC-016-KA,Karnataka,Belagavi,Belgaum,212880,278,26.0
+17,Saundatti Yellamma,AC-017-KA,Karnataka,Belagavi,Belgaum,213060,281,27.0
+18,Ramdurg,AC-018-KA,Karnataka,Belagavi,Belgaum,213240,284,28.0
+19,Mudhol (SC),AC-019-KA,Karnataka,Bagalkot,Bagalkot,213420,287,29.0
+20,Terdal,AC-020-KA,Karnataka,Bagalkot,Bagalkot,213600,290,30.0
+21,Jamkhandi,AC-021-KA,Karnataka,Bagalkot,Bagalkot,213780,293,31.0
+22,Bilgi,AC-022-KA,Karnataka,Bagalkot,Bagalkot,213960,296,32.0
+23,Badami,AC-023-KA,Karnataka,Bagalkot,Bagalkot,214140,299,33.0
+24,Bagalkot,AC-024-KA,Karnataka,Bagalkot,Bagalkot,214320,302,34.0
+25,Hungund,AC-025-KA,Karnataka,Bagalkot,Bagalkot,214500,305,35.0
+26,Muddebihal,AC-026-KA,Karnataka,Vijayapura,Bijapur,214680,308,36.0
+27,Devar Hippargi,AC-027-KA,Karnataka,Vijayapura,Bijapur,214860,311,37.0
+28,Basavana Bagevadi,AC-028-KA,Karnataka,Vijayapura,Bijapur,215040,314,38.0
+29,Babaleshwar,AC-029-KA,Karnataka,Vijayapura,Bijapur,215220,317,39.0
+30,Bijapur City,AC-030-KA,Karnataka,Vijayapura,Bijapur,215400,230,90.0
+31,Nagthan (SC),AC-031-KA,Karnataka,Vijayapura,Bijapur,215580,233,41.0
+32,Indi,AC-032-KA,Karnataka,Vijayapura,Bijapur,215760,236,42.0
+33,Sindgi,AC-033-KA,Karnataka,Vijayapura,Bijapur,215940,239,43.0
+34,Afzalpur,AC-034-KA,Karnataka,Kalaburagi,Gulbarga,216120,242,44.0
+35,Jevargi,AC-035-KA,Karnataka,Kalaburagi,Gulbarga,216300,245,10.0
+36,Shorapur (ST),AC-036-KA,Karnataka,Yadgir,Raichur,216480,248,11.0
+37,Shahapur,AC-037-KA,Karnataka,Yadgir,Gulbarga,216660,251,12.0
+38,Yadgir,AC-038-KA,Karnataka,Yadgir,Raichur,216840,254,13.0
+39,Gurmitkal,AC-039-KA,Karnataka,Yadgir,Gulbarga,217020,257,14.0
+40,Chittapur (SC),AC-040-KA,Karnataka,Kalaburagi,Gulbarga,217200,260,15.0
+41,Sedam,AC-041-KA,Karnataka,Kalaburagi,Gulbarga,217380,263,16.0
+42,Chincholi (SC),AC-042-KA,Karnataka,Kalaburagi,Bidar,217560,266,17.0
+43,Gulbarga Rural (SC),AC-043-KA,Karnataka,Kalaburagi,Gulbarga,217740,269,18.0
+44,Gulbarga Dakshin,AC-044-KA,Karnataka,Kalaburagi,Gulbarga,217920,272,19.0
+45,Gulbarga Uttar,AC-045-KA,Karnataka,Kalaburagi,Gulbarga,218100,275,20.0
+46,Aland,AC-046-KA,Karnataka,Kalaburagi,Gulbarga,218280,278,21.0
+47,Basavakalyan,AC-047-KA,Karnataka,Bidar,Bidar,218460,281,22.0
+48,Humnabad,AC-048-KA,Karnataka,Bidar,Bidar,218640,284,23.0
+49,Bidar South,AC-049-KA,Karnataka,Bidar,Bidar,218820,287,69.0
+50,Bidar,AC-050-KA,Karnataka,Bidar,Bidar,219000,290,25.0
+51,Bhalki,AC-051-KA,Karnataka,Bidar,Bidar,219180,293,26.0
+52,Aurad (SC),AC-052-KA,Karnataka,Bidar,Bidar,219360,296,27.0
+53,Raichur Rural (ST),AC-053-KA,Karnataka,Raichur,Raichur,219540,299,28.0
+54,Raichur,AC-054-KA,Karnataka,Raichur,Raichur,219720,302,29.0
+55,Manvi (ST),AC-055-KA,Karnataka,Raichur,Raichur,219900,305,30.0
+56,Devadurga (ST),AC-056-KA,Karnataka,Raichur,Raichur,220080,308,31.0
+57,Lingsugur (SC),AC-057-KA,Karnataka,Raichur,Raichur,220260,311,32.0
+58,Sindhanur,AC-058-KA,Karnataka,Raichur,Koppal,220440,314,33.0
+59,Maski (ST),AC-059-KA,Karnataka,Raichur,Koppal,220620,317,34.0
+60,Kushtagi,AC-060-KA,Karnataka,Koppal,Koppal,220800,230,35.0
+61,Kanakagiri (SC),AC-061-KA,Karnataka,Koppal,Koppal,220980,233,36.0
+62,Gangawati,AC-062-KA,Karnataka,Koppal,Koppal,221160,236,37.0
+63,Yelburga,AC-063-KA,Karnataka,Koppal,Koppal,221340,239,38.0
+64,Koppal,AC-064-KA,Karnataka,Koppal,Koppal,221520,242,39.0
+65,Shirahatti (SC),AC-065-KA,Karnataka,Gadag,Haveri,221700,245,40.0
+66,Gadag,AC-066-KA,Karnataka,Gadag,Haveri,221880,248,41.0
+67,Ron,AC-067-KA,Karnataka,Gadag,Haveri,222060,251,42.0
+68,Nargund,AC-068-KA,Karnataka,Gadag,Bagalkot,222240,254,43.0
+69,Navalgund,AC-069-KA,Karnataka,Dharwad,Dharwad,222420,257,44.0
+70,Kundgol,AC-070-KA,Karnataka,Dharwad,Dharwad,222600,260,10.0
+71,Dharwad,AC-071-KA,Karnataka,Dharwad,Dharwad,222780,263,11.0
+72,Hubli-Dharwad-East (SC),AC-072-KA,Karnataka,Dharwad,Dharwad,222960,266,12.0
+73,Hubli-Dharwad-Central,AC-073-KA,Karnataka,Dharwad,Dharwad,223140,269,93.0
+74,Hubli-Dharwad-West,AC-074-KA,Karnataka,Dharwad,Dharwad,223320,272,14.0
+75,Kalghatgi,AC-075-KA,Karnataka,Dharwad,Dharwad,223500,275,15.0
+76,Haliyal,AC-076-KA,Karnataka,Uttara Kannada,Uttara Kannada,223680,278,16.0
+77,Karwar,AC-077-KA,Karnataka,Uttara Kannada,Uttara Kannada,223860,281,17.0
+78,Kumta,AC-078-KA,Karnataka,Uttara Kannada,Uttara Kannada,224040,284,18.0
+79,Bhatkal,AC-079-KA,Karnataka,Uttara Kannada,Uttara Kannada,224220,287,19.0
+80,Sirsi,AC-080-KA,Karnataka,Uttara Kannada,Uttara Kannada,224400,290,20.0
+81,Yellapur,AC-081-KA,Karnataka,Uttara Kannada,Uttara Kannada,224580,293,21.0
+82,Hangal,AC-082-KA,Karnataka,Haveri,Haveri,224760,296,22.0
+83,Shiggaon,AC-083-KA,Karnataka,Haveri,Haveri,224940,299,23.0
+84,Haveri (SC),AC-084-KA,Karnataka,Haveri,Haveri,225120,302,24.0
+85,Byadgi,AC-085-KA,Karnataka,Haveri,Haveri,225300,305,25.0
+86,Hirekerur,AC-086-KA,Karnataka,Haveri,Haveri,225480,308,26.0
+87,Ranebennur,AC-087-KA,Karnataka,Haveri,Haveri,225660,311,27.0
+88,Hoovina Hadagali (SC),AC-088-KA,Karnataka,Vijayanagara,Bellary,225840,314,28.0
+89,Hagaribommanahalli (SC),AC-089-KA,Karnataka,Vijayanagara,Bellary,226020,317,29.0
+90,Vijayanagara,AC-090-KA,Karnataka,Vijayanagara,Bellary,226200,230,30.0
+91,Kampli (ST),AC-091-KA,Karnataka,Ballari,Bellary,226380,233,31.0
+92,Siruguppa (ST),AC-092-KA,Karnataka,Ballari,Bellary,226560,236,32.0
+93,Bellary (ST),AC-093-KA,Karnataka,Ballari,Bellary,226740,239,33.0
+94,Bellary City,AC-094-KA,Karnataka,Ballari,Bellary,226920,242,74.0
+95,Sandur (ST),AC-095-KA,Karnataka,Ballari,Bellary,227100,245,35.0
+96,Kudligi (ST),AC-096-KA,Karnataka,Vijayanagara,Bellary,227280,248,36.0
+97,Molakalmuru (ST),AC-097-KA,Karnataka,Chitradurga,Chitradurga,227460,251,37.0
+98,Challakere (ST),AC-098-KA,Karnataka,Chitradurga,Chitradurga,227640,254,38.0
+99,Chitradurga,AC-099-KA,Karnataka,Chitradurga,Chitradurga,227820,257,39.0
+100,Hiriyur,AC-100-KA,Karnataka,Chitradurga,Chitradurga,228000,260,40.0
+101,Hosadurga,AC-101-KA,Karnataka,Chitradurga,Chitradurga,228180,263,41.0
+102,Holalkere (SC),AC-102-KA,Karnataka,Chitradurga,Chitradurga,228360,266,42.0
+103,Jagamalur,AC-103-KA,Karnataka,Davanagere,Davanagere,228540,269,43.0
+104,Harihar,AC-104-KA,Karnataka,Davanagere,Davanagere,228720,272,44.0
+105,Davanagere North,AC-105-KA,Karnataka,Davanagere,Davanagere,228900,275,85.0
+106,Davanagere South,AC-106-KA,Karnataka,Davanagere,Davanagere,229080,278,86.0
+107,Mayakonda (SC),AC-107-KA,Karnataka,Davanagere,Davanagere,229260,281,12.0
+108,Channagiri,AC-108-KA,Karnataka,Davanagere,Davanagere,229440,284,13.0
+109,Honnali,AC-109-KA,Karnataka,Davanagere,Davanagere,229620,287,14.0
+110,Shivamogga Rural (SC),AC-110-KA,Karnataka,Shivamogga,Shimoga,229800,290,15.0
+111,Shivamogga,AC-111-KA,Karnataka,Shivamogga,Shimoga,229980,293,16.0
+112,Bhadravati,AC-112-KA,Karnataka,Shivamogga,Shimoga,230160,296,17.0
+113,Tirthahalli,AC-113-KA,Karnataka,Shivamogga,Shimoga,230340,299,18.0
+114,Shikaripura,AC-114-KA,Karnataka,Shivamogga,Shimoga,230520,302,19.0
+115,Sorab,AC-115-KA,Karnataka,Shivamogga,Shimoga,230700,305,20.0
+116,Sagar,AC-116-KA,Karnataka,Shivamogga,Shimoga,230880,308,21.0
+117,Baindur,AC-117-KA,Karnataka,Udupi,Shimoga,231060,311,22.0
+118,Kundapura,AC-118-KA,Karnataka,Udupi,Udupi Chikmagalur,231240,314,23.0
+119,Udupi,AC-119-KA,Karnataka,Udupi,Udupi Chikmagalur,231420,317,24.0
+120,Kaup,AC-120-KA,Karnataka,Udupi,Udupi Chikmagalur,231600,230,25.0
+121,Karkala,AC-121-KA,Karnataka,Udupi,Udupi Chikmagalur,231780,233,26.0
+122,Sringeri,AC-122-KA,Karnataka,Chikkamagaluru,Udupi Chikmagalur,231960,236,27.0
+123,Mudigere (SC),AC-123-KA,Karnataka,Chikkamagaluru,Udupi Chikmagalur,232140,239,28.0
+124,Chikmagalur,AC-124-KA,Karnataka,Chikkamagaluru,Udupi Chikmagalur,232320,242,29.0
+125,Tarikere,AC-125-KA,Karnataka,Chikkamagaluru,Udupi Chikmagalur,232500,245,30.0
+126,Kadur,AC-126-KA,Karnataka,Chikkamagaluru,Hassan,232680,248,31.0
+127,Chiknayakanhalli,AC-127-KA,Karnataka,Tumakuru,Tumkur,232860,251,32.0
+128,Tiptur,AC-128-KA,Karnataka,Tumakuru,Tumkur,233040,254,33.0
+129,Turuvekere,AC-129-KA,Karnataka,Tumakuru,Tumkur,233220,257,34.0
+130,Kunigal,AC-130-KA,Karnataka,Tumakuru,Bangalore Rural,233400,260,35.0
+131,Tumakuru City,AC-131-KA,Karnataka,Tumakuru,Tumkur,233580,263,71.0
+132,Tumakuru Rural,AC-132-KA,Karnataka,Tumakuru,Tumkur,233760,266,37.0
+133,Koratagere (SC),AC-133-KA,Karnataka,Tumakuru,Home / Tumkur,233940,269,38.0
+134,Madhugiri,AC-134-KA,Karnataka,Tumakuru,Tumkur,234120,272,39.0
+135,Gauribidanur,AC-135-KA,Karnataka,Chikkaballapura,Chikballapur,234300,275,40.0
+136,Bagepalli,AC-136-KA,Karnataka,Chikkaballapura,Chikballapur,234480,278,41.0
+137,Chikkaballapur,AC-137-KA,Karnataka,Chikkaballapura,Chikballapur,234660,281,42.0
+138,Sidlaghatta,AC-138-KA,Karnataka,Chikkaballapura,Chikballapur,234840,284,43.0
+139,Chintamani,AC-139-KA,Karnataka,Chikkaballapura,Chikballapur,235020,287,44.0
+140,Srinivasapur,AC-140-KA,Karnataka,Kolar,Kolar,235200,290,10.0
+141,Mulbagal (SC),AC-141-KA,Karnataka,Kolar,Kolar,235380,293,11.0
+142,Kolar Gold Field (SC),AC-142-KA,Karnataka,Kolar,Kolar,235560,296,12.0
+143,Kolar,AC-143-KA,Karnataka,Kolar,Kolar,235740,299,13.0
+144,Bangarapet (SC),AC-144-KA,Karnataka,Kolar,Kolar,235920,302,14.0
+145,Malur,AC-145-KA,Karnataka,Kolar,Kolar,236100,305,15.0
+146,Yelahanka,AC-146-KA,Karnataka,Bengaluru Urban,Chikballapur,236280,308,96.0
+147,KR Puram,AC-147-KA,Karnataka,Bengaluru Urban,Bangalore North,236460,311,97.0
+148,Byatarayanapura,AC-148-KA,Karnataka,Bengaluru Urban,Bangalore North,236640,314,98.0
+149,Yeshwanthpur,AC-149-KA,Karnataka,Bengaluru Urban,Bangalore North,236820,317,99.0
+150,Rajarajeshwarinagar,AC-150-KA,Karnataka,Bengaluru Urban,Bangalore Rural,237000,230,85.0
+151,Dasarahalli,AC-151-KA,Karnataka,Bengaluru Urban,Bangalore North,237180,233,86.0
+152,Mahalakshmi Layout,AC-152-KA,Karnataka,Bengaluru Urban,Bangalore North,237360,236,87.0
+153,Malleshwaram,AC-153-KA,Karnataka,Bengaluru Urban,Bangalore North,237540,239,88.0
+154,Hebbal,AC-154-KA,Karnataka,Bengaluru Urban,Bangalore North,237720,242,89.0
+155,Sarvagnanagar,AC-155-KA,Karnataka,Bengaluru Urban,Bangalore Central,237900,245,90.0
+156,CV Raman Nagar (SC),AC-156-KA,Karnataka,Bengaluru Urban,Bangalore Central,238080,248,91.0
+157,Shivajinagar,AC-157-KA,Karnataka,Bengaluru Urban,Bangalore Central,238260,251,92.0
+158,Shanti Nagar,AC-158-KA,Karnataka,Bengaluru Urban,Bangalore Central,238440,254,93.0
+159,Gandhi Nagar,AC-159-KA,Karnataka,Bengaluru Urban,Bangalore Central,238620,257,94.0
+160,Rajaji Nagar,AC-160-KA,Karnataka,Bengaluru Urban,Bangalore Central,238800,260,95.0
+161,Govindraj Nagar,AC-161-KA,Karnataka,Bengaluru Urban,Bangalore South,238980,263,96.0
+162,Vijay Nagar,AC-162-KA,Karnataka,Bengaluru Urban,Bangalore South,239160,266,97.0
+163,Chamrajpet,AC-163-KA,Karnataka,Bengaluru Urban,Bangalore South,239340,269,98.0
+164,Chickpet,AC-164-KA,Karnataka,Bengaluru Urban,Bangalore South,239520,272,99.0
+165,Basavanagudi,AC-165-KA,Karnataka,Bengaluru Urban,Bangalore South,239700,275,85.0
+166,Padmanaba Nagar,AC-166-KA,Karnataka,Bengaluru Urban,Bangalore South,239880,278,86.0
+167,BTM Layout,AC-167-KA,Karnataka,Bengaluru Urban,Bangalore South,240060,281,87.0
+168,Jayanagar,AC-168-KA,Karnataka,Bengaluru Urban,Bangalore South,240240,284,88.0
+169,Mahadevapura (SC),AC-169-KA,Karnataka,Bengaluru Urban,Bangalore Central,240420,287,89.0
+170,Bommanahalli,AC-170-KA,Karnataka,Bengaluru Urban,Bangalore South,240600,290,90.0
+171,Bangalore South,AC-171-KA,Karnataka,Bengaluru Urban,Bangalore Rural,240780,293,91.0
+172,Anekal (SC),AC-172-KA,Karnataka,Bengaluru Urban,Bangalore Rural,240960,296,92.0
+173,Hosakote,AC-173-KA,Karnataka,Bengaluru Rural,Chikballapur,241140,299,73.0
+174,Devanahalli (SC),AC-174-KA,Karnataka,Bengaluru Rural,Chikballapur,241320,302,74.0
+175,Doddaballapur,AC-175-KA,Karnataka,Bengaluru Rural,Chikballapur,241500,305,75.0
+176,Nelamangala (SC),AC-176-KA,Karnataka,Bengaluru Rural,Chikballapur,241680,308,76.0
+177,Magadi,AC-177-KA,Karnataka,Ramanagara,Bangalore Rural,241860,311,12.0
+178,Ramanagara,AC-178-KA,Karnataka,Ramanagara,Bangalore Rural,242040,314,13.0
+179,Kanakapura,AC-179-KA,Karnataka,Ramanagara,Bangalore Rural,242220,317,14.0
+180,Channapatna,AC-180-KA,Karnataka,Ramanagara,Bangalore Rural,242400,230,15.0
+181,Malavalli (SC),AC-181-KA,Karnataka,Mandya,Mandya,242580,233,16.0
+182,Maddur,AC-182-KA,Karnataka,Mandya,Mandya,242760,236,17.0
+183,Melukote,AC-183-KA,Karnataka,Mandya,Mandya,242940,239,18.0
+184,Mandya,AC-184-KA,Karnataka,Mandya,Mandya,243120,242,19.0
+185,Shrirangapattana,AC-185-KA,Karnataka,Mandya,Mandya,243300,245,20.0
+186,Nagamangala,AC-186-KA,Karnataka,Mandya,Mandya,243480,248,21.0
+187,Krishnarajpet,AC-187-KA,Karnataka,Mandya,Mandya,243660,251,22.0
+188,Shravanabelagola,AC-188-KA,Karnataka,Hassan,Hassan,243840,254,23.0
+189,Arsikere,AC-189-KA,Karnataka,Hassan,Hassan,244020,257,24.0
+190,Gandasi,AC-190-KA,Karnataka,Hassan,Hassan,244200,260,25.0
+191,Hassan,AC-191-KA,Karnataka,Hassan,Hassan,244380,263,26.0
+192,Holenarasipur,AC-192-KA,Karnataka,Hassan,Hassan,244560,266,27.0
+193,Arkalgud,AC-193-KA,Karnataka,Hassan,Hassan,244740,269,28.0
+194,Sakleshpur (SC),AC-194-KA,Karnataka,Hassan,Hassan,244920,272,29.0
+195,Belthangady,AC-195-KA,Karnataka,Dakshina Kannada,Dakshina Kannada,245100,275,30.0
+196,Moodabidri,AC-196-KA,Karnataka,Dakshina Kannada,Dakshina Kannada,245280,278,31.0
+197,Mangalore City North,AC-197-KA,Karnataka,Dakshina Kannada,Dakshina Kannada,245460,281,97.0
+198,Mangalore City South,AC-198-KA,Karnataka,Dakshina Kannada,Dakshina Kannada,245640,284,98.0
+199,Mangalore,AC-199-KA,Karnataka,Dakshina Kannada,Dakshina Kannada,245820,287,34.0
+200,Bantval,AC-200-KA,Karnataka,Dakshina Kannada,Dakshina Kannada,246000,290,35.0
+201,Puttur,AC-201-KA,Karnataka,Dakshina Kannada,Dakshina Kannada,246180,293,36.0
+202,Sullia (SC),AC-202-KA,Karnataka,Dakshina Kannada,Dakshina Kannada,246360,296,37.0
+203,Madikeri,AC-203-KA,Karnataka,Kodagu,Mysore,246540,299,38.0
+204,Virajpet,AC-204-KA,Karnataka,Kodagu,Mysore,246720,302,39.0
+205,Piyapatna,AC-205-KA,Karnataka,Mysuru,Mysore,246900,305,40.0
+206,K R Nagar,AC-206-KA,Karnataka,Mysuru,Mandra,247080,308,41.0
+207,Hunsur,AC-207-KA,Karnataka,Mysuru,Mysore,247260,311,42.0
+208,Heggadadevankote (ST),AC-208-KA,Karnataka,Mysuru,Chamarajanagar,247440,314,43.0
+209,Nanjangud (SC),AC-209-KA,Karnataka,Mysuru,Chamarajanagar,247620,317,44.0
+210,Chamundeshwari,AC-210-KA,Karnataka,Mysuru,Mysore,247800,230,10.0
+211,Krishnaraja,AC-211-KA,Karnataka,Mysuru,Mysore,247980,233,11.0
+212,Chamaraja,AC-212-KA,Karnataka,Mysuru,Mysore,248160,236,12.0
+213,Narasimharaja,AC-213-KA,Karnataka,Mysuru,Mysore,248340,239,13.0
+214,Varuna,AC-214-KA,Karnataka,Mysuru,Chamarajanagar,248520,242,14.0
+215,T Narasipura (SC),AC-215-KA,Karnataka,Mysuru,Chamarajanagar,248700,245,15.0
+216,Hanur,AC-216-KA,Karnataka,Chamarajanagara,Chamarajanagar,248880,248,16.0
+217,Kollegal (SC),AC-217-KA,Karnataka,Chamarajanagara,Chamarajanagar,249060,251,17.0
+218,Chamarajanagar,AC-218-KA,Karnataka,Chamarajanagara,Chamarajanagar,249240,254,18.0
+219,Gundlupet,AC-219-KA,Karnataka,Chamarajanagara,Chamarajanagar,249420,257,19.0
+220,Pavagada (SC),AC-220-KA,Karnataka,Tumakuru,Chitradurga,249600,260,20.0
+221,Gubbi,AC-221-KA,Karnataka,Tumakuru,Tumkur,249780,263,21.0
+222,Sira,AC-222-KA,Karnataka,Tumakuru,Chitradurga,249960,266,22.0
+223,C N Halli,AC-223-KA,Karnataka,Tumakuru,Tumkur,250140,269,23.0
+224,Turuvekere-East,AC-224-KA,Karnataka,Tumakuru,Tumkur,250320,272,24.0

@@ -1,0 +1,117 @@
+ac_number,ac_name,ac_code,state_name,district_name,pc_name,total_electors,total_booths,urban_pct
+1,Ratabari (SC),AC-001-AS,Assam,Karimganj,Karimganj,160180,183,7.0
+2,Patharkandi,AC-002-AS,Assam,Karimganj,Karimganj,160360,186,8.0
+3,Karimganj North,AC-003-AS,Assam,Karimganj,Karimganj,160540,189,48.0
+4,Karimganj South,AC-004-AS,Assam,Karimganj,Karimganj,160720,192,49.0
+5,Badarpur,AC-005-AS,Assam,Karimganj,Karimganj,160900,195,11.0
+6,Hailakandi,AC-006-AS,Assam,Hailakandi,Karimganj,161080,198,12.0
+7,Katlicherra,AC-007-AS,Assam,Hailakandi,Karimganj,161260,201,13.0
+8,Algapur,AC-008-AS,Assam,Hailakandi,Karimganj,161440,204,14.0
+9,Silchar,AC-009-AS,Assam,Cachar,Silchar,161620,207,91.0
+10,Sonai,AC-010-AS,Assam,Cachar,Silchar,161800,210,55.0
+11,Dholai (SC),AC-011-AS,Assam,Cachar,Silchar,161980,213,56.0
+12,Udharbond,AC-012-AS,Assam,Cachar,Silchar,162160,216,57.0
+13,Lakhipur,AC-013-AS,Assam,Cachar,Silchar,162340,219,58.0
+14,Barkhola,AC-014-AS,Assam,Cachar,Silchar,162520,222,59.0
+15,Katigorah,AC-015-AS,Assam,Cachar,Silchar,162700,225,60.0
+16,Haflong (ST),AC-016-AS,Assam,Dima Hasao,Autonomous District,162880,228,22.0
+17,Bokajan (ST),AC-017-AS,Assam,Karbi Anglong,Autonomous District,163060,231,23.0
+18,Howraghat (ST),AC-018-AS,Assam,Karbi Anglong,Autonomous District,163240,234,24.0
+19,Diphu (ST),AC-019-AS,Assam,Karbi Anglong,Autonomous District,163420,237,25.0
+20,Baithalangso (ST),AC-020-AS,Assam,West Karbi Anglong,Autonomous District,163600,240,26.0
+21,Mankachar,AC-021-AS,Assam,South Salmara-Mankachar,Dhubri,163780,243,27.0
+22,Salmara South,AC-022-AS,Assam,South Salmara-Mankachar,Dhubri,163960,181,67.0
+23,Dhubri,AC-023-AS,Assam,Dhubri,Dhubri,164140,184,29.0
+24,Gauripur,AC-024-AS,Assam,Dhubri,Dhubri,164320,187,6.0
+25,Golakganj,AC-025-AS,Assam,Dhubri,Dhubri,164500,190,7.0
+26,Bilasipara West,AC-026-AS,Assam,Dhubri,Dhubri,164680,193,71.0
+27,Bilasipara East,AC-027-AS,Assam,Dhubri,Dhubri,164860,196,72.0
+28,Gossaigaon,AC-028-AS,Assam,Kokrajhar,Kokrajhar,165040,199,10.0
+29,Dotma (ST),AC-029-AS,Assam,Kokrajhar,Kokrajhar,165220,202,11.0
+30,Kokrajhar East (ST),AC-030-AS,Assam,Kokrajhar,Kokrajhar,165400,205,75.0
+31,Kokrajhar West (ST),AC-031-AS,Assam,Kokrajhar,Kokrajhar,165580,208,76.0
+32,Sidli (ST),AC-032-AS,Assam,Chirang,Kokrajhar,165760,211,14.0
+33,Bijni,AC-033-AS,Assam,Chirang,Kokrajhar,165940,214,15.0
+34,Abhayapuri North,AC-034-AS,Assam,Bongaigaon,Barpeta,166120,217,79.0
+35,Abhayapuri South (SC),AC-035-AS,Assam,Bongaigaon,Barpeta,166300,220,80.0
+36,Dudhnai (ST),AC-036-AS,Assam,Goalpara,Gauhati,166480,223,18.0
+37,Goalpara Town,AC-037-AS,Assam,Goalpara,Dhubri,166660,226,82.0
+38,Goalpara West,AC-038-AS,Assam,Goalpara,Dhubri,166840,229,83.0
+39,Jaleswar,AC-039-AS,Assam,Goalpara,Dhubri,167020,232,21.0
+40,Sorbhog,AC-040-AS,Assam,Barpeta,Kokrajhar,167200,235,22.0
+41,Bhabanipur,AC-041-AS,Assam,Bajali,Kokrajhar,167380,238,23.0
+42,Patacharkuchi,AC-042-AS,Assam,Bajali,Barpeta,167560,241,24.0
+43,Barpeta,AC-043-AS,Assam,Barpeta,Barpeta,167740,244,25.0
+44,Jania,AC-044-AS,Assam,Barpeta,Barpeta,167920,182,26.0
+45,Baghmor,AC-045-AS,Assam,Barpeta,Barpeta,168100,185,27.0
+46,Sarukhetri,AC-046-AS,Assam,Barpeta,Barpeta,168280,188,28.0
+47,Chenga,AC-047-AS,Assam,Barpeta,Barpeta,168460,191,29.0
+48,Boko (SC),AC-048-AS,Assam,Kamrup,Gauhati,168640,194,6.0
+49,Chaygaon,AC-049-AS,Assam,Kamrup,Gauhati,168820,197,7.0
+50,Palasbari,AC-050-AS,Assam,Kamrup,Gauhati,169000,200,8.0
+51,Jalukbari,AC-051-AS,Assam,Kamrup Metropolitan,Gauhati,169180,203,88.0
+52,Dispur,AC-052-AS,Assam,Kamrup Metropolitan,Gauhati,169360,206,89.0
+53,Gauhati East,AC-053-AS,Assam,Kamrup Metropolitan,Gauhati,169540,209,90.0
+54,Gauhati West,AC-054-AS,Assam,Kamrup Metropolitan,Gauhati,169720,212,91.0
+55,Hajo,AC-055-AS,Assam,Kamrup,Gauhati,169900,215,13.0
+56,Kamalpur,AC-056-AS,Assam,Kamrup,Gauhati,170080,218,14.0
+57,Rangiya,AC-057-AS,Assam,Kamrup,Gauhati,170260,221,15.0
+58,Tamulpur,AC-058-AS,Assam,Tamulpur,Kokrajhar,170440,224,16.0
+59,Nalbari,AC-059-AS,Assam,Nalbari,Mangaldoi,170620,227,17.0
+60,Barkhetry,AC-060-AS,Assam,Nalbari,Gauhati,170800,230,18.0
+61,Dharmapur,AC-061-AS,Assam,Nalbari,Mangaldoi,170980,233,19.0
+62,Barama (ST),AC-062-AS,Assam,Baksa,Kokrajhar,171160,236,20.0
+63,Chapaguri (ST),AC-063-AS,Assam,Baksa,Kokrajhar,171340,239,21.0
+64,Panery,AC-064-AS,Assam,Udalguri,Mangaldoi,171520,242,22.0
+65,Kalaigaon,AC-065-AS,Assam,Udalguri,Mangaldoi,171700,180,23.0
+66,Sipajhar,AC-066-AS,Assam,Darrang,Mangaldoi,171880,183,24.0
+67,Mangaldoi (SC),AC-067-AS,Assam,Darrang,Mangaldoi,172060,186,25.0
+68,Dalgaon,AC-068-AS,Assam,Darrang,Mangaldoi,172240,189,26.0
+69,Udalguri (ST),AC-069-AS,Assam,Udalguri,Mangaldoi,172420,192,27.0
+70,Majbat,AC-070-AS,Assam,Udalguri,Mangaldoi,172600,195,28.0
+71,Dhekiajuli,AC-071-AS,Assam,Sonitpur,Tezpur,172780,198,29.0
+72,Barchalla,AC-072-AS,Assam,Sonitpur,Tezpur,172960,201,6.0
+73,Tezpur,AC-073-AS,Assam,Sonitpur,Tezpur,173140,204,7.0
+74,Rangapara,AC-074-AS,Assam,Sonitpur,Tezpur,173320,207,8.0
+75,Sootea,AC-075-AS,Assam,Biswanath,Tezpur,173500,210,9.0
+76,Biswanath,AC-076-AS,Assam,Biswanath,Tezpur,173680,213,10.0
+77,Behali,AC-077-AS,Assam,Biswanath,Tezpur,173860,216,11.0
+78,Gohpur,AC-078-AS,Assam,Biswanath,Tezpur,174040,219,12.0
+79,Bhogpur,AC-079-AS,Assam,Lakhimpur,Lakhimpur,174220,222,13.0
+80,Naoboicha,AC-080-AS,Assam,Lakhimpur,Lakhimpur,174400,225,14.0
+81,Lakhimpur,AC-081-AS,Assam,Lakhimpur,Lakhimpur,174580,228,15.0
+82,Dhakuakhana (ST),AC-082-AS,Assam,Lakhimpur,Lakhimpur,174760,231,16.0
+83,Dhemaji (ST),AC-083-AS,Assam,Dhemaji,Lakhimpur,174940,234,17.0
+84,Jonai (ST),AC-084-AS,Assam,Dhemaji,Lakhimpur,175120,237,18.0
+85,Morigaon,AC-085-AS,Assam,Morigaon,Nowgong,175300,240,19.0
+86,Laharighat,AC-086-AS,Assam,Morigaon,Nowgong,175480,243,20.0
+87,Raha (SC),AC-087-AS,Assam,Nagaon,Nowgong,175660,181,21.0
+88,Dhing,AC-088-AS,Assam,Nagaon,Kaliabor,175840,184,22.0
+89,Batadroba,AC-089-AS,Assam,Nagaon,Kaliabor,176020,187,23.0
+90,Rupohihat,AC-090-AS,Assam,Nagaon,Kaliabor,176200,190,24.0
+91,Nowgong,AC-091-AS,Assam,Nagaon,Nowgong,176380,193,25.0
+92,Barhampur,AC-092-AS,Assam,Nagaon,Nowgong,176560,196,26.0
+93,Samaguri,AC-093-AS,Assam,Nagaon,Kaliabor,176740,199,27.0
+94,Kaliabor,AC-094-AS,Assam,Nagaon,Kaliabor,176920,202,28.0
+95,Jamunamukh,AC-095-AS,Assam,Hojai,Nowgong,177100,205,29.0
+96,Hojai,AC-096-AS,Assam,Hojai,Nowgong,177280,208,6.0
+97,Lumding,AC-097-AS,Assam,Hojai,Nowgong,177460,211,7.0
+98,Bokakhat,AC-098-AS,Assam,Golaghat,Kaliabor,177640,214,8.0
+99,Sarupathar,AC-099-AS,Assam,Golaghat,Kaliabor,177820,217,9.0
+100,Golaghat,AC-100-AS,Assam,Golaghat,Kaliabor,178000,220,10.0
+101,Khuratai,AC-101-AS,Assam,Golaghat,Kaliabor,178180,223,11.0
+102,Dergaon (SC),AC-102-AS,Assam,Golaghat,Jorhat,178360,226,12.0
+103,Jorhat,AC-103-AS,Assam,Jorhat,Jorhat,178540,229,95.0
+104,Titabar,AC-104-AS,Assam,Jorhat,Jorhat,178720,232,69.0
+105,Mariani,AC-105-AS,Assam,Jorhat,Jorhat,178900,235,70.0
+106,Teok,AC-106-AS,Assam,Jorhat,Jorhat,179080,238,71.0
+107,Amguri,AC-107-AS,Assam,Sivasagar,Jorhat,179260,241,17.0
+108,Nazira,AC-108-AS,Assam,Sivasagar,Jorhat,179440,244,18.0
+109,Mahmara,AC-109-AS,Assam,Charaideo,Jorhat,179620,182,19.0
+110,Sonari,AC-110-AS,Assam,Charaideo,Jorhat,179800,185,20.0
+111,Thowra,AC-111-AS,Assam,Sivasagar,Jorhat,179980,188,21.0
+112,Sivasagar,AC-112-AS,Assam,Sivasagar,Jorhat,180160,191,22.0
+113,Bihpuria,AC-113-AS,Assam,Lakhimpur,Tezpur,180340,194,23.0
+114,Gaurisagar,AC-114-AS,Assam,Sivasagar,Jorhat,180520,197,24.0
+115,Moran,AC-115-AS,Assam,Dibrugarh,Dibrugarh,180700,200,80.0
+116,Dibrugarh,AC-116-AS,Assam,Dibrugarh,Dibrugarh,180880,203,93.0
