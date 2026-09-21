@@ -51,17 +51,23 @@ export function registerCampaignGovernanceRoutes(app, pool) {
   // GET /api/campaign-managers
   app.get('/api/campaign-managers', requireAuth, async (req, res) => {
     try {
-      const managersRes = await safeQuery('SELECT * FROM campaign_managers ORDER BY created_at ASC;');
-      const asgRes = await safeQuery('SELECT * FROM campaign_manager_assignments WHERE is_active = true ORDER BY created_at ASC;');
-
+      const { candidateId } = req.query;
       const isSuper = isSuperAdmin(req.user);
       const user = req.user;
+      const targetCandidateId = candidateId || (user.role === 'candidate' ? (user.candidateId || user.id) : null);
+
+      const managersRes = await safeQuery('SELECT * FROM campaign_managers ORDER BY created_at ASC;');
+      const asgRes = await safeQuery('SELECT * FROM campaign_manager_assignments WHERE is_active = true ORDER BY created_at ASC;');
 
       const assignmentsByManager = {};
       (asgRes.rows || []).forEach((asg) => {
         // Multi-tenant check for Candidate: Only include assignments belonging to this candidate
-        if (!isSuper && user.role === 'candidate') {
-          const isOwn = isOwnCandidate(user, asg.candidate_id) || isOwnConstituency(user, asg.constituency_name) || isOwnConstituency(user, asg.constituency_id);
+        if (!isSuper && (user.role === 'candidate' || targetCandidateId)) {
+          const effectiveCand = targetCandidateId || user.candidateId || user.id;
+          const isOwn = isOwnCandidate(user, asg.candidate_id) ||
+                        (effectiveCand && asg.candidate_id === effectiveCand) ||
+                        isOwnConstituency(user, asg.constituency_name) ||
+                        isOwnConstituency(user, asg.constituency_id);
           if (!isOwn) return;
         }
 
@@ -94,19 +100,115 @@ export function registerCampaignGovernanceRoutes(app, pool) {
 
       let formatted = (managersRes.rows || []).map((m) => ({
         id: m.id,
+        managerId: m.id,
         name: m.name,
         email: m.email,
         phone: m.phone,
         avatar: m.avatar,
-        primaryDesignation: m.primary_designation,
-        status: m.status,
+        primaryDesignation: m.primary_designation || 'Ground Operations Manager',
+        designation: m.primary_designation || 'Ground Operations Manager',
+        status: m.status || 'active',
         assignments: assignmentsByManager[m.id] || []
       }));
 
       // If Candidate: only return managers that have active assignments for this candidate
-      if (!isSuper && user.role === 'candidate') {
+      if (!isSuper && (user.role === 'candidate' || targetCandidateId)) {
         formatted = formatted.filter(m => m.assignments.length > 0);
       }
+
+      // Also incorporate scoped_team_members with manager/coordinator roles for this candidate (or all for superadmin)
+      const candId1 = targetCandidateId || user.candidateId || user.id || null;
+      const candId2 = user.id || null;
+      
+      let teamMgrsRes;
+      if (isSuper) {
+        teamMgrsRes = await safeQuery(
+          `SELECT * FROM scoped_team_members 
+           WHERE (is_deleted IS NULL OR is_deleted = false)
+           AND (
+             role IN ('campaign_manager', 'coordinator', 'manager', 'lead', 'zonal_manager', 'zonal_operational_manager', 'admin')
+             OR tier_level <= 2
+             OR LOWER(designation) LIKE '%manager%'
+             OR LOWER(designation) LIKE '%lead%'
+             OR LOWER(designation) LIKE '%coordinator%'
+             OR LOWER(designation) LIKE '%incharge%'
+             OR LOWER(designation) LIKE '%strategist%'
+             OR LOWER(designation) LIKE '%director%'
+             OR LOWER(designation) LIKE '%pramukh%'
+             OR LOWER(role) LIKE '%manager%'
+           )
+           ORDER BY created_at DESC;`
+        );
+      } else {
+        teamMgrsRes = await safeQuery(
+          `SELECT * FROM scoped_team_members 
+           WHERE (
+             candidate_id = $1 
+             OR candidate_id = $2 
+             OR candidate_id IS NULL 
+             OR candidate_id = ''
+             OR $1 IS NULL
+           )
+           AND (is_deleted IS NULL OR is_deleted = false)
+           AND (
+             role IN ('campaign_manager', 'coordinator', 'manager', 'lead', 'zonal_manager', 'zonal_operational_manager', 'admin')
+             OR tier_level <= 2
+             OR LOWER(designation) LIKE '%manager%'
+             OR LOWER(designation) LIKE '%lead%'
+             OR LOWER(designation) LIKE '%coordinator%'
+             OR LOWER(designation) LIKE '%incharge%'
+             OR LOWER(designation) LIKE '%strategist%'
+             OR LOWER(designation) LIKE '%director%'
+             OR LOWER(designation) LIKE '%pramukh%'
+             OR LOWER(role) LIKE '%manager%'
+           )
+           ORDER BY created_at DESC;`,
+          [candId1, candId2]
+        );
+      }
+
+      const existingMgrIds = new Set(formatted.map(m => m.id));
+      (teamMgrsRes?.rows || []).forEach(tm => {
+        const mId = tm.member_id || tm.id;
+        if (!existingMgrIds.has(mId)) {
+          const cleanDesignation = tm.designation || 'Campaign Manager';
+          const cleanStatus = tm.status || 'Active';
+          const cleanScopeLevel = tm.scope_level || 'Zone';
+          const cleanScopeLabel = tm.assigned_scope || tm.assigned_area || tm.ward || tm.zone || 'Constituency Scope';
+
+          formatted.push({
+            id: mId,
+            managerId: mId,
+            name: tm.name,
+            email: tm.email,
+            phone: tm.phone,
+            avatar: tm.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(tm.name || 'manager')}`,
+            primaryDesignation: cleanDesignation,
+            designation: cleanDesignation,
+            status: cleanStatus,
+            scopeType: cleanScopeLevel,
+            scope_level: cleanScopeLevel,
+            zone: tm.zone || tm.assigned_scope || tm.ward || '',
+            operationalScope: cleanScopeLabel,
+            boothsCount: Number(tm.booths_count) || 0,
+            wardsCount: Number(tm.wards_count) || 0,
+            assignments: [{
+              id: `asg-${tm.id}`,
+              managerId: mId,
+              title: `${tm.name} - ${cleanScopeLabel}`,
+              candidateId: tm.candidate_id || candId1,
+              candidateName: tm.candidate_name || user.name || 'Candidate',
+              operationalScope: cleanScopeLevel,
+              operationalScopeLabel: cleanScopeLabel,
+              designation: cleanDesignation,
+              boothsCount: Number(tm.booths_count) || 0,
+              wardsCount: Number(tm.wards_count) || 0,
+              isActive: cleanStatus !== 'Inactive' && cleanStatus !== 'Suspended'
+            }]
+          });
+          existingMgrIds.add(mId);
+        }
+      });
 
       res.json({ success: true, count: formatted.length, data: formatted });
     } catch (err) {
@@ -263,16 +365,64 @@ export function registerCampaignGovernanceRoutes(app, pool) {
   // GET /api/campaign-managers/available (For candidate assignment selection)
   app.get('/api/campaign-managers/available', requireAuth, async (req, res) => {
     try {
-      const managersRes = await safeQuery('SELECT id, name, email, phone, avatar, primary_designation, status FROM campaign_managers WHERE status = $1 ORDER BY name ASC;', ['active']);
-      const formatted = (managersRes.rows || []).map(m => ({
-        id: m.id,
-        name: m.name,
-        email: m.email,
-        phone: m.phone,
-        avatar: m.avatar,
-        primaryDesignation: m.primary_designation,
-        status: m.status
-      }));
+      const managersRes = await safeQuery('SELECT id, name, email, phone, avatar, primary_designation, status FROM campaign_managers WHERE (status IS NULL OR LOWER(status) NOT IN (\'inactive\', \'suspended\', \'deleted\')) ORDER BY name ASC;');
+      const teamRes = await safeQuery(
+        `SELECT id, member_id, name, email, phone, avatar, designation, status, scope_level, assigned_scope 
+         FROM scoped_team_members 
+         WHERE (is_deleted IS NULL OR is_deleted = false)
+         AND (status IS NULL OR LOWER(status) NOT IN ('inactive', 'suspended', 'deleted'))
+         AND (
+           role IN ('campaign_manager', 'coordinator', 'manager', 'lead', 'zonal_manager', 'zonal_operational_manager', 'admin')
+           OR tier_level <= 2
+           OR LOWER(designation) LIKE '%manager%'
+           OR LOWER(designation) LIKE '%lead%'
+           OR LOWER(designation) LIKE '%coordinator%'
+           OR LOWER(designation) LIKE '%incharge%'
+           OR LOWER(designation) LIKE '%strategist%'
+           OR LOWER(designation) LIKE '%director%'
+           OR LOWER(designation) LIKE '%pramukh%'
+           OR LOWER(role) LIKE '%manager%'
+         )
+         ORDER BY name ASC;`
+      );
+
+      const existingIds = new Set();
+      const formatted = [];
+
+      (managersRes.rows || []).forEach(m => {
+        existingIds.add(m.id);
+        formatted.push({
+          id: m.id,
+          name: m.name,
+          email: m.email,
+          phone: m.phone,
+          avatar: m.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(m.name || 'manager')}`,
+          primaryDesignation: m.primary_designation || 'Campaign Manager',
+          designation: m.primary_designation || 'Campaign Manager',
+          status: m.status || 'Active',
+          scopeType: 'Zone'
+        });
+      });
+
+      (teamRes.rows || []).forEach(tm => {
+        const mId = tm.member_id || tm.id;
+        if (!existingIds.has(mId)) {
+          existingIds.add(mId);
+          formatted.push({
+            id: mId,
+            name: tm.name,
+            email: tm.email,
+            phone: tm.phone,
+            avatar: tm.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(tm.name || 'manager')}`,
+            primaryDesignation: tm.designation || 'Campaign Manager',
+            designation: tm.designation || 'Campaign Manager',
+            status: tm.status || 'Active',
+            scopeType: tm.scope_level || 'Zone',
+            operationalScope: tm.assigned_scope || 'Constituency Scope'
+          });
+        }
+      });
+
       res.json({ success: true, count: formatted.length, data: formatted });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
@@ -1645,9 +1795,15 @@ export function registerCampaignGovernanceRoutes(app, pool) {
 
       if (targetManagerId && !resolvedManagerName) {
         const mgrRes = await safeQuery('SELECT name, primary_designation FROM campaign_managers WHERE id = $1;', [targetManagerId]);
-        if (mgrRes.rows.length > 0) {
+        if (mgrRes.rows && mgrRes.rows.length > 0) {
           resolvedManagerName = mgrRes.rows[0].name;
-          resolvedManagerDesignation = mgrRes.rows[0].primary_designation;
+          resolvedManagerDesignation = mgrRes.rows[0].primary_designation || 'Campaign Manager';
+        } else {
+          const tmRes = await safeQuery('SELECT name, designation FROM scoped_team_members WHERE id = $1 OR member_id = $1;', [targetManagerId]);
+          if (tmRes.rows && tmRes.rows.length > 0) {
+            resolvedManagerName = tmRes.rows[0].name;
+            resolvedManagerDesignation = tmRes.rows[0].designation || 'Campaign Manager';
+          }
         }
       }
 
@@ -3247,6 +3403,62 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS metrics JSONB DEFAULT '{}'::jsonb;
         ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT true;
         ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'active';
+
+        CREATE TABLE IF NOT EXISTS scoped_tasks (
+          id VARCHAR(100) PRIMARY KEY,
+          assignment_id VARCHAR(100),
+          manager_id VARCHAR(100),
+          manager_name VARCHAR(255),
+          manager_designation VARCHAR(150),
+          candidate_id VARCHAR(100),
+          campaign_id VARCHAR(100),
+          team_id VARCHAR(100),
+          team_name VARCHAR(255),
+          title VARCHAR(255) NOT NULL,
+          description TEXT,
+          location VARCHAR(255),
+          assigned_to VARCHAR(255),
+          assigned_role VARCHAR(150),
+          operational_scope VARCHAR(255),
+          booths_related VARCHAR(255),
+          priority VARCHAR(50) DEFAULT 'Medium',
+          status VARCHAR(50) DEFAULT 'In Progress',
+          progress_pct NUMERIC DEFAULT 0,
+          total_doors INT DEFAULT 0,
+          completed_doors INT DEFAULT 0,
+          target_booths JSONB DEFAULT '[]'::jsonb,
+          start_date TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          due_date TIMESTAMP WITH TIME ZONE,
+          instructions TEXT,
+          submission_notes TEXT,
+          attachment_url TEXT,
+          completion_evidence JSONB,
+          review_feedback TEXT,
+          reviewed_by VARCHAR(255),
+          reviewed_at TIMESTAMP WITH TIME ZONE,
+          created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+        );
+
+        ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS manager_id VARCHAR(100);
+        ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS manager_name VARCHAR(255);
+        ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS manager_designation VARCHAR(150);
+        ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS assignment_id VARCHAR(100);
+        ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS candidate_id VARCHAR(100);
+        ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS campaign_id VARCHAR(100);
+        ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS operational_scope VARCHAR(255);
+        ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS booths_related VARCHAR(255);
+        ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS progress_pct NUMERIC DEFAULT 0;
+        ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS total_doors INT DEFAULT 0;
+        ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS completed_doors INT DEFAULT 0;
+        ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS target_booths JSONB DEFAULT '[]'::jsonb;
+        ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS instructions TEXT;
+        ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS submission_notes TEXT;
+        ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS attachment_url TEXT;
+        ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS completion_evidence JSONB;
+        ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS review_feedback TEXT;
+        ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS reviewed_by VARCHAR(255);
+        ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMP WITH TIME ZONE;
       `);
     } catch (e) {
       console.warn('[Team Governance] Schema init notice:', e.message);

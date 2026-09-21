@@ -19,11 +19,13 @@ import {
   submitProfileChangeRequest,
   getConstituencyDetails,
   getAssignedCampaignManagers,
+  fetchAssignedCampaignManagersFromAPI,
   assignExistingManagerToCandidate,
   getCandidatePersonalTasks,
   createCandidatePersonalTask,
   togglePersonalTaskStatus,
   getCandidateCMTasks,
+  fetchCandidateCMTasksFromAPI,
   createCandidateTaskForCM,
   reviewCMTaskByCandidate,
   updateCandidateCMTask,
@@ -143,12 +145,32 @@ export const CandidateDashboardRoot = () => {
     const baseConst = getConstituencyDetails(candId, activeCand);
     setCandidate(activeCand);
     setConstituency(baseConst);
-    setManagers(getAssignedCampaignManagers(candId));
     setPersonalTasks(getCandidatePersonalTasks(candId));
-    setCmTasks(getCandidateCMTasks(candId));
     setChangeRequests(getProfileChangeRequests(candId));
     setPublicIssues(getPublicIssues());
     setAlerts(getCandidateAlerts());
+
+    // Fetch live managers and tasks asynchronously from PostgreSQL API
+    try {
+      const [liveManagers, liveCmTasks] = await Promise.all([
+        fetchAssignedCampaignManagersFromAPI(candId),
+        fetchCandidateCMTasksFromAPI(candId)
+      ]);
+      if (liveManagers && Array.isArray(liveManagers)) {
+        setManagers(liveManagers);
+      } else {
+        setManagers(getAssignedCampaignManagers(candId));
+      }
+      if (liveCmTasks && Array.isArray(liveCmTasks)) {
+        setCmTasks(liveCmTasks);
+      } else {
+        setCmTasks(getCandidateCMTasks(candId));
+      }
+    } catch (err) {
+      console.warn('Error syncing PostgreSQL managers/tasks:', err);
+      setManagers(getAssignedCampaignManagers(candId));
+      setCmTasks(getCandidateCMTasks(candId));
+    }
 
     // Fetch real-time live metrics from PostgreSQL database tables
     try {

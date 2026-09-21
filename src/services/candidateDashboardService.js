@@ -333,8 +333,148 @@ export const getConstituencyDetails = (candidateId, candidateObj = null) => {
   return CONSTITUENCY_DETAILS_MAP['ac-dl-okhla-54'] || CONSTITUENCY_DETAILS_MAP['ac-vns-390'];
 };
 
-// Campaign Managers Assigned to Candidate
+// Campaign Managers Assigned to Candidate (Fetches directly from PostgreSQL REST API)
+export const fetchAssignedCampaignManagersFromAPI = async (candidateId) => {
+  try {
+    const candidate = getCandidateById(candidateId);
+    const candId = candidate?.id || candidateId || 'usr-cand-1787300039192';
+    const token = localStorage.getItem('auth_token') || `jwt-candidate-${btoa(JSON.stringify({ userId: candId, role: 'candidate', candidateId: candId, constituency: candidate?.constituencyName || 'Okhla' }))}`;
+
+    const [mgrsRes, teamRes] = await Promise.all([
+      fetch(`/api/campaign-managers?candidateId=${encodeURIComponent(candId)}`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      }).then(r => r.ok ? r.json() : { success: false, data: [] }).catch(() => ({ success: false, data: [] })),
+      fetch(`/api/campaign/team/${encodeURIComponent(candId)}`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      }).then(r => r.ok ? r.json() : { success: false, data: [] }).catch(() => ({ success: false, data: [] }))
+    ]);
+
+    const managersList = [];
+    const seenIds = new Set();
+
+    const isEligibleRole = (role, designation, tier) => {
+      const d = String(designation || '').toLowerCase();
+      const r = String(role || '').toLowerCase();
+      const t = Number(tier) || 4;
+      if (t <= 2) return true;
+      if (r.includes('manager') || r.includes('lead') || r.includes('coordinator') || r.includes('admin') || r.includes('incharge') || r.includes('zonal')) return true;
+      if (d.includes('manager') || d.includes('lead') || d.includes('coordinator') || d.includes('incharge') || d.includes('strategist') || d.includes('director') || d.includes('pramukh') || d.includes('head') || d.includes('zonal')) return true;
+      return false;
+    };
+
+    // 1. Process /api/campaign-managers
+    if (mgrsRes?.success && Array.isArray(mgrsRes.data)) {
+      mgrsRes.data.forEach(m => {
+        const mId = m.id || m.managerId;
+        if (!mId) return;
+        const cleanStatus = m.status === 'inactive' || m.status === 'suspended' ? 'Inactive' : 'Active';
+        if (cleanStatus === 'Inactive') return;
+
+        const firstAsg = (m.assignments && m.assignments[0]) || {};
+        const cleanDesignation = m.designation || m.primaryDesignation || firstAsg.designation || 'Campaign Manager';
+        const cleanScope = m.operationalScope || firstAsg.operationalScopeLabel || firstAsg.operationalScope || m.zone || 'Constituency Scope';
+        const cleanScopeType = m.scopeType || m.scope_level || firstAsg.operationalScope || 'Zone';
+
+        seenIds.add(mId);
+        managersList.push({
+          id: mId,
+          managerId: mId,
+          assignmentId: firstAsg.id || `asg-${mId}`,
+          name: m.name,
+          email: m.email || '',
+          phone: m.phone || '',
+          avatar: m.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(m.name || 'manager')}`,
+          designation: cleanDesignation,
+          status: cleanStatus,
+          scopeType: cleanScopeType,
+          zone: m.zone || cleanScope,
+          operationalScope: cleanScope,
+          operationalScopeDetails: firstAsg.operationalScopeDetails || `Assigned to ${cleanScope}`,
+          assignedVolunteersCount: firstAsg.teamCount || 18,
+          activeTasksCount: 4,
+          completedTasksCount: 12,
+          performanceScore: 92,
+          boothsCount: Number(m.boothsCount || firstAsg.boothsCount) || 12,
+          wardsCount: Number(m.wardsCount || firstAsg.wardsCount) || 2,
+          candidateId: candId,
+          purpose: firstAsg.purpose || 'Field Mobilization & Voter Outreach'
+        });
+      });
+    }
+
+    // 2. Process /api/campaign/team/:candidateId
+    if (teamRes?.success && Array.isArray(teamRes.data)) {
+      teamRes.data.forEach(tm => {
+        const mId = tm.member_id || tm.id;
+        if (!mId || seenIds.has(mId)) return;
+        
+        const cleanStatus = tm.status === 'Inactive' || tm.status === 'Suspended' ? 'Inactive' : 'Active';
+        if (cleanStatus === 'Inactive') return;
+
+        if (isEligibleRole(tm.role, tm.designation, tm.tier_level || tm.tierLevel)) {
+          seenIds.add(mId);
+          const cleanDesignation = tm.designation || 'Campaign Manager';
+          const cleanScope = tm.assigned_scope || tm.assigned_area || tm.ward || tm.mandal || tm.zone || 'Constituency Scope';
+          const cleanScopeType = tm.scope_level || 'Zone';
+
+          managersList.push({
+            id: mId,
+            managerId: mId,
+            assignmentId: `asg-${mId}`,
+            name: tm.name,
+            email: tm.email || '',
+            phone: tm.phone || '',
+            avatar: tm.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(tm.name || 'manager')}`,
+            designation: cleanDesignation,
+            status: cleanStatus,
+            scopeType: cleanScopeType,
+            zone: tm.zone || cleanScope,
+            operationalScope: cleanScope,
+            operationalScopeDetails: `Operational lead for ${cleanScope}`,
+            assignedVolunteersCount: Number(tm.volunteers_count) || 18,
+            activeTasksCount: 3,
+            completedTasksCount: 8,
+            performanceScore: 90,
+            boothsCount: Number(tm.booths_count) || 10,
+            wardsCount: Number(tm.wards_count) || 1,
+            candidateId: candId,
+            purpose: 'Zonal Campaign Execution'
+          });
+        }
+      });
+    }
+
+    if (managersList.length > 0) {
+      localStorage.setItem('campaign_os_live_managers', JSON.stringify(managersList));
+      return managersList;
+    }
+  } catch (err) {
+    console.warn('[CandidateDashboardService] Error fetching managers from API:', err.message);
+  }
+
+  // Fallback to local cache if API failed
+  const cached = localStorage.getItem('campaign_os_live_managers');
+  if (cached) {
+    try {
+      const parsed = JSON.parse(cached);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    } catch (_) {}
+  }
+  return getAssignedCampaignManagers(candidateId);
+};
+
+// Campaign Managers Assigned to Candidate (Synchronous reader with cache support)
 export const getAssignedCampaignManagers = (candidateId) => {
+  const cached = localStorage.getItem('campaign_os_live_managers');
+  if (cached) {
+    try {
+      const parsed = JSON.parse(cached);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    } catch (_) {}
+  }
+
   const allManagers = getCampaignManagers();
   const assigned = [];
 
@@ -357,14 +497,16 @@ export const getAssignedCampaignManagers = (candidateId) => {
           email: m.email,
           phone: m.phone,
           avatar: m.avatar,
-          designation: asg.designation || m.primaryDesignation,
+          designation: asg.designation || m.primaryDesignation || 'Campaign Manager',
           operationalScope: asg.operationalScopeLabel || asg.operational_scope_label || 'Constituency Scope',
           operationalScopeDetails: asg.operationalScopeDetails || asg.operational_scope_details || '',
           assignedVolunteersCount: asg.teamCount || asg.metrics?.teamMembers || 24,
           activeTasksCount: asg.metrics?.activeTasks || 12,
           completedTasksCount: asg.metrics?.completedTasks || 42,
           performanceScore: asg.metrics?.performancePercent || 88,
-          status: m.status || 'active',
+          status: m.status || 'Active',
+          scopeType: 'Zone',
+          zone: asg.operationalScopeLabel || 'Zone 1',
           boothsCount: asg.boothsCount || asg.booths_count || 20,
           wardsCount: asg.wardsCount || asg.wards_count || 2,
           permissions: asg.permissions || ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance', 'view_team_activity'],

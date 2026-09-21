@@ -271,7 +271,7 @@ export const CandidateTasksTab = ({
               className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition-all shadow-md flex items-center space-x-2 cursor-pointer active:scale-95"
             >
               <Plus className="w-4 h-4" />
-              <span>Delegate Task to Manager</span>
+              <span>Assign to Manager</span>
             </button>
             <button
               onClick={() => {
@@ -439,11 +439,14 @@ export const CandidateTasksTab = ({
                   className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500"
                 >
                   <option value="all">All Managers</option>
-                  {managers.map((m) => (
-                    <option key={m.id} value={m.managerId}>
-                      {m.name}
-                    </option>
-                  ))}
+                  {managers.map((m) => {
+                    const mId = m.managerId || m.id;
+                    return (
+                      <option key={mId} value={mId}>
+                        {m.name} ({m.designation || 'Campaign Manager'})
+                      </option>
+                    );
+                  })}
                 </select>
               </>
             )}
@@ -844,7 +847,7 @@ export const CandidateTasksTab = ({
                 className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition-all shadow-xs inline-flex items-center space-x-1.5 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                <span>+ Delegate New Task</span>
+                <span>+ Assign to Manager</span>
               </button>
             </div>
           ) : (
