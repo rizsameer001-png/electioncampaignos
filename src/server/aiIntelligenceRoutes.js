@@ -203,25 +203,57 @@ Rules:
   "recommendations": string[]
 }`;
 
-          const response = await client.models.generateContent({
-            model: 'gemini-3.8-flash',
-            contents: prompt,
-            config: {
-              responseMimeType: 'application/json'
-            }
-          });
+          const models = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
+          let parsed = null;
+          let usedModel = null;
 
-          if (response?.text) {
-            const parsed = JSON.parse(response.text.trim());
+          for (const model of models) {
+            for (let attempt = 0; attempt < 2; attempt++) {
+              try {
+                const responsePromise = client.models.generateContent({
+                  model,
+                  contents: prompt,
+                  config: {
+                    responseMimeType: 'application/json'
+                  }
+                });
+
+                const timeoutPromise = new Promise((_, reject) =>
+                  setTimeout(() => reject(new Error(`Timeout on ${model}`)), 15000)
+                );
+
+                const response = await Promise.race([responsePromise, timeoutPromise]);
+                if (response?.text) {
+                  parsed = JSON.parse(response.text.trim());
+                  usedModel = model;
+                  break;
+                }
+              } catch (retryErr) {
+                const isRetryable =
+                  retryErr?.message?.includes('503') ||
+                  retryErr?.message?.includes('UNAVAILABLE') ||
+                  retryErr?.message?.includes('429') ||
+                  retryErr?.message?.includes('Timeout');
+                if (attempt === 0 && isRetryable) {
+                  await new Promise((r) => setTimeout(r, 600));
+                  continue;
+                }
+                break;
+              }
+            }
+            if (parsed) break;
+          }
+
+          if (parsed) {
             return res.json({
               success: true,
               candidateId: targetCand,
-              source: 'gemini-3.8-flash',
+              source: usedModel || 'gemini-3.8-flash',
               data: parsed
             });
           }
         } catch (aiErr) {
-          console.warn('[AI Intelligence] Gemini invocation failed, utilizing deterministic engine:', aiErr.message);
+          console.info('[AI Intelligence] Gemini service unavailable, utilizing deterministic engine.');
         }
       }
 

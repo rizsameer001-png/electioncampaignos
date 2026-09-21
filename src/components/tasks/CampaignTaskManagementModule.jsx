@@ -63,17 +63,18 @@ import {
   Cell
 } from 'recharts';
 import {
-  CAMPAIGN_ACTION_TYPES,
-  CAMPAIGN_WINGS,
+  getCampaignActionTypes,
+  getCampaignActionPresets,
+  getCampaignWings,
   getStoredTasks,
   getStoredVolunteers,
-  saveTasks,
   createCampaignTask,
   updateCampaignTask,
   deleteCampaignTask,
   bulkUpdateTasksStatus,
   getTaskTelemetry
 } from '../../services/volunteerTaskService';
+import ElectoralGeographySelector from '../common/ElectoralGeographySelector.jsx';
 import TaskPushNotificationToasts from './TaskPushNotificationToasts';
 import { useToast } from '../../context/ToastContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -119,6 +120,10 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
   // State
   const [tasks, setTasks] = useState([]);
   const [volunteers, setVolunteers] = useState([]);
+  const [actionTypes, setActionTypes] = useState([]);
+  const [actionPresets, setActionPresets] = useState([]);
+  const [campaignWings, setCampaignWings] = useState([]);
+  const [isSubmittingTask, setIsSubmittingTask] = useState(false);
   const [activeTab, setActiveTab] = useState('kanban'); // 'kanban' | 'table' | 'workload' | 'analytics'
   
   // Filters & Search
@@ -144,20 +149,47 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
     title: '',
     description: '',
     assignedType: 'individual', // 'individual' | 'group'
-    assignedToId: 'vol-101',
-    assignedToName: 'Aarav Kumar',
-    assignedToPhone: '+91 99887 76655',
+    assignedToId: '',
+    assignedToName: '',
+    assignedToPhone: '',
     assignedWing: '',
-    ward: 'Ward #12 - Godowlia',
-    assignedBooth: 'Booth #104 (Godowlia Girls School)',
-    boothCode: 'BTH-104',
+    stateId: '',
+    stateName: '',
+    districtId: '',
+    districtName: '',
+    pcId: '',
+    pcName: '',
+    acId: '',
+    acName: '',
+    wardId: '',
+    ward: '',
+    boothId: '',
+    assignedBooth: '',
+    boothCode: '',
     priority: 'High',
-    targetMetric: 150,
+    targetMetric: 100,
     metricUnit: 'Households Visited',
     deadline: new Date(Date.now() + 86400000 * 3).toISOString().split('T')[0],
     dueTime: '18:00',
-    supervisor: 'Admin Office',
+    supervisor: 'Campaign HQ',
     briefingNotes: ''
+  });
+
+  // Electoral Geography State for Cascading 6-Tier Hierarchy
+  const [electoralGeo, setElectoralGeo] = useState({
+    stateId: '',
+    stateName: '',
+    districtId: '',
+    districtName: '',
+    pcId: '',
+    pcName: '',
+    acId: '',
+    acName: '',
+    wardId: '',
+    wardName: '',
+    boothId: '',
+    boothName: '',
+    boothCode: ''
   });
 
   // AI Briefing State
@@ -187,12 +219,38 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
     setTimeout(() => setToast(''), 4000);
   };
 
-  // Load Initial Data
-  const reloadData = () => {
-    const loadedTasks = getStoredTasks();
-    const loadedVols = getStoredVolunteers();
-    setTasks(loadedTasks);
-    setVolunteers(loadedVols);
+  // Load Initial Data from PostgreSQL
+  const reloadData = async () => {
+    try {
+      const [loadedTasks, loadedVols, loadedTypes, loadedPresets, loadedWings] = await Promise.all([
+        getStoredTasks(),
+        getStoredVolunteers(),
+        getCampaignActionTypes(),
+        getCampaignActionPresets(),
+        getCampaignWings()
+      ]);
+      if (Array.isArray(loadedTasks)) setTasks(loadedTasks);
+      if (Array.isArray(loadedVols)) setVolunteers(loadedVols);
+      if (Array.isArray(loadedTypes) && loadedTypes.length > 0) {
+        setActionTypes(loadedTypes);
+        setCreateForm(prev => {
+          if (!prev.actionType || !loadedTypes.some(t => t.id === prev.actionType)) {
+            const first = loadedTypes[0];
+            return {
+              ...prev,
+              actionType: first.id,
+              metricUnit: first.metricUnit || prev.metricUnit,
+              targetMetric: first.defaultTarget || prev.targetMetric
+            };
+          }
+          return prev;
+        });
+      }
+      if (Array.isArray(loadedPresets)) setActionPresets(loadedPresets);
+      if (Array.isArray(loadedWings)) setCampaignWings(loadedWings);
+    } catch (err) {
+      console.error('Failed to load campaign data from PostgreSQL:', err);
+    }
   };
 
   useEffect(() => {
@@ -204,21 +262,8 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
 
   // Telemetry computation
   const telemetry = useMemo(() => {
-    const total = tasks.length;
-    const completed = tasks.filter(t => t.status === 'Completed').length;
-    const inProgress = tasks.filter(t => t.status === 'In Progress').length;
-    const underReview = tasks.filter(t => t.status === 'Under Review').length;
-    const pending = tasks.filter(t => t.status === 'Pending').length;
-    const overdue = tasks.filter(t => t.isOverdue || (t.status !== 'Completed' && t.status !== 'Cancelled' && new Date(t.deadline) < new Date())).length;
-    const completionRate = total > 0 ? Math.round((completed / total) * 100) : 0;
-    
-    // Units done vs target
-    const totalTargetUnits = tasks.reduce((sum, t) => sum + (Number(t.targetMetric) || 0), 0);
-    const totalDoneUnits = tasks.reduce((sum, t) => sum + (Number(t.completedMetric) || 0), 0);
-    const unitRate = totalTargetUnits > 0 ? Math.round((totalDoneUnits / totalTargetUnits) * 100) : 0;
-
-    return { total, completed, inProgress, underReview, pending, overdue, completionRate, totalTargetUnits, totalDoneUnits, unitRate };
-  }, [tasks]);
+    return getTaskTelemetry(tasks, actionTypes);
+  }, [tasks, actionTypes]);
 
   // Filtered Tasks
   const filteredTasks = useMemo(() => {
@@ -241,15 +286,15 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
 
   // Handle Action Type Change in Form
   const handleActionTypeSelect = (actionId) => {
-    const actionObj = CAMPAIGN_ACTION_TYPES.find(a => a.id === actionId);
+    const actionObj = actionTypes.find(a => a.id === actionId);
     if (!actionObj) return;
     setCreateForm(prev => ({
       ...prev,
       actionType: actionId,
-      title: `${actionObj.shortName} - ${prev.ward || 'Ward Focus'}`,
-      targetMetric: actionObj.defaultTarget,
-      metricUnit: actionObj.metricUnit,
-      description: actionObj.description
+      title: `${actionObj.shortName || actionObj.name} - ${prev.ward || 'Ward Focus'}`,
+      targetMetric: actionObj.defaultTarget || 100,
+      metricUnit: actionObj.metricUnit || 'Units',
+      description: actionObj.description || ''
     }));
   };
 
@@ -262,18 +307,27 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
         assignedType: 'individual',
         assignedToId: vol.id,
         assignedToName: vol.name,
-        assignedToPhone: vol.phone,
+        assignedToPhone: vol.phone || '',
         assignedWing: '',
         ward: vol.ward || prev.ward,
         assignedBooth: vol.assignedBooth || prev.assignedBooth,
         boothCode: vol.boothCode || prev.boothCode
+      }));
+    } else {
+      setCreateForm(prev => ({
+        ...prev,
+        assignedType: 'individual',
+        assignedToId: '',
+        assignedToName: '',
+        assignedToPhone: '',
+        assignedWing: ''
       }));
     }
   };
 
   // Handle Wing Assignment Selection
   const handleWingSelect = (wingId) => {
-    const wing = CAMPAIGN_WINGS.find(w => w.id === wingId);
+    const wing = campaignWings.find(w => w.id === wingId);
     if (wing) {
       setCreateForm(prev => ({
         ...prev,
@@ -283,65 +337,52 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
         assignedToPhone: '',
         assignedWing: wing.id
       }));
+    } else {
+      setCreateForm(prev => ({
+        ...prev,
+        assignedType: 'group',
+        assignedToId: null,
+        assignedToName: '',
+        assignedToPhone: '',
+        assignedWing: ''
+      }));
     }
   };
 
-  // 1-Click Action Preset Templates
-  const ACTION_PRESETS = [
-    {
-      actionType: 'door_knocking',
-      title: 'Door-to-Door Voter Slip & Manifesto Blitz',
-      description: 'Visit 150 households, verify electoral roll numbers, and hand over the candidate promise manifesto card.',
-      priority: 'High',
-      targetMetric: 150,
-      metricUnit: 'Households Visited'
-    },
-    {
-      actionType: 'phone_banking',
-      title: 'Tele-Calling Undecided Swing Voters',
-      description: 'Call 80 registered undecided voters to address power tariff subsidy and local healthcare clinic commitments.',
-      priority: 'Urgent',
-      targetMetric: 80,
-      metricUnit: 'Calls Made'
-    },
-    {
-      actionType: 'voter_registration',
-      title: 'First-Time Youth Voter Form 6 Enrollment Desk',
-      description: 'Help college students and young adults verify and submit online NVSP Form 6 registrations.',
-      priority: 'Medium',
-      targetMetric: 50,
-      metricUnit: 'Forms Collected / Verified'
-    },
-    {
-      actionType: 'rally_logistics',
-      title: 'Corner Townhall Sound, Stage & Banner Setup',
-      description: 'Coordinate PA system loudspeakers, candidate backdrop banners, and volunteer security cordons for the evening rally.',
-      priority: 'High',
-      targetMetric: 250,
-      metricUnit: 'Attendees Managed / Setup Units'
-    },
-    {
-      actionType: 'pamphlet_distribution',
-      title: 'Main Bazaar & Transit Junction Leaflet Drop',
-      description: 'Distribute 300 pocket guarantee cards to shopkeepers, handloom artisans, and local shoppers.',
-      priority: 'Medium',
-      targetMetric: 300,
-      metricUnit: 'Pamphlets Distributed'
-    }
-  ];
+  // Handle Cascading Geography Selector updates
+  const handleGeographyChange = (newGeo) => {
+    setElectoralGeo(newGeo);
+    setCreateForm(prev => ({
+      ...prev,
+      stateId: newGeo.stateId || '',
+      stateName: newGeo.stateName || '',
+      districtId: newGeo.districtId || '',
+      districtName: newGeo.districtName || '',
+      pcId: newGeo.pcId || '',
+      pcName: newGeo.pcName || '',
+      acId: newGeo.acId || '',
+      acName: newGeo.acName || '',
+      wardId: newGeo.wardId || '',
+      ward: newGeo.wardName || prev.ward,
+      boothId: newGeo.boothId || '',
+      assignedBooth: newGeo.boothName || prev.assignedBooth,
+      boothCode: newGeo.boothCode || prev.boothCode
+    }));
+  };
 
+  // Apply 1-Click Action Preset (dynamically loaded from PostgreSQL)
   const applyPreset = (preset) => {
-    const actionObj = CAMPAIGN_ACTION_TYPES.find(a => a.id === preset.actionType);
+    const actionObj = actionTypes.find(a => a.id === preset.actionType);
     setCreateForm(prev => ({
       ...prev,
       actionType: preset.actionType,
       title: preset.title,
-      description: preset.description,
-      priority: preset.priority,
-      targetMetric: preset.targetMetric,
+      description: preset.description || actionObj?.description || '',
+      priority: preset.priority || 'High',
+      targetMetric: preset.targetMetric || actionObj?.defaultTarget || 100,
       metricUnit: preset.metricUnit || actionObj?.metricUnit || 'Units'
     }));
-    showToast(`⚡ Applied Template: "${preset.title}"`);
+    showToast(`⚡ Applied Preset: "${preset.title}"`);
   };
 
   // Generate AI Volunteer Field Brief & Call Script
@@ -386,19 +427,45 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
     }
   };
 
-  // Create Task Submission
-  const handleCreateSubmit = (e) => {
+  // Create Task Submission with transactional PostgreSQL commit
+  const handleCreateSubmit = async (e) => {
     e.preventDefault();
     if (!createForm.title.trim()) {
-      alert('Please enter a task title');
+      showError('Please enter a task title');
       return;
     }
 
-    const newTask = createCampaignTask(createForm);
-    reloadData();
-    setShowCreateModal(false);
-    setGeneratedAiBrief(null);
-    showToast(`🎯 Assigned "${newTask.title}" to ${newTask.assignedToName}!`);
+    setIsSubmittingTask(true);
+    try {
+      const payload = {
+        ...createForm,
+        stateId: electoralGeo.stateId || createForm.stateId,
+        stateName: electoralGeo.stateName || createForm.stateName,
+        districtId: electoralGeo.districtId || createForm.districtId,
+        districtName: electoralGeo.districtName || createForm.districtName,
+        pcId: electoralGeo.pcId || createForm.pcId,
+        pcName: electoralGeo.pcName || createForm.pcName,
+        acId: electoralGeo.acId || createForm.acId,
+        acName: electoralGeo.acName || createForm.acName,
+        wardId: electoralGeo.wardId || createForm.wardId,
+        ward: electoralGeo.wardName || createForm.ward,
+        boothId: electoralGeo.boothId || createForm.boothId,
+        boothCode: electoralGeo.boothCode || createForm.boothCode,
+        assignedBooth: electoralGeo.boothName || createForm.assignedBooth,
+        candidateId: currentUser?.candidateId || currentUser?.id
+      };
+
+      const newTask = await createCampaignTask(payload);
+      await reloadData();
+      setShowCreateModal(false);
+      setGeneratedAiBrief(null);
+      showSuccess(`🎯 Assigned "${newTask.title}" successfully to ${newTask.assignedToName || newTask.assignedWing}! (Committed to Database)`);
+    } catch (err) {
+      console.error('Task assignment failed:', err);
+      showError(`Database error: ${err.message}`);
+    } finally {
+      setIsSubmittingTask(false);
+    }
   };
 
   // Open Progress / Proof Update Modal
@@ -521,7 +588,7 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
   };
 
   // Save Progress Update
-  const handleSaveProgress = (e) => {
+  const handleSaveProgress = async (e) => {
     e.preventDefault();
     if (!activeTaskForModal) return;
 
@@ -539,43 +606,60 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
     const isAutoCompleted = Number(progressForm.completedMetric) >= Number(activeTaskForModal.targetMetric);
     const updatedStatus = isAutoCompleted && progressForm.status === 'In Progress' ? 'Completed' : progressForm.status;
 
-    updateCampaignTask(activeTaskForModal.id, {
-      completedMetric: Number(progressForm.completedMetric),
-      status: updatedStatus,
-      volunteerNotes: progressForm.volunteerNotes,
-      proofPhotos: finalPhotos,
-      voterFeedbackTags: finalTags
-    }, 'Volunteer / Field Lead');
+    try {
+      await updateCampaignTask(activeTaskForModal.id, {
+        completedMetric: Number(progressForm.completedMetric),
+        status: updatedStatus,
+        volunteerNotes: progressForm.volunteerNotes,
+        proofPhotos: finalPhotos,
+        voterFeedbackTags: finalTags
+      }, 'Volunteer / Field Lead');
 
-    reloadData();
-    setShowProgressModal(false);
-    showToast(`✅ Progress & Photo Proofs recorded for ${activeTaskForModal.title}!`);
+      await reloadData();
+      setShowProgressModal(false);
+      showToast(`✅ Progress & Photo Proofs recorded for ${activeTaskForModal.title}!`);
+    } catch (err) {
+      showError(`Failed to update progress: ${err.message}`);
+    }
   };
 
   // Admin Quick Status Change
-  const handleQuickStatusChange = (taskId, newStatus) => {
-    updateCampaignTask(taskId, { status: newStatus }, 'Admin');
-    reloadData();
-    showToast(`Status updated to "${newStatus}"`);
+  const handleQuickStatusChange = async (taskId, newStatus) => {
+    try {
+      await updateCampaignTask(taskId, { status: newStatus }, 'Admin');
+      await reloadData();
+      showToast(`Status updated to "${newStatus}"`);
+    } catch (err) {
+      showError(`Failed to update status: ${err.message}`);
+    }
   };
 
   // Bulk Status Update
-  const handleBulkStatusChange = (newStatus) => {
+  const handleBulkStatusChange = async (newStatus) => {
     if (selectedTaskIds.length === 0) return;
-    bulkUpdateTasksStatus(selectedTaskIds, newStatus, 'Admin');
-    setSelectedTaskIds([]);
-    reloadData();
-    showToast(`Updated ${selectedTaskIds.length} tasks to "${newStatus}"!`);
+    const count = selectedTaskIds.length;
+    try {
+      await bulkUpdateTasksStatus(selectedTaskIds, newStatus, 'Admin');
+      setSelectedTaskIds([]);
+      await reloadData();
+      showToast(`Updated ${count} tasks to "${newStatus}"!`);
+    } catch (err) {
+      showError(`Bulk status update failed: ${err.message}`);
+    }
   };
 
   // Bulk Delete
-  const handleBulkDelete = () => {
+  const handleBulkDelete = async () => {
     if (selectedTaskIds.length === 0) return;
     if (confirm(`Are you sure you want to delete ${selectedTaskIds.length} tasks?`)) {
-      selectedTaskIds.forEach(id => deleteCampaignTask(id));
-      setSelectedTaskIds([]);
-      reloadData();
-      showToast(`Deleted ${selectedTaskIds.length} tasks.`);
+      try {
+        await Promise.all(selectedTaskIds.map(id => deleteCampaignTask(id)));
+        setSelectedTaskIds([]);
+        await reloadData();
+        showToast(`Deleted tasks successfully.`);
+      } catch (err) {
+        showError(`Failed to delete tasks: ${err.message}`);
+      }
     }
   };
 
@@ -651,7 +735,7 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
     });
 
     const reader = new FileReader();
-    reader.onload = (evt) => {
+    reader.onload = async (evt) => {
       try {
         updateProgressToast(toastId, {
           progress: 55,
@@ -666,7 +750,7 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
         if (raw && raw.length > 0) {
           updateProgressToast(toastId, {
             progress: 85,
-            stage: `Persisting ${raw.length} task records into local storage...`,
+            stage: `Persisting ${raw.length} task records into PostgreSQL database...`,
             detail: 'Indexing deadline dates and ward assignments'
           });
 
@@ -701,8 +785,21 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
             history: [{ timestamp: new Date().toISOString(), action: 'Bulk Imported via Spreadsheet', user: 'Admin' }]
           }));
 
-          saveTasks([...imported, ...tasks]);
-          reloadData();
+          const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token') || '';
+          const res = await fetch('/api/tasks/bulk', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': token ? `Bearer ${token}` : ''
+            },
+            body: JSON.stringify({ tasks: imported })
+          });
+          const json = await res.json();
+          if (!res.ok || !json.success) {
+            throw new Error(json.error || 'Failed to save imported tasks to database');
+          }
+
+          await reloadData();
           setShowBulkImportModal(false);
 
           completeProgressToast(toastId, {
@@ -748,18 +845,18 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
 
   // Recharts Data for Analytics Tab
   const analyticsByAction = useMemo(() => {
-    return CAMPAIGN_ACTION_TYPES.map(type => {
+    return actionTypes.map(type => {
       const matching = tasks.filter(t => t.actionType === type.id);
       const target = matching.reduce((sum, t) => sum + (Number(t.targetMetric) || 0), 0);
       const completed = matching.reduce((sum, t) => sum + (Number(t.completedMetric) || 0), 0);
       return {
-        name: type.shortName,
+        name: type.shortName || type.name,
         target,
         completed,
         tasksCount: matching.length
       };
     });
-  }, [tasks]);
+  }, [tasks, actionTypes]);
 
   const statusPieData = useMemo(() => {
     return [
@@ -918,7 +1015,7 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
         </div>
 
         <div className="flex items-center space-x-2 overflow-x-auto pb-1 scrollbar-thin">
-          {CAMPAIGN_ACTION_TYPES.map(type => {
+          {actionTypes.map(type => {
             const count = tasks.filter(t => t.actionType === type.id).length;
             const isSelected = selectedActionFilter === type.id;
             return (
@@ -932,7 +1029,7 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
                 }`}
               >
                 {renderActionIcon(type.icon, 'w-3.5 h-3.5')}
-                <span>{type.shortName}</span>
+                <span>{type.shortName || type.name}</span>
                 <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
                   isSelected ? 'bg-slate-700 text-white' : 'bg-slate-200 text-slate-700'
                 }`}>
@@ -1118,7 +1215,7 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
                     </div>
                   ) : (
                     colTasks.map(task => {
-                      const actionObj = CAMPAIGN_ACTION_TYPES.find(a => a.id === task.actionType) || CAMPAIGN_ACTION_TYPES[0];
+                      const actionObj = actionTypes.find(a => a.id === task.actionType) || actionTypes[0] || {};
                       const progressPct = Math.min(100, Math.round(((task.completedMetric || 0) / (task.targetMetric || 1)) * 100));
 
                       return (
@@ -1132,9 +1229,9 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
                         >
                           {/* Top Badges */}
                           <div className="flex justify-between items-start gap-2">
-                            <span className={`px-2 py-0.5 rounded-md text-[9px] font-black border uppercase flex items-center space-x-1 ${actionObj.badgeColor}`}>
+                            <span className={`px-2 py-0.5 rounded-md text-[9px] font-black border uppercase flex items-center space-x-1 ${actionObj.badgeColor || 'bg-slate-100 text-slate-800 border-slate-200'}`}>
                               {renderActionIcon(actionObj.icon, 'w-2.5 h-2.5')}
-                              <span>{actionObj.shortName}</span>
+                              <span>{actionObj.shortName || actionObj.name || task.actionType || 'Action'}</span>
                             </span>
 
                             <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase ${
@@ -1290,7 +1387,7 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
                   </tr>
                 ) : (
                   filteredTasks.map(task => {
-                    const actionObj = CAMPAIGN_ACTION_TYPES.find(a => a.id === task.actionType) || CAMPAIGN_ACTION_TYPES[0];
+                    const actionObj = actionTypes.find(a => a.id === task.actionType) || actionTypes[0] || {};
                     const progressPct = Math.min(100, Math.round(((task.completedMetric || 0) / (task.targetMetric || 1)) * 100));
                     const isSelected = selectedTaskIds.includes(task.id);
 
@@ -1315,9 +1412,9 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
 
                         <td className="p-3.5 max-w-xs">
                           <div className="space-y-1">
-                            <span className={`inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[9px] font-black uppercase border ${actionObj.badgeColor}`}>
+                            <span className={`inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[9px] font-black uppercase border ${actionObj.badgeColor || 'bg-slate-100 text-slate-800 border-slate-200'}`}>
                               {renderActionIcon(actionObj.icon, 'w-2.5 h-2.5')}
-                              <span>{actionObj.shortName}</span>
+                              <span>{actionObj.shortName || actionObj.name || task.actionType || 'Action'}</span>
                             </span>
                             <div
                               onClick={() => {
@@ -1615,58 +1712,66 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
             {/* Modal Body */}
             <form onSubmit={handleCreateSubmit} className="p-6 space-y-5 overflow-y-auto flex-1 text-xs">
               
-              {/* 1-Click Preset Templates */}
-              <div className="p-3.5 bg-indigo-50/70 border border-indigo-100 rounded-2xl space-y-2">
-                <span className="text-[10px] font-black text-indigo-900 uppercase tracking-wider flex items-center space-x-1">
-                  <Zap className="w-3 h-3 text-amber-500" />
-                  <span>1-Click Campaign Action Presets:</span>
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {ACTION_PRESETS.map((preset, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => applyPreset(preset)}
-                      className="px-2.5 py-1.5 bg-white hover:bg-indigo-600 hover:text-white text-indigo-900 border border-indigo-200 rounded-xl text-[11px] font-bold transition-all cursor-pointer shadow-2xs"
-                    >
-                      {preset.title.split(' ')[0]} {preset.title.split(' ')[1]}...
-                    </button>
-                  ))}
+              {/* 1-Click Preset Templates (Dynamic from PostgreSQL) */}
+              {actionPresets.length > 0 && (
+                <div className="p-3.5 bg-indigo-50/70 border border-indigo-100 rounded-2xl space-y-2">
+                  <span className="text-[10px] font-black text-indigo-900 uppercase tracking-wider flex items-center space-x-1">
+                    <Zap className="w-3 h-3 text-amber-500" />
+                    <span>1-Click Campaign Action Presets (Live Database):</span>
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {actionPresets.map((preset, idx) => (
+                      <button
+                        key={preset.id || idx}
+                        type="button"
+                        onClick={() => applyPreset(preset)}
+                        className="px-2.5 py-1.5 bg-white hover:bg-indigo-600 hover:text-white text-indigo-900 border border-indigo-200 rounded-xl text-[11px] font-bold transition-all cursor-pointer shadow-2xs"
+                      >
+                        {preset.title.split(' ').slice(0, 3).join(' ')}...
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
 
-              {/* Action Type Selector */}
+              {/* Action Type Selector (Dynamic from PostgreSQL) */}
               <div className="space-y-2">
                 <label className="font-extrabold text-slate-800 text-xs block">
                   1. Select Campaign Action Type <span className="text-rose-500">*</span>
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  {CAMPAIGN_ACTION_TYPES.map(type => {
-                    const isSelected = createForm.actionType === type.id;
-                    return (
-                      <div
-                        key={type.id}
-                        onClick={() => handleActionTypeSelect(type.id)}
-                        className={`p-3 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between space-y-1.5 ${
-                          isSelected
-                            ? 'bg-indigo-50/90 border-indigo-500 ring-2 ring-indigo-500/20'
-                            : 'bg-white border-slate-200 hover:border-slate-300'
-                        }`}
-                      >
-                        <div className="flex justify-between items-center">
-                          {renderActionIcon(type.icon, isSelected ? 'w-4 h-4 text-indigo-600' : 'w-4 h-4 text-slate-500')}
-                          {isSelected && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                {actionTypes.length === 0 ? (
+                  <div className="p-4 text-center text-slate-400 bg-slate-50 rounded-2xl border border-slate-200">
+                    Loading campaign action types from database...
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {actionTypes.map(type => {
+                      const isSelected = createForm.actionType === type.id;
+                      return (
+                        <div
+                          key={type.id}
+                          onClick={() => handleActionTypeSelect(type.id)}
+                          className={`p-3 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between space-y-1.5 ${
+                            isSelected
+                              ? 'bg-indigo-50/90 border-indigo-500 ring-2 ring-indigo-500/20'
+                              : 'bg-white border-slate-200 hover:border-slate-300'
+                          }`}
+                        >
+                          <div className="flex justify-between items-center">
+                            {renderActionIcon(type.icon, isSelected ? 'w-4 h-4 text-indigo-600' : 'w-4 h-4 text-slate-500')}
+                            {isSelected && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                          </div>
+                          <span className="font-extrabold text-slate-900 text-[11px] leading-tight">
+                            {type.name}
+                          </span>
                         </div>
-                        <span className="font-extrabold text-slate-900 text-[11px] leading-tight">
-                          {type.name}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
-              {/* Assignment Target: Individual Volunteer vs Wing */}
+              {/* Assignment Target: Individual Volunteer vs Wing (Dynamic from PostgreSQL) */}
               <div className="space-y-2">
                 <label className="font-extrabold text-slate-800 text-xs block">
                   2. Assign To Individual Volunteer or Campaign Wing <span className="text-rose-500">*</span>
@@ -1680,10 +1785,10 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
                       onChange={(e) => handleAssigneeSelect(e.target.value)}
                       className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 cursor-pointer"
                     >
-                      <option value="">-- Choose Volunteer --</option>
+                      <option value="">-- Choose Volunteer ({volunteers.length} Active) --</option>
                       {volunteers.map(v => (
                         <option key={v.id} value={v.id}>
-                          {v.name} ({v.role} • {v.ward})
+                          {v.name} ({v.role || 'Volunteer'} • {v.ward || 'General'})
                         </option>
                       ))}
                     </select>
@@ -1697,14 +1802,70 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
                       onChange={(e) => handleWingSelect(e.target.value)}
                       className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 cursor-pointer"
                     >
-                      <option value="">-- Choose Campaign Wing --</option>
-                      {CAMPAIGN_WINGS.map(w => (
+                      <option value="">-- Choose Campaign Wing ({campaignWings.length} Wings) --</option>
+                      {campaignWings.map(w => (
                         <option key={w.id} value={w.id}>
-                          {w.name} ({w.count} members • Lead: {w.lead})
+                          {w.name} ({w.count || w.memberCount || 0} members • Lead: {w.lead || 'Campaign Head'})
                         </option>
                       ))}
                     </select>
                   </div>
+                </div>
+              </div>
+
+              {/* 3. Cascading Electoral Geography Hierarchy (State -> District -> PC -> AC -> Ward -> Booth) */}
+              <div className="space-y-2 p-4 bg-slate-50/90 border border-slate-200 rounded-2xl">
+                <div className="flex items-center justify-between">
+                  <label className="font-extrabold text-slate-800 text-xs flex items-center space-x-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>3. Cascading Electoral Geography <span className="text-rose-500">*</span></span>
+                  </label>
+                  <span className="text-[10px] text-slate-500 font-bold">
+                    State → District → PC → AC → Ward → Booth
+                  </span>
+                </div>
+
+                <ElectoralGeographySelector
+                  value={electoralGeo}
+                  onChange={handleGeographyChange}
+                  electionType={currentUser?.electionType || 'Vidhan Sabha / Assembly'}
+                  showElectionTypeSelector={false}
+                  compact={true}
+                />
+
+                {/* Selected Geography Breadcrumb Summary */}
+                <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px] font-medium text-slate-600">
+                  <span className="font-bold text-slate-700">Assignment Scope:</span>
+                  {electoralGeo.stateName ? (
+                    <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-md font-bold">
+                      {electoralGeo.stateName}
+                    </span>
+                  ) : null}
+                  {electoralGeo.districtName ? (
+                    <span className="px-2 py-0.5 bg-slate-100 text-slate-700 border border-slate-200 rounded-md">
+                      Dist: {electoralGeo.districtName}
+                    </span>
+                  ) : null}
+                  {electoralGeo.acName ? (
+                    <span className="px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-md font-bold">
+                      AC: {electoralGeo.acName}
+                    </span>
+                  ) : null}
+                  {electoralGeo.wardName ? (
+                    <span className="px-2 py-0.5 bg-purple-50 text-purple-700 border border-purple-200 rounded-md font-bold">
+                      Ward: {electoralGeo.wardName}
+                    </span>
+                  ) : null}
+                  {electoralGeo.boothName ? (
+                    <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md font-bold">
+                      Booth: {electoralGeo.boothCode ? `[${electoralGeo.boothCode}] ` : ''}{electoralGeo.boothName}
+                    </span>
+                  ) : null}
+                  {!electoralGeo.stateName && !electoralGeo.wardName && (
+                    <span className="text-slate-400 italic text-[10px]">
+                      Filter or pin exact geography via the cascading dropdowns above
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -1789,26 +1950,6 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900"
                   />
                 </div>
-
-                <div className="space-y-1.5">
-                  <label className="font-extrabold text-slate-800 text-xs block">Assigned Ward</label>
-                  <input
-                    type="text"
-                    value={createForm.ward}
-                    onChange={(e) => setCreateForm({ ...createForm, ward: e.target.value })}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="font-extrabold text-slate-800 text-xs block">Target Polling Booth</label>
-                  <input
-                    type="text"
-                    value={createForm.assignedBooth}
-                    onChange={(e) => setCreateForm({ ...createForm, assignedBooth: e.target.value })}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900"
-                  />
-                </div>
               </div>
 
               {/* AI Briefing & Script Assistant */}
@@ -1874,16 +2015,27 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(false)}
-                  className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl cursor-pointer"
+                  disabled={isSubmittingTask}
+                  className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-black rounded-xl shadow-md flex items-center space-x-1.5 cursor-pointer"
+                  disabled={isSubmittingTask}
+                  className="px-5 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-black rounded-xl shadow-md flex items-center space-x-1.5 cursor-pointer disabled:opacity-60"
                 >
-                  <Plus className="w-4 h-4" />
-                  <span>Dispatch Campaign Action</span>
+                  {isSubmittingTask ? (
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                      <span>Committing to Database...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="w-4 h-4" />
+                      <span>Dispatch Campaign Action</span>
+                    </>
+                  )}
                 </button>
               </div>
             </form>

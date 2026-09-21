@@ -101,6 +101,79 @@ async function startServer() {
     });
   };
 
+  /**
+   * Resilient Gemini AI Invocation Helper
+   * Automatically handles 503 (UNAVAILABLE), 429 (RATE_LIMIT), and temporary glitches
+   * with exponential backoff retries and fallback models (gemini-3.8-flash, gemini-flash-latest, gemini-3.1-flash-lite).
+   */
+  const callGeminiWithRetry = async ({
+    prompt,
+    jsonMode = true,
+    temperature = 0.2,
+    models = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'],
+    timeoutMs = 15000,
+    maxRetriesPerModel = 2
+  }) => {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      throw new Error('GEMINI_API_KEY is not configured in environment.');
+    }
+
+    const ai = getGenAI();
+    let lastError = null;
+
+    for (const model of models) {
+      for (let attempt = 0; attempt <= maxRetriesPerModel; attempt++) {
+        try {
+          const config = {};
+          if (jsonMode) {
+            config.responseMimeType = 'application/json';
+          }
+          if (typeof temperature === 'number') {
+            config.temperature = temperature;
+          }
+
+          const callPromise = ai.models.generateContent({
+            model,
+            contents: prompt,
+            config
+          });
+
+          const timeoutPromise = new Promise((_, reject) =>
+            setTimeout(() => reject(new Error(`AI generation timed out after ${timeoutMs}ms for ${model}`)), timeoutMs)
+          );
+
+          const response = await Promise.race([callPromise, timeoutPromise]);
+          const text = response?.text;
+          if (text) {
+            return { text, model, success: true };
+          }
+        } catch (err) {
+          lastError = err;
+          const errMsg = String(err?.message || '');
+          const isRetryable =
+            errMsg.includes('503') ||
+            errMsg.includes('UNAVAILABLE') ||
+            errMsg.includes('429') ||
+            errMsg.includes('RESOURCE_EXHAUSTED') ||
+            errMsg.includes('timed out') ||
+            errMsg.includes('fetch failed') ||
+            errMsg.includes('socket hang up') ||
+            errMsg.includes('ECONNRESET');
+
+          if (attempt < maxRetriesPerModel && isRetryable) {
+            const delay = (attempt + 1) * 600;
+            await new Promise((resolve) => setTimeout(resolve, delay));
+            continue;
+          }
+          break;
+        }
+      }
+    }
+
+    throw lastError || new Error('All Gemini models and retries failed.');
+  };
+
   // PostgreSQL Neon Connection Pool & Drizzle Client (Lazy initialization)
   let dbPool = null;
   let drizzleDb = null;
@@ -2986,7 +3059,7 @@ async function startServer() {
       try {
         const testAi = new GoogleGenAI({ apiKey: targetKey });
         await testAi.models.generateContent({
-          model: 'gemini-3.6-flash',
+          model: 'gemini-3.8-flash',
           contents: 'Ping test'
         });
         return res.json({
@@ -3979,23 +4052,17 @@ Provide a well-structured response in JSON format with fields:
 - "suggestedSlogans": Array of 3 catchy campaign slogans`;
 
       try {
-        const ai = getGenAI();
-        const response = await Promise.race([
-          ai.models.generateContent({
-            model: 'gemini-3.7-flash',
-            contents: prompt,
-            config: {
-              responseMimeType: 'application/json'
-            }
-          }),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('AI generation timed out')), 9000))
-        ]);
-        const text = response.text || '{}';
+        const response = await callGeminiWithRetry({
+          prompt,
+          jsonMode: true,
+          temperature: 0.3
+        });
+        const text = response?.text || '{}';
         const parsed = JSON.parse(text);
         await saveGeneratedContentToDb('Speech Generator', candidateName, parsed.title || topic, req.body, parsed, 'success');
-        res.json({ success: true, speech: parsed, savedToDb: true });
+        return res.json({ success: true, speech: parsed, savedToDb: true, model: response.model });
       } catch (geminiError) {
-        console.warn('Gemini API fallback for speech:', geminiError?.message);
+        console.info('[Speech AI] Gemini service unavailable, utilizing structured template fallback.');
 
         let fallbackSpeech;
         if (isHindiDevanagari) {
@@ -4097,21 +4164,16 @@ Respond in JSON with schema:
 }`;
 
       try {
-        const ai = getGenAI();
-        const response = await Promise.race([
-          ai.models.generateContent({
-            model: 'gemini-3.7-flash',
-            contents: prompt,
-            config: {
-              responseMimeType: 'application/json'
-            }
-          }),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('AI generation timed out')), 9000))
-        ]);
-        const parsed = JSON.parse(response.text || '{}');
+        const response = await callGeminiWithRetry({
+          prompt,
+          jsonMode: true,
+          temperature: 0.2
+        });
+        const parsed = JSON.parse(response?.text || '{}');
         await saveGeneratedContentToDb('Manifesto Builder', candidateName, parsed.title || 'Manifesto Charter', req.body, parsed, 'success');
-        res.json({ success: true, manifesto: parsed, savedToDb: true });
+        return res.json({ success: true, manifesto: parsed, savedToDb: true, model: response.model });
       } catch (geminiError) {
+        console.info('[Manifesto AI] Gemini service unavailable, utilizing structured template fallback.');
         let fallbackManifesto;
         if (isHindiDevanagari) {
           fallbackManifesto = {
@@ -4235,19 +4297,16 @@ Return JSON format:
 }`;
 
       try {
-        const ai = getGenAI();
-        const response = await Promise.race([
-          ai.models.generateContent({
-            model: 'gemini-3.7-flash',
-            contents: prompt,
-            config: { responseMimeType: 'application/json' }
-          }),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('AI generation timed out')), 9000))
-        ]);
-        const parsed = JSON.parse(response.text || '{}');
+        const response = await callGeminiWithRetry({
+          prompt,
+          jsonMode: true,
+          temperature: 0.3
+        });
+        const parsed = JSON.parse(response?.text || '{}');
         await saveGeneratedContentToDb('Social Media Generator', candidateName, topic || 'Social Media Posts', req.body, parsed, 'success');
-        res.json({ success: true, data: parsed, savedToDb: true });
+        return res.json({ success: true, data: parsed, savedToDb: true, model: response.model });
       } catch (geminiError) {
+        console.info('[Social AI] Gemini service unavailable, utilizing structured template fallback.');
         let posts = [];
         if (language && (language.includes('Hindi') || language.includes('Devanagari'))) {
           posts = [
@@ -4341,17 +4400,14 @@ Return JSON format:
 }`;
 
       try {
-        const ai = getGenAI();
-        const response = await Promise.race([
-          ai.models.generateContent({
-            model: 'gemini-3.7-flash',
-            contents: prompt,
-            config: { responseMimeType: 'application/json' }
-          }),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('AI generation timed out')), 9000))
-        ]);
-        res.json({ success: true, plan: JSON.parse(response.text || '{}') });
+        const response = await callGeminiWithRetry({
+          prompt,
+          jsonMode: true,
+          temperature: 0.2
+        });
+        return res.json({ success: true, plan: JSON.parse(response?.text || '{}'), model: response.model });
       } catch (geminiError) {
+        console.info('[Campaign Plan AI] Gemini service unavailable, utilizing structured template fallback.');
         res.json({
           success: true,
           plan: {
@@ -4435,19 +4491,16 @@ Provide a structured AI opposition intelligence analysis in JSON format matching
 }`;
 
       try {
-        const ai = getGenAI();
-        const response = await Promise.race([
-          ai.models.generateContent({
-            model: 'gemini-3.7-flash',
-            contents: prompt,
-            config: { responseMimeType: 'application/json' }
-          }),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('AI opposition analysis timed out')), 9000))
-        ]);
-        const parsed = JSON.parse(response.text || '{}');
+        const response = await callGeminiWithRetry({
+          prompt,
+          jsonMode: true,
+          temperature: 0.2
+        });
+        const parsed = JSON.parse(response?.text || '{}');
         await saveGeneratedContentToDb('Opposition Tracker', candidateName, `Analysis: ${opponentName || 'Opposition'}`, req.body, parsed, 'success');
-        res.json({ success: true, intel: parsed, savedToDb: true });
+        return res.json({ success: true, intel: parsed, savedToDb: true, model: response.model });
       } catch (geminiError) {
+        console.info('[Opposition AI] Gemini service unavailable, utilizing structured template fallback.');
         let keyWeaknesses = [
           'पिछले 3 वर्षों में नगर बैठकों में अत्यंत कम उपस्थिति।',
           'बिना कर राजस्व योजना के अवास्तविक बजट दावे।',
@@ -4594,20 +4647,13 @@ Respond ONLY with valid JSON matching this schema:
 }`;
 
       try {
-        const ai = getGenAI();
-        const response = await Promise.race([
-          ai.models.generateContent({
-            model: 'gemini-3.7-flash',
-            contents: prompt,
-            config: {
-              responseMimeType: 'application/json',
-              temperature: 0.2
-            }
-          }),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('AI sentiment analysis timed out')), 9000))
-        ]);
+        const response = await callGeminiWithRetry({
+          prompt,
+          jsonMode: true,
+          temperature: 0.2
+        });
 
-        const parsed = JSON.parse(response.text || '{}');
+        const parsed = JSON.parse(response?.text || '{}');
         // Ensure sentiment is normalized
         let sentiment = parsed.sentiment;
         if (!['Supportive', 'Opposed', 'Neutral'].includes(sentiment)) {
@@ -4633,13 +4679,13 @@ Respond ONLY with valid JSON matching this schema:
           recommendedAction: parsed.recommendedAction || 'Update voter tag and schedule follow-up doorstep visit.',
           urgencyLevel: parsed.urgencyLevel || 'Medium',
           analyzedAt: new Date().toISOString(),
-          analyzedByModel: 'gemini-3.7-flash'
+          analyzedByModel: response.model || 'gemini-3.8-flash'
         };
 
         await saveGeneratedContentToDb('Voter Sentiment Classifier', candidateName || 'Candidate', `Voter: ${voterName || 'Constituent'} - ${sentiment}`, req.body, result, 'success');
-        return res.json({ success: true, analysis: result, savedToDb: true });
+        return res.json({ success: true, analysis: result, savedToDb: true, model: response.model });
       } catch (geminiError) {
-        console.warn('Gemini API fallback for sentiment analysis:', geminiError?.message);
+        console.info('[Sentiment AI] Gemini service unavailable, utilizing structured heuristic fallback.');
 
         // Intelligent heuristic fallback
         const lowerText = interactionText.toLowerCase();
@@ -4847,25 +4893,18 @@ Respond strictly in JSON matching:
 }`;
 
       try {
-        const ai = getGenAI();
-        const aiResponse = await Promise.race([
-          ai.models.generateContent({
-            model: 'gemini-3.7-flash',
-            contents: prompt,
-            config: {
-              responseMimeType: 'application/json',
-              temperature: 0.2
-            }
-          }),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('Volunteer brief generation timed out')), 9000))
-        ]);
-        const textResponse = aiResponse?.text;
+        const response = await callGeminiWithRetry({
+          prompt,
+          jsonMode: true,
+          temperature: 0.2
+        });
+        const textResponse = response?.text;
         if (textResponse) {
           const parsed = JSON.parse(textResponse);
-          return res.json({ success: true, brief: parsed, model: 'gemini-3.7-flash' });
+          return res.json({ success: true, brief: parsed, model: response.model });
         }
       } catch (geminiErr) {
-        console.warn('Gemini API call fallback for volunteer brief, using structured template fallback:', geminiErr?.message);
+        console.info('[Volunteer Brief AI] Gemini service unavailable, utilizing structured template fallback.');
       }
 
       // High-craft fallback generator if Gemini is unavailable
@@ -9192,6 +9231,18 @@ Respond strictly in JSON matching:
             );
           }
 
+          if (req.query.activeOnly === 'true' || (req.query.status && req.query.status.toLowerCase() === 'active')) {
+            mapped = mapped.filter(v => ['active', 'approved', 'available'].includes((v.status || '').toLowerCase()));
+          }
+          if (req.query.ward) {
+            const wTerm = String(req.query.ward).toLowerCase();
+            mapped = mapped.filter(v => (v.region || '').toLowerCase().includes(wTerm) || (v.ward || '').toLowerCase().includes(wTerm));
+          }
+          if (req.query.booth) {
+            const bTerm = String(req.query.booth).toLowerCase();
+            mapped = mapped.filter(v => (v.assignedBooth || '').toLowerCase().includes(bTerm) || (v.assignedBoothId || '').toLowerCase().includes(bTerm));
+          }
+
           return res.json({ success: true, count: mapped.length, data: mapped });
         }
       }
@@ -9203,6 +9254,17 @@ Respond strictly in JSON matching:
           isOwnCandidate(user, v.candidateId) || 
           isOwnConstituency(user, v.region || v.constituencyName || v.assignedBooth)
         );
+      }
+      if (req.query.activeOnly === 'true' || (req.query.status && req.query.status.toLowerCase() === 'active')) {
+        fallbackList = fallbackList.filter(v => ['active', 'approved', 'available'].includes((v.status || '').toLowerCase()));
+      }
+      if (req.query.ward) {
+        const wTerm = String(req.query.ward).toLowerCase();
+        fallbackList = fallbackList.filter(v => (v.region || '').toLowerCase().includes(wTerm) || (v.ward || '').toLowerCase().includes(wTerm));
+      }
+      if (req.query.booth) {
+        const bTerm = String(req.query.booth).toLowerCase();
+        fallbackList = fallbackList.filter(v => (v.assignedBooth || '').toLowerCase().includes(bTerm) || (v.assignedBoothId || '').toLowerCase().includes(bTerm));
       }
       return res.json({ success: true, count: fallbackList.length, data: fallbackList, fallback: true });
     } catch (err) {
@@ -10458,7 +10520,114 @@ Respond strictly in JSON matching:
   });
 
   // --------------------------------------------------------------------------
-  // TASKS REST API (Neon PostgreSQL)
+  // CAMPAIGN ACTION TYPES & PRESETS REST API (PostgreSQL Driven)
+  // --------------------------------------------------------------------------
+  app.get(['/api/campaign/action-types', '/api/campaign-action-types'], requireAuth, async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      const { rows } = await pool.query(`
+        SELECT id, name, short_name, category, icon, badge_color, dot_color, metric_unit, default_target, description, sort_order
+        FROM campaign_action_types
+        WHERE is_active = true
+        ORDER BY sort_order ASC, name ASC;
+      `);
+
+      const mapped = rows.map(r => ({
+        id: r.id,
+        name: r.name,
+        shortName: r.short_name || r.name,
+        category: r.category,
+        icon: r.icon,
+        badgeColor: r.badge_color,
+        dotColor: r.dot_color,
+        metricUnit: r.metric_unit,
+        defaultTarget: r.default_target,
+        description: r.description
+      }));
+
+      return res.json({ success: true, count: mapped.length, data: mapped });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.get(['/api/campaign/action-presets', '/api/campaign-action-presets'], requireAuth, async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      const { actionType, action_type_id } = req.query;
+      const targetType = actionType || action_type_id;
+
+      let sql = `
+        SELECT p.*, t.name as action_type_name, t.icon, t.badge_color, t.metric_unit as type_metric_unit
+        FROM campaign_action_presets p
+        JOIN campaign_action_types t ON p.action_type_id = t.id
+        WHERE p.is_active = true
+      `;
+      const params = [];
+      if (targetType) {
+        params.push(targetType);
+        sql += ` AND p.action_type_id = $${params.length}`;
+      }
+      sql += ` ORDER BY p.sort_order ASC, p.id ASC;`;
+
+      const { rows } = await pool.query(sql, params);
+      const mapped = rows.map(r => ({
+        id: r.id,
+        actionType: r.action_type_id,
+        actionTypeId: r.action_type_id,
+        actionTypeName: r.action_type_name,
+        title: r.title,
+        description: r.description,
+        priority: r.priority,
+        targetMetric: r.target_metric,
+        metricUnit: r.metric_unit || r.type_metric_unit || 'Units',
+        icon: r.icon,
+        badgeColor: r.badge_color
+      }));
+
+      return res.json({ success: true, count: mapped.length, data: mapped });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.get(['/api/campaign/wings', '/api/campaign-wings'], requireAuth, async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      const { rows } = await pool.query(`
+        SELECT id, name, lead_name, lead_phone, member_count, candidate_id, constituency, description
+        FROM campaign_wings
+        WHERE is_active = true
+        ORDER BY sort_order ASC, name ASC;
+      `);
+
+      const mapped = rows.map(r => ({
+        id: r.id,
+        name: r.name,
+        leadName: r.lead_name || '',
+        lead: r.lead_name || '',
+        leadPhone: r.lead_phone || '',
+        memberCount: parseInt(r.member_count || 0, 10),
+        count: parseInt(r.member_count || 0, 10),
+        candidateId: r.candidate_id || '',
+        constituency: r.constituency || '',
+        description: r.description || ''
+      }));
+
+      return res.json({ success: true, count: mapped.length, data: mapped });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // TASKS REST API (Neon PostgreSQL - Full Transactional Lifecycle)
   // --------------------------------------------------------------------------
   app.get('/api/tasks', requireAuth, async (req, res) => {
     try {
@@ -10486,49 +10655,108 @@ Respond strictly in JSON matching:
       }
 
       const pool = getDbPool();
-      if (pool) {
-        const dbRes = await pool.query('SELECT * FROM tasks ORDER BY created_at DESC;');
-        let mapped = dbRes.rows.map(r => ({
-          id: r.id,
-          candidateId: r.candidate_id || 'cand-101',
-          volunteerId: r.volunteer_id || '',
-          assignedBooth: r.assigned_booth || '',
-          assignedType: r.assigned_type || 'individual',
-          assignedTo: r.assigned_to || '',
-          title: r.title,
-          description: r.description || '',
-          deadline: r.deadline || r.due_date || '',
-          priority: r.priority || 'Medium',
-          status: r.status || 'Pending',
-          dueDate: r.due_date || '',
-          completionNotes: r.completion_notes || '',
-          photos: r.photos || [],
-          isOverdue: r.is_overdue || false,
-          createdAt: r.created_at
-        }));
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
 
-        if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager')) {
-          mapped = mapped.filter(t => isOwnCandidate(user, t.candidateId));
-        }
+      let sql = 'SELECT * FROM tasks WHERE 1=1';
+      const params = [];
 
-        return res.json({ success: true, count: mapped.length, data: mapped });
+      const reqCand = req.query.candidateId || req.query.candidate_id;
+      if (reqCand) {
+        params.push(reqCand);
+        sql += ` AND (candidate_id = $${params.length} OR candidate_id IS NULL)`;
+      } else if (!isSuper && user.role === 'candidate') {
+        const cId = user.candidateId || user.userId || 'cand-101';
+        params.push(cId);
+        sql += ` AND (candidate_id = $${params.length} OR candidate_id IS NULL)`;
       }
-      return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      if (req.query.actionType) {
+        params.push(req.query.actionType);
+        sql += ` AND action_type = $${params.length}`;
+      }
+      if (req.query.status) {
+        params.push(req.query.status);
+        sql += ` AND status = $${params.length}`;
+      }
+      if (req.query.priority) {
+        params.push(req.query.priority);
+        sql += ` AND priority = $${params.length}`;
+      }
+
+      sql += ' ORDER BY created_at DESC;';
+
+      const dbRes = await pool.query(sql, params);
+      let mapped = dbRes.rows.map(r => ({
+        id: r.task_code || String(r.id),
+        taskCode: r.task_code || String(r.id),
+        dbId: r.id,
+        actionType: r.action_type || '',
+        actionTypeId: r.action_type || '',
+        candidateId: r.candidate_id || 'cand-101',
+        volunteerId: r.volunteer_id || r.assigned_to_id || '',
+        assignedBooth: r.assigned_booth || '',
+        assignedType: r.assigned_type || 'individual',
+        assignedToId: r.assigned_to_id || r.volunteer_id || '',
+        assignedTo: r.assigned_to || r.assigned_to_name || '',
+        assignedToName: r.assigned_to_name || r.assigned_to || '',
+        assignedToPhone: r.assigned_to_phone || '',
+        assignedWing: r.assigned_wing || '',
+        title: r.title,
+        description: r.description || '',
+        stateId: r.state_id,
+        stateName: r.state_name || '',
+        districtId: r.district_id,
+        districtName: r.district_name || '',
+        pcId: r.pc_id,
+        pcName: r.pc_name || '',
+        acId: r.ac_id,
+        acName: r.ac_name || '',
+        wardId: r.ward_id,
+        ward: r.ward || '',
+        boothId: r.booth_id,
+        boothCode: r.booth_code || '',
+        targetMetric: Number(r.target_metric || 100),
+        completedMetric: Number(r.completed_metric || 0),
+        metricUnit: r.metric_unit || 'Units',
+        priority: r.priority || 'Medium',
+        status: r.status || 'Pending',
+        deadline: r.deadline ? (r.deadline instanceof Date ? r.deadline.toISOString().split('T')[0] : String(r.deadline).split('T')[0]) : (r.due_date || ''),
+        dueDate: r.due_date || (r.deadline ? String(r.deadline).split('T')[0] : ''),
+        dueTime: r.due_time || '18:00',
+        supervisor: r.supervisor || '',
+        briefingNotes: r.briefing_notes || '',
+        volunteerNotes: r.volunteer_notes || '',
+        voterFeedbackTags: typeof r.voter_feedback_tags === 'string' ? JSON.parse(r.voter_feedback_tags || '[]') : (r.voter_feedback_tags || []),
+        proofPhotos: typeof r.proof_photos === 'string' ? JSON.parse(r.proof_photos || '[]') : (r.proof_photos || typeof r.photos === 'string' ? JSON.parse(r.photos || '[]') : (r.photos || [])),
+        photos: typeof r.photos === 'string' ? JSON.parse(r.photos || '[]') : (r.photos || []),
+        history: typeof r.history === 'string' ? JSON.parse(r.history || '[]') : (r.history || []),
+        completionNotes: r.completion_notes || '',
+        isOverdue: r.is_overdue || false,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at
+      }));
+
+      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager')) {
+        mapped = mapped.filter(t => isOwnCandidate(user, t.candidateId));
+      }
+
+      return res.json({ success: true, count: mapped.length, data: mapped });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }
   });
 
   app.post('/api/tasks', requireAuth, async (req, res) => {
+    const pool = getDbPool();
+    if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+    const client = await pool.connect();
     try {
       const user = req.user;
       const isSuper = isSuperAdmin(user);
-
-      const pool = getDbPool();
-      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
-
       const t = req.body;
-      const candidateId = t.candidateId || t.candidate_id || (user.role === 'candidate' ? (user.candidateId || 'cand-001') : 'cand-101');
+
+      const candidateId = t.candidateId || t.candidate_id || (user.role === 'candidate' ? (user.candidateId || 'cand-101') : 'cand-101');
 
       if (!isSuper && user.role === 'candidate' && !isOwnCandidate(user, candidateId)) {
         return res.status(403).json({
@@ -10538,83 +10766,314 @@ Respond strictly in JSON matching:
         });
       }
 
-      const taskId = t.id || `tsk-${Date.now()}`;
-      const query = `
-        INSERT INTO tasks (id, candidate_id, volunteer_id, assigned_booth, assigned_type, assigned_to, title, description, deadline, priority, status, due_date, completion_notes, photos, is_overdue, created_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, CURRENT_TIMESTAMP)
-        ON CONFLICT (id) DO UPDATE SET
-          title = EXCLUDED.title,
-          description = EXCLUDED.description,
-          assigned_booth = EXCLUDED.assigned_booth,
-          assigned_to = EXCLUDED.assigned_to,
-          deadline = EXCLUDED.deadline,
-          priority = EXCLUDED.priority,
-          status = EXCLUDED.status,
-          completion_notes = EXCLUDED.completion_notes,
-          photos = EXCLUDED.photos,
-          is_overdue = EXCLUDED.is_overdue
+      // 1. Validate Action Type exists in database
+      const actionType = t.actionType || t.action_type;
+      if (!actionType) {
+        return res.status(400).json({ success: false, error: 'actionType is required' });
+      }
+
+      const typeCheck = await client.query('SELECT id, name, metric_unit FROM campaign_action_types WHERE id = $1 AND is_active = true;', [actionType]);
+      if (typeCheck.rows.length === 0) {
+        return res.status(400).json({
+          success: false,
+          error: `Invalid campaign action type '${actionType}'. Must be a dynamic type from campaign_action_types table.`
+        });
+      }
+
+      // 2. Validate Title
+      if (!t.title || !t.title.trim()) {
+        return res.status(400).json({ success: false, error: 'Task title is required' });
+      }
+
+      // 3. Validate Assignee
+      const assignedType = t.assignedType || 'individual';
+      let assignedToId = t.assignedToId || t.volunteerId || null;
+      let assignedToName = t.assignedToName || t.assignedTo || '';
+      let assignedToPhone = t.assignedToPhone || '';
+      let assignedWing = t.assignedWing || null;
+
+      if (assignedType === 'individual') {
+        if (!assignedToId && !assignedToName) {
+          return res.status(400).json({ success: false, error: 'Individual assignee volunteer is required' });
+        }
+        // If volunteerId provided, fetch/verify name and phone from volunteers table
+        if (assignedToId) {
+          const volCheck = await client.query('SELECT id, name, phone, assigned_booth FROM volunteers WHERE id = $1 LIMIT 1;', [assignedToId]);
+          if (volCheck.rows.length > 0) {
+            assignedToName = assignedToName || volCheck.rows[0].name;
+            assignedToPhone = assignedToPhone || volCheck.rows[0].phone;
+          }
+        }
+      } else {
+        if (!assignedWing && !assignedToName) {
+          return res.status(400).json({ success: false, error: 'Campaign wing / group is required for group assignment' });
+        }
+        if (assignedWing) {
+          const wingCheck = await client.query('SELECT id, name, lead_name, lead_phone FROM campaign_wings WHERE id = $1 LIMIT 1;', [assignedWing]);
+          if (wingCheck.rows.length > 0) {
+            assignedToName = assignedToName || wingCheck.rows[0].name;
+            assignedToPhone = assignedToPhone || wingCheck.rows[0].lead_phone;
+          }
+        }
+      }
+
+      // 4. Validate Target Metric
+      const targetMetric = parseInt(t.targetMetric, 10) || 100;
+      if (targetMetric <= 0) {
+        return res.status(400).json({ success: false, error: 'targetMetric must be greater than 0' });
+      }
+
+      const metricUnit = t.metricUnit || typeCheck.rows[0].metric_unit || 'Units';
+      const deadline = t.deadline || new Date().toISOString().split('T')[0];
+      const dueTime = t.dueTime || '18:00';
+      const priority = t.priority || 'High';
+      const supervisor = t.supervisor || (user.name ? `${user.name} (${user.role})` : 'Campaign Operations Command');
+      const briefingNotes = t.briefingNotes || t.description || '';
+      const taskCode = t.taskCode || t.id || `tsk-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+
+      const initialHistory = [
+        {
+          timestamp: new Date().toISOString(),
+          action: 'Dispatched via Ground Command',
+          user: user.name || user.email || 'Admin',
+          details: `Assigned to ${assignedToName} (${assignedType}) with target of ${targetMetric} ${metricUnit}.`
+        }
+      ];
+
+      // START TRANSACTION
+      await client.query('BEGIN');
+
+      const insertQuery = `
+        INSERT INTO tasks (
+          task_code, action_type, candidate_id, volunteer_id,
+          assigned_type, assigned_to_id, assigned_to, assigned_to_name, assigned_to_phone, assigned_wing,
+          state_id, state_name, district_id, district_name, pc_id, pc_name, ac_id, ac_name,
+          ward_id, ward, booth_id, booth_code, assigned_booth,
+          title, description, priority, status,
+          target_metric, completed_metric, metric_unit,
+          deadline, due_date, due_time,
+          supervisor, briefing_notes, volunteer_notes,
+          voter_feedback_tags, proof_photos, photos, history,
+          is_overdue, created_at, updated_at
+        ) VALUES (
+          $1, $2, $3, $4,
+          $5, $6, $7, $8, $9, $10,
+          $11, $12, $13, $14, $15, $16, $17, $18,
+          $19, $20, $21, $22, $23,
+          $24, $25, $26, $27,
+          $28, $29, $30,
+          $31, $32, $33,
+          $34, $35, $36,
+          $37, $38, $39, $40,
+          $41, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+        )
         RETURNING *;
       `;
-      const values = [
-        taskId,
-        candidateId,
-        t.volunteerId || 'vol-101',
-        t.assignedBooth || '',
-        t.assignedType || 'individual',
-        t.assignedTo || '',
-        t.title || 'Campaign Task',
-        t.description || '',
-        t.deadline || new Date().toISOString().split('T')[0],
-        t.priority || 'Medium',
-        t.status || 'Pending',
-        t.dueDate || t.deadline || new Date().toISOString(),
-        t.completionNotes || '',
+
+      const insertValues = [
+        taskCode, actionType, candidateId, assignedToId,
+        assignedType, assignedToId, assignedToName, assignedToName, assignedToPhone, assignedWing,
+        t.stateId ? parseInt(t.stateId, 10) : null, t.stateName || null,
+        t.districtId ? parseInt(t.districtId, 10) : null, t.districtName || null,
+        t.pcId ? parseInt(t.pcId, 10) : null, t.pcName || null,
+        t.acId ? parseInt(t.acId, 10) : null, t.acName || null,
+        t.wardId ? parseInt(t.wardId, 10) : null, t.ward || null,
+        t.boothId ? parseInt(t.boothId, 10) : null, t.boothCode || null, t.assignedBooth || t.boothName || null,
+        t.title.trim(), t.description || briefingNotes, priority, 'Pending',
+        targetMetric, 0, metricUnit,
+        deadline, deadline, dueTime,
+        supervisor, briefingNotes, '',
+        JSON.stringify(t.voterFeedbackTags || []),
+        JSON.stringify(t.proofPhotos || []),
         JSON.stringify(t.photos || []),
-        t.isOverdue || false
+        JSON.stringify(initialHistory),
+        false
       ];
-      const result = await pool.query(query, values);
-      return res.json({ success: true, data: result.rows[0] });
+
+      const inserted = await client.query(insertQuery, insertValues);
+
+      // Increment volunteer task count if assigned to individual volunteer
+      if (assignedToId) {
+        await client.query(`
+          UPDATE volunteers
+          SET tasks_total = COALESCE(tasks_total, 0) + 1,
+              updated_at = CURRENT_TIMESTAMP
+          WHERE id = $1;
+        `, [assignedToId]);
+      }
+
+      // COMMIT TRANSACTION
+      await client.query('COMMIT');
+
+      const r = inserted.rows[0];
+      const resultObj = {
+        id: r.task_code || String(r.id),
+        taskCode: r.task_code || String(r.id),
+        dbId: r.id,
+        actionType: r.action_type,
+        actionTypeId: r.action_type,
+        candidateId: r.candidate_id,
+        volunteerId: r.volunteer_id,
+        assignedType: r.assigned_type,
+        assignedToId: r.assigned_to_id,
+        assignedTo: r.assigned_to,
+        assignedToName: r.assigned_to_name,
+        assignedToPhone: r.assigned_to_phone,
+        assignedWing: r.assigned_wing,
+        stateId: r.state_id,
+        stateName: r.state_name,
+        districtId: r.district_id,
+        districtName: r.district_name,
+        pcId: r.pc_id,
+        pcName: r.pc_name,
+        acId: r.ac_id,
+        acName: r.ac_name,
+        wardId: r.ward_id,
+        ward: r.ward,
+        boothId: r.booth_id,
+        boothCode: r.booth_code,
+        assignedBooth: r.assigned_booth,
+        title: r.title,
+        description: r.description,
+        priority: r.priority,
+        status: r.status,
+        targetMetric: r.target_metric,
+        completedMetric: r.completed_metric,
+        metricUnit: r.metric_unit,
+        deadline: r.deadline ? String(r.deadline).split('T')[0] : '',
+        dueDate: r.due_date,
+        dueTime: r.due_time,
+        supervisor: r.supervisor,
+        briefingNotes: r.briefing_notes,
+        volunteerNotes: r.volunteer_notes,
+        voterFeedbackTags: typeof r.voter_feedback_tags === 'string' ? JSON.parse(r.voter_feedback_tags) : r.voter_feedback_tags,
+        proofPhotos: typeof r.proof_photos === 'string' ? JSON.parse(r.proof_photos) : r.proof_photos,
+        history: typeof r.history === 'string' ? JSON.parse(r.history) : r.history,
+        isOverdue: r.is_overdue,
+        createdAt: r.created_at
+      };
+
+      return res.status(201).json({
+        success: true,
+        message: 'Campaign ground action committed and dispatched successfully to PostgreSQL.',
+        data: resultObj
+      });
     } catch (err) {
+      await client.query('ROLLBACK');
+      console.error('Error creating task in PostgreSQL:', err);
       return res.status(500).json({ success: false, error: err.message });
+    } finally {
+      client.release();
     }
   });
 
   app.post('/api/tasks/bulk', requireAuth, async (req, res) => {
+    const pool = getDbPool();
+    if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+    const client = await pool.connect();
     try {
       const user = req.user;
       const isSuper = isSuperAdmin(user);
-
-      const pool = getDbPool();
-      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
       const tasksArr = req.body;
       if (!Array.isArray(tasksArr)) return res.status(400).json({ success: false, error: 'Expected array of tasks' });
+
+      await client.query('BEGIN');
+      let count = 0;
 
       for (const t of tasksArr) {
         const candidateId = t.candidateId || (user.role === 'candidate' ? (user.candidateId || 'cand-001') : 'cand-101');
         if (!isSuper && user.role === 'candidate' && !isOwnCandidate(user, candidateId)) {
-          continue; // Skip tasks not owned by candidate
+          continue;
         }
 
-        const taskId = t.id || `tsk-bulk-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
-        await pool.query(`
-          INSERT INTO tasks (id, candidate_id, volunteer_id, assigned_booth, assigned_type, assigned_to, title, description, deadline, priority, status, due_date, completion_notes, photos, is_overdue)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+        const taskCode = t.taskCode || t.id || `tsk-bulk-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+        await client.query(`
+          INSERT INTO tasks (
+            task_code, candidate_id, volunteer_id, action_type, assigned_booth, assigned_type,
+            assigned_to, assigned_to_name, assigned_to_phone, assigned_wing,
+            title, description, deadline, priority, status, due_date,
+            target_metric, completed_metric, metric_unit, created_at, updated_at
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
           ON CONFLICT (id) DO NOTHING;
         `, [
-          taskId, candidateId, t.volunteerId || 'vol-101',
-          t.assignedBooth || '', t.assignedType || 'individual', t.assignedTo || '',
+          taskCode, candidateId, t.volunteerId || t.assignedToId || null, t.actionType || 'door_knocking',
+          t.assignedBooth || '', t.assignedType || 'individual',
+          t.assignedTo || '', t.assignedToName || t.assignedTo || '', t.assignedToPhone || '', t.assignedWing || null,
           t.title || 'Bulk Task', t.description || '', t.deadline || '',
           t.priority || 'Medium', t.status || 'Pending', t.dueDate || t.deadline || '',
-          t.completionNotes || '', JSON.stringify(t.photos || []), t.isOverdue || false
+          parseInt(t.targetMetric, 10) || 100, parseInt(t.completedMetric, 10) || 0, t.metricUnit || 'Units'
         ]);
+        count++;
       }
-      return res.json({ success: true, count: tasksArr.length, message: `${tasksArr.length} bulk tasks inserted.` });
+
+      await client.query('COMMIT');
+      return res.json({ success: true, count, message: `${count} bulk tasks inserted to database.` });
     } catch (err) {
+      await client.query('ROLLBACK');
       return res.status(500).json({ success: false, error: err.message });
+    } finally {
+      client.release();
+    }
+  });
+
+  // Bulk status update endpoint
+  app.post(['/api/tasks/bulk-status', '/api/tasks/bulk-update'], requireAuth, async (req, res) => {
+    const pool = getDbPool();
+    if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+    const client = await pool.connect();
+    try {
+      const user = req.user;
+      const { taskIds, status, notes } = req.body;
+      if (!Array.isArray(taskIds) || taskIds.length === 0) {
+        return res.status(400).json({ success: false, error: 'taskIds array is required' });
+      }
+      if (!status) {
+        return res.status(400).json({ success: false, error: 'status is required' });
+      }
+
+      await client.query('BEGIN');
+      const historyEntry = {
+        timestamp: new Date().toISOString(),
+        action: `Bulk Status Update to ${status}`,
+        user: user.name || user.email || 'Supervisor',
+        details: notes || ''
+      };
+
+      for (const tid of taskIds) {
+        const isNumeric = /^\d+$/.test(String(tid));
+        const condition = isNumeric ? 'id = $1 OR task_code = $2' : 'task_code = $1';
+        const params = isNumeric ? [parseInt(tid, 10), String(tid)] : [String(tid)];
+
+        await client.query(`
+          UPDATE tasks
+          SET status = '${status}',
+              history = COALESCE(history, '[]'::jsonb) || '${JSON.stringify([historyEntry])}'::jsonb,
+              updated_at = CURRENT_TIMESTAMP
+          WHERE ${condition};
+        `, params);
+      }
+
+      await client.query('COMMIT');
+      return res.json({ success: true, message: `Updated ${taskIds.length} tasks to ${status}.` });
+    } catch (err) {
+      await client.query('ROLLBACK');
+      return res.status(500).json({ success: false, error: err.message });
+    } finally {
+      client.release();
     }
   });
 
   app.put('/api/tasks/:id', requireAuth, async (req, res) => {
+    return handleTaskUpdate(req, res);
+  });
+
+  app.patch('/api/tasks/:id', requireAuth, async (req, res) => {
+    return handleTaskUpdate(req, res);
+  });
+
+  async function handleTaskUpdate(req, res) {
     try {
       const user = req.user;
       const isSuper = isSuperAdmin(user);
@@ -10625,31 +11084,139 @@ Respond strictly in JSON matching:
       const { id } = req.params;
       const t = req.body;
 
-      if (!isSuper && user.role === 'candidate') {
-        const checkRes = await pool.query('SELECT candidate_id FROM tasks WHERE id = $1 LIMIT 1;', [id]);
-        if (checkRes.rows.length > 0 && !isOwnCandidate(user, checkRes.rows[0].candidate_id)) {
-          return res.status(403).json({
-            success: false,
-            error: 'Forbidden: Cannot modify task belonging to another candidate.',
-            code: 'FORBIDDEN_CANDIDATE_ACCESS'
-          });
-        }
+      const isNumericId = /^\d+$/.test(id);
+      const findQuery = isNumericId
+        ? 'SELECT * FROM tasks WHERE id = $1 OR task_code = $2 LIMIT 1;'
+        : 'SELECT * FROM tasks WHERE task_code = $1 LIMIT 1;';
+      const findParams = isNumericId ? [parseInt(id, 10), id] : [id];
+
+      const checkRes = await pool.query(findQuery, findParams);
+      if (checkRes.rows.length === 0) {
+        return res.status(404).json({ success: false, error: `Task not found with identifier ${id}` });
       }
 
-      const query = `
-        UPDATE tasks SET
-          status = COALESCE($1, status),
-          completion_notes = COALESCE($2, completion_notes),
-          photos = COALESCE($3, photos)
-        WHERE id = $4
+      const existingTask = checkRes.rows[0];
+
+      if (!isSuper && user.role === 'candidate' && !isOwnCandidate(user, existingTask.candidate_id)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Cannot modify task belonging to another candidate.',
+          code: 'FORBIDDEN_CANDIDATE_ACCESS'
+        });
+      }
+
+      // Build dynamic patch
+      const updates = [];
+      const values = [];
+
+      if (t.status !== undefined) {
+        values.push(t.status);
+        updates.push(`status = $${values.length}`);
+      }
+      if (t.completedMetric !== undefined || t.completed_metric !== undefined) {
+        const cMetric = parseInt(t.completedMetric ?? t.completed_metric, 10);
+        values.push(cMetric);
+        updates.push(`completed_metric = $${values.length}`);
+      }
+      if (t.targetMetric !== undefined || t.target_metric !== undefined) {
+        const tMetric = parseInt(t.targetMetric ?? t.target_metric, 10);
+        values.push(tMetric);
+        updates.push(`target_metric = $${values.length}`);
+      }
+      if (t.volunteerNotes !== undefined || t.completionNotes !== undefined || t.completion_notes !== undefined) {
+        const notes = t.volunteerNotes ?? t.completionNotes ?? t.completion_notes;
+        values.push(notes);
+        updates.push(`volunteer_notes = $${values.length}`);
+        updates.push(`completion_notes = $${values.length}`);
+      }
+      if (t.voterFeedbackTags !== undefined) {
+        values.push(JSON.stringify(t.voterFeedbackTags));
+        updates.push(`voter_feedback_tags = $${values.length}`);
+      }
+      if (t.proofPhotos !== undefined || t.photos !== undefined) {
+        const photos = t.proofPhotos ?? t.photos;
+        values.push(JSON.stringify(photos));
+        updates.push(`proof_photos = $${values.length}`);
+        updates.push(`photos = $${values.length}`);
+      }
+      if (t.priority !== undefined) {
+        values.push(t.priority);
+        updates.push(`priority = $${values.length}`);
+      }
+      if (t.deadline !== undefined) {
+        values.push(t.deadline);
+        updates.push(`deadline = $${values.length}`);
+        updates.push(`due_date = $${values.length}`);
+      }
+
+      // Append history entry if provided or if status changed
+      if (t.historyEntry) {
+        const newHist = (existingTask.history || []).concat([t.historyEntry]);
+        values.push(JSON.stringify(newHist));
+        updates.push(`history = $${values.length}`);
+      } else if (t.status && t.status !== existingTask.status) {
+        const autoHist = (existingTask.history || []).concat([{
+          timestamp: new Date().toISOString(),
+          action: `Status changed to ${t.status}`,
+          user: user.name || user.email || 'Supervisor',
+          details: t.volunteerNotes || ''
+        }]);
+        values.push(JSON.stringify(autoHist));
+        updates.push(`history = $${values.length}`);
+      }
+
+      updates.push('updated_at = CURRENT_TIMESTAMP');
+
+      if (updates.length === 1) { // only updated_at
+        return res.json({ success: true, data: existingTask });
+      }
+
+      values.push(existingTask.id);
+      const updateQuery = `
+        UPDATE tasks SET ${updates.join(', ')}
+        WHERE id = $${values.length}
         RETURNING *;
       `;
-      const result = await pool.query(query, [t.status, t.completionNotes || t.completion_notes, t.photos ? JSON.stringify(t.photos) : null, id]);
-      return res.json({ success: true, data: result.rows[0] });
+
+      const result = await pool.query(updateQuery, values);
+      const r = result.rows[0];
+
+      // If marked Completed, check if volunteer tasks_completed should be incremented
+      if (t.status === 'Completed' && existingTask.status !== 'Completed' && existingTask.volunteer_id) {
+        await pool.query(`
+          UPDATE volunteers
+          SET tasks_completed = COALESCE(tasks_completed, 0) + 1,
+              updated_at = CURRENT_TIMESTAMP
+          WHERE id = $1;
+        `, [existingTask.volunteer_id]);
+      }
+
+      return res.json({
+        success: true,
+        data: {
+          id: r.task_code || String(r.id),
+          taskCode: r.task_code || String(r.id),
+          dbId: r.id,
+          actionType: r.action_type,
+          title: r.title,
+          description: r.description,
+          priority: r.priority,
+          status: r.status,
+          targetMetric: r.target_metric,
+          completedMetric: r.completed_metric,
+          metricUnit: r.metric_unit,
+          deadline: r.deadline ? String(r.deadline).split('T')[0] : '',
+          volunteerNotes: r.volunteer_notes,
+          voterFeedbackTags: typeof r.voter_feedback_tags === 'string' ? JSON.parse(r.voter_feedback_tags) : r.voter_feedback_tags,
+          proofPhotos: typeof r.proof_photos === 'string' ? JSON.parse(r.proof_photos) : r.proof_photos,
+          history: typeof r.history === 'string' ? JSON.parse(r.history) : r.history,
+          updatedAt: r.updated_at
+        }
+      });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }
-  });
+  }
 
   app.delete('/api/tasks/:id', requireAuth, async (req, res) => {
     try {
@@ -10660,10 +11227,20 @@ Respond strictly in JSON matching:
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
 
       const { id } = req.params;
+      const isNumericId = /^\d+$/.test(id);
+
+      const checkQuery = isNumericId
+        ? 'SELECT id, candidate_id FROM tasks WHERE id = $1 OR task_code = $2 LIMIT 1;'
+        : 'SELECT id, candidate_id FROM tasks WHERE task_code = $1 LIMIT 1;';
+      const checkParams = isNumericId ? [parseInt(id, 10), id] : [id];
+
+      const checkRes = await pool.query(checkQuery, checkParams);
+      if (checkRes.rows.length === 0) {
+        return res.status(404).json({ success: false, error: `Task ${id} not found.` });
+      }
 
       if (!isSuper && user.role === 'candidate') {
-        const checkRes = await pool.query('SELECT candidate_id FROM tasks WHERE id = $1 LIMIT 1;', [id]);
-        if (checkRes.rows.length > 0 && !isOwnCandidate(user, checkRes.rows[0].candidate_id)) {
+        if (!isOwnCandidate(user, checkRes.rows[0].candidate_id)) {
           return res.status(403).json({
             success: false,
             error: 'Forbidden: Cannot delete task belonging to another candidate.',
@@ -10672,8 +11249,8 @@ Respond strictly in JSON matching:
         }
       }
 
-      await pool.query('DELETE FROM tasks WHERE id = $1;', [id]);
-      return res.json({ success: true, message: `Task ${id} deleted.` });
+      await pool.query('DELETE FROM tasks WHERE id = $1;', [checkRes.rows[0].id]);
+      return res.json({ success: true, message: `Task ${id} deleted successfully from database.` });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }
