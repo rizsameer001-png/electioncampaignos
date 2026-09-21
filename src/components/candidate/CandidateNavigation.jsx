@@ -17,18 +17,13 @@ import {
 } from 'lucide-react';
 
 export const CANDIDATE_TABS = [
-  { id: 'overview', label: 'Command Center', icon: LayoutDashboard, category: 'Main' },
-  { id: 'kpis', label: 'Campaign KPIs', icon: BarChart3, category: 'Main' },
-  { id: 'team', label: 'My Campaign Team', icon: Users, category: 'Team' },
-  { id: 'managers', label: 'Managers', icon: Users, category: 'Team' },
-  { id: 'volunteers', label: 'Volunteers & Booths', icon: Layers, category: 'Team' },
+  { id: 'overview', label: 'Live Command Center', icon: LayoutDashboard, category: 'Main' },
+  { id: 'tasks', label: 'Tasks & Assignments', icon: CheckSquare, category: 'Main' },
+  { id: 'team', label: 'Campaign Team', icon: Users, category: 'Team' },
+  { id: 'campaign', label: 'Campaign Activities', icon: Calendar, category: 'Operations' },
+  { id: 'review', label: 'Reports & Review', icon: Sparkles, category: 'Intelligence' },
+  { id: 'kpis', label: 'Performance', icon: BarChart3, category: 'Main' },
   { id: 'constituency', label: 'Constituency', icon: Building, category: 'Campaign' },
-  { id: 'campaign', label: 'Field Schedule', icon: Calendar, category: 'Operations' },
-  { id: 'tasks', label: 'Task Center', icon: CheckSquare, category: 'Operations' },
-  { id: 'surveys', label: 'Surveys & Intel', icon: BarChart3, category: 'Intelligence' },
-  { id: 'issues', label: 'Public Issues', icon: AlertTriangle, category: 'Operations' },
-  { id: 'budget', label: 'Budget Tracker', icon: DollarSign, category: 'Finance' },
-  { id: 'review', label: 'AI Strategy', icon: Sparkles, category: 'Intelligence' },
   { id: 'profile', label: 'My Profile', icon: User, category: 'Account' }
 ];
 

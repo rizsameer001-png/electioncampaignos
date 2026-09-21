@@ -2,7 +2,8 @@ import * as XLSX from 'xlsx';
 import {
   PARLIAMENTARY_CONSTITUENCIES,
   EXPANDED_DESIGNATION_MASTER,
-  FIELD_SCOPE_LEVELS
+  FIELD_SCOPE_LEVELS,
+  getDesignationDetails
 } from '../data/teamHierarchyMaster.js';
 
 /**
@@ -96,28 +97,38 @@ const mapHeaderToField = (rawHeader) => {
  * Resolves candidate's constituency context from profile
  */
 export const getCandidateConstituencyContext = (candidate) => {
-  const constituencyName = candidate?.constituencyName || 'Varanasi';
+  const constituencyName = candidate?.constituencyName || candidate?.constituency || candidate?.pcName || 'Constituency';
   
-  // Find matching PC from parliamentary master
+  // Find matching PC from parliamentary master if available
   const pc = PARLIAMENTARY_CONSTITUENCIES.find(p => 
-    p.id.toLowerCase() === (candidate?.pcId || '').toLowerCase() ||
-    p.code === (candidate?.pcCode || '') ||
-    p.name.toLowerCase().includes(constituencyName.toLowerCase()) ||
-    p.shortName.toLowerCase().includes(constituencyName.toLowerCase()) ||
-    constituencyName.toLowerCase().includes(p.shortName.toLowerCase())
-  ) || PARLIAMENTARY_CONSTITUENCIES[0]; // fallback to Varanasi PC-77
+    (candidate?.pcId && p.id.toLowerCase() === String(candidate.pcId).toLowerCase()) ||
+    (candidate?.pcCode && p.code === String(candidate.pcCode)) ||
+    (constituencyName && p.name.toLowerCase().includes(constituencyName.toLowerCase())) ||
+    (constituencyName && p.shortName.toLowerCase().includes(constituencyName.toLowerCase())) ||
+    (constituencyName && constituencyName.toLowerCase().includes(p.shortName.toLowerCase()))
+  );
 
-  const allowedAcCodes = new Set(pc.acs.map(a => a.code));
-  const allowedAcNames = pc.acs.map(a => a.name.toLowerCase());
-  const allowedAcShortNames = pc.acs.map(a => a.shortName.toLowerCase());
+  const pcId = candidate?.pcId || pc?.id || 'PC-01';
+  const pcCode = candidate?.pcCode || pc?.code || '01';
+  const pcName = candidate?.pcName || pc?.name || constituencyName;
+  const pcShortName = candidate?.pcShortName || pc?.shortName || constituencyName;
+  const state = candidate?.state || pc?.state || 'National';
+  
+  const acs = candidate?.acs || pc?.acs || [
+    { id: 'AC-01', code: '01', name: candidate?.assemblyConstituency || `${pcShortName} Segment 1`, shortName: pcShortName }
+  ];
+
+  const allowedAcCodes = new Set(acs.map(a => String(a.code || a.id)));
+  const allowedAcNames = acs.map(a => String(a.name || '').toLowerCase());
+  const allowedAcShortNames = acs.map(a => String(a.shortName || a.name || '').toLowerCase());
 
   return {
-    pcId: pc.id,
-    pcCode: pc.code,
-    pcName: pc.name,
-    pcShortName: pc.shortName,
-    state: pc.state,
-    acs: pc.acs,
+    pcId,
+    pcCode,
+    pcName,
+    pcShortName,
+    state,
+    acs,
     allowedAcCodes,
     allowedAcNames,
     allowedAcShortNames,
@@ -230,6 +241,14 @@ export const validateConstituencyAffiliation = (row, candidateContext) => {
  */
 export const parseAndValidateTeamRoster = async (fileObj, candidate, currentTeam = []) => {
   return new Promise((resolve, reject) => {
+    // Validate file extension
+    if (fileObj && fileObj.name) {
+      const ext = fileObj.name.split('.').pop().toLowerCase();
+      if (!['xlsx', 'xls', 'csv'].includes(ext)) {
+        return reject(new Error(`Unsupported file format (.${ext}). Please upload an Excel spreadsheet (.xlsx, .xls) or Comma-Separated Values (.csv) file.`));
+      }
+    }
+
     const reader = new FileReader();
 
     reader.onload = (e) => {
@@ -260,6 +279,18 @@ export const parseAndValidateTeamRoster = async (fileObj, candidate, currentTeam
           if (mappedField) {
             headerMapping[rawCol] = mappedField;
           }
+        }
+
+        // Enforce required column headers: Name, Designation, and Contact (Phone or Email)
+        const mappedCanonicalFields = new Set(Object.values(headerMapping));
+        if (!mappedCanonicalFields.has('name')) {
+          throw new Error('Spreadsheet is missing required "Full Name" column. Please ensure the file contains a column for member names.');
+        }
+        if (!mappedCanonicalFields.has('designation')) {
+          throw new Error('Spreadsheet is missing required "Designation" column. Please ensure the file contains a column for cadre designations.');
+        }
+        if (!mappedCanonicalFields.has('phone') && !mappedCanonicalFields.has('email')) {
+          throw new Error('Spreadsheet is missing mandatory contact columns. At least one "Mobile Phone" or "Email" column is required.');
         }
 
         const candidateContext = getCandidateConstituencyContext(candidate);
@@ -334,29 +365,21 @@ export const parseAndValidateTeamRoster = async (fileObj, candidate, currentTeam
         let duplicateCount = 0;
         let mismatchCount = 0;
         let errorCount = 0;
+        let tier1Count = 0;
+        let tier2Count = 0;
+        let tier3Count = 0;
+        let tier4Count = 0;
 
         const evaluatedRows = normalizedRows.map(({ rowNumber, rawRow, row, email, memberId, cleanPhone }) => {
           const name = row.name || '';
           const phone = row.phone || '';
-          const designation = row.designation || 'Booth Field Volunteer & Canvasser';
+          const rawDesignation = row.designation || '';
           const scopeLevel = row.scopeLevel || 'Ward';
           const territory = row.territory || row.ward || row.booth || 'Campaign Operational Scope';
-          const reportingManager = row.reportingManager || candidate?.name || 'Rahul Kumar';
+          const reportingManager = row.reportingManager || candidate?.name || 'Candidate Command';
           
-          // Role mapping
-          let role = (row.role || '').toLowerCase();
-          if (!role) {
-            const desLower = designation.toLowerCase();
-            if (desLower.includes('manager') || desLower.includes('director')) role = 'campaign_manager';
-            else if (desLower.includes('coordinator') || desLower.includes('incharge') && !desLower.includes('booth')) role = 'coordinator';
-            else if (desLower.includes('booth') || desLower.includes('captain') || desLower.includes('pramukh')) role = 'booth_incharge';
-            else role = 'volunteer';
-          } else {
-            if (role.includes('manager')) role = 'campaign_manager';
-            else if (role.includes('coord')) role = 'coordinator';
-            else if (role.includes('booth')) role = 'booth_incharge';
-            else role = 'volunteer';
-          }
+          // Strict Designation Lookup against 24 Designation Master
+          const desDetail = getDesignationDetails(rawDesignation);
 
           const issues = [];
           let status = 'valid'; // 'valid' | 'duplicate' | 'constituency_mismatch' | 'error'
@@ -370,6 +393,36 @@ export const parseAndValidateTeamRoster = async (fileObj, candidate, currentTeam
             });
             status = 'error';
           }
+
+          // Check 2: Mandatory Designation from 24 Canonical Master
+          if (!rawDesignation) {
+            issues.push({
+              code: 'MISSING_DESIGNATION',
+              type: 'error',
+              message: 'Designation is required. Choose from the 24 official Campaign Cadre designations.'
+            });
+            status = 'error';
+          } else if (!desDetail) {
+            issues.push({
+              code: 'INVALID_DESIGNATION',
+              type: 'error',
+              message: `Invalid designation: '${rawDesignation}'. Must be one of the 24 official Campaign Cadre designations.`
+            });
+            status = 'error';
+          }
+
+          // Derive canonical designation, role, and tier strictly from Master (Never trust uploaded tier/role)
+          const designation = desDetail ? desDetail.title : (rawDesignation || 'Field Volunteer');
+          const role = desDetail ? desDetail.defaultRole : 'volunteer';
+          const tierLevel = desDetail ? desDetail.tierLevel : 4;
+          const category = desDetail ? desDetail.category : 'General Field';
+          const badgeColor = desDetail ? desDetail.badgeColor : 'bg-slate-100 text-slate-700 border-slate-200';
+
+          // Count tier metrics
+          if (tierLevel === 1) tier1Count++;
+          else if (tierLevel === 2) tier2Count++;
+          else if (tierLevel === 3) tier3Count++;
+          else tier4Count++;
 
           // Check 2: Mandatory Contact: At least Email or Phone
           if (!email && !cleanPhone) {
@@ -506,6 +559,10 @@ export const parseAndValidateTeamRoster = async (fileObj, candidate, currentTeam
             memberId: memberId || `gen-${Date.now()}-${rowNumber}`,
             designation,
             role,
+            tierLevel,
+            tierName: `Tier ${tierLevel}`,
+            category,
+            badgeColor,
             scopeLevel,
             territory,
             ward: row.ward || '',
@@ -516,6 +573,8 @@ export const parseAndValidateTeamRoster = async (fileObj, candidate, currentTeam
             constituency: candidateContext.pcName,
             reportingManager,
             status, // 'valid' | 'duplicate' | 'constituency_mismatch' | 'error'
+            isValid: status === 'valid',
+            errors: issues.map(i => i.message || i.detail || i.code || String(i)),
             issues,
             isDuplicateInRoster,
             isDuplicateInFile,
@@ -531,6 +590,10 @@ export const parseAndValidateTeamRoster = async (fileObj, candidate, currentTeam
           duplicateRows: duplicateCount,
           constituencyMismatchRows: mismatchCount,
           errorRows: errorCount,
+          tier1Count,
+          tier2Count,
+          tier3Count,
+          tier4Count,
           candidateContext
         };
 
@@ -540,7 +603,11 @@ export const parseAndValidateTeamRoster = async (fileObj, candidate, currentTeam
           sheetNames: workbook.SheetNames,
           activeSheet: firstSheetName,
           rows: evaluatedRows,
-          summary
+          summary,
+          validCount,
+          validRows: validCount,
+          invalidCount: mismatchCount + errorCount + duplicateCount,
+          totalCount: evaluatedRows.length
         });
       } catch (err) {
         reject(new Error(`Failed to parse spreadsheet: ${err.message}`));
@@ -556,13 +623,13 @@ export const parseAndValidateTeamRoster = async (fileObj, candidate, currentTeam
 };
 
 /**
- * Generates an XLSX workbook template pre-configured for the candidate's constituency
+ * Generates an XLSX workbook template pre-configured for the candidate's constituency and all 24 designations
  */
 export const generateSampleTeamXlsx = (candidate) => {
   const candidateContext = getCandidateConstituencyContext(candidate);
   const wb = XLSX.utils.book_new();
 
-  // Sheet 1: Template Data with sample members within the candidate's actual constituency
+  // Sheet 1: Template Data with representative sample members covering all 4 tiers within candidate constituency
   const templateHeaders = [
     'Full Name',
     'Member ID',
@@ -581,85 +648,141 @@ export const generateSampleTeamXlsx = (candidate) => {
   ];
 
   const sampleRows = [
+    // Tier 1 Sample
     [
-      'Kailash Nath Tripathi',
-      'COORD-001',
-      'kailash.tripathi@campaign.in',
+      'Rajeshwar Sharma',
+      'CM-001',
+      'rajeshwar.sharma@campaign.in',
       'Temp@123',
       '+91 98765 11001',
-      'Mandal / Ward Coordinator',
-      'coordinator',
+      'Ground Operations Manager',
+      'Tier 1 (Executive Command)',
       candidateContext.pcName,
-      candidateContext.acs[0]?.name || '388 - Varanasi City South',
-      'Mandal',
-      'Godowlia - Chowk Mandal',
-      'Ward #12 - Godowlia',
+      candidateContext.acs[0]?.name || `${candidateContext.pcShortName} Segment 1`,
+      'PC',
+      'Constituency Central Command',
       '',
-      candidate?.name || 'Dr. Ananya Verma'
+      '',
+      candidate?.name || 'Campaign Leader'
     ],
+    // Tier 2 Sample
     [
-      'Suman Devi Sharma',
-      'BP-104',
-      'suman.sharma@campaign.in',
+      'Aarav Sharma',
+      'COORD-001',
+      'aarav.sharma@campaign.in',
       'Temp@123',
       '+91 98765 11002',
-      'Booth Pramukh / Captain',
-      'booth_incharge',
+      'Constituency Coordinator',
+      'Tier 2 (Coordination)',
       candidateContext.pcName,
-      candidateContext.acs[0]?.name || '388 - Varanasi City South',
-      'Booth',
-      'Booth #104 - Godowlia Girls High School',
-      'Ward #12 - Godowlia',
-      'Booth #104',
-      'Kailash Nath Tripathi'
+      candidateContext.acs[0]?.name || `${candidateContext.pcShortName} Segment 1`,
+      'AC',
+      'North Zone AC Command',
+      'Ward #01',
+      '',
+      'Rajeshwar Sharma'
     ],
+    // Tier 2 Sample (Ward Coordinator)
     [
-      'Vikas Kumar Patel',
+      'Manoj Kumar',
+      'WARD-012',
+      'manoj.kumar@campaign.in',
+      'Temp@123',
+      '+91 98765 11003',
+      'Ward Coordinator',
+      'Tier 2 (Coordination)',
+      candidateContext.pcName,
+      candidateContext.acs[0]?.name || `${candidateContext.pcShortName} Segment 1`,
+      'Ward',
+      'Ward #12 - Godowlia Cluster',
+      'Ward #12',
+      '',
+      'Aarav Sharma'
+    ],
+    // Tier 3 Sample (Booth Pramukh)
+    [
+      'Suman Verma',
+      'BP-101',
+      'suman.verma@campaign.in',
+      'Temp@123',
+      '+91 98765 11004',
+      'Booth Pramukh / Captain',
+      'Tier 3 (Booth Command)',
+      candidateContext.pcName,
+      candidateContext.acs[0]?.name || `${candidateContext.pcShortName} Segment 1`,
+      'Booth',
+      'Booth #101 Town Hall',
+      'Ward #12',
+      'Booth #101',
+      'Manoj Kumar'
+    ],
+    // Tier 3 Sample (Specialized Wing Lead)
+    [
+      'Preeti Singh',
+      'WMN-044',
+      'preeti.singh@campaign.in',
+      'Temp@123',
+      '+91 98765 11005',
+      'Women Outreach Coordinator / Women Volunteer',
+      'Tier 3 (Specialized Wings)',
+      candidateContext.pcName,
+      candidateContext.acs[0]?.name || `${candidateContext.pcShortName} Segment 1`,
+      'AC',
+      'Women SHG Outreach Cell',
+      'Ward #12',
+      '',
+      'Rajeshwar Sharma'
+    ],
+    // Tier 4 Sample (Panna Pramukh)
+    [
+      'Vikas Patel',
       'PANNA-012',
       'vikas.patel@campaign.in',
       'Temp@123',
-      '+91 98765 11003',
+      '+91 98765 11006',
       'Panna Pramukh / Karyakarta',
-      'volunteer',
+      'Tier 4 (Grassroots Cadre)',
       candidateContext.pcName,
-      candidateContext.acs[0]?.name || '388 - Varanasi City South',
+      candidateContext.acs[0]?.name || `${candidateContext.pcShortName} Segment 1`,
       'Panna',
-      'Panna #01 - Town Hall Segment',
-      'Ward #12 - Godowlia',
-      'Booth #104',
-      'Suman Devi Sharma'
+      'Panna #01 (Voters 1-35)',
+      'Ward #12',
+      'Booth #101',
+      'Suman Verma'
     ],
+    // Tier 4 Sample (Ground Canvasser)
     [
-      'Preeti Srivastava',
-      'VOL-044',
-      'preeti.srivastava@campaign.in',
+      'Ramesh Yadav',
+      'CANV-089',
+      'ramesh.yadav@campaign.in',
       'Temp@123',
-      '+91 98765 11004',
-      'Women Outreach Coordinator',
-      'coordinator',
+      '+91 98765 11007',
+      'Ground Canvasser',
+      'Tier 4 (Grassroots Cadre)',
       candidateContext.pcName,
-      candidateContext.acs[1]?.name || '387 - Varanasi Cantt',
-      'Assembly Constituency',
-      'Varanasi Cantt Women Wing',
-      'Ward #01 - Assi',
-      '',
-      candidate?.name || 'Dr. Ananya Verma'
+      candidateContext.acs[0]?.name || `${candidateContext.pcShortName} Segment 1`,
+      'Booth',
+      'Door to Door Literature Wing',
+      'Ward #12',
+      'Booth #101',
+      'Suman Verma'
     ],
+    // Tier 4 Sample (Survey & Telecalling)
     [
-      'Mohit Saxena',
-      'VOL-089',
-      'mohit.saxena@campaign.in',
+      'Sunita Devi',
+      'CALL-022',
+      'sunita.devi@campaign.in',
       'Temp@123',
-      '+91 98765 11005',
-      'Social Media & Digital Karyakarta',
-      'volunteer',
+      '+91 98765 11008',
+      'Survey & Tele-calling Incharge / Agent',
+      'Tier 4 (Specialized Wings)',
       candidateContext.pcName,
-      candidateContext.pcName,
-      'Constituency',
-      'Varanasi Central Social Wing',
+      candidateContext.acs[0]?.name || `${candidateContext.pcShortName} Segment 1`,
+      'AC',
+      'Voter Intelligence Call Center',
       '',
       '',
-      candidate?.name || 'Dr. Ananya Verma'
+      'Rajeshwar Sharma'
     ]
   ];
 
@@ -673,8 +796,8 @@ export const generateSampleTeamXlsx = (candidate) => {
     { wch: 30 }, // Email
     { wch: 18 }, // Initial Password
     { wch: 18 }, // Phone
-    { wch: 32 }, // Designation
-    { wch: 16 }, // Role / Tier
+    { wch: 38 }, // Designation
+    { wch: 26 }, // Role / Tier
     { wch: 30 }, // PC
     { wch: 28 }, // AC
     { wch: 18 }, // Scope Level
@@ -686,7 +809,37 @@ export const generateSampleTeamXlsx = (candidate) => {
 
   XLSX.utils.book_append_sheet(wb, ws, 'Team Import Template');
 
-  // Sheet 2: Allowed Constituency Reference Sheet for User Guidance
+  // Sheet 2: Official Cadre Designation Master (All 24 Designations)
+  const desHeaders = [
+    'Tier Level',
+    'Hierarchy Category',
+    'Canonical Designation Title',
+    'Default System Role',
+    'Suggested Scope Levels',
+    'Description'
+  ];
+
+  const desRows = EXPANDED_DESIGNATION_MASTER.map(d => [
+    `Tier ${d.tierLevel}`,
+    d.category,
+    d.title,
+    d.defaultRole,
+    d.suggestedScopeLevels ? d.suggestedScopeLevels.join(', ') : 'Ward, Booth',
+    d.description
+  ]);
+
+  const desWs = XLSX.utils.aoa_to_sheet([desHeaders, ...desRows]);
+  desWs['!cols'] = [
+    { wch: 12 }, // Tier Level
+    { wch: 28 }, // Category
+    { wch: 44 }, // Title
+    { wch: 20 }, // Default Role
+    { wch: 28 }, // Suggested Scope Levels
+    { wch: 60 }  // Description
+  ];
+  XLSX.utils.book_append_sheet(wb, desWs, 'Designation Master (24)');
+
+  // Sheet 3: Allowed Constituency Reference Sheet for User Guidance
   const refHeaders = ['Constituency Hierarchy', 'Code', 'Valid Name / Scope', 'Allowed in Active Campaign?'];
   const refRows = [
     ['Parliamentary Constituency (PC)', candidateContext.pcCode, candidateContext.pcName, 'YES (Apex Campaign Scope)'],
@@ -696,7 +849,7 @@ export const generateSampleTeamXlsx = (candidate) => {
       ac.name,
       'YES (Authorized Segment)'
     ]),
-    ['Notice', '--', 'Personnel assigned to external PCs (e.g. Chandauli, Lucknow) will be rejected by validation.', 'MANDATORY']
+    ['Notice', '--', 'Personnel assigned to external PCs will be rejected by validation.', 'MANDATORY']
   ];
 
   const refWs = XLSX.utils.aoa_to_sheet([refHeaders, ...refRows]);
@@ -738,35 +891,35 @@ export const generateSampleTeamCsv = (candidate) => {
 
   const rows = [
     [
-      'Kailash Nath Tripathi',
+      'Aarav Sharma',
       'COORD-001',
-      'kailash.tripathi@campaign.in',
+      'aarav.sharma@campaign.in',
       'Temp@123',
       '+91 98765 11001',
       'Mandal / Ward Coordinator',
       'coordinator',
       candidateContext.pcName,
-      candidateContext.acs[0]?.name || '388 - Varanasi City South',
+      candidateContext.acs[0]?.name || `${candidateContext.pcShortName} Segment 1`,
       'Mandal',
-      'Godowlia - Chowk Mandal',
-      candidate?.name || 'Dr. Ananya Verma'
+      'Central Zone',
+      candidate?.name || 'Campaign Leader'
     ],
     [
-      'Suman Devi Sharma',
+      'Suman Verma',
       'BP-104',
-      'suman.sharma@campaign.in',
+      'suman.verma@campaign.in',
       'Temp@123',
       '+91 98765 11002',
       'Booth Pramukh / Captain',
       'booth_incharge',
       candidateContext.pcName,
-      candidateContext.acs[0]?.name || '388 - Varanasi City South',
+      candidateContext.acs[0]?.name || `${candidateContext.pcShortName} Segment 1`,
       'Booth',
-      'Booth #104 - Godowlia Girls High School',
-      'Kailash Nath Tripathi'
+      'Booth #101 High School',
+      'Aarav Sharma'
     ],
     [
-      'Vikas Kumar Patel',
+      'Vikas Patel',
       'PANNA-012',
       'vikas.patel@campaign.in',
       'Temp@123',
@@ -774,29 +927,29 @@ export const generateSampleTeamCsv = (candidate) => {
       'Panna Pramukh / Karyakarta',
       'volunteer',
       candidateContext.pcName,
-      candidateContext.acs[0]?.name || '388 - Varanasi City South',
+      candidateContext.acs[0]?.name || `${candidateContext.pcShortName} Segment 1`,
       'Panna',
-      'Panna #01 - Town Hall Segment',
-      'Suman Devi Sharma'
+      'Panna #01 Segment',
+      'Suman Verma'
     ],
     [
-      'Preeti Srivastava',
+      'Preeti Singh',
       'VOL-044',
-      'preeti.srivastava@campaign.in',
+      'preeti.singh@campaign.in',
       'Temp@123',
       '+91 98765 11004',
       'Women Outreach Volunteer',
       'volunteer',
       candidateContext.pcName,
-      candidateContext.acs[1]?.name || '387 - Varanasi Cantt',
+      candidateContext.acs[1]?.name || candidateContext.acs[0]?.name || `${candidateContext.pcShortName} Segment 2`,
       'Ward',
-      'Ward #01 - Assi',
-      candidate?.name || 'Dr. Ananya Verma'
+      'Ward #02',
+      candidate?.name || 'Campaign Leader'
     ],
     [
-      'Mohit Saxena',
+      'Mohit Gupta',
       'VOL-089',
-      'mohit.saxena@campaign.in',
+      'mohit.gupta@campaign.in',
       'Temp@123',
       '+91 98765 11005',
       'Social Media & Digital Karyakarta',
@@ -804,8 +957,8 @@ export const generateSampleTeamCsv = (candidate) => {
       candidateContext.pcName,
       candidateContext.pcName,
       'Constituency',
-      'Varanasi Central Social Wing',
-      candidate?.name || 'Dr. Ananya Verma'
+      'Digital Wing',
+      candidate?.name || 'Campaign Leader'
     ]
   ];
 
@@ -826,7 +979,7 @@ export const generateSampleTeamCsv = (candidate) => {
 };
 
 /**
- * Exports current campaign team roster to XLSX
+ * Exports current campaign team roster to XLSX with full Tier and Designation metadata
  */
 export const exportTeamToXlsx = (candidate, teamList = []) => {
   const candidateContext = getCandidateConstituencyContext(candidate);
@@ -835,12 +988,15 @@ export const exportTeamToXlsx = (candidate, teamList = []) => {
   const headers = [
     'Member ID',
     'Full Name',
-    'Role / Tier',
+    'Tier Level',
+    'Hierarchy Tier',
     'Designation',
+    'Role / Type',
     'Scope Level',
     'Operational Scope',
     'Ward',
     'Assigned Booth',
+    'Panna Number',
     'Reporting Manager',
     'Email Address',
     'Mobile Phone',
@@ -849,33 +1005,45 @@ export const exportTeamToXlsx = (candidate, teamList = []) => {
     'Assigned Date'
   ];
 
-  const rows = teamList.map(m => [
-    m.id || m.memberId || '',
-    m.name || '',
-    m.role || '',
-    m.designation || '',
-    m.scopeLevel || 'Ward',
-    m.assignedScope || m.scope || '',
-    m.ward || '',
-    m.assignedBooth || '',
-    m.assignedManagerName || m.reportingManagerName || candidate?.name || 'Candidate Command',
-    m.email || '',
-    m.phone || '',
-    m.status || 'Active',
-    m.constituencyName || candidateContext.pcName,
-    m.assignedDate || '2026-02-15'
-  ]);
+  const rows = teamList.map(m => {
+    const desInfo = getDesignationDetails(m.designation);
+    const tierNum = m.tierLevel || m.tier_level || (desInfo ? desInfo.tierLevel : 4);
+    const tierName = `Tier ${tierNum}`;
+
+    return [
+      m.id || m.memberId || '',
+      m.name || '',
+      tierNum,
+      tierName,
+      m.designation || (desInfo ? desInfo.title : 'Field Volunteer'),
+      m.role || (desInfo ? desInfo.defaultRole : 'volunteer'),
+      m.scopeLevel || 'Ward',
+      m.assignedScope || m.scope || '',
+      m.ward || '',
+      m.assignedBooth || '',
+      m.pannaNumber || m.panna || '',
+      m.assignedManagerName || m.reportingManagerName || candidate?.name || 'Candidate Command',
+      m.email || '',
+      m.phone || '',
+      m.status || 'Active',
+      m.constituencyName || candidateContext.pcName,
+      m.assignedDate || m.createdAt || '2026-02-15'
+    ];
+  });
 
   const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
   ws['!cols'] = [
     { wch: 16 }, // ID
     { wch: 24 }, // Name
+    { wch: 12 }, // Tier Level
+    { wch: 16 }, // Tier Name
+    { wch: 34 }, // Designation
     { wch: 18 }, // Role
-    { wch: 30 }, // Designation
     { wch: 16 }, // Scope Level
     { wch: 32 }, // Operational Scope
     { wch: 22 }, // Ward
     { wch: 22 }, // Booth
+    { wch: 14 }, // Panna
     { wch: 24 }, // Reporting Manager
     { wch: 28 }, // Email
     { wch: 18 }, // Phone
@@ -897,3 +1065,74 @@ export const exportTeamToXlsx = (candidate, teamList = []) => {
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 };
+
+/**
+ * Exports current campaign team roster to CSV with full Tier and Designation metadata
+ */
+export const exportTeamToCsv = (candidate, teamList = []) => {
+  const candidateContext = getCandidateConstituencyContext(candidate);
+  const headers = [
+    'Member ID',
+    'Full Name',
+    'Tier Level',
+    'Hierarchy Tier',
+    'Designation',
+    'Role / Type',
+    'Scope Level',
+    'Operational Scope',
+    'Ward',
+    'Assigned Booth',
+    'Panna Number',
+    'Reporting Manager',
+    'Email Address',
+    'Mobile Phone',
+    'Status',
+    'Constituency'
+  ];
+
+  const rows = teamList.map(m => {
+    const desInfo = getDesignationDetails(m.designation);
+    const tierNum = m.tierLevel || m.tier_level || (desInfo ? desInfo.tierLevel : 4);
+    const tierName = `Tier ${tierNum}`;
+
+    return [
+      m.id || m.memberId || '',
+      m.name || '',
+      tierNum,
+      tierName,
+      m.designation || (desInfo ? desInfo.title : 'Field Volunteer'),
+      m.role || (desInfo ? desInfo.defaultRole : 'volunteer'),
+      m.scopeLevel || 'Ward',
+      m.assignedScope || m.scope || '',
+      m.ward || '',
+      m.assignedBooth || '',
+      m.pannaNumber || m.panna || '',
+      m.assignedManagerName || m.reportingManagerName || candidate?.name || 'Candidate Command',
+      m.email || '',
+      m.phone || '',
+      m.status || 'Active',
+      m.constituencyName || candidateContext.pcName
+    ];
+  });
+
+  const csvContent = [
+    headers.map(h => `"${h}"`).join(','),
+    ...rows.map(r => r.map(c => `"${String(c || '').replace(/"/g, '""')}"`).join(','))
+  ].join('\n');
+
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', `Campaign_Team_Roster_${candidateContext.pcShortName}_${Date.now()}.csv`);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+};
+
+export const downloadXlsxTemplate = generateSampleTeamXlsx;
+export const generateXlsxTemplate = generateSampleTeamXlsx;
+export const downloadCsvTemplate = generateSampleTeamCsv;
+export const exportTeamRosterToXLSX = exportTeamToXlsx;
+export const exportTeamRosterToCSV = exportTeamToCsv;

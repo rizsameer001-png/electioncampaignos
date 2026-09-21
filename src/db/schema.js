@@ -53,6 +53,7 @@ export const campaigns = pgTable('campaigns', {
 // 3. Users Table (Super Admin, Campaign Admin, Candidate, Volunteer, Public)
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
+  userCode: varchar('user_code', { length: 100 }),
   name: varchar('name', { length: 255 }).notNull(),
   email: varchar('email', { length: 255 }).notNull().unique(),
   phone: varchar('phone', { length: 50 }),
@@ -62,7 +63,19 @@ export const users = pgTable('users', {
   roleId: integer('role_id').references(() => roles.id),
   campaignId: integer('campaign_id').references(() => campaigns.id, { onDelete: 'cascade' }),
   constituencyName: varchar('constituency_name', { length: 150 }),
+  state: varchar('state', { length: 150 }),
+  assignedCandidateId: varchar('assigned_candidate_id', { length: 100 }),
+  assignedCandidateName: varchar('assigned_candidate_name', { length: 255 }),
   partyAffiliation: varchar('party_affiliation', { length: 150 }),
+  aiTokensUsed: integer('ai_tokens_used').default(0),
+  loginHistory: jsonb('login_history').default([]),
+  passwordHash: text('password_hash'),
+  symbolName: varchar('symbol_name', { length: 255 }),
+  symbolUrl: text('symbol_url'),
+  isIndependent: boolean('is_independent').default(false),
+  submittedDocuments: jsonb('submitted_documents').default([]),
+  dossierData: jsonb('dossier_data').default({}),
+  electionType: varchar('election_type', { length: 100 }),
   socialMediaLinks: jsonb('social_media_links').default({}),
   boothNumber: integer('booth_number'),
   status: varchar('status', { length: 50 }).default('active').notNull(), // 'active', 'inactive', 'pending'
@@ -271,6 +284,9 @@ export const aiUsageLogs = pgTable('ai_usage_logs', {
 export const voters = pgTable('voters', {
   id: serial('id').primaryKey(),
   campaignId: integer('campaign_id').references(() => campaigns.id, { onDelete: 'cascade' }),
+  voterCode: varchar('voter_code', { length: 100 }),
+  epicNo: varchar('epic_no', { length: 100 }),
+  epicCardNo: varchar('epic_card_no', { length: 100 }),
   name: varchar('name', { length: 255 }).notNull(),
   ward: varchar('ward', { length: 100 }),
   boothNumber: integer('booth_number'),
@@ -298,3 +314,35 @@ export const boothTasks = pgTable('booth_tasks', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 });
+
+// 17. Candidate Candidacies Table
+export const candidateCandidacies = pgTable('candidate_candidacies', {
+  id: serial('id').primaryKey(),
+  candidateId: varchar('candidate_id', { length: 100 }).notNull(),
+  candidateEmail: varchar('candidate_email', { length: 255 }),
+  candidateName: varchar('candidate_name', { length: 255 }),
+  electionType: varchar('election_type', { length: 50 }).notNull(),
+  title: varchar('title', { length: 255 }).notNull(),
+  state: varchar('state', { length: 150 }).default('Delhi (NCT)').notNull(),
+  districtName: varchar('district_name', { length: 150 }),
+  pcId: varchar('pc_id', { length: 100 }),
+  pcName: varchar('pc_name', { length: 150 }),
+  acId: varchar('ac_id', { length: 100 }),
+  acName: varchar('ac_name', { length: 150 }),
+  municipalBodyId: varchar('municipal_body_id', { length: 100 }),
+  municipalBodyName: varchar('municipal_body_name', { length: 150 }),
+  wardId: varchar('ward_id', { length: 100 }),
+  wardName: varchar('ward_name', { length: 150 }),
+  blockName: varchar('block_name', { length: 150 }),
+  gramPanchayatName: varchar('gram_panchayat_name', { length: 150 }),
+  panchayatWard: varchar('panchayat_ward', { length: 150 }),
+  partyName: varchar('party_name', { length: 150 }).default('Independent'),
+  symbolName: varchar('symbol_name', { length: 150 }),
+  symbolUrl: text('symbol_url'),
+  status: varchar('status', { length: 50 }).default('active').notNull(),
+  isPrimary: boolean('is_primary').default(false).notNull(),
+  meta: jsonb('meta').default({}),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull()
+});
+

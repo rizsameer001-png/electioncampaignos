@@ -34,7 +34,12 @@ import {
   BookOpen,
   MessageSquare,
   Sliders,
-  Maximize2
+  Maximize2,
+  Users,
+  Award,
+  Newspaper,
+  Quote,
+  Compass
 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import { CloudinaryImageUploader } from '../../common/CloudinaryImageUploader.jsx';
@@ -51,7 +56,27 @@ import {
   saveStoredPagesConfig,
   fetchBlogsApi,
   fetchPoliciesApi,
-  fetchFaqsApi
+  fetchFaqsApi,
+  getStoredAdvisers,
+  fetchAdvisersApi,
+  createOrUpdateAdviserApi,
+  deleteAdviserApi,
+  getStoredMediaPartners,
+  fetchMediaPartnersApi,
+  createOrUpdateMediaPartnerApi,
+  deleteMediaPartnerApi,
+  getStoredTestimonials,
+  fetchTestimonialsApi,
+  createOrUpdateTestimonialApi,
+  deleteTestimonialApi,
+  getStoredServices,
+  fetchServicesApi,
+  createOrUpdateServiceApi,
+  deleteServiceApi,
+  getStoredAbout,
+  fetchAboutApi,
+  createOrUpdateAboutApi,
+  deleteAboutApi
 } from '../../../services/cmsService.js';
 
 export function PublicPagesCMS({ onOpenPublicTab }) {
@@ -130,27 +155,225 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
   const [editingPage, setEditingPage] = useState(null);
   const [pageFormData, setPageFormData] = useState(null);
 
+  // --------------------------------------------------------------------------
+  // ADVISERS STATE
+  // --------------------------------------------------------------------------
+  const [advisers, setAdvisers] = useState(getStoredAdvisers);
+  const [adviserSearch, setAdviserSearch] = useState('');
+  const [adviserStatusFilter, setAdviserStatusFilter] = useState('All');
+  const [isAdviserModalOpen, setIsAdviserModalOpen] = useState(false);
+  const [editingAdviser, setEditingAdviser] = useState(null);
+  const [deleteAdviserConfirm, setDeleteAdviserConfirm] = useState(null);
+  const [adviserFormData, setAdviserFormData] = useState({
+    id: '',
+    name: '',
+    designation: '',
+    expertise: '',
+    bio: '',
+    photoUrl: '',
+    displayOrder: 1,
+    status: 'active'
+  });
+
+  // --------------------------------------------------------------------------
+  // MEDIA PARTNERS STATE
+  // --------------------------------------------------------------------------
+  const [mediaPartners, setMediaPartners] = useState(getStoredMediaPartners);
+  const [mediaSearch, setMediaSearch] = useState('');
+  const [mediaStatusFilter, setMediaStatusFilter] = useState('All');
+  const [isMediaModalOpen, setIsMediaModalOpen] = useState(false);
+  const [editingMedia, setEditingMedia] = useState(null);
+  const [deleteMediaConfirm, setDeleteMediaConfirm] = useState(null);
+  const [mediaFormData, setMediaFormData] = useState({
+    id: '',
+    partnerName: '',
+    logoUrl: '',
+    websiteUrl: '',
+    description: '',
+    displayOrder: 1,
+    status: 'active'
+  });
+
+  // --------------------------------------------------------------------------
+  // TESTIMONIALS STATE
+  // --------------------------------------------------------------------------
+  const [testimonials, setTestimonials] = useState(getStoredTestimonials);
+  const [testimonialSearch, setTestimonialSearch] = useState('');
+  const [testimonialStatusFilter, setTestimonialStatusFilter] = useState('All');
+  const [isTestimonialModalOpen, setIsTestimonialModalOpen] = useState(false);
+  const [editingTestimonial, setEditingTestimonial] = useState(null);
+  const [deleteTestimonialConfirm, setDeleteTestimonialConfirm] = useState(null);
+  const [testimonialFormData, setTestimonialFormData] = useState({
+    id: '',
+    clientName: '',
+    designation: '',
+    organization: '',
+    testimonial: '',
+    campaign: '',
+    photoUrl: '',
+    displayOrder: 1,
+    status: 'active'
+  });
+
+  // --------------------------------------------------------------------------
+  // ABOUT SECTIONS STATE
+  // --------------------------------------------------------------------------
+  const [aboutSections, setAboutSections] = useState(getStoredAbout);
+  const [aboutSearch, setAboutSearch] = useState('');
+  const [isAboutModalOpen, setIsAboutModalOpen] = useState(false);
+  const [editingAbout, setEditingAbout] = useState(null);
+  const [deleteAboutConfirm, setDeleteAboutConfirm] = useState(null);
+  const [aboutFormData, setAboutFormData] = useState({
+    id: '',
+    sectionKey: 'introduction',
+    title: '',
+    subtitle: '',
+    content: '',
+    imageUrl: '',
+    badge: '',
+    displayOrder: 1,
+    status: 'active'
+  });
+
+  useEffect(() => {
+    async function loadAbout() {
+      const data = await fetchAboutApi();
+      if (Array.isArray(data)) setAboutSections(data);
+    }
+    loadAbout();
+
+    const handleAboutUpdate = (e) => {
+      if (e.detail) setAboutSections(e.detail);
+    };
+    window.addEventListener('campaign_os_about_updated', handleAboutUpdate);
+    return () => window.removeEventListener('campaign_os_about_updated', handleAboutUpdate);
+  }, []);
+
+  const handleOpenNewAbout = () => {
+    setEditingAbout(null);
+    setAboutFormData({
+      id: `about-${Date.now()}`,
+      sectionKey: 'custom_section',
+      title: '',
+      subtitle: '',
+      content: '',
+      imageUrl: '',
+      badge: '',
+      displayOrder: aboutSections.length + 1,
+      status: 'active'
+    });
+    setIsAboutModalOpen(true);
+  };
+
+  const handleOpenEditAbout = (sec) => {
+    setEditingAbout(sec);
+    setAboutFormData({
+      id: sec.id,
+      sectionKey: sec.sectionKey || 'section',
+      title: sec.title || '',
+      subtitle: sec.subtitle || '',
+      content: sec.content || '',
+      imageUrl: sec.imageUrl || '',
+      badge: sec.badge || '',
+      displayOrder: sec.displayOrder || 1,
+      status: sec.status || 'active'
+    });
+    setIsAboutModalOpen(true);
+  };
+
+  const handleSaveAbout = async (e) => {
+    e.preventDefault();
+    if (!aboutFormData.title.trim()) {
+      triggerToast('⚠️ Please enter a section title');
+      return;
+    }
+    const updated = await createOrUpdateAboutApi(aboutFormData);
+    setAboutSections(updated);
+    setIsAboutModalOpen(false);
+    triggerToast('✅ About section saved successfully');
+  };
+
+  const handleDeleteAbout = async (id) => {
+    const updated = await deleteAboutApi(id);
+    setAboutSections(updated);
+    setDeleteAboutConfirm(null);
+    triggerToast('🗑️ About section deleted');
+  };
+
+  const filteredAboutSections = aboutSections.filter(s =>
+    (s.title || '').toLowerCase().includes(aboutSearch.toLowerCase()) ||
+    (s.sectionKey || '').toLowerCase().includes(aboutSearch.toLowerCase()) ||
+    (s.content || '').toLowerCase().includes(aboutSearch.toLowerCase())
+  );
+
+  // --------------------------------------------------------------------------
+  // SERVICES STATE
+  // --------------------------------------------------------------------------
+  const [services, setServices] = useState(getStoredServices);
+  const [serviceSearch, setServiceSearch] = useState('');
+  const [serviceCategoryFilter, setServiceCategoryFilter] = useState('All');
+  const [isServiceModalOpen, setIsServiceModalOpen] = useState(false);
+  const [editingService, setEditingService] = useState(null);
+  const [deleteServiceConfirm, setDeleteServiceConfirm] = useState(null);
+  const [serviceFormData, setServiceFormData] = useState({
+    id: '',
+    category: 'strategy',
+    categoryLabel: 'Campaign Strategy',
+    title: '',
+    slug: '',
+    iconName: 'BarChart3',
+    description: '',
+    detailedDescription: '',
+    pricing: '₹ 1,00,000 / Campaign',
+    features: '',
+    imageUrl: '',
+    displayOrder: 1,
+    isPublished: true,
+    isFeatured: false,
+    ctaText: 'Request Service'
+  });
+
   // Load from backend on mount
   useEffect(() => {
     fetchBlogsApi().then(data => data && setBlogs(data));
     fetchPoliciesApi().then(data => data && setPolicies(data));
     fetchFaqsApi().then(data => data && setFaqs(data));
+    fetchAdvisersApi().then(data => data && setAdvisers(data));
+    fetchMediaPartnersApi().then(data => data && setMediaPartners(data));
+    fetchTestimonialsApi().then(data => data && setTestimonials(data));
+    fetchServicesApi().then(data => data && setServices(data));
+    fetchAboutApi().then(data => data && setAboutSections(data));
 
     const handleBlogsUpdate = (e) => setBlogs(e.detail);
     const handlePoliciesUpdate = (e) => setPolicies(e.detail);
     const handleFaqsUpdate = (e) => setFaqs(e.detail);
     const handlePagesUpdate = (e) => setPublicPages(e.detail);
+    const handleAdvisersUpdate = (e) => setAdvisers(e.detail);
+    const handleMediaUpdate = (e) => setMediaPartners(e.detail);
+    const handleTestimonialsUpdate = (e) => setTestimonials(e.detail);
+    const handleServicesUpdate = (e) => setServices(e.detail);
+    const handleAboutUpdate = (e) => setAboutSections(e.detail);
 
     window.addEventListener('campaign_os_blogs_updated', handleBlogsUpdate);
     window.addEventListener('campaign_os_policies_updated', handlePoliciesUpdate);
     window.addEventListener('campaign_os_faqs_updated', handleFaqsUpdate);
     window.addEventListener('campaign_os_pages_config_updated', handlePagesUpdate);
+    window.addEventListener('campaign_os_advisers_updated', handleAdvisersUpdate);
+    window.addEventListener('campaign_os_media_partners_updated', handleMediaUpdate);
+    window.addEventListener('campaign_os_testimonials_updated', handleTestimonialsUpdate);
+    window.addEventListener('campaign_os_services_updated', handleServicesUpdate);
+    window.addEventListener('campaign_os_about_updated', handleAboutUpdate);
 
     return () => {
       window.removeEventListener('campaign_os_blogs_updated', handleBlogsUpdate);
       window.removeEventListener('campaign_os_policies_updated', handlePoliciesUpdate);
       window.removeEventListener('campaign_os_faqs_updated', handleFaqsUpdate);
       window.removeEventListener('campaign_os_pages_config_updated', handlePagesUpdate);
+      window.removeEventListener('campaign_os_advisers_updated', handleAdvisersUpdate);
+      window.removeEventListener('campaign_os_media_partners_updated', handleMediaUpdate);
+      window.removeEventListener('campaign_os_testimonials_updated', handleTestimonialsUpdate);
+      window.removeEventListener('campaign_os_services_updated', handleServicesUpdate);
+      window.removeEventListener('campaign_os_about_updated', handleAboutUpdate);
     };
   }, []);
 
@@ -158,6 +381,269 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
   };
+
+  // --------------------------------------------------------------------------
+  // ADVISERS HANDLERS
+  // --------------------------------------------------------------------------
+  const handleOpenNewAdviser = () => {
+    setEditingAdviser(null);
+    setAdviserFormData({
+      id: `adv-${Date.now()}`,
+      name: '',
+      designation: '',
+      expertise: '',
+      bio: '',
+      photoUrl: '',
+      displayOrder: advisers.length + 1,
+      status: 'active'
+    });
+    setIsAdviserModalOpen(true);
+  };
+
+  const handleEditAdviser = (adv) => {
+    setEditingAdviser(adv);
+    setAdviserFormData({ ...adv });
+    setIsAdviserModalOpen(true);
+  };
+
+  const handleSaveAdviser = async (e) => {
+    e.preventDefault();
+    if (!adviserFormData.name.trim()) return;
+    const updated = await createOrUpdateAdviserApi(adviserFormData);
+    setAdvisers(updated);
+    setIsAdviserModalOpen(false);
+    triggerToast(editingAdviser ? '✨ Adviser updated successfully' : '🎉 New Adviser added successfully');
+  };
+
+  const handleToggleAdviserStatus = async (adv) => {
+    const updatedObj = { ...adv, status: adv.status === 'active' ? 'inactive' : 'active' };
+    const updated = await createOrUpdateAdviserApi(updatedObj);
+    setAdvisers(updated);
+    triggerToast(updatedObj.status === 'active' ? '🟢 Adviser activated' : '🟡 Adviser deactivated');
+  };
+
+  const handleDeleteAdviser = async (id) => {
+    const updated = await deleteAdviserApi(id);
+    setAdvisers(updated);
+    setDeleteAdviserConfirm(null);
+    triggerToast('🗑️ Adviser deleted');
+  };
+
+  // Filtered Advisers
+  const filteredAdvisers = advisers.filter(a => {
+    const matchesSearch = (a.name || '').toLowerCase().includes(adviserSearch.toLowerCase()) ||
+      (a.designation || '').toLowerCase().includes(adviserSearch.toLowerCase()) ||
+      (a.expertise || '').toLowerCase().includes(adviserSearch.toLowerCase()) ||
+      (a.bio || '').toLowerCase().includes(adviserSearch.toLowerCase());
+    const matchesStatus = adviserStatusFilter === 'All' ||
+      (adviserStatusFilter === 'Active' && a.status === 'active') ||
+      (adviserStatusFilter === 'Inactive' && a.status === 'inactive');
+    return matchesSearch && matchesStatus;
+  });
+
+  // --------------------------------------------------------------------------
+  // MEDIA PARTNERS HANDLERS
+  // --------------------------------------------------------------------------
+  const handleOpenNewMedia = () => {
+    setEditingMedia(null);
+    setMediaFormData({
+      id: `partner-${Date.now()}`,
+      partnerName: '',
+      logoUrl: '',
+      websiteUrl: '',
+      description: '',
+      displayOrder: mediaPartners.length + 1,
+      status: 'active'
+    });
+    setIsMediaModalOpen(true);
+  };
+
+  const handleEditMedia = (partner) => {
+    setEditingMedia(partner);
+    setMediaFormData({ ...partner });
+    setIsMediaModalOpen(true);
+  };
+
+  const handleSaveMedia = async (e) => {
+    e.preventDefault();
+    if (!mediaFormData.partnerName.trim()) return;
+    const updated = await createOrUpdateMediaPartnerApi(mediaFormData);
+    setMediaPartners(updated);
+    setIsMediaModalOpen(false);
+    triggerToast(editingMedia ? '✨ Media partner updated' : '🎉 New Media partner added');
+  };
+
+  const handleToggleMediaStatus = async (partner) => {
+    const updatedObj = { ...partner, status: partner.status === 'active' ? 'inactive' : 'active' };
+    const updated = await createOrUpdateMediaPartnerApi(updatedObj);
+    setMediaPartners(updated);
+    triggerToast(updatedObj.status === 'active' ? '🟢 Media partner activated' : '🟡 Media partner deactivated');
+  };
+
+  const handleDeleteMedia = async (id) => {
+    const updated = await deleteMediaPartnerApi(id);
+    setMediaPartners(updated);
+    setDeleteMediaConfirm(null);
+    triggerToast('🗑️ Media partner deleted');
+  };
+
+  // Filtered Media Partners
+  const filteredMediaPartners = mediaPartners.filter(m => {
+    const matchesSearch = (m.partnerName || m.name || '').toLowerCase().includes(mediaSearch.toLowerCase()) ||
+      (m.description || '').toLowerCase().includes(mediaSearch.toLowerCase());
+    const matchesStatus = mediaStatusFilter === 'All' ||
+      (mediaStatusFilter === 'Active' && m.status === 'active') ||
+      (mediaStatusFilter === 'Inactive' && m.status === 'inactive');
+    return matchesSearch && matchesStatus;
+  });
+
+  // --------------------------------------------------------------------------
+  // TESTIMONIALS HANDLERS
+  // --------------------------------------------------------------------------
+  const handleOpenNewTestimonial = () => {
+    setEditingTestimonial(null);
+    setTestimonialFormData({
+      id: `testim-${Date.now()}`,
+      clientName: '',
+      designation: '',
+      organization: '',
+      testimonial: '',
+      campaign: '',
+      photoUrl: '',
+      displayOrder: testimonials.length + 1,
+      status: 'active'
+    });
+    setIsTestimonialModalOpen(true);
+  };
+
+  const handleEditTestimonial = (testim) => {
+    setEditingTestimonial(testim);
+    setTestimonialFormData({ ...testim });
+    setIsTestimonialModalOpen(true);
+  };
+
+  const handleSaveTestimonial = async (e) => {
+    e.preventDefault();
+    if (!testimonialFormData.clientName.trim() || !testimonialFormData.testimonial.trim()) return;
+    const updated = await createOrUpdateTestimonialApi(testimonialFormData);
+    setTestimonials(updated);
+    setIsTestimonialModalOpen(false);
+    triggerToast(editingTestimonial ? '✨ Testimonial updated' : '🎉 New Testimonial added');
+  };
+
+  const handleToggleTestimonialStatus = async (testim) => {
+    const updatedObj = { ...testim, status: testim.status === 'active' ? 'inactive' : 'active' };
+    const updated = await createOrUpdateTestimonialApi(updatedObj);
+    setTestimonials(updated);
+    triggerToast(updatedObj.status === 'active' ? '🟢 Testimonial activated' : '🟡 Testimonial deactivated');
+  };
+
+  const handleDeleteTestimonial = async (id) => {
+    const updated = await deleteTestimonialApi(id);
+    setTestimonials(updated);
+    setDeleteTestimonialConfirm(null);
+    triggerToast('🗑️ Testimonial deleted');
+  };
+
+  // --------------------------------------------------------------------------
+  // SERVICES HANDLERS
+  // --------------------------------------------------------------------------
+  const handleOpenNewService = () => {
+    setEditingService(null);
+    setServiceFormData({
+      id: '',
+      category: 'strategy',
+      categoryLabel: 'Campaign Strategy',
+      title: '',
+      slug: '',
+      iconName: 'BarChart3',
+      description: '',
+      detailedDescription: '',
+      pricing: '₹ 1,00,000 / Campaign',
+      features: 'Polling booth swing voter probability scoring\nHistorical voter turnout analysis\nOpponent vulnerability mapping',
+      imageUrl: '',
+      displayOrder: services.length + 1,
+      isPublished: true,
+      ctaText: 'Request Service'
+    });
+    setIsServiceModalOpen(true);
+  };
+
+  const handleOpenEditService = (service) => {
+    setEditingService(service);
+    setServiceFormData({
+      id: service.id,
+      category: service.category || 'strategy',
+      categoryLabel: service.categoryLabel || 'Campaign Strategy',
+      title: service.title || '',
+      slug: service.slug || '',
+      iconName: service.iconName || 'BarChart3',
+      description: service.description || '',
+      detailedDescription: service.detailedDescription || service.description || '',
+      pricing: service.pricing || '₹ 1,00,000 / Campaign',
+      features: Array.isArray(service.features) ? service.features.join('\n') : (service.features || ''),
+      imageUrl: service.imageUrl || '',
+      displayOrder: service.displayOrder || 1,
+      isPublished: service.isPublished !== false,
+      isFeatured: service.isFeatured || false,
+      ctaText: service.ctaText || 'Request Service'
+    });
+    setIsServiceModalOpen(true);
+  };
+
+  const handleSaveService = async (e) => {
+    e.preventDefault();
+    if (!serviceFormData.title.trim()) {
+      triggerToast('Please provide a service title.');
+      return;
+    }
+    const featArray = typeof serviceFormData.features === 'string'
+      ? serviceFormData.features.split('\n').map(f => f.trim()).filter(Boolean)
+      : serviceFormData.features;
+
+    const payload = {
+      ...serviceFormData,
+      features: featArray
+    };
+
+    const updated = await createOrUpdateServiceApi(payload);
+    setServices(updated);
+    setIsServiceModalOpen(false);
+    triggerToast(editingService ? '✨ Service updated successfully' : '🎉 New campaign service added successfully');
+  };
+
+  const handleToggleServicePublish = async (service) => {
+    const updatedObj = { ...service, isPublished: !service.isPublished };
+    const updated = await createOrUpdateServiceApi(updatedObj);
+    setServices(updated);
+    triggerToast(updatedObj.isPublished ? '🟢 Service published to public catalog' : '🟡 Service unpublished');
+  };
+
+  const handleDeleteService = async (id) => {
+    const updated = await deleteServiceApi(id);
+    setServices(updated);
+    setDeleteServiceConfirm(null);
+    triggerToast('🗑️ Service deleted');
+  };
+
+  const filteredServices = services.filter(s => {
+    const matchesSearch = (s.title || '').toLowerCase().includes(serviceSearch.toLowerCase()) ||
+      (s.description || '').toLowerCase().includes(serviceSearch.toLowerCase());
+    const matchesCat = serviceCategoryFilter === 'All' || s.category === serviceCategoryFilter;
+    return matchesSearch && matchesCat;
+  });
+
+  // Filtered Testimonials
+  const filteredTestimonials = testimonials.filter(t => {
+    const matchesSearch = (t.clientName || '').toLowerCase().includes(testimonialSearch.toLowerCase()) ||
+      (t.organization || '').toLowerCase().includes(testimonialSearch.toLowerCase()) ||
+      (t.campaign || '').toLowerCase().includes(testimonialSearch.toLowerCase()) ||
+      (t.testimonial || '').toLowerCase().includes(testimonialSearch.toLowerCase());
+    const matchesStatus = testimonialStatusFilter === 'All' ||
+      (testimonialStatusFilter === 'Active' && t.status === 'active') ||
+      (testimonialStatusFilter === 'Inactive' && t.status === 'inactive');
+    return matchesSearch && matchesStatus;
+  });
 
   // --------------------------------------------------------------------------
   // BLOGS HANDLERS
@@ -535,6 +1021,66 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
             <Layers className="w-4 h-4" />
             <span>Public Pages Directory ({publicPages.length})</span>
           </button>
+
+          <button
+            onClick={() => setActiveCmsTab('advisers')}
+            className={`px-4 py-2.5 rounded-xl transition-all flex items-center space-x-2 cursor-pointer ${
+              activeCmsTab === 'advisers'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            <span>Advisers & Strategy Counsel ({advisers.length})</span>
+          </button>
+
+          <button
+            onClick={() => setActiveCmsTab('media')}
+            className={`px-4 py-2.5 rounded-xl transition-all flex items-center space-x-2 cursor-pointer ${
+              activeCmsTab === 'media'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+            }`}
+          >
+            <Newspaper className="w-4 h-4" />
+            <span>Media Partners ({mediaPartners.length})</span>
+          </button>
+
+          <button
+            onClick={() => setActiveCmsTab('testimonials')}
+            className={`px-4 py-2.5 rounded-xl transition-all flex items-center space-x-2 cursor-pointer ${
+              activeCmsTab === 'testimonials'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+            }`}
+          >
+            <Quote className="w-4 h-4" />
+            <span>Client Testimonials ({testimonials.length})</span>
+          </button>
+
+          <button
+            onClick={() => setActiveCmsTab('services')}
+            className={`px-4 py-2.5 rounded-xl transition-all flex items-center space-x-2 cursor-pointer ${
+              activeCmsTab === 'services'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+            }`}
+          >
+            <Layers className="w-4 h-4" />
+            <span>Services Catalog ({services.length})</span>
+          </button>
+
+          <button
+            onClick={() => setActiveCmsTab('about')}
+            className={`px-4 py-2.5 rounded-xl transition-all flex items-center space-x-2 cursor-pointer ${
+              activeCmsTab === 'about'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+            }`}
+          >
+            <Compass className="w-4 h-4" />
+            <span>About Page Sections ({aboutSections.length})</span>
+          </button>
         </div>
 
         {activeCmsTab === 'blogs' && (
@@ -547,6 +1093,26 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
           </button>
         )}
 
+        {activeCmsTab === 'services' && (
+          <button
+            onClick={handleOpenNewService}
+            className="px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-black text-xs rounded-xl shadow-xs flex items-center space-x-1.5 shrink-0 transition-all cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Create New Campaign Service</span>
+          </button>
+        )}
+
+        {activeCmsTab === 'about' && (
+          <button
+            onClick={handleOpenNewAbout}
+            className="px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-black text-xs rounded-xl shadow-xs flex items-center space-x-1.5 shrink-0 transition-all cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Create New About Section</span>
+          </button>
+        )}
+
         {activeCmsTab === 'faqs' && (
           <button
             onClick={handleOpenNewFaq}
@@ -554,6 +1120,36 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
           >
             <Plus className="w-4 h-4" />
             <span>Add New Q&A Item</span>
+          </button>
+        )}
+
+        {activeCmsTab === 'advisers' && (
+          <button
+            onClick={handleOpenNewAdviser}
+            className="px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-black text-xs rounded-xl shadow-xs flex items-center space-x-1.5 shrink-0 transition-all cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add New Adviser</span>
+          </button>
+        )}
+
+        {activeCmsTab === 'media' && (
+          <button
+            onClick={handleOpenNewMedia}
+            className="px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-black text-xs rounded-xl shadow-xs flex items-center space-x-1.5 shrink-0 transition-all cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add Media Partner</span>
+          </button>
+        )}
+
+        {activeCmsTab === 'testimonials' && (
+          <button
+            onClick={handleOpenNewTestimonial}
+            className="px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-black text-xs rounded-xl shadow-xs flex items-center space-x-1.5 shrink-0 transition-all cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add Testimonial</span>
           </button>
         )}
       </div>
@@ -1042,6 +1638,488 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* ======================================================================== */}
+      {/* TAB 5: ADVISERS & STRATEGY COUNSEL CMS                                   */}
+      {/* ======================================================================== */}
+      {activeCmsTab === 'advisers' && (
+        <div className="space-y-6">
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row items-center justify-between gap-4">
+            <div className="relative w-full md:w-80">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+              <input
+                type="text"
+                value={adviserSearch}
+                onChange={(e) => setAdviserSearch(e.target.value)}
+                placeholder="Search by name, designation, expertise..."
+                className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all outline-hidden"
+              />
+            </div>
+
+            <div className="flex items-center space-x-2 w-full md:w-auto justify-end">
+              <div className="flex items-center space-x-1.5 bg-slate-100 p-1 rounded-xl text-xs font-bold">
+                {['All', 'Active', 'Inactive'].map((st) => (
+                  <button
+                    key={st}
+                    onClick={() => setAdviserStatusFilter(st)}
+                    className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                      adviserStatusFilter === st ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {filteredAdvisers.length === 0 ? (
+            <div className="bg-white p-12 rounded-3xl border border-slate-200 text-center space-y-3 shadow-xs">
+              <Users className="w-10 h-10 text-slate-300 mx-auto" />
+              <h3 className="text-base font-black text-slate-800">No Senior Advisers Found</h3>
+              <p className="text-xs text-slate-500 max-w-sm mx-auto">No advisers match your current search or status filter.</p>
+              <button
+                onClick={handleOpenNewAdviser}
+                className="px-4 py-2 bg-blue-600 text-white font-bold text-xs rounded-xl shadow-xs hover:bg-blue-700 transition-all cursor-pointer inline-flex items-center space-x-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add New Adviser</span>
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {filteredAdvisers.map((adv) => (
+                <div key={adv.id} className="bg-white rounded-3xl border border-slate-200 shadow-xs hover:shadow-md transition-all p-5 flex flex-col justify-between space-y-4">
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center space-x-3">
+                        <div className="w-14 h-14 rounded-2xl overflow-hidden border border-slate-200 bg-slate-100 shrink-0">
+                          <img
+                            src={adv.photoUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80'}
+                            alt={adv.name}
+                            className="w-full h-full object-cover"
+                            referrerPolicy="no-referrer"
+                          />
+                        </div>
+                        <div>
+                          <h4 className="font-black text-slate-900 text-sm">{adv.name}</h4>
+                          <p className="text-xs text-slate-500 font-medium">{adv.designation}</p>
+                        </div>
+                      </div>
+                      <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shrink-0 ${
+                        adv.status === 'active' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                      }`}>
+                        {adv.status}
+                      </span>
+                    </div>
+
+                    <div className="inline-block px-2.5 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold">
+                      {adv.expertise}
+                    </div>
+
+                    <p className="text-xs text-slate-600 leading-relaxed line-clamp-3 font-medium">{adv.bio}</p>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-slate-500">
+                    <span className="flex items-center space-x-1 text-slate-400">
+                      <span>Order:</span>
+                      <span className="text-slate-800 font-black">#{adv.displayOrder}</span>
+                    </span>
+
+                    <div className="flex items-center space-x-2">
+                      <button
+                        onClick={() => handleToggleAdviserStatus(adv)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                          adv.status === 'active' ? 'bg-amber-50 text-amber-700 hover:bg-amber-100' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                        }`}
+                      >
+                        {adv.status === 'active' ? 'Deactivate' : 'Activate'}
+                      </button>
+                      <button
+                        onClick={() => handleEditAdviser(adv)}
+                        className="p-1.5 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all cursor-pointer"
+                        title="Edit Adviser"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => setDeleteAdviserConfirm(adv)}
+                        className="p-1.5 text-slate-600 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all cursor-pointer"
+                        title="Delete Adviser"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ======================================================================== */}
+      {/* TAB 6: MEDIA PARTNERS CMS                                                */}
+      {/* ======================================================================== */}
+      {activeCmsTab === 'media' && (
+        <div className="space-y-6">
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row items-center justify-between gap-4">
+            <div className="relative w-full md:w-80">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+              <input
+                type="text"
+                value={mediaSearch}
+                onChange={(e) => setMediaSearch(e.target.value)}
+                placeholder="Search by partner name or coverage description..."
+                className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all outline-hidden"
+              />
+            </div>
+
+            <div className="flex items-center space-x-2 w-full md:w-auto justify-end">
+              <div className="flex items-center space-x-1.5 bg-slate-100 p-1 rounded-xl text-xs font-bold">
+                {['All', 'Active', 'Inactive'].map((st) => (
+                  <button
+                    key={st}
+                    onClick={() => setMediaStatusFilter(st)}
+                    className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                      mediaStatusFilter === st ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {filteredMediaPartners.length === 0 ? (
+            <div className="bg-white p-12 rounded-3xl border border-slate-200 text-center space-y-3 shadow-xs">
+              <Newspaper className="w-10 h-10 text-slate-300 mx-auto" />
+              <h3 className="text-base font-black text-slate-800">No Media Partners Found</h3>
+              <p className="text-xs text-slate-500 max-w-sm mx-auto">No media partners match your current search or status filter.</p>
+              <button
+                onClick={handleOpenNewMedia}
+                className="px-4 py-2 bg-blue-600 text-white font-bold text-xs rounded-xl shadow-xs hover:bg-blue-700 transition-all cursor-pointer inline-flex items-center space-x-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add Media Partner</span>
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {filteredMediaPartners.map((m) => (
+                <div key={m.id} className="bg-white rounded-3xl border border-slate-200 shadow-xs hover:shadow-md transition-all p-5 flex flex-col justify-between space-y-4">
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center space-x-3">
+                        <div className="w-14 h-14 rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 shrink-0 p-1 flex items-center justify-center">
+                          <img
+                            src={m.logoUrl || 'https://images.unsplash.com/photo-1585829365295-ab7cd400c167?auto=format&fit=crop&w=300&q=80'}
+                            alt={m.partnerName || m.name}
+                            className="max-h-full max-w-full object-contain"
+                            referrerPolicy="no-referrer"
+                          />
+                        </div>
+                        <div>
+                          <h4 className="font-black text-slate-900 text-sm">{m.partnerName || m.name}</h4>
+                          {m.websiteUrl && (
+                            <a
+                              href={m.websiteUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-xs text-blue-600 hover:underline flex items-center space-x-1 font-bold"
+                            >
+                              <span>Visit Publication</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                      <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shrink-0 ${
+                        m.status === 'active' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                      }`}>
+                        {m.status}
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-slate-600 leading-relaxed line-clamp-3 font-medium">{m.description}</p>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-slate-500">
+                    <span className="flex items-center space-x-1 text-slate-400">
+                      <span>Order:</span>
+                      <span className="text-slate-800 font-black">#{m.displayOrder}</span>
+                    </span>
+
+                    <div className="flex items-center space-x-2">
+                      <button
+                        onClick={() => handleToggleMediaStatus(m)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                          m.status === 'active' ? 'bg-amber-50 text-amber-700 hover:bg-amber-100' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                        }`}
+                      >
+                        {m.status === 'active' ? 'Deactivate' : 'Activate'}
+                      </button>
+                      <button
+                        onClick={() => handleEditMedia(m)}
+                        className="p-1.5 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all cursor-pointer"
+                        title="Edit Partner"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => setDeleteMediaConfirm(m)}
+                        className="p-1.5 text-slate-600 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all cursor-pointer"
+                        title="Delete Partner"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ======================================================================== */}
+      {/* TAB 7: CLIENT TESTIMONIALS CMS                                           */}
+      {/* ======================================================================== */}
+      {activeCmsTab === 'testimonials' && (
+        <div className="space-y-6">
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row items-center justify-between gap-4">
+            <div className="relative w-full md:w-80">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+              <input
+                type="text"
+                value={testimonialSearch}
+                onChange={(e) => setTestimonialSearch(e.target.value)}
+                placeholder="Search candidate name, party, campaign quote..."
+                className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all outline-hidden"
+              />
+            </div>
+
+            <div className="flex items-center space-x-2 w-full md:w-auto justify-end">
+              <div className="flex items-center space-x-1.5 bg-slate-100 p-1 rounded-xl text-xs font-bold">
+                {['All', 'Active', 'Inactive'].map((st) => (
+                  <button
+                    key={st}
+                    onClick={() => setTestimonialStatusFilter(st)}
+                    className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                      testimonialStatusFilter === st ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {filteredTestimonials.length === 0 ? (
+            <div className="bg-white p-12 rounded-3xl border border-slate-200 text-center space-y-3 shadow-xs">
+              <Quote className="w-10 h-10 text-slate-300 mx-auto" />
+              <h3 className="text-base font-black text-slate-800">No Client Testimonials Found</h3>
+              <p className="text-xs text-slate-500 max-w-sm mx-auto">No candidate testimonials match your current search or status filter.</p>
+              <button
+                onClick={handleOpenNewTestimonial}
+                className="px-4 py-2 bg-blue-600 text-white font-bold text-xs rounded-xl shadow-xs hover:bg-blue-700 transition-all cursor-pointer inline-flex items-center space-x-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add Testimonial</span>
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {filteredTestimonials.map((t) => (
+                <div key={t.id} className="bg-white rounded-3xl border border-slate-200 shadow-xs hover:shadow-md transition-all p-5 flex flex-col justify-between space-y-4">
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center space-x-3">
+                        <div className="w-14 h-14 rounded-full overflow-hidden border-2 border-slate-200 bg-slate-100 shrink-0">
+                          <img
+                            src={t.photoUrl || 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=400&q=80'}
+                            alt={t.clientName}
+                            className="w-full h-full object-cover"
+                            referrerPolicy="no-referrer"
+                          />
+                        </div>
+                        <div>
+                          <h4 className="font-black text-slate-900 text-sm">{t.clientName}</h4>
+                          <p className="text-xs text-slate-500 font-medium">{t.designation} • <span className="text-slate-700 font-bold">{t.organization}</span></p>
+                        </div>
+                      </div>
+                      <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shrink-0 ${
+                        t.status === 'active' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                      }`}>
+                        {t.status}
+                      </span>
+                    </div>
+
+                    <div className="inline-block px-2.5 py-1 bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-[11px] font-bold">
+                      📍 {t.campaign}
+                    </div>
+
+                    <p className="text-xs text-slate-700 italic leading-relaxed line-clamp-4 bg-slate-50 p-3 rounded-xl border border-slate-100">
+                      "{t.testimonial}"
+                    </p>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-slate-500">
+                    <span className="flex items-center space-x-1 text-slate-400">
+                      <span>Order:</span>
+                      <span className="text-slate-800 font-black">#{t.displayOrder}</span>
+                    </span>
+
+                    <div className="flex items-center space-x-2">
+                      <button
+                        onClick={() => handleToggleTestimonialStatus(t)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                          t.status === 'active' ? 'bg-amber-50 text-amber-700 hover:bg-amber-100' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                        }`}
+                      >
+                        {t.status === 'active' ? 'Deactivate' : 'Activate'}
+                      </button>
+                      <button
+                        onClick={() => handleEditTestimonial(t)}
+                        className="p-1.5 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all cursor-pointer"
+                        title="Edit Testimonial"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => setDeleteTestimonialConfirm(t)}
+                        className="p-1.5 text-slate-600 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all cursor-pointer"
+                        title="Delete Testimonial"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ======================================================================== */}
+      {/* TAB 8: SERVICES CATALOG CMS                                              */}
+      {/* ======================================================================== */}
+      {activeCmsTab === 'services' && (
+        <div className="space-y-6">
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row items-center justify-between gap-4">
+            <div className="relative w-full md:w-80">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+              <input
+                type="text"
+                value={serviceSearch}
+                onChange={(e) => setServiceSearch(e.target.value)}
+                placeholder="Search services by title, description..."
+                className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all outline-hidden"
+              />
+            </div>
+
+            <div className="flex items-center space-x-2 w-full md:w-auto justify-end">
+              <div className="flex items-center space-x-1.5 bg-slate-100 p-1 rounded-xl text-xs font-bold">
+                {['All', 'strategy', 'digital', 'ground', 'intelligence'].map((cat) => (
+                  <button
+                    key={cat}
+                    onClick={() => setServiceCategoryFilter(cat)}
+                    className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer uppercase text-[10px] ${
+                      serviceCategoryFilter === cat ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {filteredServices.length === 0 ? (
+            <div className="bg-white p-12 rounded-3xl border border-slate-200 text-center space-y-3 shadow-xs">
+              <Layers className="w-10 h-10 text-slate-300 mx-auto" />
+              <h3 className="text-base font-black text-slate-800">No Services Found</h3>
+              <p className="text-xs text-slate-500 max-w-sm mx-auto">No services match your current search or category filter.</p>
+              <button
+                onClick={handleOpenNewService}
+                className="px-4 py-2 bg-blue-600 text-white font-bold text-xs rounded-xl shadow-xs hover:bg-blue-700 transition-all cursor-pointer inline-flex items-center space-x-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Create Service</span>
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {filteredServices.map((srv) => (
+                <div key={srv.id} className="bg-white rounded-3xl border border-slate-200 shadow-xs hover:shadow-md transition-all p-5 flex flex-col justify-between space-y-4">
+                  <div className="space-y-3">
+                    <div className="relative h-36 rounded-2xl overflow-hidden bg-slate-900">
+                      {srv.imageUrl ? (
+                        <img src={srv.imageUrl} alt={srv.title} className="w-full h-full object-cover" />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center bg-blue-900/40 text-blue-300">
+                          <Layers className="w-8 h-8" />
+                        </div>
+                      )}
+                      <div className="absolute top-2 left-2">
+                        <span className="px-2.5 py-1 bg-white/90 backdrop-blur-md text-blue-900 text-[10px] font-black rounded-lg uppercase">
+                          {srv.categoryLabel || srv.category}
+                        </span>
+                      </div>
+                      <div className="absolute bottom-2 right-2">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${srv.isPublished !== false ? 'bg-emerald-500 text-white' : 'bg-amber-500 text-white'}`}>
+                          {srv.isPublished !== false ? 'Published' : 'Unpublished'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div>
+                      <h4 className="font-extrabold text-sm text-slate-900 tracking-tight">{srv.title}</h4>
+                      <p className="text-xs text-slate-600 mt-1 line-clamp-2">{srv.description}</p>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs font-bold text-blue-900 bg-blue-50 px-3 py-2 rounded-xl">
+                      <span>Pricing</span>
+                      <span>{srv.pricing || 'Custom'}</span>
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
+                    <button
+                      onClick={() => handleToggleServicePublish(srv)}
+                      className={`px-3 py-1.5 rounded-xl font-bold text-[11px] cursor-pointer transition-colors ${
+                        srv.isPublished !== false ? 'bg-amber-100 text-amber-800 hover:bg-amber-200' : 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                      }`}
+                    >
+                      {srv.isPublished !== false ? 'Unpublish' : 'Publish'}
+                    </button>
+
+                    <div className="flex items-center space-x-1">
+                      <button
+                        onClick={() => handleOpenEditService(srv)}
+                        className="p-2 bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-600 rounded-xl transition-colors cursor-pointer"
+                        title="Edit Service"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => setDeleteServiceConfirm(srv)}
+                        className="p-2 bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-600 rounded-xl transition-colors cursor-pointer"
+                        title="Delete Service"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -1759,6 +2837,383 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
       )}
 
       {/* ======================================================================== */}
+      {/* MODAL 7: ADVISER EDITOR (CREATE & EDIT)                                  */}
+      {/* ======================================================================== */}
+      {isAdviserModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-start justify-center p-2 sm:p-4 md:p-6 overflow-y-auto pt-3 sm:pt-6">
+          <div className="relative w-full max-w-3xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-2 sm:my-4 animate-in fade-in zoom-in-95 duration-200 flex flex-col">
+            <div className="bg-slate-900 text-white p-5 sm:p-6 border-b border-slate-800 flex items-center justify-between shrink-0">
+              <div className="flex items-center space-x-2.5">
+                <Users className="w-5 h-5 text-blue-400" />
+                <h3 className="text-lg font-black">
+                  {editingAdviser ? 'Edit Strategy Adviser' : 'Add Senior Strategy Adviser'}
+                </h3>
+              </div>
+              <button
+                onClick={() => setIsAdviserModalOpen(false)}
+                className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveAdviser} className="p-6 sm:p-8 space-y-4 max-h-[80vh] overflow-y-auto text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Dr. K. Radhakrishnan"
+                    value={adviserFormData.name}
+                    onChange={(e) => setAdviserFormData({ ...adviserFormData, name: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 text-sm focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Designation & Role</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Former Chief Electoral Commissioner"
+                    value={adviserFormData.designation}
+                    onChange={(e) => setAdviserFormData({ ...adviserFormData, designation: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Expertise Tag</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Electoral Strategy & Booth Management"
+                    value={adviserFormData.expertise}
+                    onChange={(e) => setAdviserFormData({ ...adviserFormData, expertise: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block font-bold text-slate-800 mb-1">Display Order</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={adviserFormData.displayOrder}
+                      onChange={(e) => setAdviserFormData({ ...adviserFormData, displayOrder: parseInt(e.target.value) || 1 })}
+                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-800 mb-1">Status</label>
+                    <select
+                      value={adviserFormData.status}
+                      onChange={(e) => setAdviserFormData({ ...adviserFormData, status: e.target.value })}
+                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                    >
+                      <option value="active">Active (Public)</option>
+                      <option value="inactive">Inactive (Hidden)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-800 mb-1">Adviser Photo (Cloudinary / Direct URL)</label>
+                <CloudinaryImageUploader
+                  currentImageUrl={adviserFormData.photoUrl}
+                  onImageUploaded={(url) => setAdviserFormData({ ...adviserFormData, photoUrl: url })}
+                  presetFolder="advisers"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-800 mb-1">Biography & Credentials</label>
+                <textarea
+                  rows={4}
+                  placeholder="30+ years in election management, campaign architecture, and booth strategy..."
+                  value={adviserFormData.bio}
+                  onChange={(e) => setAdviserFormData({ ...adviserFormData, bio: e.target.value })}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden leading-relaxed"
+                />
+              </div>
+
+              <div className="flex items-center justify-end space-x-3 pt-4 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setIsAdviserModalOpen(false)}
+                  className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-black rounded-xl shadow-md cursor-pointer flex items-center space-x-1.5"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>Save Adviser Record</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================================== */}
+      {/* MODAL 8: MEDIA PARTNER EDITOR (CREATE & EDIT)                            */}
+      {/* ======================================================================== */}
+      {isMediaModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-start justify-center p-2 sm:p-4 md:p-6 overflow-y-auto pt-3 sm:pt-6">
+          <div className="relative w-full max-w-3xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-2 sm:my-4 animate-in fade-in zoom-in-95 duration-200 flex flex-col">
+            <div className="bg-slate-900 text-white p-5 sm:p-6 border-b border-slate-800 flex items-center justify-between shrink-0">
+              <div className="flex items-center space-x-2.5">
+                <Newspaper className="w-5 h-5 text-blue-400" />
+                <h3 className="text-lg font-black">
+                  {editingMedia ? 'Edit Media Partner' : 'Add Media Partner'}
+                </h3>
+              </div>
+              <button
+                onClick={() => setIsMediaModalOpen(false)}
+                className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveMedia} className="p-6 sm:p-8 space-y-4 max-h-[80vh] overflow-y-auto text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Partner / Publication Name *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Times of India Electoral Bureau"
+                    value={mediaFormData.partnerName}
+                    onChange={(e) => setMediaFormData({ ...mediaFormData, partnerName: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 text-sm focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Website URL</label>
+                  <input
+                    type="url"
+                    placeholder="https://timesofindia.indiatimes.com"
+                    value={mediaFormData.websiteUrl}
+                    onChange={(e) => setMediaFormData({ ...mediaFormData, websiteUrl: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Display Order</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={mediaFormData.displayOrder}
+                    onChange={(e) => setMediaFormData({ ...mediaFormData, displayOrder: parseInt(e.target.value) || 1 })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Status</label>
+                  <select
+                    value={mediaFormData.status}
+                    onChange={(e) => setMediaFormData({ ...mediaFormData, status: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  >
+                    <option value="active">Active (Public)</option>
+                    <option value="inactive">Inactive (Hidden)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-800 mb-1">Media Logo (Cloudinary / Direct URL)</label>
+                <CloudinaryImageUploader
+                  currentImageUrl={mediaFormData.logoUrl}
+                  onImageUploaded={(url) => setMediaFormData({ ...mediaFormData, logoUrl: url })}
+                  presetFolder="media-partners"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-800 mb-1">Coverage Description / Endorsement</label>
+                <textarea
+                  rows={3}
+                  placeholder="Featured coverage on AI Election OS micro-targeting and booth analytics..."
+                  value={mediaFormData.description}
+                  onChange={(e) => setMediaFormData({ ...mediaFormData, description: e.target.value })}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden leading-relaxed"
+                />
+              </div>
+
+              <div className="flex items-center justify-end space-x-3 pt-4 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setIsMediaModalOpen(false)}
+                  className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-black rounded-xl shadow-md cursor-pointer flex items-center space-x-1.5"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>Save Media Partner</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================================== */}
+      {/* MODAL 9: TESTIMONIAL EDITOR (CREATE & EDIT)                              */}
+      {/* ======================================================================== */}
+      {isTestimonialModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-start justify-center p-2 sm:p-4 md:p-6 overflow-y-auto pt-3 sm:pt-6">
+          <div className="relative w-full max-w-3xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-2 sm:my-4 animate-in fade-in zoom-in-95 duration-200 flex flex-col">
+            <div className="bg-slate-900 text-white p-5 sm:p-6 border-b border-slate-800 flex items-center justify-between shrink-0">
+              <div className="flex items-center space-x-2.5">
+                <Quote className="w-5 h-5 text-blue-400" />
+                <h3 className="text-lg font-black">
+                  {editingTestimonial ? 'Edit Candidate Testimonial' : 'Add Candidate Testimonial'}
+                </h3>
+              </div>
+              <button
+                onClick={() => setIsTestimonialModalOpen(false)}
+                className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveTestimonial} className="p-6 sm:p-8 space-y-4 max-h-[80vh] overflow-y-auto text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Candidate / Client Name *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Rajesh Kumar"
+                    value={testimonialFormData.clientName}
+                    onChange={(e) => setTestimonialFormData({ ...testimonialFormData, clientName: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 text-sm focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Designation & Role</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. MLA Candidate / State Campaign In-Charge"
+                    value={testimonialFormData.designation}
+                    onChange={(e) => setTestimonialFormData({ ...testimonialFormData, designation: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Organization / Party</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. National Democratic Alliance"
+                    value={testimonialFormData.organization}
+                    onChange={(e) => setTestimonialFormData({ ...testimonialFormData, organization: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Campaign / Constituency</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Lucknow East AC #173 (Vidhan Sabha)"
+                    value={testimonialFormData.campaign}
+                    onChange={(e) => setTestimonialFormData({ ...testimonialFormData, campaign: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Display Order</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={testimonialFormData.displayOrder}
+                    onChange={(e) => setTestimonialFormData({ ...testimonialFormData, displayOrder: parseInt(e.target.value) || 1 })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Status</label>
+                  <select
+                    value={testimonialFormData.status}
+                    onChange={(e) => setTestimonialFormData({ ...testimonialFormData, status: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  >
+                    <option value="active">Active (Public)</option>
+                    <option value="inactive">Inactive (Hidden)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-800 mb-1">Candidate Photo (Cloudinary / Direct URL)</label>
+                <CloudinaryImageUploader
+                  currentImageUrl={testimonialFormData.photoUrl}
+                  onImageUploaded={(url) => setTestimonialFormData({ ...testimonialFormData, photoUrl: url })}
+                  presetFolder="testimonials"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-800 mb-1">Testimonial Quote *</label>
+                <textarea
+                  required
+                  rows={4}
+                  placeholder="The booth intelligence and voter sentiment engine gave us an insurmountable edge on polling day..."
+                  value={testimonialFormData.testimonial}
+                  onChange={(e) => setTestimonialFormData({ ...testimonialFormData, testimonial: e.target.value })}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden leading-relaxed"
+                />
+              </div>
+
+              <div className="flex items-center justify-end space-x-3 pt-4 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setIsTestimonialModalOpen(false)}
+                  className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-black rounded-xl shadow-md cursor-pointer flex items-center space-x-1.5"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>Save Testimonial</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================================== */}
       {/* DELETE CONFIRMATION DIALOGS                                              */}
       {/* ======================================================================== */}
       {deleteBlogConfirm && (
@@ -1811,6 +3266,576 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
                 className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-xs cursor-pointer"
               >
                 Yes, Delete Q&A
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteAdviserConfirm && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl border border-slate-200 text-center animate-in zoom-in-95">
+            <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+              <Trash2 className="w-6 h-6" />
+            </div>
+            <h3 className="font-black text-lg text-slate-900">Delete Senior Adviser?</h3>
+            <p className="text-xs text-slate-500">
+              Are you sure you want to delete <strong className="text-slate-800">"{deleteAdviserConfirm.name}"</strong>?
+            </p>
+            <div className="flex items-center justify-center space-x-3 pt-2">
+              <button
+                onClick={() => setDeleteAdviserConfirm(null)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => handleDeleteAdviser(deleteAdviserConfirm.id)}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-xs cursor-pointer"
+              >
+                Yes, Delete Adviser
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteMediaConfirm && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl border border-slate-200 text-center animate-in zoom-in-95">
+            <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+              <Trash2 className="w-6 h-6" />
+            </div>
+            <h3 className="font-black text-lg text-slate-900">Delete Media Partner?</h3>
+            <p className="text-xs text-slate-500">
+              Are you sure you want to delete <strong className="text-slate-800">"{deleteMediaConfirm.partnerName || deleteMediaConfirm.name}"</strong>?
+            </p>
+            <div className="flex items-center justify-center space-x-3 pt-2">
+              <button
+                onClick={() => setDeleteMediaConfirm(null)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => handleDeleteMedia(deleteMediaConfirm.id)}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-xs cursor-pointer"
+              >
+                Yes, Delete Partner
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteTestimonialConfirm && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl border border-slate-200 text-center animate-in zoom-in-95">
+            <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+              <Trash2 className="w-6 h-6" />
+            </div>
+            <h3 className="font-black text-lg text-slate-900">Delete Candidate Testimonial?</h3>
+            <p className="text-xs text-slate-500">
+              Are you sure you want to delete the testimonial by <strong className="text-slate-800">"{deleteTestimonialConfirm.clientName}"</strong>?
+            </p>
+            <div className="flex items-center justify-center space-x-3 pt-2">
+              <button
+                onClick={() => setDeleteTestimonialConfirm(null)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => handleDeleteTestimonial(deleteTestimonialConfirm.id)}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-xs cursor-pointer"
+              >
+                Yes, Delete Testimonial
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SERVICE EDITOR MODAL */}
+      {isServiceModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-start justify-center p-2 sm:p-4 md:p-6 overflow-y-auto pt-3 sm:pt-6">
+          <div className="relative w-full max-w-3xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-2 sm:my-4 animate-in fade-in zoom-in-95 duration-200 flex flex-col">
+            <div className="bg-slate-900 text-white p-5 sm:p-6 border-b border-slate-800 flex items-center justify-between shrink-0">
+              <div className="flex items-center space-x-2.5">
+                <Layers className="w-5 h-5 text-blue-400" />
+                <h3 className="text-lg font-black">
+                  {editingService ? 'Edit Campaign Service' : 'Create Campaign Service'}
+                </h3>
+              </div>
+              <button
+                onClick={() => setIsServiceModalOpen(false)}
+                className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveService} className="p-6 sm:p-8 space-y-4 max-h-[80vh] overflow-y-auto text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Service Title *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Constituency Micro-Targeting & Swing Strategy"
+                    value={serviceFormData.title}
+                    onChange={(e) => setServiceFormData({ ...serviceFormData, title: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 text-sm focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Category</label>
+                  <select
+                    value={serviceFormData.category}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const labels = {
+                        strategy: 'Campaign Strategy',
+                        digital: 'Digital Campaigning',
+                        ground: 'Ground Operations',
+                        intelligence: 'Political Intelligence'
+                      };
+                      setServiceFormData({ ...serviceFormData, category: val, categoryLabel: labels[val] || 'Campaign Strategy' });
+                    }}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  >
+                    <option value="strategy">Campaign Strategy</option>
+                    <option value="digital">Digital Campaigning</option>
+                    <option value="ground">Ground Operations</option>
+                    <option value="intelligence">Political Intelligence</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Category Label</label>
+                  <input
+                    type="text"
+                    value={serviceFormData.categoryLabel}
+                    onChange={(e) => setServiceFormData({ ...serviceFormData, categoryLabel: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Icon Name (Lucide)</label>
+                  <select
+                    value={serviceFormData.iconName}
+                    onChange={(e) => setServiceFormData({ ...serviceFormData, iconName: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  >
+                    <option value="BarChart3">BarChart3 (Strategy/Analytics)</option>
+                    <option value="ShieldCheck">ShieldCheck (Audit/Security)</option>
+                    <option value="Sparkles">Sparkles (AI/PR)</option>
+                    <option value="Megaphone">Megaphone (Broadcast)</option>
+                    <option value="Users">Users (Ground Teams)</option>
+                    <option value="Globe">Globe (GOTV/War Room)</option>
+                    <option value="MessageSquare">MessageSquare (Sentiment)</option>
+                    <option value="Award">Award (Opposition Intel)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Pricing / Investment</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. ₹ 1,50,000 / Campaign"
+                    value={serviceFormData.pricing}
+                    onChange={(e) => setServiceFormData({ ...serviceFormData, pricing: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Display Order</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={serviceFormData.displayOrder}
+                    onChange={(e) => setServiceFormData({ ...serviceFormData, displayOrder: parseInt(e.target.value) || 1 })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Featured on Home?</label>
+                  <select
+                    value={serviceFormData.isFeatured ? 'true' : 'false'}
+                    onChange={(e) => setServiceFormData({ ...serviceFormData, isFeatured: e.target.value === 'true' })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  >
+                    <option value="true">Featured (Top 3 on Home)</option>
+                    <option value="false">Standard Catalog Only</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Publish Status</label>
+                  <select
+                    value={serviceFormData.isPublished ? 'true' : 'false'}
+                    onChange={(e) => setServiceFormData({ ...serviceFormData, isPublished: e.target.value === 'true' })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  >
+                    <option value="true">Published (Public Catalog)</option>
+                    <option value="false">Unpublished (Draft)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">CTA Button Text</label>
+                  <input
+                    type="text"
+                    value={serviceFormData.ctaText}
+                    onChange={(e) => setServiceFormData({ ...serviceFormData, ctaText: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-800 mb-1">Short Description (Cards & Previews)</label>
+                <textarea
+                  rows={2}
+                  value={serviceFormData.description}
+                  onChange={(e) => setServiceFormData({ ...serviceFormData, description: e.target.value })}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden resize-none"
+                  placeholder="Summary of service offerings..."
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-800 mb-1">Detailed Description (Modal View)</label>
+                <textarea
+                  rows={3}
+                  value={serviceFormData.detailedDescription}
+                  onChange={(e) => setServiceFormData({ ...serviceFormData, detailedDescription: e.target.value })}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden resize-none"
+                  placeholder="Full scope and methodology of this service..."
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-800 mb-1">Key Features / Deliverables (One feature per line)</label>
+                <textarea
+                  rows={3}
+                  value={serviceFormData.features}
+                  onChange={(e) => setServiceFormData({ ...serviceFormData, features: e.target.value })}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  placeholder="Feature 1&#10;Feature 2&#10;Feature 3"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-800 mb-1">Service Banner Image (Cloudinary / Laptop & Mobile Upload)</label>
+                <CloudinaryImageUploader
+                  currentImageUrl={serviceFormData.imageUrl}
+                  onImageUploaded={(url) => setServiceFormData({ ...serviceFormData, imageUrl: url })}
+                  presetFolder="services"
+                />
+              </div>
+
+              <div className="pt-4 border-t border-slate-200 flex items-center justify-end space-x-3">
+                <button
+                  type="button"
+                  onClick={() => setIsServiceModalOpen(false)}
+                  className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-md transition-all cursor-pointer"
+                >
+                  {editingService ? 'Save Changes' : 'Publish Service'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* DELETE SERVICE CONFIRMATION MODAL */}
+      {deleteServiceConfirm && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl border border-slate-200 text-center animate-in zoom-in-95">
+            <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+              <Trash2 className="w-6 h-6" />
+            </div>
+            <h3 className="font-black text-lg text-slate-900">Delete Campaign Service?</h3>
+            <p className="text-xs text-slate-500">
+              Are you sure you want to delete <strong className="text-slate-800">"{deleteServiceConfirm.title}"</strong> from the public catalog?
+            </p>
+            <div className="flex items-center justify-center space-x-3 pt-2">
+              <button
+                onClick={() => setDeleteServiceConfirm(null)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => handleDeleteService(deleteServiceConfirm.id)}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-xs cursor-pointer"
+              >
+                Yes, Delete Service
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================================== */}
+      {/* TAB ABOUT SECTIONS CMS                                                    */}
+      {/* ======================================================================== */}
+      {activeCmsTab === 'about' && (
+        <div className="space-y-6">
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row items-center justify-between gap-4">
+            <div className="relative w-full md:w-80">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+              <input
+                type="text"
+                value={aboutSearch}
+                onChange={(e) => setAboutSearch(e.target.value)}
+                placeholder="Search about sections by title, key, content..."
+                className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all outline-hidden"
+              />
+            </div>
+            <div className="flex items-center space-x-2">
+              <span className="text-xs font-bold text-slate-500">Total Sections: {aboutSections.length}</span>
+            </div>
+          </div>
+
+          {filteredAboutSections.length === 0 ? (
+            <div className="bg-white p-12 rounded-3xl border border-slate-200 text-center space-y-3 shadow-xs">
+              <Compass className="w-10 h-10 text-slate-300 mx-auto" />
+              <h3 className="text-base font-black text-slate-800">No About Sections Found</h3>
+              <p className="text-xs text-slate-500 max-w-sm mx-auto">No sections match your search query.</p>
+              <button
+                onClick={handleOpenNewAbout}
+                className="px-4 py-2 bg-blue-600 text-white font-bold text-xs rounded-xl shadow-xs hover:bg-blue-700 transition-all cursor-pointer inline-flex items-center space-x-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Create New Section</span>
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {filteredAboutSections.map((sec) => (
+                <div key={sec.id} className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden flex flex-col justify-between hover:shadow-md transition-all">
+                  <div>
+                    {sec.imageUrl ? (
+                      <div className="relative h-44 w-full bg-slate-100 overflow-hidden">
+                        <img src={sec.imageUrl} alt={sec.title} className="w-full h-full object-cover" />
+                        <span className="absolute top-3 left-3 px-2.5 py-1 bg-slate-900/80 backdrop-blur-xs text-white text-[10px] font-black uppercase tracking-wider rounded-lg">
+                          Order #{sec.displayOrder}
+                        </span>
+                        <span className={`absolute top-3 right-3 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider rounded-lg ${sec.status === 'active' ? 'bg-emerald-500 text-white' : 'bg-amber-500 text-white'}`}>
+                          {sec.status}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="p-4 bg-slate-50 flex items-center justify-between border-b border-slate-100">
+                        <span className="px-2.5 py-1 bg-blue-100 text-blue-700 text-[10px] font-black uppercase tracking-wider rounded-lg">
+                          Order #{sec.displayOrder} • {sec.sectionKey}
+                        </span>
+                        <span className={`px-2.5 py-1 text-[10px] font-black uppercase tracking-wider rounded-lg ${sec.status === 'active' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+                          {sec.status}
+                        </span>
+                      </div>
+                    )}
+                    <div className="p-5 space-y-2">
+                      {sec.badge && (
+                        <span className="text-[10px] font-extrabold uppercase tracking-widest text-blue-600 block">
+                          {sec.badge}
+                        </span>
+                      )}
+                      <h4 className="font-black text-slate-900 text-sm line-clamp-2">{sec.title}</h4>
+                      {sec.subtitle && <p className="text-xs text-slate-600 line-clamp-2 font-medium">{sec.subtitle}</p>}
+                      <p className="text-xs text-slate-500 line-clamp-3 mt-1">{sec.content}</p>
+                    </div>
+                  </div>
+
+                  <div className="p-5 pt-0 flex items-center justify-between border-t border-slate-100 mt-4">
+                    <span className="text-[10px] text-slate-400 font-bold font-mono">ID: {sec.id}</span>
+                    <div className="flex items-center space-x-2">
+                      <button
+                        onClick={() => handleOpenEditAbout(sec)}
+                        className="px-3 py-1.5 bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-600 font-bold text-xs rounded-xl transition-all flex items-center space-x-1 cursor-pointer"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        onClick={() => setDeleteAboutConfirm(sec)}
+                        className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl transition-all cursor-pointer"
+                        title="Delete Section"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ABOUT SECTION CREATE / EDIT MODAL */}
+      {isAboutModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl p-6 md:p-8 max-w-2xl w-full space-y-6 shadow-2xl border border-slate-200 my-8">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+              <div>
+                <h3 className="text-lg font-black text-slate-900">
+                  {editingAbout ? 'Edit About Page Section' : 'Create New About Section'}
+                </h3>
+                <p className="text-xs text-slate-500">SuperAdmin controlled 100% PostgreSQL & Cloudinary content.</p>
+              </div>
+              <button
+                onClick={() => setIsAboutModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 hover:bg-slate-200 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveAbout} className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Section Unique Key</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. introduction, mission, vision"
+                    value={aboutFormData.sectionKey}
+                    onChange={(e) => setAboutFormData({ ...aboutFormData, sectionKey: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Badge Tag</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. About AI Election OS"
+                    value={aboutFormData.badge}
+                    onChange={(e) => setAboutFormData({ ...aboutFormData, badge: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-800 mb-1">Section Title *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. The Next-Generation Electoral Intelligence & Campaign Command OS"
+                  value={aboutFormData.title}
+                  onChange={(e) => setAboutFormData({ ...aboutFormData, title: e.target.value })}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-800 mb-1">Subtitle</label>
+                <input
+                  type="text"
+                  placeholder="Brief descriptive subtitle or tagline"
+                  value={aboutFormData.subtitle}
+                  onChange={(e) => setAboutFormData({ ...aboutFormData, subtitle: e.target.value })}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-800 mb-1">Detailed Content Paragraph</label>
+                <textarea
+                  rows={4}
+                  placeholder="Comprehensive description for this About page section..."
+                  value={aboutFormData.content}
+                  onChange={(e) => setAboutFormData({ ...aboutFormData, content: e.target.value })}
+                  className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-normal text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Display Order</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={aboutFormData.displayOrder}
+                    onChange={(e) => setAboutFormData({ ...aboutFormData, displayOrder: parseInt(e.target.value) || 1 })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Status</label>
+                  <select
+                    value={aboutFormData.status}
+                    onChange={(e) => setAboutFormData({ ...aboutFormData, status: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  >
+                    <option value="active">Active (Published)</option>
+                    <option value="draft">Draft (Unpublished)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-800 mb-1">Section Visual / Image (Cloudinary / Laptop & Mobile Upload)</label>
+                <CloudinaryImageUploader
+                  currentImageUrl={aboutFormData.imageUrl}
+                  onImageUploaded={(url) => setAboutFormData({ ...aboutFormData, imageUrl: url })}
+                  presetFolder="about"
+                />
+              </div>
+
+              <div className="pt-4 border-t border-slate-200 flex items-center justify-end space-x-3">
+                <button
+                  type="button"
+                  onClick={() => setIsAboutModalOpen(false)}
+                  className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-md transition-all cursor-pointer"
+                >
+                  {editingAbout ? 'Save Changes' : 'Publish Section'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* DELETE ABOUT CONFIRMATION MODAL */}
+      {deleteAboutConfirm && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl border border-slate-200 text-center animate-in zoom-in-95">
+            <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+              <Trash2 className="w-6 h-6" />
+            </div>
+            <h3 className="font-black text-lg text-slate-900">Delete About Section?</h3>
+            <p className="text-xs text-slate-500">
+              Are you sure you want to delete <strong className="text-slate-800">"{deleteAboutConfirm.title}"</strong>?
+            </p>
+            <div className="flex items-center justify-center space-x-3 pt-2">
+              <button
+                onClick={() => setDeleteAboutConfirm(null)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => handleDeleteAbout(deleteAboutConfirm.id)}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-xs cursor-pointer"
+              >
+                Yes, Delete Section
               </button>
             </div>
           </div>

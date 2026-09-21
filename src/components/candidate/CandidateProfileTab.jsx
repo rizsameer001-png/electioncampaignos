@@ -272,8 +272,25 @@ export const CandidateProfileTab = ({
             {/* Locked Electoral Identity */}
             <div className="space-y-3 pt-2 border-t border-slate-100 text-xs">
               <div className="flex items-center justify-between py-1">
+                <span className="text-slate-500 font-medium">Party / Affiliation</span>
+                <span className="font-bold text-slate-900">{candidate?.party || (candidate?.isIndependent ? 'Independent' : 'Independent')}</span>
+              </div>
+              <div className="flex items-center justify-between py-1">
+                <span className="text-slate-500 font-medium">Election Symbol</span>
+                <div className="flex items-center space-x-1.5 font-bold text-slate-900">
+                  {candidate?.symbolUrl && (
+                    <img
+                      src={candidate.symbolUrl}
+                      alt="Symbol"
+                      className="w-4 h-4 object-contain rounded bg-white p-0.5 border border-slate-200 shadow-2xs"
+                    />
+                  )}
+                  <span>{candidate?.symbolName || candidate?.symbol || (candidate?.isIndependent ? 'Free Symbol' : 'Hand')}</span>
+                </div>
+              </div>
+              <div className="flex items-center justify-between py-1">
                 <span className="text-slate-500 font-medium">Election Type</span>
-                <span className="font-bold text-slate-900">{candidate?.electionTypeName}</span>
+                <span className="font-bold text-slate-900">{candidate?.electionTypeName || candidate?.electionType}</span>
               </div>
               <div className="flex items-center justify-between py-1">
                 <span className="text-slate-500 font-medium">Parliamentary PC</span>

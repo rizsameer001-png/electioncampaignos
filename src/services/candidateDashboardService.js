@@ -48,8 +48,8 @@ const STORAGE_KEYS = {
 export const buildCandidateProfileFromUser = (u) => {
   if (!u) return null;
   const name = u.name || 'Candidate';
-  const party = u.party || (u.name?.toLowerCase().includes('syed') ? 'Aam Aadmi Party (AAP)' : 'Independent / Progressive Front');
-  const partyShort = party.includes('AAP') ? 'AAP' : party.includes('PDF') ? 'PDF' : party.slice(0, 4).toUpperCase();
+  const party = u.party || u.party_affiliation || u.partyName || (u.isIndependent ? 'Independent' : 'Independent');
+  const partyShort = party.includes('AAP') ? 'AAP' : party.includes('INC') || party.includes('Congress') ? 'INC' : party.includes('BJP') ? 'BJP' : party.includes('Independent') ? 'IND' : party.slice(0, 4).toUpperCase();
   const rawConst = u.constituency || u.constituencyName || 'Okhla Assembly Constituency';
   const constituencyName = rawConst.includes('Assembly') || rawConst.includes('Constituency') ? rawConst : `${rawConst} Assembly Constituency`;
   const state = u.state || 'Delhi (NCT)';
@@ -58,6 +58,16 @@ export const buildCandidateProfileFromUser = (u) => {
   const constituencyType = electionType === 'lok_sabha' ? 'PC' : 'AC';
   const constId = `ac-dl-${(rawConst || '').toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
 
+  const resolvedSymbolUrl = u.symbolUrl || u.partySymbolUrl || u.symbol_url || (
+    partyShort === 'AAP'
+      ? 'https://upload.wikimedia.org/wikipedia/commons/thumb/1/1a/Aam_Aadmi_Party_logo_%28English%29.svg/320px-Aam_Aadmi_Party_logo_%28English%29.svg.png'
+      : partyShort === 'INC'
+      ? 'https://upload.wikimedia.org/wikipedia/commons/thumb/6/6c/Indian_National_Congress_hand_logo.svg/300px-Indian_National_Congress_hand_logo.svg.png'
+      : partyShort === 'BJP'
+      ? 'https://upload.wikimedia.org/wikipedia/commons/thumb/1/1e/Bharatiya_Janata_Party_logo.svg/300px-Bharatiya_Janata_Party_logo.svg.png'
+      : 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?w=100&auto=format&fit=crop&q=80'
+  );
+
   return {
     id: u.id || `usr-cand-${u.dbId || Date.now()}`,
     userId: u.id,
@@ -65,15 +75,20 @@ export const buildCandidateProfileFromUser = (u) => {
     name: name,
     title: `${name} (${partyShort} Candidate)`,
     party: party,
+    party_affiliation: party,
     partyShort: partyShort,
-    partySymbolUrl: partyShort === 'AAP'
-      ? 'https://upload.wikimedia.org/wikipedia/commons/thumb/1/1a/Aam_Aadmi_Party_logo_%28English%29.svg/320px-Aam_Aadmi_Party_logo_%28English%29.svg.png'
-      : 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?w=100&auto=format&fit=crop&q=80',
+    symbol: u.symbol || u.symbolName || u.symbol_name || (u.isIndependent ? 'Independent Symbol' : 'Party Symbol'),
+    symbolName: u.symbolName || u.symbol || u.symbol_name || (u.isIndependent ? 'Independent Symbol' : 'Party Symbol'),
+    symbolUrl: resolvedSymbolUrl,
+    partySymbolUrl: resolvedSymbolUrl,
+    isIndependent: Boolean(u.isIndependent || u.is_independent || party.toLowerCase() === 'independent'),
+    submittedDocuments: u.submittedDocuments || u.submitted_documents || [],
+    dossierData: u.dossierData || u.dossier_data || {},
     electionType: electionType,
     electionTypeName: electionTypeName,
     constituencyType: constituencyType,
-    parliamentaryConstituency: `${constituencyName} Region`,
-    assemblyConstituency: constituencyName,
+    parliamentaryConstituency: u.parliamentaryConstituency || `${constituencyName} Region`,
+    assemblyConstituency: u.assemblyConstituency || constituencyName,
     constituencyId: constId in CONSTITUENCY_DETAILS_MAP ? constId : 'ac-dl-okhla-54',
     constituencyName: constituencyName,
     state: state,
@@ -1016,4 +1031,78 @@ export const getPerformanceTrendsApi = async (candidateId) => {
     return [];
   }
 };
+
+/**
+ * Multi-Candidacy Management API Services (PostgreSQL Source of Truth)
+ */
+export const fetchCandidateCandidaciesApi = async (candidateId) => {
+  try {
+    const params = new URLSearchParams();
+    if (candidateId) params.append('candidateId', candidateId);
+
+    const res = await fetch(`/api/candidate/candidacies?${params.toString()}`, {
+      headers: getPerformanceAuthHeaders(candidateId)
+    });
+    if (!res.ok) throw new Error(`HTTP error ${res.status}`);
+    const json = await res.json();
+    return json.success ? json.data : [];
+  } catch (err) {
+    console.warn('[Candidacies API] Failed to fetch candidacies:', err.message);
+    return [];
+  }
+};
+
+export const createCandidateCandidacyApi = async (candidacyData) => {
+  try {
+    const res = await fetch('/api/candidate/candidacies', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getPerformanceAuthHeaders(candidacyData?.candidateId)
+      },
+      body: JSON.stringify(candidacyData)
+    });
+    if (!res.ok) throw new Error(`HTTP error ${res.status}`);
+    const json = await res.json();
+    return json.success ? json.data : null;
+  } catch (err) {
+    console.error('[Candidacies API] Failed to create candidacy:', err.message);
+    throw err;
+  }
+};
+
+export const updateCandidateCandidacyApi = async (id, candidacyData) => {
+  try {
+    const res = await fetch(`/api/candidate/candidacies/${id}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getPerformanceAuthHeaders(candidacyData?.candidateId)
+      },
+      body: JSON.stringify(candidacyData)
+    });
+    if (!res.ok) throw new Error(`HTTP error ${res.status}`);
+    const json = await res.json();
+    return json.success ? json.data : null;
+  } catch (err) {
+    console.error('[Candidacies API] Failed to update candidacy:', err.message);
+    throw err;
+  }
+};
+
+export const deleteCandidateCandidacyApi = async (id, candidateId) => {
+  try {
+    const res = await fetch(`/api/candidate/candidacies/${id}`, {
+      method: 'DELETE',
+      headers: getPerformanceAuthHeaders(candidateId)
+    });
+    if (!res.ok) throw new Error(`HTTP error ${res.status}`);
+    const json = await res.json();
+    return json.success;
+  } catch (err) {
+    console.error('[Candidacies API] Failed to delete candidacy:', err.message);
+    throw err;
+  }
+};
+
 

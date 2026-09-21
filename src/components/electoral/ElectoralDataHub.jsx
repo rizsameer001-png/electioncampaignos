@@ -46,10 +46,11 @@ import { getConstituencyTemplate, triggerCsvDownload, generateCsvString } from '
 import ElectoralDataHealthDashboard from './ElectoralDataHealthDashboard';
 import CommittedDataVerificationHub from './CommittedDataVerificationHub';
 import DataIngestionStatusWidget from './DataIngestionStatusWidget';
+import ElectoralCascadingExplorer from './ElectoralCascadingExplorer';
 
 export const ElectoralDataHub = () => {
-  // Navigation tab: 'hierarchy' | 'analytics' | 'importer' | 'exporter'
-  const [activeHubTab, setActiveHubTab] = useState('hierarchy');
+  // Navigation tab: 'voter-geography' | 'hierarchy' | 'data-health' | 'analytics' | 'importer' | 'exporter'
+  const [activeHubTab, setActiveHubTab] = useState('voter-geography');
 
   // Navigation & Drilldown State: 'national' | 'state' | 'pc' | 'ac' | 'ward' | 'booth'
   const [drillLevel, setDrillLevel] = useState('national');
@@ -327,12 +328,14 @@ export const ElectoralDataHub = () => {
   });
 
   // Filtered Modal Voters
-  const filteredModalVoters = boothVoters.filter(v =>
-    v.name.toLowerCase().includes(voterSearch.toLowerCase()) ||
-    v.epicNumber.toLowerCase().includes(voterSearch.toLowerCase()) ||
-    (v.relativeName && v.relativeName.toLowerCase().includes(voterSearch.toLowerCase())) ||
-    (v.houseNumber && v.houseNumber.toLowerCase().includes(voterSearch.toLowerCase()))
-  );
+  const filteredModalVoters = boothVoters.filter(v => {
+    const q = (voterSearch || '').toLowerCase();
+    const name = (v.name || '').toLowerCase();
+    const epic = (v.epicNumber || v.epic_no || v.epic_card_no || '').toLowerCase();
+    const relative = (v.relativeName || v.relative_name || '').toLowerCase();
+    const house = (v.houseNumber || v.house_number || v.address || '').toLowerCase();
+    return name.includes(q) || epic.includes(q) || relative.includes(q) || house.includes(q);
+  });
 
   return (
     <div className="space-y-6 pb-12">
@@ -454,6 +457,23 @@ export const ElectoralDataHub = () => {
       {/* Main Hub Navigation Tabs */}
       <div className="bg-white p-2 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-2 overflow-x-auto">
         <button
+          id="tab-btn-voter-geography"
+          onClick={() => setActiveHubTab('voter-geography')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 cursor-pointer ${
+            activeHubTab === 'voter-geography'
+              ? 'bg-indigo-600 text-white shadow-md'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Layers className="w-3.5 h-3.5" />
+          <span>Voter Table & Geography</span>
+          <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-800 text-[10px] rounded-full font-black flex items-center gap-1">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
+            100% PostgreSQL
+          </span>
+        </button>
+
+        <button
           onClick={() => setActiveHubTab('hierarchy')}
           className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 cursor-pointer ${
             activeHubTab === 'hierarchy'
@@ -559,6 +579,11 @@ export const ElectoralDataHub = () => {
           <span>Constituency Data Exporter & CSV Tool</span>
         </button>
       </div>
+
+      {/* TAB: 100% POSTGRESQL CASCADING NAVIGATION & VOTER ROLL TABLE */}
+      {activeHubTab === 'voter-geography' && (
+        <ElectoralCascadingExplorer />
+      )}
 
       {/* TAB: ELECTORAL DATA HEALTH DASHBOARD (State -> District -> PC -> AC -> Ward -> Booth) */}
       {activeHubTab === 'data-health' && (
@@ -1748,62 +1773,73 @@ export const ElectoralDataHub = () => {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                          {paginatedModalVoters.map((v) => (
-                            <tr key={v.id} className="hover:bg-slate-50 transition-colors">
-                              <td className="py-3 px-3">
-                                <span className="font-bold text-slate-900">#{v.serialNumber}</span>
-                                <div className="font-mono text-[11px] text-indigo-700 font-semibold mt-0.5 bg-indigo-50 px-1.5 py-0.5 rounded w-fit">
-                                  {v.epicNumber}
-                                </div>
-                              </td>
-                              <td className="py-3 px-3">
-                                <div className="font-bold text-slate-900">{v.name}</div>
-                                {v.isPwd && (
-                                  <span className="inline-block mt-0.5 px-1.5 py-0.5 bg-purple-100 text-purple-700 font-bold text-[9px] rounded">
-                                    PwD Assisted
+                          {paginatedModalVoters.map((v, vIdx) => {
+                            const serial = v.serialNumber || v.serial_number || (modalStartIndex + vIdx + 1);
+                            const epic = v.epicNumber || v.epic_no || v.epic_card_no || 'N/A';
+                            const relative = v.relativeName || v.relative_name || 'N/A';
+                            const relation = v.relationType || v.relation_type || 'Father';
+                            const house = v.houseNumber || v.house_number || v.address || 'Local';
+                            const section = v.sectionName || v.section_name || v.locality || '';
+                            const status = v.supportStatus || v.status_tag || v.support_status || 'Undecided';
+                            const isDelivered = Boolean(v.slipDelivered || v.slip_delivered);
+
+                            return (
+                              <tr key={v.id || vIdx} className="hover:bg-slate-50 transition-colors">
+                                <td className="py-3 px-3">
+                                  <span className="font-bold text-slate-900">#{serial}</span>
+                                  <div className="font-mono text-[11px] text-indigo-700 font-semibold mt-0.5 bg-indigo-50 px-1.5 py-0.5 rounded w-fit">
+                                    {epic}
+                                  </div>
+                                </td>
+                                <td className="py-3 px-3">
+                                  <div className="font-bold text-slate-900">{v.name}</div>
+                                  {(v.isPwd || v.is_pwd) && (
+                                    <span className="inline-block mt-0.5 px-1.5 py-0.5 bg-purple-100 text-purple-700 font-bold text-[9px] rounded">
+                                      PwD Assisted
+                                    </span>
+                                  )}
+                                  {(v.isSeniorCitizen || v.is_senior_citizen) && (
+                                    <span className="inline-block ml-1 mt-0.5 px-1.5 py-0.5 bg-amber-100 text-amber-800 font-bold text-[9px] rounded">
+                                      80+ Senior
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="py-3 px-3 text-slate-600">
+                                  <div>{relative}</div>
+                                  <div className="text-[10px] text-slate-400">({relation})</div>
+                                </td>
+                                <td className="py-3 px-3 text-slate-700">
+                                  {v.age} Yrs • {v.gender}
+                                </td>
+                                <td className="py-3 px-3 text-slate-600">
+                                  <div className="font-semibold text-slate-800">{house}</div>
+                                  {section && <div className="text-[10px] text-slate-400">{section}</div>}
+                                </td>
+                                <td className="py-3 px-3">
+                                  <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                    status.toLowerCase().includes('support') ? 'bg-emerald-100 text-emerald-800' :
+                                    status.toLowerCase().includes('leaning') ? 'bg-blue-100 text-blue-800' :
+                                    status.toLowerCase().includes('undecided') ? 'bg-amber-100 text-amber-800' :
+                                    'bg-slate-100 text-slate-700'
+                                  }`}>
+                                    {status}
                                   </span>
-                                )}
-                                {v.isSeniorCitizen && (
-                                  <span className="inline-block ml-1 mt-0.5 px-1.5 py-0.5 bg-amber-100 text-amber-800 font-bold text-[9px] rounded">
-                                    80+ Senior
-                                  </span>
-                                )}
-                              </td>
-                              <td className="py-3 px-3 text-slate-600">
-                                <div>{v.relativeName}</div>
-                                <div className="text-[10px] text-slate-400">({v.relationType})</div>
-                              </td>
-                              <td className="py-3 px-3 text-slate-700">
-                                {v.age} Yrs • {v.gender}
-                              </td>
-                              <td className="py-3 px-3 text-slate-600">
-                                <div className="font-semibold text-slate-800">{v.houseNumber}</div>
-                                <div className="text-[10px] text-slate-400">{v.sectionName}</div>
-                              </td>
-                              <td className="py-3 px-3">
-                                <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                                  v.supportStatus === 'Strong Support' ? 'bg-emerald-100 text-emerald-800' :
-                                  v.supportStatus === 'Leaning' ? 'bg-blue-100 text-blue-800' :
-                                  v.supportStatus === 'Undecided' ? 'bg-amber-100 text-amber-800' :
-                                  'bg-slate-100 text-slate-700'
-                                }`}>
-                                  {v.supportStatus}
-                                </span>
-                              </td>
-                              <td className="py-3 px-3">
-                                {v.slipDelivered ? (
-                                  <span className="text-emerald-600 font-bold flex items-center gap-1">
-                                    <CheckCircle2 className="w-3.5 h-3.5" />
-                                    Delivered
-                                  </span>
-                                ) : (
-                                  <span className="text-slate-400 flex items-center gap-1">
-                                    Pending
-                                  </span>
-                                )}
-                              </td>
-                            </tr>
-                          ))}
+                                </td>
+                                <td className="py-3 px-3">
+                                  {isDelivered ? (
+                                    <span className="text-emerald-600 font-bold flex items-center gap-1">
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                      Delivered
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-400 flex items-center gap-1">
+                                      Pending
+                                    </span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     )}

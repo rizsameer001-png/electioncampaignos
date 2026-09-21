@@ -677,3 +677,832 @@ export function saveStoredPagesConfig(pages) {
     console.error('Error saving public pages config:', e);
   }
 }
+
+// ----------------------------------------------------------------------------
+// ADVISERS CONSTANTS & API HELPERS
+// ----------------------------------------------------------------------------
+export const ADVISERS_STORAGE_KEY = 'campaign_os_cms_advisers_v1';
+
+export const INITIAL_CMS_ADVISERS = [
+  {
+    id: 'adv-1',
+    name: 'Dr. Arvind Shrivastava',
+    designation: 'Former ECI Advisory Panel Member',
+    expertise: 'Electoral Reform & Demographics',
+    bio: 'Over 25 years advising parliamentary and state assembly campaigns on booth-level micro-segmentation and voter turnout optimization.',
+    photoUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80',
+    displayOrder: 1,
+    status: 'active'
+  },
+  {
+    id: 'adv-2',
+    name: 'Prof. Sunita Deshmukh',
+    designation: 'Director, Electoral Analytics Institute',
+    expertise: 'Voter Sentiment & Data Science',
+    bio: 'Specialist in predictive swing voter modeling, caste coalition dynamics, and real-time polling telemetry across Northern India.',
+    photoUrl: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=400&q=80',
+    displayOrder: 2,
+    status: 'active'
+  },
+  {
+    id: 'adv-3',
+    name: 'Rajeshwar Verma',
+    designation: 'Senior Advocate, Supreme Court',
+    expertise: 'ECI Model Code & Campaign Legal Counsel',
+    bio: 'Expert in Election Commission compliance, MCMC advertising clearance, campaign finance auditing, and statutory candidate disclosures.',
+    photoUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=400&q=80',
+    displayOrder: 3,
+    status: 'active'
+  }
+];
+
+export function getStoredAdvisers() {
+  try {
+    const saved = localStorage.getItem(ADVISERS_STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch (e) {
+    console.warn('Error reading stored advisers:', e);
+  }
+  return INITIAL_CMS_ADVISERS;
+}
+
+export function saveStoredAdvisers(advisers) {
+  try {
+    localStorage.setItem(ADVISERS_STORAGE_KEY, JSON.stringify(advisers));
+    window.dispatchEvent(new CustomEvent('campaign_os_advisers_updated', { detail: advisers }));
+  } catch (e) {
+    console.error('Error saving advisers:', e);
+  }
+}
+
+export async function fetchAdvisersApi(params = {}) {
+  try {
+    const queryStr = params.status ? `?status=${params.status}` : '';
+    const res = await fetch(`/api/cms/advisers${queryStr}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data) && data.data.length > 0) {
+        saveStoredAdvisers(data.data);
+        return data.data;
+      }
+    }
+  } catch (e) {
+    console.warn('Could not fetch advisers from API:', e);
+  }
+  return getStoredAdvisers();
+}
+
+export async function createOrUpdateAdviserApi(adviser) {
+  const current = getStoredAdvisers();
+  const isEditing = current.some(a => a.id === adviser.id);
+  const id = adviser.id || `adv-${Date.now()}`;
+  const updatedObj = { ...adviser, id, displayOrder: parseInt(adviser.displayOrder || 1, 10), status: adviser.status || 'active' };
+
+  let updatedList;
+  if (isEditing) {
+    updatedList = current.map(a => a.id === id ? { ...a, ...updatedObj, updatedAt: new Date().toISOString() } : a);
+  } else {
+    updatedList = [...current, { ...updatedObj, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }];
+  }
+
+  saveStoredAdvisers(updatedList);
+
+  try {
+    await fetch('/api/cms/advisers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updatedObj)
+    });
+  } catch (e) {
+    console.warn('Could not sync adviser to API:', e);
+  }
+  return updatedList;
+}
+
+export async function deleteAdviserApi(id) {
+  const current = getStoredAdvisers();
+  const filtered = current.filter(a => a.id !== id);
+  saveStoredAdvisers(filtered);
+
+  try {
+    await fetch(`/api/cms/advisers/${id}`, { method: 'DELETE' });
+  } catch (e) {
+    console.warn('Could not delete adviser on API:', e);
+  }
+  return filtered;
+}
+
+// ----------------------------------------------------------------------------
+// MEDIA PARTNERS CONSTANTS & API HELPERS
+// ----------------------------------------------------------------------------
+export const MEDIA_PARTNERS_STORAGE_KEY = 'campaign_os_cms_media_partners_v1';
+
+export const INITIAL_CMS_MEDIA_PARTNERS = [
+  {
+    id: 'partner-1',
+    partnerName: 'National Electoral Chronicle',
+    logoUrl: 'https://images.unsplash.com/photo-1585829365295-ab7cd400c167?auto=format&fit=crop&w=300&q=80',
+    websiteUrl: 'https://example.com/electoral-chronicle',
+    description: 'Leading political news journal covering data-driven election campaigns and technology innovations.',
+    displayOrder: 1,
+    status: 'active'
+  },
+  {
+    id: 'partner-2',
+    partnerName: 'Democracy Wire India',
+    logoUrl: 'https://images.unsplash.com/photo-1504711434969-e33886168f5c?auto=format&fit=crop&w=300&q=80',
+    websiteUrl: 'https://example.com/democracy-wire',
+    description: 'Independent media network providing constituency telemetry analysis and booth victory case studies.',
+    displayOrder: 2,
+    status: 'active'
+  },
+  {
+    id: 'partner-3',
+    partnerName: 'Political Tech Today',
+    logoUrl: 'https://images.unsplash.com/photo-1495020689067-958852a7765e?auto=format&fit=crop&w=300&q=80',
+    websiteUrl: 'https://example.com/political-tech',
+    description: 'Premier platform featuring AI-driven political intelligence and grassroots campaign management.',
+    displayOrder: 3,
+    status: 'active'
+  }
+];
+
+export function getStoredMediaPartners() {
+  try {
+    const saved = localStorage.getItem(MEDIA_PARTNERS_STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch (e) {
+    console.warn('Error reading stored media partners:', e);
+  }
+  return INITIAL_CMS_MEDIA_PARTNERS;
+}
+
+export function saveStoredMediaPartners(partners) {
+  try {
+    localStorage.setItem(MEDIA_PARTNERS_STORAGE_KEY, JSON.stringify(partners));
+    window.dispatchEvent(new CustomEvent('campaign_os_media_partners_updated', { detail: partners }));
+  } catch (e) {
+    console.error('Error saving media partners:', e);
+  }
+}
+
+export async function fetchMediaPartnersApi(params = {}) {
+  try {
+    const queryStr = params.status ? `?status=${params.status}` : '';
+    const res = await fetch(`/api/cms/media-partners${queryStr}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data) && data.data.length > 0) {
+        saveStoredMediaPartners(data.data);
+        return data.data;
+      }
+    }
+  } catch (e) {
+    console.warn('Could not fetch media partners from API:', e);
+  }
+  return getStoredMediaPartners();
+}
+
+export async function createOrUpdateMediaPartnerApi(partner) {
+  const current = getStoredMediaPartners();
+  const isEditing = current.some(p => p.id === partner.id);
+  const id = partner.id || `partner-${Date.now()}`;
+  const updatedObj = { ...partner, id, displayOrder: parseInt(partner.displayOrder || 1, 10), status: partner.status || 'active' };
+
+  let updatedList;
+  if (isEditing) {
+    updatedList = current.map(p => p.id === id ? { ...p, ...updatedObj, updatedAt: new Date().toISOString() } : p);
+  } else {
+    updatedList = [...current, { ...updatedObj, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }];
+  }
+
+  saveStoredMediaPartners(updatedList);
+
+  try {
+    await fetch('/api/cms/media-partners', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updatedObj)
+    });
+  } catch (e) {
+    console.warn('Could not sync media partner to API:', e);
+  }
+  return updatedList;
+}
+
+export async function deleteMediaPartnerApi(id) {
+  const current = getStoredMediaPartners();
+  const filtered = current.filter(p => p.id !== id);
+  saveStoredMediaPartners(filtered);
+
+  try {
+    await fetch(`/api/cms/media-partners/${id}`, { method: 'DELETE' });
+  } catch (e) {
+    console.warn('Could not delete media partner on API:', e);
+  }
+  return filtered;
+}
+
+// ----------------------------------------------------------------------------
+// TESTIMONIALS CONSTANTS & API HELPERS
+// ----------------------------------------------------------------------------
+export const TESTIMONIALS_STORAGE_KEY = 'campaign_os_cms_testimonials_v1';
+
+export const INITIAL_CMS_TESTIMONIALS = [
+  {
+    id: 'testim-1',
+    clientName: 'Vikramaditya Singh',
+    designation: 'Sitting MLA & Assembly Candidate',
+    organization: 'Progressive Democratic Alliance',
+    testimonial: 'AI Election Campaign OS transformed our booth management. We tracked 380+ booths live and flipped 38 swing booths in the final week of canvassing.',
+    campaign: 'Varanasi South Assembly 2026',
+    photoUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=400&q=80',
+    displayOrder: 1,
+    status: 'active'
+  },
+  {
+    id: 'testim-2',
+    clientName: 'Archana Patil',
+    designation: 'Municipal Councillor',
+    organization: 'Jan Vikas Front',
+    testimonial: 'The AI rally speech generator and citizen grievance tracker gave our campaign an unbeatable edge over incumbent candidates in our ward.',
+    campaign: 'Gorakhpur Urban Municipal Ward 14',
+    photoUrl: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=400&q=80',
+    displayOrder: 2,
+    status: 'active'
+  },
+  {
+    id: 'testim-3',
+    clientName: 'Col. R. K. Sharma (Retd.)',
+    designation: 'Campaign Operations Director',
+    organization: 'National People Coalition',
+    testimonial: 'The real-time GPS volunteer tracking and booth readiness calculator were instrumental in coordinating 1,400+ field workers seamlessly.',
+    campaign: 'Amethi Parliamentary Constituency',
+    photoUrl: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=400&q=80',
+    displayOrder: 3,
+    status: 'active'
+  }
+];
+
+export function getStoredTestimonials() {
+  try {
+    const saved = localStorage.getItem(TESTIMONIALS_STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch (e) {
+    console.warn('Error reading stored testimonials:', e);
+  }
+  return INITIAL_CMS_TESTIMONIALS;
+}
+
+export function saveStoredTestimonials(testimonials) {
+  try {
+    localStorage.setItem(TESTIMONIALS_STORAGE_KEY, JSON.stringify(testimonials));
+    window.dispatchEvent(new CustomEvent('campaign_os_testimonials_updated', { detail: testimonials }));
+  } catch (e) {
+    console.error('Error saving testimonials:', e);
+  }
+}
+
+export async function fetchTestimonialsApi(params = {}) {
+  try {
+    const queryStr = params.status ? `?status=${params.status}` : '';
+    const res = await fetch(`/api/cms/testimonials${queryStr}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data) && data.data.length > 0) {
+        saveStoredTestimonials(data.data);
+        return data.data;
+      }
+    }
+  } catch (e) {
+    console.warn('Could not fetch testimonials from API:', e);
+  }
+  return getStoredTestimonials();
+}
+
+export async function createOrUpdateTestimonialApi(testimonial) {
+  const current = getStoredTestimonials();
+  const isEditing = current.some(t => t.id === testimonial.id);
+  const id = testimonial.id || `testim-${Date.now()}`;
+  const updatedObj = { ...testimonial, id, displayOrder: parseInt(testimonial.displayOrder || 1, 10), status: testimonial.status || 'active' };
+
+  let updatedList;
+  if (isEditing) {
+    updatedList = current.map(t => t.id === id ? { ...t, ...updatedObj, updatedAt: new Date().toISOString() } : t);
+  } else {
+    updatedList = [...current, { ...updatedObj, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }];
+  }
+
+  saveStoredTestimonials(updatedList);
+
+  try {
+    await fetch('/api/cms/testimonials', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updatedObj)
+    });
+  } catch (e) {
+    console.warn('Could not sync testimonial to API:', e);
+  }
+  return updatedList;
+}
+
+export async function deleteTestimonialApi(id) {
+  const current = getStoredTestimonials();
+  const filtered = current.filter(t => t.id !== id);
+  saveStoredTestimonials(filtered);
+
+  try {
+    await fetch(`/api/cms/testimonials/${id}`, { method: 'DELETE' });
+  } catch (e) {
+    console.warn('Could not delete testimonial on API:', e);
+  }
+  return filtered;
+}
+
+// ----------------------------------------------------------------------------
+// SERVICES CATALOG CONSTANTS & API HELPERS
+// ----------------------------------------------------------------------------
+export const SERVICES_STORAGE_KEY = 'campaign_os_cms_services_v1';
+
+export const INITIAL_CMS_SERVICES = [
+  {
+    id: 'srv_101',
+    category: 'strategy',
+    categoryLabel: 'Campaign Strategy',
+    title: 'Constituency Micro-Targeting & Swing Strategy',
+    slug: 'constituency-micro-targeting',
+    iconName: 'BarChart3',
+    description: 'Comprehensive booth-level demographic mapping, caste cluster analysis, and swing voter conversion modeling for assembly and parliamentary elections.',
+    detailedDescription: 'Our flagship micro-targeting engine ingests historical polling data, demographic censuses, and live voter sentiment to segment your constituency down to individual polling booths. We identify swing clusters and build tailored 30-day conversion roadmaps.',
+    pricing: '₹ 1,50,000 / Campaign',
+    features: [
+      'Polling booth swing voter probability scoring',
+      'Historical voter turnout & margin analysis',
+      'Opponent vulnerability & issue mapping',
+      '30-60-90 day strategic execution roadmap'
+    ],
+    imageUrl: 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?auto=format&fit=crop&w=1200&q=80',
+    displayOrder: 1,
+    isPublished: true,
+    ctaText: 'Request Strategy Audit'
+  },
+  {
+    id: 'srv_102',
+    category: 'strategy',
+    categoryLabel: 'Campaign Strategy',
+    title: '5-Pillar Election Readiness Audit',
+    slug: 'election-readiness-audit',
+    iconName: 'ShieldCheck',
+    description: 'Systematic 100-point audit evaluating voter outreach, booth captain assignment, volunteer network density, financial compliance, and media readiness.',
+    detailedDescription: 'Evaluate your campaign preparedness before the opposition does. Our 5-pillar audit benchmarks your voter contact cadence, volunteer ground density, and ECI compliance readiness.',
+    pricing: '₹ 75,000 / Audit',
+    features: [
+      'Quantitative 0-100 Readiness Score report',
+      'Weak-booth identification and alert flags',
+      'ECI Model Code of Conduct risk check',
+      'Resource allocation recommendation plan'
+    ],
+    imageUrl: 'https://images.unsplash.com/photo-1577495508048-b635879837f1?auto=format&fit=crop&w=1200&q=80',
+    displayOrder: 2,
+    isPublished: true,
+    ctaText: 'Schedule Audit'
+  },
+  {
+    id: 'srv_103',
+    category: 'digital',
+    categoryLabel: 'Digital Campaigning',
+    title: 'AI Speeches, Manifestos & PR Engine',
+    slug: 'ai-speeches-manifesto-pr',
+    iconName: 'Sparkles',
+    description: 'Generate hyper-localized rally speeches, manifesto pledges tailored to constituency wards, press releases, and multi-lingual social media content.',
+    detailedDescription: 'Empower your campaign with generative AI trained on political rhetoric and regional dialects. Generate impactful speeches, manifesto bullet points, and rebuttal press statements in minutes.',
+    pricing: '₹ 50,000 / Month',
+    features: [
+      'Regional dialect speech customization (Hindi, Awadhi, Bhojpuri, etc.)',
+      'Automated press release distribution templates',
+      'Social media slogan & carousel generator',
+      'Real-time opposition speech rebuttal drafts'
+    ],
+    imageUrl: 'https://images.unsplash.com/photo-1551836022-d5d88e9218df?auto=format&fit=crop&w=1200&q=80',
+    displayOrder: 3,
+    isPublished: true,
+    ctaText: 'Activate AI Engine'
+  },
+  {
+    id: 'srv_104',
+    category: 'digital',
+    categoryLabel: 'Digital Campaigning',
+    title: 'WhatsApp & Social Media Broadcast Management',
+    slug: 'whatsapp-social-broadcast',
+    iconName: 'Megaphone',
+    description: 'Targeted broadcast campaigns across WhatsApp groups, YouTube shorts, Facebook, and X to amplify candidate messages and combat fake news.',
+    detailedDescription: 'Manage mass voter broadcast groups with automated slip distribution, daily video reels, and instant rumor-busting telemetry.',
+    pricing: '₹ 80,000 / Month',
+    features: [
+      'Opt-in voter broadcast group management',
+      'Infographic & video reel creation',
+      'Daily digital sentiment & counter-narrative reports',
+      'Viral reel production guidelines'
+    ],
+    imageUrl: 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=1200&q=80',
+    displayOrder: 4,
+    isPublished: true,
+    ctaText: 'Launch Broadcasts'
+  },
+  {
+    id: 'srv_105',
+    category: 'ground',
+    categoryLabel: 'Ground Operations',
+    title: 'Door-to-Door Canvassing & Volunteer Dispatch',
+    slug: 'door-to-door-canvassing',
+    iconName: 'Users',
+    description: 'Deploy, train, and manage ground canvassers with GPS mobile app check-ins, voter grievance collection, and real-time door coverage tracking.',
+    detailedDescription: 'Transform your grassroots volunteer network into an accountable election army with live GPS tracking, door-to-door visit logging, and grievance ticket routing.',
+    pricing: '₹ 1,20,000 / Month',
+    features: [
+      'Booth Captain mobile app dashboard',
+      'GPS-verified door-to-door visit logging',
+      'Real-time voter grievance registration',
+      'Canvasser daily incentive and milestone tracking'
+    ],
+    imageUrl: 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?auto=format&fit=crop&w=1200&q=80',
+    displayOrder: 5,
+    isPublished: true,
+    ctaText: 'Deploy Ground Team'
+  },
+  {
+    id: 'srv_106',
+    category: 'ground',
+    categoryLabel: 'Ground Operations',
+    title: 'Polling Day GOTV (Get Out The Vote) War Room',
+    slug: 'gotv-war-room-management',
+    iconName: 'Globe',
+    description: 'On-ground polling day command center tracking live hourly voter turnout, slip distribution, vehicle dispatch, and agent presence at every booth.',
+    detailedDescription: 'The critical 12 hours of polling day demand absolute operational command. Our GOTV war room monitors hourly turnout curves and dispatches transport for unvoted supporters.',
+    pricing: '₹ 2,00,000 / Election Day',
+    features: [
+      'Hourly booth turnout telemetry feeds',
+      'Voter transport & slip assistance dispatch',
+      'Polling agent emergency reporting protocol',
+      'Real-time victory margin estimator'
+    ],
+    imageUrl: 'https://images.unsplash.com/photo-1577495508048-b635879837f1?auto=format&fit=crop&w=1200&q=80',
+    displayOrder: 6,
+    isPublished: true,
+    ctaText: 'Setup GOTV War Room'
+  },
+  {
+    id: 'srv_107',
+    category: 'intelligence',
+    categoryLabel: 'Political Intelligence',
+    title: 'Voter Sentiment & Grievance AI Analysis',
+    slug: 'voter-sentiment-grievance-ai',
+    iconName: 'MessageSquare',
+    description: 'Continuous monitoring of voter grievances (water, roads, jobs) using natural language AI to customize local promises and campaign speeches.',
+    detailedDescription: 'Capture what voters are truly discussing at the ward level. AI sentiment engines cluster local complaints into actionable talking points and candidate promises.',
+    pricing: '₹ 95,000 / Month',
+    features: [
+      'Ward-by-ward key issue priority ranking',
+      'Candidate sentiment tracking vs rivals',
+      'Automated grievance ticket routing to campaign team',
+      'Weekly public opinion survey reports'
+    ],
+    imageUrl: 'https://images.unsplash.com/photo-1551836022-d5d88e9218df?auto=format&fit=crop&w=1200&q=80',
+    displayOrder: 7,
+    isPublished: true,
+    ctaText: 'Analyze Sentiment'
+  },
+  {
+    id: 'srv_108',
+    category: 'intelligence',
+    categoryLabel: 'Political Intelligence',
+    title: 'Opposition Intelligence & Vulnerability Mapping',
+    slug: 'opposition-intelligence-mapping',
+    iconName: 'Award',
+    description: 'Ethical public-record analysis of rival candidates, past voting patterns, local anti-incumbency, and debate positioning guidelines.',
+    detailedDescription: 'Identify opponent weak spots and track historical voting shifts to maintain proactive narrative dominance throughout the campaign cycle.',
+    pricing: '₹ 1,10,000 / Campaign',
+    features: [
+      'Opponent speech transcript & promise analysis',
+      'Historical voter betrayal index mapping',
+      'Debate preparation point-by-point flashcards',
+      'Crisis communications response manual'
+    ],
+    imageUrl: 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=1200&q=80',
+    displayOrder: 8,
+    isPublished: true,
+    ctaText: 'Access Intel'
+  }
+];
+
+export function getStoredServices() {
+  try {
+    const saved = localStorage.getItem(SERVICES_STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch (e) {
+    console.warn('Error reading stored services:', e);
+  }
+  return INITIAL_CMS_SERVICES;
+}
+
+export function saveStoredServices(services) {
+  try {
+    localStorage.setItem(SERVICES_STORAGE_KEY, JSON.stringify(services));
+    window.dispatchEvent(new CustomEvent('campaign_os_services_updated', { detail: services }));
+  } catch (e) {
+    console.error('Error saving services:', e);
+  }
+}
+
+export async function fetchServicesApi(params = {}) {
+  try {
+    const queryStr = params.status ? `?status=${params.status}` : '';
+    const res = await fetch(`/api/cms/services${queryStr}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data) && data.data.length > 0) {
+        saveStoredServices(data.data);
+        return data.data;
+      }
+    }
+  } catch (e) {
+    console.warn('Could not fetch services from API:', e);
+  }
+  return getStoredServices();
+}
+
+export async function createOrUpdateServiceApi(service) {
+  const current = getStoredServices();
+  const isEditing = current.some(s => s.id === service.id);
+  const id = service.id || `srv-${Date.now()}`;
+  const title = service.title || 'AI Election Service';
+  const slug = service.slug || title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+  const updatedObj = {
+    ...service,
+    id,
+    title,
+    slug,
+    displayOrder: parseInt(service.displayOrder || 1, 10),
+    isPublished: service.isPublished !== false,
+    features: Array.isArray(service.features) ? service.features : (typeof service.features === 'string' ? service.features.split('\n').filter(Boolean) : [])
+  };
+
+  let updatedList;
+  if (isEditing) {
+    updatedList = current.map(s => s.id === id ? { ...s, ...updatedObj, updatedAt: new Date().toISOString() } : s);
+  } else {
+    updatedList = [...current, { ...updatedObj, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }];
+  }
+
+  saveStoredServices(updatedList);
+
+  try {
+    await fetch('/api/cms/services', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updatedObj)
+    });
+  } catch (e) {
+    console.warn('Could not sync service to API:', e);
+  }
+  return updatedList;
+}
+
+export async function deleteServiceApi(id) {
+  const current = getStoredServices();
+  const filtered = current.filter(s => s.id !== id);
+  saveStoredServices(filtered);
+
+  try {
+    await fetch(`/api/cms/services/${id}`, { method: 'DELETE' });
+  } catch (e) {
+    console.warn('Could not delete service on API:', e);
+  }
+  return filtered;
+}
+
+// ----------------------------------------------------------------------------
+// ABOUT SECTIONS CONSTANTS & API HELPERS
+// ----------------------------------------------------------------------------
+export const ABOUT_STORAGE_KEY = 'campaign_os_cms_about_v1';
+
+export const INITIAL_CMS_ABOUT_SECTIONS = [
+  {
+    id: 'about-intro',
+    sectionKey: 'introduction',
+    title: 'The Next-Generation Electoral Intelligence & Campaign Command OS',
+    subtitle: 'Empowering political leaders, candidates, and grassroots campaign cadres with cutting-edge data science and AI.',
+    content: 'AI Election Campaign OS is purpose-built for the complexities of modern democratic campaigns. Uniting booth-level demographic polling, real-time GPS volunteer telemetry, and generative AI speech synthesis into a single unified war room.',
+    imageUrl: 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?auto=format&fit=crop&w=1200&q=80',
+    badge: 'About AI Election Campaign OS',
+    displayOrder: 1,
+    status: 'active',
+    metaJson: {}
+  },
+  {
+    id: 'about-mission',
+    sectionKey: 'mission',
+    title: 'Our Mission: Modernizing Democratic Participation Through Precision Intelligence',
+    subtitle: 'Democratizing sophisticated data analytics for every grassroots candidate and political party.',
+    content: 'We believe every candidate deserves access to world-class campaign strategy, predictive swing-voter polling, and disciplined execution tools—transforming political outreach from guesswork into a science.',
+    imageUrl: 'https://images.unsplash.com/photo-1577495508048-b635879837f1?auto=format&fit=crop&w=1200&q=80',
+    badge: 'Our Core Mission',
+    displayOrder: 2,
+    status: 'active',
+    metaJson: {}
+  },
+  {
+    id: 'about-vision',
+    sectionKey: 'vision',
+    title: 'Our Vision: Transparent, Data-Backed, and Issue-Focused Elections',
+    subtitle: 'Shaping the future of political campaigns across Vidhan Sabha and Lok Sabha constituencies.',
+    content: 'Envisioning an electoral landscape where campaigns are fought on constructive policy manifestos, authentic voter engagement, and rapid response to grassroots civic grievances.',
+    imageUrl: 'https://images.unsplash.com/photo-1551836022-d5d88e9218df?auto=format&fit=crop&w=1200&q=80',
+    badge: 'Long-Term Vision',
+    displayOrder: 3,
+    status: 'active',
+    metaJson: {}
+  },
+  {
+    id: 'about-ai',
+    sectionKey: 'ai_technology',
+    title: 'Advanced Generative AI & Secure Electoral Cloud Architecture',
+    subtitle: 'Powered by Gemini 3.6 Flash and ISO 27001 secure PostgreSQL infrastructure.',
+    content: 'Our proprietary AI models generate localized rally speeches in 12 regional Indian languages, draft tailored candidate manifestos, and monitor social sentiment spikes in real time while maintaining strict DPDP Act 2023 compliance.',
+    imageUrl: 'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=1200&q=80',
+    badge: 'AI & Technology Stack',
+    displayOrder: 4,
+    status: 'active',
+    metaJson: {}
+  },
+  {
+    id: 'about-capabilities',
+    sectionKey: 'core_capabilities',
+    title: 'Core Campaign Capabilities & Command Suites',
+    subtitle: 'Everything your war room needs to dominate polling booths.',
+    content: 'From booth-level turnout tracking and digital voter slip distribution to automated ECI expenditure accounting and opposition research radars.',
+    imageUrl: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=1200&q=80',
+    badge: 'Platform Modules',
+    displayOrder: 5,
+    status: 'active',
+    metaJson: {}
+  },
+  {
+    id: 'about-methodology',
+    sectionKey: 'methodology',
+    title: 'The 4-Wave Campaign Methodology',
+    subtitle: 'A structured, battle-tested roadmap from day 1 to polling day.',
+    content: 'Phase 1: Constituency Baseline Audit & Voter Clustering. Phase 2: Ground Volunteer Mobilization & Panna Pramukh Appointing. Phase 3: High-Velocity Digital Outreach & Rally Execution. Phase 4: Polling Day 3-Wave Turnout Maximization.',
+    imageUrl: 'https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&w=1200&q=80',
+    badge: 'Proven Methodology',
+    displayOrder: 6,
+    status: 'active',
+    metaJson: {}
+  },
+  {
+    id: 'about-values',
+    sectionKey: 'values',
+    title: 'Our Guiding Democratic Values',
+    subtitle: 'Integrity, Data Sovereignty, and Unwavering Electoral Transparency.',
+    content: 'Candidate data sovereignty is absolute. We guarantee zero third-party data monetization, full ECI Model Code of Conduct compliance, and rigorous cryptographic security.',
+    imageUrl: 'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?auto=format&fit=crop&w=1200&q=80',
+    badge: 'Core Principles',
+    displayOrder: 7,
+    status: 'active',
+    metaJson: {}
+  },
+  {
+    id: 'about-milestones',
+    sectionKey: 'milestones',
+    title: 'Milestones & Track Record of Electoral Victories',
+    subtitle: 'Over 450+ successful campaigns managed across Lok Sabha, Vidhan Sabha, and Municipal elections.',
+    content: 'Founded by senior political strategists and AI engineers, our platform has powered historic electoral breakthroughs with average swing voter conversion rates exceeding 18%.',
+    imageUrl: 'https://images.unsplash.com/photo-1507679799987-c73779587ccf?auto=format&fit=crop&w=1200&q=80',
+    badge: 'Milestones',
+    displayOrder: 8,
+    status: 'active',
+    metaJson: {}
+  },
+  {
+    id: 'about-team',
+    sectionKey: 'team',
+    title: 'Leadership & Electoral Strategy Experts',
+    subtitle: 'A multidisciplinary team of veteran campaign directors, data scientists, and security engineers.',
+    content: 'Our advisory board includes former Chief Electoral Officers, Supreme Court constitutional counsels, and top-tier data architects dedicated to ethical campaign technology.',
+    imageUrl: 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=1200&q=80',
+    badge: 'Leadership',
+    displayOrder: 9,
+    status: 'active',
+    metaJson: {}
+  },
+  {
+    id: 'about-cta',
+    sectionKey: 'cta',
+    title: 'Ready to Transform Your Constituency Campaign?',
+    subtitle: 'Deploy your dedicated secure AI war room in under 2 hours.',
+    content: 'Connect with our strategy team for a confidential constituency consultation and live platform demonstration.',
+    imageUrl: 'https://images.unsplash.com/photo-1557804506-669a67965ba0?auto=format&fit=crop&w=1200&q=80',
+    badge: 'Get Started',
+    displayOrder: 10,
+    status: 'active',
+    metaJson: {}
+  }
+];
+
+export function getStoredAbout() {
+  try {
+    const saved = localStorage.getItem(ABOUT_STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch (e) {
+    console.warn('Error reading stored about sections:', e);
+  }
+  return INITIAL_CMS_ABOUT_SECTIONS;
+}
+
+export function saveStoredAbout(sections) {
+  try {
+    localStorage.setItem(ABOUT_STORAGE_KEY, JSON.stringify(sections));
+    window.dispatchEvent(new CustomEvent('campaign_os_about_updated', { detail: sections }));
+  } catch (e) {
+    console.error('Error saving about sections:', e);
+  }
+}
+
+export async function fetchAboutApi(params = {}) {
+  try {
+    const queryStr = params.status ? `?status=${params.status}` : '';
+    const res = await fetch(`/api/cms/about${queryStr}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data) && data.data.length > 0) {
+        saveStoredAbout(data.data);
+        return data.data;
+      }
+    }
+  } catch (e) {
+    console.warn('Could not fetch about sections from API:', e);
+  }
+  return getStoredAbout();
+}
+
+export async function createOrUpdateAboutApi(section) {
+  const current = getStoredAbout();
+  const isEditing = current.some(s => s.id === section.id);
+  const id = section.id || `about-${Date.now()}`;
+  const updatedObj = {
+    ...section,
+    id,
+    displayOrder: parseInt(section.displayOrder || 1, 10),
+    status: section.status || 'active'
+  };
+
+  let updatedList;
+  if (isEditing) {
+    updatedList = current.map(s => s.id === id ? { ...s, ...updatedObj, updatedAt: new Date().toISOString() } : s);
+  } else {
+    updatedList = [...current, { ...updatedObj, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }];
+  }
+
+  saveStoredAbout(updatedList);
+
+  try {
+    await fetch('/api/cms/about', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updatedObj)
+    });
+  } catch (e) {
+    console.warn('Could not sync about section to API:', e);
+  }
+  return updatedList;
+}
+
+export async function deleteAboutApi(id) {
+  const current = getStoredAbout();
+  const filtered = current.filter(s => s.id !== id);
+  saveStoredAbout(filtered);
+
+  try {
+    await fetch(`/api/cms/about/${id}`, { method: 'DELETE' });
+  } catch (e) {
+    console.warn('Could not delete about section on API:', e);
+  }
+  return filtered;
+}
+

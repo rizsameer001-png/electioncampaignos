@@ -22,9 +22,9 @@ export const FIELD_SCOPE_LEVELS = [
   { id: 'Household', name: 'Household', label: 'Household / Event Cluster', level: 11, description: 'Specific family units, apartment blocks, or rally nodes', icon: 'Home' }
 ];
 
-// 2. Expanded Designation Master grouped by Campaign Wing & Hierarchy Tier
+// 2. Expanded Designation Master grouped by Hierarchy Tier & Campaign Wing (24 Designations)
 export const EXPANDED_DESIGNATION_MASTER = [
-  // --- TIER 1: EXECUTIVE & CAMPAIGN COMMAND ---
+  // --- TIER 1: EXECUTIVE COMMAND (4) ---
   {
     id: 'campaign_manager',
     title: 'Campaign Manager',
@@ -34,7 +34,8 @@ export const EXPANDED_DESIGNATION_MASTER = [
     badgeColor: 'bg-blue-100 text-blue-800 border-blue-200',
     description: 'Overall field and strategy co-lead reporting directly to Candidate',
     suggestedScopeLevels: ['PC', 'AC', 'District'],
-    defaultPermissions: ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance', 'view_team_activity', 'manage_booth_coverage', 'manage_roster', 'export_data']
+    defaultPermissions: ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance', 'view_team_activity', 'manage_booth_coverage', 'manage_roster', 'export_data'],
+    aliases: ['campaign director', 'chief campaign manager', 'campaign head']
   },
   {
     id: 'central_campaign_incharge',
@@ -45,7 +46,8 @@ export const EXPANDED_DESIGNATION_MASTER = [
     badgeColor: 'bg-indigo-100 text-indigo-800 border-indigo-200',
     description: 'Constituency central war room & headquarters coordinator',
     suggestedScopeLevels: ['PC', 'AC'],
-    defaultPermissions: ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance', 'view_team_activity', 'manage_roster']
+    defaultPermissions: ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance', 'view_team_activity', 'manage_roster'],
+    aliases: ['central incharge', 'war room incharge', 'campaign incharge', 'central war room coordinator']
   },
   {
     id: 'ground_operations_manager',
@@ -56,7 +58,8 @@ export const EXPANDED_DESIGNATION_MASTER = [
     badgeColor: 'bg-sky-100 text-sky-800 border-sky-200',
     description: 'Ground force deployments, fleet, and logistics command',
     suggestedScopeLevels: ['PC', 'AC', 'Zone'],
-    defaultPermissions: ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance', 'view_team_activity', 'manage_booth_coverage']
+    defaultPermissions: ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance', 'view_team_activity', 'manage_booth_coverage'],
+    aliases: ['ground ops manager', 'operations manager', 'field operations manager']
   },
   {
     id: 'senior_campaign_strategist',
@@ -67,10 +70,11 @@ export const EXPANDED_DESIGNATION_MASTER = [
     badgeColor: 'bg-purple-100 text-purple-800 border-purple-200',
     description: 'Narrative, polling intelligence, and high-level campaign advisor',
     suggestedScopeLevels: ['PC', 'AC'],
-    defaultPermissions: ['view_team', 'monitor_performance', 'export_data']
+    defaultPermissions: ['view_team', 'monitor_performance', 'export_data'],
+    aliases: ['campaign strategist', 'chief strategist', 'senior strategist']
   },
 
-  // --- TIER 2: CONSTITUENCY & ZONAL COORDINATION ---
+  // --- TIER 2: COORDINATION & GOVERNANCE (6) ---
   {
     id: 'constituency_coordinator',
     title: 'Constituency Coordinator',
@@ -80,7 +84,8 @@ export const EXPANDED_DESIGNATION_MASTER = [
     badgeColor: 'bg-teal-100 text-teal-800 border-teal-200',
     description: 'Liaison across assembly segments and core organizational wings',
     suggestedScopeLevels: ['PC', 'AC'],
-    defaultPermissions: ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance', 'view_team_activity']
+    defaultPermissions: ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance', 'view_team_activity'],
+    aliases: ['assembly coordinator', 'pc coordinator', 'constituency incharge']
   },
   {
     id: 'zone_coordinator',
@@ -91,7 +96,8 @@ export const EXPANDED_DESIGNATION_MASTER = [
     badgeColor: 'bg-cyan-100 text-cyan-800 border-cyan-200',
     description: 'Oversees multi-ward zone operations and booth clusters',
     suggestedScopeLevels: ['Zone', 'Mandal'],
-    defaultPermissions: ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance', 'view_team_activity']
+    defaultPermissions: ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance', 'view_team_activity'],
+    aliases: ['zonal coordinator', 'zonal incharge', 'zone incharge']
   },
   {
     id: 'area_coordinator',
@@ -102,7 +108,8 @@ export const EXPANDED_DESIGNATION_MASTER = [
     badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
     description: 'Locality and neighborhood supervisor',
     suggestedScopeLevels: ['Area', 'Ward'],
-    defaultPermissions: ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance']
+    defaultPermissions: ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance'],
+    aliases: ['locality coordinator', 'mohalla incharge', 'area supervisor']
   },
   {
     id: 'ward_coordinator',
@@ -113,7 +120,8 @@ export const EXPANDED_DESIGNATION_MASTER = [
     badgeColor: 'bg-green-100 text-green-800 border-green-200',
     description: 'Municipal ward incharge managing assigned booths and canvassers',
     suggestedScopeLevels: ['Ward'],
-    defaultPermissions: ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance', 'manage_booth_coverage']
+    defaultPermissions: ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance', 'manage_booth_coverage'],
+    aliases: ['ward incharge', 'ward operations lead', 'ward head', 'mandal / ward coordinator']
   },
   {
     id: 'mandal_coordinator',
@@ -124,7 +132,8 @@ export const EXPANDED_DESIGNATION_MASTER = [
     badgeColor: 'bg-lime-100 text-lime-800 border-lime-200',
     description: 'Mandal unit incharge connecting mandal karyakartas to AC command',
     suggestedScopeLevels: ['Mandal', 'Sector'],
-    defaultPermissions: ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance']
+    defaultPermissions: ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance'],
+    aliases: ['mandal coordinator', 'mandal karyakarta', 'mandal president', 'mandal incharge']
   },
   {
     id: 'sector_coordinator',
@@ -135,10 +144,11 @@ export const EXPANDED_DESIGNATION_MASTER = [
     badgeColor: 'bg-amber-100 text-amber-800 border-amber-200',
     description: 'Coordinates 10-15 polling stations and sector-level activities',
     suggestedScopeLevels: ['Sector', 'Ward'],
-    defaultPermissions: ['view_team', 'assign_tasks', 'monitor_performance']
+    defaultPermissions: ['view_team', 'assign_tasks', 'monitor_performance'],
+    aliases: ['sector coordinator', 'sector karyakarta', 'sector incharge', 'cluster coordinator']
   },
 
-  // --- TIER 3: BOOTH & GRASSROOTS COMMAND ---
+  // --- TIER 3: BOOTH & WING LEADERSHIP (7) ---
   {
     id: 'booth_pramukh',
     title: 'Booth Pramukh / Captain',
@@ -148,65 +158,9 @@ export const EXPANDED_DESIGNATION_MASTER = [
     badgeColor: 'bg-orange-100 text-orange-800 border-orange-200',
     description: 'Sole incharge of polling booth, voter turnout, and panna pramukhs',
     suggestedScopeLevels: ['Booth'],
-    defaultPermissions: ['view_team', 'assign_tasks', 'voter_slips', 'booth_turnout', 'panna_monitoring']
+    defaultPermissions: ['view_team', 'assign_tasks', 'voter_slips', 'booth_turnout', 'panna_monitoring'],
+    aliases: ['booth pramukh', 'booth captain', 'booth incharge', 'booth lead', 'polling booth captain']
   },
-  {
-    id: 'panna_pramukh',
-    title: 'Panna Pramukh / Karyakarta',
-    category: 'Booth & Field Command',
-    tierLevel: 4,
-    defaultRole: 'volunteer',
-    badgeColor: 'bg-rose-100 text-rose-800 border-rose-200',
-    description: 'Responsible for 1 page of voter list (30-40 voters / 10-12 families)',
-    suggestedScopeLevels: ['Panna', 'Booth'],
-    defaultPermissions: ['voter_slips', 'door_canvassing', 'turnout_marking']
-  },
-  {
-    id: 'ground_canvasser',
-    title: 'Ground Canvasser',
-    category: 'Booth & Field Command',
-    tierLevel: 4,
-    defaultRole: 'volunteer',
-    badgeColor: 'bg-yellow-100 text-yellow-800 border-yellow-200',
-    description: 'Direct voter engagement, literature distribution, and feedback gathering',
-    suggestedScopeLevels: ['Booth', 'Ward', 'Area'],
-    defaultPermissions: ['door_canvassing', 'voter_slips', 'submit_feedback']
-  },
-  {
-    id: 'jansampark_karyakarta',
-    title: 'Jansampark Karyakarta',
-    category: 'Booth & Field Command',
-    tierLevel: 4,
-    defaultRole: 'volunteer',
-    badgeColor: 'bg-amber-100 text-amber-900 border-amber-200',
-    description: 'Grassroots mass-outreach, door-to-door public relations karyakarta',
-    suggestedScopeLevels: ['Ward', 'Area', 'Booth'],
-    defaultPermissions: ['door_canvassing', 'submit_feedback']
-  },
-  {
-    id: 'field_volunteer',
-    title: 'Field Volunteer',
-    category: 'Booth & Field Command',
-    tierLevel: 4,
-    defaultRole: 'volunteer',
-    badgeColor: 'bg-slate-100 text-slate-800 border-slate-200',
-    description: 'General campaign field operative assisting booth and rally efforts',
-    suggestedScopeLevels: ['Booth', 'Ward'],
-    defaultPermissions: ['door_canvassing', 'submit_feedback']
-  },
-  {
-    id: 'booth_volunteer',
-    title: 'Booth Volunteer',
-    category: 'Booth & Field Command',
-    tierLevel: 4,
-    defaultRole: 'volunteer',
-    badgeColor: 'bg-slate-100 text-slate-700 border-slate-200',
-    description: 'Assists booth captain with voter slip distribution and queue assistance',
-    suggestedScopeLevels: ['Booth'],
-    defaultPermissions: ['voter_slips', 'door_canvassing']
-  },
-
-  // --- TIER 4: SPECIALIZED OUTREACH & AUXILIARY WINGS ---
   {
     id: 'youth_lead',
     title: 'Youth Mobilization Lead / Youth Volunteer',
@@ -216,7 +170,8 @@ export const EXPANDED_DESIGNATION_MASTER = [
     badgeColor: 'bg-blue-100 text-blue-900 border-blue-300',
     description: 'Colleges, first-time voters, sports clubs, and youth rally lead',
     suggestedScopeLevels: ['PC', 'AC', 'Zone', 'Ward'],
-    defaultPermissions: ['view_team', 'assign_tasks', 'youth_mobilization', 'door_canvassing']
+    defaultPermissions: ['view_team', 'assign_tasks', 'youth_mobilization', 'door_canvassing'],
+    aliases: ['youth mobilization lead', 'youth volunteer', 'youth wing lead', 'youth president', 'youth coordinator']
   },
   {
     id: 'women_outreach_coordinator',
@@ -227,18 +182,8 @@ export const EXPANDED_DESIGNATION_MASTER = [
     badgeColor: 'bg-pink-100 text-pink-800 border-pink-200',
     description: 'Self-help groups (SHG), women rallies, and domestic voter outreach',
     suggestedScopeLevels: ['PC', 'AC', 'Ward'],
-    defaultPermissions: ['view_team', 'assign_tasks', 'door_canvassing', 'submit_feedback']
-  },
-  {
-    id: 'community_outreach_volunteer',
-    title: 'Community / Religious / Samajik Outreach Volunteer',
-    category: 'Specialized Wings',
-    tierLevel: 4,
-    defaultRole: 'volunteer',
-    badgeColor: 'bg-violet-100 text-violet-800 border-violet-200',
-    description: 'Community groups, trade associations, and civic bodies liaison',
-    suggestedScopeLevels: ['Area', 'Ward', 'Zone'],
-    defaultPermissions: ['door_canvassing', 'submit_feedback']
+    defaultPermissions: ['view_team', 'assign_tasks', 'door_canvassing', 'submit_feedback'],
+    aliases: ['women outreach coordinator', 'women volunteer', 'mahila morcha incharge', 'mahila coordinator', 'women wing lead']
   },
   {
     id: 'social_media_digital_lead',
@@ -249,7 +194,8 @@ export const EXPANDED_DESIGNATION_MASTER = [
     badgeColor: 'bg-fuchsia-100 text-fuchsia-800 border-fuchsia-200',
     description: 'WhatsApp groups broadcast, localized digital media, and video assets',
     suggestedScopeLevels: ['PC', 'AC'],
-    defaultPermissions: ['digital_broadcast', 'view_team', 'submit_feedback']
+    defaultPermissions: ['digital_broadcast', 'view_team', 'submit_feedback'],
+    aliases: ['social media lead', 'digital outreach lead', 'it cell lead', 'digital volunteer', 'social media & digital karyakarta', 'digital karyakarta']
   },
   {
     id: 'data_poll_analyst',
@@ -260,7 +206,8 @@ export const EXPANDED_DESIGNATION_MASTER = [
     badgeColor: 'bg-cyan-100 text-cyan-900 border-cyan-300',
     description: 'Voter turnout calculations, swing booth analysis, and survey math',
     suggestedScopeLevels: ['PC', 'AC'],
-    defaultPermissions: ['view_team', 'monitor_performance', 'export_data']
+    defaultPermissions: ['view_team', 'monitor_performance', 'export_data'],
+    aliases: ['poll analyst', 'data & analytics volunteer', 'data analyst', 'voter intelligence analyst']
   },
   {
     id: 'voter_turnout_incharge',
@@ -271,18 +218,8 @@ export const EXPANDED_DESIGNATION_MASTER = [
     badgeColor: 'bg-emerald-100 text-emerald-900 border-emerald-300',
     description: '100% voter slip distribution and D-Day voting turnout tracking',
     suggestedScopeLevels: ['Ward', 'Zone', 'AC'],
-    defaultPermissions: ['voter_slips', 'manage_booth_coverage', 'booth_turnout']
-  },
-  {
-    id: 'survey_telecalling_agent',
-    title: 'Survey & Tele-calling Incharge / Agent',
-    category: 'Specialized Wings',
-    tierLevel: 4,
-    defaultRole: 'volunteer',
-    badgeColor: 'bg-stone-100 text-stone-800 border-stone-200',
-    description: 'Conducts outbound candidate voter calls, grievance & issue logging',
-    suggestedScopeLevels: ['AC', 'PC'],
-    defaultPermissions: ['tele_calling', 'submit_feedback']
+    defaultPermissions: ['voter_slips', 'manage_booth_coverage', 'booth_turnout'],
+    aliases: ['voter turnout incharge', 'slip distribution incharge', 'voter slip distribution lead', 'turnout manager']
   },
   {
     id: 'event_rally_coordinator',
@@ -293,44 +230,145 @@ export const EXPANDED_DESIGNATION_MASTER = [
     badgeColor: 'bg-amber-100 text-amber-800 border-amber-300',
     description: 'Manages candidate padayatras, street sabhas, and stage logistics',
     suggestedScopeLevels: ['PC', 'AC', 'Ward'],
-    defaultPermissions: ['event_management', 'view_team', 'assign_tasks']
+    defaultPermissions: ['event_management', 'view_team', 'assign_tasks'],
+    aliases: ['event coordinator', 'rally coordinator', 'padayatra manager', 'rally management coordinator']
+  },
+
+  // --- TIER 4: GRASSROOTS CADRE & GROUND VOLUNTEERS (7) ---
+  {
+    id: 'panna_pramukh',
+    title: 'Panna Pramukh / Karyakarta',
+    category: 'Booth & Field Command',
+    tierLevel: 4,
+    defaultRole: 'volunteer',
+    badgeColor: 'bg-rose-100 text-rose-800 border-rose-200',
+    description: 'Responsible for 1 page of voter list (30-40 voters / 10-12 families)',
+    suggestedScopeLevels: ['Panna', 'Booth'],
+    defaultPermissions: ['voter_slips', 'door_canvassing', 'turnout_marking'],
+    aliases: ['panna pramukh', 'panna karyakarta', 'page incharge', 'page karyakarta']
   },
   {
-    id: 'legal_mcc_watch_lead',
-    title: 'Legal & Election Code (MCC) Watch Lead',
+    id: 'ground_canvasser',
+    title: 'Ground Canvasser',
+    category: 'Booth & Field Command',
+    tierLevel: 4,
+    defaultRole: 'volunteer',
+    badgeColor: 'bg-yellow-100 text-yellow-800 border-yellow-200',
+    description: 'Direct voter engagement, literature distribution, and feedback gathering',
+    suggestedScopeLevels: ['Booth', 'Ward', 'Area'],
+    defaultPermissions: ['door_canvassing', 'voter_slips', 'submit_feedback'],
+    aliases: ['door to door canvasser', 'field canvasser', 'canvasser', 'ground worker']
+  },
+  {
+    id: 'jansampark_karyakarta',
+    title: 'Jansampark Karyakarta',
+    category: 'Booth & Field Command',
+    tierLevel: 4,
+    defaultRole: 'volunteer',
+    badgeColor: 'bg-amber-100 text-amber-900 border-amber-200',
+    description: 'Grassroots mass-outreach, door-to-door public relations karyakarta',
+    suggestedScopeLevels: ['Ward', 'Area', 'Booth'],
+    defaultPermissions: ['door_canvassing', 'submit_feedback'],
+    aliases: ['jansampark karyakarta', 'public relations karyakarta', 'mass outreach volunteer']
+  },
+  {
+    id: 'field_volunteer',
+    title: 'Field Volunteer',
+    category: 'Booth & Field Command',
+    tierLevel: 4,
+    defaultRole: 'volunteer',
+    badgeColor: 'bg-slate-100 text-slate-800 border-slate-200',
+    description: 'General campaign field operative assisting booth and rally efforts',
+    suggestedScopeLevels: ['Booth', 'Ward'],
+    defaultPermissions: ['door_canvassing', 'submit_feedback'],
+    aliases: ['volunteer', 'field volunteer & canvasser', 'campaign volunteer', 'ground volunteer']
+  },
+  {
+    id: 'booth_volunteer',
+    title: 'Booth Volunteer',
+    category: 'Booth & Field Command',
+    tierLevel: 4,
+    defaultRole: 'volunteer',
+    badgeColor: 'bg-slate-100 text-slate-700 border-slate-200',
+    description: 'Assists booth captain with voter slip distribution and queue assistance',
+    suggestedScopeLevels: ['Booth'],
+    defaultPermissions: ['voter_slips', 'door_canvassing'],
+    aliases: ['polling booth volunteer', 'queue volunteer', 'station assistant']
+  },
+  {
+    id: 'community_outreach_volunteer',
+    title: 'Community / Religious / Samajik Outreach Volunteer',
     category: 'Specialized Wings',
-    tierLevel: 2,
-    defaultRole: 'coordinator',
-    badgeColor: 'bg-red-100 text-red-900 border-red-300',
-    description: 'Model Code of Conduct monitoring, permission filing, legal alerts',
-    suggestedScopeLevels: ['PC', 'AC'],
-    defaultPermissions: ['view_team', 'legal_monitoring', 'export_data']
+    tierLevel: 4,
+    defaultRole: 'volunteer',
+    badgeColor: 'bg-violet-100 text-violet-800 border-violet-200',
+    description: 'Community groups, trade associations, and civic bodies liaison',
+    suggestedScopeLevels: ['Area', 'Ward', 'Zone'],
+    defaultPermissions: ['door_canvassing', 'submit_feedback'],
+    aliases: ['samajik outreach volunteer', 'religious outreach volunteer', 'community volunteer', 'community liaison']
+  },
+  {
+    id: 'survey_telecalling_agent',
+    title: 'Survey & Tele-calling Incharge / Agent',
+    category: 'Specialized Wings',
+    tierLevel: 4,
+    defaultRole: 'volunteer',
+    badgeColor: 'bg-stone-100 text-stone-800 border-stone-200',
+    description: 'Conducts outbound candidate voter calls, grievance & issue logging',
+    suggestedScopeLevels: ['AC', 'PC'],
+    defaultPermissions: ['tele_calling', 'submit_feedback'],
+    aliases: ['telecalling agent', 'survey agent', 'call center volunteer', 'telecaller', 'tele-calling incharge', 'survey incharge']
   }
 ];
 
-// Helper to look up designation details
+// Tier Classification Metadata
+export const CAMPAIGN_TIERS = [
+  { level: 1, name: 'Tier 1: Executive Command', shortName: 'Tier 1', count: 4, color: 'text-blue-700 bg-blue-50 border-blue-200' },
+  { level: 2, name: 'Tier 2: Coordination & Governance', shortName: 'Tier 2', count: 6, color: 'text-teal-700 bg-teal-50 border-teal-200' },
+  { level: 3, name: 'Tier 3: Booth & Wing Leadership', shortName: 'Tier 3', count: 7, color: 'text-orange-700 bg-orange-50 border-orange-200' },
+  { level: 4, name: 'Tier 4: Grassroots Cadre & Ground Volunteers', shortName: 'Tier 4', count: 7, color: 'text-slate-700 bg-slate-50 border-slate-200' }
+];
+
+// Helper to look up designation details with strict and alias matching
 export const getDesignationDetails = (designationTitle) => {
   if (!designationTitle) return null;
-  const normalized = designationTitle.toLowerCase().trim();
-  return (
-    EXPANDED_DESIGNATION_MASTER.find(
-      (d) =>
-        d.title.toLowerCase() === normalized ||
-        d.id.toLowerCase() === normalized ||
-        d.title.toLowerCase().includes(normalized) ||
-        normalized.includes(d.title.toLowerCase())
-    ) || {
-      id: 'custom_role',
-      title: designationTitle,
-      category: 'General Field',
-      tierLevel: 3,
-      defaultRole: 'volunteer',
-      badgeColor: 'bg-slate-100 text-slate-700 border-slate-200',
-      description: 'Custom campaign personnel designation',
-      suggestedScopeLevels: ['Ward', 'Booth'],
-      defaultPermissions: ['door_canvassing', 'submit_feedback']
-    }
+  const raw = String(designationTitle).trim();
+  if (!raw) return null;
+  const normalized = raw.toLowerCase().replace(/[\s\-_/]+/g, ' ').trim();
+
+  // 1. Exact match by title or id
+  const exact = EXPANDED_DESIGNATION_MASTER.find(
+    (d) => d.title.toLowerCase() === raw.toLowerCase() || d.id.toLowerCase() === raw.toLowerCase()
   );
+  if (exact) return exact;
+
+  // 2. Normalized title match
+  const normMatch = EXPANDED_DESIGNATION_MASTER.find(
+    (d) => d.title.toLowerCase().replace(/[\s\-_/]+/g, ' ').trim() === normalized
+  );
+  if (normMatch) return normMatch;
+
+  // 3. Match against aliases
+  const aliasMatch = EXPANDED_DESIGNATION_MASTER.find(
+    (d) => Array.isArray(d.aliases) && d.aliases.some(a => a.toLowerCase() === raw.toLowerCase() || a.toLowerCase().replace(/[\s\-_/]+/g, ' ').trim() === normalized)
+  );
+  if (aliasMatch) return aliasMatch;
+
+  // 4. Split title parts match (e.g. "Booth Pramukh" matching "Booth Pramukh / Captain")
+  const partMatch = EXPANDED_DESIGNATION_MASTER.find((d) => {
+    const parts = d.title.split('/').map(p => p.trim().toLowerCase());
+    return parts.includes(raw.toLowerCase()) || parts.some(p => p.replace(/[\s\-_/]+/g, ' ').trim() === normalized);
+  });
+  if (partMatch) return partMatch;
+
+  // 5. Containment check
+  const subMatch = EXPANDED_DESIGNATION_MASTER.find((d) => {
+    const dLower = d.title.toLowerCase();
+    return dLower.includes(raw.toLowerCase()) || raw.toLowerCase().includes(dLower);
+  });
+  if (subMatch) return subMatch;
+
+  return null;
 };
 
 // 3. Structured Nested Territory Master: PC -> AC -> Booth

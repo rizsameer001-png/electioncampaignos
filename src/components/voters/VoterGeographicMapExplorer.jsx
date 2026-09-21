@@ -33,7 +33,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 export default function VoterGeographicMapExplorer({
   onApplyFilter = () => {},
   onTriggerExport = () => {},
-  selectedConstituency = 'Varanasi',
+  selectedConstituency = '',
   selectedAssembly = 'All',
   selectedBooth = 'All'
 }) {
@@ -42,7 +42,7 @@ export default function VoterGeographicMapExplorer({
   const authStatus = canUserExportVoters(userRole);
 
   // Hierarchical Filter State
-  const [selectedPc, setSelectedPc] = useState('Varanasi Lok Sabha (PC-77)');
+  const [selectedPc, setSelectedPc] = useState('');
   const [activeAc, setActiveAc] = useState(selectedAssembly !== 'All' ? selectedAssembly : 'All');
   const [activeWard, setActiveWard] = useState('All');
   const [activeBooth, setActiveBooth] = useState(selectedBooth !== 'All' ? selectedBooth : 'All');
@@ -82,10 +82,15 @@ export default function VoterGeographicMapExplorer({
     setLoadingMapData(true);
     try {
       const [hier, mapData] = await Promise.all([
-        fetchVoterHierarchySummary(selectedConstituency || 'Varanasi'),
-        fetchVotersMapIntelligence({ constituency: selectedConstituency || 'Varanasi', ac: activeAc })
+        fetchVoterHierarchySummary(selectedConstituency || '').catch(() => null),
+        fetchVotersMapIntelligence({ constituency: selectedConstituency || '', ac: activeAc }).catch(() => null)
       ]);
-      if (hier) setHierarchyData(hier);
+      if (hier) {
+        setHierarchyData(hier);
+        if (!selectedPc && hier.parliamentaryConstituency) {
+          setSelectedPc(hier.parliamentaryConstituency);
+        }
+      }
       if (mapData) setMapIntelligence(mapData);
     } catch (e) {
       console.warn('Hierarchy/Map fetch error:', e);
@@ -114,7 +119,7 @@ export default function VoterGeographicMapExplorer({
         d.name.toLowerCase().includes(activeAc.toLowerCase()) ||
         activeAc.toLowerCase().includes(d.name.toLowerCase()) ||
         d.code.toLowerCase().includes(activeAc.toLowerCase())
-    ) || districts[0];
+    ) || null;
   }, [districts, activeAc]);
 
   // Polling Booths dataset for the map (Live PostgreSQL Priority)
@@ -129,33 +134,21 @@ export default function VoterGeographicMapExplorer({
         ward: b.ward,
         x: b.x || (150 + ((idx * 67) % 320)),
         y: b.y || (130 + ((idx * 53) % 360)),
-        voters: b.registeredVoters || b.totalElectors || 120,
-        totalElectors: b.totalElectors,
-        supporters: b.supporters || Math.round((b.registeredVoters || 100) * 0.65),
-        undecided: b.undecided || Math.round((b.registeredVoters || 100) * 0.30),
-        opposition: b.opposition || Math.round((b.registeredVoters || 100) * 0.05),
-        density: b.density || 'High',
+        voters: b.registeredVoters || b.totalElectors || 0,
+        totalElectors: b.totalElectors || 0,
+        supporters: b.supporters || 0,
+        undecided: b.undecided || 0,
+        opposition: b.opposition || 0,
+        density: b.density || 'Normal',
         status: b.isSensitive ? 'Sensitive' : (b.isModel ? 'Model' : 'Normal'),
-        bloName: b.bloName,
-        bloMobile: b.bloMobile,
+        bloName: b.bloName || '',
+        bloMobile: b.bloMobile || '',
         latitude: b.latitude,
         longitude: b.longitude
       }));
     }
 
-    const defaultBooths = [
-      { id: 'VNS-BTH-01', number: 1, name: 'Booth #1 - Govt Inter College', ac: 'Varanasi North', ward: 'Ward #12 Sigra', x: 290, y: 140, voters: 110, supporters: 68, undecided: 38, opposition: 4, density: 'Very High', status: 'Normal' },
-      { id: 'VNS-BTH-07', number: 7, name: 'Booth #7 - Nadesar Primary School', ac: 'Varanasi North', ward: 'Ward #15 Nadesar', x: 330, y: 160, voters: 125, supporters: 82, undecided: 39, opposition: 4, density: 'High', status: 'Critical' },
-      { id: 'VNS-BTH-14', number: 14, name: 'Booth #14 - Dashaswamedh Ghat School', ac: 'Varanasi South', ward: 'Ward #14 Dashaswamedh', x: 270, y: 260, voters: 145, supporters: 98, undecided: 42, opposition: 5, density: 'Very High', status: 'Normal' },
-      { id: 'VNS-BTH-18', number: 18, name: 'Booth #18 - Bengali Tola Inter College', ac: 'Varanasi South', ward: 'Ward #08 Godowlia', x: 295, y: 285, voters: 130, supporters: 79, undecided: 48, opposition: 3, density: 'Very High', status: 'Sensitive' },
-      { id: 'VNS-BTH-22', number: 22, name: 'Booth #22 - Lanka Commerce Center', ac: 'Varanasi Cantt', ward: 'Ward #22 Lanka', x: 190, y: 290, voters: 118, supporters: 62, undecided: 52, opposition: 4, density: 'High', status: 'Normal' },
-      { id: 'VNS-BTH-42', number: 42, name: 'Booth #42 - BHU Campus School', ac: 'Varanasi Cantt', ward: 'Ward #31 Cantt', x: 160, y: 250, voters: 152, supporters: 94, undecided: 53, opposition: 5, density: 'High', status: 'Normal' },
-      { id: 'VNS-BTH-55', number: 55, name: 'Booth #55 - Rohaniya Mandi Complex', ac: 'Rohaniya', ward: 'Ward #36 Shivpur', x: 130, y: 410, voters: 135, supporters: 71, undecided: 59, opposition: 5, density: 'Medium', status: 'Normal' },
-      { id: 'VNS-BTH-68', number: 68, name: 'Booth #68 - Sevapuri Block Office', ac: 'Sevapuri', ward: 'Ward #48 Pandeypur', x: 380, y: 450, voters: 105, supporters: 58, undecided: 44, opposition: 3, density: 'Medium', status: 'Normal' }
-    ];
-
-    if (activeAc === 'All') return defaultBooths;
-    return defaultBooths.filter(b => b.ac.toLowerCase().includes(activeAc.toLowerCase()) || activeAc.toLowerCase().includes(b.ac.toLowerCase()));
+    return [];
   }, [mapIntelligence, activeAc]);
 
   // Aggregate stats based on active boundaries
@@ -165,7 +158,7 @@ export default function VoterGeographicMapExplorer({
         name: currentDistrict.name,
         code: currentDistrict.code,
         type: currentDistrict.type,
-        totalElectors: currentDistrict.registeredElectors || 398200,
+        totalElectors: currentDistrict.registeredElectors || 0,
         areaSqKm: currentDistrict.areaSqKm,
         densityPerKm: currentDistrict.voterDensityPerSqKm,
         densityTier: currentDistrict.densityTier,
@@ -176,24 +169,24 @@ export default function VoterGeographicMapExplorer({
       };
     }
     return {
-      name: selectedPc,
-      code: 'PC-77',
-      type: 'Parliamentary Constituency',
-      totalElectors: hierarchyData?.totalVoters ? `${hierarchyData.totalVoters} Sampled (1.98M Total)` : '1,984,200',
-      areaSqKm: 1535.2,
-      densityPerKm: 1292,
-      densityTier: 'High Composite',
-      turnoutLikelihood: 68.9,
-      totalBooths: hierarchyData?.totalBooths || 1850,
+      name: selectedPc || selectedConstituency || 'All Constituencies',
+      code: '',
+      type: 'Constituency',
+      totalElectors: hierarchyData?.totalVoters ?? (mapIntelligence?.summary?.totalVoters || 0),
+      areaSqKm: 0,
+      densityPerKm: 0,
+      densityTier: 'Normal',
+      turnoutLikelihood: 0,
+      totalBooths: hierarchyData?.totalBooths || (mapIntelligence?.booths?.length || 0),
       keyDemographics: {
-        youthPct: 42,
-        workingClassPct: 48,
-        seniorPct: 10,
-        dominantGroup: 'Weavers, Traders, Service Class & Rural Farmers'
+        youthPct: 0,
+        workingClassPct: 0,
+        seniorPct: 0,
+        dominantGroup: 'Constituents'
       },
-      topCivicIssues: ['Handloom Power Subsidies', 'Ghat Cleanliness', 'Rural Road Connectivity', 'BHU Health Facility Access']
+      topCivicIssues: []
     };
-  }, [currentDistrict, selectedPc, hierarchyData]);
+  }, [currentDistrict, selectedPc, selectedConstituency, hierarchyData, mapIntelligence]);
 
   // Helper for polygon SVG path
   const getPolygonPath = (coords) => {

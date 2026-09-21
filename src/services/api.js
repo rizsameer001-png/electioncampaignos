@@ -460,11 +460,33 @@ export async function loginApi({ email, password, requestedRole }) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password, requestedRole })
   });
-  const data = await res.json();
-  if (!res.ok || !data.success) {
-    throw new Error(data.error || 'Authentication failed. Please check your credentials.');
+  
+  const text = await res.text();
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch (_) {
+    console.warn('loginApi response text was not valid JSON:', text ? text.slice(0, 200) : 'empty');
   }
-  return data;
+
+  if (data) {
+    if (!data.success) {
+      throw new Error(data.error || 'Authentication failed. Please check your credentials.');
+    }
+    return data;
+  }
+
+  if (!res.ok) {
+    if (res.status === 403) {
+      if (text && (text.includes('rejected') || text.includes('REJECTED'))) {
+        throw new Error('Your candidate registration was rejected by SuperAdmin HQ. Login access is disabled. Please contact the platform administrator.');
+      }
+      throw new Error('Candidate Approval Pending — Your registration is pending Super Admin approval. You will receive an email after approval.');
+    }
+    throw new Error(`Authentication server error (${res.status}). Please verify server status.`);
+  }
+
+  throw new Error('Received an unexpected invalid response from authentication server.');
 }
 
 export async function getCurrentUserApi(token) {
@@ -476,7 +498,18 @@ export async function getCurrentUserApi(token) {
     method: 'GET',
     headers
   });
-  const data = await res.json();
+  
+  const text = await res.text();
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    if (!res.ok) {
+      throw new Error(`Session validation error (${res.status}).`);
+    }
+    throw new Error('Invalid session response from server.');
+  }
+
   if (!res.ok || !data.success) {
     throw new Error(data.error || 'Session expired or unauthorized');
   }

@@ -90,14 +90,8 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
     try {
       // 1. Query user from PostgreSQL users table by email or phone
       const dbRes = await pool.query(
-        `SELECT u.*, 
-                cp.id as cand_profile_id, 
-                cp.name as cand_profile_name, 
-                cp.constituency_name as cand_constituency_name, 
-                cp.constituency_id as cand_constituency_id
-         FROM users u
-         LEFT JOIN candidate_profiles cp ON (cp.user_id = CAST(u.id AS TEXT) OR cp.id = CAST(u.id AS TEXT) OR (u.user_code IS NOT NULL AND cp.id = u.user_code) OR (cp.contact->>'email' IS NOT NULL AND LOWER(cp.contact->>'email') = LOWER(u.email)))
-         WHERE LOWER(u.email) = LOWER($1) OR (u.phone IS NOT NULL AND u.phone = $1)
+        `SELECT * FROM users
+         WHERE LOWER(email) = LOWER($1) OR (phone IS NOT NULL AND phone = $1)
          LIMIT 1;`,
         [cleanEmail]
       );
@@ -106,12 +100,30 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         return res.status(401).json({
           success: false,
           error: requestedRole === 'candidate'
-            ? `No candidate account found for "${cleanEmail}". Please check your email or contact the campaign administrator.`
+            ? `No candidate account found for "${cleanEmail}". Please check your email address or contact the campaign administrator.`
             : `Invalid email or password.`
         });
       }
 
       const user = dbRes.rows[0];
+
+      // Safely attach candidate profile info if applicable
+      if (user.role === 'candidate') {
+        try {
+          const cpRes = await pool.query(
+            `SELECT id as cand_profile_id, name as cand_profile_name, constituency_name as cand_constituency_name, constituency_id as cand_constituency_id
+             FROM candidate_profiles
+             WHERE user_id = CAST($1 AS TEXT) OR id = CAST($1 AS TEXT) OR (id IS NOT NULL AND id = $2)
+             LIMIT 1;`,
+            [user.id, user.user_code || '']
+          );
+          if (cpRes.rows && cpRes.rows[0]) {
+            Object.assign(user, cpRes.rows[0]);
+          }
+        } catch (_) {
+          // Ignore optional candidate profile lookup failures
+        }
+      }
 
       // 2. Enforce Account Status checks - Mandatory SuperAdmin approval for Candidates
       const rawUserStatus = (user.status || '').toLowerCase().trim();
@@ -122,38 +134,40 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         rawUserStatus.includes('pending')
       );
 
+      const PENDING_CANDIDATE_MSG = 'Candidate Approval Pending — Your registration is pending Super Admin approval. You will receive an email after approval.';
+
       if (user.role === 'candidate' && isPendingStatus) {
-        return res.status(403).json({
+        return res.status(200).json({
           success: false,
-          error: 'Your registration is pending SuperAdmin verification.',
-          code: 'CANDIDATE_APPROVAL_PENDING'
-        });
-      }
-      if (isPendingStatus) {
-        return res.status(403).json({
-          success: false,
-          error: 'Your registration is pending SuperAdmin verification.',
+          error: PENDING_CANDIDATE_MSG,
           code: 'CANDIDATE_APPROVAL_PENDING'
         });
       }
       if (rawUserStatus === 'rejected') {
-        return res.status(403).json({
+        return res.status(200).json({
           success: false,
           error: 'Your candidate registration was rejected by SuperAdmin HQ. Login access is disabled. Please contact the platform administrator.',
           code: 'CANDIDATE_REJECTED'
         });
       }
       if (rawUserStatus === 'suspended' || rawUserStatus === 'banned') {
-        return res.status(403).json({
+        return res.status(200).json({
           success: false,
           error: 'Account suspended or restricted by platform administrator.',
           code: 'ACCOUNT_SUSPENDED'
         });
       }
-      if (user.role === 'candidate' && rawUserStatus !== 'active' && rawUserStatus !== 'approved') {
-        return res.status(403).json({
+      if (isPendingStatus) {
+        return res.status(200).json({
           success: false,
-          error: 'Your registration is pending SuperAdmin verification.',
+          error: PENDING_CANDIDATE_MSG,
+          code: 'CANDIDATE_APPROVAL_PENDING'
+        });
+      }
+      if (user.role === 'candidate' && rawUserStatus !== 'active' && rawUserStatus !== 'approved') {
+        return res.status(200).json({
+          success: false,
+          error: PENDING_CANDIDATE_MSG,
           code: 'CANDIDATE_APPROVAL_PENDING'
         });
       }
@@ -170,6 +184,14 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
             const candAppStatus = (candRec.approval_status || '').toLowerCase().trim();
             const candProfStatus = (candRec.profile_status || '').toLowerCase().trim();
 
+            if (candAppStatus === 'rejected' || candProfStatus === 'rejected') {
+              return res.status(200).json({
+                success: false,
+                error: 'Your candidate registration was rejected by SuperAdmin HQ. Login access is disabled.',
+                code: 'CANDIDATE_REJECTED'
+              });
+            }
+
             if (
               candAppStatus === 'pending' ||
               candAppStatus === 'pending_approval' ||
@@ -180,17 +202,10 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
               candProfStatus.includes('pending') ||
               (candAppStatus !== 'approved' && candProfStatus !== 'active')
             ) {
-              return res.status(403).json({
+              return res.status(200).json({
                 success: false,
-                error: 'Your registration is pending SuperAdmin verification.',
+                error: PENDING_CANDIDATE_MSG,
                 code: 'CANDIDATE_APPROVAL_PENDING'
-              });
-            }
-            if (candAppStatus === 'rejected' || candProfStatus === 'rejected') {
-              return res.status(403).json({
-                success: false,
-                error: 'Your candidate registration was rejected by SuperAdmin HQ. Login access is disabled.',
-                code: 'CANDIDATE_REJECTED'
               });
             }
           }
@@ -315,9 +330,9 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         phone: user.phone || '+91 90000 00000',
         role: user.role,
         status: user.status || 'active',
-        party: user.party_affiliation || (user.is_independent ? 'Independent' : 'Indian National Congress (INC)'),
+        party: user.party_affiliation || (user.is_independent ? 'Independent' : (user.party || 'Independent')),
         party_affiliation: user.party_affiliation,
-        partyName: user.party_affiliation || (user.is_independent ? 'Independent' : 'Indian National Congress (INC)'),
+        partyName: user.party_affiliation || (user.is_independent ? 'Independent' : (user.party || 'Independent')),
         symbol: user.symbol_name,
         symbolName: user.symbol_name,
         symbolUrl: user.symbol_url,
@@ -409,9 +424,9 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       phone: dbUser ? dbUser.phone : (user.phone || '+91 90000 00000'),
       role: dbUser ? dbUser.role : user.role,
       status: dbUser ? dbUser.status : (user.status || 'active'),
-      party: dbUser ? (dbUser.party_affiliation || (dbUser.is_independent ? 'Independent' : 'Indian National Congress (INC)')) : (user.party || 'Indian National Congress (INC)'),
+      party: dbUser ? (dbUser.party_affiliation || (dbUser.is_independent ? 'Independent' : (user.party || 'Independent'))) : (user.party || 'Independent'),
       party_affiliation: dbUser ? dbUser.party_affiliation : user.party_affiliation,
-      partyName: dbUser ? (dbUser.party_affiliation || (dbUser.is_independent ? 'Independent' : 'Indian National Congress (INC)')) : (user.party || 'Indian National Congress (INC)'),
+      partyName: dbUser ? (dbUser.party_affiliation || (dbUser.is_independent ? 'Independent' : (user.party || 'Independent'))) : (user.party || 'Independent'),
       symbol: dbUser ? dbUser.symbol_name : user.symbol,
       symbolName: dbUser ? dbUser.symbol_name : user.symbolName,
       symbolUrl: dbUser ? dbUser.symbol_url : user.symbolUrl,

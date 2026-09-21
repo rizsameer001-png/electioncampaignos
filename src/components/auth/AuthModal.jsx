@@ -42,6 +42,8 @@ import {
 import { resendResetEmailApi } from '../../services/api.js';
 import ElectoralGeographySelector from '../common/ElectoralGeographySelector.jsx';
 import { electoralHubService } from '../../services/electoralHubService.js';
+import SymbolUploadPicker from '../common/SymbolUploadPicker.jsx';
+import { DEFAULT_INDEPENDENT_SYMBOL } from '../../data/eciSymbols.js';
 
 export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candidate-signin' }) => {
   const { login, registerCandidate, platformBranding, allUsers, forgotPassword } = useAuth();
@@ -128,7 +130,7 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
   const [regEmail, setRegEmail] = useState('');
   const [regPhone, setRegPhone] = useState('');
   const [regParty, setRegParty] = useState('');
-  const [regElectionType, setRegElectionType] = useState('Lok Sabha (PC)');
+  const [regElectionType, setRegElectionType] = useState('');
   
   // Political Affiliation & Live Party Hub State
   const [affiliationType, setAffiliationType] = useState('party'); // 'party' | 'independent'
@@ -136,6 +138,8 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
   const [loadingParties, setLoadingParties] = useState(false);
   const [selectedParty, setSelectedParty] = useState(null);
   const [customPartyName, setCustomPartyName] = useState('');
+  const [independentSymbolName, setIndependentSymbolName] = useState(DEFAULT_INDEPENDENT_SYMBOL.name);
+  const [independentSymbolLogo, setIndependentSymbolLogo] = useState(DEFAULT_INDEPENDENT_SYMBOL.symbolUrl);
   const [partyDropdownOpen, setPartyDropdownOpen] = useState(false);
   const [partySearchQuery, setPartySearchQuery] = useState('');
   const partyDropdownRef = useRef(null);
@@ -515,11 +519,11 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
         : (selectedParty ? (selectedParty.party_code || selectedParty.abbr || '') : 'OTH');
 
       const symbol = affiliationType === 'independent'
-        ? 'Free Symbols List (ECI)'
+        ? (independentSymbolName.trim() || 'Free Symbol')
         : (selectedParty ? (selectedParty.symbol_name || '') : '');
 
       const symbolUrl = affiliationType === 'independent'
-        ? ''
+        ? independentSymbolLogo.trim()
         : (selectedParty ? (selectedParty.symbol_url || '') : '');
 
       const res = await registerCandidate({
@@ -556,7 +560,10 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
         partyId: affiliationType === 'party' && selectedParty ? selectedParty.id : '',
         partyCode: partyCode,
         symbol: symbol,
+        symbolName: symbol,
         symbolUrl: symbolUrl,
+        independentSymbolName: independentSymbolName.trim(),
+        independentSymbolLogo: independentSymbolLogo.trim(),
         password: regPassword
       });
 
@@ -598,35 +605,39 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-3 overflow-hidden">
-      <div className={`bg-white rounded-2xl shadow-2xl w-full border border-slate-200 overflow-hidden relative flex flex-col max-h-[90vh] transition-all duration-300 animate-in fade-in zoom-in duration-200 ${
+    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+      <div className={`bg-white rounded-2xl shadow-2xl w-full border border-slate-200/90 overflow-hidden relative flex flex-col max-h-[92vh] transition-all duration-300 animate-in fade-in zoom-in-95 ${
         authMode === 'candidate' && candidateTab === 'signup'
-          ? 'max-w-3xl'
-          : 'max-w-md'
+          ? 'max-w-4xl'
+          : 'max-w-lg'
       }`}>
         
-        {/* Header - Fixed Top */}
-        <div className="bg-slate-900 px-3.5 py-2 sm:px-4 sm:py-2.5 text-white relative border-b border-slate-800 shrink-0">
+        {/* Header - Fixed Top (Enterprise Light Palette) */}
+        <div className="bg-gradient-to-r from-slate-50 via-blue-50/40 to-indigo-50/40 px-4 sm:px-5 py-3.5 border-b border-slate-200/80 relative flex items-center justify-between shrink-0">
+          <div className="flex items-center space-x-3">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-purple-600 text-white flex items-center justify-center shadow-md shadow-blue-500/20 shrink-0">
+              <Vote className="w-4 h-4 text-white" />
+            </div>
+            <div>
+              <h3 className="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 leading-tight">
+                {brandName} Portal
+              </h3>
+              <p className="text-[11px] text-slate-500 font-semibold leading-tight flex items-center space-x-1 mt-0.5">
+                <span>Enterprise Election Intelligence Command</span>
+              </p>
+            </div>
+          </div>
           <button
             onClick={onClose}
-            className="absolute top-2 right-2 text-slate-400 hover:text-white p-1 rounded-full hover:bg-white/10 transition-colors"
+            className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-200/60 transition-colors cursor-pointer"
             title="Close authentication"
           >
             <X className="w-4 h-4" />
           </button>
-          <div className="flex items-center space-x-2">
-            <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-blue-600 flex items-center justify-center shadow-xs shrink-0">
-              <Vote className="w-3.5 h-3.5 text-white" />
-            </div>
-            <div>
-              <h3 className="text-xs sm:text-sm font-black tracking-tight leading-tight">{brandName} Authentication</h3>
-              <p className="text-[9.5px] text-slate-400 font-medium leading-tight">Smart Election Management Portal</p>
-            </div>
-          </div>
         </div>
 
         {/* Outer Role Tabs - Fixed Top */}
-        <div className="grid grid-cols-2 bg-slate-100 p-1 border-b border-slate-200 text-xs font-bold shrink-0">
+        <div className="grid grid-cols-2 bg-slate-100/90 p-1.5 border-b border-slate-200/80 text-xs font-bold shrink-0 gap-1.5">
           <button
             type="button"
             onClick={() => {
@@ -634,13 +645,13 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
               setEmail('ananya.verma@campaign.in');
               setLoginError('');
             }}
-            className={`py-1.5 rounded-lg transition-all flex items-center justify-center space-x-1.5 ${
+            className={`py-2 rounded-xl transition-all flex items-center justify-center space-x-2 cursor-pointer ${
               authMode === 'candidate'
-                ? 'bg-white text-blue-600 shadow-xs border border-slate-200'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white text-blue-700 shadow-sm border border-slate-200/90 font-extrabold'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 font-semibold'
             }`}
           >
-            <UserCheck className="w-3.5 h-3.5 text-blue-600" />
+            <UserCheck className={`w-4 h-4 ${authMode === 'candidate' ? 'text-blue-600' : 'text-slate-400'}`} />
             <span>Candidate Portal</span>
           </button>
 
@@ -650,26 +661,26 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
               setAuthMode('system');
               handleSelectSystemRole('admin');
             }}
-            className={`py-1.5 rounded-lg transition-all flex items-center justify-center space-x-1.5 ${
+            className={`py-2 rounded-xl transition-all flex items-center justify-center space-x-2 cursor-pointer ${
               authMode === 'system'
-                ? 'bg-purple-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-gradient-to-r from-purple-700 to-indigo-700 text-white shadow-sm font-extrabold'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 font-semibold'
             }`}
           >
-            <ShieldCheck className="w-3.5 h-3.5" />
+            <ShieldCheck className={`w-4 h-4 ${authMode === 'system' ? 'text-white' : 'text-slate-400'}`} />
             <span>System Login</span>
           </button>
         </div>
 
         {/* Scrollable Form Content Body */}
-        <div className="p-3 sm:p-3.5 overflow-y-auto flex-1 space-y-3 text-xs">
+        <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4 text-xs">
           {/* ==================================================================== */}
           {/* MODE 1: CANDIDATE PORTAL (Sign In / Sign Up)                          */}
           {/* ==================================================================== */}
           {authMode === 'candidate' && (
-            <div className="space-y-3">
+            <div className="space-y-4">
               {/* Candidate Sub-toggle: Sign In vs Sign Up */}
-              <div className="flex border-b border-slate-200 pb-1">
+              <div className="flex bg-slate-100/90 p-1 rounded-xl border border-slate-200/70">
                 <button
                   type="button"
                   onClick={() => {
@@ -677,13 +688,14 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                     setEmail('ananya.verma@campaign.in');
                     setLoginError('');
                   }}
-                  className={`flex-1 py-1.5 text-xs font-bold transition-all border-b-2 text-center ${
+                  className={`flex-1 py-2 text-xs font-bold transition-all rounded-lg flex items-center justify-center space-x-1.5 cursor-pointer ${
                     candidateTab === 'signin'
-                      ? 'border-blue-600 text-blue-600'
-                      : 'border-transparent text-slate-400 hover:text-slate-700'
+                      ? 'bg-white text-blue-700 shadow-sm font-extrabold'
+                      : 'text-slate-600 hover:text-slate-900 font-semibold'
                   }`}
                 >
-                  Candidate Sign In
+                  <Vote className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Candidate Sign In</span>
                 </button>
                 <button
                   type="button"
@@ -692,48 +704,51 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                     setRegError('');
                     setRegSuccessMsg('');
                   }}
-                  className={`flex-1 py-1.5 text-xs font-bold transition-all border-b-2 text-center ${
+                  className={`flex-1 py-2 text-xs font-bold transition-all rounded-lg flex items-center justify-center space-x-1.5 cursor-pointer ${
                     candidateTab === 'signup'
-                      ? 'border-blue-600 text-blue-600'
-                      : 'border-transparent text-slate-400 hover:text-slate-700'
+                      ? 'bg-white text-blue-700 shadow-sm font-extrabold'
+                      : 'text-slate-600 hover:text-slate-900 font-semibold'
                   }`}
                 >
-                  Candidate Sign Up
+                  <UserCheck className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Candidate Sign Up</span>
                 </button>
               </div>
 
               {/* Candidate Sign In Form */}
               {candidateTab === 'signin' && (
-                <form onSubmit={handleCandidateLoginSubmit} className="space-y-3.5">
-                  <div className="p-3 bg-blue-50/80 border border-blue-200 rounded-xl text-xs text-blue-900 flex items-start space-x-2">
-                    <Vote className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="font-bold block">Candidate Command Login</span>
-                      <span className="text-[11px] text-blue-700">
-                        Access AI election strategy, readiness score engine, and campaign metrics.
+                <form onSubmit={handleCandidateLoginSubmit} className="space-y-4">
+                  <div className="p-3.5 bg-gradient-to-r from-blue-50/90 via-indigo-50/60 to-purple-50/40 border border-blue-200/80 rounded-xl text-xs text-slate-800 flex items-center space-x-3 shadow-xs">
+                    <div className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                      <Vote className="w-4 h-4 text-white" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <span className="font-extrabold text-slate-900 block text-xs sm:text-sm truncate">Candidate Command Login</span>
+                      <span className="text-[11.5px] text-slate-600 font-medium whitespace-nowrap truncate block mt-0.5">
+                        AI election strategy & real-time constituency campaign metrics.
                       </span>
                     </div>
                   </div>
 
                   {passwordResetNotice && (
-                    <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-start space-x-2">
+                    <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-start space-x-2.5">
                       <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                       <div>
-                        <span className="font-bold block">Password Changed Successfully</span>
-                        <span className="text-[11px] text-emerald-700">{passwordResetNotice}</span>
+                        <span className="font-bold block text-emerald-950">Password Changed Successfully</span>
+                        <span className="text-[11px] text-emerald-800 font-medium">{passwordResetNotice}</span>
                       </div>
                     </div>
                   )}
 
                   {loginError && (
-                    <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 flex items-center space-x-2">
-                      <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
-                      <span>{loginError}</span>
+                    <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center space-x-2.5">
+                      <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span className="font-semibold">{loginError}</span>
                     </div>
                   )}
 
                   <div>
-                    <label htmlFor="candidate-email" className="block text-xs font-bold text-slate-700 mb-1">
+                    <label htmlFor="candidate-email" className="block text-xs font-bold text-slate-700 mb-1.5">
                       Candidate Email Address
                     </label>
                     <div className="relative">
@@ -744,14 +759,14 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                         required
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden transition-all"
+                        className="w-full pl-9 pr-3 py-2.5 bg-slate-50/80 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-hidden transition-all h-10"
                         placeholder="ananya.verma@campaign.in"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <div className="flex items-center justify-between mb-1">
+                    <div className="flex items-center justify-between mb-1.5">
                       <label htmlFor="candidate-password" className="block text-xs font-bold text-slate-700">
                         Password
                       </label>
@@ -765,7 +780,7 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                           setForgotMsg('');
                           setForgotError('');
                         }}
-                        className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer transition-colors"
+                        className="text-[11.5px] font-bold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer transition-colors"
                       >
                         Forgot Password?
                       </button>
@@ -778,7 +793,7 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                         required
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        className="w-full pl-9 pr-10 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden transition-all"
+                        className="w-full pl-9 pr-10 py-2.5 bg-slate-50/80 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-hidden transition-all h-10"
                         placeholder="••••••••"
                       />
                       <button
@@ -798,46 +813,34 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                     </div>
                   </div>
 
-                  {/* Remember Me & Demo Fill row */}
-                  <div className="flex items-center justify-between pt-0.5">
+                  {/* Remember Me row */}
+                  <div className="flex items-center justify-between pt-1">
                     <label htmlFor="candidate-remember-me" className="flex items-center space-x-2 text-xs font-semibold text-slate-700 cursor-pointer select-none group">
                       <input
                         id="candidate-remember-me"
                         type="checkbox"
                         checked={rememberCandidate}
                         onChange={(e) => setRememberCandidate(e.target.checked)}
-                        className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-2 focus:ring-blue-500 focus:ring-offset-0 cursor-pointer transition-colors"
+                        className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-2 focus:ring-blue-500/20 cursor-pointer transition-colors"
                       />
                       <span className="group-hover:text-slate-900 transition-colors">Remember me</span>
                     </label>
-
-                    <button
-                      type="button"
-                      id="candidate-fill-demo-btn"
-                      onClick={() => {
-                        setEmail('ananya.verma@campaign.in');
-                        setPassword('Password@123');
-                      }}
-                      className="text-[11px] text-blue-600 hover:text-blue-700 font-bold hover:underline transition-colors"
-                    >
-                      Fill Demo Candidate
-                    </button>
                   </div>
 
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-xs transition-all disabled:opacity-50 mt-1"
+                    className="w-full h-10 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-extrabold rounded-xl text-xs shadow-md shadow-blue-500/15 active:scale-[0.99] transition-all flex items-center justify-center space-x-2 cursor-pointer disabled:opacity-50 mt-2"
                   >
                     {loading ? 'Authenticating Candidate...' : 'Sign In to Candidate Command →'}
                   </button>
 
-                  <div className="pt-2 border-t border-slate-100 flex justify-between items-center text-[11px] text-slate-500">
+                  <div className="pt-3 border-t border-slate-100 flex justify-between items-center text-[11.5px] text-slate-500">
                     <span>New candidate running for office?</span>
                     <button
                       type="button"
                       onClick={() => setCandidateTab('signup')}
-                      className="text-blue-600 font-bold hover:underline"
+                      className="text-blue-600 font-extrabold hover:underline cursor-pointer"
                     >
                       Create Candidate Profile
                     </button>
@@ -856,10 +859,10 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                       </div>
                       <div className="truncate">
                         <h4 className="text-xs font-black text-slate-900 truncate">
-                          Candidate Registration & Campaign Onboarding
+                          Candidate Sign Up
                         </h4>
                         <p className="text-[10px] text-slate-500 font-medium truncate">
-                          Universal Electoral Geography Hub 6-Tier Cascade
+                          Universal Electoral Geography Hub
                         </p>
                       </div>
                     </div>
@@ -942,21 +945,21 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                     <div className="space-y-3">
                       
                       {/* Sub-Card 1: Identity & Security */}
-                      <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-3 space-y-2.5">
-                        <div className="flex items-center space-x-2 pb-1.5 border-b border-slate-200/80">
-                          <div className="w-5 h-5 rounded-md bg-blue-100 text-blue-700 flex items-center justify-center font-bold">
-                            <UserCheck className="w-3 h-3" />
+                      <div className="bg-white border border-slate-200/90 rounded-2xl p-4 space-y-3.5 shadow-xs">
+                        <div className="flex items-center space-x-2.5 pb-2 border-b border-slate-100">
+                          <div className="w-7 h-7 rounded-lg bg-blue-100/80 text-blue-700 flex items-center justify-center font-bold shrink-0">
+                            <UserCheck className="w-4 h-4" />
                           </div>
                           <div>
-                            <h5 className="font-bold text-slate-900 text-xs">1. Candidate Identity & Credentials</h5>
-                            <p className="text-[9.5px] text-slate-500 font-medium">Official details for campaign administrative records</p>
+                            <h5 className="font-extrabold text-slate-900 text-xs sm:text-sm">1. Candidate Identity & Credentials</h5>
+                            <p className="text-[10px] text-slate-500 font-medium">Official details for campaign administrative records</p>
                           </div>
                         </div>
 
                         {/* Full Name & Email */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
-                            <label className="block text-[11px] font-bold text-slate-700 mb-0.5">Full Legal Name *</label>
+                            <label className="block text-[11px] font-bold text-slate-700 mb-1">Full Legal Name *</label>
                             <input
                               type="text"
                               required
@@ -965,13 +968,13 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                                 setRegName(e.target.value);
                                 if (regFieldErrors.name) setRegFieldErrors(prev => ({ ...prev, name: null }));
                               }}
-                              className={`w-full px-2.5 py-1.5 bg-white border rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden transition-all ${
+                              className={`w-full px-3 py-2 bg-slate-50/70 border rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-hidden transition-all h-9 ${
                                 regFieldErrors.name ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
                               }`}
                               placeholder="e.g. Ananya Verma"
                             />
                             {regFieldErrors.name && (
-                              <p className="text-[10px] text-rose-600 font-bold mt-0.5 flex items-center space-x-1">
+                              <p className="text-[10px] text-rose-600 font-bold mt-1 flex items-center space-x-1">
                                 <AlertCircle className="w-3 h-3 inline shrink-0" />
                                 <span>{regFieldErrors.name}</span>
                               </p>
@@ -979,11 +982,11 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                           </div>
 
                           <div>
-                            <div className="flex items-center justify-between mb-0.5">
-                              <label className="block text-[10.5px] font-bold text-slate-700">Official Email *</label>
+                            <div className="flex items-center justify-between mb-1">
+                              <label className="block text-[11px] font-bold text-slate-700">Official Email *</label>
                               {regEmail && !regFieldErrors.email && (
-                                <span className="text-[9px] font-bold text-emerald-600 flex items-center space-x-0.5">
-                                  <CheckCircle2 className="w-2.5 h-2.5" />
+                                <span className="text-[9.5px] font-bold text-emerald-600 flex items-center space-x-0.5">
+                                  <CheckCircle2 className="w-3 h-3" />
                                   <span>Valid</span>
                                 </span>
                               )}
@@ -1011,13 +1014,13 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                                   }
                                 }
                               }}
-                              className={`w-full px-2.5 py-1.5 bg-white border rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden transition-all ${
+                              className={`w-full px-3 py-2 bg-slate-50/70 border rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-hidden transition-all h-9 ${
                                 regFieldErrors.email ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
                               }`}
                               placeholder="candidate@campaign.in"
                             />
                             {regFieldErrors.email && (
-                              <p className="text-[10px] text-rose-600 font-bold mt-0.5 flex items-center space-x-1">
+                              <p className="text-[10px] text-rose-600 font-bold mt-1 flex items-center space-x-1">
                                 <AlertCircle className="w-3 h-3 inline shrink-0" />
                                 <span>{regFieldErrors.email}</span>
                               </p>
@@ -1026,13 +1029,13 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                         </div>
 
                         {/* Phone & Photo */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
-                            <div className="flex items-center justify-between mb-0.5">
-                              <label className="block text-[10.5px] font-bold text-slate-700">Mobile (+91) *</label>
+                            <div className="flex items-center justify-between mb-1">
+                              <label className="block text-[11px] font-bold text-slate-700">Mobile (+91) *</label>
                               {regPhone && !regFieldErrors.phone && (
-                                <span className="text-[9px] font-bold text-emerald-600 flex items-center space-x-0.5">
-                                  <CheckCircle2 className="w-2.5 h-2.5" />
+                                <span className="text-[9.5px] font-bold text-emerald-600 flex items-center space-x-0.5">
+                                  <CheckCircle2 className="w-3 h-3" />
                                   <span>Valid</span>
                                 </span>
                               )}
@@ -1066,13 +1069,13 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                                   if (fmt && fmt !== regPhone) setRegPhone(fmt);
                                 }
                               }}
-                              className={`w-full px-2.5 py-1.5 bg-white border rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden transition-all ${
+                              className={`w-full px-3 py-2 bg-slate-50/70 border rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-hidden transition-all h-9 ${
                                 regFieldErrors.phone ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
                               }`}
                               placeholder="+91 98765 43210"
                             />
                             {regFieldErrors.phone && (
-                              <p className="text-[10px] text-rose-600 font-bold mt-0.5 flex items-center space-x-1">
+                              <p className="text-[10px] text-rose-600 font-bold mt-1 flex items-center space-x-1">
                                 <AlertCircle className="w-3 h-3 inline shrink-0" />
                                 <span>{regFieldErrors.phone}</span>
                               </p>
@@ -1080,7 +1083,7 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                           </div>
 
                           <div>
-                            <label className="block text-[10.5px] font-bold text-slate-700 mb-0.5">Profile Photo (Optional)</label>
+                            <label className="block text-[11px] font-bold text-slate-700 mb-1">Profile Photo (Optional)</label>
                             <input
                               type="file"
                               accept="image/jpeg,image/png"
@@ -1092,16 +1095,16 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                                 }
                                 setPhotoFile(file || null);
                               }}
-                              className="w-full text-[10px] text-slate-500 file:mr-2 file:py-0.5 file:px-2 file:rounded file:border-0 file:text-[10px] file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
+                              className="w-full text-[10.5px] text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[10.5px] file:font-bold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
                             />
-                            <p className="text-[9px] text-slate-400 mt-0.5">JPEG/PNG max 5MB</p>
+                            <p className="text-[9.5px] text-slate-400 mt-1 font-medium">JPEG/PNG max 5MB</p>
                           </div>
                         </div>
 
                         {/* Password & Confirm Password */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
-                            <label htmlFor="reg-password" className="block text-[10.5px] font-bold text-slate-700 mb-0.5">Create Password *</label>
+                            <label htmlFor="reg-password" className="block text-[11px] font-bold text-slate-700 mb-1">Create Password *</label>
                             <div className="relative">
                               <input
                                 id="reg-password"
@@ -1109,23 +1112,23 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                                 required
                                 value={regPassword}
                                 onChange={(e) => setRegPassword(e.target.value)}
-                                className="w-full pl-2.5 pr-7 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden transition-all"
+                                className="w-full pl-3 pr-8 py-2 bg-slate-50/70 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-hidden transition-all h-9"
                                 placeholder="Min 8 chars, 1 Upper, 1 Num"
                               />
                               <button
                                 type="button"
                                 id="reg-password-toggle-btn"
                                 onClick={() => setShowRegPassword((prev) => !prev)}
-                                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 focus:outline-hidden p-0.5 rounded transition-colors"
+                                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 focus:outline-hidden p-1 rounded transition-colors"
                                 title={showRegPassword ? 'Hide password' : 'Show password'}
                               >
-                                {showRegPassword ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                                {showRegPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                               </button>
                             </div>
                           </div>
 
                           <div>
-                            <label htmlFor="reg-confirm-password" className="block text-[10.5px] font-bold text-slate-700 mb-0.5">Confirm Password *</label>
+                            <label htmlFor="reg-confirm-password" className="block text-[11px] font-bold text-slate-700 mb-1">Confirm Password *</label>
                             <div className="relative">
                               <input
                                 id="reg-confirm-password"
@@ -1133,17 +1136,17 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                                 required
                                 value={regConfirmPassword}
                                 onChange={(e) => setRegConfirmPassword(e.target.value)}
-                                className="w-full pl-2.5 pr-7 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden transition-all"
+                                className="w-full pl-3 pr-8 py-2 bg-slate-50/70 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-hidden transition-all h-9"
                                 placeholder="Re-enter password"
                               />
                               <button
                                 type="button"
                                 id="reg-confirm-password-toggle-btn"
                                 onClick={() => setShowRegConfirmPassword((prev) => !prev)}
-                                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 focus:outline-hidden p-0.5 rounded transition-colors"
+                                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 focus:outline-hidden p-1 rounded transition-colors"
                                 title={showRegConfirmPassword ? 'Hide password' : 'Show password'}
                               >
-                                {showRegConfirmPassword ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                                {showRegConfirmPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                               </button>
                             </div>
                           </div>
@@ -1151,19 +1154,19 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                       </div>
 
                       {/* Sub-Card 2: Political Affiliation (Live ECI Data Hub) */}
-                      <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-3 space-y-2.5">
-                        <div className="flex items-center justify-between pb-1.5 border-b border-slate-200/80">
-                          <div className="flex items-center space-x-2">
-                            <div className="w-5 h-5 rounded-md bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold">
-                              <Flag className="w-3 h-3" />
+                      <div className="bg-white border border-slate-200/90 rounded-2xl p-4 space-y-3.5 shadow-xs">
+                        <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                          <div className="flex items-center space-x-2.5">
+                            <div className="w-7 h-7 rounded-lg bg-indigo-100/80 text-indigo-700 flex items-center justify-center font-bold shrink-0">
+                              <Flag className="w-4 h-4" />
                             </div>
                             <div>
-                              <h5 className="font-bold text-slate-900 text-xs">2. Political Affiliation *</h5>
-                              <p className="text-[9.5px] text-slate-500 font-medium">ECI Symbol Allotment & Party Form A/B status</p>
+                              <h5 className="font-extrabold text-slate-900 text-xs sm:text-sm">2. Political Affiliation *</h5>
+                              <p className="text-[10px] text-slate-500 font-medium">ECI Symbol Allotment & Party Form A/B status</p>
                             </div>
                           </div>
                           {affiliationType === 'party' && (
-                            <span className="text-[9px] font-bold px-2 py-0.5 bg-blue-100 text-blue-700 rounded-full">
+                            <span className="text-[9.5px] font-extrabold px-2.5 py-0.5 bg-blue-100 text-blue-800 rounded-full border border-blue-200/60">
                               {partiesList.length} Live Parties
                             </span>
                           )}
@@ -1383,39 +1386,43 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                           </div>
                         )}
 
-                        {/* When Independent: Info Callout */}
+                        {/* When Independent: Symbol Selection & Cloudinary Upload */}
                         {affiliationType === 'independent' && (
-                          <div className="p-2.5 bg-emerald-50/80 border border-emerald-200 rounded-lg space-y-1 text-[10.5px] animate-in fade-in duration-150">
-                            <div className="flex items-center space-x-1.5 font-bold text-emerald-900">
-                              <Scale className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                              <span>ECI Free Symbol Allotment — Independent Contender</span>
-                            </div>
-                            <p className="text-emerald-800 text-[9.5px] leading-relaxed">
-                              Candidate will contest without a recognized party whip. A free election symbol will be allotted from the ECI approved pool following scrutiny.
-                            </p>
+                          <div className="pt-1">
+                            <SymbolUploadPicker
+                              symbolName={independentSymbolName}
+                              symbolUrl={independentSymbolLogo}
+                              isIndependent={true}
+                              partyName="Independent"
+                              onSymbolChange={({ symbolName, symbolUrl }) => {
+                                setIndependentSymbolName(symbolName);
+                                setIndependentSymbolLogo(symbolUrl);
+                              }}
+                              showECIPool={true}
+                              allowCustomUpload={true}
+                              compact={true}
+                              label="ECI Free Symbol Selection & Device Upload"
+                            />
                           </div>
                         )}
                       </div>
                     </div>
 
                     {/* RIGHT COLUMN: Universal Electoral Data Hub 6-Tier Cascade & Submission */}
-                    <div className="space-y-3">
+                    <div className="space-y-3.5">
                       
                       {/* Sub-Card 3: Universal Electoral Data Hub */}
-                      <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-3 space-y-2.5">
-                        <div className="flex items-center justify-between pb-1.5 border-b border-slate-200/80">
-                          <div className="flex items-center space-x-2">
-                            <div className="w-5 h-5 rounded-md bg-blue-100 text-blue-700 flex items-center justify-center font-bold">
-                              <MapPin className="w-3 h-3" />
+                      <div className="bg-white border border-slate-200/90 rounded-2xl p-4 space-y-3.5 shadow-xs">
+                        <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                          <div className="flex items-center space-x-2.5">
+                            <div className="w-7 h-7 rounded-lg bg-blue-100/80 text-blue-700 flex items-center justify-center font-bold shrink-0">
+                              <MapPin className="w-4 h-4" />
                             </div>
                             <div>
-                              <h5 className="font-bold text-slate-900 text-xs">3. Universal Electoral Geography Hub *</h5>
-                              <p className="text-[9.5px] text-slate-500 font-medium">Live 6-tier cascading architecture from official roll</p>
+                              <h5 className="font-extrabold text-slate-900 text-xs sm:text-sm">3. Universal Electoral Geography Hub *</h5>
+                              <p className="text-[10px] text-slate-500 font-medium">Cascading architecture from official roll</p>
                             </div>
                           </div>
-                          <span className="text-[9px] font-black px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full">
-                            PostgreSQL Live
-                          </span>
                         </div>
 
                         {/* 6-Tier Cascading Selector Component */}
@@ -1428,28 +1435,28 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                       </div>
 
                       {/* Sub-Card 4: Security, Compliance & Proceed Button */}
-                      <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-3 space-y-2">
-                        <div className="flex items-center justify-between text-[10px] p-2 bg-white border border-slate-200 rounded-lg">
-                          <span className="text-slate-600 font-semibold flex items-center space-x-1.5">
+                      <div className="bg-white border border-slate-200/90 rounded-2xl p-4 space-y-3 shadow-xs">
+                        <div className="flex items-center justify-between text-[10.5px] p-2.5 bg-slate-50 border border-slate-200/80 rounded-xl">
+                          <span className="text-slate-700 font-bold flex items-center space-x-1.5">
                             <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
                             <span>reCAPTCHA v3 Protection</span>
                           </span>
-                          <span className="text-emerald-700 font-bold flex items-center space-x-1 text-[9.5px]">
+                          <span className="text-emerald-700 font-bold flex items-center space-x-1 text-[10px]">
                             <CheckCircle className="w-3 h-3 text-emerald-600" />
                             <span>Security Score 0.9 Verified</span>
                           </span>
                         </div>
 
-                        <label className="flex items-start space-x-2 text-[10px] text-slate-600 cursor-pointer p-0.5">
+                        <label className="flex items-start space-x-2 text-[10.5px] text-slate-600 cursor-pointer p-0.5 select-none">
                           <input
                             type="checkbox"
                             required
                             checked={agreeTerms}
                             onChange={(e) => setAgreeTerms(e.target.checked)}
-                            className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-3.5 h-3.5 cursor-pointer"
+                            className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500/20 w-4 h-4 cursor-pointer shrink-0"
                           />
-                          <span className="leading-snug">
-                            I solemnly affirm that the nominated geography details are accurate, and I agree to the <strong className="text-slate-800">Terms of Service</strong> and <strong className="text-slate-800">Campaign Privacy Policy</strong>. *
+                          <span className="leading-relaxed">
+                            I solemnly affirm that the nominated geography details are accurate, and I agree to the <strong className="text-slate-900 font-bold">Terms of Service</strong> and <strong className="text-slate-900 font-bold">Campaign Privacy Policy</strong>. *
                           </span>
                         </label>
 
@@ -1457,22 +1464,22 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                         <button
                           type="submit"
                           disabled={loading}
-                          className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs shadow-xs hover:shadow-sm transition-all disabled:opacity-50 flex items-center justify-center space-x-2 cursor-pointer min-h-[38px]"
+                          className="w-full h-11 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-extrabold rounded-xl text-xs shadow-md shadow-blue-500/15 active:scale-[0.99] transition-all disabled:opacity-50 flex items-center justify-center space-x-2 cursor-pointer"
                         >
                           {loading ? (
                             <>
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <Loader2 className="w-4 h-4 animate-spin" />
                               <span>Validating Electoral Nomination...</span>
                             </>
                           ) : (
                             <>
                               <span>Proceed to Phone SMS Verification</span>
-                              <ArrowRight className="w-3.5 h-3.5" />
+                              <ArrowRight className="w-4 h-4" />
                             </>
                           )}
                         </button>
                         
-                        <p className="text-center text-[9px] text-slate-400 font-medium">
+                        <p className="text-center text-[10px] text-slate-400 font-medium">
                           Upon phone verification, your credentials will be staged for SuperAdmin clearance.
                         </p>
                       </div>
@@ -1591,12 +1598,14 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
           {/* ==================================================================== */}
           {authMode === 'system' && (
             <div className="space-y-4">
-              <div className="p-3 bg-purple-50 border border-purple-200 rounded-xl text-xs text-purple-950 flex items-start space-x-2">
-                <ShieldCheck className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
-                <div>
-                  <span className="font-bold block">System Role Login (SuperAdmin / Admin / Volunteer)</span>
-                  <span className="text-[11px] text-purple-800">
-                    Select your assigned system role below to sign in to platform management.
+              <div className="p-3.5 bg-gradient-to-r from-purple-50 via-indigo-50/60 to-blue-50/40 border border-purple-200/80 rounded-xl text-xs text-purple-950 flex items-center space-x-3 shadow-xs">
+                <div className="w-7 h-7 rounded-lg bg-purple-700 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <ShieldCheck className="w-4 h-4 text-white" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <span className="font-extrabold text-slate-900 block text-xs sm:text-sm truncate">System Role Portal</span>
+                  <span className="text-[11.5px] text-purple-900 font-medium whitespace-nowrap truncate block mt-0.5">
+                    Select your assigned system role below to sign in to platform.
                   </span>
                 </div>
               </div>
@@ -1606,63 +1615,63 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                 <button
                   type="button"
                   onClick={() => handleSelectSystemRole('super_admin')}
-                  className={`p-2.5 rounded-xl border text-left transition-all ${
+                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                     systemRole === 'super_admin'
-                      ? 'bg-purple-50 border-purple-500 ring-2 ring-purple-500/20'
-                      : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                      ? 'bg-purple-50/80 border-purple-500/80 ring-2 ring-purple-500/20 shadow-xs'
+                      : 'bg-slate-50/60 border-slate-200 hover:bg-slate-100/80'
                   }`}
                 >
-                  <span className="text-[10px] font-black uppercase text-purple-700 block">SuperAdmin</span>
-                  <span className="text-[11px] font-bold text-slate-900 block leading-tight">HQ Controls</span>
+                  <span className="text-[10px] font-black uppercase text-purple-700 block tracking-wider">SuperAdmin</span>
+                  <span className="text-[11.5px] font-bold text-slate-900 block leading-tight mt-0.5">HQ Controls</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => handleSelectSystemRole('admin')}
-                  className={`p-2.5 rounded-xl border text-left transition-all ${
+                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                     systemRole === 'admin'
-                      ? 'bg-purple-50 border-purple-500 ring-2 ring-purple-500/20'
-                      : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                      ? 'bg-blue-50/80 border-blue-500/80 ring-2 ring-blue-500/20 shadow-xs'
+                      : 'bg-slate-50/60 border-slate-200 hover:bg-slate-100/80'
                   }`}
                 >
-                  <span className="text-[10px] font-black uppercase text-blue-700 block">Campaign Admin</span>
-                  <span className="text-[11px] font-bold text-slate-900 block leading-tight">CRM Operations</span>
+                  <span className="text-[10px] font-black uppercase text-blue-700 block tracking-wider">Campaign Admin</span>
+                  <span className="text-[11.5px] font-bold text-slate-900 block leading-tight mt-0.5">CRM Operations</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => handleSelectSystemRole('volunteer')}
-                  className={`p-2.5 rounded-xl border text-left transition-all ${
+                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                     systemRole === 'volunteer'
-                      ? 'bg-purple-50 border-purple-500 ring-2 ring-purple-500/20'
-                      : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                      ? 'bg-amber-50/80 border-amber-500/80 ring-2 ring-amber-500/20 shadow-xs'
+                      : 'bg-slate-50/60 border-slate-200 hover:bg-slate-100/80'
                   }`}
                 >
-                  <span className="text-[10px] font-black uppercase text-amber-700 block">Volunteer</span>
-                  <span className="text-[11px] font-bold text-slate-900 block leading-tight">Ground Portal</span>
+                  <span className="text-[10px] font-black uppercase text-amber-700 block tracking-wider">Volunteer</span>
+                  <span className="text-[11.5px] font-bold text-slate-900 block leading-tight mt-0.5">Ground Portal</span>
                 </button>
               </div>
 
               {passwordResetNotice && (
-                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-start space-x-2">
+                <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-start space-x-2.5">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                   <div>
-                    <span className="font-bold block">Password Changed Successfully</span>
-                    <span className="text-[11px] text-emerald-700">{passwordResetNotice}</span>
+                    <span className="font-bold block text-emerald-950">Password Changed Successfully</span>
+                    <span className="text-[11px] text-emerald-800 font-medium">{passwordResetNotice}</span>
                   </div>
                 </div>
               )}
 
               {loginError && (
-                <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 flex items-center space-x-2">
-                  <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
-                  <span>{loginError}</span>
+                <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center space-x-2.5">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span className="font-semibold">{loginError}</span>
                 </div>
               )}
 
-              <form onSubmit={handleSystemLoginSubmit} className="space-y-3">
+              <form onSubmit={handleSystemLoginSubmit} className="space-y-4">
                 <div>
-                  <label htmlFor="system-email" className="block text-xs font-bold text-slate-700 mb-1">
+                  <label htmlFor="system-email" className="block text-xs font-bold text-slate-700 mb-1.5">
                     System Email ({systemRole.replace('_', ' ').toUpperCase()})
                   </label>
                   <div className="relative">
@@ -1673,13 +1682,13 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-hidden transition-all"
+                      className="w-full pl-9 pr-3 py-2.5 bg-slate-50/80 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-purple-500/20 focus:border-purple-600 outline-hidden transition-all h-10"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between mb-1">
+                  <div className="flex items-center justify-between mb-1.5">
                     <label htmlFor="system-password" className="block text-xs font-bold text-slate-700">
                       System Password
                     </label>
@@ -1693,7 +1702,7 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                         setForgotMsg('');
                         setForgotError('');
                       }}
-                      className="text-[11px] font-semibold text-purple-600 hover:text-purple-700 hover:underline cursor-pointer transition-colors"
+                      className="text-[11.5px] font-bold text-purple-600 hover:text-purple-700 hover:underline cursor-pointer transition-colors"
                     >
                       Forgot Password?
                     </button>
@@ -1706,7 +1715,7 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      className="w-full pl-9 pr-10 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-hidden transition-all"
+                      className="w-full pl-9 pr-10 py-2.5 bg-slate-50/80 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-purple-500/20 focus:border-purple-600 outline-hidden transition-all h-10"
                       placeholder="••••••••"
                     />
                     <button
@@ -1727,18 +1736,18 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                 </div>
 
                 {/* Remember Me row for System */}
-                <div className="flex items-center justify-between pt-0.5">
+                <div className="flex items-center justify-between pt-1">
                   <label htmlFor="system-remember-me" className="flex items-center space-x-2 text-xs font-semibold text-slate-700 cursor-pointer select-none group">
                     <input
                       id="system-remember-me"
                       type="checkbox"
                       checked={rememberSystem}
                       onChange={(e) => setRememberSystem(e.target.checked)}
-                      className="w-4 h-4 rounded border-slate-300 text-purple-600 focus:ring-2 focus:ring-purple-500 focus:ring-offset-0 cursor-pointer transition-colors"
+                      className="w-4 h-4 rounded border-slate-300 text-purple-600 focus:ring-2 focus:ring-purple-500/20 cursor-pointer transition-colors"
                     />
                     <span className="group-hover:text-slate-900 transition-colors">Remember me</span>
                   </label>
-                  <span className="text-[11px] font-semibold text-slate-400">
+                  <span className="text-[11px] font-bold text-slate-500">
                     {systemRole === 'super_admin' ? 'SuperAdmin HQ' : systemRole === 'admin' ? 'Campaign Admin' : 'Field Volunteer'}
                   </span>
                 </div>
@@ -1746,7 +1755,7 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-xl text-xs shadow-xs transition-all disabled:opacity-50"
+                  className="w-full h-10 py-2.5 bg-gradient-to-r from-purple-600 via-indigo-600 to-purple-700 hover:from-purple-700 hover:to-indigo-700 text-white font-extrabold rounded-xl text-xs shadow-md shadow-purple-500/15 active:scale-[0.99] transition-all disabled:opacity-50 cursor-pointer"
                 >
                   {loading
                     ? 'Authenticating System Access...'
@@ -1754,29 +1763,29 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                 </button>
 
                 {/* Quick One-Click Credentials Demo Shortcuts */}
-                <div className="pt-2 border-t border-slate-100">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
-                    Demo Credentials Preset
+                <div className="pt-3 border-t border-slate-100">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-2">
+                    Demo Credentials Presets
                   </span>
-                  <div className="flex space-x-1.5">
+                  <div className="flex space-x-2">
                     <button
                       type="button"
                       onClick={() => handleSelectSystemRole('super_admin')}
-                      className="px-2 py-1 bg-purple-100 hover:bg-purple-200 text-purple-800 text-[10px] font-bold rounded-md"
+                      className="px-2.5 py-1.5 bg-purple-100/70 hover:bg-purple-200 text-purple-800 text-[10.5px] font-extrabold rounded-lg cursor-pointer transition-colors border border-purple-200/60"
                     >
                       SuperAdmin Demo
                     </button>
                     <button
                       type="button"
                       onClick={() => handleSelectSystemRole('admin')}
-                      className="px-2 py-1 bg-blue-100 hover:bg-blue-200 text-blue-800 text-[10px] font-bold rounded-md"
+                      className="px-2.5 py-1.5 bg-blue-100/70 hover:bg-blue-200 text-blue-800 text-[10.5px] font-extrabold rounded-lg cursor-pointer transition-colors border border-blue-200/60"
                     >
                       Campaign Admin Demo
                     </button>
                     <button
                       type="button"
                       onClick={() => handleSelectSystemRole('volunteer')}
-                      className="px-2 py-1 bg-amber-100 hover:bg-amber-200 text-amber-800 text-[10px] font-bold rounded-md"
+                      className="px-2.5 py-1.5 bg-amber-100/70 hover:bg-amber-200 text-amber-800 text-[10.5px] font-extrabold rounded-lg cursor-pointer transition-colors border border-amber-200/60"
                     >
                       Volunteer Demo
                     </button>

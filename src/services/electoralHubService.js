@@ -69,6 +69,34 @@ export const electoralHubService = {
     return await fetchJson('/api/electoral/election-types');
   },
 
+  // Diagnostic Utility: Verify PostgreSQL Hub Election Types
+  async diagnoseElectionTypes() {
+    console.group('🔍 [DIAGNOSTIC] Electoral Hub Service - Election Types Check');
+    console.log('Fetching election types from PostgreSQL table `electoral_election_types` via /api/electoral/election-types...');
+    try {
+      const startTime = performance.now();
+      const res = await this.getElectionTypes();
+      const duration = (performance.now() - startTime).toFixed(2);
+      
+      console.log(`⏱️ Response received in ${duration}ms:`, res);
+      
+      if (res && res.success && Array.isArray(res.data)) {
+        console.log(`✅ SUCCESS: Retrieved ${res.data.length} Election Type records from Universal Electoral Geography Hub:`);
+        console.table(res.data);
+        console.groupEnd();
+        return { success: true, count: res.data.length, data: res.data, duration: `${duration}ms` };
+      } else {
+        console.warn('⚠️ UNEXPECTED RESPONSE FORMAT OR EMPTY DATA:', res);
+        console.groupEnd();
+        return { success: false, response: res, duration: `${duration}ms` };
+      }
+    } catch (err) {
+      console.error('❌ ERROR: Failed to fetch Election Types from Universal Electoral Geography Hub:', err.message || err);
+      console.groupEnd();
+      return { success: false, error: err.message || err };
+    }
+  },
+
   // 1. National Overview & Country Metadata
   async getNationalSummary() {
     return await fetchJson('/api/electoral/national-summary');
@@ -111,10 +139,14 @@ export const electoralHubService = {
   // 5. Districts
   async getDistricts(params = {}) {
     const query = new URLSearchParams();
-    if (typeof params === 'number' || typeof params === 'string') {
+    if (typeof params === 'number') {
       query.append('stateId', String(params));
+    } else if (typeof params === 'string') {
+      if (/^\d+$/.test(params)) query.append('stateId', params);
+      else query.append('state', params);
     } else if (params && typeof params === 'object') {
       if (params.stateId) query.append('stateId', params.stateId);
+      if (params.state) query.append('state', params.state);
       if (params.query || params.q) query.append('q', params.query || params.q);
     }
     const qStr = query.toString();
@@ -124,11 +156,16 @@ export const electoralHubService = {
   // 6. Parliamentary Constituencies (PCs)
   async getPCs(params = {}) {
     const query = new URLSearchParams();
-    if (typeof params === 'number' || typeof params === 'string') {
+    if (typeof params === 'number') {
       query.append('stateId', String(params));
+    } else if (typeof params === 'string') {
+      if (/^\d+$/.test(params)) query.append('stateId', params);
+      else query.append('state', params);
     } else if (params && typeof params === 'object') {
       if (params.stateId) query.append('stateId', params.stateId);
+      if (params.state) query.append('state', params.state);
       if (params.districtId) query.append('districtId', params.districtId);
+      if (params.district) query.append('district', params.district);
       if (params.query || params.q) query.append('q', params.query || params.q);
     }
     const qStr = query.toString();
@@ -138,10 +175,15 @@ export const electoralHubService = {
   // 7. Assembly Constituencies (ACs)
   async getACs(params = {}) {
     const query = new URLSearchParams();
-    if (params.stateId) query.append('stateId', params.stateId);
-    if (params.districtId) query.append('districtId', params.districtId);
-    if (params.pcId) query.append('pcId', params.pcId);
-    if (params.query || params.q) query.append('q', params.query || params.q);
+    if (typeof params === 'object' && params) {
+      if (params.stateId) query.append('stateId', params.stateId);
+      if (params.state) query.append('state', params.state);
+      if (params.districtId) query.append('districtId', params.districtId);
+      if (params.district) query.append('district', params.district);
+      if (params.pcId) query.append('pcId', params.pcId);
+      if (params.pc) query.append('pc', params.pc);
+      if (params.query || params.q) query.append('q', params.query || params.q);
+    }
 
     const qStr = query.toString();
     return await fetchJson(qStr ? `/api/electoral/acs?${qStr}` : '/api/electoral/acs');
@@ -150,10 +192,14 @@ export const electoralHubService = {
   // 8. Wards
   async getWards(params = {}) {
     const query = new URLSearchParams();
-    if (params.acId) query.append('acId', params.acId);
-    if (params.districtId) query.append('districtId', params.districtId);
-    if (params.municipalBodyId) query.append('municipalBodyId', params.municipalBodyId);
-    if (params.query || params.q) query.append('q', params.query || params.q);
+    if (typeof params === 'object' && params) {
+      if (params.acId) query.append('acId', params.acId);
+      if (params.ac) query.append('ac', params.ac);
+      if (params.districtId) query.append('districtId', params.districtId);
+      if (params.district) query.append('district', params.district);
+      if (params.municipalBodyId) query.append('municipalBodyId', params.municipalBodyId);
+      if (params.query || params.q) query.append('q', params.query || params.q);
+    }
 
     const qStr = query.toString();
     return await fetchJson(qStr ? `/api/electoral/wards?${qStr}` : '/api/electoral/wards');
@@ -213,18 +259,122 @@ export const electoralHubService = {
     });
   },
 
-  // 11. Voter Roll Records
+  // 10a. Create Ward
+  async createWard(wardData) {
+    return await fetchJson('/api/electoral/wards', {
+      method: 'POST',
+      body: JSON.stringify(wardData)
+    });
+  },
+
+  // 10a2. Create AC
+  async createAC(acData) {
+    return await fetchJson('/api/electoral/acs', {
+      method: 'POST',
+      body: JSON.stringify(acData)
+    });
+  },
+
+  // 10a3. Create PC
+  async createPC(pcData) {
+    return await fetchJson('/api/electoral/pcs', {
+      method: 'POST',
+      body: JSON.stringify(pcData)
+    });
+  },
+
+  // 10a4. Create District
+  async createDistrict(districtData) {
+    return await fetchJson('/api/electoral/districts', {
+      method: 'POST',
+      body: JSON.stringify(districtData)
+    });
+  },
+
+  // 10b. Update Polling Booth
+  async updateBooth(id, boothData) {
+    return await fetchJson(`/api/electoral/booths/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(boothData)
+    });
+  },
+
+  // 10c. Delete Polling Booth
+  async deleteBooth(id) {
+    return await fetchJson(`/api/electoral/booths/${id}`, {
+      method: 'DELETE'
+    });
+  },
+
+  // 11. Voter Roll Records with Full Geographic Filtering
   async getVoters(params = {}) {
     const query = new URLSearchParams();
-    if (params.boothId) query.append('boothId', params.boothId);
+    if (params.stateId) query.append('stateId', params.stateId);
+    if (params.state) query.append('state', params.state);
+    if (params.districtId) query.append('districtId', params.districtId);
+    if (params.district) query.append('district', params.district);
+    if (params.pcId) query.append('pcId', params.pcId);
+    if (params.pc) query.append('pc', params.pc);
     if (params.acId) query.append('acId', params.acId);
+    if (params.ac) query.append('ac', params.ac);
     if (params.wardId) query.append('wardId', params.wardId);
+    if (params.ward) query.append('ward', params.ward);
+    if (params.boothId) query.append('boothId', params.boothId);
+    if (params.boothNumber) query.append('boothNumber', params.boothNumber);
+    if (params.booth) query.append('booth', params.booth);
     if (params.epic) query.append('epic', params.epic);
-    if (params.query) query.append('query', params.query);
+    if (params.query || params.search || params.q) query.append('query', params.query || params.search || params.q);
     if (params.page) query.append('page', params.page);
     if (params.limit) query.append('limit', params.limit);
 
     return await fetchJson(`/api/electoral/voters?${query.toString()}`);
+  },
+
+  // 11b. Create Single Voter
+  async createVoter(voterData) {
+    return await fetchJson('/api/electoral/voters', {
+      method: 'POST',
+      body: JSON.stringify(voterData)
+    });
+  },
+
+  // 11c. Update Single Voter
+  async updateVoter(id, voterData) {
+    return await fetchJson(`/api/electoral/voters/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(voterData)
+    });
+  },
+
+  // 11d. Delete Single Voter
+  async deleteVoter(id) {
+    return await fetchJson(`/api/electoral/voters/${id}`, {
+      method: 'DELETE'
+    });
+  },
+
+  // 11e. Bulk Delete Voters from PostgreSQL
+  async bulkDeleteVoters(voterIds) {
+    return await fetchJson('/api/electoral/voters/bulk-delete', {
+      method: 'POST',
+      body: JSON.stringify({ voterIds })
+    });
+  },
+
+  // 11f. Bulk Update Voters Status / Geography in PostgreSQL
+  async bulkUpdateVoters(voterIds, updates) {
+    return await fetchJson('/api/electoral/voters/bulk-update', {
+      method: 'POST',
+      body: JSON.stringify({ voterIds, updates })
+    });
+  },
+
+  // 11g. Bulk Import Voters Array
+  async bulkImportVoters(voters) {
+    return await fetchJson('/api/electoral/voters/bulk', {
+      method: 'POST',
+      body: JSON.stringify({ voters })
+    });
   },
 
   // 12. Verify Voter EPIC Checksum
@@ -366,5 +516,12 @@ export const electoralHubService = {
     return await fetchJson(`/api/electoral/ingestion/status?${query.toString()}`);
   }
 };
+
+export const diagnoseElectionTypes = () => electoralHubService.diagnoseElectionTypes();
+
+if (typeof window !== 'undefined') {
+  window.diagnoseElectionTypes = diagnoseElectionTypes;
+  window.electoralHubService = electoralHubService;
+}
 
 export default electoralHubService;

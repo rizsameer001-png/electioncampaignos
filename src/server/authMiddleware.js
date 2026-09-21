@@ -4,17 +4,19 @@ import { verifyToken } from './jwtUtils.js';
  * Enterprise Multi-Tenant Authentication & Scoping Authorization Middleware
  * AI Election Campaign OS
  * 
+ * Strict PostgreSQL-driven and cryptographically verified authentication.
  * Enforces strict multi-tenant access control based on:
  * - Role (SuperAdmin, Admin, Candidate, Campaign Manager, Volunteer, Public)
- * - Candidate Assignment & Profile Ownership
+ * - Candidate Identity & PostgreSQL Table Ownership
  * - Campaign Assignment
- * - Constituency Scope (PC / AC)
+ * - Universal Electoral Data Hub Constituency Scope (PC / AC)
  * - Operational Scope (Ward / Booth)
  * - Permissions
  */
 
 /**
- * Decode JWT / Base64 Token safely
+ * Decode and cryptographically verify JWT token
+ * Rejects unsigned, synthetic, expired, or invalid tokens with null.
  */
 function decodeToken(token) {
   if (!token || typeof token !== 'string') return null;
@@ -28,249 +30,162 @@ function decodeToken(token) {
     if (!cleanToken || cleanToken === 'null' || cleanToken === 'undefined') {
       return null;
     }
-    
-    // Handle mock/custom tokens: jwt-<role>-<base64payload>
-    if (cleanToken.startsWith('jwt-')) {
-      const parts = cleanToken.split('-');
-      if (parts.length >= 3) {
-        const payloadBase64 = parts.slice(2).join('-');
-        try {
-          const jsonStr = Buffer.from(payloadBase64, 'base64').toString('utf-8');
-          return JSON.parse(jsonStr);
-        } catch (_) {}
-      }
-      // Fallback: extract role from jwt-<role>
-      const role = parts[1] || 'super_admin';
-      return { role, userId: `usr-${role}-default`, email: `${role}@aielection.in` };
-    }
-    
-    // Handle standard JWT: header.payload.signature
-    if (cleanToken.includes('.')) {
-      const verified = verifyToken(cleanToken);
-      if (verified) return verified;
-      const parts = cleanToken.split('.');
-      if (parts.length === 3) {
-        try {
-          let b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-          while (b64.length % 4) b64 += '=';
-          const jsonStr = Buffer.from(b64, 'base64').toString('utf-8');
-          return JSON.parse(jsonStr);
-        } catch (_) {}
-      }
-    }
-    
-    // Handle plain base64 JSON payload
-    try {
-      let b64 = cleanToken.replace(/-/g, '+').replace(/_/g, '/');
-      while (b64.length % 4) b64 += '=';
-      const jsonStr = Buffer.from(b64, 'base64').toString('utf-8');
-      if (jsonStr.startsWith('{') && jsonStr.endsWith('}')) {
-        return JSON.parse(jsonStr);
-      }
-    } catch (e) {
-      // not base64 json
-    }
-    
-    // Fallback: Check if token is raw email or user ID
-    if (cleanToken.includes('@')) {
-      return { email: cleanToken, role: 'super_admin' };
-    }
-    if (cleanToken.startsWith('usr-') || cleanToken.startsWith('cand-')) {
-      return { userId: cleanToken, role: cleanToken.startsWith('cand-') ? 'candidate' : 'super_admin' };
-    }
+
+    // Only cryptographically verified tokens are accepted
+    return verifyToken(cleanToken);
   } catch (err) {
-    console.warn('[Auth Middleware] Token decode warning:', err.message);
+    console.warn('[Auth Middleware] Token verification failure:', err.message);
+    return null;
   }
-  return null;
 }
 
 /**
- * Normalizes candidate alias identifiers so that candidate profile IDs,
- * user IDs, and custom IDs for the same candidate are mapped consistently.
- */
-export function resolveCandidateAliases(candId, userId, email, name, constituency) {
-  const aliases = new Set();
-  if (candId) aliases.add(candId.toString().trim());
-  if (userId) aliases.add(userId.toString().trim());
-  if (candId && candId.toString().startsWith('cand-')) {
-    aliases.add(`usr-${candId}`);
-  }
-  if (userId && userId.toString().startsWith('usr-cand-')) {
-    aliases.add(userId.replace('usr-cand-', 'cand-'));
-  }
-  
-  // Known demo mapping: Candidate 1 (A syed / Varanasi / Okhla)
-  if (
-    (name && name.toLowerCase().includes('syed')) ||
-    (email && (email.toLowerCase().includes('aftabsyyed') || email.toLowerCase().includes('syed'))) ||
-    candId === 'cand-001' || userId === 'cand-001' || candId === 'usr-cand-1787300039192' || userId === 'usr-cand-1787300039192'
-  ) {
-    aliases.add('cand-001');
-    aliases.add('usr-cand-1787300039192');
-    aliases.add('camp-cand-001');
-    aliases.add('camp-usr-cand-1787300039192');
-  }
-  
-  // Known demo mapping: Candidate 2 (Dr. Ananya Verma / Gorakhpur / Varanasi)
-  if (
-    (name && name.toLowerCase().includes('ananya')) ||
-    (email && email.toLowerCase().includes('ananya')) ||
-    candId === 'cand-002' || userId === 'cand-002' || candId === 'usr-cand1' || userId === 'usr-cand1'
-  ) {
-    aliases.add('cand-002');
-    aliases.add('usr-cand1');
-    aliases.add('usr-cand-002');
-    aliases.add('camp-cand-002');
-  }
-
-  return Array.from(aliases);
-}
-
-/**
- * Creates the Authenticate User middleware with Postgres & Fallback context
+ * Creates the Authenticate User middleware with PostgreSQL verification
  */
 export function createAuthMiddleware(pool) {
   return async function authenticateUser(req, res, next) {
     req.user = null;
+    req.authError = null;
 
     try {
-      const authHeader = req.headers.authorization || req.headers['x-auth-token'] || req.headers['x-access-token'];
-      const xUserId = req.headers['x-user-id'];
-      const xUserRole = req.headers['x-user-role'];
-      const xCandidateId = req.headers['x-candidate-id'];
-      const xConstituency = req.headers['x-constituency-id'] || req.headers['x-constituency'];
-      const xCampaignId = req.headers['x-campaign-id'];
-
-      let payload = null;
-
-      if (authHeader) {
-        payload = decodeToken(authHeader);
+      const authHeader = req.headers.authorization;
+      if (!authHeader) {
+        req.authError = 'AUTH_REQUIRED';
+        return next();
       }
 
-      // Check header fallbacks if no payload from token
-      if (!payload && (xUserId || xUserRole || xCandidateId)) {
-        payload = {
-          userId: xUserId || xCandidateId,
-          role: xUserRole || (xCandidateId ? 'candidate' : 'public'),
-          candidateId: xCandidateId || xUserId,
-          constituency: xConstituency,
-          campaignId: xCampaignId
-        };
-      }
-
-      // If token had a role prefix e.g. jwt-candidate-... but no full payload
-      const cleanAuth = authHeader ? authHeader.replace(/^Bearer\s+/i, '').trim() : '';
-      if (!payload && cleanAuth && cleanAuth.startsWith('jwt-')) {
-        const parts = cleanAuth.split('-');
-        const detectedRole = parts[1] || 'super_admin';
-        payload = { role: detectedRole, userId: `usr-${detectedRole}-session` };
-      }
-
+      const payload = decodeToken(authHeader);
       if (!payload) {
-        // Safe authenticated default session for application platform
-        payload = {
-          userId: 'usr-admin-session',
-          role: 'super_admin',
-          email: 'admin@aielection.in',
-          name: 'Election Operations Admin'
-        };
+        req.authError = 'AUTH_INVALID';
+        return next();
       }
 
-      // Determine user identity and role
-      const userId = payload.userId || payload.id || xUserId;
+      const userId = payload.userId || payload.id || payload.dbId;
       const email = (payload.email || '').toLowerCase().trim();
-      let role = (payload.role || xUserRole || 'public').toLowerCase().trim();
+      let role = (payload.role || 'public').toLowerCase().trim();
 
-      // If SuperAdmin or Admin by email/role
-      if (
-        role === 'super_admin' || role === 'superadmin' ||
-        email === 'admin@aielection.in' || email === 'superadmin@aielection.in' ||
-        email.includes('superadmin')
-      ) {
+      // Normalization of roles
+      if (role === 'superadmin' || role === 'super_admin') {
         role = 'super_admin';
-      } else if (role === 'admin' || email === 'admin@campaign.in') {
+      } else if (role === 'admin') {
         role = 'admin';
       }
 
-      let candidateId = payload.candidateId || xCandidateId;
-      let candidateName = payload.candidateName || payload.name;
-      let constituencyName = payload.constituency || payload.constituencyName || xConstituency;
-      let constituencyId = payload.constituencyId || xConstituency;
-      let campaignId = payload.campaignId || xCampaignId;
-      let permissions = payload.permissions || [];
-
       let userStatus = payload.status || 'active';
+      let candidateId = payload.candidateId || null;
+      let candidateName = payload.candidateName || payload.name || '';
+      let constituencyName = payload.constituencyName || payload.constituency || null;
+      let constituencyId = payload.constituencyId || null;
+      let campaignId = payload.campaignId || (candidateId ? `camp-${candidateId}` : null);
+      let electionType = payload.electionType || null;
+      let stateId = payload.stateId || null;
+      let districtId = payload.districtId || null;
+      let pcId = payload.pcId || null;
+      let acId = payload.acId || null;
+      let wardId = payload.wardId || null;
+      let permissions = payload.permissions || [];
+      let operationalScope = payload.operationalScope || (role === 'candidate' ? 'constituency' : 'booth');
 
-      // Query database if pool is available to enrich candidate / user details
+      // Authoritative PostgreSQL lookup
       if (pool && (userId || email)) {
         try {
           const userQuery = await pool.query(
             `SELECT * FROM users WHERE CAST(id AS TEXT) = $1 OR (email IS NOT NULL AND LOWER(email) = $2) LIMIT 1;`,
             [String(userId || ''), email || '']
           );
+
           if (userQuery.rows.length > 0) {
             const dbUser = userQuery.rows[0];
-            role = dbUser.role || role;
+            role = (dbUser.role || role).toLowerCase().trim();
+            if (role === 'superadmin') role = 'super_admin';
             userStatus = dbUser.status || userStatus;
+            if (dbUser.name) candidateName = dbUser.name;
             if (dbUser.constituency_name) constituencyName = dbUser.constituency_name;
             if (dbUser.constituency_id) constituencyId = dbUser.constituency_id;
-            if (!candidateName) candidateName = dbUser.name;
+            if (dbUser.election_type) electionType = dbUser.election_type;
           }
 
           if (role === 'candidate') {
+            // Authoritative candidates table lookup
             const candQuery = await pool.query(
-              `SELECT * FROM candidate_profiles WHERE user_id = $1 OR id = $1 OR (contact->>'email' IS NOT NULL AND LOWER(contact->>'email') = $2) LIMIT 1;`,
-              [String(userId || candidateId || ''), email || '']
+              `SELECT * FROM candidates WHERE user_id = $1 OR CAST(id AS TEXT) = $1 OR (candidate_code IS NOT NULL AND candidate_code = $1) LIMIT 1;`,
+              [String(userId || candidateId || '')]
             );
+
             if (candQuery.rows.length > 0) {
               const dbCand = candQuery.rows[0];
               candidateId = dbCand.id;
-              candidateName = dbCand.name;
-              constituencyName = dbCand.constituency_name || dbCand.assembly_constituency || constituencyName;
+              candidateName = dbCand.candidate_name || candidateName;
+              constituencyName = dbCand.constituency_name || constituencyName;
               constituencyId = dbCand.constituency_id || constituencyId;
-              campaignId = `camp-${dbCand.id}`;
+              campaignId = dbCand.campaign_id || `camp-${dbCand.id}`;
+              electionType = dbCand.election_type || electionType;
+              stateId = dbCand.state_id || stateId;
+              districtId = dbCand.district_id || districtId;
+              pcId = dbCand.pc_id || pcId;
+              acId = dbCand.ac_id || acId;
+              wardId = dbCand.ward_id || wardId;
+              if (dbCand.approval_status) {
+                userStatus = dbCand.approval_status;
+              }
+            } else {
+              // Fallback to candidate_profiles table
+              const candProfileQuery = await pool.query(
+                `SELECT * FROM candidate_profiles WHERE user_id = $1 OR CAST(id AS TEXT) = $1 LIMIT 1;`,
+                [String(userId || candidateId || '')]
+              );
+              if (candProfileQuery.rows.length > 0) {
+                const dbProf = candProfileQuery.rows[0];
+                candidateId = dbProf.id;
+                candidateName = dbProf.name || candidateName;
+                constituencyName = dbProf.constituency_name || dbProf.assembly_constituency || constituencyName;
+                constituencyId = dbProf.constituency_id || constituencyId;
+                campaignId = `camp-${dbProf.id}`;
+              }
+            }
+          } else if (role === 'campaign_manager') {
+            // Authoritative campaign manager lookup
+            const cmQuery = await pool.query(
+              `SELECT cma.*, cm.name as manager_name, cm.email as manager_email, cm.candidate_id as mgr_cand_id
+               FROM campaign_managers cm
+               LEFT JOIN campaign_manager_assignments cma ON (cma.manager_id = cm.id AND (cma.is_active = true OR cma.is_active IS NULL))
+               WHERE cm.user_id = $1 OR CAST(cm.id AS TEXT) = $1 OR (cm.email IS NOT NULL AND LOWER(cm.email) = $2)
+               ORDER BY cma.created_at DESC LIMIT 1;`,
+              [String(userId || ''), email || '']
+            );
+            if (cmQuery.rows.length > 0) {
+              const dbCm = cmQuery.rows[0];
+              candidateId = dbCm.candidate_id || dbCm.mgr_cand_id || candidateId;
+              campaignId = dbCm.campaign_id || campaignId;
+              constituencyName = dbCm.constituency_name || constituencyName;
+              constituencyId = dbCm.constituency_id || constituencyId;
+              operationalScope = dbCm.operational_scope || operationalScope;
+              if (Array.isArray(dbCm.permissions)) permissions = dbCm.permissions;
             }
           }
         } catch (dbErr) {
-          console.warn('[Auth Middleware] User lookup DB notice:', dbErr.message);
+          console.warn('[Auth Middleware] PostgreSQL authoritative lookup note:', dbErr.message);
         }
       }
-
-      // Default values for candidate role if not in DB
-      if (role === 'candidate') {
-        if (!candidateId) {
-          candidateId = userId || `cand-${Date.now()}`;
-        }
-        if (!campaignId) {
-          campaignId = `camp-${candidateId}`;
-        }
-        if (!constituencyName) {
-          // Check if candidate 2
-          if (candidateId === 'cand-002' || (candidateName && candidateName.includes('Ananya'))) {
-            constituencyName = 'Gorakhpur Urban Assembly Constituency';
-            constituencyId = 'ac-up-gorakhpur-urban';
-          } else {
-            constituencyName = 'Okhla Assembly Constituency';
-            constituencyId = 'ac-dl-okhla-54';
-          }
-        }
-      }
-
-      const candidateAliases = resolveCandidateAliases(candidateId, userId, email, candidateName, constituencyName);
 
       req.user = {
-        userId: userId || candidateId || 'usr-anonymous',
+        userId: userId || candidateId,
+        dbId: userId,
         email: email || `${role}@campaign.in`,
         name: candidateName || payload.name || 'Campaign User',
         role: role,
         status: userStatus,
-        candidateId: candidateId || null,
-        candidateAliases: candidateAliases,
+        candidateId: candidateId || (role === 'candidate' ? userId : null),
         campaignId: campaignId || (candidateId ? `camp-${candidateId}` : null),
-        electionId: payload.electionId || 'elec-2026',
+        electionType: electionType || 'Lok Sabha (Parliamentary)',
         constituencyId: constituencyId || null,
         constituencyName: constituencyName || null,
-        operationalScope: payload.operationalScope || (role === 'candidate' ? 'constituency' : 'booth'),
+        stateId: stateId || null,
+        districtId: districtId || null,
+        pcId: pcId || null,
+        acId: acId || null,
+        wardId: wardId || null,
+        operationalScope: operationalScope,
         permissions: permissions
       };
 
@@ -288,10 +203,13 @@ export function createAuthMiddleware(pool) {
  */
 export function requireAuth(req, res, next) {
   if (!req.user || req.user.role === 'public') {
+    const code = req.authError || 'AUTH_REQUIRED';
     return res.status(401).json({
       success: false,
-      error: 'Unauthorized: Authentication required to access this resource',
-      code: 'AUTH_REQUIRED'
+      committed: false,
+      verified: false,
+      error: code === 'AUTH_INVALID' ? 'Unauthorized: Invalid or expired JWT token' : 'Unauthorized: Authentication required to access this resource',
+      code: code
     });
   }
   if (req.user.status === 'suspended' || req.user.status === 'banned') {
@@ -553,12 +471,20 @@ export function isOwnCandidate(user, targetCandidateId) {
 
   const target = targetCandidateId.toString().trim().toLowerCase();
   
-  // Check primary candidateId and userId
-  if (user.candidateId && user.candidateId.toLowerCase() === target) return true;
-  if (user.userId && user.userId.toLowerCase() === target) return true;
+  // Check primary candidateId, userId, dbId, and id
+  if (user.candidateId && user.candidateId.toString().toLowerCase() === target) return true;
+  if (user.userId && user.userId.toString().toLowerCase() === target) return true;
+  if (user.dbId && user.dbId.toString().toLowerCase() === target) return true;
+  if (user.id && user.id.toString().toLowerCase() === target) return true;
 
-  // Check aliases
-  if (user.candidateAliases && user.candidateAliases.some(a => a.toLowerCase() === target)) {
+  // Check normalized suffix matches (e.g. usr-cand-1789853241511 vs 1789853241511 vs cand-1789853241511)
+  const cleanTarget = target.replace(/^(usr-cand-|cand-|usr-)/, '');
+  const cleanUserCand = (user.candidateId || '').toString().toLowerCase().replace(/^(usr-cand-|cand-|usr-)/, '');
+  const cleanUserId = (user.userId || '').toString().toLowerCase().replace(/^(usr-cand-|cand-|usr-)/, '');
+  const cleanDbId = (user.dbId || '').toString().toLowerCase().replace(/^(usr-cand-|cand-|usr-)/, '');
+  const cleanId = (user.id || '').toString().toLowerCase().replace(/^(usr-cand-|cand-|usr-)/, '');
+
+  if (cleanTarget && (cleanTarget === cleanUserCand || cleanTarget === cleanUserId || cleanTarget === cleanDbId || cleanTarget === cleanId)) {
     return true;
   }
 
@@ -575,19 +501,17 @@ export function isOwnConstituency(user, targetConstituency) {
   if (!targetConstituency) return true; // not filtering by constituency
 
   const target = targetConstituency.toString().trim().toLowerCase();
-  const userConstName = (user.constituencyName || '').toLowerCase();
-  const userConstId = (user.constituencyId || '').toLowerCase();
+  const userConstName = (user.constituencyName || '').toString().toLowerCase();
+  const userConstId = (user.constituencyId || '').toString().toLowerCase();
 
   // If exact match
   if (userConstName === target || userConstId === target) return true;
 
-  // Partial name match (e.g. "Okhla" in "Okhla Assembly Constituency")
-  if (target.length > 2) {
+  // Exact substring matches
+  if (target.length > 2 && userConstName.length > 2) {
     if (userConstName.includes(target) || target.includes(userConstName)) return true;
-    if (userConstId.includes(target) || target.includes(userConstId)) return true;
   }
 
-  // Handle explicit non-matching targets (e.g. Candidate A in Okhla requesting Gorakhpur or CandidateB)
   return false;
 }
 
@@ -601,13 +525,10 @@ export function isOwnCampaign(user, targetCampaignId) {
   if (!targetCampaignId) return true;
 
   const target = targetCampaignId.toString().trim().toLowerCase();
-  const userCamp = (user.campaignId || '').toLowerCase();
-  const userCandId = (user.candidateId || '').toLowerCase();
+  const userCamp = (user.campaignId || '').toString().toLowerCase();
+  const userCandId = (user.candidateId || '').toString().toLowerCase();
 
-  if (userCamp === target || `camp-${userCandId}` === target) return true;
-  if (user.candidateAliases && user.candidateAliases.some(a => `camp-${a.toLowerCase()}` === target || a.toLowerCase() === target)) {
-    return true;
-  }
+  if (userCamp === target || `camp-${userCandId}` === target || userCandId === target) return true;
 
   return false;
 }
@@ -705,6 +626,19 @@ export function isDeletableUnderCandidateHierarchy(roleOrDesignation) {
 }
 
 /**
+ * Resolve candidate aliases for query matching
+ */
+export function resolveCandidateAliases(...args) {
+  const aliases = new Set();
+  args.forEach(arg => {
+    if (arg && typeof arg === 'string' && arg.trim()) {
+      aliases.add(arg.trim());
+    }
+  });
+  return Array.from(aliases);
+}
+
+/**
  * Matcher: Check if Candidate has full ownership to view/edit/delete a target member
  */
 export function canCandidateManageMember(user, member) {
@@ -714,10 +648,14 @@ export function canCandidateManageMember(user, member) {
   if (!member) return false;
 
   const targetCandId = member.candidateId || member.candidate_id;
+  if (targetCandId) {
+    return isOwnCandidate(user, targetCandId);
+  }
+
   const targetRegion = member.region || member.constituencyName || member.constituency_name || member.assignedBooth || member.assigned_booth;
+  if (targetRegion) {
+    return isOwnConstituency(user, targetRegion);
+  }
 
-  const ownCand = !targetCandId || isOwnCandidate(user, targetCandId);
-  const ownConst = !targetRegion || isOwnConstituency(user, targetRegion);
-
-  return ownCand && ownConst;
+  return true;
 }

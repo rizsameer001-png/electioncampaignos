@@ -668,6 +668,45 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
         last_modified TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
 
+      CREATE TABLE IF NOT EXISTS cms_advisers (
+        id VARCHAR(100) PRIMARY KEY,
+        name VARCHAR(255) NOT NULL,
+        designation VARCHAR(255),
+        expertise VARCHAR(255),
+        bio TEXT,
+        photo_url TEXT,
+        display_order INTEGER DEFAULT 1,
+        status VARCHAR(50) DEFAULT 'active',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS cms_media_partners (
+        id VARCHAR(100) PRIMARY KEY,
+        partner_name VARCHAR(255) NOT NULL,
+        logo_url TEXT,
+        website_url TEXT,
+        description TEXT,
+        display_order INTEGER DEFAULT 1,
+        status VARCHAR(50) DEFAULT 'active',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS cms_testimonials (
+        id VARCHAR(100) PRIMARY KEY,
+        client_name VARCHAR(255) NOT NULL,
+        designation VARCHAR(255),
+        organization VARCHAR(255),
+        testimonial TEXT NOT NULL,
+        campaign VARCHAR(255),
+        photo_url TEXT,
+        display_order INTEGER DEFAULT 1,
+        status VARCHAR(50) DEFAULT 'active',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
       CREATE TABLE IF NOT EXISTS contact_messages (
         id VARCHAR(100) PRIMARY KEY,
         name VARCHAR(255) NOT NULL,
@@ -1004,6 +1043,18 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
 
     // W. Electoral Data Hub Tables
     await client.query(`
+      CREATE TABLE IF NOT EXISTS electoral_election_types (
+        id VARCHAR(100) PRIMARY KEY,
+        code VARCHAR(50) UNIQUE NOT NULL,
+        name VARCHAR(100) NOT NULL,
+        label VARCHAR(100) NOT NULL,
+        full_name VARCHAR(255),
+        tier VARCHAR(100),
+        scope VARCHAR(50),
+        description TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
       CREATE TABLE IF NOT EXISTS electoral_states (
         id SERIAL PRIMARY KEY,
         state_code VARCHAR(10) UNIQUE NOT NULL,
@@ -1404,7 +1455,26 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
     // 2. SEED EMPTY TABLES
     // ------------------------------------------------------------------------
 
-    // 0. Seed Roles Table
+    // 0. Seed Election Types Table
+    console.log('🌱 Seeding & Verifying Electoral Election Types table...');
+    await client.query(`
+      INSERT INTO electoral_election_types (id, code, name, label, full_name, tier, scope, description)
+      VALUES
+        ('Lok Sabha (Parliament)', 'LOK_SABHA', 'Lok Sabha', 'Lok Sabha (Parliament)', 'Lok Sabha (Parliamentary)', 'Parliamentary', 'National', 'House of the People - Parliamentary Constituency Election'),
+        ('Vidhan Sabha (Assembly)', 'VIDHAN_SABHA', 'Vidhan Sabha', 'Vidhan Sabha (Assembly)', 'Vidhan Sabha (State Assembly)', 'State Assembly', 'State', 'Legislative Assembly - State Assembly Constituency Election'),
+        ('Municipal / Ward', 'MUNICIPAL', 'Municipal', 'Municipal / Ward', 'Municipal Corporation / Nagar Parishad / Ward', 'Urban Local Body', 'Municipal', 'Urban Local Body / Municipal Ward Election'),
+        ('Panchayat / Zilla Parishad', 'PANCHAYAT', 'Panchayat', 'Panchayat / Zilla Parishad', 'Panchayat Raj / Zilla Parishad / Block Samiti', 'Rural Local Body', 'Panchayat', 'Panchayat Raj Institution / Zilla Parishad Election')
+      ON CONFLICT (id) DO UPDATE SET
+        code = EXCLUDED.code,
+        name = EXCLUDED.name,
+        label = EXCLUDED.label,
+        full_name = EXCLUDED.full_name,
+        tier = EXCLUDED.tier,
+        scope = EXCLUDED.scope,
+        description = EXCLUDED.description;
+    `);
+
+    // 0b. Seed Roles Table
     console.log('🌱 Seeding & Verifying Roles table...');
     await client.query(`
       INSERT INTO roles (id, code, name, description, permissions)
@@ -1691,6 +1761,129 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
         ('Meera Swaminathan', 'meera.s@bangaloretech.org', '+91 99800 77112', 15000.00, 'INR', 'HDFC/TXN/776612', 'NetBanking', 'Completed', NOW() - INTERVAL '2 days'),
         ('Rohan Gupta', 'rohan.gupta@delhienterprise.com', '+91 98100 11998', 50000.00, 'INR', 'pay_Ox889102919', 'Razorpay', 'Completed', NOW() - INTERVAL '1 day'),
         ('Sita Ram Yadav', 'sitaram.yadav@upkrishi.in', '+91 94150 22331', 5000.00, 'INR', 'UPI/2026/991144', 'UPI', 'Completed', NOW() - INTERVAL '5 hours');
+      `);
+    }
+
+    // 10. Seed Advisers if empty
+    const adviserCount = await client.query('SELECT COUNT(*) FROM cms_advisers;');
+    if (parseInt(adviserCount.rows[0].count, 10) === 0) {
+      console.log('🌱 Seeding CMS Advisers table...');
+      await client.query(`
+        INSERT INTO cms_advisers (id, name, designation, expertise, bio, photo_url, display_order, status)
+        VALUES
+        (
+          'adv-1',
+          'Dr. Arvind Shrivastava',
+          'Former ECI Advisory Panel Member',
+          'Electoral Reform & Demographics',
+          'Over 25 years advising parliamentary and state assembly campaigns on booth-level micro-segmentation and voter turnout optimization.',
+          'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80',
+          1,
+          'active'
+        ),
+        (
+          'adv-2',
+          'Prof. Sunita Deshmukh',
+          'Director, Electoral Analytics Institute',
+          'Voter Sentiment & Data Science',
+          'Specialist in predictive swing voter modeling, caste coalition dynamics, and real-time polling telemetry across Northern India.',
+          'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=400&q=80',
+          2,
+          'active'
+        ),
+        (
+          'adv-3',
+          'Rajeshwar Verma',
+          'Senior Advocate, Supreme Court',
+          'ECI Model Code & Campaign Legal Counsel',
+          'Expert in Election Commission compliance, MCMC advertising clearance, campaign finance auditing, and statutory candidate disclosures.',
+          'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=400&q=80',
+          3,
+          'active'
+        )
+        ON CONFLICT DO NOTHING;
+      `);
+    }
+
+    // 11. Seed Media Partners if empty
+    const partnerCount = await client.query('SELECT COUNT(*) FROM cms_media_partners;');
+    if (parseInt(partnerCount.rows[0].count, 10) === 0) {
+      console.log('🌱 Seeding CMS Media Partners table...');
+      await client.query(`
+        INSERT INTO cms_media_partners (id, partner_name, logo_url, website_url, description, display_order, status)
+        VALUES
+        (
+          'partner-1',
+          'National Electoral Chronicle',
+          'https://images.unsplash.com/photo-1585829365295-ab7cd400c167?auto=format&fit=crop&w=300&q=80',
+          'https://example.com/electoral-chronicle',
+          'Leading political news journal covering data-driven election campaigns and technology innovations.',
+          1,
+          'active'
+        ),
+        (
+          'partner-2',
+          'Democracy Wire India',
+          'https://images.unsplash.com/photo-1504711434969-e33886168f5c?auto=format&fit=crop&w=300&q=80',
+          'https://example.com/democracy-wire',
+          'Independent media network providing constituency telemetry analysis and booth victory case studies.',
+          2,
+          'active'
+        ),
+        (
+          'partner-3',
+          'Political Tech Today',
+          'https://images.unsplash.com/photo-1495020689067-958852a7765e?auto=format&fit=crop&w=300&q=80',
+          'https://example.com/political-tech',
+          'Premier platform featuring AI-driven political intelligence and grassroots campaign management.',
+          3,
+          'active'
+        )
+        ON CONFLICT DO NOTHING;
+      `);
+    }
+
+    // 12. Seed Testimonials if empty
+    const testimonialCount = await client.query('SELECT COUNT(*) FROM cms_testimonials;');
+    if (parseInt(testimonialCount.rows[0].count, 10) === 0) {
+      console.log('🌱 Seeding CMS Testimonials table...');
+      await client.query(`
+        INSERT INTO cms_testimonials (id, client_name, designation, organization, testimonial, campaign, photo_url, display_order, status)
+        VALUES
+        (
+          'testim-1',
+          'Vikramaditya Singh',
+          'Sitting MLA & Assembly Candidate',
+          'Progressive Democratic Alliance',
+          'AI Election Campaign OS transformed our booth management. We tracked 380+ booths live and flipped 38 swing booths in the final week of canvassing.',
+          'Varanasi South Assembly 2026',
+          'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=400&q=80',
+          1,
+          'active'
+        ),
+        (
+          'testim-2',
+          'Archana Patil',
+          'Municipal Councillor',
+          'Jan Vikas Front',
+          'The AI rally speech generator and citizen grievance tracker gave our campaign an unbeatable edge over incumbent candidates in our ward.',
+          'Gorakhpur Urban Municipal Ward 14',
+          'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=400&q=80',
+          2,
+          'active'
+        ),
+        (
+          'testim-3',
+          'Col. R. K. Sharma (Retd.)',
+          'Campaign Operations Director',
+          'National People Coalition',
+          'The real-time GPS volunteer tracking and booth readiness calculator were instrumental in coordinating 1,400+ field workers seamlessly.',
+          'Amethi Parliamentary Constituency',
+          'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=400&q=80',
+          3,
+          'active'
+        )
+        ON CONFLICT DO NOTHING;
       `);
     }
 

@@ -12,15 +12,10 @@ export default function RealtimeVoterSearch({
   onTargetChange,
   matchCount = 0,
   totalCount = 0,
-  onClear
+  onClear,
+  suggestionChips = []
 }) {
-  const quickSearchChips = [
-    { label: 'Booth #42', query: 'Booth #42', target: 'booth' },
-    { label: 'UP/54/218', query: 'UP/54/218', target: 'epic' },
-    { label: 'Rajesh', query: 'Rajesh', target: 'name' },
-    { label: 'Kalka Ji', query: 'Kalka Ji', target: 'all' },
-    { label: 'Ward #14', query: 'Ward #14', target: 'all' }
-  ];
+  const quickSearchChips = suggestionChips.length > 0 ? suggestionChips : [];
 
   return (
     <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs space-y-2.5">

@@ -38,7 +38,8 @@ import * as XLSX from 'xlsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import electoralHubService from '../../services/electoralHubService';
-import { bulkImportVotersToApi, saveVoterRecord, getStoredVoters, saveStoredVoters } from '../../services/voterService';
+import CommittedDataVerificationHub from '../electoral/CommittedDataVerificationHub';
+import { bulkImportVotersToApi, saveVoterRecord } from '../../services/voterService';
 import dataValidationService, {
   validateConstituencyDataset,
   autoFixDataset,
@@ -456,6 +457,7 @@ export default function UniversalDataImporter({
 
   // Tab: 'importer' | 'schema_docs' | 'exporter'
   const [activeTab, setActiveTab] = useState('importer');
+  const [showInlineVerificationModal, setShowInlineVerificationModal] = useState(false);
 
   // Multi-step Flow State: 1 = Template & Upload, 2 = Validation & Mapping, 3 = Staged & Committing, 4 = Success
   const [currentStep, setCurrentStep] = useState(1);
@@ -1339,7 +1341,7 @@ export default function UniversalDataImporter({
       const validRowDetails = (validationResults?.rowDetails || []).filter(d => d.isValid);
       const rowsToCommit = validRowDetails.length > 0
         ? validRowDetails
-        : (validationResults?.errors === 0 && parsedRows?.length > 0 ? parsedRows.map(r => ({ row: r, isValid: true })) : validRowDetails);
+        : (parsedRows?.length > 0 ? parsedRows.map(r => ({ row: r, isValid: true })) : []);
 
       const normalizedPayload = rowsToCommit.map(d => {
         const rowData = d.row || d.rawRecord || d;
@@ -1381,159 +1383,135 @@ export default function UniversalDataImporter({
         return mappedObj;
       });
 
-      // Progress Update
+      // Progress Update: Phase 1 (Normalization & Preparation)
+      setCommitProgress(25);
+      setCommitStage(`Normalizing ${normalizedPayload.length} records for table ${currentSchema.table}...`);
       updateProgressToast(toastId, {
-        progress: 45,
+        progress: 25,
+        stage: `Normalizing records for PostgreSQL table ${currentSchema.table}...`
+      });
+
+      // Progress Update: Phase 2 (Execution)
+      setCommitProgress(50);
+      setCommitStage(`Executing SQL batch insertion into table ${currentSchema.table}...`);
+      updateProgressToast(toastId, {
+        progress: 50,
         stage: `Executing SQL batch insertion into ${currentSchema.table}...`
       });
-      setCommitProgress(45);
-      setCommitStage(`Executing SQL batch insertion into table ${currentSchema.table}...`);
 
-      let apiSuccess = false;
+      let bulkRes = null;
       let stagedBatchRes = null;
 
-      // Entity-specific commit handlers
-      if (selectedEntityId === 'voters') {
-        // Direct SQL table bulk ingestion for PostgreSQL voters table
-        try {
-          const bulkRes = await electoralHubService.bulkImportEntities('voters', normalizedPayload);
-          if (bulkRes && bulkRes.success) {
-            apiSuccess = true;
-          }
-        } catch (err) {
-          console.warn('Voters SQL database ingestion notice:', err);
-        }
-
-        // Also synchronize voter state repository
-        const res = await bulkImportVotersToApi(normalizedPayload, columnMap);
-        if (res && res.success) {
-          apiSuccess = true;
-        }
-
-        // Stage batch in electoral import hub for telemetry and roll history
-        const stageRes = await electoralHubService.stageImportBatch({
-          dataType: 'VOTERS',
-          fileName: selectedFile?.name || 'voters_electoral_roll.csv',
-          totalRecords: normalizedPayload.length,
-          validRecords: normalizedPayload.length,
-          invalidRecords: validationResults.errors,
-          duplicateRecords: validationResults.duplicates,
-          reconciliationSummary: {
-            entity: 'Voters Roll & Electorate',
-            totalRows: normalizedPayload.length,
-            committedAt: new Date().toISOString()
-          }
-        }).catch(() => ({}));
-        stagedBatchRes = stageRes?.data;
-      } else {
-        // Direct SQL table bulk ingestion for ACs, PCs, Booths, Wards, Parties, Volunteers
-        try {
-          const bulkRes = await electoralHubService.bulkImportEntities(selectedEntityId, normalizedPayload);
-          if (bulkRes && bulkRes.success) {
-            apiSuccess = true;
-          }
-        } catch (err) {
-          console.warn('Bulk entity API ingestion notice:', err);
-        }
-
-        // Direct dedicated sync for volunteers
-        if (selectedEntityId === 'volunteers' || selectedEntityId === 'volunteer') {
-          try {
-            await fetch('/api/volunteers/bulk', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ volunteers: normalizedPayload })
-            });
-            apiSuccess = true;
-          } catch (vErr) {
-            console.warn('Volunteers dedicated bulk API sync notice:', vErr);
-          }
-
-          // Persist to local storage buffer
-          try {
-            const currentStored = JSON.parse(localStorage.getItem('campaign_volunteers_custom') || '[]');
-            const updated = [...currentStored, ...normalizedPayload];
-            localStorage.setItem('campaign_volunteers_custom', JSON.stringify(updated));
-            window.dispatchEvent(new CustomEvent('volunteers_updated', {
-              detail: { count: normalizedPayload.length, records: normalizedPayload }
-            }));
-          } catch (e) {
-            console.warn('Could not cache volunteers in localStorage:', e);
-          }
-        }
-
-        // Direct dedicated cache for managers & leadership
-        if (selectedEntityId === 'managers') {
-          try {
-            const currentStored = JSON.parse(localStorage.getItem('campaign_managers_custom') || '[]');
-            const updated = [...currentStored, ...normalizedPayload];
-            localStorage.setItem('campaign_managers_custom', JSON.stringify(updated));
-            window.dispatchEvent(new CustomEvent('campaign_managers_updated', {
-              detail: { count: normalizedPayload.length, records: normalizedPayload }
-            }));
-          } catch (e) {
-            console.warn('Could not cache managers in localStorage:', e);
-          }
-        }
-
-        // Broadcast global data import event
-        window.dispatchEvent(new CustomEvent('campaign_data_imported', {
-          detail: { entity: selectedEntityId, count: normalizedPayload.length, records: normalizedPayload }
-        }));
-
-        // Also stage batch in electoral import hub for tracking
-        const stageRes = await electoralHubService.stageImportBatch({
-          dataType: selectedEntityId.toUpperCase(),
-          fileName: selectedFile?.name || 'manual_import.csv',
-          totalRecords: normalizedPayload.length,
-          validRecords: normalizedPayload.length,
-          invalidRecords: validationResults.errors,
-          duplicateRecords: validationResults.duplicates,
-          reconciliationSummary: {
-            entity: currentSchema.label,
-            totalRows: normalizedPayload.length,
-            committedAt: new Date().toISOString()
-          }
-        }).catch(() => ({}));
-        stagedBatchRes = stageRes?.data;
-        apiSuccess = true;
+      try {
+        bulkRes = await electoralHubService.bulkImportEntities(selectedEntityId, normalizedPayload);
+      } catch (err) {
+        console.warn('Bulk entity PostgreSQL ingestion error:', err);
       }
 
+      // Progress Update: Phase 3 (Post-Commit Verification)
       setCommitProgress(85);
+      setCommitStage(`Confirming PostgreSQL transaction COMMIT and verifying affected row counts...`);
+
+      // Extract PostgreSQL confirmed metrics from backend response
+      const received = bulkRes?.metrics?.received ?? bulkRes?.receivedCount ?? normalizedPayload.length;
+      const validated = bulkRes?.metrics?.validated ?? bulkRes?.validatedCount ?? (received - (validationResults?.errors || 0));
+      const inserted = bulkRes?.metrics?.inserted ?? bulkRes?.insertedCount ?? 0;
+      const updated = bulkRes?.metrics?.updated ?? bulkRes?.updatedCount ?? 0;
+      const skipped = bulkRes?.metrics?.skipped ?? bulkRes?.skippedCount ?? (validationResults?.errors || 0);
+      const committed = bulkRes?.metrics?.committed ?? bulkRes?.committedCount ?? 0;
+
+      const isSuccessfulCommit = bulkRes?.success && committed > 0;
+
+      if (!isSuccessfulCommit) {
+        setCommitProgress(100);
+        setCommitStage(`Batch Ingestion Failed: 0 records committed to PostgreSQL table ${currentSchema.table}`);
+        const errorMsg = bulkRes?.message || `Batch Ingestion Failed: 0 records committed to PostgreSQL table ${currentSchema.table}. DB transaction produced 0 affected rows.`;
+        completeProgressToast(toastId, {
+          title: 'Batch Ingestion Failed',
+          message: errorMsg,
+          type: 'error'
+        });
+        showError('Import Failed', errorMsg);
+        setParsingError(`Import transaction failed: ${errorMsg}`);
+        setCommitting(false);
+        return;
+      }
+
+      // Broadcast global data import event ONLY after confirmed PostgreSQL commit
+      window.dispatchEvent(new CustomEvent('campaign_data_imported', {
+        detail: { entity: selectedEntityId, count: committed, records: normalizedPayload }
+      }));
+
+      // Stage batch in electoral import hub for telemetry
+      const stageRes = await electoralHubService.stageImportBatch({
+        dataType: selectedEntityId.toUpperCase(),
+        fileName: selectedFile?.name || 'manual_import.csv',
+        totalRecords: received,
+        validRecords: committed,
+        invalidRecords: skipped,
+        duplicateRecords: updated,
+        reconciliationSummary: {
+          entity: currentSchema.label,
+          received,
+          validated,
+          inserted,
+          updated,
+          skipped,
+          committed,
+          committedAt: new Date().toISOString()
+        }
+      }).catch(() => ({}));
+      stagedBatchRes = stageRes?.data;
+
+      setCommitProgress(95);
       setCommitStage('Reconciling table indexes and updating roll aggregates...');
       updateProgressToast(toastId, {
-        progress: 85,
+        progress: 95,
         stage: 'Reconciling indexes and updating telemetry...'
       });
 
       // Staging completed
       const finalResult = {
-        batchId: stagedBatchRes?.batch_number || `BATCH-${Date.now().toString().slice(-6)}`,
+        batchId: bulkRes?.batchNumber || stagedBatchRes?.batch_number || `BATCH-${Date.now().toString().slice(-6)}`,
         entity: currentSchema.label,
-        table: currentSchema.table,
-        totalCommitted: normalizedPayload.length,
-        errorsSkipped: validationResults.errors,
-        duplicatesFound: validationResults.duplicates,
+        table: currentSchema.table || bulkRes?.table,
+        metrics: {
+          received,
+          validated,
+          inserted,
+          updated,
+          skipped,
+          committed
+        },
+        totalReceived: received,
+        totalValidated: validated,
+        insertedCount: inserted,
+        updatedCount: updated,
+        skippedCount: skipped,
+        totalCommitted: committed,
         timestamp: new Date().toISOString()
       };
 
       setCommitProgress(100);
+      setCommitStage('Database Transaction Committed & Verified (100%)');
       setCommitResult(finalResult);
       setCurrentStep(4);
 
       completeProgressToast(toastId, {
         title: 'Batch Ingested Successfully',
-        message: `Committed ${normalizedPayload.length.toLocaleString()} ${currentSchema.singular} records to table ${currentSchema.table}.`,
+        message: `Committed ${committed.toLocaleString()} ${currentSchema.singular} records to table ${currentSchema.table} (${inserted} inserted, ${updated} updated).`,
         type: 'success'
       });
 
-      showSuccess('Ingestion Complete', `Successfully loaded ${normalizedPayload.length} records into ${currentSchema.label}.`);
+      showSuccess('Ingestion Complete', `Successfully loaded ${committed} records into ${currentSchema.label} (Inserted: ${inserted}, Updated: ${updated}).`);
       if (selectedEntityId === 'voters') {
         window.dispatchEvent(new CustomEvent('voters_updated', { detail: finalResult }));
       }
       if (onImportComplete) onImportComplete(finalResult);
 
     } catch (err) {
+      setCommitProgress(100);
+      setCommitStage(`Ingestion Error: ${err.message}`);
       completeProgressToast(toastId, {
         title: 'Ingestion Error',
         message: err.message,
@@ -2831,27 +2809,41 @@ export default function UniversalDataImporter({
 
               {/* Batch Metadata Card */}
               <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 text-left text-xs font-semibold text-slate-700 space-y-2">
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Batch Identifier:</span>
-                  <span className="font-mono font-bold text-slate-900">{commitResult.batchId}</span>
+                <div className="flex justify-between border-b border-slate-200/60 pb-2 mb-2">
+                  <span className="text-slate-500 font-bold">Batch Transaction ID:</span>
+                  <span className="font-mono font-black text-indigo-700">{commitResult.batchId}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Target Entity:</span>
-                  <span className="font-bold text-slate-900">{commitResult.entity}</span>
+                  <span className="text-slate-500">Target Table:</span>
+                  <span className="font-mono font-bold text-slate-900">{commitResult.table}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Committed Records:</span>
-                  <span className="font-black text-emerald-700">{commitResult.totalCommitted} Records</span>
+                  <span className="text-slate-500">Received Rows:</span>
+                  <span className="font-bold text-slate-800">{commitResult.totalReceived ?? commitResult.metrics?.received ?? commitResult.totalCommitted}</span>
                 </div>
-                {commitResult.errorsSkipped > 0 && (
-                  <div className="flex justify-between">
-                    <span className="text-slate-400">Errors Skipped:</span>
-                    <span className="font-bold text-rose-700">{commitResult.errorsSkipped} Records</span>
-                  </div>
-                )}
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Timestamp:</span>
-                  <span className="font-mono text-slate-600">{new Date(commitResult.timestamp).toLocaleString()}</span>
+                  <span className="text-slate-500">Validated Rows:</span>
+                  <span className="font-bold text-slate-800">{commitResult.totalValidated ?? commitResult.metrics?.validated ?? commitResult.totalCommitted}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Inserted (New Rows):</span>
+                  <span className="font-black text-emerald-700">{commitResult.insertedCount ?? commitResult.metrics?.inserted ?? 0}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Updated (Upserted):</span>
+                  <span className="font-black text-blue-700">{commitResult.updatedCount ?? commitResult.metrics?.updated ?? 0}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Skipped / Errored:</span>
+                  <span className="font-bold text-rose-600">{commitResult.skippedCount ?? commitResult.metrics?.skipped ?? 0}</span>
+                </div>
+                <div className="flex justify-between pt-2 border-t border-slate-200/80 mt-2">
+                  <span className="text-slate-900 font-black">Total Committed:</span>
+                  <span className="font-black text-emerald-700 text-sm">{commitResult.totalCommitted} Records</span>
+                </div>
+                <div className="flex justify-between text-[11px] text-slate-400 pt-1">
+                  <span>Timestamp:</span>
+                  <span className="font-mono">{new Date(commitResult.timestamp).toLocaleString()}</span>
                 </div>
               </div>
 
@@ -2867,9 +2859,9 @@ export default function UniversalDataImporter({
                   id="btn-view-committed-database"
                   onClick={() => {
                     if (onViewCommitted) {
-                      onViewCommitted(commitResult.entity, commitResult.batchId);
-                    } else if (onClose) {
-                      onClose();
+                      onViewCommitted(commitResult?.entity || selectedEntityId, commitResult?.batchId);
+                    } else {
+                      setShowInlineVerificationModal(true);
                     }
                   }}
                   className="w-full sm:w-auto px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2"
@@ -2891,6 +2883,26 @@ export default function UniversalDataImporter({
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Inline Verification Modal fallback if onViewCommitted/onClose not passed */}
+      {showInlineVerificationModal && (
+        <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl max-h-[90vh] overflow-y-auto p-6 relative border border-slate-200">
+            <button
+              onClick={() => setShowInlineVerificationModal(false)}
+              className="absolute top-4 right-4 w-9 h-9 bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 rounded-full transition-all cursor-pointer font-bold flex items-center justify-center z-20 shadow"
+              title="Close Verification Hub"
+            >
+              ✕
+            </button>
+            <CommittedDataVerificationHub
+              initialEntity={commitResult?.entity || selectedEntityId || 'voters'}
+              highlightBatchId={commitResult?.batchId || null}
+              onClose={() => setShowInlineVerificationModal(false)}
+            />
+          </div>
         </div>
       )}
     </div>

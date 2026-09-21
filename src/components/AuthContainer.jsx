@@ -422,18 +422,6 @@ export const AuthContainer = ({ children, activeView, setActiveView }) => {
         </div>
       )}
 
-      {/* Floating Persistent User Manual Help Launcher - strictly requires login and Super Admin allowance */}
-      {isUserManualAllowed && (
-        <button
-          onClick={() => setIsManualModalOpen(true)}
-          className="fixed bottom-6 right-6 z-40 px-3.5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-black text-xs rounded-2xl shadow-xl flex items-center space-x-2 transition-all hover:scale-105 cursor-pointer border border-blue-400/40"
-          title="Open Interactive User Manual & Guide"
-        >
-          <BookOpen className="w-4 h-4 text-blue-200" />
-          <span className="hidden sm:inline">User Manual</span>
-        </button>
-      )}
-
       {/* Interactive User Manual Modal */}
       {isUserManualAllowed && (
         <UserManualModal

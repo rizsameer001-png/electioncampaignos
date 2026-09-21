@@ -844,6 +844,8 @@ export const AuthProvider = ({ children }) => {
       setToken(authToken);
       setCurrentUser(userWithSessions);
       localStorage.setItem('campaign_os_token', authToken);
+      localStorage.setItem('auth_token', authToken);
+      localStorage.setItem('token', authToken);
       localStorage.setItem('campaign_os_current_user', JSON.stringify(userWithSessions));
 
       logAudit(cleanEmail, serverUser.role, 'LOGIN_SUCCESS');
@@ -985,8 +987,8 @@ export const AuthProvider = ({ children }) => {
       // Affiliation
       affiliationType: data.affiliationType || 'party',
       partyId: data.partyId || '',
-      party: data.party || data.partyName || (data.isIndependent ? 'Independent' : 'Indian National Congress (INC)'),
-      party_affiliation: data.party || data.partyName || (data.isIndependent ? 'Independent' : 'Indian National Congress (INC)'),
+      party: data.party || data.partyName || 'Independent',
+      party_affiliation: data.party || data.partyName || 'Independent',
       partyCode: data.partyCode || '',
       isIndependent: Boolean(data.isIndependent || data.affiliationType === 'independent' || (data.party && data.party.toLowerCase() === 'independent')),
       symbol: data.symbol || data.symbolName || data.independentSymbolName || data.independentSymbolChoice || '',
@@ -1195,6 +1197,8 @@ export const AuthProvider = ({ children }) => {
     const newToken = `jwt-${currentUser?.role}-${btoa(JSON.stringify(mockJwtPayload))}`;
     setToken(newToken);
     localStorage.setItem('campaign_os_token', newToken);
+    localStorage.setItem('auth_token', newToken);
+    localStorage.setItem('token', newToken);
     logAudit(currentUser?.email, role, 'TOKEN_REFRESH_ISSUED');
   };
 
@@ -1289,15 +1293,13 @@ export const AuthProvider = ({ children }) => {
       try {
         const quickRes = await quickApproveCandidateApi({ email: targetUser.email, id: targetUser.id });
         if (quickRes) {
+          alreadyDispatched = true;
           emailResult = {
             sentViaSmtp: !!quickRes.sentViaSmtp,
             smtpMessageId: quickRes.smtpMessageId || null,
             smtpResponse: quickRes.smtpResponse || '250 OK',
             smtpError: quickRes.smtpError || null
           };
-          if (quickRes.sentViaSmtp) {
-            alreadyDispatched = true;
-          }
         }
       } catch (quickErr) {
         console.warn('Backend quickApproveCandidateApi warning:', quickErr.message);

@@ -1461,7 +1461,7 @@ export function SystemSettings() {
                 </span>
               </div>
 
-              <div className="p-4 bg-slate-950/80 rounded-xl border border-slate-800 flex items-center justify-between">
+              <div className="p-4 bg-gradient-to-r from-blue-700 via-indigo-800 to-violet-900 rounded-xl border border-indigo-400/30 flex items-center justify-between shadow-lg">
                 <DynamicLogo
                   logoIcon={brandingLogoIcon}
                   logoUrl={brandingNavbarLogoUrl}
@@ -1476,12 +1476,12 @@ export function SystemSettings() {
                   showBrandName={true}
                   showTagline={true}
                 />
-                <div className="text-[10px] font-mono text-slate-400 text-right">
+                <div className="text-[10px] font-mono text-blue-100 text-right">
                   © 2026 {platformName}.<br />All rights reserved.
                 </div>
               </div>
-              <p className="text-[11px] text-slate-400">
-                {showFooterLogo ? 'First logo (w-36 h-12), then text: "AI Campaign OS" & "Empowering Leader" on dark footer.' : 'Footer logo is removed/hidden. Only brand text will be displayed.'}
+              <p className="text-[11px] text-slate-400 font-medium">
+                {showFooterLogo ? 'First logo (w-36 h-12), then text: "AI Campaign OS" & "Empowering Leader" on blue-indigo-violet gradient footer.' : 'Footer logo is removed/hidden. Only brand text will be displayed.'}
               </p>
             </div>
           </div>

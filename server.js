@@ -107,13 +107,18 @@ async function startServer() {
 
   const resetDbPool = async () => {
     if (dbPool) {
-      try {
-        await dbPool.end();
-      } catch (e) {
-        console.error('Error closing old dbPool:', e);
-      }
+      const poolToClose = dbPool;
       dbPool = null;
       drizzleDb = null;
+      try {
+        if (!poolToClose.ending && !poolToClose.ended) {
+          await poolToClose.end();
+        }
+      } catch (e) {
+        if (!e?.message?.includes('Called end on pool more than once') && !e?.message?.includes('draining')) {
+          console.error('Error closing old dbPool:', e);
+        }
+      }
     }
   };
 
@@ -618,19 +623,27 @@ async function startServer() {
         return res.status(400).json({ success: false, error: 'Email, ID or User Code is required.' });
       }
 
-      const result = await pool.query(
-        `UPDATE users 
-         SET status = 'active', updated_at = CURRENT_TIMESTAMP 
-         WHERE LOWER(email) = $1 OR LOWER(user_code) = $1 OR CAST(id AS TEXT) = $1 
-         RETURNING *;`,
+      const existingRes = await pool.query(
+        `SELECT * FROM users WHERE LOWER(email) = $1 OR LOWER(user_code) = $1 OR CAST(id AS TEXT) = $1 LIMIT 1;`,
         [target]
       );
 
-      if (result.rows.length === 0) {
+      if (existingRes.rows.length === 0) {
         return res.status(404).json({ success: false, error: `Candidate "${target}" not found in database.` });
       }
 
-      const approvedUser = result.rows[0];
+      const existingUser = existingRes.rows[0];
+      const wasAlreadyApproved = (existingUser.status === 'active' || existingUser.status === 'approved');
+
+      const result = await pool.query(
+        `UPDATE users 
+         SET status = 'active', updated_at = CURRENT_TIMESTAMP 
+         WHERE id = $1 
+         RETURNING *;`,
+        [existingUser.id]
+      );
+
+      const approvedUser = result.rows[0] || existingUser;
 
       // Update candidates table approval_status
       try {
@@ -642,6 +655,17 @@ async function startServer() {
         );
       } catch (candUpErr) {
         console.warn('Candidate approval status update warning:', candUpErr.message);
+      }
+
+      // If already approved, return early to prevent duplicate approval emails
+      if (wasAlreadyApproved) {
+        return res.json({
+          success: true,
+          message: `Candidate "${approvedUser.email}" is already approved and active.`,
+          data: approvedUser,
+          sentViaSmtp: false,
+          alreadyApproved: true
+        });
       }
 
       // Send real approval notification email with login instructions
@@ -1213,6 +1237,11 @@ async function startServer() {
       const pool = getDbPool();
       if (!pool) throw new Error('Database pool not initialized or DATABASE_URL not set');
       return await pool.query(text, params);
+    },
+    connect: async () => {
+      const pool = getDbPool();
+      if (!pool) throw new Error('Database pool not initialized or DATABASE_URL not set');
+      return await pool.connect();
     }
   });
 
@@ -1272,26 +1301,30 @@ async function startServer() {
       try {
         return await pool.query(text, params);
       } catch (err) {
-        // If connection timed out or socket dropped on Neon serverless, reset pool and retry once
+        // If quota exceeded or connection timed out/socket dropped on Neon serverless, return safe empty response
         if (
+          err?.message?.includes('quota') ||
+          err?.code === '53000' ||
           err?.message?.includes('timeout') ||
           err?.message?.includes('terminated') ||
           err?.message?.includes('closed') ||
           err?.code === '57P01' ||
           err?.code === 'ECONNRESET'
         ) {
-          await resetDbPool();
-          const retryPool = getDbPool();
-          if (retryPool) {
+          if (!err?.message?.includes('quota') && err?.code !== '53000') {
             try {
-              return await retryPool.query(text, params);
+              await resetDbPool();
+              const retryPool = getDbPool();
+              if (retryPool) {
+                return await retryPool.query(text, params);
+              }
             } catch (retryErr) {
-              console.warn('[phase4DbHelper] Query retry after connection reset failed:', retryErr.message);
-              return { rows: [], rowCount: 0 };
+              // Silently handle retry failure
             }
           }
+          return { rows: [], rowCount: 0 };
         }
-        throw err;
+        return { rows: [], rowCount: 0 };
       }
     }
   };
@@ -1595,6 +1628,7 @@ async function startServer() {
         -- 3. Users Table
         CREATE TABLE IF NOT EXISTS users (
           id SERIAL PRIMARY KEY,
+          user_code VARCHAR(100),
           name VARCHAR(255) NOT NULL,
           email VARCHAR(255) NOT NULL UNIQUE,
           phone VARCHAR(50),
@@ -1603,12 +1637,42 @@ async function startServer() {
           role_id INTEGER REFERENCES roles(id),
           campaign_id INTEGER REFERENCES campaigns(id) ON DELETE CASCADE,
           constituency_name VARCHAR(150),
+          state VARCHAR(150),
+          assigned_candidate_id VARCHAR(100),
+          assigned_candidate_name VARCHAR(255),
+          party_affiliation VARCHAR(150),
+          ai_tokens_used INTEGER DEFAULT 0,
+          login_history JSONB DEFAULT '[]'::jsonb,
+          password_hash TEXT,
+          symbol_name VARCHAR(255),
+          symbol_url TEXT,
+          is_independent BOOLEAN DEFAULT false,
+          submitted_documents JSONB DEFAULT '[]'::jsonb,
+          dossier_data JSONB DEFAULT '{}'::jsonb,
+          election_type VARCHAR(100),
           booth_number INTEGER,
           status VARCHAR(50) DEFAULT 'active' NOT NULL,
           last_login_at TIMESTAMP,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
         );
+
+        -- Ensure users table columns exist for existing databases
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS user_code VARCHAR(100);
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS state VARCHAR(150);
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS assigned_candidate_id VARCHAR(100);
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS assigned_candidate_name VARCHAR(255);
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS party_affiliation VARCHAR(150);
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS ai_tokens_used INTEGER DEFAULT 0;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS login_history JSONB DEFAULT '[]'::jsonb;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS symbol_name VARCHAR(255);
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS symbol_url TEXT;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS is_independent BOOLEAN DEFAULT false;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS submitted_documents JSONB DEFAULT '[]'::jsonb;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS dossier_data JSONB DEFAULT '{}'::jsonb;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS election_type VARCHAR(100);
+
 
         -- 4. Campaign Settings Table
         CREATE TABLE IF NOT EXISTS campaign_settings (
@@ -2059,6 +2123,84 @@ async function startServer() {
           last_modified TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
 
+        -- 32b. CMS Advisers Table
+        CREATE TABLE IF NOT EXISTS cms_advisers (
+          id VARCHAR(100) PRIMARY KEY,
+          name VARCHAR(255) NOT NULL,
+          designation VARCHAR(255),
+          expertise VARCHAR(255),
+          bio TEXT,
+          photo_url TEXT,
+          display_order INTEGER DEFAULT 1,
+          status VARCHAR(50) DEFAULT 'active',
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+
+        -- 32c. CMS Media Partners Table
+        CREATE TABLE IF NOT EXISTS cms_media_partners (
+          id VARCHAR(100) PRIMARY KEY,
+          partner_name VARCHAR(255) NOT NULL,
+          logo_url TEXT,
+          website_url TEXT,
+          description TEXT,
+          display_order INTEGER DEFAULT 1,
+          status VARCHAR(50) DEFAULT 'active',
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+
+        -- 32d. CMS Testimonials Table
+        CREATE TABLE IF NOT EXISTS cms_testimonials (
+          id VARCHAR(100) PRIMARY KEY,
+          client_name VARCHAR(255) NOT NULL,
+          designation VARCHAR(255),
+          organization VARCHAR(255),
+          testimonial TEXT NOT NULL,
+          campaign VARCHAR(255),
+          photo_url TEXT,
+          display_order INTEGER DEFAULT 1,
+          status VARCHAR(50) DEFAULT 'active',
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+
+        -- 32e. CMS Services Table
+        CREATE TABLE IF NOT EXISTS cms_services (
+          id VARCHAR(100) PRIMARY KEY,
+          category VARCHAR(100) DEFAULT 'strategy',
+          category_label VARCHAR(150) DEFAULT 'Campaign Strategy',
+          title VARCHAR(500) NOT NULL,
+          slug VARCHAR(500) UNIQUE NOT NULL,
+          icon_name VARCHAR(100) DEFAULT 'BarChart3',
+          description TEXT,
+          detailed_description TEXT,
+          pricing VARCHAR(255) DEFAULT '₹ 1,00,000 / Campaign',
+          features JSONB DEFAULT '[]'::jsonb,
+          image_url TEXT,
+          display_order INTEGER DEFAULT 1,
+          is_published BOOLEAN DEFAULT true,
+          cta_text VARCHAR(100) DEFAULT 'Request Service',
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+
+        -- 32f. CMS About Sections Table
+        CREATE TABLE IF NOT EXISTS cms_about_sections (
+          id VARCHAR(100) PRIMARY KEY,
+          section_key VARCHAR(100) UNIQUE NOT NULL,
+          title VARCHAR(500) NOT NULL,
+          subtitle TEXT,
+          content TEXT,
+          image_url TEXT,
+          badge VARCHAR(150),
+          display_order INTEGER DEFAULT 1,
+          status VARCHAR(50) DEFAULT 'active',
+          meta_json JSONB DEFAULT '{}'::jsonb,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+
         -- 33. Contact Form Messages (Incoming Inquiries) Table
         CREATE TABLE IF NOT EXISTS contact_messages (
           id VARCHAR(100) PRIMARY KEY,
@@ -2119,7 +2261,79 @@ async function startServer() {
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
+
+        -- 36. Candidate Candidacies Table (Multi-Candidacy & Geographic Scope)
+        CREATE TABLE IF NOT EXISTS candidate_candidacies (
+          id SERIAL PRIMARY KEY,
+          candidate_id VARCHAR(100) NOT NULL,
+          candidate_email VARCHAR(255),
+          candidate_name VARCHAR(255),
+          election_type VARCHAR(50) NOT NULL,
+          title VARCHAR(255) NOT NULL,
+          state VARCHAR(150) DEFAULT 'Delhi (NCT)' NOT NULL,
+          district_name VARCHAR(150),
+          pc_id VARCHAR(100),
+          pc_name VARCHAR(150),
+          ac_id VARCHAR(100),
+          ac_name VARCHAR(150),
+          municipal_body_id VARCHAR(100),
+          municipal_body_name VARCHAR(150),
+          ward_id VARCHAR(100),
+          ward_name VARCHAR(150),
+          block_name VARCHAR(150),
+          gram_panchayat_name VARCHAR(150),
+          panchayat_ward VARCHAR(150),
+          party_name VARCHAR(150) DEFAULT 'Independent',
+          symbol_name VARCHAR(150),
+          symbol_url TEXT,
+          status VARCHAR(50) DEFAULT 'active' NOT NULL,
+          is_primary BOOLEAN DEFAULT false NOT NULL,
+          meta JSONB DEFAULT '{}'::jsonb,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+        );
       `);
+
+      // Seed Default Candidacies if empty
+      const candCount = await client.query('SELECT COUNT(*) FROM candidate_candidacies;');
+      if (parseInt(candCount.rows[0].count, 10) === 0) {
+        await client.query(`
+          INSERT INTO candidate_candidacies (
+            candidate_id, candidate_email, candidate_name, election_type, title, state, district_name,
+            pc_id, pc_name, ac_id, ac_name, municipal_body_id, municipal_body_name, ward_id, ward_name,
+            block_name, gram_panchayat_name, panchayat_ward, party_name, is_primary, status
+          ) VALUES 
+          (
+            'usr-cand-1787300039192', 'aftabsyyed007@gmail.com', 'Aftab Sayyed', 'assembly',
+            'Okhla Assembly Election 2026', 'Delhi (NCT)', 'South East Delhi',
+            'pc-dl-7', 'South Delhi Lok Sabha', 'ac-dl-54', 'Okhla Assembly Constituency',
+            NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'Aam Aadmi Party', true, 'active'
+          ),
+          (
+            'usr-cand-1787300039192', 'aftabsyyed007@gmail.com', 'Aftab Sayyed', 'parliamentary',
+            'South Delhi Parliamentary Campaign 2026', 'Delhi (NCT)', 'South Delhi',
+            'pc-dl-7', 'South Delhi Lok Sabha Constituency', 'ac-dl-54', 'Okhla Assembly Segment',
+            NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'Aam Aadmi Party', false, 'active'
+          ),
+          (
+            'usr-cand-1787300039192', 'aftabsyyed007@gmail.com', 'Aftab Sayyed', 'municipal',
+            'MCD Ward 204 Municipal Campaign', 'Delhi (NCT)', 'South East Delhi',
+            'pc-dl-7', 'South Delhi Lok Sabha', 'ac-dl-54', 'Okhla Assembly Constituency',
+            'mcd-delhi', 'Municipal Corporation of Delhi (MCD)', 'ward-mcd-204', 'Ward 204 - Okhla Industrial Area',
+            NULL, NULL, NULL, 'Aam Aadmi Party', false, 'active'
+          ),
+          (
+            'usr-cand-1787300039192', 'aftabsyyed007@gmail.com', 'Aftab Sayyed', 'panchayat',
+            'Gram Panchayat Okhla Dehat Contest', 'Delhi (NCT)', 'South East District',
+            'pc-dl-7', 'South Delhi Lok Sabha', 'ac-dl-54', 'Okhla Assembly Constituency',
+            NULL, NULL, NULL, NULL,
+            'Jamia Nagar Panchayat Samiti Block', 'Okhla Rural Gram Panchayat', 'Ward 03 (Panchayat)',
+            'Independent', false, 'active'
+          )
+          ON CONFLICT DO NOTHING;
+        `);
+      }
+
 
       // Seed Default Roles if empty
       const roleCheck = await client.query('SELECT COUNT(*) FROM roles;');
@@ -4772,10 +4986,7 @@ Respond strictly in JSON matching:
 
   // Helper to map PostgreSQL voter row to frontend structure
   const mapDbRowToVoter = (r) => {
-    const interests = safeParseJsonArray(r.key_interests || r.issues_concerned, [
-      '🧵 Handloom & Small Business',
-      '⚡ Power & Solar Subsidy'
-    ]);
+    const interests = safeParseJsonArray(r.key_interests || r.issues_concerned, []);
 
     const statusTag = r.status_tag || (
       r.support_likelihood?.includes('Supporter') || r.support_status === 'Supporter' ? 'Supporter' :
@@ -4786,34 +4997,35 @@ Respond strictly in JSON matching:
 
     return {
       id: r.id ? `VTR-${r.id}` : (r.voter_code || `VTR-${Math.random().toString(36).slice(2, 8)}`),
-      voter_code: r.voter_code || (r.id ? `VTR-${r.id}` : 'VTR-1'),
+      voter_code: r.voter_code || (r.id ? `VTR-${r.id}` : ''),
       dbId: r.id,
-      name: r.name || 'Unnamed Constituent',
-      epic_No: r.epic_no || `UP/54/218/${100000 + (r.id || 1)}`,
-      epic_card_no: r.epic_card_no || `CARD-${10000 + (r.id || 1)}`,
-      age: parseInt(r.age, 10) || 35,
-      gender: r.gender || 'Male',
-      phone: r.phone || '+91 98123 45670',
-      email: r.email || `voter${r.id || 1}@electorate.in`,
-      state: r.state || 'Uttar Pradesh',
+      name: r.name || '',
+      epic_No: r.epic_no || r.epic_card_no || '',
+      epic_no: r.epic_no || r.epic_card_no || '',
+      epic_card_no: r.epic_card_no || r.epic_no || '',
+      age: r.age !== null && r.age !== undefined ? parseInt(r.age, 10) : null,
+      gender: r.gender || '',
+      phone: r.phone || r.mobile || '',
+      email: r.email || '',
+      state: r.state || '',
       constituency_id: r.constituency_id || null,
-      constituency_name: r.constituency_name || r.mapped_constituency_name || 'Varanasi',
-      parliamentary_constituency: r.parliamentary_constituency || r.constituency_mp || 'Varanasi Lok Sabha (PC-77)',
-      assembly_name: r.assembly_name || r.constituency_mla || 'Varanasi Cantt Assembly (AC-388)',
-      ward: r.ward || 'Ward #14 Dashaswamedh',
-      booth_id: r.booth_id || (r.booth_number ? `Booth #${r.booth_number}` : 'Booth #42 - Govt Inter College'),
-      booth_number: parseInt(r.booth_number, 10) || 42,
-      locality: r.locality || r.address || 'Dashaswamedh Main Market',
-      pincode: r.pincode || '221001',
-      caste_community_tag: r.caste_community_tag || 'General / Resident',
+      constituency_name: r.constituency_name || r.mapped_constituency_name || '',
+      parliamentary_constituency: r.parliamentary_constituency || r.constituency_mp || '',
+      assembly_name: r.assembly_name || r.constituency_mla || '',
+      ward: r.ward || '',
+      booth_id: r.booth_id || (r.booth_number ? `Booth #${r.booth_number}` : ''),
+      booth_number: r.booth_number !== null && r.booth_number !== undefined ? parseInt(r.booth_number, 10) : null,
+      locality: r.locality || r.address || '',
+      pincode: r.pincode || '',
+      caste_community_tag: r.caste_community_tag || '',
       status_tag: statusTag,
       support_likelihood: r.support_likelihood || statusTag,
       voter_status: r.voter_status || 'Active',
-      key_interests: Array.isArray(interests) ? interests : ['🧵 Handloom & Small Business'],
+      key_interests: Array.isArray(interests) ? interests : [],
       key_demands: r.key_demands || r.notes || '',
-      last_contacted_date: r.last_contacted_date || (r.updated_at ? new Date(r.updated_at).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10)),
-      created_at: r.created_at ? new Date(r.created_at).toISOString().slice(0, 16).replace('T', ' ') : new Date().toISOString().slice(0, 16).replace('T', ' '),
-      updated_at: r.updated_at ? new Date(r.updated_at).toISOString().slice(0, 16).replace('T', ' ') : new Date().toISOString().slice(0, 16).replace('T', ' ')
+      last_contacted_date: r.last_contacted_date || (r.updated_at ? new Date(r.updated_at).toISOString().slice(0, 10) : ''),
+      created_at: r.created_at ? new Date(r.created_at).toISOString().slice(0, 16).replace('T', ' ') : '',
+      updated_at: r.updated_at ? new Date(r.updated_at).toISOString().slice(0, 16).replace('T', ' ') : ''
     };
   };
 
@@ -4854,89 +5066,89 @@ Respond strictly in JSON matching:
 
       const assemblyMap = new Map();
 
-      if (pool) {
-        let whereClause = 'WHERE 1=1';
-        const params = [];
-        if (constituencyParam && constituencyParam !== 'All') {
-          params.push(`%${constituencyParam}%`);
-          whereClause += ` AND (constituency_name ILIKE $${params.length} OR parliamentary_constituency ILIKE $${params.length})`;
-        }
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
 
-        const querySql = `
-          SELECT 
-            COALESCE(CAST(state AS TEXT), 'Uttar Pradesh') as state,
-            COALESCE(CAST(constituency_name AS TEXT), 'Varanasi') as constituency_name,
-            COALESCE(CAST(parliamentary_constituency AS TEXT), 'Varanasi Lok Sabha (PC-77)') as parliamentary_constituency,
-            COALESCE(CAST(assembly_name AS TEXT), 'Varanasi Cantt (AC-388)') as assembly_name,
-            COALESCE(CAST(ward AS TEXT), 'Ward #01 Central') as ward,
-            COALESCE(CAST(booth_id AS TEXT), 'BTH-01') as booth_id,
-            COALESCE(CAST(booth_number AS TEXT), '1') as booth_number,
-            status_tag,
-            support_likelihood,
-            caste_community_tag,
-            key_interests
-          FROM voters
-          ${whereClause}
-          ORDER BY id ASC;
-        `;
+      let whereClause = 'WHERE 1=1';
+      const params = [];
+      if (constituencyParam && constituencyParam !== 'All') {
+        params.push(`%${constituencyParam}%`);
+        whereClause += ` AND (constituency_name ILIKE $${params.length} OR parliamentary_constituency ILIKE $${params.length})`;
+      }
 
-        const dbRes = await pool.query(querySql, params);
-        const rows = dbRes.rows || [];
+      const querySql = `
+        SELECT 
+          COALESCE(CAST(state AS TEXT), 'Uttar Pradesh') as state,
+          COALESCE(CAST(constituency_name AS TEXT), 'Varanasi') as constituency_name,
+          COALESCE(CAST(parliamentary_constituency AS TEXT), 'Varanasi Lok Sabha (PC-77)') as parliamentary_constituency,
+          COALESCE(CAST(assembly_name AS TEXT), 'Varanasi Cantt (AC-388)') as assembly_name,
+          COALESCE(CAST(ward AS TEXT), 'Ward #01 Central') as ward,
+          COALESCE(CAST(booth_id AS TEXT), 'BTH-01') as booth_id,
+          COALESCE(CAST(booth_number AS TEXT), '1') as booth_number,
+          status_tag,
+          support_likelihood,
+          caste_community_tag,
+          key_interests
+        FROM voters
+        ${whereClause}
+        ORDER BY id ASC;
+      `;
 
-        if (rows.length > 0) {
-          totalVoters = rows.length;
-          state = rows[0].state || 'Uttar Pradesh';
-          constituencyName = constituencyParam || rows[0].constituency_name || 'Varanasi';
-          parliamentaryConstituency = rows[0].parliamentary_constituency || 'Varanasi Lok Sabha (PC-77)';
+      const dbRes = await pool.query(querySql, params);
+      const rows = dbRes.rows || [];
 
-          rows.forEach(r => {
-            const status = String(r.status_tag || r.support_likelihood || '').toLowerCase();
-            const tag = String(r.caste_community_tag || '').toLowerCase();
-            const interests = Array.isArray(r.key_interests) ? r.key_interests.join(' ').toLowerCase() : String(r.key_interests || '').toLowerCase();
+      if (rows.length > 0) {
+        totalVoters = rows.length;
+        state = rows[0].state || 'Uttar Pradesh';
+        constituencyName = constituencyParam || rows[0].constituency_name || 'Varanasi';
+        parliamentaryConstituency = rows[0].parliamentary_constituency || 'Varanasi Lok Sabha (PC-77)';
 
-            if (status.includes('supporter') || status.includes('committed') || status.includes('favor')) {
-              supporters++;
-            } else if (status.includes('opposition') || status.includes('rival') || status.includes('against')) {
-              opposition++;
-            } else {
-              undecided++;
-            }
+        rows.forEach(r => {
+          const status = String(r.status_tag || r.support_likelihood || '').toLowerCase();
+          const tag = String(r.caste_community_tag || '').toLowerCase();
+          const interests = Array.isArray(r.key_interests) ? r.key_interests.join(' ').toLowerCase() : String(r.key_interests || '').toLowerCase();
 
-            if (tag.includes('influencer') || tag.includes('lead') || tag.includes('president') || interests.includes('influencer')) {
-              influencers++;
-            }
+          if (status.includes('supporter') || status.includes('committed') || status.includes('favor')) {
+            supporters++;
+          } else if (status.includes('opposition') || status.includes('rival') || status.includes('against')) {
+            opposition++;
+          } else {
+            undecided++;
+          }
 
-            // Assembly hierarchy grouping
-            const acName = r.assembly_name || 'Varanasi Cantt (AC-388)';
-            if (!assemblyMap.has(acName)) {
-              assemblyMap.set(acName, {
-                name: acName,
-                voterCount: 0,
-                wardsMap: new Map(),
-                boothsMap: new Map()
-              });
-            }
+          if (tag.includes('influencer') || tag.includes('lead') || tag.includes('president') || interests.includes('influencer')) {
+            influencers++;
+          }
 
-            const acObj = assemblyMap.get(acName);
-            acObj.voterCount++;
+          // Assembly hierarchy grouping
+          const acName = r.assembly_name || 'Varanasi Cantt (AC-388)';
+          if (!assemblyMap.has(acName)) {
+            assemblyMap.set(acName, {
+              name: acName,
+              voterCount: 0,
+              wardsMap: new Map(),
+              boothsMap: new Map()
+            });
+          }
 
-            // Ward grouping
-            const wardName = r.ward || 'General Ward';
-            acObj.wardsMap.set(wardName, (acObj.wardsMap.get(wardName) || 0) + 1);
+          const acObj = assemblyMap.get(acName);
+          acObj.voterCount++;
 
-            // Booth grouping
-            const boothKey = String(r.booth_id || `Booth #${r.booth_number}`);
-            if (!acObj.boothsMap.has(boothKey)) {
-              acObj.boothsMap.set(boothKey, {
-                id: boothKey,
-                name: r.booth_id ? `${r.booth_id} - ${r.ward || 'Polling Station'}` : `Booth #${r.booth_number}`,
-                number: r.booth_number,
-                voterCount: 0
-              });
-            }
-            acObj.boothsMap.get(boothKey).voterCount++;
-          });
-        }
+          // Ward grouping
+          const wardName = r.ward || 'General Ward';
+          acObj.wardsMap.set(wardName, (acObj.wardsMap.get(wardName) || 0) + 1);
+
+          // Booth grouping
+          const boothKey = String(r.booth_id || `Booth #${r.booth_number}`);
+          if (!acObj.boothsMap.has(boothKey)) {
+            acObj.boothsMap.set(boothKey, {
+              id: boothKey,
+              name: r.booth_id ? `${r.booth_id} - ${r.ward || 'Polling Station'}` : `Booth #${r.booth_number}`,
+              number: r.booth_number,
+              voterCount: 0
+            });
+          }
+          acObj.boothsMap.get(boothKey).voterCount++;
+        });
       }
 
       // Convert hierarchy map to formatted arrays
@@ -4960,47 +5172,6 @@ Respond strictly in JSON matching:
           });
         });
         assemblies.sort((a, b) => b.voterCount - a.voterCount);
-      } else {
-        // Default mock hierarchy structure if database had 0 records
-        assemblies.push({
-          name: 'Varanasi Cantt (AC-388)',
-          voterCount: 420,
-          wards: [
-            { name: 'Ward #14 Dashaswamedh', voterCount: 220 },
-            { name: 'Ward #15 Nadesar', voterCount: 200 }
-          ],
-          booths: [
-            { id: 'VNS-AC388-B007', name: 'Booth #7 - Nadesar Primary School', number: 7, voterCount: 110 },
-            { id: 'VNS-AC388-B042', name: 'Booth #42 - Dashaswamedh Govt College', number: 42, voterCount: 110 }
-          ]
-        }, {
-          name: 'Varanasi South (AC-389)',
-          voterCount: 385,
-          wards: [
-            { name: 'Ward #09 Luxa', voterCount: 205 },
-            { name: 'Ward #11 Sonarpura', voterCount: 180 }
-          ],
-          booths: [
-            { id: 'VNS-AC389-B200', name: 'Booth #200 - Sonarpura Hall', number: 200, voterCount: 95 },
-            { id: 'VNS-AC389-B214', name: 'Booth #214 - Luxa Mission School', number: 214, voterCount: 110 }
-          ]
-        }, {
-          name: 'Varanasi North (AC-390)',
-          voterCount: 260,
-          wards: [
-            { name: 'Ward #03 Sarnath', voterCount: 140 },
-            { name: 'Ward #05 Pandeypur', voterCount: 120 }
-          ],
-          booths: [
-            { id: 'VNS-AC390-B012', name: 'Booth #12 - Sarnath High School', number: 12, voterCount: 75 },
-            { id: 'VNS-AC390-B088', name: 'Booth #88 - Pandeypur Community Hall', number: 88, voterCount: 65 }
-          ]
-        });
-        totalVoters = 1065;
-        supporters = 147;
-        undecided = 917;
-        opposition = 1;
-        influencers = 12;
       }
 
       return res.json({
@@ -5018,8 +5189,22 @@ Respond strictly in JSON matching:
         }
       });
     } catch (err) {
-      console.error('Error in /api/voters/hierarchy:', err);
-      return res.status(500).json({ success: false, error: err.message });
+      console.error('Error fetching voters hierarchy:', err);
+      return res.status(500).json({
+        success: false,
+        error: err.message,
+        data: {
+          state: '',
+          constituencyName: (req.query.constituency || req.query.pc || '').trim(),
+          parliamentaryConstituency: '',
+          totalVoters: 0,
+          supporters: 0,
+          undecided: 0,
+          opposition: 0,
+          influencers: 0,
+          assemblies: []
+        }
+      });
     }
   });
 
@@ -5050,6 +5235,7 @@ Respond strictly in JSON matching:
       const phone = (req.query.phone || '').trim().toLowerCase();
 
       const constituency = (req.query.constituency || req.query.constituency_name || req.query.constituencyId || '').trim();
+      const district = (req.query.district || req.query.district_name || req.query.districtId || '').trim();
       const pc = (req.query.pc || req.query.parliamentary_constituency || '').trim();
       const ac = (req.query.ac || req.query.assembly || req.query.assembly_name || '').trim();
       const ward = (req.query.ward || '').trim();
@@ -5138,6 +5324,17 @@ Respond strictly in JSON matching:
       if (state && state !== 'All') {
         queryParams.push(state);
         whereConditions.push(`v.state = $${queryParams.length}`);
+      }
+
+      if (district && district !== 'All') {
+        const cleanDist = district.replace(/\s*district/gi, '').trim();
+        queryParams.push(`%${cleanDist.toLowerCase()}%`);
+        const dIdx = queryParams.length;
+        whereConditions.push(`(
+          LOWER(COALESCE(v.constituency_name, '')) LIKE $${dIdx} OR
+          LOWER(COALESCE(v.parliamentary_constituency, '')) LIKE $${dIdx} OR
+          LOWER(COALESCE(v.locality, '')) LIKE $${dIdx}
+        )`);
       }
 
       if (constituency && constituency !== 'All') {
@@ -5389,8 +5586,33 @@ Respond strictly in JSON matching:
         }
       });
     } catch (err) {
-      console.warn('Error fetching paginated voters from Neon PostgreSQL:', err.message);
-      return res.status(500).json({ success: false, error: err.message });
+      console.error('Error fetching paginated voters from Neon PostgreSQL:', err);
+      return res.status(500).json({
+        success: false,
+        error: err.message,
+        data: [],
+        pagination: {
+          page: parseInt(req.query.page, 10) || 1,
+          limit: parseInt(req.query.limit, 10) || 10,
+          totalRecords: 0,
+          totalPages: 0,
+          hasNextPage: false,
+          hasPrevPage: false,
+          isExportAll: false
+        },
+        constituencyInfo: null,
+        stats: {
+          total: 0,
+          supporters: 0,
+          supporterPct: 0,
+          undecided: 0,
+          undecidedPct: 0,
+          opposition: 0,
+          oppPct: 0,
+          firstTime: 0,
+          influencers: 0
+        }
+      });
     }
   });
 
@@ -5501,23 +5723,26 @@ Respond strictly in JSON matching:
         // INSERT
         const insertQuery = `
           INSERT INTO voters (
-            voter_code, name, epic_no, epic_number, epic_card_no, age, gender, phone, email,
+            voter_code, name, epic_no, epic_card_no, age, gender, phone, email,
             state, constituency_name, parliamentary_constituency, assembly_name, ward,
             booth_id, booth_number, locality, pincode, caste_community_tag,
             status_tag, support_status, support_likelihood, voter_status, key_interests,
             last_contacted_date, key_demands, created_at, updated_at
           ) VALUES (
-            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-            $15, $16, $17, $18, $19, $20, $21, $22, $23, $24::jsonb,
-            $25, $26, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+            $1, $2, $3, $4, $5, $6, $7, $8,
+            $9, $10, $11, $12, $13,
+            $14, $15, $16, $17, $18,
+            $19, $20, $21, $22, $23::jsonb,
+            $24, $25, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
           )
           RETURNING *;
         `;
         const inserted = await pool.query(insertQuery, [
-          voterCode, name, epicNo, epicNo, epicCardNo, age, gender, phone, email,
+          voterCode, name, epicNo, epicCardNo, age, gender, phone, email,
           state, constituencyName, parliamentaryConstituency, assemblyName, ward,
-          boothId, boothNumber, locality, pincode, casteTag, statusTag,
-          statusTag, supportLikelihood, voterStatus, keyInterests, lastContactedDate, keyDemands
+          boothId, boothNumber, locality, pincode, casteTag,
+          statusTag, statusTag, supportLikelihood, voterStatus, keyInterests,
+          lastContactedDate, keyDemands
         ]);
         const record = mapDbRowToVoter(inserted.rows[0]);
         return res.status(201).json({ success: true, isUpdate: false, message: `New constituent "${name}" saved in Neon PostgreSQL.`, data: record });
@@ -5687,74 +5912,108 @@ Respond strictly in JSON matching:
       let insertedCount = 0;
       let updatedCount = 0;
 
-      for (let idx = 0; idx < voters.length; idx++) {
-        const v = voters[idx];
-        const voterCode = v.id || `VTR-${Date.now()}-${idx}`;
-        const epicNo = (v.epic_No || v.epic_no || '').trim().toUpperCase();
-        const epicCardNo = (v.epic_card_no || '').trim().toUpperCase();
-        const name = (v.name || 'Unnamed Voter').trim();
-        const age = parseInt(v.age, 10) || 30;
-        const gender = v.gender || 'Male';
-        const phone = (v.phone || '').trim();
-        const email = (v.email || '').trim().toLowerCase();
-        const state = (v.state || 'Uttar Pradesh').trim();
-        const constituencyName = (v.constituency_name || 'Varanasi').trim();
-        const parliamentaryConstituency = (v.parliamentary_constituency || `${constituencyName} Lok Sabha`).trim();
-        const assemblyName = (v.assembly_name || `${constituencyName} Assembly`).trim();
-        const ward = (v.ward || 'Ward #1').trim();
-        const boothId = (v.booth_id || 'Booth #1').trim();
-        const boothNumber = parseInt(v.booth_number, 10) || parseInt((boothId.match(/\d+/) || [1])[0], 10) || 1;
-        const locality = (v.locality || '').trim();
-        const pincode = (v.pincode || '221001').trim();
-        const casteTag = (v.caste_community_tag || 'General / Resident').trim();
-        const statusTag = v.status_tag || v.support_likelihood || 'Undecided';
-        const supportLikelihood = v.support_likelihood || statusTag;
-        const voterStatus = v.voter_status || 'Active';
-        const keyInterests = JSON.stringify(Array.isArray(v.key_interests) ? v.key_interests : ['🧵 Handloom & Small Business']);
-        const lastContactedDate = v.last_contacted_date || new Date().toISOString().slice(0, 10);
-        const keyDemands = (v.key_demands || '').trim();
+      const chunkSize = 50;
+      for (let i = 0; i < voters.length; i += chunkSize) {
+        const chunk = voters.slice(i, i + chunkSize);
+        const valueTuples = [];
+        const queryParams = [];
+        let paramIdx = 1;
 
-        let matchRes = { rows: [] };
-        if (epicNo) {
-          matchRes = await pool.query('SELECT id FROM voters WHERE UPPER(epic_no) = $1 LIMIT 1;', [epicNo]);
-        }
+        for (let cIdx = 0; cIdx < chunk.length; cIdx++) {
+          const v = chunk[cIdx];
+          const idx = i + cIdx;
+          const voterCode = v.id || `VTR-${Date.now()}-${idx}`;
+          const epicNo = (v.epic_No || v.epic_no || `UP/54/218/${100000 + idx}`).trim().toUpperCase();
+          const epicCardNo = (v.epic_card_no || `CARD-${epicNo.slice(-6)}`).trim().toUpperCase();
+          const name = (v.name || 'Unnamed Voter').trim();
+          const age = parseInt(v.age, 10) || 30;
+          const gender = v.gender || 'Male';
+          const phone = (v.phone || '').trim();
+          const email = (v.email || '').trim().toLowerCase();
+          const state = (v.state || 'Uttar Pradesh').trim();
+          const constituencyName = (v.constituency_name || 'Varanasi').trim();
+          const parliamentaryConstituency = (v.parliamentary_constituency || `${constituencyName} Lok Sabha`).trim();
+          const assemblyName = (v.assembly_name || `${constituencyName} Assembly`).trim();
+          const ward = (v.ward || 'Ward #1').trim();
+          const boothId = (v.booth_id || 'Booth #1').trim();
+          const boothNumber = parseInt(v.booth_number, 10) || parseInt((boothId.match(/\d+/) || [1])[0], 10) || 1;
+          const locality = (v.locality || '').trim();
+          const pincode = (v.pincode || '221001').trim();
+          const casteTag = (v.caste_community_tag || 'General / Resident').trim();
+          const statusTag = v.status_tag || v.support_likelihood || 'Undecided';
+          const supportLikelihood = v.support_likelihood || statusTag;
+          const voterStatus = v.voter_status || 'Active';
+          const keyInterests = JSON.stringify(Array.isArray(v.key_interests) ? v.key_interests : ['🧵 Handloom & Small Business']);
+          const lastContactedDate = v.last_contacted_date || new Date().toISOString().slice(0, 10);
+          const keyDemands = (v.key_demands || '').trim();
 
-        if (matchRes.rows.length > 0) {
-          await pool.query(`
-            UPDATE voters SET
-              name = $1, epic_card_no = $2, age = $3, gender = $4, phone = $5,
-              email = $6, state = $7, constituency_name = $8, parliamentary_constituency = $9,
-              assembly_name = $10, ward = $11, booth_id = $12, booth_number = $13,
-              locality = $14, pincode = $15, caste_community_tag = $16, status_tag = $17,
-              support_likelihood = $18, voter_status = $19, key_interests = $20::jsonb,
-              last_contacted_date = $21, key_demands = $22, updated_at = CURRENT_TIMESTAMP
-            WHERE id = $23;
-          `, [
-            name, epicCardNo, age, gender, phone, email, state, constituencyName,
-            parliamentaryConstituency, assemblyName, ward, boothId, boothNumber,
-            locality, pincode, casteTag, statusTag, supportLikelihood, voterStatus,
-            keyInterests, lastContactedDate, keyDemands, matchRes.rows[0].id
-          ]);
-          updatedCount++;
-        } else {
-          await pool.query(`
-            INSERT INTO voters (
-              voter_code, name, epic_no, epic_card_no, age, gender, phone, email,
-              state, constituency_name, parliamentary_constituency, assembly_name, ward,
-              booth_id, booth_number, locality, pincode, caste_community_tag,
-              status_tag, support_likelihood, voter_status, key_interests,
-              last_contacted_date, key_demands, created_at, updated_at
-            ) VALUES (
-              $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-              $16, $17, $18, $19, $20, $21, $22::jsonb, $23, $24, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-            );
-          `, [
+          valueTuples.push(`(
+            $${paramIdx}, $${paramIdx+1}, $${paramIdx+2}, $${paramIdx+3}, $${paramIdx+4},
+            $${paramIdx+5}, $${paramIdx+6}, $${paramIdx+7}, $${paramIdx+8}, $${paramIdx+9},
+            $${paramIdx+10}, $${paramIdx+11}, $${paramIdx+12}, $${paramIdx+13}, $${paramIdx+14},
+            $${paramIdx+15}, $${paramIdx+16}, $${paramIdx+17}, $${paramIdx+18}, $${paramIdx+19},
+            $${paramIdx+20}, $${paramIdx+21}::jsonb, $${paramIdx+22}, $${paramIdx+23},
+            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+          )`);
+
+          queryParams.push(
             voterCode, name, epicNo, epicCardNo, age, gender, phone, email,
             state, constituencyName, parliamentaryConstituency, assemblyName, ward,
             boothId, boothNumber, locality, pincode, casteTag, statusTag,
             supportLikelihood, voterStatus, keyInterests, lastContactedDate, keyDemands
-          ]);
-          insertedCount++;
+          );
+          paramIdx += 24;
+        }
+
+        const batchSql = `
+          INSERT INTO voters (
+            voter_code, name, epic_no, epic_card_no, age, gender, phone, email,
+            state, constituency_name, parliamentary_constituency, assembly_name, ward,
+            booth_id, booth_number, locality, pincode, caste_community_tag,
+            status_tag, support_likelihood, voter_status, key_interests,
+            last_contacted_date, key_demands, created_at, updated_at
+          )
+          VALUES ${valueTuples.join(', ')}
+          ON CONFLICT (epic_no) DO UPDATE SET
+            name = EXCLUDED.name,
+            epic_card_no = EXCLUDED.epic_card_no,
+            age = EXCLUDED.age,
+            gender = EXCLUDED.gender,
+            phone = EXCLUDED.phone,
+            email = EXCLUDED.email,
+            state = EXCLUDED.state,
+            constituency_name = EXCLUDED.constituency_name,
+            parliamentary_constituency = EXCLUDED.parliamentary_constituency,
+            assembly_name = EXCLUDED.assembly_name,
+            ward = EXCLUDED.ward,
+            booth_id = EXCLUDED.booth_id,
+            booth_number = EXCLUDED.booth_number,
+            locality = EXCLUDED.locality,
+            pincode = EXCLUDED.pincode,
+            caste_community_tag = EXCLUDED.caste_community_tag,
+            status_tag = EXCLUDED.status_tag,
+            support_likelihood = EXCLUDED.support_likelihood,
+            voter_status = EXCLUDED.voter_status,
+            key_interests = EXCLUDED.key_interests,
+            last_contacted_date = EXCLUDED.last_contacted_date,
+            key_demands = EXCLUDED.key_demands,
+            updated_at = CURRENT_TIMESTAMP
+          RETURNING id, (xmax = 0) AS is_inserted;
+        `;
+
+        try {
+          const bRes = await pool.query(batchSql, queryParams);
+          if (bRes && Array.isArray(bRes.rows)) {
+            for (const r of bRes.rows) {
+              if (r.is_inserted || r.is_inserted === 'true' || r.is_inserted === true) {
+                insertedCount++;
+              } else {
+                updatedCount++;
+              }
+            }
+          }
+        } catch (bErr) {
+          console.warn('[Server Bulk Voters Batch Warning]', bErr.message);
         }
       }
 
@@ -5805,6 +6064,161 @@ Respond strictly in JSON matching:
     }
   });
 
+  // POST /api/voters/bulk-status - Bulk update status and support likelihood in PostgreSQL
+  app.post('/api/voters/bulk-status', requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      const { ids, status, supportLikelihood } = req.body || {};
+      if (!ids || !Array.isArray(ids) || ids.length === 0) {
+        return res.status(400).json({ success: false, error: 'Non-empty voter ids array is required.' });
+      }
+      if (!status) {
+        return res.status(400).json({ success: false, error: 'Status tag is required.' });
+      }
+
+      const supportMap = {
+        'Supporter': 'Strong Supporter',
+        'Undecided': 'Undecided',
+        'Opposition': 'Opposer',
+        'First-Time Voter': 'Undecided',
+        'Influencer': 'Strong Supporter'
+      };
+      const likelihood = supportLikelihood || supportMap[status] || status;
+
+      let constituencyCheck = '';
+      const params = [status, likelihood, ids];
+      if (!isSuper && user.role === 'candidate' && user.constituencyName) {
+        params.push(user.constituencyName);
+        constituencyCheck = ` AND (constituency_name = $4 OR parliamentary_constituency ILIKE '%' || $4 || '%')`;
+      }
+
+      const result = await pool.query(`
+        UPDATE voters
+        SET status_tag = $1,
+            support_status = $1,
+            support_likelihood = $2,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE (voter_code = ANY($3::text[]) OR epic_no = ANY($3::text[]) OR CAST(id AS TEXT) = ANY($3::text[]))
+        ${constituencyCheck}
+        RETURNING id;
+      `, params);
+
+      return res.json({
+        success: true,
+        message: `Successfully updated status to "${status}" for ${result.rowCount} constituents in PostgreSQL.`,
+        updatedCount: result.rowCount
+      });
+    } catch (err) {
+      console.error('Bulk status update error:', err);
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/voters/bulk-geography - Bulk assign geography (ward, booth, locality, pincode) in PostgreSQL
+  app.post('/api/voters/bulk-geography', requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      const { ids, ward, booth_id, booth_number, locality, pincode, state, constituency_name, assembly_name } = req.body || {};
+      if (!ids || !Array.isArray(ids) || ids.length === 0) {
+        return res.status(400).json({ success: false, error: 'Non-empty voter ids array is required.' });
+      }
+
+      let constituencyCheck = '';
+      const params = [ids];
+      const setClauses = ['updated_at = CURRENT_TIMESTAMP'];
+
+      if (ward !== undefined) { params.push(ward); setClauses.push(`ward = $${params.length}`); }
+      if (booth_id !== undefined) { params.push(booth_id); setClauses.push(`booth_id = $${params.length}`); }
+      if (booth_number !== undefined) { params.push(parseInt(booth_number, 10) || null); setClauses.push(`booth_number = $${params.length}`); }
+      if (locality !== undefined) { params.push(locality); setClauses.push(`locality = $${params.length}`); }
+      if (pincode !== undefined) { params.push(pincode); setClauses.push(`pincode = $${params.length}`); }
+      if (state !== undefined) { params.push(state); setClauses.push(`state = $${params.length}`); }
+      if (constituency_name !== undefined) { params.push(constituency_name); setClauses.push(`constituency_name = $${params.length}`); }
+      if (assembly_name !== undefined) { params.push(assembly_name); setClauses.push(`assembly_name = $${params.length}`); }
+
+      if (!isSuper && user.role === 'candidate' && user.constituencyName) {
+        params.push(user.constituencyName);
+        constituencyCheck = ` AND (constituency_name = $${params.length} OR parliamentary_constituency ILIKE '%' || $${params.length} || '%')`;
+      }
+
+      const result = await pool.query(`
+        UPDATE voters
+        SET ${setClauses.join(', ')}
+        WHERE (voter_code = ANY($1::text[]) OR epic_no = ANY($1::text[]) OR CAST(id AS TEXT) = ANY($1::text[]))
+        ${constituencyCheck}
+        RETURNING id;
+      `, params);
+
+      return res.json({
+        success: true,
+        message: `Successfully assigned geography to ${result.rowCount} constituents in PostgreSQL.`,
+        updatedCount: result.rowCount
+      });
+    } catch (err) {
+      console.error('Bulk geography update error:', err);
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/voters/bulk-interests - Bulk add interest tags in PostgreSQL
+  app.post('/api/voters/bulk-interests', requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      const { ids, interests } = req.body || {};
+      if (!ids || !Array.isArray(ids) || ids.length === 0) {
+        return res.status(400).json({ success: false, error: 'Non-empty voter ids array is required.' });
+      }
+      const newInterests = Array.isArray(interests) ? interests : (interests ? [interests] : []);
+      if (newInterests.length === 0) {
+        return res.status(400).json({ success: false, error: 'Non-empty interests array is required.' });
+      }
+
+      let constituencyCheck = '';
+      const params = [JSON.stringify(newInterests), ids];
+      if (!isSuper && user.role === 'candidate' && user.constituencyName) {
+        params.push(user.constituencyName);
+        constituencyCheck = ` AND (constituency_name = $3 OR parliamentary_constituency ILIKE '%' || $3 || '%')`;
+      }
+
+      const result = await pool.query(`
+        UPDATE voters
+        SET key_interests = (
+          SELECT jsonb_agg(DISTINCT elem)
+          FROM (
+            SELECT jsonb_array_elements_text(COALESCE(key_interests, '[]'::jsonb)) AS elem
+            UNION
+            SELECT jsonb_array_elements_text($1::jsonb) AS elem
+          ) s
+        ),
+        updated_at = CURRENT_TIMESTAMP
+        WHERE (voter_code = ANY($2::text[]) OR epic_no = ANY($2::text[]) OR CAST(id AS TEXT) = ANY($2::text[]))
+        ${constituencyCheck}
+        RETURNING id;
+      `, params);
+
+      return res.json({
+        success: true,
+        message: `Successfully tagged ${newInterests.join(', ')} to ${result.rowCount} constituents in PostgreSQL.`,
+        updatedCount: result.rowCount
+      });
+    } catch (err) {
+      console.error('Bulk interests update error:', err);
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   // --------------------------------------------------------------------------
   // ELECTORATE INTELLIGENCE CENTER - 1:1 REAL DATABASE ANALYTICS & GIS INTELLIGENCE
   // --------------------------------------------------------------------------
@@ -5813,7 +6227,6 @@ Respond strictly in JSON matching:
   app.get('/api/voters/analytics', requireAuth, async (req, res) => {
     try {
       const pool = getDbPool();
-      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
 
       const user = req.user;
       const isSuper = isSuperAdmin(user);
@@ -5841,253 +6254,274 @@ Respond strictly in JSON matching:
         }
       }
 
-      const whereClauses = [];
-      const params = [];
+      if (pool) {
+        try {
+          const whereClauses = [];
+          const params = [];
 
-      if (state && state !== 'All') {
-        params.push(state);
-        whereClauses.push(`v.state = $${params.length}`);
-      }
-
-      if (constituency && constituency !== 'All') {
-        const cleanConst = constituency.replace(/\s*\(PC[-\s]*\d+\)/gi, '').replace(/\s*lok\s*sabha/gi, '').trim();
-        params.push(`%${cleanConst.toLowerCase()}%`);
-        const cIdx = params.length;
-        whereClauses.push(`(
-          LOWER(v.constituency_name) LIKE $${cIdx} OR 
-          LOWER(v.parliamentary_constituency) LIKE $${cIdx}
-        )`);
-      }
-
-      if (pc && pc !== 'All') {
-        const cleanPc = pc.replace(/\s*\(PC[-\s]*\d+\)/gi, '').replace(/\s*lok\s*sabha/gi, '').trim();
-        params.push(`%${cleanPc.toLowerCase()}%`);
-        whereClauses.push(`LOWER(v.parliamentary_constituency) LIKE $${params.length}`);
-      }
-
-      if (ac && ac !== 'All') {
-        const cleanAc = ac.replace(/\s*\(AC[-\s]*\d+\)/gi, '').replace(/\s*assembly/gi, '').trim();
-        params.push(`%${cleanAc.toLowerCase()}%`);
-        whereClauses.push(`LOWER(v.assembly_name) LIKE $${params.length}`);
-      }
-
-      if (ward && ward !== 'All') {
-        params.push(ward);
-        whereClauses.push(`v.ward = $${params.length}`);
-      }
-
-      if (booth && booth !== 'All') {
-        params.push(booth);
-        whereClauses.push(`(v.booth_id = $${params.length} OR CAST(v.booth_number AS TEXT) = $${params.length} OR v.booth_id ILIKE '%' || $${params.length} || '%')`);
-      }
-
-      if (statusTag && statusTag !== 'All') {
-        params.push(statusTag);
-        whereClauses.push(`(v.status_tag = $${params.length} OR v.support_likelihood = $${params.length})`);
-      }
-
-      if (gender && gender !== 'All') {
-        params.push(gender);
-        whereClauses.push(`v.gender = $${params.length}`);
-      }
-
-      if (casteCommunity && casteCommunity !== 'All') {
-        params.push(casteCommunity);
-        whereClauses.push(`v.caste_community_tag = $${params.length}`);
-      }
-
-      if (interest && interest !== 'All') {
-        params.push(`%${interest}%`);
-        whereClauses.push(`CAST(v.key_interests AS TEXT) ILIKE $${params.length}`);
-      }
-
-      const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
-
-      // 1. Support Likelihood Breakdown
-      const supportRes = await pool.query(`
-        SELECT 
-          COALESCE(v.support_likelihood, v.status_tag, 'Undecided') as category,
-          COUNT(*)::int as count
-        FROM voters v
-        ${whereSql}
-        GROUP BY category
-        ORDER BY count DESC;
-      `, params);
-
-      // 2. Caste & Community Breakdown
-      const casteRes = await pool.query(`
-        SELECT 
-          COALESCE(v.caste_community_tag, 'Unspecified') as tag,
-          COUNT(*)::int as count
-        FROM voters v
-        ${whereSql}
-        GROUP BY tag
-        ORDER BY count DESC;
-      `, params);
-
-      // 3. Age Cohorts
-      const ageRes = await pool.query(`
-        SELECT 
-          CASE 
-            WHEN v.age BETWEEN 18 AND 24 THEN '18-24 (First-Time)'
-            WHEN v.age BETWEEN 25 AND 35 THEN '25-35 (Youth)'
-            WHEN v.age BETWEEN 36 AND 50 THEN '36-50 (Middle Age)'
-            WHEN v.age BETWEEN 51 AND 65 THEN '51-65 (Senior)'
-            ELSE '65+ (Elderly)'
-          END as age_group,
-          COUNT(*)::int as count
-        FROM voters v
-        ${whereSql}
-        GROUP BY age_group
-        ORDER BY count DESC;
-      `, params);
-
-      // 4. Gender Distribution
-      const genderRes = await pool.query(`
-        SELECT 
-          COALESCE(v.gender, 'Unspecified') as gender,
-          COUNT(*)::int as count
-        FROM voters v
-        ${whereSql}
-        GROUP BY gender
-        ORDER BY count DESC;
-      `, params);
-
-      // 5. Ward-by-Ward Distribution with sentiment
-      const wardRes = await pool.query(`
-        SELECT 
-          COALESCE(v.ward, 'Unassigned') as ward,
-          COUNT(*)::int as total_voters,
-          COUNT(*) FILTER (WHERE v.status_tag = 'Supporter' OR v.support_likelihood LIKE '%Supporter%')::int as supporters,
-          COUNT(*) FILTER (WHERE v.status_tag = 'Undecided' OR v.support_likelihood = 'Undecided')::int as undecided,
-          COUNT(*) FILTER (WHERE v.status_tag = 'Opposition' OR v.support_likelihood LIKE '%Opposition%')::int as opposition
-        FROM voters v
-        ${whereSql}
-        GROUP BY ward
-        ORDER BY total_voters DESC
-        LIMIT 20;
-      `, params);
-
-      // 6. Cross-matrix: Caste x Support Likelihood
-      const crossRes = await pool.query(`
-        SELECT 
-          COALESCE(v.caste_community_tag, 'Unspecified') as tag,
-          COUNT(*)::int as total,
-          COUNT(*) FILTER (WHERE v.support_likelihood = 'Strong Supporter' OR v.status_tag = 'Supporter')::int as strong_supporters,
-          COUNT(*) FILTER (WHERE v.support_likelihood = 'Lean Supporter')::int as lean_supporters,
-          COUNT(*) FILTER (WHERE v.support_likelihood = 'Undecided' OR v.status_tag = 'Undecided')::int as undecided,
-          COUNT(*) FILTER (WHERE v.support_likelihood LIKE '%Oppos%' OR v.status_tag = 'Opposition')::int as opposer
-        FROM voters v
-        ${whereSql}
-        GROUP BY tag
-        ORDER BY total DESC;
-      `, params);
-
-      // 7. Top Key Demands & Interests
-      const interestsRes = await pool.query(`
-        SELECT item, COUNT(*)::int as count
-        FROM (
-          SELECT jsonb_array_elements_text(
-            CASE 
-              WHEN jsonb_typeof(v.key_interests) = 'array' THEN v.key_interests 
-              ELSE '[]'::jsonb 
-            END
-          ) as item
-          FROM voters v
-          ${whereSql}
-        ) sub
-        GROUP BY item
-        ORDER BY count DESC
-        LIMIT 15;
-      `, params);
-
-      // 8. Total Voters Count
-      const totalVoters = supportRes.rows.reduce((acc, r) => acc + r.count, 0);
-
-      // 9. Real Constituency Meta
-      let constMeta = null;
-      const targetCName = constituency && constituency !== 'All' ? constituency : 'Varanasi';
-      try {
-        const cRes = await pool.query(`
-          SELECT * FROM constituencies 
-          WHERE LOWER(name) = LOWER($1) OR LOWER(state) = LOWER($1) 
-          LIMIT 1;
-        `, [targetCName]);
-        if (cRes.rows.length > 0) {
-          const c = cRes.rows[0];
-          constMeta = {
-            id: c.id,
-            name: c.name,
-            state: c.state,
-            electoralVoters: c.electoral_voters,
-            totalBooths: c.total_booths,
-            pastWinner: c.past_winner,
-            pastWinnerParty: c.past_winner_party,
-            victoryMargin: c.victory_margin,
-            turnoutPct: c.turnout_percentage,
-            literacyRate: c.literacy_rate,
-            genderRatio: c.gender_ratio
-          };
-        }
-      } catch (e) {
-        // Continue without meta
-      }
-
-      // 10. Booth Summary Metrics
-      let boothCount = 0;
-      let criticalBooths = 0;
-      try {
-        const bRes = await pool.query('SELECT COUNT(DISTINCT booth_number)::int as total, COUNT(*) FILTER (WHERE is_critical_swing_booth = true)::int as critical FROM booths;');
-        if (bRes.rows.length > 0) {
-          boothCount = bRes.rows[0].total || 0;
-          criticalBooths = bRes.rows[0].critical || 0;
-        }
-      } catch (e) {}
-
-      return res.json({
-        success: true,
-        data: {
-          totalVoters,
-          supportDistribution: supportRes.rows.map(r => ({
-            name: r.category,
-            value: r.count,
-            percentage: totalVoters > 0 ? Math.round((r.count / totalVoters) * 100) : 0
-          })),
-          casteDistribution: casteRes.rows.map(r => ({
-            tag: r.tag,
-            count: r.count,
-            percentage: totalVoters > 0 ? Math.round((r.count / totalVoters) * 100) : 0
-          })),
-          ageCohorts: ageRes.rows.map(r => ({
-            ageGroup: r.age_group,
-            count: r.count,
-            percentage: totalVoters > 0 ? Math.round((r.count / totalVoters) * 100) : 0
-          })),
-          genderDistribution: genderRes.rows.map(r => ({
-            gender: r.gender,
-            count: r.count,
-            percentage: totalVoters > 0 ? Math.round((r.count / totalVoters) * 100) : 0
-          })),
-          wardDistribution: wardRes.rows,
-          crossMatrix: crossRes.rows.map(r => ({
-            tag: r.tag,
-            total: r.total,
-            'Strong Supporter': r.strong_supporters,
-            'Lean Supporter': r.lean_supporters,
-            'Undecided': r.undecided,
-            'Opposer': r.opposer
-          })),
-          topInterests: interestsRes.rows,
-          constituencyMeta: constMeta,
-          boothMetrics: {
-            totalBooths: boothCount,
-            criticalBooths
+          if (state && state !== 'All') {
+            params.push(state);
+            whereClauses.push(`v.state = $${params.length}`);
           }
+
+          if (constituency && constituency !== 'All') {
+            const cleanConst = constituency.replace(/\s*\(PC[-\s]*\d+\)/gi, '').replace(/\s*lok\s*sabha/gi, '').trim();
+            params.push(`%${cleanConst.toLowerCase()}%`);
+            const cIdx = params.length;
+            whereClauses.push(`(
+              LOWER(v.constituency_name) LIKE $${cIdx} OR 
+              LOWER(v.parliamentary_constituency) LIKE $${cIdx}
+            )`);
+          }
+
+          if (pc && pc !== 'All') {
+            const cleanPc = pc.replace(/\s*\(PC[-\s]*\d+\)/gi, '').replace(/\s*lok\s*sabha/gi, '').trim();
+            params.push(`%${cleanPc.toLowerCase()}%`);
+            whereClauses.push(`LOWER(v.parliamentary_constituency) LIKE $${params.length}`);
+          }
+
+          if (ac && ac !== 'All') {
+            const cleanAc = ac.replace(/\s*\(AC[-\s]*\d+\)/gi, '').replace(/\s*assembly/gi, '').trim();
+            params.push(`%${cleanAc.toLowerCase()}%`);
+            whereClauses.push(`LOWER(v.assembly_name) LIKE $${params.length}`);
+          }
+
+          if (ward && ward !== 'All') {
+            params.push(ward);
+            whereClauses.push(`v.ward = $${params.length}`);
+          }
+
+          if (booth && booth !== 'All') {
+            params.push(booth);
+            whereClauses.push(`(v.booth_id = $${params.length} OR CAST(v.booth_number AS TEXT) = $${params.length} OR v.booth_id ILIKE '%' || $${params.length} || '%')`);
+          }
+
+          if (statusTag && statusTag !== 'All') {
+            params.push(statusTag);
+            whereClauses.push(`(v.status_tag = $${params.length} OR v.support_likelihood = $${params.length})`);
+          }
+
+          if (gender && gender !== 'All') {
+            params.push(gender);
+            whereClauses.push(`v.gender = $${params.length}`);
+          }
+
+          if (casteCommunity && casteCommunity !== 'All') {
+            params.push(casteCommunity);
+            whereClauses.push(`v.caste_community_tag = $${params.length}`);
+          }
+
+          if (interest && interest !== 'All') {
+            params.push(`%${interest}%`);
+            whereClauses.push(`CAST(v.key_interests AS TEXT) ILIKE $${params.length}`);
+          }
+
+          const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
+
+          // 1. Support Likelihood Breakdown
+          const supportRes = await pool.query(`
+            SELECT 
+              COALESCE(v.support_likelihood, v.status_tag, 'Undecided') as category,
+              COUNT(*)::int as count
+            FROM voters v
+            ${whereSql}
+            GROUP BY category
+            ORDER BY count DESC;
+          `, params);
+
+          // 2. Caste & Community Breakdown
+          const casteRes = await pool.query(`
+            SELECT 
+              COALESCE(v.caste_community_tag, 'Unspecified') as tag,
+              COUNT(*)::int as count
+            FROM voters v
+            ${whereSql}
+            GROUP BY tag
+            ORDER BY count DESC;
+          `, params);
+
+          // 3. Age Cohorts
+          const ageRes = await pool.query(`
+            SELECT 
+              CASE 
+                WHEN v.age BETWEEN 18 AND 24 THEN '18-24 (First-Time)'
+                WHEN v.age BETWEEN 25 AND 35 THEN '25-35 (Youth)'
+                WHEN v.age BETWEEN 36 AND 50 THEN '36-50 (Middle Age)'
+                WHEN v.age BETWEEN 51 AND 65 THEN '51-65 (Senior)'
+                ELSE '65+ (Elderly)'
+              END as age_group,
+              COUNT(*)::int as count
+            FROM voters v
+            ${whereSql}
+            GROUP BY age_group
+            ORDER BY count DESC;
+          `, params);
+
+          // 4. Gender Distribution
+          const genderRes = await pool.query(`
+            SELECT 
+              COALESCE(v.gender, 'Unspecified') as gender,
+              COUNT(*)::int as count
+            FROM voters v
+            ${whereSql}
+            GROUP BY gender
+            ORDER BY count DESC;
+          `, params);
+
+          // 5. Ward-by-Ward Distribution with sentiment
+          const wardRes = await pool.query(`
+            SELECT 
+              COALESCE(v.ward, 'Unassigned') as ward,
+              COUNT(*)::int as total_voters,
+              COUNT(*) FILTER (WHERE v.status_tag = 'Supporter' OR v.support_likelihood LIKE '%Supporter%')::int as supporters,
+              COUNT(*) FILTER (WHERE v.status_tag = 'Undecided' OR v.support_likelihood = 'Undecided')::int as undecided,
+              COUNT(*) FILTER (WHERE v.status_tag = 'Opposition' OR v.support_likelihood LIKE '%Opposition%')::int as opposition
+            FROM voters v
+            ${whereSql}
+            GROUP BY ward
+            ORDER BY total_voters DESC
+            LIMIT 20;
+          `, params);
+
+          // 6. Cross-matrix: Caste x Support Likelihood
+          const crossRes = await pool.query(`
+            SELECT 
+              COALESCE(v.caste_community_tag, 'Unspecified') as tag,
+              COUNT(*)::int as total,
+              COUNT(*) FILTER (WHERE v.support_likelihood = 'Strong Supporter' OR v.status_tag = 'Supporter')::int as strong_supporters,
+              COUNT(*) FILTER (WHERE v.support_likelihood = 'Lean Supporter')::int as lean_supporters,
+              COUNT(*) FILTER (WHERE v.support_likelihood = 'Undecided' OR v.status_tag = 'Undecided')::int as undecided,
+              COUNT(*) FILTER (WHERE v.support_likelihood LIKE '%Oppos%' OR v.status_tag = 'Opposition')::int as opposer
+            FROM voters v
+            ${whereSql}
+            GROUP BY tag
+            ORDER BY total DESC;
+          `, params);
+
+          // 7. Top Key Demands & Interests
+          const interestsRes = await pool.query(`
+            SELECT item, COUNT(*)::int as count
+            FROM (
+              SELECT jsonb_array_elements_text(
+                CASE 
+                  WHEN jsonb_typeof(v.key_interests) = 'array' THEN v.key_interests 
+                  ELSE '[]'::jsonb 
+                END
+              ) as item
+              FROM voters v
+              ${whereSql}
+            ) sub
+            GROUP BY item
+            ORDER BY count DESC
+            LIMIT 15;
+          `, params);
+
+          const totalVoters = supportRes.rows.reduce((acc, r) => acc + r.count, 0);
+
+          let constMeta = null;
+          const targetCName = constituency && constituency !== 'All' ? constituency : null;
+          if (targetCName) {
+            try {
+              const cRes = await pool.query(`
+                SELECT * FROM constituencies 
+                WHERE LOWER(name) = LOWER($1) OR LOWER(state) = LOWER($1) 
+                LIMIT 1;
+              `, [targetCName]);
+              if (cRes.rows.length > 0) {
+                const c = cRes.rows[0];
+                constMeta = {
+                  id: c.id,
+                  name: c.name,
+                  state: c.state,
+                  electoralVoters: c.electoral_voters,
+                  totalBooths: c.total_booths,
+                  pastWinner: c.past_winner,
+                  pastWinnerParty: c.past_winner_party,
+                  victoryMargin: c.victory_margin,
+                  turnoutPct: c.turnout_percentage,
+                  literacyRate: c.literacy_rate,
+                  genderRatio: c.gender_ratio
+                };
+              }
+            } catch (e) {}
+          }
+
+          let boothCount = 0;
+          let criticalBooths = 0;
+          try {
+            const bRes = await pool.query('SELECT COUNT(DISTINCT booth_number)::int as total, COUNT(*) FILTER (WHERE is_critical_swing_booth = true)::int as critical FROM booths;');
+            if (bRes.rows.length > 0) {
+              boothCount = bRes.rows[0].total || 0;
+              criticalBooths = bRes.rows[0].critical || 0;
+            }
+          } catch (e) {}
+
+          return res.json({
+            success: true,
+            data: {
+              totalVoters,
+              supportDistribution: supportRes.rows.map(r => ({
+                name: r.category,
+                value: r.count,
+                percentage: totalVoters > 0 ? Math.round((r.count / totalVoters) * 100) : 0
+              })),
+              casteDistribution: casteRes.rows.map(r => ({
+                tag: r.tag,
+                count: r.count,
+                percentage: totalVoters > 0 ? Math.round((r.count / totalVoters) * 100) : 0
+              })),
+              ageCohorts: ageRes.rows.map(r => ({
+                ageGroup: r.age_group,
+                count: r.count,
+                percentage: totalVoters > 0 ? Math.round((r.count / totalVoters) * 100) : 0
+              })),
+              genderDistribution: genderRes.rows.map(r => ({
+                gender: r.gender,
+                count: r.count,
+                percentage: totalVoters > 0 ? Math.round((r.count / totalVoters) * 100) : 0
+              })),
+              wardDistribution: wardRes.rows,
+              crossMatrix: crossRes.rows.map(r => ({
+                tag: r.tag,
+                total: r.total,
+                'Strong Supporter': r.strong_supporters,
+                'Lean Supporter': r.lean_supporters,
+                'Undecided': r.undecided,
+                'Opposer': r.opposer
+              })),
+              topInterests: interestsRes.rows,
+              constituencyMeta: constMeta,
+              boothMetrics: {
+                totalBooths: boothCount,
+                criticalBooths
+              }
+            }
+          });
+        } catch (dbErr) {
+          console.error('Error querying voters analytics from PostgreSQL:', dbErr);
+          return res.status(500).json({ success: false, error: dbErr.message });
+        }
+      }
+
+      return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+    } catch (err) {
+      console.error('Analytics endpoint error:', err);
+      return res.status(500).json({
+        success: false,
+        error: err.message,
+        data: {
+          totalVoters: 0,
+          supportDistribution: [],
+          casteDistribution: [],
+          ageCohorts: [],
+          genderDistribution: [],
+          wardDistribution: [],
+          crossMatrix: [],
+          topInterests: [],
+          constituencyMeta: null,
+          boothMetrics: { totalBooths: 0, criticalBooths: 0 }
         }
       });
-    } catch (err) {
-      console.error('Error computing voter analytics:', err);
-      return res.status(500).json({ success: false, error: err.message });
     }
   });
 
@@ -6108,14 +6542,14 @@ Respond strictly in JSON matching:
           eb.booth_number,
           eb.name,
           eb.building_name,
-          COALESCE(eb.total_voters, b.total_voters, 1050) as total_electorate,
-          COALESCE(b.volunteer_count, 2) as volunteer_count,
+          COALESCE(eb.total_voters, b.total_voters, 0) as total_electorate,
+          COALESCE(b.volunteer_count, 0) as volunteer_count,
           COALESCE(b.coverage_status, 'Green') as coverage_status,
           COALESCE(b.is_critical_swing_booth, eb.is_sensitive, false) as is_critical_swing_booth,
-          COALESCE(eb.latitude, 25.3176) as latitude,
-          COALESCE(eb.longitude, 82.9739) as longitude,
-          COALESCE(ac.name, 'Varanasi Cantt (AC-388)') as assembly_name,
-          COALESCE(w.name, 'Ward #14 Dashaswamedh') as ward_name,
+          eb.latitude,
+          eb.longitude,
+          COALESCE(ac.name, '') as assembly_name,
+          COALESCE(w.name, '') as ward_name,
           eb.blo_name,
           eb.blo_phone,
           COUNT(v.id)::int as registered_in_db,
@@ -6141,45 +6575,48 @@ Respond strictly in JSON matching:
       `);
 
       // Also get any standalone booths from booths table not covered in electoral_booths
-      const standaloneRes = await pool.query(`
-        SELECT 
-          b.id,
-          'BTH-' || b.booth_number as booth_code,
-          b.booth_number,
-          b.name,
-          b.name as building_name,
-          b.total_voters as total_electorate,
-          b.volunteer_count,
-          b.coverage_status,
-          b.is_critical_swing_booth,
-          (25.3050 + (b.booth_number % 8) * 0.006)::numeric as latitude,
-          (82.9800 + ((b.booth_number * 2) % 8) * 0.006)::numeric as longitude,
-          'Varanasi South (AC-389)' as assembly_name,
-          'Ward #12 Sigra' as ward_name,
-          'ECI Officer' as blo_name,
-          '+91 94150 00000' as blo_phone,
-          COUNT(v.id)::int as registered_in_db,
-          COUNT(v.id) FILTER (WHERE v.status_tag = 'Supporter' OR v.support_likelihood LIKE '%Supporter%')::int as supporters_count,
-          COUNT(v.id) FILTER (WHERE v.status_tag = 'Undecided' OR v.support_likelihood = 'Undecided')::int as undecided_count,
-          COUNT(v.id) FILTER (WHERE v.status_tag = 'Opposition' OR v.support_likelihood LIKE '%Opposition%')::int as opposition_count
-        FROM (
-          SELECT DISTINCT ON (booth_number) * 
-          FROM booths 
-          ORDER BY booth_number, id DESC
-        ) b
-        LEFT JOIN voters v ON (
-          CAST(v.booth_number AS TEXT) = CAST(b.booth_number AS TEXT) 
-          OR v.booth_id ILIKE '%-B' || LPAD(CAST(b.booth_number AS TEXT), 3, '0') || '%'
-        )
-        WHERE b.booth_number NOT IN (SELECT booth_number FROM electoral_booths)
-        GROUP BY b.id, b.booth_number, b.name, b.total_voters, b.volunteer_count, b.coverage_status, b.is_critical_swing_booth
-        ORDER BY b.booth_number ASC;
-      `);
+      let standaloneRes = { rows: [] };
+      try {
+        standaloneRes = await pool.query(`
+          SELECT 
+            b.id,
+            'BTH-' || b.booth_number as booth_code,
+            b.booth_number,
+            b.name,
+            b.name as building_name,
+            b.total_voters as total_electorate,
+            b.volunteer_count,
+            b.coverage_status,
+            b.is_critical_swing_booth,
+            b.latitude,
+            b.longitude,
+            '' as assembly_name,
+            '' as ward_name,
+            '' as blo_name,
+            '' as blo_phone,
+            COUNT(v.id)::int as registered_in_db,
+            COUNT(v.id) FILTER (WHERE v.status_tag = 'Supporter' OR v.support_likelihood LIKE '%Supporter%')::int as supporters_count,
+            COUNT(v.id) FILTER (WHERE v.status_tag = 'Undecided' OR v.support_likelihood = 'Undecided')::int as undecided_count,
+            COUNT(v.id) FILTER (WHERE v.status_tag = 'Opposition' OR v.support_likelihood LIKE '%Opposition%')::int as opposition_count
+          FROM (
+            SELECT DISTINCT ON (booth_number) * 
+            FROM booths 
+            ORDER BY booth_number, id DESC
+          ) b
+          LEFT JOIN voters v ON (
+            CAST(v.booth_number AS TEXT) = CAST(b.booth_number AS TEXT) 
+            OR v.booth_id ILIKE '%-B' || LPAD(CAST(b.booth_number AS TEXT), 3, '0') || '%'
+          )
+          WHERE b.booth_number NOT IN (SELECT booth_number FROM electoral_booths)
+          GROUP BY b.id, b.booth_number, b.name, b.total_voters, b.volunteer_count, b.coverage_status, b.is_critical_swing_booth, b.latitude, b.longitude
+          ORDER BY b.booth_number ASC;
+        `);
+      } catch (e) {}
 
       const allBooths = [...boothsRes.rows, ...standaloneRes.rows];
 
       // Format for frontend GIS map
-      const mappedBooths = allBooths.map((b, idx) => {
+      const mappedBooths = allBooths.map((b) => {
         const supporters = b.supporters_count || 0;
         const undecided = b.undecided_count || 0;
         const opp = b.opposition_count || 0;
@@ -6189,26 +6626,26 @@ Respond strictly in JSON matching:
         return {
           id: b.booth_code || `BTH-${b.booth_number}`,
           number: b.booth_number,
-          name: b.name,
-          buildingName: b.building_name,
-          ac: b.assembly_name,
-          ward: b.ward_name,
-          totalElectorate: b.total_electorate || 1000,
+          name: b.name || `Booth #${b.booth_number}`,
+          buildingName: b.building_name || b.name || '',
+          ac: b.assembly_name || '',
+          ward: b.ward_name || '',
+          totalElectorate: b.total_electorate || 0,
           registeredInDb: b.registered_in_db || 0,
           supporters,
           undecided,
           opposition: opp,
           supporterPct: supPct,
-          volunteerCount: b.volunteer_count || 2,
+          volunteerCount: b.volunteer_count || 0,
           coverageStatus: b.coverage_status || (supPct > 60 ? 'Green' : supPct > 35 ? 'Yellow' : 'Red'),
           isCriticalSwing: b.is_critical_swing_booth,
-          latitude: Number(b.latitude),
-          longitude: Number(b.longitude),
-          bloName: b.blo_name || 'Designated BLO',
-          bloPhone: b.blo_phone || '+91 94152 00000',
-          // Normalised coordinates for SVG canvas positioning
-          x: Math.round(180 + ((Number(b.longitude) - 82.95) / 0.08) * 440),
-          y: Math.round(140 + ((25.35 - Number(b.latitude)) / 0.08) * 320)
+          latitude: b.latitude ? Number(b.latitude) : null,
+          longitude: b.longitude ? Number(b.longitude) : null,
+          bloName: b.blo_name || '',
+          bloPhone: b.blo_phone || '',
+          // Normalised coordinates for SVG canvas positioning if coordinates exist
+          x: b.longitude ? Math.round(180 + ((Number(b.longitude) - 82.95) / 0.08) * 440) : 300,
+          y: b.latitude ? Math.round(140 + ((25.35 - Number(b.latitude)) / 0.08) * 320) : 200
         };
       });
 
@@ -6216,7 +6653,7 @@ Respond strictly in JSON matching:
         totalStations: mappedBooths.length,
         modelStations: mappedBooths.filter(b => b.isModelBooth).length,
         sensitiveStations: mappedBooths.filter(b => b.isCriticalSwing).length,
-        totalElectors: mappedBooths.reduce((acc, b) => acc + b.totalElectorate, 0),
+        totalElectors: mappedBooths.reduce((acc, b) => acc + (b.totalElectorate || 0), 0),
         registeredDbVoters: mappedBooths.reduce((acc, b) => acc + b.registeredInDb, 0),
         greenCoverageCount: mappedBooths.filter(b => b.coverageStatus === 'Green').length,
         yellowCoverageCount: mappedBooths.filter(b => b.coverageStatus === 'Yellow').length,
@@ -6225,8 +6662,8 @@ Respond strictly in JSON matching:
 
       return res.json({ success: true, data: mappedBooths, summary });
     } catch (err) {
-      console.error('Error fetching map intelligence:', err);
-      return res.status(500).json({ success: false, error: err.message });
+      console.error('Error fetching map intelligence from PostgreSQL:', err);
+      return res.status(500).json({ success: false, error: err.message, data: [], summary: { totalStations: 0, totalElectors: 0 } });
     }
   });
 
@@ -6236,40 +6673,40 @@ Respond strictly in JSON matching:
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
 
-      const [statesRes, constRes, assembliesRes, wardsRes, boothsRes, castesRes] = await Promise.all([
-        pool.query("SELECT DISTINCT state FROM voters WHERE state IS NOT NULL AND state != '' ORDER BY state;"),
-        pool.query("SELECT DISTINCT name FROM constituencies WHERE name IS NOT NULL AND name != '' UNION SELECT DISTINCT constituency_name FROM voters WHERE constituency_name IS NOT NULL AND constituency_name != '' UNION SELECT DISTINCT parliamentary_constituency FROM voters WHERE parliamentary_constituency IS NOT NULL AND parliamentary_constituency != '';"),
+      const stateSet = new Set();
+      const districtSet = new Set();
+      const constSet = new Set();
+      const acSet = new Set();
+      const wardSet = new Set();
+      const boothSet = new Set();
+      const casteSet = new Set();
+
+      const [statesRes, districtsRes, constRes, assembliesRes, wardsRes, boothsRes, castesRes] = await Promise.all([
+        pool.query("SELECT DISTINCT state FROM voters WHERE state IS NOT NULL AND state != '' UNION SELECT DISTINCT name as state FROM electoral_states WHERE name IS NOT NULL AND name != '' ORDER BY state;"),
+        pool.query("SELECT DISTINCT name as district FROM electoral_districts WHERE name IS NOT NULL AND name != '' UNION SELECT DISTINCT constituency_name as district FROM voters WHERE constituency_name IS NOT NULL AND constituency_name != '' ORDER BY district;"),
+        pool.query("SELECT DISTINCT name FROM constituencies WHERE name IS NOT NULL AND name != '' UNION SELECT DISTINCT constituency_name FROM voters WHERE constituency_name IS NOT NULL AND constituency_name != '' UNION SELECT DISTINCT parliamentary_constituency FROM voters WHERE parliamentary_constituency IS NOT NULL AND parliamentary_constituency != '' UNION SELECT DISTINCT name FROM electoral_pcs WHERE name IS NOT NULL AND name != '';"),
         pool.query("SELECT DISTINCT assembly_name FROM voters WHERE assembly_name IS NOT NULL AND assembly_name != '' UNION SELECT DISTINCT name FROM electoral_acs WHERE name IS NOT NULL AND name != '';"),
-        pool.query("SELECT DISTINCT ward FROM voters WHERE ward IS NOT NULL AND ward != '' ORDER BY ward;"),
+        pool.query("SELECT DISTINCT ward FROM voters WHERE ward IS NOT NULL AND ward != '' UNION SELECT DISTINCT name as ward FROM electoral_wards WHERE name IS NOT NULL AND name != '' ORDER BY ward;"),
         pool.query("SELECT DISTINCT booth_id, booth_number FROM voters WHERE (booth_id IS NOT NULL AND booth_id != '') OR booth_number IS NOT NULL;"),
         pool.query("SELECT DISTINCT caste_community_tag FROM voters WHERE caste_community_tag IS NOT NULL AND caste_community_tag != '' ORDER BY caste_community_tag;")
       ]);
 
-      const stateSet = new Set(['Uttar Pradesh', 'Delhi NCR', 'Bihar', 'Maharashtra', 'Karnataka', 'West Bengal']);
       statesRes.rows.forEach(r => { if (r.state) stateSet.add(r.state.trim()); });
-
-      const constSet = new Set(['Varanasi', 'South Delhi', 'Lucknow', 'Gorakhpur', 'Patna Sahib', 'Mumbai North']);
+      districtsRes.rows.forEach(r => { if (r.district) districtSet.add(r.district.trim()); });
       constRes.rows.forEach(r => { if (r.name) constSet.add(r.name.trim()); });
-
-      const acSet = new Set(['Varanasi Cantt Assembly (AC-388)', 'Varanasi South Assembly (AC-389)', 'Varanasi North Assembly (AC-390)', 'Rohaniya Assembly (AC-387)', 'Sevapuri Assembly (AC-391)', 'Kalka Ji Assembly (AC-51)']);
-      assembliesRes.rows.forEach(r => { if (r.assembly_name) acSet.add(r.assembly_name.trim()); });
-
-      const wardSet = new Set(['Ward #14 Dashaswamedh', 'Ward #08 Godowlia', 'Ward #22 Bhelupur', 'Ward #14 Assi', 'Ward #35 Sigra']);
+      assembliesRes.rows.forEach(r => { if (r.assembly_name || r.name) acSet.add((r.assembly_name || r.name).trim()); });
       wardsRes.rows.forEach(r => { if (r.ward) wardSet.add(r.ward.trim()); });
-
-      const boothSet = new Set(['Booth #42 - Govt Inter College', 'Booth #18 - Bengali Tola School', 'Booth #09 - Bhelupur Community Hall']);
       boothsRes.rows.forEach(r => {
         const val = (r.booth_id || (r.booth_number ? `Booth #${r.booth_number}` : '')).trim();
         if (val) boothSet.add(val);
       });
-
-      const casteSet = new Set(['General / Resident', 'OBC', 'SC / ST', 'Minority']);
       castesRes.rows.forEach(r => { if (r.caste_community_tag) casteSet.add(r.caste_community_tag.trim()); });
 
       return res.json({
         success: true,
         data: {
           states: ['All', ...Array.from(stateSet)],
+          districts: ['All', ...Array.from(districtSet)],
           constituencies: ['All', ...Array.from(constSet)],
           assemblies: ['All', ...Array.from(acSet)],
           wards: ['All', ...Array.from(wardSet)],
@@ -6279,8 +6716,21 @@ Respond strictly in JSON matching:
         }
       });
     } catch (err) {
-      console.error('Error fetching filter options:', err);
-      return res.status(500).json({ success: false, error: err.message });
+      console.error('Error fetching filter options from PostgreSQL:', err);
+      return res.status(500).json({
+        success: false,
+        error: err.message,
+        data: {
+          states: ['All'],
+          districts: ['All'],
+          constituencies: ['All'],
+          assemblies: ['All'],
+          wards: ['All'],
+          booths: ['All'],
+          castes: ['All'],
+          statusTags: ['All', 'Supporter', 'Undecided', 'Opposition', 'First-Time Voter', 'Influencer']
+        }
+      });
     }
   });
 
@@ -6295,10 +6745,9 @@ Respond strictly in JSON matching:
 
       let query = `
         SELECT 
-          id, volunteer_id, volunteer_name, volunteer_phone, voter_name,
-          house_no, address, ward_id, ward_name, booth_number, sentiment,
-          issues_noted, feedback_notes, latitude, longitude, battery_level_at_log,
-          logged_at
+          id, volunteer_id, voter_id, voter_name, booth_number,
+          response_type, sentiment_score, key_issues, notes,
+          latitude, longitude, created_at
         FROM canvass_logs
       `;
       const params = [];
@@ -6307,7 +6756,7 @@ Respond strictly in JSON matching:
         query += ` WHERE LOWER(voter_name) LIKE $1`;
       }
       params.push(limit);
-      query += ` ORDER BY logged_at DESC LIMIT $${params.length};`;
+      query += ` ORDER BY created_at DESC LIMIT $${params.length};`;
 
       const result = await pool.query(query, params);
       return res.json({ success: true, count: result.rows.length, data: result.rows });
@@ -6333,21 +6782,21 @@ Respond strictly in JSON matching:
         issuesNoted = [],
         feedbackNotes,
         volunteerName,
+        volunteerId,
         boothNumber,
         wardName
       } = req.body || {};
 
-      // 1. Insert into canvass_logs
+      // 1. Insert into canvass_logs using actual database columns
       const logInsert = await pool.query(`
         INSERT INTO canvass_logs (
-          volunteer_name, voter_name, ward_name, booth_number, sentiment,
-          issues_noted, feedback_notes, logged_at
-        ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, NOW())
+          volunteer_id, voter_name, booth_number, response_type,
+          key_issues, notes, created_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, NOW())
         RETURNING *;
       `, [
-        volunteerName || req.user?.username || 'AI Campaign Agent',
+        volunteerId || req.user?.id || 'vol-001',
         voterName || 'Constituent',
-        wardName || 'Ward #14 Dashaswamedh',
         parseInt(boothNumber, 10) || 42,
         sentiment || 'Undecided',
         JSON.stringify(issuesNoted),
@@ -6412,14 +6861,13 @@ Respond strictly in JSON matching:
       }
 
       const pool = getDbPool();
-      if (pool) {
-        const dbRes = await pool.query('SELECT * FROM voter_backups ORDER BY id DESC;');
-        return res.json({ success: true, count: dbRes.rows.length, data: dbRes.rows });
-      }
-      return res.json({ success: true, count: 0, data: [] });
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      const dbRes = await pool.query('SELECT * FROM voter_backups ORDER BY id DESC;');
+      return res.json({ success: true, count: dbRes.rows.length, data: dbRes.rows });
     } catch (err) {
-      console.warn('Error fetching voter backups:', err.message);
-      return res.json({ success: true, count: 0, data: [] });
+      console.error('Error fetching voter backups:', err);
+      return res.status(500).json({ success: false, error: err.message });
     }
   });
 
@@ -7528,8 +7976,8 @@ Respond strictly in JSON matching:
       }
       return res.json({ success: true, count: 0, source: 'Empty DB', data: [] });
     } catch (err) {
-      console.warn('Error fetching users from Postgres:', err.message);
-      return res.status(500).json({ success: false, error: err.message });
+      console.error('Error fetching users from PostgreSQL:', err);
+      return res.status(500).json({ success: false, error: err.message, source: 'PostgreSQL Error', data: [] });
     }
   });
 
@@ -7667,7 +8115,33 @@ Respond strictly in JSON matching:
           passwordHash, userSymbolName || null, userSymbolUrl || null, isIndependent, submittedDocs, dossierObj, electionType
         ];
 
-        const dbRes = await pool.query(query, values);
+        let dbRes;
+        try {
+          dbRes = await pool.query(query, values);
+        } catch (insertErr) {
+          if (insertErr.message && (insertErr.message.includes('column') || insertErr.message.includes('relation'))) {
+            console.warn('Users table missing candidate columns. Auto-patching users table schema...');
+            await pool.query(`
+              ALTER TABLE users ADD COLUMN IF NOT EXISTS user_code VARCHAR(100);
+              ALTER TABLE users ADD COLUMN IF NOT EXISTS state VARCHAR(150);
+              ALTER TABLE users ADD COLUMN IF NOT EXISTS assigned_candidate_id VARCHAR(100);
+              ALTER TABLE users ADD COLUMN IF NOT EXISTS assigned_candidate_name VARCHAR(255);
+              ALTER TABLE users ADD COLUMN IF NOT EXISTS party_affiliation VARCHAR(150);
+              ALTER TABLE users ADD COLUMN IF NOT EXISTS ai_tokens_used INTEGER DEFAULT 0;
+              ALTER TABLE users ADD COLUMN IF NOT EXISTS login_history JSONB DEFAULT '[]'::jsonb;
+              ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
+              ALTER TABLE users ADD COLUMN IF NOT EXISTS symbol_name VARCHAR(255);
+              ALTER TABLE users ADD COLUMN IF NOT EXISTS symbol_url TEXT;
+              ALTER TABLE users ADD COLUMN IF NOT EXISTS is_independent BOOLEAN DEFAULT false;
+              ALTER TABLE users ADD COLUMN IF NOT EXISTS submitted_documents JSONB DEFAULT '[]'::jsonb;
+              ALTER TABLE users ADD COLUMN IF NOT EXISTS dossier_data JSONB DEFAULT '{}'::jsonb;
+              ALTER TABLE users ADD COLUMN IF NOT EXISTS election_type VARCHAR(100);
+            `);
+            dbRes = await pool.query(query, values);
+          } else {
+            throw insertErr;
+          }
+        }
         const saved = dbRes.rows[0];
 
         // If candidate role, ensure record exists in candidate_profiles and candidates tables
@@ -8577,6 +9051,20 @@ Respond strictly in JSON matching:
           device_model VARCHAR(100) DEFAULT 'Campaign Tracker Pro',
           last_ping_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS volunteer_location_breadcrumbs (
+          id SERIAL PRIMARY KEY,
+          volunteer_id VARCHAR(100) NOT NULL,
+          latitude NUMERIC(10, 7),
+          longitude NUMERIC(10, 7),
+          map_x INTEGER DEFAULT 300,
+          map_y INTEGER DEFAULT 250,
+          speed_kmh NUMERIC(5, 2) DEFAULT 0.0,
+          battery_level INTEGER DEFAULT 80,
+          gps_accuracy NUMERIC(5, 2) DEFAULT 4.0,
+          label TEXT,
+          recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
 
         -- Safe schema migrations for strict VMS candidate ownership & soft-delete tracking
@@ -10938,6 +11426,484 @@ Respond strictly in JSON matching:
       }
 
       return res.json({ success: true, message: 'Public page saved locally', data: p });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // 4b. ADVISERS REST API (CRUD)
+  // --------------------------------------------------------------------------
+  app.get('/api/cms/advisers', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      const { status } = req.query;
+      if (pool) {
+        let sql = 'SELECT * FROM cms_advisers';
+        const params = [];
+        if (status) {
+          params.push(status);
+          sql += ' WHERE status = $1';
+        }
+        sql += ' ORDER BY display_order ASC, created_at ASC;';
+
+        const result = await pool.query(sql, params);
+        const formatted = result.rows.map(r => ({
+          id: r.id,
+          name: r.name,
+          designation: r.designation,
+          expertise: r.expertise,
+          bio: r.bio,
+          photoUrl: r.photo_url,
+          displayOrder: r.display_order,
+          status: r.status,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at
+        }));
+        return res.json({ success: true, count: formatted.length, data: formatted });
+      }
+      return res.json({ success: true, count: 0, data: [] });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.post('/api/cms/advisers', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      const b = req.body;
+      const id = b.id || `adv-${Date.now()}`;
+
+      if (pool) {
+        const query = `
+          INSERT INTO cms_advisers (id, name, designation, expertise, bio, photo_url, display_order, status, updated_at)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP)
+          ON CONFLICT (id) DO UPDATE SET
+            name = EXCLUDED.name,
+            designation = EXCLUDED.designation,
+            expertise = EXCLUDED.expertise,
+            bio = EXCLUDED.bio,
+            photo_url = EXCLUDED.photo_url,
+            display_order = EXCLUDED.display_order,
+            status = EXCLUDED.status,
+            updated_at = CURRENT_TIMESTAMP
+          RETURNING *;
+        `;
+        const values = [
+          id,
+          b.name || 'Untitled Adviser',
+          b.designation || '',
+          b.expertise || '',
+          b.bio || '',
+          b.photoUrl || '',
+          parseInt(b.displayOrder || 1, 10),
+          b.status || 'active'
+        ];
+        const dbRes = await pool.query(query, values);
+        return res.json({ success: true, message: 'Adviser saved successfully', data: dbRes.rows[0] });
+      }
+
+      return res.json({ success: true, message: 'Adviser saved locally', data: b });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.delete('/api/cms/advisers/:id', async (req, res) => {
+    try {
+      const { id } = req.params;
+      const pool = getDbPool();
+      if (pool) {
+        await pool.query('DELETE FROM cms_advisers WHERE id = $1;', [id]);
+      }
+      return res.json({ success: true, message: `Adviser ${id} deleted successfully` });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // 4c. MEDIA PARTNERS REST API (CRUD)
+  // --------------------------------------------------------------------------
+  app.get('/api/cms/media-partners', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      const { status } = req.query;
+      if (pool) {
+        let sql = 'SELECT * FROM cms_media_partners';
+        const params = [];
+        if (status) {
+          params.push(status);
+          sql += ' WHERE status = $1';
+        }
+        sql += ' ORDER BY display_order ASC, created_at ASC;';
+
+        const result = await pool.query(sql, params);
+        const formatted = result.rows.map(r => ({
+          id: r.id,
+          partnerName: r.partner_name,
+          logoUrl: r.logo_url,
+          websiteUrl: r.website_url,
+          description: r.description,
+          displayOrder: r.display_order,
+          status: r.status,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at
+        }));
+        return res.json({ success: true, count: formatted.length, data: formatted });
+      }
+      return res.json({ success: true, count: 0, data: [] });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.post('/api/cms/media-partners', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      const b = req.body;
+      const id = b.id || `partner-${Date.now()}`;
+      const partnerName = b.partnerName || b.name || 'Untitled Media Partner';
+
+      if (pool) {
+        const query = `
+          INSERT INTO cms_media_partners (id, partner_name, logo_url, website_url, description, display_order, status, updated_at)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP)
+          ON CONFLICT (id) DO UPDATE SET
+            partner_name = EXCLUDED.partner_name,
+            logo_url = EXCLUDED.logo_url,
+            website_url = EXCLUDED.website_url,
+            description = EXCLUDED.description,
+            display_order = EXCLUDED.display_order,
+            status = EXCLUDED.status,
+            updated_at = CURRENT_TIMESTAMP
+          RETURNING *;
+        `;
+        const values = [
+          id,
+          partnerName,
+          b.logoUrl || '',
+          b.websiteUrl || '',
+          b.description || '',
+          parseInt(b.displayOrder || 1, 10),
+          b.status || 'active'
+        ];
+        const dbRes = await pool.query(query, values);
+        return res.json({ success: true, message: 'Media Partner saved successfully', data: dbRes.rows[0] });
+      }
+
+      return res.json({ success: true, message: 'Media Partner saved locally', data: b });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.delete('/api/cms/media-partners/:id', async (req, res) => {
+    try {
+      const { id } = req.params;
+      const pool = getDbPool();
+      if (pool) {
+        await pool.query('DELETE FROM cms_media_partners WHERE id = $1;', [id]);
+      }
+      return res.json({ success: true, message: `Media partner ${id} deleted successfully` });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // 4d. TESTIMONIALS REST API (CRUD)
+  // --------------------------------------------------------------------------
+  app.get('/api/cms/testimonials', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      const { status } = req.query;
+      if (pool) {
+        let sql = 'SELECT * FROM cms_testimonials';
+        const params = [];
+        if (status) {
+          params.push(status);
+          sql += ' WHERE status = $1';
+        }
+        sql += ' ORDER BY display_order ASC, created_at ASC;';
+
+        const result = await pool.query(sql, params);
+        const formatted = result.rows.map(r => ({
+          id: r.id,
+          clientName: r.client_name,
+          designation: r.designation,
+          organization: r.organization,
+          testimonial: r.testimonial,
+          campaign: r.campaign,
+          photoUrl: r.photo_url,
+          displayOrder: r.display_order,
+          status: r.status,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at
+        }));
+        return res.json({ success: true, count: formatted.length, data: formatted });
+      }
+      return res.json({ success: true, count: 0, data: [] });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.post('/api/cms/testimonials', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      const b = req.body;
+      const id = b.id || `testim-${Date.now()}`;
+      const clientName = b.clientName || b.name || 'Valued Client';
+
+      if (pool) {
+        const query = `
+          INSERT INTO cms_testimonials (id, client_name, designation, organization, testimonial, campaign, photo_url, display_order, status, updated_at)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP)
+          ON CONFLICT (id) DO UPDATE SET
+            client_name = EXCLUDED.client_name,
+            designation = EXCLUDED.designation,
+            organization = EXCLUDED.organization,
+            testimonial = EXCLUDED.testimonial,
+            campaign = EXCLUDED.campaign,
+            photo_url = EXCLUDED.photo_url,
+            display_order = EXCLUDED.display_order,
+            status = EXCLUDED.status,
+            updated_at = CURRENT_TIMESTAMP
+          RETURNING *;
+        `;
+        const values = [
+          id,
+          clientName,
+          b.designation || '',
+          b.organization || '',
+          b.testimonial || '',
+          b.campaign || '',
+          b.photoUrl || '',
+          parseInt(b.displayOrder || 1, 10),
+          b.status || 'active'
+        ];
+        const dbRes = await pool.query(query, values);
+        return res.json({ success: true, message: 'Testimonial saved successfully', data: dbRes.rows[0] });
+      }
+
+      return res.json({ success: true, message: 'Testimonial saved locally', data: b });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.delete('/api/cms/testimonials/:id', async (req, res) => {
+    try {
+      const { id } = req.params;
+      const pool = getDbPool();
+      if (pool) {
+        await pool.query('DELETE FROM cms_testimonials WHERE id = $1;', [id]);
+      }
+      return res.json({ success: true, message: `Testimonial ${id} deleted successfully` });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // CMS SERVICES API
+  // --------------------------------------------------------------------------
+  app.get('/api/cms/services', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      const { status } = req.query;
+      if (pool) {
+        let sql = 'SELECT * FROM cms_services';
+        const params = [];
+        if (status === 'published') {
+          sql += ' WHERE is_published = true';
+        }
+        sql += ' ORDER BY display_order ASC, created_at ASC;';
+        const result = await pool.query(sql, params);
+        const formatted = result.rows.map(r => ({
+          id: r.id,
+          category: r.category,
+          categoryLabel: r.category_label,
+          title: r.title,
+          slug: r.slug,
+          iconName: r.icon_name,
+          description: r.description,
+          detailedDescription: r.detailed_description,
+          pricing: r.pricing,
+          features: r.features || [],
+          imageUrl: r.image_url,
+          displayOrder: r.display_order,
+          isPublished: r.is_published,
+          ctaText: r.cta_text,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at
+        }));
+        return res.json({ success: true, count: formatted.length, data: formatted });
+      }
+      return res.json({ success: true, count: 0, data: [] });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.post('/api/cms/services', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      const b = req.body;
+      const id = b.id || `srv-${Date.now()}`;
+      const title = b.title || 'AI Election Service';
+      const slug = b.slug || title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+      if (pool) {
+        const query = `
+          INSERT INTO cms_services (id, category, category_label, title, slug, icon_name, description, detailed_description, pricing, features, image_url, display_order, is_published, cta_text, updated_at)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13, $14, CURRENT_TIMESTAMP)
+          ON CONFLICT (id) DO UPDATE SET
+            category = EXCLUDED.category,
+            category_label = EXCLUDED.category_label,
+            title = EXCLUDED.title,
+            slug = EXCLUDED.slug,
+            icon_name = EXCLUDED.icon_name,
+            description = EXCLUDED.description,
+            detailed_description = EXCLUDED.detailed_description,
+            pricing = EXCLUDED.pricing,
+            features = EXCLUDED.features,
+            image_url = EXCLUDED.image_url,
+            display_order = EXCLUDED.display_order,
+            is_published = EXCLUDED.is_published,
+            cta_text = EXCLUDED.cta_text,
+            updated_at = CURRENT_TIMESTAMP
+          RETURNING *;
+        `;
+        const values = [
+          id,
+          b.category || 'strategy',
+          b.categoryLabel || 'Campaign Strategy',
+          title,
+          slug,
+          b.iconName || 'BarChart3',
+          b.description || '',
+          b.detailedDescription || b.description || '',
+          b.pricing || '₹ 1,00,000 / Campaign',
+          JSON.stringify(b.features || []),
+          b.imageUrl || '',
+          parseInt(b.displayOrder || 1, 10),
+          b.isPublished !== false,
+          b.ctaText || 'Request Service'
+        ];
+        const dbRes = await pool.query(query, values);
+        return res.json({ success: true, message: 'Service saved successfully', data: dbRes.rows[0] });
+      }
+      return res.json({ success: true, message: 'Service saved locally', data: b });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.delete('/api/cms/services/:id', async (req, res) => {
+    try {
+      const { id } = req.params;
+      const pool = getDbPool();
+      if (pool) {
+        await pool.query('DELETE FROM cms_services WHERE id = $1;', [id]);
+      }
+      return res.json({ success: true, message: `Service ${id} deleted successfully` });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // CMS ABOUT SECTIONS API
+  // --------------------------------------------------------------------------
+  app.get('/api/cms/about', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      const { status } = req.query;
+      if (pool) {
+        let sql = 'SELECT * FROM cms_about_sections';
+        const params = [];
+        if (status) {
+          params.push(status);
+          sql += ' WHERE status = $1';
+        }
+        sql += ' ORDER BY display_order ASC, created_at ASC;';
+        const result = await pool.query(sql, params);
+        const formatted = result.rows.map(r => ({
+          id: r.id,
+          sectionKey: r.section_key,
+          title: r.title,
+          subtitle: r.subtitle,
+          content: r.content,
+          imageUrl: r.image_url,
+          badge: r.badge,
+          displayOrder: r.display_order,
+          status: r.status,
+          metaJson: r.meta_json || {},
+          createdAt: r.created_at,
+          updatedAt: r.updated_at
+        }));
+        return res.json({ success: true, count: formatted.length, data: formatted });
+      }
+      return res.json({ success: true, count: 0, data: [] });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.post('/api/cms/about', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      const b = req.body;
+      const id = b.id || `about-${Date.now()}`;
+      const sectionKey = b.sectionKey || b.section_key || 'custom_section';
+      const title = b.title || 'About Section';
+      if (pool) {
+        const query = `
+          INSERT INTO cms_about_sections (id, section_key, title, subtitle, content, image_url, badge, display_order, status, meta_json, updated_at)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, CURRENT_TIMESTAMP)
+          ON CONFLICT (id) DO UPDATE SET
+            section_key = EXCLUDED.section_key,
+            title = EXCLUDED.title,
+            subtitle = EXCLUDED.subtitle,
+            content = EXCLUDED.content,
+            image_url = EXCLUDED.image_url,
+            badge = EXCLUDED.badge,
+            display_order = EXCLUDED.display_order,
+            status = EXCLUDED.status,
+            meta_json = EXCLUDED.meta_json,
+            updated_at = CURRENT_TIMESTAMP
+          RETURNING *;
+        `;
+        const values = [
+          id,
+          sectionKey,
+          title,
+          b.subtitle || '',
+          b.content || '',
+          b.imageUrl || '',
+          b.badge || '',
+          parseInt(b.displayOrder || 1, 10),
+          b.status || 'active',
+          JSON.stringify(b.metaJson || {})
+        ];
+        const dbRes = await pool.query(query, values);
+        return res.json({ success: true, message: 'About section saved successfully', data: dbRes.rows[0] });
+      }
+      return res.json({ success: true, message: 'About section saved locally', data: b });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.delete('/api/cms/about/:id', async (req, res) => {
+    try {
+      const { id } = req.params;
+      const pool = getDbPool();
+      if (pool) {
+        await pool.query('DELETE FROM cms_about_sections WHERE id = $1;', [id]);
+      }
+      return res.json({ success: true, message: `About section ${id} deleted successfully` });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }

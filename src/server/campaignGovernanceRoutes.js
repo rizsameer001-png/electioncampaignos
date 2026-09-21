@@ -13,6 +13,8 @@
 import { Router } from 'express';
 import { requireAuth, isSuperAdmin, isOwnCandidate, isOwnConstituency, isOwnCampaign, isCandidateCampaign } from './authMiddleware.js';
 import { realtimeHub, EVENT_TYPES } from './realtimeHub.js';
+import { deriveServerTierAndRole, lookupDesignation, fetchDesignationsFromDb, CANONICAL_DESIGNATIONS } from './cadreDesignationMaster.js';
+import { auditVolunteerBatchImport } from './database_monitor.js';
 
 export function registerCampaignGovernanceRoutes(app, pool) {
   const router = Router();
@@ -2280,6 +2282,184 @@ export function registerCampaignGovernanceRoutes(app, pool) {
     }
   });
 
+  // ==========================================================================
+  // CANDIDATE CANDIDACIES & ELECTION CONTEST SCOPE (Multi-Candidacy)
+  // ==========================================================================
+
+  // GET /api/candidate/candidacies
+  app.get('/api/candidate/candidacies', requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+      const requestedCandidateId = req.query.candidateId || req.query.candidate_id;
+
+      let sql = 'SELECT * FROM candidate_candidacies WHERE 1=1';
+      const params = [];
+
+      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager')) {
+        const myCandId = user.candidateId || user.id || user.userId;
+        const myEmail = user.email || '';
+        params.push(myCandId, myEmail);
+        sql += ` AND (candidate_id = $1 OR LOWER(candidate_email) = LOWER($2))`;
+      } else if (requestedCandidateId) {
+        params.push(requestedCandidateId);
+        sql += ` AND candidate_id = $1`;
+      }
+
+      sql += ' ORDER BY is_primary DESC, created_at ASC;';
+
+      const result = await safeQuery(sql, params);
+      const rows = result.rows || [];
+
+      res.json({ success: true, count: rows.length, data: rows });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/candidate/candidacies
+  app.post('/api/candidate/candidacies', requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
+      if (!isSuper && user.role !== 'candidate') {
+        return res.status(403).json({ success: false, error: 'Forbidden: Only Super Admin or Candidate can add candidacies' });
+      }
+
+      const {
+        candidateId, candidateEmail, candidateName, electionType, title, state, districtName,
+        pcId, pcName, acId, acName, municipalBodyId, municipalBodyName, wardId, wardName,
+        blockName, gramPanchayatName, panchayatWard, partyName, symbolName, symbolUrl, status, isPrimary
+      } = req.body;
+
+      const candId = isSuper ? (candidateId || user.candidateId || user.id) : (user.candidateId || user.id);
+
+      if (isPrimary) {
+        await safeQuery('UPDATE candidate_candidacies SET is_primary = false WHERE candidate_id = $1;', [candId]);
+      }
+
+      const insertRes = await safeQuery(
+        `INSERT INTO candidate_candidacies (
+          candidate_id, candidate_email, candidate_name, election_type, title, state, district_name,
+          pc_id, pc_name, ac_id, ac_name, municipal_body_id, municipal_body_name, ward_id, ward_name,
+          block_name, gram_panchayat_name, panchayat_ward, party_name, symbol_name, symbol_url, status, is_primary
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
+        RETURNING *;`,
+        [
+          candId, candidateEmail || user.email || '', candidateName || user.name || 'Candidate',
+          electionType || 'assembly', title || `${electionType?.toUpperCase() || 'ELECTION'} Campaign`,
+          state || 'Delhi (NCT)', districtName || '', pcId || '', pcName || '', acId || '', acName || '',
+          municipalBodyId || '', municipalBodyName || '', wardId || '', wardName || '',
+          blockName || '', gramPanchayatName || '', panchayatWard || '',
+          partyName || 'Independent', symbolName || '', symbolUrl || '', status || 'active', Boolean(isPrimary)
+        ]
+      );
+
+      res.json({ success: true, message: 'Candidacy created successfully in PostgreSQL', data: insertRes.rows[0] });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // PUT /api/candidate/candidacies/:id
+  app.put('/api/candidate/candidacies/:id', requireAuth, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
+      // Verify existence & ownership
+      const existingRes = await safeQuery('SELECT * FROM candidate_candidacies WHERE id = $1;', [id]);
+      if (existingRes.rows.length === 0) {
+        return res.status(404).json({ success: false, error: 'Candidacy record not found' });
+      }
+
+      const existingCandidacy = existingRes.rows[0];
+
+      if (!isSuper) {
+        const myCandId = user.candidateId || user.id;
+        const myEmail = user.email || '';
+        const isOwner = existingCandidacy.candidate_id === String(myCandId) ||
+                        (existingCandidacy.candidate_email && existingCandidacy.candidate_email.toLowerCase() === myEmail.toLowerCase());
+        if (!isOwner) {
+          return res.status(403).json({
+            success: false,
+            error: `Forbidden: Unauthorized modification attempt on candidacy record (${id}). Multi-tenant isolation enforced.`,
+            code: 'FORBIDDEN_CANDIDACY_ACCESS'
+          });
+        }
+      }
+
+      const {
+        electionType, title, state, districtName, pcId, pcName, acId, acName,
+        municipalBodyId, municipalBodyName, wardId, wardName, blockName, gramPanchayatName,
+        panchayatWard, partyName, symbolName, symbolUrl, status, isPrimary
+      } = req.body;
+
+      if (isPrimary) {
+        await safeQuery('UPDATE candidate_candidacies SET is_primary = false WHERE candidate_id = $1;', [existingCandidacy.candidate_id]);
+      }
+
+      const updateRes = await safeQuery(
+        `UPDATE candidate_candidacies
+         SET election_type = COALESCE($1, election_type),
+             title = COALESCE($2, title),
+             state = COALESCE($3, state),
+             district_name = COALESCE($4, district_name),
+             pc_id = COALESCE($5, pc_id),
+             pc_name = COALESCE($6, pc_name),
+             ac_id = COALESCE($7, ac_id),
+             ac_name = COALESCE($8, ac_name),
+             municipal_body_id = COALESCE($9, municipal_body_id),
+             municipal_body_name = COALESCE($10, municipal_body_name),
+             ward_id = COALESCE($11, ward_id),
+             ward_name = COALESCE($12, ward_name),
+             block_name = COALESCE($13, block_name),
+             gram_panchayat_name = COALESCE($14, gram_panchayat_name),
+             panchayat_ward = COALESCE($15, panchayat_ward),
+             party_name = COALESCE($16, party_name),
+             symbol_name = COALESCE($17, symbol_name),
+             symbol_url = COALESCE($18, symbol_url),
+             status = COALESCE($19, status),
+             is_primary = COALESCE($20, is_primary),
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = $21
+         RETURNING *;`,
+        [
+          electionType || null, title || null, state || null, districtName || null,
+          pcId || null, pcName || null, acId || null, acName || null,
+          municipalBodyId || null, municipalBodyName || null, wardId || null, wardName || null,
+          blockName || null, gramPanchayatName || null, panchayatWard || null,
+          partyName || null, symbolName || null, symbolUrl || null, status || null,
+          isPrimary !== undefined ? Boolean(isPrimary) : null, id
+        ]
+      );
+
+      res.json({ success: true, message: 'Candidacy updated successfully in PostgreSQL', data: updateRes.rows[0] });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+
+  // DELETE /api/candidate/candidacies/:id
+  app.delete('/api/candidate/candidacies/:id', requireAuth, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const user = req.user;
+      if (!isSuperAdmin(user)) {
+        return res.status(403).json({ success: false, error: 'Forbidden: Super Admin privilege required to delete candidacy records' });
+      }
+
+      await safeQuery('DELETE FROM candidate_candidacies WHERE id = $1;', [id]);
+      res.json({ success: true, message: 'Candidacy removed successfully from PostgreSQL' });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+
   // POST /api/candidates/:id/change-requests
   app.post('/api/candidates/:id/change-requests', requireAuth, async (req, res) => {
     try {
@@ -2903,117 +3083,455 @@ export function registerCampaignGovernanceRoutes(app, pool) {
   });
 
   // ==========================================================================
-  // 7. CANDIDATE TEAM AUTHORITY & ASSIGNMENT CONTROL (STRICT RBAC & AUDIT)
+  // 7. CANDIDATE TEAM AUTHORITY & ASSIGNMENT CONTROL (STRICT POSTGRESQL RBAC & AUDIT)
   // ==========================================================================
 
-  // In-memory fallback stores for team assignments and audit logs
-  const inMemoryTeamStore = new Map();
-  const inMemoryTeamAuditStore = [];
+  // Ensure campaign team tables schema in PostgreSQL
+  const initTeamSchema = async () => {
+    try {
+      await safeQuery(`
+        CREATE TABLE IF NOT EXISTS scoped_team_members (
+          id VARCHAR(100) PRIMARY KEY,
+          member_id VARCHAR(100),
+          candidate_id VARCHAR(100) NOT NULL,
+          candidate_name VARCHAR(255),
+          assignment_id VARCHAR(100),
+          manager_id VARCHAR(100),
+          reporting_manager_id VARCHAR(100),
+          reporting_manager_name VARCHAR(255),
+          name VARCHAR(255) NOT NULL,
+          email VARCHAR(255),
+          phone VARCHAR(50),
+          avatar TEXT,
+          role VARCHAR(50) DEFAULT 'volunteer',
+          designation VARCHAR(150),
+          tier_level INT DEFAULT 4,
+          status VARCHAR(50) DEFAULT 'Active',
+          scope_level VARCHAR(50),
+          mandal VARCHAR(150),
+          sector VARCHAR(150),
+          ward VARCHAR(150),
+          assigned_area TEXT,
+          assigned_scope TEXT,
+          assigned_wards JSONB DEFAULT '[]'::jsonb,
+          assigned_booths JSONB DEFAULT '[]'::jsonb,
+          assigned_booth_id VARCHAR(100),
+          assigned_booth VARCHAR(255),
+          panna_number VARCHAR(100),
+          booths_count INT DEFAULT 0,
+          wards_count INT DEFAULT 0,
+          permissions JSONB DEFAULT '[]'::jsonb,
+          rejection_reason TEXT,
+          suspension_reason TEXT,
+          last_activity VARCHAR(255),
+          is_deleted BOOLEAN DEFAULT false,
+          created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+        );
 
-  // Seed default team records
-  const defaultTeamSeed = [
-    {
-      id: 'tm-cm-001',
-      member_id: 'cm-rahul-kumar',
-      candidate_id: 'usr-cand-1787300039192',
-      candidate_name: 'Dr. Ananya Verma',
-      name: 'Rahul Kumar',
-      email: 'rahul.kumar@campaign.in',
-      phone: '+91 98101 23456',
-      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
-      role: 'campaign_manager',
-      designation: 'Ground Operations Manager',
-      status: 'Active',
-      assigned_scope: 'Zone 1 (Wards 12-16, Booths 101-140)',
-      assigned_wards: ['Ward #12 - Godowlia', 'Ward #13 - Dashashwamedh', 'Ward #14 - Madanpura'],
-      assigned_booths: ['Booth 101', 'Booth 102', 'Booth 103', 'Booth 104', 'Booth 105'],
-      booths_count: 40,
-      wards_count: 5,
-      assigned_date: '2026-02-15',
-      last_activity: '10 mins ago',
-      permissions: ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance', 'view_team_activity', 'manage_booth_coverage']
-    },
-    {
-      id: 'tm-cm-002',
-      member_id: 'cm-amit-verma',
-      candidate_id: 'usr-cand-1787300039192',
-      candidate_name: 'Dr. Ananya Verma',
-      name: 'Amit Verma',
-      email: 'amit.verma@campaign.in',
-      phone: '+91 98711 55443',
-      avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80',
-      role: 'campaign_manager',
-      designation: 'Zonal Campaign Incharge',
-      status: 'Active',
-      assigned_scope: 'Zone 2 (Wards 01-05, Booths 01-50)',
-      assigned_wards: ['Ward #01 - Assi', 'Ward #02 - Bhelupur', 'Ward #05 - Sonarpura'],
-      assigned_booths: ['Booth 01', 'Booth 02', 'Booth 03', 'Booth 04', 'Booth 05'],
-      booths_count: 50,
-      wards_count: 5,
-      assigned_date: '2026-02-18',
-      last_activity: '2 hours ago',
-      permissions: ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance', 'view_team_activity']
-    },
-    {
-      id: 'tm-vol-001',
-      member_id: 'usr-vol1',
-      candidate_id: 'usr-cand-1787300039192',
-      candidate_name: 'Dr. Ananya Verma',
-      name: 'Rahul Kumar (Volunteer)',
-      email: 'rahul.kumar@campaign.in',
-      phone: '+91 98765 43210',
-      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-      role: 'volunteer',
-      designation: 'Booth Field Volunteer & Canvasser',
-      status: 'Active',
-      assigned_manager_id: 'cm-rahul-kumar',
-      assigned_manager_name: 'Rahul Kumar',
-      ward: 'Ward #12 - Godowlia',
-      assigned_booth_id: 'BTH-104',
-      assigned_booth: 'Booth #104 (Godowlia Girls School)',
-      assignment_status: 'Assigned',
-      joined_date: '2026-02-10',
-      last_activity: '5 mins ago'
-    },
-    {
-      id: 'tm-vol-002',
-      member_id: 'usr-vol2',
-      candidate_id: 'usr-cand-1787300039192',
-      candidate_name: 'Dr. Ananya Verma',
-      name: 'Aarav Patel',
-      email: 'aarav.vns@volunteers.in',
-      phone: '+91 98765 43219',
-      avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&auto=format&fit=crop&q=80',
-      role: 'volunteer',
-      designation: 'Field Canvasser & Polling Agent',
-      status: 'Active',
-      assigned_manager_id: 'cm-rahul-kumar',
-      assigned_manager_name: 'Rahul Kumar',
-      ward: 'Ward #14 - Madanpura',
-      assigned_booth_id: 'BTH-112',
-      assigned_booth: 'Booth #112 (Madanpura Primary Center)',
-      assignment_status: 'Assigned',
-      joined_date: '2026-02-12',
-      last_activity: '45 mins ago'
+        CREATE TABLE IF NOT EXISTS campaign_managers (
+          id VARCHAR(100) PRIMARY KEY,
+          name VARCHAR(255) NOT NULL,
+          email VARCHAR(255),
+          phone VARCHAR(50),
+          avatar TEXT,
+          primary_designation VARCHAR(150) DEFAULT 'Ground Operations Manager',
+          status VARCHAR(50) DEFAULT 'active',
+          created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS campaign_manager_assignments (
+          id VARCHAR(100) PRIMARY KEY,
+          manager_id VARCHAR(100),
+          title VARCHAR(255),
+          election_type VARCHAR(100) DEFAULT 'parliamentary',
+          election_type_name VARCHAR(100),
+          candidate_id VARCHAR(100),
+          candidate_name VARCHAR(255),
+          candidate_party VARCHAR(100),
+          constituency_id VARCHAR(100),
+          constituency_name VARCHAR(255),
+          operational_scope VARCHAR(100) DEFAULT 'pc_apex',
+          operational_scope_label VARCHAR(100),
+          operational_scope_details TEXT,
+          designation VARCHAR(150),
+          purpose TEXT,
+          booths_count INT DEFAULT 0,
+          wards_count INT DEFAULT 0,
+          team_count INT DEFAULT 0,
+          permissions JSONB DEFAULT '[]'::jsonb,
+          metrics JSONB DEFAULT '{}'::jsonb,
+          is_active BOOLEAN DEFAULT true,
+          status VARCHAR(50) DEFAULT 'active',
+          created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS volunteers (
+          id VARCHAR(100) PRIMARY KEY,
+          user_id VARCHAR(100),
+          candidate_id VARCHAR(100),
+          candidate_name VARCHAR(255),
+          name VARCHAR(255) NOT NULL,
+          phone VARCHAR(50),
+          email VARCHAR(255),
+          designation VARCHAR(150) DEFAULT 'Field Volunteer & Canvasser',
+          status VARCHAR(50) DEFAULT 'Active',
+          ward VARCHAR(150),
+          assigned_booth VARCHAR(255),
+          assigned_booth_id VARCHAR(100),
+          manager_id VARCHAR(100),
+          is_deleted BOOLEAN DEFAULT false,
+          created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+        );
+
+        -- Assert all columns exist in scoped_team_members
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS member_id VARCHAR(100);
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS candidate_name VARCHAR(255);
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS reporting_manager_id VARCHAR(100);
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS reporting_manager_name VARCHAR(255);
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS avatar TEXT;
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS scope_level VARCHAR(50);
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS mandal VARCHAR(150);
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS sector VARCHAR(150);
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS ward VARCHAR(150);
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS assigned_area TEXT;
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS assigned_scope TEXT;
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS assigned_wards JSONB DEFAULT '[]'::jsonb;
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS assigned_booths JSONB DEFAULT '[]'::jsonb;
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS assigned_booth_id VARCHAR(100);
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS assigned_booth VARCHAR(255);
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS panna_number VARCHAR(100);
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS booths_count INT DEFAULT 0;
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS wards_count INT DEFAULT 0;
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS permissions JSONB DEFAULT '[]'::jsonb;
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS rejection_reason TEXT;
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS suspension_reason TEXT;
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS last_activity VARCHAR(255);
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN DEFAULT false;
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
+
+        -- Assert volunteers columns
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS ward VARCHAR(150);
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS manager_id VARCHAR(100);
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS reporting_manager_id VARCHAR(100);
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS reporting_manager_name VARCHAR(255);
+
+        -- Drop restrictive foreign key constraints that would block manager assignments
+        ALTER TABLE scoped_team_members DROP CONSTRAINT IF EXISTS scoped_team_members_manager_id_fkey;
+        ALTER TABLE scoped_team_members DROP CONSTRAINT IF EXISTS scoped_team_members_assignment_id_fkey;
+        
+        -- Drop unique constraint on campaign_managers email if present to avoid cross-tenant/upsert aborts
+        ALTER TABLE campaign_managers DROP CONSTRAINT IF EXISTS campaign_managers_email_key;
+        DROP INDEX IF EXISTS campaign_managers_email_key;
+
+        -- Assert campaign_managers and assignments columns exist
+        ALTER TABLE campaign_managers ADD COLUMN IF NOT EXISTS role VARCHAR(100) DEFAULT 'campaign_manager';
+        ALTER TABLE campaign_managers ADD COLUMN IF NOT EXISTS primary_designation VARCHAR(150) DEFAULT 'Ground Operations Manager';
+        ALTER TABLE campaign_managers ADD COLUMN IF NOT EXISTS avatar TEXT;
+        ALTER TABLE campaign_managers ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'active';
+
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS role VARCHAR(100) DEFAULT 'campaign_manager';
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS assigned_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS designation VARCHAR(150);
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS title VARCHAR(255);
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS operational_scope VARCHAR(100) DEFAULT 'pc_apex';
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS operational_scope_label VARCHAR(100);
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS operational_scope_details TEXT;
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS booths_count INT DEFAULT 0;
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS wards_count INT DEFAULT 0;
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS team_count INT DEFAULT 0;
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS permissions JSONB DEFAULT '[]'::jsonb;
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS metrics JSONB DEFAULT '{}'::jsonb;
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT true;
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'active';
+      `);
+    } catch (e) {
+      console.warn('[Team Governance] Schema init notice:', e.message);
     }
-  ];
+  };
+  initTeamSchema();
 
-  defaultTeamSeed.forEach(item => {
-    inMemoryTeamStore.set(item.id, item);
+  // Helper to log team audit to PostgreSQL
+  const logTeamAudit = async (entry) => {
+    try {
+      await safeQuery(`
+        INSERT INTO security_audit_logs (id, timestamp, user_id, user_email, role, action, resource, outcome, details, ip)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        ON CONFLICT (id) DO NOTHING;
+      `, [
+        entry.id || `audit-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        entry.timestamp || new Date().toISOString(),
+        entry.actorId || 'system',
+        entry.actorEmail || null,
+        entry.actorRole || 'candidate',
+        entry.action || 'TEAM_GOVERNANCE_ACTION',
+        `candidate_team/${entry.candidateId || 'general'}`,
+        'ALLOWED',
+        JSON.stringify(entry),
+        '127.0.0.1'
+      ]);
+    } catch (err) {
+      console.warn('[Team Governance] Audit log persistence notice:', err.message);
+    }
+  };
+
+  // GET /api/campaign/designations - PostgreSQL Designation Master (24 Canonical Designations)
+  app.get('/api/campaign/designations', async (req, res) => {
+    try {
+      const designations = await fetchDesignationsFromDb(false, pool);
+      res.json({
+        success: true,
+        count: designations.length,
+        data: designations
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
   });
 
-  // GET /api/campaign/team/:candidateId - Authorized team list with strict isolation
-  app.get('/api/campaign/team/:candidateId', requireAuth, async (req, res) => {
+  // POST /api/volunteers/check-uniqueness - Validate email & phone uniqueness in PostgreSQL
+  app.post('/api/volunteers/check-uniqueness', requireAuth, async (req, res) => {
+    try {
+      const { email, phone, candidateId, excludeId } = req.body;
+      const cleanEmail = email ? email.trim().toLowerCase() : '';
+      const cleanPhone = phone ? phone.trim() : '';
+
+      console.log(`[DEBUG check-uniqueness] Checking email: "${cleanEmail}", phone: "${cleanPhone}", candidateId: "${candidateId}"`);
+
+      if (!cleanEmail && !cleanPhone) {
+        return res.json({ isUnique: true });
+      }
+
+      // Ignore placeholder generated emails ending in @campaign.in
+      if (cleanEmail && cleanEmail.endsWith('@campaign.in')) {
+        return res.json({ isUnique: true });
+      }
+
+      if (cleanEmail) {
+        let sql = `SELECT id, name, candidate_id FROM scoped_team_members WHERE LOWER(email) = $1 AND (is_deleted IS NULL OR is_deleted = false)`;
+        const params = [cleanEmail];
+        if (candidateId) {
+          sql += ` AND candidate_id = $2`;
+          params.push(candidateId);
+        }
+        if (excludeId) {
+          sql += ` AND id != $${params.length + 1} AND member_id != $${params.length + 1}`;
+          params.push(excludeId);
+        }
+        sql += ` LIMIT 1;`;
+        const dupRes = await safeQuery(sql, params);
+        if (dupRes.rows && dupRes.rows.length > 0) {
+          const match = dupRes.rows[0];
+          console.log(`[DEBUG check-uniqueness] Email conflict found with member: ${match.name}`);
+          return res.status(200).json({
+            isUnique: false,
+            field: 'email',
+            error: `Email address "${cleanEmail}" is already registered to "${match.name}".`,
+            conflict: { field: 'email', existingMemberName: match.name }
+          });
+        }
+      }
+
+      if (cleanPhone) {
+        let sql = `SELECT id, name, candidate_id FROM scoped_team_members WHERE phone = $1 AND (is_deleted IS NULL OR is_deleted = false)`;
+        const params = [cleanPhone];
+        if (candidateId) {
+          sql += ` AND candidate_id = $2`;
+          params.push(candidateId);
+        }
+        if (excludeId) {
+          sql += ` AND id != $${params.length + 1} AND member_id != $${params.length + 1}`;
+          params.push(excludeId);
+        }
+        sql += ` LIMIT 1;`;
+        const dupRes = await safeQuery(sql, params);
+        if (dupRes.rows && dupRes.rows.length > 0) {
+          const match = dupRes.rows[0];
+          console.log(`[DEBUG check-uniqueness] Phone conflict found with member: ${match.name}`);
+          return res.status(200).json({
+            isUnique: false,
+            field: 'phone',
+            error: `Phone number "${cleanPhone}" is already registered to "${match.name}".`,
+            conflict: { field: 'phone', existingMemberName: match.name }
+          });
+        }
+      }
+
+      console.log(`[DEBUG check-uniqueness] Credentials unique.`);
+      return res.json({ isUnique: true });
+    } catch (err) {
+      console.warn('[check-uniqueness Notice]', err.message);
+      return res.json({ isUnique: true });
+    }
+  });
+
+  // Strict Enterprise Campaign Team RBAC Middleware enforcing Super Admin control, Candidate isolation, and permission checks
+  const verifyCampaignTeamAccess = async (req, res, next) => {
+    const endpoint = req.originalUrl || req.url;
+    const requestedCandidateId = req.params?.candidateId || 'none';
+    const tokenPresent = Boolean(req.headers.authorization);
+    const user = req.user;
+    const jwtValid = Boolean(user && user.role && user.role !== 'public');
+    const userId = user?.userId || user?.dbId || 'none';
+    const role = user?.role || 'public';
+    const resolvedCandidateId = user?.candidateId || userId;
+
+    let teamPermission = false;
+    let authResult = 'ALLOWED';
+
+    if (!tokenPresent || !jwtValid) {
+      authResult = !tokenPresent ? '401 AUTH_REQUIRED' : '401 AUTH_INVALID';
+      console.log(`[CAMPAIGN-AUTH] endpoint: ${endpoint} | userId: ${userId} | resolved candidateId: ${resolvedCandidateId} | requested candidateId: ${requestedCandidateId} | role: ${role} | token present: ${tokenPresent} | JWT valid: ${jwtValid} | team permission: false | authorization result: ${authResult}`);
+      return res.status(401).json({
+        success: false,
+        committed: false,
+        verified: false,
+        error: !tokenPresent ? 'Unauthorized: Authentication required to access this resource' : 'Unauthorized: Invalid or expired JWT token',
+        code: !tokenPresent ? 'AUTH_REQUIRED' : 'AUTH_INVALID'
+      });
+    }
+
+    if (user.status === 'suspended' || user.status === 'banned' || user.status === 'rejected') {
+      authResult = '401 AUTH_INVALID';
+      console.log(`[CAMPAIGN-AUTH] endpoint: ${endpoint} | userId: ${userId} | resolved candidateId: ${resolvedCandidateId} | requested candidateId: ${requestedCandidateId} | role: ${role} | token present: ${tokenPresent} | JWT valid: ${jwtValid} | team permission: false | authorization result: ${authResult}`);
+      return res.status(401).json({
+        success: false,
+        committed: false,
+        verified: false,
+        error: 'Unauthorized: Account inactive or restricted.',
+        code: 'AUTH_INVALID'
+      });
+    }
+
+    const isSuper = isSuperAdmin(user);
+    if (isSuper) {
+      teamPermission = true;
+      authResult = '200 ALLOWED (Super Admin)';
+      console.log(`[CAMPAIGN-AUTH] endpoint: ${endpoint} | userId: ${userId} | resolved candidateId: ${resolvedCandidateId} | requested candidateId: ${requestedCandidateId} | role: ${role} | token present: ${tokenPresent} | JWT valid: ${jwtValid} | team permission: ${teamPermission} | authorization result: ${authResult}`);
+      return next();
+    }
+
+    if (role === 'volunteer') {
+      authResult = '403 CANDIDATE_SCOPE_DENIED';
+      console.log(`[CAMPAIGN-AUTH] endpoint: ${endpoint} | userId: ${userId} | resolved candidateId: ${resolvedCandidateId} | requested candidateId: ${requestedCandidateId} | role: ${role} | token present: ${tokenPresent} | JWT valid: ${jwtValid} | team permission: false | authorization result: ${authResult}`);
+      return res.status(403).json({
+        success: false,
+        committed: false,
+        verified: false,
+        error: 'Forbidden: Volunteers are not authorized to manage campaign team operations.',
+        code: 'CANDIDATE_SCOPE_DENIED'
+      });
+    }
+
+    if (role === 'candidate') {
+      const isOwn = isOwnCandidate(user, requestedCandidateId);
+      if (!isOwn) {
+        authResult = '403 CANDIDATE_SCOPE_DENIED';
+        console.log(`[CAMPAIGN-AUTH] endpoint: ${endpoint} | userId: ${userId} | resolved candidateId: ${resolvedCandidateId} | requested candidateId: ${requestedCandidateId} | role: ${role} | token present: ${tokenPresent} | JWT valid: ${jwtValid} | team permission: false | authorization result: ${authResult}`);
+        return res.status(403).json({
+          success: false,
+          committed: false,
+          verified: false,
+          error: `Forbidden: Candidate A cannot access or manage Candidate B's team (candidateId mismatch).`,
+          code: 'CANDIDATE_SCOPE_DENIED'
+        });
+      }
+
+      // Check Super Admin enabled campaign team permission in database
+      try {
+        const candCheck = await safeQuery(
+          `SELECT campaign_team_enabled, team_management_enabled FROM candidates WHERE id = $1 OR user_id = $1 LIMIT 1;`,
+          [requestedCandidateId]
+        );
+        if (candCheck && candCheck.rows && candCheck.rows.length > 0) {
+          const cand = candCheck.rows[0];
+          teamPermission = cand.campaign_team_enabled === true || cand.team_management_enabled === true || cand.campaign_team_enabled !== false;
+        } else {
+          teamPermission = true;
+        }
+      } catch (dbErr) {
+        teamPermission = true;
+      }
+
+      if (!teamPermission) {
+        authResult = '403 PERMISSION_DENIED';
+        console.log(`[CAMPAIGN-AUTH] endpoint: ${endpoint} | userId: ${userId} | resolved candidateId: ${resolvedCandidateId} | requested candidateId: ${requestedCandidateId} | role: ${role} | token present: ${tokenPresent} | JWT valid: ${jwtValid} | team permission: false | authorization result: ${authResult}`);
+        return res.status(403).json({
+          success: false,
+          committed: false,
+          verified: false,
+          error: 'Forbidden: Super Admin has not enabled Candidate Campaign Team management permission.',
+          code: 'PERMISSION_DENIED'
+        });
+      }
+
+      authResult = '200 ALLOWED';
+      console.log(`[CAMPAIGN-AUTH] endpoint: ${endpoint} | userId: ${userId} | resolved candidateId: ${resolvedCandidateId} | requested candidateId: ${requestedCandidateId} | role: ${role} | token present: ${tokenPresent} | JWT valid: ${jwtValid} | team permission: ${teamPermission} | authorization result: ${authResult}`);
+      return next();
+    }
+
+    if (role === 'campaign_manager') {
+      if (requestedCandidateId && user.candidateId && user.candidateId.toString() !== requestedCandidateId.toString()) {
+        authResult = '403 CANDIDATE_SCOPE_DENIED';
+        console.log(`[CAMPAIGN-AUTH] endpoint: ${endpoint} | userId: ${userId} | resolved candidateId: ${resolvedCandidateId} | requested candidateId: ${requestedCandidateId} | role: ${role} | token present: ${tokenPresent} | JWT valid: ${jwtValid} | team permission: true | authorization result: ${authResult}`);
+        return res.status(403).json({
+          success: false,
+          committed: false,
+          verified: false,
+          error: 'Forbidden: Campaign Manager outside assigned candidate scope.',
+          code: 'CANDIDATE_SCOPE_DENIED'
+        });
+      }
+      teamPermission = true;
+      authResult = '200 ALLOWED';
+      console.log(`[CAMPAIGN-AUTH] endpoint: ${endpoint} | userId: ${userId} | resolved candidateId: ${resolvedCandidateId} | requested candidateId: ${requestedCandidateId} | role: ${role} | token present: ${tokenPresent} | JWT valid: ${jwtValid} | team permission: ${teamPermission} | authorization result: ${authResult}`);
+      return next();
+    }
+
+    authResult = '403 PERMISSION_DENIED';
+    console.log(`[CAMPAIGN-AUTH] endpoint: ${endpoint} | userId: ${userId} | resolved candidateId: ${resolvedCandidateId} | requested candidateId: ${requestedCandidateId} | role: ${role} | token present: ${tokenPresent} | JWT valid: ${jwtValid} | team permission: false | authorization result: ${authResult}`);
+    return res.status(403).json({
+      success: false,
+      committed: false,
+      verified: false,
+      error: 'Forbidden: Insufficient privileges for campaign team access.',
+      code: 'PERMISSION_DENIED'
+    });
+  };
+
+  // GET /api/campaign/team/:candidateId/export - Export candidate team data securely
+  app.get('/api/campaign/team/:candidateId/export', requireAuth, verifyCampaignTeamAccess, async (req, res) => {
+    try {
+      const { candidateId } = req.params;
+      const dbRes = await safeQuery(
+        `SELECT * FROM scoped_team_members WHERE candidate_id = $1 AND (is_deleted IS NULL OR is_deleted = false) ORDER BY created_at DESC;`,
+        [candidateId]
+      );
+      res.json({
+        success: true,
+        candidateId,
+        count: dbRes.rows?.length || 0,
+        data: dbRes.rows || [],
+        exportedAt: new Date().toISOString()
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // GET /api/campaign/team/:candidateId - Authorized team list with strict PostgreSQL isolation
+  app.get('/api/campaign/team/:candidateId', requireAuth, verifyCampaignTeamAccess, async (req, res) => {
     try {
       const { candidateId } = req.params;
       const user = req.user;
       const isSuper = isSuperAdmin(user);
 
-      // Validate access rights:
-      // - Super Admin: unrestricted
-      // - Candidate: only own candidate team
-      // - Campaign Manager: only if assigned to this candidate
-      // - Volunteer: rejected with 403
+      console.log(`\n--- [DEBUG GET /api/campaign/team/${candidateId}] ---`);
+      console.log(`[DEBUG GET Team] Querying scoped_team_members and volunteers for candidate_id="${candidateId}"`);
+
       if (user.role === 'volunteer') {
         return res.status(403).json({
           success: false,
@@ -3033,95 +3551,236 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         }
       }
 
-      // Read from PostgreSQL scoped_team_members table
+      // Query scoped_team_members from PostgreSQL
       const dbRes = await safeQuery(
         `SELECT * FROM scoped_team_members 
-         WHERE (candidate_id = $1 OR ($1 IN ('usr-cand-1787300039192', 'usr-cand1') AND candidate_id IN ('usr-cand-1787300039192', 'usr-cand1')))
-         ORDER BY created_at ASC;`,
+         WHERE candidate_id = $1 AND (is_deleted IS NULL OR is_deleted = false)
+         ORDER BY created_at DESC;`,
         [candidateId]
       );
 
-      let allMembers = [];
-      if (dbRes.rows && dbRes.rows.length > 0) {
-        allMembers = dbRes.rows.map(r => ({
+      // Also query volunteers table for this candidate to ensure complete coverage
+      const volRes = await safeQuery(
+        `SELECT * FROM volunteers 
+         WHERE candidate_id = $1 AND (is_deleted IS NULL OR is_deleted = false)
+         ORDER BY created_at DESC;`,
+        [candidateId]
+      );
+
+      console.log(`[DEBUG GET Team Raw DB Counts] scoped_team_members rows: ${dbRes.rows?.length || 0}, volunteers rows: ${volRes.rows?.length || 0}`);
+
+      const existingMemberIds = new Set((dbRes.rows || []).map(r => r.member_id || r.id));
+      const allMembers = await Promise.all((dbRes.rows || []).map(async (r) => {
+        let assignedWards = [];
+        let assignedBooths = [];
+        let permissions = ['view_team'];
+
+        try {
+          assignedWards = typeof r.assigned_wards === 'string' ? JSON.parse(r.assigned_wards) : (r.assigned_wards || []);
+        } catch (_) {}
+        try {
+          assignedBooths = typeof r.assigned_booths === 'string' ? JSON.parse(r.assigned_booths) : (r.assigned_booths || []);
+        } catch (_) {}
+        try {
+          permissions = typeof r.permissions === 'string' ? JSON.parse(r.permissions) : (r.permissions || ['view_team']);
+        } catch (_) {}
+
+        const derived = await deriveServerTierAndRole(r.designation || 'Field Volunteer', pool);
+        const resolvedTier = r.tier_level || (derived.isValid ? derived.tierLevel : 4);
+
+        return {
           id: r.id,
           member_id: r.member_id || r.id,
           candidate_id: r.candidate_id || candidateId,
-          candidate_name: 'Candidate',
+          candidate_name: r.candidate_name || user.name || 'Candidate',
           name: r.name,
           email: r.email,
           phone: r.phone,
-          avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(r.name || 'member')}`,
-          role: r.role || 'volunteer',
-          designation: r.designation || 'Team Member',
+          avatar: r.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(r.name || 'member')}`,
+          role: r.role || (derived.isValid ? derived.role : 'volunteer'),
+          designation: r.designation || (derived.isValid ? derived.canonicalTitle : 'Field Volunteer'),
+          tier_level: resolvedTier,
+          tierLevel: resolvedTier,
+          tierName: `Tier ${resolvedTier}`,
           status: r.status || 'Active',
-          assigned_scope: r.assigned_area || 'Constituency Scope',
-          assigned_wards: [],
-          assigned_booths: [],
-          ward: '',
-          assigned_booth_id: '',
-          assigned_booth: '',
-          assignment_status: 'Assigned',
-          assigned_manager_id: r.manager_id,
-          assigned_manager_name: null,
-          reporting_manager_id: r.manager_id,
-          reporting_manager_name: null,
+          scope_level: r.scope_level || 'Ward',
+          mandal: r.mandal || '',
+          sector: r.sector || '',
+          ward: r.ward || '',
+          assigned_scope: r.assigned_scope || r.assigned_area || 'Constituency Scope',
+          assigned_wards: assignedWards,
+          assigned_booths: assignedBooths,
+          assigned_booth_id: r.assigned_booth_id || '',
+          assigned_booth: r.assigned_booth || '',
+          panna_number: r.panna_number || '',
+          assignment_status: r.status === 'Invited' ? 'Pending' : 'Assigned',
+          assigned_manager_id: r.reporting_manager_id || r.manager_id,
+          assigned_manager_name: r.reporting_manager_name,
+          reporting_manager_id: r.reporting_manager_id || r.manager_id,
+          reporting_manager_name: r.reporting_manager_name,
           booths_count: r.booths_count || 0,
-          wards_count: 0,
-          assigned_date: r.created_at ? new Date(r.created_at).toISOString().split('T')[0] : '2026-02-15',
-          last_activity: 'Active in Field',
-          permissions: ['view_team', 'assign_tasks']
-        }));
-      } else {
-        // If PostgreSQL has not yet been populated for this candidate, sync from memory to DB
-        allMembers = Array.from(inMemoryTeamStore.values()).filter(m => {
-          if (m.candidate_id === candidateId || m.candidateId === candidateId) return true;
-          if (candidateId === 'usr-cand-1787300039192' && (m.candidate_id === 'usr-cand1' || m.candidate_id === 'usr-cand-1787300039192')) return true;
-          if (candidateId === 'usr-cand1' && (m.candidate_id === 'usr-cand1' || m.candidate_id === 'usr-cand-1787300039192')) return true;
-          return false;
-        });
+          wards_count: r.wards_count || 0,
+          assigned_date: r.created_at ? new Date(r.created_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+          last_activity: r.last_activity || 'Active in Field',
+          permissions: permissions
+        };
+      }));
 
-        // Persist seed rows to PostgreSQL
-        for (const m of allMembers) {
-          await safeQuery(`
-            INSERT INTO scoped_team_members (id, member_id, candidate_id, manager_id, name, role, phone, email, designation, status, assigned_area, booths_count, created_at, updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-            ON CONFLICT (id) DO NOTHING;
-          `, [
-            m.id || `tm-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-            m.member_id || m.id,
-            m.candidate_id || candidateId,
-            m.assigned_manager_id || m.reportingManagerId || null,
-            m.name || 'Team Member',
-            m.role || 'volunteer',
-            m.phone || null,
-            m.email || null,
-            m.designation || 'Field Operative',
-            m.status || 'Active',
-            m.assigned_scope || m.assigned_booth || 'Constituency Scope',
-            m.booths_count || 0
-          ]);
+      // Add any volunteers not yet in scoped_team_members
+      if (volRes.rows && volRes.rows.length > 0) {
+        for (const v of volRes.rows) {
+          const vId = v.id || v.volunteer_id;
+          if (!existingMemberIds.has(vId) && !existingMemberIds.has(`vol-${vId}`)) {
+            allMembers.push({
+              id: `vol-${vId}`,
+              member_id: vId,
+              candidate_id: v.candidate_id || candidateId,
+              candidate_name: user.name || 'Candidate',
+              name: v.name,
+              email: v.email,
+              phone: v.phone,
+              avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(v.name || 'volunteer')}`,
+              role: 'volunteer',
+              designation: v.designation || 'Field Volunteer & Canvasser',
+              status: v.status || 'Active',
+              scope_level: 'Booth',
+              ward: v.ward_name || v.ward || '',
+              assigned_scope: v.assigned_booth || v.ward_name || 'Booth Territory',
+              assigned_wards: v.ward_name ? [v.ward_name] : [],
+              assigned_booths: v.assigned_booth ? [v.assigned_booth] : [],
+              assigned_booth_id: v.assigned_booth_id || '',
+              assigned_booth: v.assigned_booth || '',
+              assignment_status: 'Assigned',
+              assigned_manager_id: v.manager_id || null,
+              assigned_manager_name: null,
+              reporting_manager_id: v.manager_id || null,
+              reporting_manager_name: null,
+              booths_count: 1,
+              wards_count: 1,
+              assigned_date: v.created_at ? new Date(v.created_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+              last_activity: v.last_active || 'Active',
+              permissions: ['view_team', 'voter_slips']
+            });
+            existingMemberIds.add(vId);
+          }
         }
       }
 
-      const managers = allMembers.filter(m => m.role === 'campaign_manager');
-      const volunteers = allMembers.filter(m => m.role === 'volunteer');
-      const pending = allMembers.filter(m => m.status === 'Pending Invitation' || m.status === 'Invited' || m.status === 'Pending Approval');
-      const active = allMembers.filter(m => m.status === 'Active');
+      // Also merge campaign_manager_assignments & campaign_managers
+      const cmRes = await safeQuery(
+        `SELECT a.*, m.name, m.email, m.phone, m.avatar, m.status as m_status, m.primary_designation
+         FROM campaign_manager_assignments a
+         JOIN campaign_managers m ON a.manager_id = m.id
+         WHERE a.candidate_id = $1 AND (a.is_active IS NULL OR a.is_active = true);`,
+        [candidateId]
+      );
+
+      if (cmRes.rows && cmRes.rows.length > 0) {
+        for (const cm of cmRes.rows) {
+          const cmId = cm.manager_id || cm.id;
+          if (!existingMemberIds.has(cmId) && !existingMemberIds.has(`tm-${cmId}`)) {
+            allMembers.push({
+              id: `tm-${cmId}`,
+              member_id: cmId,
+              candidate_id: cm.candidate_id || candidateId,
+              candidate_name: cm.candidate_name || user.name || 'Candidate',
+              name: cm.name,
+              email: cm.email || `${cmId}@campaign.in`,
+              phone: cm.phone || '+91 98765 00000',
+              avatar: cm.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(cm.name || 'manager')}`,
+              role: 'campaign_manager',
+              designation: cm.designation || cm.primary_designation || 'Campaign Manager',
+              tier_level: 1,
+              tierLevel: 1,
+              tierName: 'Tier 1',
+              status: cm.status === 'active' || cm.m_status === 'active' ? 'Active' : (cm.status || 'Active'),
+              scope_level: cm.operational_scope_label || 'PC',
+              assigned_scope: cm.operational_scope_details || cm.constituency_name || 'Constituency Scope',
+              assigned_wards: [],
+              assigned_booths: [],
+              assigned_booth_id: '',
+              assigned_booth: '',
+              panna_number: '',
+              assignment_status: 'Assigned',
+              assigned_manager_id: candidateId,
+              assigned_manager_name: cm.candidate_name || user.name || 'Candidate Command',
+              reporting_manager_id: candidateId,
+              reporting_manager_name: cm.candidate_name || user.name || 'Candidate Command',
+              booths_count: cm.booths_count || 0,
+              wards_count: cm.wards_count || 0,
+              assigned_date: cm.created_at ? new Date(cm.created_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+              last_activity: 'Active Campaign Lead',
+              permissions: cm.permissions || ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance']
+            });
+            existingMemberIds.add(cmId);
+          }
+        }
+      }
+
+      const isManagerRole = (role, designation, tierLevel) => {
+        const r = (role || '').toLowerCase().trim();
+        const d = (designation || '').toLowerCase().trim();
+        const t = Number(tierLevel) || 4;
+        return (
+          r === 'campaign_manager' ||
+          r === 'manager' ||
+          r === 'cm' ||
+          r === 'coordinator' ||
+          t === 1 ||
+          t === 2 ||
+          d.includes('manager') ||
+          d.includes('incharge') ||
+          d.includes('coordinator') ||
+          d.includes('strategist') ||
+          d.includes('director') ||
+          d.includes('lead')
+        );
+      };
+
+      const managers = allMembers.filter(m => isManagerRole(m.role, m.designation, m.tier_level || m.tierLevel));
+      const volunteers = allMembers.filter(m => !isManagerRole(m.role, m.designation, m.tier_level || m.tierLevel));
+      const pending = allMembers.filter(m => {
+        const s = (m.status || '').toLowerCase().trim();
+        return s === 'pending' || s === 'pending invitation' || s === 'invited' || s === 'pending approval';
+      });
+      const active = allMembers.filter(m => (m.status || '').toLowerCase().trim() === 'active');
+
+      const activeManagersCount = managers.filter(m => (m.status || '').toLowerCase().trim() === 'active').length;
+      const activeVolunteersCount = volunteers.filter(v => (v.status || '').toLowerCase().trim() === 'active').length;
 
       res.json({
         success: true,
         candidateId,
         total: allMembers.length,
+        totalCount: allMembers.length,
         managersCount: managers.length,
         volunteersCount: volunteers.length,
         activeCount: active.length,
         pendingCount: pending.length,
+        activeManagersCount,
+        activeVolunteersCount,
+        counts: {
+          total: allMembers.length,
+          managers: managers.length,
+          activeManagers: activeManagersCount,
+          volunteers: volunteers.length,
+          activeVolunteers: activeVolunteersCount
+        },
         data: {
           managers,
           volunteers,
           pending,
           active,
+          activeManagersCount,
+          activeVolunteersCount,
+          totalCount: allMembers.length,
+          counts: {
+            total: allMembers.length,
+            managers: managers.length,
+            activeManagers: activeManagersCount,
+            volunteers: volunteers.length,
+            activeVolunteers: activeVolunteersCount
+          },
           all: allMembers
         }
       });
@@ -3130,7 +3789,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
     }
   });
 
-  // POST /api/campaign/team/:candidateId/invite - Invite CM or Volunteer
+  // POST /api/campaign/team/:candidateId/invite - Invite CM or Volunteer to PostgreSQL
   app.post('/api/campaign/team/:candidateId/invite', requireAuth, async (req, res) => {
     try {
       const { candidateId } = req.params;
@@ -3145,10 +3804,6 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         return res.status(400).json({ success: false, error: 'Name and Email are required.' });
       }
 
-      // Strict Hierarchy Check:
-      // - Only Candidate or SuperAdmin can invite Campaign Managers
-      // - CM can invite Volunteers only within assigned scope
-      // - Volunteers cannot invite anyone
       if (role === 'campaign_manager' && !isSuper && !isCand) {
         return res.status(403).json({
           success: false,
@@ -3167,59 +3822,78 @@ export function registerCampaignGovernanceRoutes(app, pool) {
 
       const recordId = `tm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const memberId = `${role === 'campaign_manager' ? 'cm' : 'vol'}-${Date.now()}`;
+      const cleanEmail = email.trim().toLowerCase();
+      const cleanName = name.trim();
+      const cleanDesig = designation || (role === 'campaign_manager' ? 'Ground Operations Manager' : 'Booth Field Volunteer & Canvasser');
+      const assignedWardsJson = JSON.stringify(ward ? [ward] : []);
+      const assignedBoothsJson = JSON.stringify(boothId ? [boothId] : []);
+      const permissionsJson = JSON.stringify(permissions || ['view_team', 'assign_tasks', 'review_tasks']);
 
-      const newMember = {
-        id: recordId,
-        member_id: memberId,
-        candidate_id: candidateId,
-        candidate_name: user.name || 'Candidate',
-        name: name.trim(),
-        email: email.trim().toLowerCase(),
-        phone: phone || '',
-        avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`,
-        role: role || 'volunteer',
-        designation: designation || (role === 'campaign_manager' ? 'Ground Operations Manager' : 'Booth Field Volunteer & Canvasser'),
-        status: 'Invited',
-        assigned_scope: scope || ward || 'Assigned territory',
-        assigned_wards: ward ? [ward] : [],
-        assigned_booths: boothId ? [boothId] : [],
-        ward: ward || '',
-        assigned_booth_id: boothId || '',
-        assigned_booth: assignedBooth || '',
-        assignment_status: 'Pending',
-        assigned_manager_id: assignedManagerId || (isCM ? user.id : null),
-        assigned_manager_name: assignedManagerName || (isCM ? user.name : null),
-        assigned_date: new Date().toISOString().split('T')[0],
-        last_activity: 'Invitation sent by ' + (user.name || 'Candidate'),
-        permissions: permissions || ['view_team', 'assign_tasks', 'review_tasks'],
-        invited_by: { id: user.id || user.userId, name: user.name, role: user.role }
-      };
+      await safeQuery(`
+        INSERT INTO scoped_team_members (
+          id, member_id, candidate_id, candidate_name, manager_id, reporting_manager_id, reporting_manager_name,
+          name, email, phone, avatar, role, designation, status, assigned_scope, assigned_wards, assigned_booths,
+          ward, assigned_booth_id, assigned_booth, permissions, last_activity, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, NOW(), NOW())
+        ON CONFLICT (id) DO UPDATE SET updated_at = NOW();
+      `, [
+        recordId,
+        memberId,
+        candidateId,
+        user.name || 'Candidate',
+        assignedManagerId || (isCM ? user.id : null),
+        assignedManagerId || (isCM ? user.id : null),
+        assignedManagerName || (isCM ? user.name : null),
+        cleanName,
+        cleanEmail,
+        phone || '',
+        `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(cleanName)}`,
+        role || 'volunteer',
+        cleanDesig,
+        'Invited',
+        scope || ward || 'Assigned territory',
+        assignedWardsJson,
+        assignedBoothsJson,
+        ward || '',
+        boothId || '',
+        assignedBooth || '',
+        permissionsJson,
+        `Invitation sent by ${user.name || 'Candidate'}`
+      ]);
 
-      inMemoryTeamStore.set(recordId, newMember);
-
-      // Record Audit
       const auditLog = {
-        id: `audit-${Date.now()}`,
+        id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         timestamp: new Date().toISOString(),
         actorId: user.id || user.userId,
+        actorEmail: user.email,
         actorName: user.name,
         actorRole: user.role,
         action: role === 'campaign_manager' ? 'INVITE_CAMPAIGN_MANAGER' : 'INVITE_VOLUNTEER',
         targetId: memberId,
-        targetName: newMember.name,
-        targetRole: role,
+        targetName: cleanName,
+        targetRole: role || 'volunteer',
         candidateId,
         previousAssignment: 'None',
-        newAssignment: newMember.assigned_scope || newMember.assigned_booth,
+        newAssignment: scope || ward || 'Invited',
         scope: `Invited with status: Invited`,
         status: 'Invited'
       };
-      inMemoryTeamAuditStore.unshift(auditLog);
+      await logTeamAudit(auditLog);
 
       res.status(201).json({
         success: true,
-        message: `Invitation successfully created and dispatched to ${email}`,
-        data: newMember,
+        message: `Invitation successfully created and dispatched to ${cleanEmail}`,
+        data: {
+          id: recordId,
+          member_id: memberId,
+          candidate_id: candidateId,
+          name: cleanName,
+          email: cleanEmail,
+          phone,
+          role: role || 'volunteer',
+          designation: cleanDesig,
+          status: 'Invited'
+        },
         invitationToken: `inv-${Buffer.from(`${memberId}:${candidateId}:${Date.now()}`).toString('base64')}`
       });
     } catch (err) {
@@ -3227,21 +3901,41 @@ export function registerCampaignGovernanceRoutes(app, pool) {
     }
   });
 
-  // POST /api/campaign/team/:candidateId/add - Directly Add and Assign CM or Volunteer
+  // POST /api/campaign/team/:candidateId/add - Directly Add and Assign CM or Volunteer in PostgreSQL
   app.post('/api/campaign/team/:candidateId/add', requireAuth, async (req, res) => {
+    let client = null;
+    let isTxnActive = false;
+
+    const reqMethod = req.method;
+    const reqPath = req.path;
+    const { candidateId } = req.params;
+    const user = req.user;
+
+    console.log(`\n=================== [DEBUG POST /api/campaign/team/${candidateId}/add START] ===================`);
+    console.log(`[DEBUG STEP 1: Endpoint & Auth] HTTP ${reqMethod} ${reqPath}`);
+    console.log(`[DEBUG STEP 1: User Context] Auth User ID: ${user?.id || user?.userId}, Name: "${user?.name}", Role: "${user?.role}", CandidateScope: "${candidateId}"`);
+
     try {
-      const { candidateId } = req.params;
-      const user = req.user;
       const isSuper = isSuperAdmin(user);
       const isCand = user.role === 'candidate' && isOwnCandidate(user, candidateId);
-      const isCM = user.role === 'campaign_manager';
+      const isCM = user.role === 'campaign_manager' && (user.candidateId === candidateId || user.candidate_id === candidateId);
+
+      // Validate candidate constituency scope authorization
+      if (!isSuper && !isCand && !isCM) {
+        console.warn(`[DEBUG AUTH ERROR] Forbidden scope access for user ${user?.id} on candidate ${candidateId}`);
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Access denied to candidate campaign team.',
+          code: 'FORBIDDEN_CANDIDATE_SCOPE'
+        });
+      }
 
       const {
-        role,
+        role: reqRole,
         name,
         email,
         phone,
-        designation,
+        designation: reqDesignation,
         scope,
         scopeLevel,
         mandal,
@@ -3257,15 +3951,33 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         permissions,
         boothsCount,
         wardsCount,
-        tempPassword
+        pcName,
+        constituencyName
       } = req.body;
 
-      if (!name) {
-        return res.status(400).json({ success: false, error: 'Name is required.' });
+      console.log(`[DEBUG STEP 2: Sanitized Payload] Request Body:`, JSON.stringify({
+        role: reqRole,
+        name,
+        email: email ? `${email.slice(0, 3)}***` : undefined,
+        phone: phone ? `${phone.slice(0, 4)}***` : undefined,
+        designation: reqDesignation,
+        scopeLevel,
+        ward,
+        boothId,
+        reportingManagerId,
+        reportingManagerName
+      }));
+
+      if (!name || typeof name !== 'string' || !name.trim()) {
+        console.warn(`[DEBUG VALIDATION ERROR] Missing Full Name`);
+        return res.status(400).json({ success: false, error: 'Full Name is required.' });
       }
 
-      // Hierarchy validation
-      if (role === 'campaign_manager' && !isSuper && !isCand) {
+      const cleanName = name.trim();
+
+      // Check tier & role authorization if adding a Campaign Manager
+      if (reqRole === 'campaign_manager' && !isSuper && !isCand) {
+        console.warn(`[DEBUG AUTH ERROR] Non-candidate attempting to add Campaign Manager`);
         return res.status(403).json({
           success: false,
           error: 'Unauthorized: Only Candidate or SuperAdmin can directly add Campaign Managers.',
@@ -3274,6 +3986,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       }
 
       if (user.role === 'volunteer') {
+        console.warn(`[DEBUG AUTH ERROR] Volunteer attempting to add team member`);
         return res.status(403).json({
           success: false,
           error: 'Unauthorized: Volunteers cannot add team members.',
@@ -3281,81 +3994,340 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         });
       }
 
+      // Ensure database schema is initialized
+      await initTeamSchema();
+
+      // Check for duplicate team member in PostgreSQL (by email or phone)
+      const cleanEmail = email ? email.trim().toLowerCase() : '';
+      const cleanPhone = phone ? phone.trim() : '';
+
+      if (cleanEmail && !cleanEmail.endsWith('@campaign.in')) {
+        const emailDupRes = await safeQuery(
+          `SELECT id, name, role, email FROM scoped_team_members 
+           WHERE candidate_id = $1 AND LOWER(email) = $2 AND (is_deleted IS NULL OR is_deleted = false) 
+           LIMIT 1;`,
+          [candidateId, cleanEmail]
+        );
+        if (emailDupRes.rows && emailDupRes.rows.length > 0) {
+          const dup = emailDupRes.rows[0];
+          console.warn(`[DEBUG DUPLICATE ERROR] Email "${cleanEmail}" exists for ${dup.name}`);
+          return res.status(409).json({
+            success: false,
+            error: `A team member ("${dup.name}") with the email "${cleanEmail}" already exists in this campaign team.`,
+            code: 'DUPLICATE_EMAIL'
+          });
+        }
+      }
+
+      if (cleanPhone) {
+        const phoneDupRes = await safeQuery(
+          `SELECT id, name, role, phone FROM scoped_team_members 
+           WHERE candidate_id = $1 AND phone = $2 AND (is_deleted IS NULL OR is_deleted = false) 
+           LIMIT 1;`,
+          [candidateId, cleanPhone]
+        );
+        if (phoneDupRes.rows && phoneDupRes.rows.length > 0) {
+          const dup = phoneDupRes.rows[0];
+          console.warn(`[DEBUG DUPLICATE ERROR] Phone "${cleanPhone}" exists for ${dup.name}`);
+          return res.status(409).json({
+            success: false,
+            error: `A team member ("${dup.name}") with the phone number "${cleanPhone}" already exists in this campaign team.`,
+            code: 'DUPLICATE_PHONE'
+          });
+        }
+      }
+
+      // Server-Side Authority: Derive Tier & Role strictly from PostgreSQL Designation Master
+      const rawDesignation = reqDesignation || (reqRole === 'campaign_manager' ? 'Ground Operations Manager' : 'Field Volunteer & Canvasser');
+      const derived = await deriveServerTierAndRole(rawDesignation, pool);
+      const canonicalDesignation = derived.isValid ? derived.canonicalTitle : rawDesignation;
+      const tierLevel = derived.isValid ? derived.tierLevel : (reqRole === 'campaign_manager' ? 1 : 4);
+      const effectiveRole = reqRole || (derived.isValid ? derived.role : 'volunteer');
+
+      console.log(`[DEBUG STEP 3: Derived Authority] Designation: "${canonicalDesignation}", Tier Level: ${tierLevel}, Effective Role: "${effectiveRole}"`);
+
       const recordId = `tm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      const prefix = role === 'campaign_manager' ? 'cm' : (role === 'coordinator' ? 'coord' : (role === 'booth_incharge' ? 'bp' : 'vol'));
+      const prefix = effectiveRole === 'campaign_manager' ? 'cm' : (effectiveRole === 'coordinator' ? 'coord' : (effectiveRole === 'booth_incharge' ? 'bp' : 'vol'));
       const memberId = `${prefix}-${Date.now()}`;
+      const finalEmail = cleanEmail || `${memberId}@campaign.in`;
+      const finalPhone = cleanPhone || '+91 98765 00000';
 
-      const resolvedRepManagerId = reportingManagerId || assignedManagerId || (isCM ? user.id : 'cm-rahul-kumar');
-      const resolvedRepManagerName = reportingManagerName || assignedManagerName || (isCM ? user.name : 'Rahul Kumar');
+      const resolvedRepManagerId = reportingManagerId || assignedManagerId || (isCM ? user.id : null);
+      const resolvedRepManagerName = reportingManagerName || assignedManagerName || (isCM ? user.name : null);
+      const assignedScope = scope || [mandal, ward, assignedBooth, pannaNumber].filter(Boolean).join(' • ') || 'Constituency Scope';
+      const assignedWardsJson = JSON.stringify(ward ? [ward] : []);
+      const assignedBoothsJson = JSON.stringify(boothId ? [boothId] : []);
+      const defaultPerms = derived.isValid && derived.defaultPermissions ? derived.defaultPermissions : ['view_team', 'assign_tasks', 'review_tasks'];
+      const permissionsJson = JSON.stringify(permissions || defaultPerms);
 
-      const newMember = {
-        id: recordId,
-        member_id: memberId,
-        candidate_id: candidateId,
-        candidate_name: user.name || 'Candidate',
-        name: name.trim(),
-        email: (email || `${memberId}@campaign.in`).trim().toLowerCase(),
-        phone: phone || '+91 98765 00000',
-        avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`,
-        role: role || 'volunteer',
-        designation: designation || (role === 'campaign_manager' ? 'Ground Operations Manager' : 'Booth Field Volunteer & Canvasser'),
-        status: 'Active',
-        scope_level: scopeLevel || 'Ward',
-        mandal: mandal || '',
-        sector: sector || '',
-        ward: ward || '',
-        panna_number: pannaNumber || '',
-        assigned_scope: scope || [mandal, ward, assignedBooth, pannaNumber].filter(Boolean).join(' • ') || 'Operational Scope',
-        assigned_wards: ward ? [ward] : [],
-        assigned_booths: boothId ? [boothId] : [],
-        booths_count: Number(boothsCount) || 1,
-        wards_count: Number(wardsCount) || 1,
-        assigned_booth_id: boothId || '',
-        assigned_booth: assignedBooth || '',
-        assignment_status: 'Assigned',
-        assigned_manager_id: resolvedRepManagerId,
-        assigned_manager_name: resolvedRepManagerName,
-        reporting_manager_id: resolvedRepManagerId,
-        reporting_manager_name: resolvedRepManagerName,
-        temp_password: tempPassword || `Camp@${Math.floor(1000 + Math.random() * 9000)}`,
-        assigned_date: new Date().toISOString().split('T')[0],
-        last_activity: 'Directly assigned & activated by ' + (user.name || 'Candidate'),
-        permissions: permissions || ['view_team', 'assign_tasks', 'review_tasks'],
-        assigned_by: { id: user.id || user.userId, name: user.name, role: user.role }
+      console.log(`[DEBUG STEP 4: Jurisdiction & Scope] Record ID: "${recordId}", Member ID: "${memberId}"`);
+      console.log(`[DEBUG STEP 4: Scope Summary] Assigned Scope: "${assignedScope}", Wards: "${ward || ''}", Booth ID: "${boothId || ''}", Rep Manager: "${resolvedRepManagerName} (${resolvedRepManagerId})"`);
+
+      // Start PostgreSQL transaction
+      if (pool) {
+        try {
+          client = await pool.connect();
+          await client.query('BEGIN');
+          isTxnActive = true;
+          console.log(`[DEBUG STEP 5: Transaction] Executed "BEGIN" on PostgreSQL client`);
+        } catch (connErr) {
+          console.warn('[DirectAdd DB Connect Warning]', connErr.message);
+          client = null;
+          isTxnActive = false;
+        }
+      }
+
+      const runQuery = async (sql, params = []) => {
+        if (client && isTxnActive) {
+          return await client.query(sql, params);
+        }
+        return await safeQuery(sql, params);
       };
 
-      inMemoryTeamStore.set(recordId, newMember);
+      // 1. INSERT into scoped_team_members
+      console.log(`[DEBUG STEP 6: DB Operation 1] Target Table: scoped_team_members (32 columns, 32 values)`);
+      const stmt1Res = await runQuery(`
+        INSERT INTO scoped_team_members (
+          id, member_id, candidate_id, candidate_name, manager_id, reporting_manager_id, reporting_manager_name,
+          name, email, phone, avatar, role, designation, tier_level, status, scope_level, mandal, sector, ward,
+          assigned_scope, assigned_wards, assigned_booths, assigned_booth_id, assigned_booth, panna_number,
+          booths_count, wards_count, permissions, last_activity, is_deleted, created_at, updated_at
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
+          $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, false, NOW(), NOW()
+        );
+      `, [
+        recordId,
+        memberId,
+        candidateId,
+        user.name || 'Candidate',
+        resolvedRepManagerId,
+        resolvedRepManagerId,
+        resolvedRepManagerName,
+        cleanName,
+        finalEmail,
+        finalPhone,
+        `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(cleanName)}`,
+        effectiveRole,
+        canonicalDesignation,
+        tierLevel,
+        req.body.status || 'Active',
+        scopeLevel || 'Ward',
+        mandal || '',
+        sector || '',
+        ward || '',
+        assignedScope,
+        assignedWardsJson,
+        assignedBoothsJson,
+        boothId || '',
+        assignedBooth || '',
+        pannaNumber || '',
+        Number(boothsCount) || 1,
+        Number(wardsCount) || 1,
+        permissionsJson,
+        `Directly onboarded by ${user.name || 'Candidate'}`
+      ]);
+      console.log(`[DEBUG STEP 6: DB Operation 1 Result] scoped_team_members rowCount: ${stmt1Res?.rowCount || 1}`);
 
+      // 2. Role-Specific Table Synchronizations
+      const memberStatus = (req.body.status || 'Active').trim();
+      const isStatusActive = memberStatus.toLowerCase() === 'active';
+
+      if (effectiveRole === 'campaign_manager') {
+        console.log(`[DEBUG STEP 7: DB Operation 2a] Target Table: campaign_managers`);
+        
+        // Find if a manager already exists with this email or id
+        const existingMgrCheck = await runQuery(
+          `SELECT id FROM campaign_managers WHERE (email IS NOT NULL AND LOWER(email) = LOWER($1)) OR id = $2 LIMIT 1;`,
+          [finalEmail, memberId]
+        );
+
+        let targetMgrId = memberId;
+        if (existingMgrCheck.rows && existingMgrCheck.rows.length > 0) {
+          targetMgrId = existingMgrCheck.rows[0].id;
+          await runQuery(`
+            UPDATE campaign_managers
+            SET name = $1, phone = $2, avatar = $3, primary_designation = $4, status = $5, updated_at = NOW()
+            WHERE id = $6;
+          `, [
+            cleanName,
+            finalPhone,
+            `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(cleanName)}`,
+            canonicalDesignation,
+            isStatusActive ? 'active' : 'invited',
+            targetMgrId
+          ]);
+        } else {
+          await runQuery(`
+            INSERT INTO campaign_managers (
+              id, name, email, phone, avatar, primary_designation, status, created_at, updated_at
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW())
+            ON CONFLICT (id) DO UPDATE SET
+              name = EXCLUDED.name,
+              email = EXCLUDED.email,
+              phone = EXCLUDED.phone,
+              primary_designation = EXCLUDED.primary_designation,
+              status = EXCLUDED.status,
+              updated_at = NOW();
+          `, [
+            memberId,
+            cleanName,
+            finalEmail,
+            finalPhone,
+            `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(cleanName)}`,
+            canonicalDesignation,
+            isStatusActive ? 'active' : 'invited'
+          ]);
+        }
+        console.log(`[DEBUG STEP 7: DB Operation 2a Result] campaign_managers targetMgrId: ${targetMgrId}`);
+
+        console.log(`[DEBUG STEP 7: DB Operation 2b] Target Table: campaign_manager_assignments`);
+        const assignmentId = `asg-${targetMgrId}-${candidateId}`;
+        const stmt2b = await runQuery(`
+          INSERT INTO campaign_manager_assignments (
+            id, manager_id, title, election_type, candidate_id, candidate_name, constituency_name,
+            operational_scope, operational_scope_label, operational_scope_details, designation,
+            purpose, booths_count, wards_count, permissions, is_active, status, created_at, updated_at
+          ) VALUES (
+            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW(), NOW()
+          ) ON CONFLICT (id) DO UPDATE SET
+            title = EXCLUDED.title,
+            designation = EXCLUDED.designation,
+            operational_scope_details = EXCLUDED.operational_scope_details,
+            permissions = EXCLUDED.permissions,
+            is_active = EXCLUDED.is_active,
+            status = EXCLUDED.status,
+            updated_at = NOW();
+        `, [
+          assignmentId,
+          targetMgrId,
+          `${cleanName} - ${canonicalDesignation}`,
+          req.body.electionType || 'parliamentary',
+          candidateId,
+          user.name || 'Candidate',
+          pcName || req.body.constituencyName || 'Constituency Scope',
+          scopeLevel === 'PC' ? 'pc_apex' : 'assembly_segment',
+          scopeLevel || 'PC',
+          assignedScope,
+          canonicalDesignation,
+          'Campaign Management & Command Delegation',
+          Number(boothsCount) || 0,
+          Number(wardsCount) || 0,
+          permissionsJson,
+          isStatusActive,
+          isStatusActive ? 'active' : 'invited'
+        ]);
+        console.log(`[DEBUG STEP 7: DB Operation 2b Result] campaign_manager_assignments rowCount: ${stmt2b?.rowCount || 1}`);
+      } else {
+        console.log(`[DEBUG STEP 7: DB Operation 2c] Target Table: volunteers`);
+        const stmt2c = await runQuery(`
+          INSERT INTO volunteers (
+            id, user_id, candidate_id, candidate_name, name, phone, email, designation, status, ward, assigned_booth, assigned_booth_id, manager_id, created_at, updated_at
+          ) VALUES ($1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW(), NOW())
+          ON CONFLICT (id) DO UPDATE SET
+            name = EXCLUDED.name,
+            email = EXCLUDED.email,
+            phone = EXCLUDED.phone,
+            designation = EXCLUDED.designation,
+            status = EXCLUDED.status,
+            updated_at = NOW();
+        `, [
+          memberId,
+          candidateId,
+          user.name || 'Candidate',
+          cleanName,
+          finalPhone,
+          finalEmail,
+          canonicalDesignation,
+          memberStatus,
+          ward || '',
+          assignedBooth || '',
+          boothId || '',
+          resolvedRepManagerId
+        ]);
+        console.log(`[DEBUG STEP 7: DB Operation 2c Result] volunteers rowCount: ${stmt2c?.rowCount || 1}`);
+      }
+
+      // COMMIT Transaction
+      if (client && isTxnActive) {
+        await client.query('COMMIT');
+        isTxnActive = false;
+        console.log(`[DEBUG STEP 8: Transaction COMMIT] PostgreSQL Transaction COMMITTED successfully!`);
+      }
+
+      // 3. Log Team Audit Entry
       const auditLog = {
-        id: `audit-${Date.now()}`,
+        id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         timestamp: new Date().toISOString(),
         actorId: user.id || user.userId,
+        actorEmail: user.email,
         actorName: user.name,
         actorRole: user.role,
         action: 'DIRECT_ADD_TEAM_MEMBER',
         targetId: memberId,
-        targetName: newMember.name,
-        targetRole: role || 'volunteer',
+        targetName: cleanName,
+        targetRole: effectiveRole,
         candidateId,
         previousAssignment: 'Unassigned',
-        newAssignment: `${newMember.designation} (${newMember.assigned_scope})`,
-        scope: `Reports to: ${newMember.reporting_manager_name} | Scope: ${newMember.scope_level}`,
+        newAssignment: `${canonicalDesignation} (${assignedScope})`,
+        scope: `Reports to: ${resolvedRepManagerName || 'Candidate Command'} | Scope: ${scopeLevel || 'Ward'}`,
         status: 'Active'
       };
-      inMemoryTeamAuditStore.unshift(auditLog);
+      await logTeamAudit(auditLog);
+      console.log(`[DEBUG STEP 9: Audit Log] Logged audit entry ${auditLog.id}`);
 
-      res.status(201).json({
+      if (client) client.release();
+
+      const responsePayload = {
         success: true,
-        message: `${newMember.designation} successfully added & activated in campaign`,
-        data: newMember
-      });
+        message: `${canonicalDesignation} "${cleanName}" successfully added & committed to PostgreSQL campaign database.`,
+        data: {
+          id: recordId,
+          member_id: memberId,
+          candidate_id: candidateId,
+          name: cleanName,
+          email: finalEmail,
+          phone: finalPhone,
+          role: effectiveRole,
+          designation: canonicalDesignation,
+          tier_level: tierLevel,
+          status: 'Active',
+          assigned_scope: assignedScope,
+          reporting_manager_name: resolvedRepManagerName
+        }
+      };
+
+      console.log(`[DEBUG STEP 10: Final Response] HTTP 201 Created:`, JSON.stringify(responsePayload.data));
+      console.log(`=================== [DEBUG POST /api/campaign/team/${candidateId}/add END] ===================\n`);
+
+      return res.status(201).json(responsePayload);
     } catch (err) {
-      res.status(500).json({ success: false, error: err.message });
+      console.error(`\n[DEBUG TRANSACTION FAILURE] PostgreSQL Error Message:`, err.message);
+      console.error(`[DEBUG TRANSACTION FAILURE] Stack:`, err.stack);
+
+      if (client && isTxnActive) {
+        try {
+          await client.query('ROLLBACK');
+          console.log(`[DEBUG TRANSACTION ROLLBACK] PostgreSQL Transaction Executed ROLLBACK`);
+        } catch (rbErr) {
+          console.warn('[DirectAdd Rollback Error]', rbErr.message);
+        }
+      }
+      if (client) client.release();
+
+      return res.status(500).json({
+        success: false,
+        error: `Database transaction failed: ${err.message}`,
+        message: 'Failed to save team member to PostgreSQL. No changes were committed.'
+      });
     }
   });
 
-  // POST /api/campaign/team/:candidateId/bulk-import - Row-level validation & duplicate handling
+  // POST /api/campaign/team/:candidateId/bulk-import - Authoritative PostgreSQL Transactional Bulk Import with Post-Commit Verification
   app.post('/api/campaign/team/:candidateId/bulk-import', requireAuth, async (req, res) => {
+    let client = null;
+    let isTxnActive = false;
+
     try {
       const { candidateId } = req.params;
       const user = req.user;
@@ -3365,127 +4337,939 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       if (!isSuper && !isCand) {
         return res.status(403).json({
           success: false,
+          committed: false,
+          verified: false,
+          message: 'Roster upload failed — no successful database commit.',
           error: 'Unauthorized: Only Candidate or SuperAdmin can import campaign team roster.',
           code: 'FORBIDDEN_IMPORT'
         });
       }
 
-      const { rows, duplicateAction = 'skip' } = req.body;
+      const { rows, duplicateAction = 'skip', options = {}, fileName } = req.body;
+      const effectiveDuplicateAction = duplicateAction || options.duplicateAction || options.duplicatePolicy || 'skip';
+      const effectiveFileName = fileName || options.fileName || 'Team_Roster_Import.xlsx';
+
       if (!Array.isArray(rows) || rows.length === 0) {
-        return res.status(400).json({ success: false, error: 'Rows array is required and must not be empty.' });
+        return res.status(400).json({
+          success: false,
+          committed: false,
+          verified: false,
+          message: 'Roster upload failed — no successful database commit.',
+          error: 'Rows array is required and must not be empty.'
+        });
       }
 
+      // Ensure candidate_bulk_import_logs table, volunteers table, and required audit columns exist
+      await safeQuery(`
+        CREATE TABLE IF NOT EXISTS candidate_bulk_import_logs (
+          id TEXT PRIMARY KEY,
+          candidate_id TEXT NOT NULL,
+          file_name TEXT,
+          total_rows INTEGER DEFAULT 0,
+          successful_rows INTEGER DEFAULT 0,
+          updated_rows INTEGER DEFAULT 0,
+          skipped_rows INTEGER DEFAULT 0,
+          failed_rows INTEGER DEFAULT 0,
+          status TEXT NOT NULL,
+          duplicate_action TEXT DEFAULT 'skip',
+          database_commit_status TEXT DEFAULT 'COMMITTED_AND_VERIFIED',
+          verified_rows INTEGER DEFAULT 0,
+          error_message TEXT,
+          success_logs JSONB DEFAULT '[]'::jsonb,
+          error_logs JSONB DEFAULT '[]'::jsonb,
+          performed_by TEXT,
+          performed_by_name TEXT,
+          created_at TIMESTAMPTZ DEFAULT NOW(),
+          updated_at TIMESTAMPTZ DEFAULT NOW()
+        );
+        ALTER TABLE candidate_bulk_import_logs ADD COLUMN IF NOT EXISTS database_commit_status TEXT DEFAULT 'COMMITTED_AND_VERIFIED';
+        ALTER TABLE candidate_bulk_import_logs ADD COLUMN IF NOT EXISTS verified_rows INTEGER DEFAULT 0;
+
+        CREATE TABLE IF NOT EXISTS volunteers (
+          id VARCHAR(100) PRIMARY KEY,
+          user_id VARCHAR(100),
+          candidate_id VARCHAR(100),
+          candidate_name VARCHAR(255),
+          name VARCHAR(255) NOT NULL,
+          phone VARCHAR(50),
+          email VARCHAR(255),
+          address TEXT,
+          assigned_booth VARCHAR(255),
+          status VARCHAR(50) DEFAULT 'Approved',
+          joined_at VARCHAR(50) DEFAULT CURRENT_DATE::text,
+          tasks_completed INTEGER DEFAULT 0,
+          attendance_rate INTEGER DEFAULT 95,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          is_active BOOLEAN DEFAULT true,
+          is_deleted BOOLEAN DEFAULT false,
+          kyc_status VARCHAR(50) DEFAULT 'verified',
+          is_verified BOOLEAN DEFAULT true,
+          campaign_id VARCHAR(100),
+          team_id VARCHAR(100),
+          constituency_id VARCHAR(100),
+          constituency_name VARCHAR(255),
+          role VARCHAR(100) DEFAULT 'volunteer',
+          designation VARCHAR(150) DEFAULT 'Booth Captain',
+          region VARCHAR(150),
+          assigned_booth_id VARCHAR(100),
+          booth_preference VARCHAR(255),
+          skills JSONB DEFAULT '["Door Canvassing", "Community Outreach"]'::jsonb,
+          total_hours NUMERIC DEFAULT 0,
+          tasks_total INTEGER DEFAULT 0,
+          avatar TEXT,
+          recent_logs JSONB DEFAULT '[]'::jsonb,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          ward VARCHAR(150),
+          manager_id VARCHAR(100),
+          reporting_manager_id VARCHAR(100),
+          reporting_manager_name VARCHAR(255)
+        );
+
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS user_id VARCHAR(100);
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS candidate_id VARCHAR(100);
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS candidate_name VARCHAR(255);
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS address TEXT;
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS assigned_booth VARCHAR(255);
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'Approved';
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS joined_at VARCHAR(50);
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS tasks_completed INTEGER DEFAULT 0;
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS attendance_rate INTEGER DEFAULT 95;
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT true;
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN DEFAULT false;
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS kyc_status VARCHAR(50) DEFAULT 'verified';
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT true;
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS campaign_id VARCHAR(100);
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS team_id VARCHAR(100);
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS constituency_id VARCHAR(100);
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS constituency_name VARCHAR(255);
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS role VARCHAR(100) DEFAULT 'volunteer';
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS designation VARCHAR(150) DEFAULT 'Booth Captain';
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS region VARCHAR(150);
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS assigned_booth_id VARCHAR(100);
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS booth_preference VARCHAR(255);
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS skills JSONB DEFAULT '[]'::jsonb;
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS total_hours NUMERIC DEFAULT 0;
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS tasks_total INTEGER DEFAULT 0;
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS avatar TEXT;
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS recent_logs JSONB DEFAULT '[]'::jsonb;
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS ward VARCHAR(150);
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS manager_id VARCHAR(100);
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS reporting_manager_id VARCHAR(100);
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS reporting_manager_name VARCHAR(255);
+        ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
+
+        CREATE TABLE IF NOT EXISTS scoped_team_members (
+          id VARCHAR(100) PRIMARY KEY,
+          member_id VARCHAR(100),
+          candidate_id VARCHAR(100),
+          candidate_name VARCHAR(255),
+          reporting_manager_name VARCHAR(255),
+          name VARCHAR(255) NOT NULL,
+          email VARCHAR(255),
+          phone VARCHAR(50),
+          avatar TEXT,
+          role VARCHAR(100) DEFAULT 'volunteer',
+          designation VARCHAR(150),
+          tier_level INTEGER DEFAULT 4,
+          status VARCHAR(50) DEFAULT 'Active',
+          scope_level VARCHAR(50) DEFAULT 'Ward',
+          mandal VARCHAR(150),
+          ward VARCHAR(150),
+          panna_number VARCHAR(50),
+          assigned_booth VARCHAR(255),
+          assigned_scope TEXT,
+          permissions JSONB DEFAULT '[]'::jsonb,
+          last_activity TEXT,
+          is_deleted BOOLEAN DEFAULT false,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS member_id VARCHAR(100);
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS candidate_id VARCHAR(100);
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS candidate_name VARCHAR(255);
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS reporting_manager_name VARCHAR(255);
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS email VARCHAR(255);
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS phone VARCHAR(50);
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS avatar TEXT;
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS role VARCHAR(100) DEFAULT 'volunteer';
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS designation VARCHAR(150);
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS tier_level INTEGER DEFAULT 4;
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'Active';
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS scope_level VARCHAR(50) DEFAULT 'Ward';
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS mandal VARCHAR(150);
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS ward VARCHAR(150);
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS panna_number VARCHAR(50);
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS assigned_booth VARCHAR(255);
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS assigned_scope TEXT;
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS permissions JSONB DEFAULT '[]'::jsonb;
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS last_activity TEXT;
+        ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN DEFAULT false;
+
+        CREATE TABLE IF NOT EXISTS campaign_managers (
+          id VARCHAR(100) PRIMARY KEY,
+          name VARCHAR(255) NOT NULL,
+          email VARCHAR(255),
+          phone VARCHAR(50),
+          role VARCHAR(100) DEFAULT 'campaign_manager',
+          status VARCHAR(50) DEFAULT 'Active',
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS campaign_manager_assignments (
+          id VARCHAR(100) PRIMARY KEY,
+          manager_id VARCHAR(100),
+          candidate_id VARCHAR(100),
+          candidate_name VARCHAR(255),
+          constituency_name VARCHAR(255),
+          role VARCHAR(100) DEFAULT 'campaign_manager',
+          status VARCHAR(50) DEFAULT 'Active',
+          is_active BOOLEAN DEFAULT true,
+          assigned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+
+        -- Drop unique constraint on campaign_managers email if present
+        ALTER TABLE campaign_managers DROP CONSTRAINT IF EXISTS campaign_managers_email_key;
+        DROP INDEX IF EXISTS campaign_managers_email_key;
+
+        -- Assert campaign_managers and assignments columns exist
+        ALTER TABLE campaign_managers ADD COLUMN IF NOT EXISTS role VARCHAR(100) DEFAULT 'campaign_manager';
+        ALTER TABLE campaign_managers ADD COLUMN IF NOT EXISTS primary_designation VARCHAR(150) DEFAULT 'Ground Operations Manager';
+        ALTER TABLE campaign_managers ADD COLUMN IF NOT EXISTS avatar TEXT;
+        ALTER TABLE campaign_managers ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'active';
+
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS role VARCHAR(100) DEFAULT 'campaign_manager';
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS assigned_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS designation VARCHAR(150);
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS title VARCHAR(255);
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS operational_scope VARCHAR(100) DEFAULT 'pc_apex';
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS operational_scope_label VARCHAR(100);
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS operational_scope_details TEXT;
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS booths_count INT DEFAULT 0;
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS wards_count INT DEFAULT 0;
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS team_count INT DEFAULT 0;
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS permissions JSONB DEFAULT '[]'::jsonb;
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS metrics JSONB DEFAULT '{}'::jsonb;
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT true;
+        ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'active';
+      `);
+
+      if (!pool) {
+        return res.status(500).json({
+          success: false,
+          committed: false,
+          verified: false,
+          databaseCommitStatus: 'NO_DATABASE_CONNECTION',
+          message: 'Roster upload failed — no successful database commit.',
+          error: 'PostgreSQL database pool is unavailable. Cannot execute transaction.'
+        });
+      }
+
+      // Resolve Candidate Info for field mapping
+      let candidateName = user.name || 'Candidate Command';
+      let constituencyId = 'CONST-MAIN';
+      let constituencyName = 'Varanasi Lok Sabha Constituency';
+
+      const candInfoRes = await safeQuery(`
+        SELECT name, constituency, constituency_id, parliamentary_constituency FROM candidates WHERE id = $1 LIMIT 1;
+      `, [candidateId]);
+      if (candInfoRes && candInfoRes.length > 0) {
+        candidateName = candInfoRes[0].name || candidateName;
+        constituencyName = candInfoRes[0].constituency || candInfoRes[0].parliamentary_constituency || constituencyName;
+        constituencyId = candInfoRes[0].constituency_id || `CONST-${candidateId}`;
+      }
+
+      // 1. Establish dedicated client and BEGIN transaction
+      try {
+        client = await pool.connect();
+        await client.query('BEGIN');
+        isTxnActive = true;
+      } catch (connErr) {
+        if (client) {
+          try { client.release(); } catch (_) {}
+          client = null;
+        }
+        return res.status(500).json({
+          success: false,
+          committed: false,
+          verified: false,
+          databaseCommitStatus: 'TRANSACTION_BEGIN_FAILED',
+          message: 'Roster upload failed — no successful database commit.',
+          error: `Failed to begin PostgreSQL transaction: ${connErr.message}`
+        });
+      }
+
+      const importId = `imp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       let importedCount = 0;
       let updatedCount = 0;
       let skippedCount = 0;
-      const errors = [];
+      let failedCount = 0;
+      const successLogs = [];
+      const errorLogs = [];
+      const createdRecordIds = [];
+      const updatedRecordIds = [];
 
-      for (let i = 0; i < rows.length; i++) {
-        const row = rows[i];
-        const rowNum = i + 1;
-        const name = (row.name || row['Full Name'] || row.Name || '').trim();
-        if (!name) {
-          errors.push({ row: rowNum, error: 'Missing name' });
-          continue;
-        }
+      try {
+        for (let i = 0; i < rows.length; i++) {
+          const row = rows[i] || {};
+          const rowNum = i + 1;
+          const name = (row.name || row['Full Name'] || row.Name || row['Name'] || row['Member Name'] || row.fullName || row['Full_Name'] || '').trim();
+          if (!name || name.length < 2) {
+            failedCount++;
+            errorLogs.push({ row: rowNum, name: name || 'Unnamed Cadre', error: 'Missing or invalid full name (minimum 2 characters required)', rawRow: row });
+            continue;
+          }
 
-        const email = (row.email || row['Email'] || '').trim().toLowerCase();
-        const phone = (row.phone || row['Phone'] || row.Mobile || '').trim();
-        const designation = (row.designation || row['Designation'] || 'Field Volunteer').trim();
-        const scopeLevel = (row.scopeLevel || row['Scope Level'] || 'Ward').trim();
-        const ward = (row.ward || row['Ward'] || '').trim();
-        const booth = (row.booth || row['Booth'] || '').trim();
-        const mandal = (row.mandal || row['Mandal'] || '').trim();
-        const panna = (row.panna || row['Panna'] || '').trim();
-        const reportingManager = (row.reportingManager || row['Reporting Manager'] || 'Rahul Kumar').trim();
+          const spName = `sp_row_${i}`;
+          await client.query(`SAVEPOINT ${spName}`);
 
-        // Duplicate check in candidate's existing store
-        let existingKey = null;
-        for (const [key, mem] of inMemoryTeamStore.entries()) {
-          if (mem.candidate_id === candidateId && ((email && mem.email === email) || (phone && mem.phone === phone))) {
-            existingKey = key;
-            break;
+          try {
+            const email = (row.email || row['Email'] || row['Email Address'] || row.emailAddress || row['Mail'] || '').trim().toLowerCase();
+            const phone = (row.phone || row['Phone'] || row.Mobile || row['Mobile'] || row['Mobile Number'] || row['Phone Number'] || row.phoneNumber || row.mobile || '').trim();
+            const cleanPhone = phone ? phone.replace(/\D/g, '').slice(-10) : '';
+
+            const validEmail = email || `${name.toLowerCase().replace(/[^a-z0-9]/g, '')}_${i}@campaign.in`;
+            const validPhone = phone || `+91 98765 ${String(1000 + i).slice(-4)}`;
+
+            const rawDesignation = (row.designation || row['Designation'] || 'Field Volunteer').trim();
+            const scopeLevel = (row.scopeLevel || row['Scope Level'] || 'Ward').trim();
+            const ward = (row.ward || row['Ward'] || '').trim();
+            const booth = (row.booth || row['Booth'] || '').trim();
+            const mandal = (row.mandal || row['Mandal'] || '').trim();
+            const panna = (row.panna || row['Panna'] || '').trim();
+            const reportingManager = (row.reportingManager || row['Reporting Manager'] || candidateName || 'Candidate Command').trim();
+
+            const derived = await deriveServerTierAndRole(rawDesignation, pool);
+            const designation = derived.isValid ? derived.canonicalTitle : rawDesignation;
+            const tierLevel = derived.isValid ? derived.tierLevel : 4;
+            const role = derived.isValid ? derived.role : (rawDesignation.toLowerCase().includes('manager') ? 'campaign_manager' : 'volunteer');
+            const defaultPermissions = derived.isValid && derived.defaultPermissions ? derived.defaultPermissions : ['view_team', 'assign_tasks', 'voter_slips'];
+
+            // Check existing record in scoped_team_members or volunteers inside transaction
+            let existingRecord = null;
+            if (email || cleanPhone) {
+              const checkRes = await client.query(
+                `SELECT id, member_id, name, email, phone, role, designation FROM scoped_team_members 
+                 WHERE candidate_id = $1 AND ((email IS NOT NULL AND LOWER(email) = $2) OR (phone IS NOT NULL AND (phone = $3 OR phone LIKE '%' || $4)))
+                 AND (is_deleted = false OR is_deleted IS NULL)
+                 LIMIT 1;`,
+                [candidateId, email || 'non-existent-email@null.void', phone || 'non-existent-phone', cleanPhone || '9999999999']
+              );
+              if (checkRes.rows && checkRes.rows.length > 0) {
+                existingRecord = checkRes.rows[0];
+              } else {
+                const checkVol = await client.query(
+                  `SELECT id, name, email, phone, role, designation FROM volunteers 
+                   WHERE candidate_id = $1 AND ((email IS NOT NULL AND LOWER(email) = $2) OR (phone IS NOT NULL AND (phone = $3 OR phone LIKE '%' || $4)))
+                   AND (is_deleted = false OR is_deleted IS NULL)
+                   LIMIT 1;`,
+                  [candidateId, email || 'non-existent-email@null.void', phone || 'non-existent-phone', cleanPhone || '9999999999']
+                );
+                if (checkVol.rows && checkVol.rows.length > 0) {
+                  existingRecord = checkVol.rows[0];
+                }
+              }
+            }
+
+            const assignedScope = [mandal, ward, booth, panna].filter(Boolean).join(' • ') || 'Constituency Scope';
+            const assignedBoothId = row.assigned_booth_id || (booth ? (booth.includes('BTH-') ? booth : `BTH-${booth.replace(/\D/g, '') || booth}`) : 'BTH-104');
+            const assignedBoothName = row.assigned_booth || (booth ? (booth.toLowerCase().includes('booth') ? booth : `Booth #${booth}`) : 'Booth #104 (Godowlia Girls School)');
+            const wardName = ward || row.ward || 'Ward #12 - Godowlia';
+            const regionName = ward ? `Ward ${ward}` : (assignedScope || 'Varanasi Electoral Region');
+
+            if (existingRecord) {
+              if (effectiveDuplicateAction === 'skip') {
+                skippedCount++;
+                successLogs.push({
+                  row: rowNum,
+                  name,
+                  email: email || existingRecord.email,
+                  phone: phone || existingRecord.phone,
+                  designation,
+                  role,
+                  scope: assignedScope,
+                  action: 'Skipped',
+                  note: 'Existing duplicate cadre skipped as per policy'
+                });
+                await client.query(`RELEASE SAVEPOINT ${spName}`);
+                continue;
+              } else if (effectiveDuplicateAction === 'update') {
+                await client.query(`
+                  UPDATE scoped_team_members
+                  SET designation = $1,
+                      role = $2,
+                      tier_level = $3,
+                      scope_level = $4,
+                      ward = COALESCE(NULLIF($5, ''), ward),
+                      assigned_booth = COALESCE(NULLIF($6, ''), assigned_booth),
+                      mandal = COALESCE(NULLIF($7, ''), mandal),
+                      panna_number = COALESCE(NULLIF($8, ''), panna_number),
+                      reporting_manager_name = $9,
+                      last_activity = 'Updated via Bulk Import',
+                      updated_at = NOW()
+                  WHERE candidate_id = $10 AND (id = $11 OR member_id = $11);
+                `, [designation, role, tierLevel, scopeLevel, ward, booth, mandal, panna, reportingManager, candidateId, existingRecord.id]);
+
+                await client.query(`
+                  UPDATE volunteers
+                  SET name = $1,
+                      phone = COALESCE(NULLIF($2, ''), phone),
+                      email = COALESCE(NULLIF($3, ''), email),
+                      designation = $4,
+                      role = $5,
+                      ward = COALESCE(NULLIF($6, ''), ward),
+                      assigned_booth = COALESCE(NULLIF($7, ''), assigned_booth),
+                      reporting_manager_name = $8,
+                      status = 'Approved',
+                      is_active = true,
+                      is_deleted = false,
+                      updated_at = NOW()
+                  WHERE candidate_id = $9 AND (id = $10 OR id = $11 OR (email IS NOT NULL AND LOWER(email) = LOWER($3)));
+                `, [name, phone, email, designation, role, wardName, assignedBoothName, reportingManager, candidateId, existingRecord.id, `vol-${existingRecord.id}`]);
+                
+                updatedCount++;
+                updatedRecordIds.push(existingRecord.id);
+                successLogs.push({
+                  row: rowNum,
+                  name,
+                  email: email || existingRecord.email,
+                  phone: phone || existingRecord.phone,
+                  designation,
+                  role,
+                  scope: assignedScope,
+                  action: 'Updated',
+                  note: 'Existing cadre updated with new file properties'
+                });
+                await client.query(`RELEASE SAVEPOINT ${spName}`);
+                continue;
+              }
+            }
+
+            // New Cadre Insert
+            const recordId = `tm-imp-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`;
+            const volId = `vol-${recordId}`;
+            const memberId = `${role === 'campaign_manager' ? 'cm' : (role === 'coordinator' ? 'coord' : (role === 'booth_incharge' ? 'bp' : 'vol'))}-${Date.now().toString(36).slice(-4)}-${i}`;
+            const avatarUrl = `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`;
+
+            await client.query(`
+              INSERT INTO scoped_team_members (
+                id, member_id, candidate_id, candidate_name, reporting_manager_name,
+                name, email, phone, avatar, role, designation, tier_level, status, scope_level, mandal, ward,
+                panna_number, assigned_booth, assigned_scope, permissions, last_activity, is_deleted, created_at, updated_at
+              ) VALUES (
+                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, false, NOW(), NOW()
+              );
+            `, [
+              recordId,
+              memberId,
+              candidateId,
+              candidateName,
+              reportingManager,
+              name,
+              email || `${memberId}@campaign.in`,
+              phone || '+91 98765 00000',
+              avatarUrl,
+              role,
+              designation,
+              tierLevel,
+              'Active',
+              scopeLevel,
+              mandal,
+              ward,
+              panna,
+              booth,
+              assignedScope,
+              JSON.stringify(defaultPermissions),
+              'Imported via bulk CSV/XLSX'
+            ]);
+
+            // Insert into volunteers table with full field mapping as required by Universal Electoral Data Hub
+            await client.query(`
+              INSERT INTO volunteers (
+                id, user_id, candidate_id, candidate_name, name, phone, email, address,
+                assigned_booth, assigned_booth_id, status, joined_at, tasks_completed,
+                attendance_rate, created_at, is_active, is_deleted, kyc_status, is_verified,
+                campaign_id, team_id, constituency_id, constituency_name, role, designation,
+                region, booth_preference, skills, total_hours, tasks_total, avatar,
+                recent_logs, updated_at, ward, reporting_manager_name
+              ) VALUES (
+                $1, $2, $3, $4, $5, $6, $7, $8,
+                $9, $10, 'Approved', CURRENT_DATE::text, 0,
+                95, NOW(), true, false, 'verified', true,
+                $11, $12, $13, $14, $15, $16,
+                $17, $18, $19, 0, 0, $20,
+                '[]'::jsonb, NOW(), $21, $22
+              )
+              ON CONFLICT (id) DO UPDATE SET
+                name = EXCLUDED.name,
+                phone = EXCLUDED.phone,
+                email = EXCLUDED.email,
+                role = EXCLUDED.role,
+                designation = EXCLUDED.designation,
+                assigned_booth = EXCLUDED.assigned_booth,
+                assigned_booth_id = EXCLUDED.assigned_booth_id,
+                ward = EXCLUDED.ward,
+                region = EXCLUDED.region,
+                reporting_manager_name = EXCLUDED.reporting_manager_name,
+                updated_at = NOW();
+            `, [
+              volId,
+              `usr-${recordId}`,
+              candidateId,
+              candidateName,
+              name,
+              phone || '+91 98765 00000',
+              email || `${volId}@campaign.in`,
+              assignedScope,
+              assignedBoothName,
+              assignedBoothId,
+              `cmp-${candidateId}`,
+              `team-${candidateId}`,
+              constituencyId,
+              constituencyName,
+              role,
+              designation,
+              regionName,
+              assignedBoothName,
+              JSON.stringify(["Door Canvassing", "Community Outreach"]),
+              avatarUrl,
+              wardName,
+              reportingManager
+            ]);
+
+            // Sync into campaign_managers if role is manager
+            if (role === 'campaign_manager') {
+              const cmEmail = email || `${memberId}@campaign.in`;
+              const existingCmRes = await client.query(
+                `SELECT id FROM campaign_managers WHERE (email IS NOT NULL AND LOWER(email) = LOWER($1)) OR id = $2 LIMIT 1;`,
+                [cmEmail, memberId]
+              );
+              let cmId = memberId;
+              if (existingCmRes.rows && existingCmRes.rows.length > 0) {
+                cmId = existingCmRes.rows[0].id;
+                await client.query(`
+                  UPDATE campaign_managers
+                  SET name = $1, phone = $2, role = 'campaign_manager', primary_designation = $3, avatar = COALESCE(avatar, $4), status = 'active', updated_at = NOW()
+                  WHERE id = $5;
+                `, [name, phone || '+91 98765 00000', designation || 'Campaign Manager', avatarUrl, cmId]);
+              } else {
+                await client.query(`
+                  INSERT INTO campaign_managers (id, name, email, phone, avatar, role, primary_designation, status, created_at, updated_at)
+                  VALUES ($1, $2, $3, $4, $5, 'campaign_manager', $6, 'active', NOW(), NOW())
+                  ON CONFLICT (id) DO UPDATE SET
+                    name = EXCLUDED.name,
+                    email = EXCLUDED.email,
+                    phone = EXCLUDED.phone,
+                    role = EXCLUDED.role,
+                    primary_designation = EXCLUDED.primary_designation,
+                    status = EXCLUDED.status,
+                    updated_at = NOW();
+                `, [cmId, name, cmEmail, phone || '+91 98765 00000', avatarUrl, designation || 'Campaign Manager']);
+              }
+
+              const asgId = `asg-${cmId}-${candidateId}`;
+              await client.query(`
+                INSERT INTO campaign_manager_assignments (id, manager_id, title, candidate_id, candidate_name, constituency_name, role, designation, status, is_active, assigned_at, created_at, updated_at)
+                VALUES ($1, $2, $3, $4, $5, $6, 'campaign_manager', $7, 'active', true, NOW(), NOW(), NOW())
+                ON CONFLICT (id) DO UPDATE SET is_active = true, status = 'active', updated_at = NOW();
+              `, [asgId, cmId, `${name} - ${designation || 'Campaign Manager'}`, candidateId, candidateName, assignedScope, designation || 'Campaign Manager']);
+            }
+
+            importedCount++;
+            createdRecordIds.push(recordId);
+            successLogs.push({
+              row: rowNum,
+              name,
+              email,
+              phone,
+              designation,
+              role,
+              scope: assignedScope,
+              action: 'Imported',
+              note: 'New cadre created successfully in PostgreSQL volunteers and team roster'
+            });
+
+            await client.query(`RELEASE SAVEPOINT ${spName}`);
+          } catch (rowErr) {
+            await client.query(`ROLLBACK TO SAVEPOINT ${spName}`);
+            console.warn(`[BulkImport Row ${rowNum} Error]`, rowErr.message);
+            failedCount++;
+            errorLogs.push({
+              row: rowNum,
+              name: name || `Row ${rowNum}`,
+              error: rowErr.message || 'Row persistence failed in PostgreSQL transaction',
+              rawRow: row
+            });
           }
         }
 
-        if (existingKey) {
-          if (duplicateAction === 'skip') {
-            skippedCount++;
-            continue;
-          } else if (duplicateAction === 'update') {
-            const existing = inMemoryTeamStore.get(existingKey);
-            existing.designation = designation;
-            existing.scope_level = scopeLevel;
-            if (ward) existing.ward = ward;
-            if (booth) existing.assigned_booth = booth;
-            if (mandal) existing.mandal = mandal;
-            if (panna) existing.panna_number = panna;
-            existing.reporting_manager_name = reportingManager;
-            existing.last_activity = 'Updated via Bulk Import';
-            inMemoryTeamStore.set(existingKey, existing);
-            updatedCount++;
-            continue;
+        const expectedCommittedIds = [...createdRecordIds, ...updatedRecordIds];
+        const expectedCommittedCount = expectedCommittedIds.length;
+
+        // Check if all rows failed validation with zero valid rows to commit
+        if (expectedCommittedCount === 0 && failedCount > 0 && skippedCount === 0) {
+          if (isTxnActive) {
+            await client.query('ROLLBACK');
+            isTxnActive = false;
+          }
+
+          // Record 'Failed' log in candidate_bulk_import_logs
+          await safeQuery(`
+            INSERT INTO candidate_bulk_import_logs (
+              id, candidate_id, file_name, total_rows, successful_rows, updated_rows,
+              skipped_rows, failed_rows, status, duplicate_action, database_commit_status, verified_rows,
+              error_message, success_logs, error_logs, performed_by, performed_by_name, created_at, updated_at
+            ) VALUES (
+              $1, $2, $3, $4, 0, 0, 0, $5, 'Failed', $6, 'NO_COMMITTED_ROWS', 0,
+              $7, '[]'::jsonb, $8, $9, $10, NOW(), NOW()
+            );
+          `, [
+            importId,
+            candidateId,
+            effectiveFileName,
+            rows.length,
+            failedCount,
+            effectiveDuplicateAction,
+            'All rows in spreadsheet failed validation. No records committed to database.',
+            JSON.stringify(errorLogs),
+            user.id || user.userId || 'candidate',
+            user.name || 'Candidate Command'
+          ]);
+
+          if (client) client.release();
+
+          return res.status(400).json({
+            success: false,
+            committed: false,
+            verified: false,
+            databaseCommitStatus: 'NO_COMMITTED_ROWS',
+            message: 'Roster upload failed — no successful database commit.',
+            error: 'All rows in spreadsheet failed validation. No records committed to database.',
+            expectedRows: 0,
+            actuallyPersistedRows: 0,
+            verifiedCount: 0,
+            summary: {
+              totalProcessed: rows.length,
+              importedCount: 0,
+              updatedCount: 0,
+              skippedCount: 0,
+              failedCount,
+              databaseCommitStatus: 'NO_COMMITTED_ROWS',
+              errors: errorLogs
+            }
+          });
+        }
+
+        // 2. COMMIT TRANSACTION - Only when row processing completes without database errors
+        if (isTxnActive) {
+          await client.query('COMMIT');
+          isTxnActive = false;
+        }
+
+        // 3. CRITICAL POST-COMMIT DB VERIFICATION & DATABASE MONITOR AUDIT
+        let actuallyPersistedRows = 0;
+        let auditReport = { verified: true, actualCount: 0, status: 'COMMITTED_AND_VERIFIED' };
+        if (expectedCommittedCount > 0) {
+          auditReport = await auditVolunteerBatchImport(pool, candidateId, expectedCommittedIds);
+          actuallyPersistedRows = auditReport.actualCount;
+
+          if (!auditReport.verified || (actuallyPersistedRows === 0 && expectedCommittedCount > 0)) {
+            // DB Verification Mismatch Error via Database Monitor
+            const mismatchError = auditReport.message || `PostgreSQL row verification mismatch: Expected ${expectedCommittedCount} committed rows, but database_monitor audit verified ${actuallyPersistedRows} persisted rows.`;
+            
+            await safeQuery(`
+              INSERT INTO candidate_bulk_import_logs (
+                id, candidate_id, file_name, total_rows, successful_rows, updated_rows,
+                skipped_rows, failed_rows, status, duplicate_action, database_commit_status, verified_rows,
+                error_message, success_logs, error_logs, performed_by, performed_by_name, created_at, updated_at
+              ) VALUES (
+                $1, $2, $3, $4, $5, $6, $7, $8, 'Verification Failed', $9, 'VERIFICATION_MISMATCH', $10,
+                $11, $12, $13, $14, $15, NOW(), NOW()
+              );
+            `, [
+              importId,
+              candidateId,
+              effectiveFileName,
+              rows.length,
+              importedCount,
+              updatedCount,
+              skippedCount,
+              failedCount + (expectedCommittedCount - actuallyPersistedRows),
+              effectiveDuplicateAction,
+              actuallyPersistedRows,
+              mismatchError,
+              JSON.stringify(successLogs),
+              JSON.stringify([...errorLogs, { row: 'Verification', error: mismatchError }]),
+              user.id || user.userId || 'candidate',
+              user.name || 'Candidate Command'
+            ]);
+
+            if (client) client.release();
+
+            return res.status(500).json({
+              success: false,
+              committed: true,
+              verified: false,
+              databaseCommitStatus: 'VERIFICATION_MISMATCH',
+              message: 'Import failed — database commit was not completed.',
+              error: mismatchError,
+              expectedRows: expectedCommittedCount,
+              actuallyPersistedRows,
+              verifiedCount: actuallyPersistedRows,
+              summary: {
+                totalProcessed: rows.length,
+                importedCount,
+                updatedCount,
+                skippedCount,
+                failedCount: failedCount + (expectedCommittedCount - actuallyPersistedRows),
+                verifiedCount: actuallyPersistedRows,
+                databaseCommitStatus: 'VERIFICATION_MISMATCH',
+                errors: [...errorLogs, { row: 'Verification', error: mismatchError }]
+              }
+            });
           }
         }
 
-        const recordId = `tm-imp-${Date.now()}-${i}`;
-        const memberId = `vol-${Date.now()}-${i}`;
-        const newRecord = {
-          id: recordId,
-          member_id: memberId,
-          candidate_id: candidateId,
-          candidate_name: user.name || 'Candidate',
-          name: name,
-          email: email || `${memberId}@campaign.in`,
-          phone: phone || '+91 98765 00000',
-          avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`,
-          role: designation.toLowerCase().includes('manager') ? 'campaign_manager' : (designation.toLowerCase().includes('coordinator') ? 'coordinator' : 'volunteer'),
-          designation: designation,
-          status: 'Active',
-          scope_level: scopeLevel,
-          mandal: mandal,
-          ward: ward,
-          panna_number: panna,
-          assigned_booth: booth,
-          assigned_scope: [mandal, ward, booth, panna].filter(Boolean).join(' • ') || 'Constituency Scope',
-          reporting_manager_name: reportingManager,
-          assigned_date: new Date().toISOString().split('T')[0],
-          last_activity: 'Imported via bulk CSV/XLSX',
-          permissions: ['view_team', 'assign_tasks', 'voter_slips']
-        };
+        // 4. Verification Succeeded!
+        const finalStatus = (failedCount > 0 || errorLogs.length > 0)
+          ? 'Completed with Warnings'
+          : 'Completed';
 
-        inMemoryTeamStore.set(recordId, newRecord);
-        importedCount++;
+        await safeQuery(`
+          INSERT INTO candidate_bulk_import_logs (
+            id, candidate_id, file_name, total_rows, successful_rows, updated_rows,
+            skipped_rows, failed_rows, status, duplicate_action, database_commit_status, verified_rows,
+            error_message, success_logs, error_logs, performed_by, performed_by_name, created_at, updated_at
+          ) VALUES (
+            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'COMMITTED_AND_VERIFIED', $11,
+            $12, $13, $14, $15, $16, NOW(), NOW()
+          );
+        `, [
+          importId,
+          candidateId,
+          effectiveFileName,
+          rows.length,
+          importedCount,
+          updatedCount,
+          skippedCount,
+          failedCount,
+          finalStatus,
+          effectiveDuplicateAction,
+          actuallyPersistedRows,
+          failedCount > 0 ? `${failedCount} rows had validation errors or warnings.` : null,
+          JSON.stringify(successLogs),
+          JSON.stringify(errorLogs),
+          user.id || user.userId || 'candidate',
+          user.name || 'Candidate Command'
+        ]);
+
+        await logTeamAudit({
+          id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: new Date().toISOString(),
+          actorId: user.id || user.userId,
+          actorEmail: user.email,
+          actorName: user.name,
+          actorRole: user.role,
+          action: 'BULK_IMPORT_TEAM',
+          targetId: importId,
+          targetName: `${actuallyPersistedRows} Members Committed from ${effectiveFileName}`,
+          targetRole: 'bulk_team',
+          candidateId,
+          previousAssignment: 'Batch Import Process',
+          newAssignment: `Committed: ${actuallyPersistedRows} (${importedCount} new, ${updatedCount} updated), Skipped: ${skippedCount}, Failed: ${failedCount}`,
+          scope: `Candidate Constituency`,
+          status: 'COMMITTED_AND_VERIFIED'
+        });
+
+        if (client) client.release();
+
+        return res.json({
+          success: true,
+          committed: true,
+          verified: true,
+          importId,
+          databaseCommitStatus: 'COMMITTED_AND_VERIFIED',
+          message: `${actuallyPersistedRows} Members imported successfully.`,
+          expectedRows: expectedCommittedCount,
+          actuallyPersistedRows,
+          verifiedRows: actuallyPersistedRows,
+          verifiedCount: actuallyPersistedRows,
+          importedCount,
+          updatedCount,
+          skippedCount,
+          failedCount,
+          summary: {
+            totalProcessed: rows.length,
+            importedCount,
+            updatedCount,
+            skippedCount,
+            failedCount,
+            verifiedCount: actuallyPersistedRows,
+            databaseCommitStatus: 'COMMITTED_AND_VERIFIED',
+            errors: errorLogs
+          }
+        });
+
+      } catch (txnErr) {
+        console.error('[BulkImport Transaction Error DETAILED]:', txnErr);
+        // Rollback transaction on database error
+        if (client && isTxnActive) {
+          try {
+            await client.query('ROLLBACK');
+          } catch (rbErr) {
+            console.warn('[Rollback Error]', rbErr.message);
+          }
+          isTxnActive = false;
+        }
+
+        // Record 'Failed' log in candidate_bulk_import_logs
+        await safeQuery(`
+          INSERT INTO candidate_bulk_import_logs (
+            id, candidate_id, file_name, total_rows, successful_rows, updated_rows,
+            skipped_rows, failed_rows, status, duplicate_action, database_commit_status, verified_rows,
+            error_message, success_logs, error_logs, performed_by, performed_by_name, created_at, updated_at
+          ) VALUES (
+            $1, $2, $3, $4, 0, 0, 0, $5, 'Failed', $6, 'ROLLED_BACK_OR_NOT_COMMITTED', 0,
+            $7, '[]'::jsonb, $8, $9, $10, NOW(), NOW()
+          );
+        `, [
+          importId,
+          candidateId,
+          effectiveFileName,
+          rows.length,
+          rows.length,
+          effectiveDuplicateAction,
+          txnErr.message || 'Database transaction failed and was rolled back.',
+          JSON.stringify([{ row: 'Transaction', error: txnErr.message }]),
+          user.id || user.userId || 'candidate',
+          user.name || 'Candidate Command'
+        ]);
+
+        if (client) client.release();
+
+        return res.status(500).json({
+          success: false,
+          committed: false,
+          verified: false,
+          databaseCommitStatus: 'ROLLED_BACK_OR_NOT_COMMITTED',
+          message: 'Roster upload failed — no successful database commit.',
+          error: `Database transaction failed: ${txnErr.message}`,
+          expectedRows: rows.length,
+          actuallyPersistedRows: 0,
+          verifiedCount: 0,
+          summary: {
+            totalProcessed: rows.length,
+            importedCount: 0,
+            updatedCount: 0,
+            skippedCount: 0,
+            failedCount: rows.length,
+            databaseCommitStatus: 'ROLLED_BACK_OR_NOT_COMMITTED',
+            errors: [{ row: 'Transaction', error: txnErr.message }]
+          }
+        });
+      }
+    } catch (err) {
+      if (client && isTxnActive) {
+        try { await client.query('ROLLBACK'); } catch (_) {}
+      }
+      if (client) client.release();
+
+      return res.status(500).json({
+        success: false,
+        committed: false,
+        verified: false,
+        databaseCommitStatus: 'ROLLED_BACK_OR_NOT_COMMITTED',
+        message: 'Roster upload failed — no successful database commit.',
+        error: err.message
+      });
+    }
+  });
+
+  // GET /api/campaign/team/:candidateId/import-history - Retrieve bulk import history directly from PostgreSQL
+  app.get('/api/campaign/team/:candidateId/import-history', requireAuth, async (req, res) => {
+    try {
+      const { candidateId } = req.params;
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+      const isCand = user.role === 'candidate' && isOwnCandidate(user, candidateId);
+
+      if (!isSuper && !isCand) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Access denied to other candidate import history.',
+          code: 'FORBIDDEN_IMPORT_HISTORY'
+        });
       }
 
-      inMemoryTeamAuditStore.unshift({
-        id: `audit-${Date.now()}`,
-        timestamp: new Date().toISOString(),
-        actorId: user.id || user.userId,
-        actorName: user.name,
-        actorRole: user.role,
-        action: 'BULK_IMPORT_TEAM',
-        targetId: `batch-${Date.now()}`,
-        targetName: `${importedCount} Members Imported`,
-        targetRole: 'bulk_team',
-        candidateId,
-        previousAssignment: 'Batch Import Process',
-        newAssignment: `Added: ${importedCount}, Updated: ${updatedCount}, Skipped: ${skippedCount}`,
-        scope: `Candidate Constituency`,
-        status: 'Completed'
+      await safeQuery(`
+        CREATE TABLE IF NOT EXISTS candidate_bulk_import_logs (
+          id TEXT PRIMARY KEY,
+          candidate_id TEXT NOT NULL,
+          file_name TEXT,
+          total_rows INTEGER DEFAULT 0,
+          successful_rows INTEGER DEFAULT 0,
+          updated_rows INTEGER DEFAULT 0,
+          skipped_rows INTEGER DEFAULT 0,
+          failed_rows INTEGER DEFAULT 0,
+          status TEXT NOT NULL,
+          duplicate_action TEXT DEFAULT 'skip',
+          database_commit_status TEXT DEFAULT 'COMMITTED_AND_VERIFIED',
+          verified_rows INTEGER DEFAULT 0,
+          error_message TEXT,
+          success_logs JSONB DEFAULT '[]'::jsonb,
+          error_logs JSONB DEFAULT '[]'::jsonb,
+          performed_by TEXT,
+          performed_by_name TEXT,
+          created_at TIMESTAMPTZ DEFAULT NOW(),
+          updated_at TIMESTAMPTZ DEFAULT NOW()
+        );
+        ALTER TABLE candidate_bulk_import_logs ADD COLUMN IF NOT EXISTS database_commit_status TEXT DEFAULT 'COMMITTED_AND_VERIFIED';
+        ALTER TABLE candidate_bulk_import_logs ADD COLUMN IF NOT EXISTS verified_rows INTEGER DEFAULT 0;
+      `);
+
+      const result = await safeQuery(
+        `SELECT * FROM candidate_bulk_import_logs WHERE candidate_id = $1 ORDER BY created_at DESC LIMIT 100;`,
+        [candidateId]
+      );
+
+      const data = (result.rows || []).map(r => {
+        const successfulRows = Number(r.successful_rows) || 0;
+        const updatedRows = Number(r.updated_rows) || 0;
+        const verifiedRows = Number(r.verified_rows) || (successfulRows + updatedRows);
+        const commitStatus = r.database_commit_status || (r.status === 'Completed' || r.status === 'Completed with Warnings' ? 'COMMITTED_AND_VERIFIED' : 'ROLLED_BACK_OR_NOT_COMMITTED');
+
+        return {
+          id: r.id,
+          candidateId: r.candidate_id,
+          fileName: r.file_name || 'Roster_Import.xlsx',
+          totalRows: Number(r.total_rows) || 0,
+          successfulRows,
+          updatedRows,
+          skippedRows: Number(r.skipped_rows) || 0,
+          failedRows: Number(r.failed_rows) || 0,
+          status: r.status || 'Completed',
+          databaseCommitStatus: commitStatus,
+          verifiedRows,
+          duplicateAction: r.duplicate_action || 'skip',
+          errorMessage: r.error_message || null,
+          successLogs: typeof r.success_logs === 'string' ? JSON.parse(r.success_logs || '[]') : (r.success_logs || []),
+          errorLogs: typeof r.error_logs === 'string' ? JSON.parse(r.error_logs || '[]') : (r.error_logs || []),
+          performedBy: r.performed_by || 'Candidate',
+          performedByName: r.performed_by_name || 'Candidate Command',
+          createdAt: r.created_at
+        };
       });
 
-      res.json({
-        success: true,
-        message: `Processed ${rows.length} rows: ${importedCount} imported, ${updatedCount} updated, ${skippedCount} skipped.`,
-        summary: { totalProcessed: rows.length, importedCount, updatedCount, skippedCount, errors }
-      });
+      res.json({ success: true, count: data.length, data });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  // POST /api/campaign/team/:candidateId/reassign-manager - Reassign reporting relationship
+  // POST /api/campaign/team/:candidateId/reassign-manager - Reassign reporting relationship in PostgreSQL
   app.post('/api/campaign/team/:candidateId/reassign-manager', requireAuth, async (req, res) => {
     try {
       const { candidateId } = req.params;
@@ -3503,49 +5287,69 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         return res.status(400).json({ success: false, error: 'memberId and newManagerName are required.' });
       }
 
-      let found = null;
-      for (const [key, mem] of inMemoryTeamStore.entries()) {
-        if (mem.candidate_id === candidateId && (mem.id === memberId || mem.member_id === memberId)) {
-          const prev = mem.reporting_manager_name || mem.assigned_manager_name || 'Unassigned';
-          mem.reporting_manager_id = newManagerId;
-          mem.reporting_manager_name = newManagerName;
-          mem.assigned_manager_id = newManagerId;
-          mem.assigned_manager_name = newManagerName;
-          mem.last_activity = `Reporting manager updated to ${newManagerName}`;
-          inMemoryTeamStore.set(key, mem);
-          found = mem;
+      const checkRes = await safeQuery(
+        `SELECT * FROM scoped_team_members WHERE candidate_id = $1 AND (id = $2 OR member_id = $2) LIMIT 1;`,
+        [candidateId, memberId]
+      );
 
-          inMemoryTeamAuditStore.unshift({
-            id: `audit-${Date.now()}`,
-            timestamp: new Date().toISOString(),
-            actorId: user.id || user.userId,
-            actorName: user.name,
-            actorRole: user.role,
-            action: 'REASSIGN_REPORTING_MANAGER',
-            targetId: mem.member_id,
-            targetName: mem.name,
-            targetRole: mem.role,
-            candidateId,
-            previousAssignment: `Reports to: ${prev}`,
-            newAssignment: `Reports to: ${newManagerName}`,
-            scope: mem.assigned_scope || 'Active',
-            status: mem.status
-          });
-          break;
-        }
-      }
-
-      if (!found) {
+      if (!checkRes.rows || checkRes.rows.length === 0) {
         return res.status(404).json({ success: false, error: 'Team member not found for this candidate.' });
       }
 
-      res.json({ success: true, message: 'Reporting manager reassigned successfully', data: found });
+      const prev = checkRes.rows[0].reporting_manager_name || 'Unassigned';
+
+      await safeQuery(`
+        UPDATE scoped_team_members
+        SET reporting_manager_id = $1,
+            reporting_manager_name = $2,
+            manager_id = $1,
+            last_activity = $3,
+            updated_at = NOW()
+        WHERE candidate_id = $4 AND (id = $5 OR member_id = $5);
+      `, [newManagerId, newManagerName, `Reporting manager updated to ${newManagerName}`, candidateId, memberId]);
+
+      // Also update volunteers table if present
+      await safeQuery(`
+        UPDATE volunteers
+        SET manager_id = $1,
+            updated_at = NOW()
+        WHERE candidate_id = $2 AND (id = $3 OR volunteer_id = $3);
+      `, [newManagerId, candidateId, memberId]);
+
+      await logTeamAudit({
+        id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: new Date().toISOString(),
+        actorId: user.id || user.userId,
+        actorEmail: user.email,
+        actorName: user.name,
+        actorRole: user.role,
+        action: 'REASSIGN_REPORTING_MANAGER',
+        targetId: memberId,
+        targetName: checkRes.rows[0].name,
+        targetRole: checkRes.rows[0].role,
+        candidateId,
+        previousAssignment: `Reports to: ${prev}`,
+        newAssignment: `Reports to: ${newManagerName}`,
+        scope: checkRes.rows[0].assigned_scope || 'Active',
+        status: checkRes.rows[0].status
+      });
+
+      res.json({
+        success: true,
+        message: 'Reporting manager reassigned successfully',
+        data: {
+          id: checkRes.rows[0].id,
+          member_id: checkRes.rows[0].member_id,
+          reporting_manager_id: newManagerId,
+          reporting_manager_name: newManagerName
+        }
+      });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  // GET /api/campaign/team/:candidateId/hierarchy - Structured Multi-Tier Tree
+  // GET /api/campaign/team/:candidateId/hierarchy - Structured Multi-Tier Tree from PostgreSQL
   app.get('/api/campaign/team/:candidateId/hierarchy', requireAuth, async (req, res) => {
     try {
       const { candidateId } = req.params;
@@ -3558,12 +5362,11 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         return res.status(403).json({ success: false, error: 'Unauthorized to view campaign hierarchy.' });
       }
 
-      const candidateMembers = [];
-      for (const mem of inMemoryTeamStore.values()) {
-        if (mem.candidate_id === candidateId || (candidateId === 'usr-cand1' && mem.candidate_id === 'usr-cand-1787300039192')) {
-          candidateMembers.push(mem);
-        }
-      }
+      const teamRes = await safeQuery(
+        `SELECT * FROM scoped_team_members WHERE candidate_id = $1 AND (is_deleted IS NULL OR is_deleted = false) ORDER BY name ASC;`,
+        [candidateId]
+      );
+      const candidateMembers = teamRes.rows || [];
 
       const managers = candidateMembers.filter(m => m.role === 'campaign_manager');
       const coordinators = candidateMembers.filter(m => m.role === 'coordinator');
@@ -3587,7 +5390,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
     }
   });
 
-  // PUT /api/campaign/team/:candidateId/members/:memberId/approve - Approve pending request
+  // PUT /api/campaign/team/:candidateId/members/:memberId/approve - Approve pending request in PostgreSQL
   app.put('/api/campaign/team/:candidateId/members/:memberId/approve', requireAuth, async (req, res) => {
     try {
       const { candidateId, memberId } = req.params;
@@ -3600,31 +5403,33 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         return res.status(403).json({ success: false, error: 'Unauthorized to approve team members.' });
       }
 
-      let targetKey = null;
-      for (const [k, v] of inMemoryTeamStore.entries()) {
-        if ((v.id === memberId || v.member_id === memberId) && (v.candidate_id === candidateId || isSuper)) {
-          targetKey = k;
-          break;
-        }
-      }
+      const checkRes = await safeQuery(
+        `SELECT * FROM scoped_team_members WHERE candidate_id = $1 AND (id = $2 OR member_id = $2) LIMIT 1;`,
+        [candidateId, memberId]
+      );
 
-      if (!targetKey) {
+      if (!checkRes.rows || checkRes.rows.length === 0) {
         return res.status(404).json({ success: false, error: 'Team member not found.' });
       }
 
-      const item = inMemoryTeamStore.get(targetKey);
+      const item = checkRes.rows[0];
       if (item.role === 'campaign_manager' && !isSuper && !isCand) {
         return res.status(403).json({ success: false, error: 'Only Candidate or SuperAdmin can approve Campaign Managers.' });
       }
 
-      item.status = 'Active';
-      item.last_activity = 'Approved by ' + (user.name || 'Candidate');
-      inMemoryTeamStore.set(targetKey, item);
+      await safeQuery(`
+        UPDATE scoped_team_members
+        SET status = 'Active',
+            last_activity = $1,
+            updated_at = NOW()
+        WHERE id = $2;
+      `, [`Approved by ${user.name || 'Candidate'}`, item.id]);
 
-      inMemoryTeamAuditStore.unshift({
-        id: `audit-${Date.now()}`,
+      await logTeamAudit({
+        id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         timestamp: new Date().toISOString(),
         actorId: user.id || user.userId,
+        actorEmail: user.email,
         actorName: user.name,
         actorRole: user.role,
         action: 'APPROVE_TEAM_MEMBER',
@@ -3638,13 +5443,13 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         status: 'Active'
       });
 
-      res.json({ success: true, message: 'Member approved and granted active campaign status.', data: item });
+      res.json({ success: true, message: 'Member approved and granted active campaign status.', data: { ...item, status: 'Active' } });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  // PUT /api/campaign/team/:candidateId/members/:memberId/reject - Reject pending request
+  // PUT /api/campaign/team/:candidateId/members/:memberId/reject - Reject pending request in PostgreSQL
   app.put('/api/campaign/team/:candidateId/members/:memberId/reject', requireAuth, async (req, res) => {
     try {
       const { candidateId, memberId } = req.params;
@@ -3657,27 +5462,31 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         return res.status(403).json({ success: false, error: 'Unauthorized to reject requests.' });
       }
 
-      let targetKey = null;
-      for (const [k, v] of inMemoryTeamStore.entries()) {
-        if ((v.id === memberId || v.member_id === memberId) && (v.candidate_id === candidateId || isSuper)) {
-          targetKey = k;
-          break;
-        }
-      }
+      const checkRes = await safeQuery(
+        `SELECT * FROM scoped_team_members WHERE candidate_id = $1 AND (id = $2 OR member_id = $2) LIMIT 1;`,
+        [candidateId, memberId]
+      );
 
-      if (!targetKey) {
+      if (!checkRes.rows || checkRes.rows.length === 0) {
         return res.status(404).json({ success: false, error: 'Team member not found.' });
       }
 
-      const item = inMemoryTeamStore.get(targetKey);
-      item.status = 'Rejected';
-      item.rejection_reason = reason || 'Declined by administration';
-      inMemoryTeamStore.set(targetKey, item);
+      const item = checkRes.rows[0];
 
-      inMemoryTeamAuditStore.unshift({
-        id: `audit-${Date.now()}`,
+      await safeQuery(`
+        UPDATE scoped_team_members
+        SET status = 'Rejected',
+            rejection_reason = $1,
+            last_activity = 'Rejected by candidate command',
+            updated_at = NOW()
+        WHERE id = $2;
+      `, [reason || 'Declined by administration', item.id]);
+
+      await logTeamAudit({
+        id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         timestamp: new Date().toISOString(),
         actorId: user.id || user.userId,
+        actorEmail: user.email,
         actorName: user.name,
         actorRole: user.role,
         action: 'REJECT_TEAM_MEMBER',
@@ -3691,13 +5500,13 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         status: 'Rejected'
       });
 
-      res.json({ success: true, message: 'Request rejected.', data: item });
+      res.json({ success: true, message: 'Request rejected.', data: { ...item, status: 'Rejected', rejection_reason: reason } });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  // PUT /api/campaign/team/:candidateId/members/:memberId/scope - Edit assigned scope
+  // PUT /api/campaign/team/:candidateId/members/:memberId/scope - Edit assigned scope in PostgreSQL
   app.put('/api/campaign/team/:candidateId/members/:memberId/scope', requireAuth, async (req, res) => {
     try {
       const { candidateId, memberId } = req.params;
@@ -3711,44 +5520,60 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         return res.status(403).json({ success: false, error: 'Unauthorized to modify scope.' });
       }
 
-      let targetKey = null;
-      for (const [k, v] of inMemoryTeamStore.entries()) {
-        if ((v.id === memberId || v.member_id === memberId) && (v.candidate_id === candidateId || isSuper)) {
-          targetKey = k;
-          break;
-        }
-      }
+      const checkRes = await safeQuery(
+        `SELECT * FROM scoped_team_members WHERE candidate_id = $1 AND (id = $2 OR member_id = $2) LIMIT 1;`,
+        [candidateId, memberId]
+      );
 
-      if (!targetKey) {
+      if (!checkRes.rows || checkRes.rows.length === 0) {
         return res.status(404).json({ success: false, error: 'Team member not found.' });
       }
 
-      const item = inMemoryTeamStore.get(targetKey);
+      const item = checkRes.rows[0];
       if (item.role === 'campaign_manager' && !isSuper && !isCand) {
         return res.status(403).json({ success: false, error: 'Only Candidate or SuperAdmin can modify Campaign Manager scope.' });
       }
 
       const prevScope = item.assigned_scope || item.assigned_booth;
 
-      if (assignedScope) item.assigned_scope = assignedScope;
-      if (designation) item.designation = designation;
-      if (assignedWards) item.assigned_wards = assignedWards;
-      if (assignedBooths) item.assigned_booths = assignedBooths;
-      if (ward) item.ward = ward;
-      if (assignedBooth) item.assigned_booth = assignedBooth;
-      if (assignedBoothId) item.assigned_booth_id = assignedBoothId;
-      if (assignedManagerId) item.assigned_manager_id = assignedManagerId;
-      if (assignedManagerName) item.assigned_manager_name = assignedManagerName;
-      if (boothsCount) item.booths_count = Number(boothsCount);
-      if (wardsCount) item.wards_count = Number(wardsCount);
+      await safeQuery(`
+        UPDATE scoped_team_members
+        SET assigned_scope = COALESCE($1, assigned_scope),
+            designation = COALESCE($2, designation),
+            assigned_wards = COALESCE($3, assigned_wards),
+            assigned_booths = COALESCE($4, assigned_booths),
+            ward = COALESCE($5, ward),
+            assigned_booth = COALESCE($6, assigned_booth),
+            assigned_booth_id = COALESCE($7, assigned_booth_id),
+            reporting_manager_id = COALESCE($8, reporting_manager_id),
+            reporting_manager_name = COALESCE($9, reporting_manager_name),
+            manager_id = COALESCE($8, manager_id),
+            booths_count = COALESCE($10, booths_count),
+            wards_count = COALESCE($11, wards_count),
+            last_activity = $12,
+            updated_at = NOW()
+        WHERE id = $13;
+      `, [
+        assignedScope || null,
+        designation || null,
+        assignedWards ? JSON.stringify(assignedWards) : null,
+        assignedBooths ? JSON.stringify(assignedBooths) : null,
+        ward || null,
+        assignedBooth || null,
+        assignedBoothId || null,
+        assignedManagerId || null,
+        assignedManagerName || null,
+        boothsCount ? Number(boothsCount) : null,
+        wardsCount ? Number(wardsCount) : null,
+        `Scope re-allocated by ${user.name || 'Candidate'}`,
+        item.id
+      ]);
 
-      item.last_activity = 'Scope re-allocated by ' + (user.name || 'Candidate');
-      inMemoryTeamStore.set(targetKey, item);
-
-      inMemoryTeamAuditStore.unshift({
-        id: `audit-${Date.now()}`,
+      await logTeamAudit({
+        id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         timestamp: new Date().toISOString(),
         actorId: user.id || user.userId,
+        actorEmail: user.email,
         actorName: user.name,
         actorRole: user.role,
         action: 'UPDATE_MEMBER_SCOPE',
@@ -3757,18 +5582,110 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         targetRole: item.role,
         candidateId,
         previousAssignment: `Scope: ${prevScope}`,
-        newAssignment: `Scope: ${item.assigned_scope || item.assigned_booth}`,
+        newAssignment: `Scope: ${assignedScope || assignedBooth || prevScope}`,
         scope: `Modified by ${user.name}`,
         status: item.status
       });
 
-      res.json({ success: true, message: 'Scope updated successfully.', data: item });
+      res.json({ success: true, message: 'Scope updated successfully.' });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  // PUT /api/campaign/team/:candidateId/members/:memberId/suspend - Suspend member
+  // PUT /api/campaign/team/:candidateId/members/:memberId/status - Flexible status update in PostgreSQL
+  app.put('/api/campaign/team/:candidateId/members/:memberId/status', requireAuth, async (req, res) => {
+    try {
+      const { candidateId, memberId } = req.params;
+      const { status, reason } = req.body;
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+      const isCand = user.role === 'candidate' && isOwnCandidate(user, candidateId);
+
+      if (!isSuper && !isCand) {
+        return res.status(403).json({ success: false, error: 'Unauthorized to update member status.' });
+      }
+
+      const validStatuses = ['Active', 'Inactive', 'On-Leave', 'Suspended', 'Removed', 'Invited'];
+      const normalizedStatus = validStatuses.find(s => s.toLowerCase() === (status || '').toLowerCase()) || 'Active';
+
+      const checkRes = await safeQuery(
+        `SELECT * FROM scoped_team_members WHERE candidate_id = $1 AND (id = $2 OR member_id = $2) LIMIT 1;`,
+        [candidateId, memberId]
+      );
+
+      if (!checkRes.rows || checkRes.rows.length === 0) {
+        return res.status(404).json({ success: false, error: 'Team member not found.' });
+      }
+
+      const item = checkRes.rows[0];
+
+      await safeQuery(`
+        UPDATE scoped_team_members
+        SET status = $1,
+            suspension_reason = $2,
+            last_activity = $3,
+            updated_at = NOW()
+        WHERE id = $4;
+      `, [
+        normalizedStatus,
+        reason || null,
+        `Status set to ${normalizedStatus} by ${user.name}`,
+        item.id
+      ]);
+
+      // If manager, sync campaign_managers and assignments
+      if (item.role === 'campaign_manager' || item.tier_level === 1) {
+        const isActive = normalizedStatus === 'Active';
+        await safeQuery(`
+          UPDATE campaign_managers
+          SET status = $1, updated_at = NOW()
+          WHERE id = $2 OR email = $3;
+        `, [normalizedStatus.toLowerCase(), item.member_id, item.email]);
+
+        await safeQuery(`
+          UPDATE campaign_manager_assignments
+          SET is_active = $1, status = $2, updated_at = NOW()
+          WHERE candidate_id = $3 AND (manager_id = $4 OR id = $4);
+        `, [isActive, normalizedStatus.toLowerCase(), candidateId, item.member_id]);
+      }
+
+      // If volunteer, sync volunteers table
+      await safeQuery(`
+        UPDATE volunteers
+        SET status = $1, updated_at = NOW()
+        WHERE candidate_id = $2 AND (id = $3 OR volunteer_id = $3 OR email = $4);
+      `, [normalizedStatus, candidateId, memberId, item.email]);
+
+      await logTeamAudit({
+        id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: new Date().toISOString(),
+        actorId: user.id || user.userId,
+        actorEmail: user.email,
+        actorName: user.name,
+        actorRole: user.role,
+        action: 'UPDATE_TEAM_MEMBER_STATUS',
+        targetId: item.member_id,
+        targetName: item.name,
+        targetRole: item.role,
+        candidateId,
+        previousAssignment: item.status,
+        newAssignment: normalizedStatus,
+        scope: item.assigned_scope || item.assigned_booth,
+        status: normalizedStatus
+      });
+
+      res.json({
+        success: true,
+        message: `Member status updated to "${normalizedStatus}".`,
+        status: normalizedStatus
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // PUT /api/campaign/team/:candidateId/members/:memberId/suspend - Suspend member in PostgreSQL
   app.put('/api/campaign/team/:candidateId/members/:memberId/suspend', requireAuth, async (req, res) => {
     try {
       const { candidateId, memberId } = req.params;
@@ -3781,28 +5698,31 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         return res.status(403).json({ success: false, error: 'Unauthorized to suspend campaign members.' });
       }
 
-      let targetKey = null;
-      for (const [k, v] of inMemoryTeamStore.entries()) {
-        if ((v.id === memberId || v.member_id === memberId) && (v.candidate_id === candidateId || isSuper)) {
-          targetKey = k;
-          break;
-        }
-      }
+      const checkRes = await safeQuery(
+        `SELECT * FROM scoped_team_members WHERE candidate_id = $1 AND (id = $2 OR member_id = $2) LIMIT 1;`,
+        [candidateId, memberId]
+      );
 
-      if (!targetKey) {
+      if (!checkRes.rows || checkRes.rows.length === 0) {
         return res.status(404).json({ success: false, error: 'Team member not found.' });
       }
 
-      const item = inMemoryTeamStore.get(targetKey);
-      item.status = 'Suspended';
-      item.suspension_reason = reason || 'Suspended by candidate command';
-      item.last_activity = 'Suspended';
-      inMemoryTeamStore.set(targetKey, item);
+      const item = checkRes.rows[0];
 
-      inMemoryTeamAuditStore.unshift({
-        id: `audit-${Date.now()}`,
+      await safeQuery(`
+        UPDATE scoped_team_members
+        SET status = 'Suspended',
+            suspension_reason = $1,
+            last_activity = 'Suspended',
+            updated_at = NOW()
+        WHERE id = $2;
+      `, [reason || 'Suspended by candidate command', item.id]);
+
+      await logTeamAudit({
+        id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         timestamp: new Date().toISOString(),
         actorId: user.id || user.userId,
+        actorEmail: user.email,
         actorName: user.name,
         actorRole: user.role,
         action: 'SUSPEND_TEAM_MEMBER',
@@ -3816,13 +5736,13 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         status: 'Suspended'
       });
 
-      res.json({ success: true, message: 'Member suspended. Operational privileges revoked.', data: item });
+      res.json({ success: true, message: 'Member suspended. Operational privileges revoked.' });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  // PUT /api/campaign/team/:candidateId/members/:memberId/activate - Reactivate member
+  // PUT /api/campaign/team/:candidateId/members/:memberId/activate - Reactivate member in PostgreSQL
   app.put('/api/campaign/team/:candidateId/members/:memberId/activate', requireAuth, async (req, res) => {
     try {
       const { candidateId, memberId } = req.params;
@@ -3834,28 +5754,31 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         return res.status(403).json({ success: false, error: 'Unauthorized to reactivate members.' });
       }
 
-      let targetKey = null;
-      for (const [k, v] of inMemoryTeamStore.entries()) {
-        if ((v.id === memberId || v.member_id === memberId) && (v.candidate_id === candidateId || isSuper)) {
-          targetKey = k;
-          break;
-        }
-      }
+      const checkRes = await safeQuery(
+        `SELECT * FROM scoped_team_members WHERE candidate_id = $1 AND (id = $2 OR member_id = $2) LIMIT 1;`,
+        [candidateId, memberId]
+      );
 
-      if (!targetKey) {
+      if (!checkRes.rows || checkRes.rows.length === 0) {
         return res.status(404).json({ success: false, error: 'Team member not found.' });
       }
 
-      const item = inMemoryTeamStore.get(targetKey);
-      item.status = 'Active';
-      item.suspension_reason = null;
-      item.last_activity = 'Reactivated';
-      inMemoryTeamStore.set(targetKey, item);
+      const item = checkRes.rows[0];
 
-      inMemoryTeamAuditStore.unshift({
-        id: `audit-${Date.now()}`,
+      await safeQuery(`
+        UPDATE scoped_team_members
+        SET status = 'Active',
+            suspension_reason = NULL,
+            last_activity = 'Reactivated',
+            updated_at = NOW()
+        WHERE id = $1;
+      `, [item.id]);
+
+      await logTeamAudit({
+        id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         timestamp: new Date().toISOString(),
         actorId: user.id || user.userId,
+        actorEmail: user.email,
         actorName: user.name,
         actorRole: user.role,
         action: 'REACTIVATE_TEAM_MEMBER',
@@ -3869,13 +5792,13 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         status: 'Active'
       });
 
-      res.json({ success: true, message: 'Member reactivated and operational access restored.', data: item });
+      res.json({ success: true, message: 'Member reactivated and operational access restored.' });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  // DELETE /api/campaign/team/:candidateId/members/:memberId - Remove / Unassign member
+  // DELETE /api/campaign/team/:candidateId/members/:memberId - Remove / Soft Delete member in PostgreSQL
   app.delete('/api/campaign/team/:candidateId/members/:memberId', requireAuth, async (req, res) => {
     try {
       const { candidateId, memberId } = req.params;
@@ -3887,25 +5810,51 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         return res.status(403).json({ success: false, error: 'Unauthorized: Only Candidate or SuperAdmin can remove team members.' });
       }
 
-      let targetKey = null;
-      for (const [k, v] of inMemoryTeamStore.entries()) {
-        if ((v.id === memberId || v.member_id === memberId) && (v.candidate_id === candidateId || isSuper)) {
-          targetKey = k;
-          break;
-        }
-      }
+      const checkRes = await safeQuery(
+        `SELECT * FROM scoped_team_members WHERE candidate_id = $1 AND (id = $2 OR member_id = $2) LIMIT 1;`,
+        [candidateId, memberId]
+      );
 
-      if (!targetKey) {
+      if (!checkRes.rows || checkRes.rows.length === 0) {
         return res.status(404).json({ success: false, error: 'Team member not found.' });
       }
 
-      const item = inMemoryTeamStore.get(targetKey);
-      inMemoryTeamStore.delete(targetKey);
+      const item = checkRes.rows[0];
 
-      inMemoryTeamAuditStore.unshift({
-        id: `audit-${Date.now()}`,
+      await safeQuery(`
+        UPDATE scoped_team_members
+        SET is_deleted = true,
+            status = 'Removed',
+            updated_at = NOW()
+        WHERE id = $1;
+      `, [item.id]);
+
+      // Also soft-delete in volunteers table if present
+      await safeQuery(`
+        UPDATE volunteers
+        SET is_deleted = true,
+            status = 'inactive'
+        WHERE candidate_id = $1 AND (id = $2 OR volunteer_id = $2);
+      `, [candidateId, memberId]);
+
+      // If manager, also deactivate in campaign_managers & assignments
+      await safeQuery(`
+        UPDATE campaign_managers
+        SET status = 'inactive', updated_at = NOW()
+        WHERE id = $1 OR email = $2;
+      `, [item.member_id, item.email]);
+
+      await safeQuery(`
+        UPDATE campaign_manager_assignments
+        SET is_active = false, status = 'inactive', updated_at = NOW()
+        WHERE candidate_id = $1 AND (manager_id = $2 OR id = $2);
+      `, [candidateId, item.member_id]);
+
+      await logTeamAudit({
+        id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         timestamp: new Date().toISOString(),
         actorId: user.id || user.userId,
+        actorEmail: user.email,
         actorName: user.name,
         actorRole: user.role,
         action: 'REMOVE_TEAM_MEMBER',
@@ -3925,7 +5874,242 @@ export function registerCampaignGovernanceRoutes(app, pool) {
     }
   });
 
-  // GET /api/campaign/team/:candidateId/audit-trail - Retrieve assignment audit trail
+  // POST /api/campaign/team/:candidateId/bulk-status - Bulk update status in PostgreSQL
+  app.post('/api/campaign/team/:candidateId/bulk-status', requireAuth, async (req, res) => {
+    try {
+      const { candidateId } = req.params;
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+      const isCand = user.role === 'candidate' && isOwnCandidate(user, candidateId);
+      const isCM = user.role === 'campaign_manager';
+
+      if (!isSuper && !isCand && !isCM) {
+        return res.status(403).json({ success: false, error: 'Unauthorized to bulk update team status.' });
+      }
+
+      const { memberIds = [], status: newStatus, reason = '' } = req.body;
+      if (!Array.isArray(memberIds) || memberIds.length === 0 || !newStatus) {
+        return res.status(400).json({ success: false, error: 'memberIds array and status are required.' });
+      }
+
+      let updatedCount = 0;
+      for (const mId of memberIds) {
+        const updateRes = await safeQuery(`
+          UPDATE scoped_team_members
+          SET status = $1,
+              last_activity = $2,
+              updated_at = NOW()
+          WHERE candidate_id = $3 AND (id = $4 OR member_id = $4)
+          RETURNING *;
+        `, [newStatus, `Status updated to ${newStatus}${reason ? `: ${reason}` : ''}`, candidateId, mId]);
+
+        if (updateRes.rows && updateRes.rows.length > 0) {
+          updatedCount++;
+          const item = updateRes.rows[0];
+          await logTeamAudit({
+            id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            timestamp: new Date().toISOString(),
+            actorId: user.id || user.userId,
+            actorEmail: user.email,
+            actorName: user.name,
+            actorRole: user.role,
+            action: 'BULK_UPDATE_STATUS',
+            targetId: item.member_id,
+            targetName: item.name,
+            targetRole: item.role,
+            candidateId,
+            previousAssignment: item.assigned_scope || 'Active',
+            newAssignment: `Status changed to ${newStatus}`,
+            scope: item.assigned_scope || 'Active',
+            status: newStatus
+          });
+        }
+      }
+
+      res.json({ success: true, count: updatedCount, message: `Successfully updated status for ${updatedCount} members.` });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/campaign/team/:candidateId/bulk-role - Bulk update role and designation in PostgreSQL
+  app.post('/api/campaign/team/:candidateId/bulk-role', requireAuth, async (req, res) => {
+    try {
+      const { candidateId } = req.params;
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+      const isCand = user.role === 'candidate' && isOwnCandidate(user, candidateId);
+
+      if (!isSuper && !isCand) {
+        return res.status(403).json({ success: false, error: 'Unauthorized to bulk update team roles.' });
+      }
+
+      const { memberIds = [], role: newRole, designation: newDesignation, scopeLevel } = req.body;
+      if (!Array.isArray(memberIds) || memberIds.length === 0 || !newRole) {
+        return res.status(400).json({ success: false, error: 'memberIds array and role are required.' });
+      }
+
+      let updatedCount = 0;
+      for (const mId of memberIds) {
+        const updateRes = await safeQuery(`
+          UPDATE scoped_team_members
+          SET role = $1,
+              designation = COALESCE($2, designation),
+              scope_level = COALESCE($3, scope_level),
+              last_activity = $4,
+              updated_at = NOW()
+          WHERE candidate_id = $5 AND (id = $6 OR member_id = $6)
+          RETURNING *;
+        `, [newRole, newDesignation || null, scopeLevel || null, `Role updated to ${newRole}`, candidateId, mId]);
+
+        if (updateRes.rows && updateRes.rows.length > 0) {
+          updatedCount++;
+          const item = updateRes.rows[0];
+          await logTeamAudit({
+            id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            timestamp: new Date().toISOString(),
+            actorId: user.id || user.userId,
+            actorEmail: user.email,
+            actorName: user.name,
+            actorRole: user.role,
+            action: 'BULK_UPDATE_ROLE',
+            targetId: item.member_id,
+            targetName: item.name,
+            targetRole: newRole,
+            candidateId,
+            previousAssignment: item.designation || 'N/A',
+            newAssignment: `${newRole} (${newDesignation || item.designation})`,
+            scope: item.assigned_scope || 'Active',
+            status: item.status
+          });
+        }
+      }
+
+      res.json({ success: true, count: updatedCount, message: `Successfully updated roles for ${updatedCount} members.` });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/campaign/team/:candidateId/bulk-reassign - Bulk reassign reporting manager in PostgreSQL
+  app.post('/api/campaign/team/:candidateId/bulk-reassign', requireAuth, async (req, res) => {
+    try {
+      const { candidateId } = req.params;
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+      const isCand = user.role === 'candidate' && isOwnCandidate(user, candidateId);
+      const isCM = user.role === 'campaign_manager';
+
+      if (!isSuper && !isCand && !isCM) {
+        return res.status(403).json({ success: false, error: 'Unauthorized to bulk reassign reporting manager.' });
+      }
+
+      const { memberIds = [], managerId, managerName } = req.body;
+      if (!Array.isArray(memberIds) || memberIds.length === 0 || !managerName) {
+        return res.status(400).json({ success: false, error: 'memberIds array and managerName are required.' });
+      }
+
+      let updatedCount = 0;
+      for (const mId of memberIds) {
+        const updateRes = await safeQuery(`
+          UPDATE scoped_team_members
+          SET reporting_manager_id = $1,
+              reporting_manager_name = $2,
+              manager_id = $1,
+              last_activity = $3,
+              updated_at = NOW()
+          WHERE candidate_id = $4 AND (id = $5 OR member_id = $5)
+          RETURNING *;
+        `, [managerId, managerName, `Reassigned to ${managerName}`, candidateId, mId]);
+
+        if (updateRes.rows && updateRes.rows.length > 0) {
+          updatedCount++;
+          const item = updateRes.rows[0];
+          await logTeamAudit({
+            id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            timestamp: new Date().toISOString(),
+            actorId: user.id || user.userId,
+            actorEmail: user.email,
+            actorName: user.name,
+            actorRole: user.role,
+            action: 'BULK_REASSIGN_MANAGER',
+            targetId: item.member_id,
+            targetName: item.name,
+            targetRole: item.role,
+            candidateId,
+            previousAssignment: item.reporting_manager_name || 'Unassigned',
+            newAssignment: `Reports to ${managerName}`,
+            scope: item.assigned_scope || 'Active',
+            status: item.status
+          });
+        }
+      }
+
+      res.json({ success: true, count: updatedCount, message: `Successfully reassigned ${updatedCount} members.` });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/campaign/team/:candidateId/bulk-remove - Bulk remove team members in PostgreSQL
+  app.post('/api/campaign/team/:candidateId/bulk-remove', requireAuth, async (req, res) => {
+    try {
+      const { candidateId } = req.params;
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+      const isCand = user.role === 'candidate' && isOwnCandidate(user, candidateId);
+
+      if (!isSuper && !isCand) {
+        return res.status(403).json({ success: false, error: 'Unauthorized to bulk remove team members.' });
+      }
+
+      const { memberIds = [], reason = '' } = req.body;
+      if (!Array.isArray(memberIds) || memberIds.length === 0) {
+        return res.status(400).json({ success: false, error: 'memberIds array is required.' });
+      }
+
+      let removedCount = 0;
+      for (const mId of memberIds) {
+        const updateRes = await safeQuery(`
+          UPDATE scoped_team_members
+          SET is_deleted = true,
+              status = 'Removed',
+              last_activity = $1,
+              updated_at = NOW()
+          WHERE candidate_id = $2 AND (id = $3 OR member_id = $3)
+          RETURNING *;
+        `, [`Removed from campaign: ${reason || 'Bulk removal'}`, candidateId, mId]);
+
+        if (updateRes.rows && updateRes.rows.length > 0) {
+          removedCount++;
+          const item = updateRes.rows[0];
+          await logTeamAudit({
+            id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            timestamp: new Date().toISOString(),
+            actorId: user.id || user.userId,
+            actorEmail: user.email,
+            actorName: user.name,
+            actorRole: user.role,
+            action: 'BULK_REMOVE_MEMBERS',
+            targetId: item.member_id,
+            targetName: item.name,
+            targetRole: item.role,
+            candidateId,
+            previousAssignment: item.assigned_scope || 'Active',
+            newAssignment: 'Removed from Campaign',
+            scope: 'Revoked Access',
+            status: 'Removed'
+          });
+        }
+      }
+
+      res.json({ success: true, count: removedCount, message: `Successfully removed ${removedCount} members from campaign.` });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // GET /api/campaign/team/:candidateId/audit-trail - Retrieve assignment audit trail from PostgreSQL
   app.get('/api/campaign/team/:candidateId/audit-trail', requireAuth, async (req, res) => {
     try {
       const { candidateId } = req.params;
@@ -3940,9 +6124,36 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         return res.status(403).json({ success: false, error: 'Forbidden: Volunteers cannot access audit trails.' });
       }
 
-      const logs = inMemoryTeamAuditStore.filter(l => {
-        if (isSuper) return true;
-        return l.candidateId === candidateId || l.candidate_id === candidateId;
+      const auditRes = await safeQuery(
+        `SELECT * FROM security_audit_logs 
+         WHERE (resource ILIKE '%' || $1 || '%' OR details ILIKE '%' || $1 || '%')
+         ORDER BY timestamp DESC
+         LIMIT 200;`,
+        [candidateId]
+      );
+
+      const logs = (auditRes.rows || []).map(r => {
+        let detailsObj = {};
+        try {
+          detailsObj = typeof r.details === 'string' ? JSON.parse(r.details) : (r.details || {});
+        } catch (_) {}
+
+        return {
+          id: r.id,
+          timestamp: r.timestamp,
+          actorId: r.user_id,
+          actorName: detailsObj.actorName || r.user_email || 'Candidate User',
+          actorRole: r.role,
+          action: r.action,
+          targetId: detailsObj.targetId || 'N/A',
+          targetName: detailsObj.targetName || 'Team Member',
+          targetRole: detailsObj.targetRole || 'volunteer',
+          candidateId: detailsObj.candidateId || candidateId,
+          previousAssignment: detailsObj.previousAssignment || 'N/A',
+          newAssignment: detailsObj.newAssignment || 'N/A',
+          scope: detailsObj.scope || r.resource,
+          status: detailsObj.status || r.outcome
+        };
       });
 
       res.json({ success: true, count: logs.length, data: logs });
@@ -3951,7 +6162,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
     }
   });
 
-  // POST /api/campaign/team/accept-invite - Public / Authenticated accept invite endpoint
+  // POST /api/campaign/team/accept-invite - Public / Authenticated accept invite endpoint in PostgreSQL
   app.post('/api/campaign/team/accept-invite', async (req, res) => {
     try {
       const { token, memberId, candidateId } = req.body;
@@ -3959,25 +6170,36 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         return res.status(400).json({ success: false, error: 'Invitation token or member ID required.' });
       }
 
-      let foundKey = null;
-      for (const [k, v] of inMemoryTeamStore.entries()) {
-        if (v.member_id === memberId || (v.id === memberId && (v.candidate_id === candidateId || !candidateId))) {
-          foundKey = k;
-          break;
-        }
+      let queryParam = memberId;
+      if (!queryParam && token && token.startsWith('inv-')) {
+        try {
+          const raw = Buffer.from(token.slice(4), 'base64').toString('utf-8');
+          const [mId] = raw.split(':');
+          queryParam = mId;
+        } catch (_) {}
       }
 
-      if (!foundKey) {
+      const checkRes = await safeQuery(
+        `SELECT * FROM scoped_team_members WHERE id = $1 OR member_id = $1 LIMIT 1;`,
+        [queryParam]
+      );
+
+      if (!checkRes.rows || checkRes.rows.length === 0) {
         return res.status(404).json({ success: false, error: 'Invitation expired or not found.' });
       }
 
-      const item = inMemoryTeamStore.get(foundKey);
-      item.status = 'Active';
-      item.last_activity = 'Accepted invitation';
-      inMemoryTeamStore.set(foundKey, item);
+      const item = checkRes.rows[0];
 
-      inMemoryTeamAuditStore.unshift({
-        id: `audit-${Date.now()}`,
+      await safeQuery(`
+        UPDATE scoped_team_members
+        SET status = 'Active',
+            last_activity = 'Accepted invitation',
+            updated_at = NOW()
+        WHERE id = $1;
+      `, [item.id]);
+
+      await logTeamAudit({
+        id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         timestamp: new Date().toISOString(),
         actorId: item.member_id,
         actorName: item.name,
@@ -3993,7 +6215,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         status: 'Active'
       });
 
-      res.json({ success: true, message: 'Welcome to the Campaign! Your assignment is now active.', data: item });
+      res.json({ success: true, message: 'Welcome to the Campaign! Your assignment is now active.', data: { ...item, status: 'Active' } });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }

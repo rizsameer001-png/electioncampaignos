@@ -51,7 +51,7 @@ export const ReadinessEngine = () => {
       constituency: currentUser?.constituencyName || 'Varanasi',
       electionType: 'Assembly',
       budget: 2500000,
-      party: currentUser?.party || 'Independent / Progressive Front',
+      party: currentUser?.party || currentUser?.party_affiliation || 'Independent',
       socialMediaScore: 7,
       volunteerCount: 342,
       pastVictory: true,

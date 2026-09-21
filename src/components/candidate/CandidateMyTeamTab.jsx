@@ -33,6 +33,7 @@ import {
   Network,
   UploadCloud,
   ChevronDown,
+  ChevronUp,
   ChevronLeft,
   ChevronsLeft,
   ChevronsRight,
@@ -42,6 +43,7 @@ import {
 } from 'lucide-react';
 import {
   getCandidateTeam,
+  fetchCandidateTeamFromAPI,
   getTeamAuditTrail,
   addOrAssignCampaignManager,
   addOrAssignVolunteer,
@@ -65,9 +67,11 @@ import { AddTeamMemberModal } from './AddTeamMemberModal.jsx';
 import { EditMemberScopeModal } from './EditMemberScopeModal.jsx';
 import { ViewMemberDetailsModal } from './ViewMemberDetailsModal.jsx';
 import { TeamBulkImportExportModal } from './TeamBulkImportExportModal.jsx';
+import { BulkImportHistoryModal } from './BulkImportHistoryModal.jsx';
 import { ReassignManagerModal } from './ReassignManagerModal.jsx';
 import { TeamRoleDistributionWidget } from '../dashboard/widgets/TeamRoleDistributionWidget.jsx';
 import { TeamBulkActionFloatingBar } from './TeamBulkActionFloatingBar.jsx';
+import { TeamMemberManagementPanel } from './TeamMemberManagementPanel.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 
 /**
@@ -196,7 +200,7 @@ const PaginationControls = ({
 
 export const CandidateMyTeamTab = ({ candidate }) => {
   const { currentUser, role: userRole } = useAuth();
-  const candidateId = candidate?.id || candidate?.userId || 'usr-cand-1787300039192';
+  const candidateId = candidate?.id || candidate?.userId || currentUser?.candidateId || currentUser?.id || '';
 
   // Active Sub-Tab: 'managers' | 'volunteers' | 'hierarchy' | 'pending' | 'audit'
   const [subTab, setSubTab] = useState('managers');
@@ -231,6 +235,9 @@ export const CandidateMyTeamTab = ({ candidate }) => {
   const [inviteModalIsDirect, setInviteModalIsDirect] = useState(false);
 
   const [showBulkImportExportModal, setShowBulkImportExportModal] = useState(false);
+  const [showImportHistoryModal, setShowImportHistoryModal] = useState(false);
+  const [importHistoryRefreshTrigger, setImportHistoryRefreshTrigger] = useState(0);
+  const [panelActiveMode, setPanelActiveMode] = useState(null);
   const [selectedMemberForReassign, setSelectedMemberForReassign] = useState(null);
   const [selectedMemberForEdit, setSelectedMemberForEdit] = useState(null);
   const [selectedMemberForView, setSelectedMemberForView] = useState(null);
@@ -261,28 +268,18 @@ export const CandidateMyTeamTab = ({ candidate }) => {
   };
 
   // Load live data from service & API
-  const loadData = () => {
+  const loadData = async () => {
+    if (!candidateId) return;
     setIsLoading(true);
     try {
-      const team = getCandidateTeam(candidateId, currentUser);
-      const logs = getTeamAuditTrail(candidateId);
-      const tree = getReportingHierarchyTree(candidateId, candidate?.name);
-      setTeamData(team);
-      setAuditLogs(logs);
-      setHierarchyTree(tree);
-
-      // Also attempt background sync with backend REST endpoint
-      const token = localStorage.getItem('auth_token') || `jwt-candidate-${btoa(JSON.stringify({ userId: candidateId, role: 'candidate', candidateId }))}`;
-      fetch(`/api/campaign/team/${candidateId}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      })
-        .then(r => (r.ok ? r.json() : null))
-        .then(json => {
-          if (json && json.success && json.data) {
-            // merge or sync if needed
-          }
-        })
-        .catch(() => {});
+      const [team, logs, tree] = await Promise.all([
+        fetchCandidateTeamFromAPI(candidateId),
+        getTeamAuditTrail(candidateId),
+        getReportingHierarchyTree(candidateId)
+      ]);
+      if (team) setTeamData(team);
+      if (logs) setAuditLogs(logs);
+      if (tree) setHierarchyTree(tree);
     } catch (err) {
       console.warn('Could not refresh team data:', err);
     } finally {
@@ -302,16 +299,17 @@ export const CandidateMyTeamTab = ({ candidate }) => {
     };
   }, [candidateId]);
 
-  const showToast = (msg) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(''), 3500);
+  const showToast = (msg, type = 'success') => {
+    const text = typeof msg === 'string' ? msg : (msg?.text || msg?.message || JSON.stringify(msg));
+    setToastMsg({ text, type });
+    setTimeout(() => setToastMsg(null), 4000);
   };
 
   // Actor payload for operations
   const currentActor = {
     id: currentUser?.id || currentUser?.userId || candidateId,
     userId: currentUser?.userId || candidateId,
-    name: currentUser?.name || candidate?.name || 'Dr. Ananya Verma',
+    name: currentUser?.name || candidate?.name || 'Candidate',
     role: currentUser?.role || 'candidate'
   };
 
@@ -320,25 +318,27 @@ export const CandidateMyTeamTab = ({ candidate }) => {
     try {
       if (payload.role === 'campaign_manager') {
         const result = await addOrAssignCampaignManager(candidateId, payload, currentActor);
-        loadData();
+        await loadData();
         showToast(
           payload.isDirectAdd
-            ? `Campaign Manager ${payload.name} added & activated successfully!`
-            : `Official invitation sent to ${payload.email}!`
+            ? `Campaign Manager "${payload.name}" added & activated successfully!`
+            : `Official invitation sent to ${payload.email}!`,
+          'success'
         );
         return result;
       } else {
         const result = await addOrAssignVolunteer(candidateId, payload, currentActor);
-        loadData();
+        await loadData();
         showToast(
           payload.isDirectAdd
-            ? `Volunteer ${payload.name} assigned & activated successfully!`
-            : `Volunteer invitation dispatched to ${payload.email}!`
+            ? `Volunteer "${payload.name}" assigned & activated successfully!`
+            : `Volunteer invitation dispatched to ${payload.email}!`,
+          'success'
         );
         return result;
       }
     } catch (err) {
-      alert(err.message || 'Action failed');
+      showToast(err.message || 'Action failed', 'error');
       throw err;
     }
   };
@@ -347,10 +347,10 @@ export const CandidateMyTeamTab = ({ candidate }) => {
   const handleSaveScope = async (memberId, newScopeData) => {
     try {
       await updateTeamMemberScope(candidateId, memberId, newScopeData, currentActor);
-      loadData();
-      showToast('Operational scope successfully updated.');
+      await loadData();
+      showToast('Operational scope successfully updated.', 'success');
     } catch (err) {
-      alert(err.message || 'Failed to update scope');
+      showToast(err.message || 'Failed to update scope', 'error');
     }
   };
 
@@ -358,36 +358,32 @@ export const CandidateMyTeamTab = ({ candidate }) => {
   const handleApprove = async (member) => {
     try {
       await approveTeamMember(candidateId, member.id || member.memberId, currentActor);
-      loadData();
-      showToast(`Approved ${member.name}. Granted Active Campaign Access.`);
+      await loadData();
+      showToast(`Approved ${member.name || 'member'}. Granted Active Campaign Access.`, 'success');
     } catch (err) {
-      alert(err.message || 'Approval failed');
+      showToast(err.message || 'Approval failed', 'error');
     }
   };
 
   // Handle Reject
   const handleReject = async (member) => {
-    const reason = window.prompt(`Enter reason for declining ${member.name}:`, 'Scope requirements full');
-    if (reason === null) return;
     try {
-      await rejectTeamMember(candidateId, member.id || member.memberId, reason, currentActor);
-      loadData();
-      showToast(`Rejected request for ${member.name}.`);
+      await rejectTeamMember(candidateId, member.id || member.memberId, 'Declined by campaign authority', currentActor);
+      await loadData();
+      showToast(`Rejected request for ${member.name || 'member'}.`, 'success');
     } catch (err) {
-      alert(err.message || 'Rejection failed');
+      showToast(err.message || 'Rejection failed', 'error');
     }
   };
 
   // Handle Suspend
   const handleSuspend = async (member) => {
-    const reason = window.prompt(`Reason for suspending ${member.name}:`, 'Temporary campaign realignment');
-    if (reason === null) return;
     try {
-      await suspendTeamMember(candidateId, member.id || member.memberId, reason, currentActor);
-      loadData();
-      showToast(`Suspended ${member.name}. Operational access held.`);
+      await suspendTeamMember(candidateId, member.id || member.memberId, 'Suspended by campaign command', currentActor);
+      await loadData();
+      showToast(`Suspended ${member.name || 'member'}. Operational access held.`, 'success');
     } catch (err) {
-      alert(err.message || 'Suspension failed');
+      showToast(err.message || 'Suspension failed', 'error');
     }
   };
 
@@ -395,10 +391,10 @@ export const CandidateMyTeamTab = ({ candidate }) => {
   const handleReactivate = async (member) => {
     try {
       await reactivateTeamMember(candidateId, member.id || member.memberId, currentActor);
-      loadData();
-      showToast(`Reactivated ${member.name}. Operational access restored.`);
+      await loadData();
+      showToast(`Reactivated ${member.name || 'member'}. Operational access restored.`, 'success');
     } catch (err) {
-      alert(err.message || 'Reactivation failed');
+      showToast(err.message || 'Reactivation failed', 'error');
     }
   };
 
@@ -406,10 +402,10 @@ export const CandidateMyTeamTab = ({ candidate }) => {
   const handleRemove = async (member) => {
     try {
       await removeTeamMember(candidateId, member.id || member.memberId, currentActor);
-      loadData();
-      showToast(`Removed ${member.name} from campaign team.`);
+      await loadData();
+      showToast(`Removed ${member.name || 'member'} from campaign team.`, 'success');
     } catch (err) {
-      alert(err.message || 'Removal failed');
+      showToast(err.message || 'Removal failed', 'error');
     }
   };
 
@@ -486,63 +482,58 @@ export const CandidateMyTeamTab = ({ candidate }) => {
 
   // Handle Quick Status Update (Active, Inactive, On-Leave, Suspended)
   const handleUpdateStatus = async (member, newStatus) => {
-    if (member.status === newStatus) return;
-    const reason = window.prompt(
-      `Update status of ${member.name} to "${newStatus}". Enter optional note / leave reason:`,
-      newStatus === 'On-Leave' ? 'Temporary medical/personal leave' : ''
-    );
-    if (reason === null) return;
+    if ((member.status || '').toLowerCase() === (newStatus || '').toLowerCase()) return;
     try {
-      await updateTeamMemberStatus(candidateId, member.id || member.memberId, newStatus, reason, currentActor);
-      loadData();
-      showToast(`Updated ${member.name} status to "${newStatus}"`);
+      await updateTeamMemberStatus(candidateId, member.id || member.memberId, newStatus, `Status updated to ${newStatus}`, currentActor);
+      await loadData();
+      showToast(`Updated ${member.name || 'member'} status to "${newStatus}"`, 'success');
     } catch (err) {
-      alert(err.message || 'Status update failed');
+      showToast(err.message || 'Status update failed', 'error');
     }
   };
 
   // Bulk Handlers
   const handleBulkStatusUpdate = async (memberIds, newStatus, reason) => {
     try {
-      const res = bulkUpdateTeamMembersStatus(candidateId, memberIds, newStatus, reason, currentActor);
-      loadData();
+      const res = await bulkUpdateTeamMembersStatus(candidateId, memberIds, newStatus, reason, currentActor);
+      await loadData();
       setSelectedMemberIds([]);
-      showToast(`Updated status to "${newStatus}" for ${res.updatedCount || memberIds.length} members`);
+      showToast(`Updated status to "${newStatus}" for ${res?.updatedCount || memberIds.length} members`, 'success');
     } catch (err) {
-      alert(err.message || 'Bulk status update failed');
+      showToast(err.message || 'Bulk status update failed', 'error');
     }
   };
 
   const handleBulkRoleUpdate = async (memberIds, newRole, newDesignation, options) => {
     try {
-      const res = bulkUpdateTeamMembersRole(candidateId, memberIds, newRole, newDesignation, options, currentActor);
-      loadData();
+      const res = await bulkUpdateTeamMembersRole(candidateId, memberIds, newRole, newDesignation, options, currentActor);
+      await loadData();
       setSelectedMemberIds([]);
-      showToast(`Updated role to "${newDesignation || newRole}" for ${res.updatedCount || memberIds.length} members`);
+      showToast(`Updated role to "${newDesignation || newRole}" for ${res?.updatedCount || memberIds.length} members`, 'success');
     } catch (err) {
-      alert(err.message || 'Bulk role update failed');
+      showToast(err.message || 'Bulk role update failed', 'error');
     }
   };
 
   const handleBulkReassignManager = async (memberIds, managerId, managerName) => {
     try {
-      const res = bulkReassignTeamMembersManager(candidateId, memberIds, managerId, managerName, currentActor);
-      loadData();
+      const res = await bulkReassignTeamMembersManager(candidateId, memberIds, managerId, managerName, currentActor);
+      await loadData();
       setSelectedMemberIds([]);
-      showToast(`Reassigned ${res.updatedCount || memberIds.length} members to report to ${managerName}`);
+      showToast(`Reassigned ${res?.updatedCount || memberIds.length} members to report to ${managerName}`, 'success');
     } catch (err) {
-      alert(err.message || 'Bulk reassign failed');
+      showToast(err.message || 'Bulk reassign failed', 'error');
     }
   };
 
   const handleBulkRemove = async (memberIds, reason) => {
     try {
-      const res = bulkRemoveTeamMembers(candidateId, memberIds, reason, currentActor);
-      loadData();
+      const res = await bulkRemoveTeamMembers(candidateId, memberIds, reason, currentActor);
+      await loadData();
       setSelectedMemberIds([]);
-      showToast(`Removed ${res.removedCount || memberIds.length} members from campaign roster`);
+      showToast(`Removed ${res?.removedCount || memberIds.length} members from campaign roster`, 'success');
     } catch (err) {
-      alert(err.message || 'Bulk removal failed');
+      showToast(err.message || 'Bulk removal failed', 'error');
     }
   };
 
@@ -642,11 +633,136 @@ export const CandidateMyTeamTab = ({ candidate }) => {
     <div className="space-y-6">
       {/* Toast Notification */}
       {toastMsg && (
-        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white px-5 py-3 rounded-2xl shadow-2xl border border-slate-700 flex items-center space-x-3 text-xs font-semibold animate-fade-in">
-          <CheckCircle className="w-4 h-4 text-emerald-400" />
-          <span>{toastMsg}</span>
+        <div className={`fixed bottom-6 right-6 z-50 text-white px-5 py-3 rounded-2xl shadow-2xl border flex items-center space-x-3 text-xs font-semibold animate-fade-in ${
+          (typeof toastMsg === 'object' && toastMsg?.type === 'error')
+            ? 'bg-rose-900 border-rose-700 text-rose-100 shadow-rose-900/40'
+            : 'bg-slate-900 border-slate-700 text-slate-100 shadow-slate-900/40'
+        }`}>
+          {(typeof toastMsg === 'object' && toastMsg?.type === 'error') ? (
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+          ) : (
+            <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+          )}
+          <span>{typeof toastMsg === 'string' ? toastMsg : (toastMsg?.text || toastMsg?.message)}</span>
         </div>
       )}
+
+      {/* ========================================================= */}
+      {/* 1. TOP ACTION BAR - Immediately visible without scrolling */}
+      {/* ========================================================= */}
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 transition-all">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5">
+          {/* Header & Authority Context */}
+          <div className="flex items-center space-x-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 via-indigo-600 to-slate-900 text-white flex items-center justify-center shrink-0 shadow-sm">
+              <Users className="w-5 h-5 text-blue-100" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center space-x-2 flex-wrap">
+                <h2 className="text-sm font-black text-slate-900 tracking-tight">Campaign Team Actions</h2>
+                <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-extrabold border border-blue-200/70">
+                  <ShieldCheck className="w-3 h-3 text-blue-600" />
+                  <span>{candidate?.constituencyName || 'Constituency'} Authority</span>
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                Primary roster operations for <span className="font-bold text-slate-700">{candidate?.name || 'Candidate'}</span>. Quick-access onboarding and roster management.
+              </p>
+            </div>
+          </div>
+
+          {/* The 4 Primary Actions in exact requested order */}
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+            {/* 1. + Add Team Member Directly */}
+            <button
+              type="button"
+              id="top-bar-add-member"
+              onClick={() => setPanelActiveMode(prev => prev === 'add' ? null : 'add')}
+              className={`flex items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-black transition-all shadow-xs cursor-pointer ${
+                panelActiveMode === 'add'
+                  ? 'bg-emerald-600 text-white shadow-emerald-600/30 ring-2 ring-emerald-500 ring-offset-1'
+                  : 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-emerald-900/20'
+              }`}
+            >
+              <CheckSquare className="w-4 h-4 text-emerald-100" />
+              <span className="whitespace-nowrap">+ Add Team Member Directly</span>
+              {panelActiveMode === 'add' ? <ChevronUp className="w-3.5 h-3.5 ml-0.5" /> : <ChevronDown className="w-3.5 h-3.5 ml-0.5" />}
+            </button>
+
+            {/* 2. Import / Export (CSV/XLSX) */}
+            <button
+              type="button"
+              id="top-bar-import-export"
+              onClick={() => setPanelActiveMode(prev => prev === 'import_export' ? null : 'import_export')}
+              className={`flex items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer ${
+                panelActiveMode === 'import_export'
+                  ? 'bg-amber-600 text-white shadow-amber-600/30 ring-2 ring-amber-500 ring-offset-1'
+                  : 'bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white shadow-amber-900/20'
+              }`}
+            >
+              <FileSpreadsheet className="w-4 h-4 text-amber-100" />
+              <span className="whitespace-nowrap">Import / Export (CSV/XLSX)</span>
+              {panelActiveMode === 'import_export' ? <ChevronUp className="w-3.5 h-3.5 ml-0.5" /> : <ChevronDown className="w-3.5 h-3.5 ml-0.5" />}
+            </button>
+
+            {/* 3. + Manager */}
+            <button
+              type="button"
+              id="top-bar-add-manager"
+              onClick={() => setPanelActiveMode(prev => prev === 'manager' ? null : 'manager')}
+              className={`flex items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer ${
+                panelActiveMode === 'manager'
+                  ? 'bg-blue-700 text-white shadow-blue-700/30 ring-2 ring-blue-500 ring-offset-1'
+                  : 'bg-blue-600 hover:bg-blue-500 text-white'
+              }`}
+            >
+              <UserPlus className="w-4 h-4 text-blue-100" />
+              <span className="whitespace-nowrap">+ Manager</span>
+              {panelActiveMode === 'manager' ? <ChevronUp className="w-3.5 h-3.5 ml-0.5" /> : <ChevronDown className="w-3.5 h-3.5 ml-0.5" />}
+            </button>
+
+            {/* 4. Invite */}
+            <button
+              type="button"
+              id="top-bar-invite"
+              onClick={() => setPanelActiveMode(prev => prev === 'invite' ? null : 'invite')}
+              className={`flex items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer ${
+                panelActiveMode === 'invite'
+                  ? 'bg-indigo-700 text-white shadow-indigo-700/30 ring-2 ring-indigo-500 ring-offset-1'
+                  : 'bg-slate-800 hover:bg-slate-700 text-white border border-slate-700'
+              }`}
+            >
+              <Send className="w-4 h-4 text-indigo-300" />
+              <span className="whitespace-nowrap">Invite</span>
+              {panelActiveMode === 'invite' ? <ChevronUp className="w-3.5 h-3.5 ml-0.5" /> : <ChevronDown className="w-3.5 h-3.5 ml-0.5" />}
+            </button>
+
+            {/* 5. Import History & Reports */}
+            <button
+              type="button"
+              id="top-bar-import-history"
+              onClick={() => setShowImportHistoryModal(true)}
+              className="flex items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer bg-slate-900 hover:bg-slate-800 text-white border border-slate-700 shadow-md"
+              title="View detailed bulk import transaction history & status reports"
+            >
+              <History className="w-4 h-4 text-amber-400" />
+              <span className="whitespace-nowrap">Import History & Reports</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Centralized Team Member Management Forms (Expands directly below Top Action Bar when active) */}
+      <TeamMemberManagementPanel
+        candidate={candidate}
+        teamData={teamData}
+        onRefresh={loadData}
+        showToast={showToast}
+        activeMode={panelActiveMode}
+        setActiveMode={setPanelActiveMode}
+        hideHeader={true}
+        onOpenHistoryModal={() => setShowImportHistoryModal(true)}
+      />
 
       {/* Top Banner / Metrics Overview */}
       <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-blue-950 rounded-2xl p-6 text-white shadow-xl border border-slate-800">
@@ -664,51 +780,12 @@ export const CandidateMyTeamTab = ({ candidate }) => {
             </p>
           </div>
 
-          {/* Quick Action Buttons */}
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => {
-                setInviteModalRole('volunteer');
-                setInviteModalIsDirect(true);
-                setShowInviteModal(true);
-              }}
-              className="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-black shadow-lg shadow-emerald-900/30 transition-all cursor-pointer"
-            >
-              <CheckSquare className="w-4 h-4 text-emerald-100" />
-              <span>+ Add Team Member Directly</span>
-            </button>
-
-            <button
-              onClick={() => setShowBulkImportExportModal(true)}
-              className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white text-xs font-bold shadow-sm transition-all cursor-pointer"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-white" />
-              <span>Import / Export (CSV/XLSX)</span>
-            </button>
-
-            <button
-              onClick={() => {
-                setInviteModalRole('campaign_manager');
-                setInviteModalIsDirect(true);
-                setShowInviteModal(true);
-              }}
-              className="flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-blue-600/90 hover:bg-blue-600 text-white text-xs font-bold shadow transition-colors"
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>+ Manager</span>
-            </button>
-
-            <button
-              onClick={() => {
-                setInviteModalRole('volunteer');
-                setInviteModalIsDirect(false);
-                setShowInviteModal(true);
-              }}
-              className="flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold border border-white/20 transition-colors"
-            >
-              <Send className="w-3.5 h-3.5 text-blue-300" />
-              <span>Invite</span>
-            </button>
+          {/* PostgreSQL Command Status Badge */}
+          <div className="flex items-center space-x-2">
+            <span className="px-3 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-300 text-xs font-extrabold border border-emerald-500/30 flex items-center gap-2 shadow-inner">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+              <span>PostgreSQL Cadre Registry Active</span>
+            </span>
           </div>
         </div>
 
@@ -954,12 +1031,13 @@ export const CandidateMyTeamTab = ({ candidate }) => {
                         <td className="py-3.5 px-4">
                           <div className="flex items-center space-x-3">
                             <img
-                              src={m.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(m.name)}`}
-                              alt={m.name}
+                              src={m.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(m.name || m.fullName || 'Manager')}`}
+                              alt={m.name || 'Manager'}
+                              referrerPolicy="no-referrer"
                               className="w-9 h-9 rounded-xl object-cover border border-slate-200 shrink-0"
                             />
                             <div>
-                              <div className="font-bold text-slate-900">{m.name}</div>
+                              <div className="font-bold text-slate-900">{m.name || m.fullName || 'Campaign Manager'}</div>
                               <div className="text-[11px] text-slate-400 font-mono">ID: {m.memberId || m.id}</div>
                             </div>
                           </div>
@@ -1167,12 +1245,13 @@ export const CandidateMyTeamTab = ({ candidate }) => {
                         <td className="py-3.5 px-4">
                           <div className="flex items-center space-x-3">
                             <img
-                              src={v.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(v.name)}`}
-                              alt={v.name}
+                              src={v.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(v.name || v.fullName || 'Volunteer')}`}
+                              alt={v.name || 'Volunteer'}
+                              referrerPolicy="no-referrer"
                               className="w-9 h-9 rounded-xl object-cover border border-slate-200 shrink-0"
                             />
                             <div>
-                              <div className="font-bold text-slate-900">{v.name}</div>
+                              <div className="font-bold text-slate-900">{v.name || v.fullName || 'Field Volunteer'}</div>
                               <div className="text-[11px] text-slate-400 font-mono">ID: {v.memberId || v.id}</div>
                             </div>
                           </div>
@@ -1834,14 +1913,26 @@ export const CandidateMyTeamTab = ({ candidate }) => {
         currentTeam={teamData.all || []}
         teamMembers={teamData.all || []}
         currentActor={currentActor}
+        onOpenHistoryModal={() => setShowImportHistoryModal(true)}
         onSuccess={() => {
           loadData();
+          setImportHistoryRefreshTrigger(prev => prev + 1);
           showToast('Team roster updated successfully!');
         }}
         onImportSuccess={() => {
           loadData();
+          setImportHistoryRefreshTrigger(prev => prev + 1);
           showToast('Team roster updated successfully!');
         }}
+      />
+
+      {/* Bulk Import History & Status Reports Modal */}
+      <BulkImportHistoryModal
+        isOpen={showImportHistoryModal}
+        onClose={() => setShowImportHistoryModal(false)}
+        candidateId={candidateId}
+        candidateName={candidate?.name || 'Dr. Ananya Verma'}
+        refreshTrigger={importHistoryRefreshTrigger}
       />
 
       {/* Reassign Reporting Line Modal */}

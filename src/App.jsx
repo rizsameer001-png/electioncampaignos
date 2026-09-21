@@ -84,6 +84,7 @@ import {
 /* Sub-view: AI Tools Hub                                                     */
 /* -------------------------------------------------------------------------- */
 const AiHubView = () => {
+  const { currentUser } = useAuth();
   const [activeTool, setActiveTool] = useState('speech');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
@@ -97,10 +98,10 @@ const AiHubView = () => {
   const [tone, setTone] = useState('Inspirational & High Energy');
   const [language, setLanguage] = useState('Hinglish (Hindi + English)');
   const [duration, setDuration] = useState('5 Minutes');
-  const [constituency, setConstituency] = useState('Varanasi');
+  const [constituency, setConstituency] = useState(currentUser?.constituency || currentUser?.constituencyName || 'Varanasi');
 
   // Manifesto form state
-  const [party, setParty] = useState('Independent / Progressive Front');
+  const [party, setParty] = useState(currentUser?.party || currentUser?.party_affiliation || 'Independent');
   const [focusAreas, setFocusAreas] = useState(['Youth Jobs', 'Infrastructure', 'Artisan Welfare']);
 
   // Social post state

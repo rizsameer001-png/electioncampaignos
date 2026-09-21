@@ -41,9 +41,11 @@ import {
   checkMobileUniqueness,
   validateContactAndUniqueness
 } from '../../utils/validationUtils.js';
+import SymbolUploadPicker from '../common/SymbolUploadPicker.jsx';
+import { DEFAULT_INDEPENDENT_SYMBOL } from '../../data/eciSymbols.js';
 
 export const CandidateOnboardingForm = ({
-  initialElectionType = 'Vidhan Sabha (Assembly)',
+  initialElectionType = '',
   initialTier = 'Premium',
   onClose,
   onSuccess
@@ -57,17 +59,17 @@ export const CandidateOnboardingForm = ({
   const [contactErrors, setContactErrors] = useState({});
   const [submissionError, setSubmissionError] = useState('');
 
-  // Normalize initial election type
+  // Normalize initial election type without hardcoded fallback
   const normalizeInitialType = (val) => {
-    if (!val) return 'Vidhan Sabha (Assembly)';
-    const str = val.toLowerCase();
-    if (str.includes('lok') || str.includes('parliament')) return 'Lok Sabha (Parliament)';
-    if (str.includes('muni') || str.includes('ward') || str.includes('corporation')) return 'Municipal / Ward';
-    if (str.includes('panchayat') || str.includes('zilla') || str.includes('gram')) return 'Panchayat / Zilla Parishad';
-    return 'Vidhan Sabha (Assembly)';
+    if (!val) return '';
+    return val;
   };
 
   // Master Data Cache & Dynamic Options
+  const [electionTypesList, setElectionTypesList] = useState([]);
+  const [isLoadingElectionTypes, setIsLoadingElectionTypes] = useState(false);
+  const [electionTypesError, setElectionTypesError] = useState(null);
+
   const [statesList, setStatesList] = useState([]);
   const [districtsList, setDistrictsList] = useState([]);
   const [pcsList, setPcsList] = useState([]);
@@ -122,9 +124,9 @@ export const CandidateOnboardingForm = ({
     partyId: '',
     partyName: '',
     partyCode: '',
-    independentSymbolChoice: '',
-    independentSymbolName: '',
-    independentSymbolLogo: '',
+    independentSymbolChoice: DEFAULT_INDEPENDENT_SYMBOL.name,
+    independentSymbolName: DEFAULT_INDEPENDENT_SYMBOL.name,
+    independentSymbolLogo: DEFAULT_INDEPENDENT_SYMBOL.symbolUrl,
 
     candidateType: 'Challenger', // Incumbent, Challenger, First-timer
     budgetRange: initialTier === 'Basic' ? '₹ 5L - 25L' : initialTier === 'War Room' ? '₹ 1Cr+' : '₹ 25L - 1Cr',
@@ -141,21 +143,37 @@ export const CandidateOnboardingForm = ({
     specialNotes: 'Require immediate booth mapping and multi-lingual AI speech generation for rallies.'
   });
 
-  // Load States & Parties on mount
+  // Load States, Parties, and Election Types from Universal Electoral Geography Hub on mount
   useEffect(() => {
     let isMounted = true;
     async function loadInitialMasters() {
+      setIsLoadingElectionTypes(true);
+      setElectionTypesError(null);
       try {
-        const [statesRes, partiesRes] = await Promise.allSettled([
+        const [statesRes, partiesRes, typesRes] = await Promise.allSettled([
           electoralHubService.getStates(),
-          electoralHubService.getParties()
+          electoralHubService.getParties(),
+          electoralHubService.getElectionTypes()
         ]);
 
         if (isMounted) {
+          if (typesRes.status === 'fulfilled' && typesRes.value?.success && Array.isArray(typesRes.value.data) && typesRes.value.data.length > 0) {
+            setElectionTypesList(typesRes.value.data);
+            setFormData(prev => {
+              if (!prev.electionType && typesRes.value.data[0]) {
+                const first = typesRes.value.data[0];
+                return { ...prev, electionType: first.id || first.name || first.label };
+              }
+              return prev;
+            });
+          } else {
+            setElectionTypesList([]);
+            setElectionTypesError('Unable to load election types: Universal Electoral Geography Hub data unavailable.');
+          }
+
           if (statesRes.status === 'fulfilled' && statesRes.value?.data) {
             const states = statesRes.value.data;
             setStatesList(states);
-            // Default to Bihar or UP or first state if available
             const defaultState = states.find(s => s.name === 'Bihar') || states.find(s => s.name === 'Uttar Pradesh') || states[0];
             if (defaultState) {
               setFormData(prev => ({
@@ -172,12 +190,42 @@ export const CandidateOnboardingForm = ({
         }
       } catch (err) {
         console.warn('Initial master data load warning:', err);
+        if (isMounted) {
+          setElectionTypesError('Unable to load election types: Failed to connect to Universal Electoral Geography Hub.');
+        }
+      } finally {
+        if (isMounted) setIsLoadingElectionTypes(false);
       }
     }
 
     loadInitialMasters();
     return () => { isMounted = false; };
   }, []);
+
+  const handleRetryElectionTypes = async () => {
+    setIsLoadingElectionTypes(true);
+    setElectionTypesError(null);
+    try {
+      const res = await electoralHubService.getElectionTypes();
+      if (res && res.success && Array.isArray(res.data) && res.data.length > 0) {
+        setElectionTypesList(res.data);
+        setFormData(prev => {
+          if (!prev.electionType && res.data[0]) {
+            const first = res.data[0];
+            return { ...prev, electionType: first.id || first.name || first.label };
+          }
+          return prev;
+        });
+      } else {
+        setElectionTypesList([]);
+        setElectionTypesError('Unable to load election types: Hub table returned empty dataset.');
+      }
+    } catch (err) {
+      setElectionTypesError('Unable to load election types: Network error connecting to Hub.');
+    } finally {
+      setIsLoadingElectionTypes(false);
+    }
+  };
 
   // Fetch subordinate geography when state, electionType, district, municipalBody, or block changes
   useEffect(() => {
@@ -188,8 +236,9 @@ export const CandidateOnboardingForm = ({
 
       try {
         const { electionType, stateId, districtId, municipalBodyId, municipalBodyType, blockId, localBodyTier } = formData;
+        const lowerType = (electionType || '').toLowerCase();
 
-        if (electionType === 'Lok Sabha (Parliament)') {
+        if (lowerType.includes('lok') || lowerType.includes('parliament')) {
           const pcsRes = await electoralHubService.getPCs(stateId).catch(() => ({ data: [] }));
           if (isMounted && pcsRes?.data) {
             setPcsList(pcsRes.data);
@@ -201,7 +250,7 @@ export const CandidateOnboardingForm = ({
               }));
             }
           }
-        } else if (electionType === 'Vidhan Sabha (Assembly)') {
+        } else if (lowerType.includes('vidhan') || lowerType.includes('assembly')) {
           const acsRes = await electoralHubService.getACs({ stateId }).catch(() => ({ data: [] }));
           if (isMounted && acsRes?.data) {
             setAcsList(acsRes.data);
@@ -213,7 +262,7 @@ export const CandidateOnboardingForm = ({
               }));
             }
           }
-        } else if (electionType === 'Municipal / Ward') {
+        } else if (lowerType.includes('muni') || lowerType.includes('ward') || lowerType.includes('corporation')) {
           // 1. Fetch Districts
           const distRes = await electoralHubService.getDistricts(stateId).catch(() => ({ data: [] }));
           if (isMounted && distRes?.data) {
@@ -241,7 +290,7 @@ export const CandidateOnboardingForm = ({
               }
             }
           }
-        } else if (electionType === 'Panchayat / Zilla Parishad') {
+        } else if (lowerType.includes('panchayat') || lowerType.includes('zilla') || lowerType.includes('gram') || lowerType.includes('block')) {
           // 1. Fetch Districts
           const distRes = await electoralHubService.getDistricts(stateId).catch(() => ({ data: [] }));
           if (isMounted && distRes?.data) {
@@ -589,10 +638,42 @@ export const CandidateOnboardingForm = ({
       // Affiliation
       affiliationType: formData.affiliationType,
       partyId: formData.partyId,
-      party: derivedAffiliationLabel,
+      party: formData.affiliationType === 'independent' ? 'Independent' : (formData.partyName || derivedAffiliationLabel),
+      partyName: formData.affiliationType === 'independent' ? 'Independent' : (formData.partyName || derivedAffiliationLabel),
       partyCode: formData.partyCode,
       isIndependent: formData.affiliationType === 'independent',
-      symbol: formData.affiliationType === 'independent' ? formData.independentSymbolChoice : '',
+      symbol: formData.affiliationType === 'independent' 
+        ? (formData.independentSymbolChoice || formData.independentSymbolName || 'Free Symbol')
+        : (formData.partySymbolName || 'Party Symbol'),
+      symbolName: formData.affiliationType === 'independent' 
+        ? (formData.independentSymbolChoice || formData.independentSymbolName || 'Free Symbol')
+        : (formData.partySymbolName || 'Party Symbol'),
+      symbolUrl: formData.affiliationType === 'independent'
+        ? (formData.independentSymbolLogo || '')
+        : (formData.partySymbolUrl || ''),
+      independentSymbolName: formData.independentSymbolName || formData.independentSymbolChoice || '',
+      independentSymbolLogo: formData.independentSymbolLogo || '',
+      submittedDocuments: uploadedAsset ? [{ name: uploadedAsset.name, sizeKb: uploadedAsset.sizeKb, type: uploadedAsset.type }] : [],
+      dossierData: {
+        notes: formData.specialNotes || '',
+        mainIssue: formData.mainIssue || '',
+        opponent: formData.opponent || '',
+        budgetRange: formData.budgetRange || '',
+        candidateType: formData.candidateType || '',
+        volunteerCount: formData.volunteerCount || '',
+        socialMediaPresence: formData.socialMediaPresence || '',
+        selectedServices: formData.selectedServices || [],
+        geography: {
+          state: formData.stateName,
+          pc: formData.parliamentaryConstituencyName,
+          ac: formData.assemblyConstituencyName,
+          district: formData.districtName,
+          municipalBody: formData.municipalBodyName,
+          ward: formData.wardName,
+          block: formData.blockName,
+          localBody: formData.localBodyName
+        }
+      },
 
       candidateType: formData.candidateType,
       budgetRange: formData.budgetRange,
@@ -973,37 +1054,82 @@ export const CandidateOnboardingForm = ({
                   )}
                 </div>
 
-                {/* 1. Election Type Selector */}
+                {/* 1. Election Type Selector (Universal Electoral Geography Hub ONLY) */}
                 <div>
-                  <label className="block font-bold text-slate-800 mb-1 text-[11px]">
-                    1. Election Type *
-                  </label>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                    {[
-                      { id: 'Lok Sabha (Parliament)', label: 'Lok Sabha', sub: 'Parliament', icon: '🏛️' },
-                      { id: 'Vidhan Sabha (Assembly)', label: 'Vidhan Sabha', sub: 'Assembly', icon: '🏛️' },
-                      { id: 'Municipal / Ward', label: 'Municipal', sub: 'Ward / Nigam', icon: '🏙️' },
-                      { id: 'Panchayat / Zilla Parishad', label: 'Panchayat', sub: 'Zilla / Samiti', icon: '🌾' }
-                    ].map((t) => {
-                      const isSelected = formData.electionType === t.id;
-                      return (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => handleElectionTypeChange(t.id)}
-                          className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
-                            isSelected
-                              ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          <div className="text-base">{t.icon}</div>
-                          <div className="font-extrabold text-xs leading-tight">{t.label}</div>
-                          <div className={`text-[10px] ${isSelected ? 'text-blue-100' : 'text-slate-500'}`}>{t.sub}</div>
-                        </button>
-                      );
-                    })}
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block font-bold text-slate-800 text-[11px]">
+                      1. Election Type * (Source: Universal Electoral Geography Hub)
+                    </label>
+                    {isLoadingElectionTypes && (
+                      <span className="text-[10px] text-blue-600 flex items-center space-x-1 font-semibold">
+                        <Clock className="w-3 h-3 animate-spin" />
+                        <span>Syncing Hub Election Types...</span>
+                      </span>
+                    )}
                   </div>
+
+                  {electionTypesError ? (
+                    <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs flex items-center justify-between">
+                      <div className="flex items-center space-x-2">
+                        <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                        <span className="font-semibold">{electionTypesError}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleRetryElectionTypes}
+                        className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-lg text-[10px] cursor-pointer shadow-xs shrink-0 ml-2"
+                      >
+                        Retry Hub
+                      </button>
+                    </div>
+                  ) : electionTypesList.length === 0 && !isLoadingElectionTypes ? (
+                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-xs flex items-center justify-between">
+                      <div className="flex items-center space-x-2">
+                        <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                        <span className="font-semibold">Unable to load election types: No records found in Universal Electoral Geography Hub.</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleRetryElectionTypes}
+                        className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-[10px] cursor-pointer shadow-xs shrink-0 ml-2"
+                      >
+                        Refresh Hub
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                      {electionTypesList.map((t) => {
+                        const itemVal = t.id || t.name || t.label;
+                        const displayLabel = t.label || t.name || t.id;
+                        const displaySub = t.tier || t.scope || t.code || '';
+                        const isSelected = formData.electionType === itemVal || formData.electionType === t.id || formData.electionType === t.name;
+
+                        let icon = '🏛️';
+                        const lower = (displayLabel + ' ' + (t.code || '')).toLowerCase();
+                        if (lower.includes('muni') || lower.includes('ward')) icon = '🏙️';
+                        else if (lower.includes('panchayat') || lower.includes('zilla')) icon = '🌾';
+
+                        return (
+                          <button
+                            key={t.id || t.code || itemVal}
+                            type="button"
+                            onClick={() => handleElectionTypeChange(itemVal)}
+                            className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
+                              isSelected
+                                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            <div className="text-base">{icon}</div>
+                            <div className="font-extrabold text-xs leading-tight">{displayLabel}</div>
+                            {displaySub && (
+                              <div className={`text-[10px] ${isSelected ? 'text-blue-100' : 'text-slate-500'}`}>{displaySub}</div>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 {/* 2. Dynamic Geography Container */}
@@ -1302,7 +1428,9 @@ export const CandidateOnboardingForm = ({
                               ...prev,
                               partyId: e.target.value,
                               partyName: p ? p.name : e.target.value,
-                              partyCode: p ? p.shortName || p.abbreviation : ''
+                              partyCode: p ? (p.shortName || p.abbreviation || p.code || '') : '',
+                              partySymbolName: p ? (p.symbol || p.symbol_name || p.symbolName || '') : '',
+                              partySymbolUrl: p ? (p.symbol_url || p.symbolUrl || p.logo_url || '') : ''
                             }));
                           }}
                           className="w-full p-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
@@ -1314,6 +1442,12 @@ export const CandidateOnboardingForm = ({
                             </option>
                           ))}
                         </select>
+                        {formData.partySymbolUrl && (
+                          <div className="mt-1.5 flex items-center gap-2 p-1.5 bg-blue-50/80 border border-blue-200 rounded-lg">
+                            <img src={formData.partySymbolUrl} alt="Party Symbol" className="w-6 h-6 object-contain rounded bg-white p-0.5 border border-slate-200" />
+                            <span className="text-[10px] font-bold text-blue-900">Allotted Symbol: {formData.partySymbolName || 'Party Official'}</span>
+                          </div>
+                        )}
                       </div>
 
                       <div>
@@ -1328,16 +1462,24 @@ export const CandidateOnboardingForm = ({
                       </div>
                     </div>
                   ) : (
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-0.5 text-[11px]">
-                        Free Symbol Choice / Designation *
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Free Symbol Choice: Kite / Bat / Torch / Auto-Rickshaw"
-                        value={formData.independentSymbolChoice}
-                        onChange={(e) => setFormData({ ...formData, independentSymbolChoice: e.target.value })}
-                        className="w-full p-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
+                    <div className="pt-1">
+                      <SymbolUploadPicker
+                        symbolName={formData.independentSymbolName || formData.independentSymbolChoice}
+                        symbolUrl={formData.independentSymbolLogo}
+                        isIndependent={true}
+                        partyName="Independent"
+                        onSymbolChange={({ symbolName, symbolUrl }) => {
+                          setFormData(prev => ({
+                            ...prev,
+                            independentSymbolName: symbolName,
+                            independentSymbolChoice: symbolName,
+                            independentSymbolLogo: symbolUrl
+                          }));
+                        }}
+                        showECIPool={true}
+                        allowCustomUpload={true}
+                        compact={false}
+                        label="Election Commission Free Symbol & Custom Logo"
                       />
                     </div>
                   )}

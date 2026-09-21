@@ -18,6 +18,13 @@ export const DESIGNATION_MAP = {
     scope: 'Parliamentary / Assembly Constituency War Room',
     mandate: 'Strategic timeline planning, statutory budget enforcement, event scheduling, and central dispatch.'
   },
+  campaign_manager: {
+    title: 'Campaign Manager / Ground Operations Director',
+    badge: 'Campaign Manager',
+    badgeColor: 'indigo',
+    scope: 'Assigned Territorial Wards & Booths',
+    mandate: 'Territory supervision, volunteer task dispatching, ground verification, and voter outreach completion.'
+  },
   candidate: {
     title: 'Nominated Candidate / Political Principal',
     badge: 'Candidate',
@@ -245,42 +252,21 @@ export const MODULE_DOCUMENTATION = {
           'When onboarding a new campaign manager, assign a single Assembly Segment first to evaluate their verification velocity before granting multi-ward authority.'
         ]
       },
-      admin: {
-        designation: 'Central Operations Supervisor',
-        howToUse: 'Supervise territory campaign managers, monitor ground task completion velocity, inspect verification backlogs, and reallocate field personnel to low-turnout areas.',
+      campaign_manager: {
+        designation: 'Ground Operations Director / Territory Manager',
+        howToUse: 'Login \u2192 Campaign Manager Hub \u2192 Review Assignments \u2192 Review Tasks \u2192 Manage Volunteers \u2192 Assign Ground Work \u2192 Monitor Progress \u2192 Update Tasks \u2192 Report/Review Campaign Status.',
         workflows: [
-          {
-            step: 1,
-            phase: 'Multi-Manager Performance Tracking',
-            action: 'Use the Manager Persona Switcher to inspect the performance of individual segment managers.',
-            detail: 'Compare assigned booth counts, active field teams, and mission completion rates.'
-          },
-          {
-            step: 2,
-            phase: 'Territory Task Review Supervision',
-            action: 'Audit Tab 3 (Task Management) to monitor how promptly territory managers review submitted photo proofs.',
-            detail: 'Prevent bottlenecks where volunteer submissions remain pending for over 24 hours.'
-          },
-          {
-            step: 3,
-            phase: 'Field Resource Re-balancing',
-            action: 'Examine Tab 4 (Performance Analytics) to identify underperforming booth clusters.',
-            detail: 'Direct territory managers to shift volunteer teams toward Category C swing booths.'
-          }
+          { step: 1, phase: 'Login & Review Assignments', action: 'Log into the platform. Navigate to Campaign Manager Hub. Review the header to see your Active Assignment (e.g., General Election) and scoped metrics.', detail: 'Verify your assigned Booths, Volunteers, and Target Voters.' },
+          { step: 2, phase: 'Manage Volunteers & Hierarchy', action: 'Click "1. My Team" to review your roster. Use "2. Hierarchy Tree" to visualize the chain of command.', detail: 'Ensure every polling booth under your jurisdiction has an active Booth President and Panna Pramukhs.' },
+          { step: 3, phase: 'Assign Ground Work', action: 'Click "3. Tasks & Proofs" and select "+ Assign New Field Mission".', detail: 'Dispatch door-to-door tasks, slip distributions, or rally mobilization targets to specific volunteers.' },
+          { step: 4, phase: 'Review Tasks & Monitor Progress', action: 'In the "Tasks & Proofs" tab, review "Submitted for Review" tasks.', detail: 'Inspect submitted photo proofs from volunteers. Click "Approve Proof" or "Reject & Reassign" to ensure data integrity.' },
+          { step: 5, phase: 'Report & Review Campaign Status', action: 'Open "4. Velocity Analytics".', detail: 'Analyze task completion rates, top-performing volunteers, and territory burn-down charts to report status to the Candidate.' }
         ],
-        grantedPermissions: [
-          'Full supervisory view over all campaign managers and territories',
-          'Task dispatch and verification queue oversight',
-          'Team reassignment and contact details access'
-        ],
-        restrictedOperations: [
-          'Deleting primary manager records (Super Admin only)'
-        ],
-        proTips: [
-          'Check the "Needs Support" section of the Performance Leaderboard weekly to arrange refresher training for struggling booth presidents.'
-        ]
+        grantedPermissions: ['View assigned territorial team', 'Assign tasks to volunteers', 'Review & approve volunteer proofs', 'View scoped territory analytics'],
+        restrictedOperations: ['Modifying candidate-level permissions', 'Assigning tasks outside assigned territory'],
+        proTips: ['Review pending task proofs twice daily (12:00 PM and 8:00 PM) so volunteers receive their velocity points without delay.']
       },
-      candidate: {
+candidate: {
         designation: 'Campaign Principal & Delegator',
         howToUse: 'Inspect the organizational hierarchy running your ground campaign, verify territory coverage, track door-knocking completion rates, and communicate directly with key segment coordinators.',
         workflows: [
@@ -387,15 +373,18 @@ export const MODULE_DOCUMENTATION = {
         proTips: ['Prioritize alerts labeled "Critical Booth Unmanned" first thing every morning.']
       },
       candidate: {
-        designation: 'Electoral Nominee',
-        howToUse: 'Track overall victory margin projections, voter contact milestones, public schedule for the day, and media sentiment.',
+        designation: 'Electoral Nominee / Political Principal',
+        howToUse: 'Login \u2192 Navigate your Candidate Dashboard \u2192 Review Campaign Status \u2192 Review Managers \u2192 Review Tasks \u2192 Review Intelligence \u2192 Use AI Campaign Tools \u2192 Assign/Review Work \u2192 Monitor Progress.',
         workflows: [
-          { step: 1, phase: 'Daily Briefing Inspection', action: 'Check total voter contact reach vs the 85% goal.', detail: 'Direct focus to lagging wards.' },
-          { step: 2, phase: 'Speech Preparation', action: 'Check AI-generated talking points matched to today’s rally location.', detail: 'Deliver tailored local messages.' }
+          { step: 1, phase: 'Login & Access Command Center', action: 'Log into the platform. You land on the "Command Center" (overview) tab of the Candidate Dashboard.', detail: 'Review your high-level stats, quick actions, today\'s campaign activities, and AI strategy recommendations.' },
+          { step: 2, phase: 'Review Campaign Status', action: 'Click the "Campaign KPIs" tab.', detail: 'Monitor your victory margin projections, voter contact milestones, financial burn rate, and constituency demographics.' },
+          { step: 3, phase: 'Review Managers & Assign Work', action: 'Navigate to the "Managers" tab. Click "Create Task" on a specific Campaign Manager.', detail: 'Assign target-driven tasks (e.g., Door-to-Door Canvassing, Booth Committee setup) and set clear deadlines.' },
+          { step: 4, phase: 'Review Tasks & Monitor Progress', action: 'Open the "Task Center" tab.', detail: 'Monitor the status of tasks assigned to your managers. Review photo proofs and either "Approve" or "Reject" them with feedback.' },
+          { step: 5, phase: 'Review Intelligence & AI Strategy', action: 'Check the "Surveys & Intel" and "AI Strategy" tabs.', detail: 'Review real-time voter sentiment, public issues, and apply AI-recommended strategic actions to target weak polling booths.' }
         ],
-        grantedPermissions: ['Executive dashboard telemetry', 'Readiness score tracking'],
-        restrictedOperations: ['Raw database editing'],
-        proTips: ['Focus rally remarks on the top 3 grievances listed in the sentiment widget.']
+        grantedPermissions: ['Full Executive Dashboard Access', 'Task Assignment & Review', 'AI Strategy Execution'],
+        restrictedOperations: ['Direct modification of raw voter databases'],
+        proTips: ['Use the "Command Center" AI Strategy widget to instantly apply recommendations and auto-dispatch instructions to your ground managers.']
       },
       volunteer: {
         designation: 'Field Worker Action Terminal',

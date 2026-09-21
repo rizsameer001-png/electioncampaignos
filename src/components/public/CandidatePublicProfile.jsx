@@ -272,9 +272,26 @@ export function CandidatePublicProfile({ candidate: initialCandidate, isPreview 
             {/* Candidate Identity */}
             <div className="flex-1 text-center sm:text-left space-y-2">
               <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                <span className="px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 font-extrabold text-[10px] border border-blue-400/30">
-                  {candidate.party}
+                <span className="px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-200 font-extrabold text-[10px] border border-blue-400/30">
+                  {candidate.party || (candidate.isIndependent ? 'Independent' : 'Independent')}
                 </span>
+                {candidate.isIndependent && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-500/30 text-amber-200 font-extrabold text-[10px] border border-amber-400/40">
+                    Independent
+                  </span>
+                )}
+                {(candidate.symbolUrl || candidate.symbol || candidate.symbolName) && (
+                  <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-white/10 text-white font-bold text-[10px] border border-white/20">
+                    {candidate.symbolUrl && (
+                      <img
+                        src={candidate.symbolUrl}
+                        alt="Symbol"
+                        className="w-3.5 h-3.5 object-contain rounded bg-white p-0.5 inline-block"
+                      />
+                    )}
+                    <span>Symbol: {candidate.symbolName || candidate.symbol || (candidate.isIndependent ? 'Free Symbol' : 'Party Symbol')}</span>
+                  </span>
+                )}
                 <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-extrabold text-[10px] border border-emerald-400/30">
                   Official Candidate
                 </span>

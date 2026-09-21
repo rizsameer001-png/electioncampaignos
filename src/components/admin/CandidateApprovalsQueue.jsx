@@ -40,7 +40,9 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { sendEmailNotificationApi, bulkImportCandidatesApi, resendCandidateApprovalEmailApi } from '../../services/api.js';
+import { sendEmailNotificationApi, bulkImportCandidatesApi, resendCandidateApprovalEmailApi, updateCandidateSymbolApi } from '../../services/api.js';
+import SymbolUploadPicker from '../common/SymbolUploadPicker.jsx';
+import { DEFAULT_INDEPENDENT_SYMBOL } from '../../data/eciSymbols.js';
 
 export function CandidateApprovalsQueue({ onNavigateUserMgmt }) {
   const {
@@ -73,6 +75,59 @@ export function CandidateApprovalsQueue({ onNavigateUserMgmt }) {
   const [parsedBulkCandidates, setParsedBulkCandidates] = useState([]);
   const [bulkUploadLoading, setBulkUploadLoading] = useState(false);
   const [bulkApprovingLoading, setBulkApprovingLoading] = useState(false);
+
+  // Symbol & Party Editing States in Dossier
+  const [editingSymbol, setEditingSymbol] = useState(false);
+  const [savingSymbol, setSavingSymbol] = useState(false);
+  const [symbolFormData, setSymbolFormData] = useState({
+    party: '',
+    symbolName: '',
+    symbolUrl: '',
+    isIndependent: false
+  });
+
+  const openInspectModal = (cand) => {
+    setInspectCandidate(cand);
+    const isInd = Boolean(cand.isIndependent || (cand.party && cand.party.toLowerCase() === 'independent') || cand.affiliationType === 'independent');
+    const defaultSym = cand.symbolName || cand.symbol || (isInd ? DEFAULT_INDEPENDENT_SYMBOL.name : 'Hand');
+    const defaultUrl = cand.symbolUrl || (isInd ? DEFAULT_INDEPENDENT_SYMBOL.symbolUrl : '');
+    setSymbolFormData({
+      party: cand.party || cand.partyName || (isInd ? 'Independent' : ''),
+      symbolName: defaultSym,
+      symbolUrl: defaultUrl,
+      isIndependent: isInd
+    });
+    setEditingSymbol(false);
+  };
+
+  const handleSaveCandidateSymbol = async () => {
+    if (!inspectCandidate) return;
+    setSavingSymbol(true);
+    try {
+      await updateCandidateSymbolApi({
+        id: inspectCandidate.id || inspectCandidate.email,
+        party: symbolFormData.party,
+        symbolName: symbolFormData.symbolName,
+        symbolUrl: symbolFormData.symbolUrl,
+        isIndependent: symbolFormData.isIndependent
+      });
+      setInspectCandidate(prev => ({
+        ...prev,
+        party: symbolFormData.party,
+        partyName: symbolFormData.party,
+        symbol: symbolFormData.symbolName,
+        symbolName: symbolFormData.symbolName,
+        symbolUrl: symbolFormData.symbolUrl,
+        isIndependent: symbolFormData.isIndependent
+      }));
+      setEditingSymbol(false);
+      showToast('Candidate symbol, party credentials, and logo updated in PostgreSQL.', 'success');
+    } catch (err) {
+      showToast(`Failed to update candidate symbol: ${err.message}`, 'error');
+    } finally {
+      setSavingSymbol(false);
+    }
+  };
 
   const isSuperAdmin = currentRole === 'super_admin';
 
@@ -858,13 +913,29 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
                           <span className="text-slate-400">({cand.state || 'Uttar Pradesh'})</span>
                         </div>
 
-                        <div className="flex items-center space-x-1">
+                        <div className="flex items-center space-x-1.5">
+                          {cand.symbolUrl ? (
+                            <img
+                              src={cand.symbolUrl}
+                              alt="Logo"
+                              className="w-5 h-5 object-contain rounded bg-white p-0.5 border border-slate-200 shadow-2xs shrink-0"
+                            />
+                          ) : (
+                            <Vote className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                          )}
                           <span className="font-bold text-slate-800">Party:</span>
-                          <span className="bg-slate-100 px-2 py-0.5 rounded text-[11px] font-medium text-slate-700">
-                            {cand.party || 'Independent'}
+                          <span className="bg-slate-100 px-2 py-0.5 rounded text-[11px] font-semibold text-slate-800">
+                            {cand.party || cand.partyName || (cand.isIndependent ? 'Independent' : 'Independent')}
                           </span>
-                          {cand.symbol && (
-                            <span className="text-[11px] text-slate-500">({cand.symbol})</span>
+                          {cand.isIndependent && (
+                            <span className="px-1.5 py-0.2 bg-amber-50 text-amber-800 border border-amber-300 rounded text-[9px] font-bold">
+                              IND
+                            </span>
+                          )}
+                          {(cand.symbolName || cand.symbol) && (
+                            <span className="text-[11px] text-slate-600 font-medium">
+                              (Symbol: <strong className="text-slate-800">{cand.symbolName || cand.symbol}</strong>)
+                            </span>
                           )}
                         </div>
 
@@ -899,11 +970,12 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
                   {/* Right: Action Buttons */}
                   <div className="flex items-center space-x-2 shrink-0 w-full lg:w-auto justify-end pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100">
                     <button
-                      onClick={() => setInspectCandidate(cand)}
+                      onClick={() => openInspectModal(cand)}
                       className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-colors flex items-center space-x-1 cursor-pointer"
+                      title="Open full Candidate Onboarding & Verification Dossier"
                     >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>View Dossier</span>
+                      <FileText className="w-3.5 h-3.5 text-blue-600" />
+                      <span>Dossier</span>
                     </button>
 
                     {isPending && (
@@ -1043,16 +1115,150 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
                   </div>
                   <div>
                     <span className="text-slate-400 font-bold uppercase text-[9px]">Affiliation</span>
-                    <p className="font-semibold text-slate-800">{inspectCandidate.party || 'Independent'}</p>
+                    <p className="font-semibold text-slate-800">{inspectCandidate.party || (inspectCandidate.isIndependent ? 'Independent' : 'Independent')}</p>
                   </div>
                   <div>
                     <span className="text-slate-400 font-bold uppercase text-[9px]">Symbol</span>
-                    <p className="font-semibold text-slate-800">{inspectCandidate.symbol || 'Party Allotted'}</p>
+                    <p className="font-semibold text-slate-800">{inspectCandidate.symbol || inspectCandidate.symbolName || (inspectCandidate.isIndependent ? 'Free Symbol' : 'Party Symbol')}</p>
                   </div>
                   <div>
                     <span className="text-slate-400 font-bold uppercase text-[9px]">Campaign Budget</span>
                     <p className="font-bold text-emerald-700">{inspectCandidate.budgetRange || '₹ 25L - 1Cr'}</p>
                   </div>
+                </div>
+
+                {/* Candidate Party & Symbol Verification / Allocation Section */}
+                <div className="p-3 bg-white rounded-xl border border-slate-200/90 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center space-x-2">
+                      <Vote className="w-4 h-4 text-blue-600" />
+                      <span className="font-bold text-slate-800 text-[11px]">Party Affiliation & Official Election Symbol</span>
+                    </div>
+                    {isSuperAdmin && !editingSymbol && (
+                      <button
+                        onClick={() => setEditingSymbol(true)}
+                        className="px-2 py-0.5 bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 rounded font-bold text-[10px] cursor-pointer"
+                      >
+                        Edit Symbol / Party
+                      </button>
+                    )}
+                  </div>
+
+                  {!editingSymbol ? (
+                    <div className="flex items-center justify-between p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                      <div className="flex items-center space-x-3">
+                        {inspectCandidate.symbolUrl ? (
+                          <img
+                            src={inspectCandidate.symbolUrl}
+                            alt="Symbol Logo"
+                            className="w-10 h-10 object-contain rounded-lg bg-white p-1 border border-slate-200 shadow-2xs"
+                          />
+                        ) : (
+                          <div className="w-10 h-10 rounded-lg bg-amber-100 text-amber-800 font-black text-xs flex items-center justify-center border border-amber-200 shadow-2xs">
+                            <Vote className="w-5 h-5 text-amber-700" />
+                          </div>
+                        )}
+                        <div>
+                          <div className="flex items-center space-x-1.5">
+                            <span className="font-extrabold text-slate-900 text-xs">
+                              {inspectCandidate.party || (inspectCandidate.isIndependent ? 'Independent' : 'Independent')}
+                            </span>
+                            {inspectCandidate.isIndependent && (
+                              <span className="px-1.5 py-0.2 bg-amber-100 text-amber-800 border border-amber-300 rounded text-[9px] font-bold">
+                                Independent
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-slate-600 text-[11px]">
+                            Allotted Symbol: <strong className="text-slate-800">{inspectCandidate.symbol || inspectCandidate.symbolName || 'Hand'}</strong>
+                          </p>
+                        </div>
+                      </div>
+
+                      <span className="text-[10px] text-slate-400 font-medium font-mono">
+                        PostgreSQL Synced
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="p-3 bg-blue-50/50 rounded-lg border border-blue-200 space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                          <label className="block font-bold text-slate-700 text-[10px] mb-0.5">Political Party / Affiliation</label>
+                          <input
+                            type="text"
+                            value={symbolFormData.party}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setSymbolFormData(prev => ({
+                                ...prev,
+                                party: val,
+                                isIndependent: val.toLowerCase() === 'independent'
+                              }));
+                            }}
+                            placeholder="e.g. Indian National Congress (INC) or Independent"
+                            className="w-full p-1.5 bg-white border border-slate-300 rounded text-xs font-semibold focus:ring-2 focus:ring-blue-500 outline-hidden"
+                          />
+                        </div>
+                        <div className="flex items-center pt-3">
+                          <label className="flex items-center space-x-2 text-xs font-bold text-slate-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={symbolFormData.isIndependent}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                setSymbolFormData(prev => ({
+                                  ...prev,
+                                  isIndependent: checked,
+                                  party: checked ? 'Independent' : (prev.party === 'Independent' ? '' : prev.party),
+                                  symbolName: checked && (!prev.symbolName || prev.symbolName === 'Hand') ? DEFAULT_INDEPENDENT_SYMBOL.name : prev.symbolName,
+                                  symbolUrl: checked && !prev.symbolUrl ? DEFAULT_INDEPENDENT_SYMBOL.symbolUrl : prev.symbolUrl
+                                }));
+                              }}
+                              className="rounded text-blue-600 focus:ring-blue-500"
+                            />
+                            <span>Independent Contestant (ECI Free Symbol)</span>
+                          </label>
+                        </div>
+                      </div>
+
+                      <SymbolUploadPicker
+                        symbolName={symbolFormData.symbolName}
+                        symbolUrl={symbolFormData.symbolUrl}
+                        isIndependent={symbolFormData.isIndependent}
+                        partyName={symbolFormData.party}
+                        onSymbolChange={({ symbolName, symbolUrl }) => {
+                          setSymbolFormData(prev => ({
+                            ...prev,
+                            symbolName,
+                            symbolUrl
+                          }));
+                        }}
+                        showECIPool={true}
+                        allowCustomUpload={true}
+                        compact={false}
+                        label="Election Symbol Selection & Device Upload (Cloudinary)"
+                      />
+
+                      <div className="flex justify-end space-x-2 pt-2 border-t border-blue-200/60">
+                        <button
+                          type="button"
+                          onClick={() => setEditingSymbol(false)}
+                          className="px-2.5 py-1 bg-white border border-slate-300 text-slate-600 rounded text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleSaveCandidateSymbol}
+                          disabled={savingSymbol}
+                          className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-bold shadow-xs flex items-center space-x-1 cursor-pointer disabled:opacity-50"
+                        >
+                          {savingSymbol ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                          <span>{savingSymbol ? 'Saving...' : 'Save to PostgreSQL & Sync'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Sub-tier hierarchy details */}
@@ -1116,15 +1322,35 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
                 </div>
               )}
 
-              {/* Uploaded File Assets */}
-              {inspectCandidate.uploadedAsset && (
-                <div className="p-3 bg-emerald-50/70 border border-emerald-200/80 rounded-2xl flex items-center justify-between text-[11px]">
-                  <div className="flex items-center space-x-2 text-emerald-900">
-                    <Paperclip className="w-4 h-4 text-emerald-600" />
-                    <span className="font-bold">{inspectCandidate.uploadedAsset.name}</span>
-                    <span className="text-emerald-700 text-[10px]">({inspectCandidate.uploadedAsset.sizeKb} KB)</span>
+              {/* Uploaded File Assets & Submitted Documents */}
+              {((inspectCandidate.submittedDocuments && inspectCandidate.submittedDocuments.length > 0) || inspectCandidate.uploadedAsset) && (
+                <div className="p-3 bg-emerald-50/70 border border-emerald-200/80 rounded-2xl space-y-2 text-[11px]">
+                  <span className="text-[10px] font-bold text-emerald-900 uppercase tracking-wider flex items-center gap-1.5">
+                    <Paperclip className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Verified Dossier Attachments & Nominations:</span>
+                  </span>
+                  <div className="space-y-1.5">
+                    {inspectCandidate.uploadedAsset && (
+                      <div className="flex items-center justify-between p-2 bg-white rounded-xl border border-emerald-200 shadow-2xs">
+                        <div className="flex items-center space-x-2 text-emerald-900">
+                          <FileText className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <span className="font-bold">{inspectCandidate.uploadedAsset.name}</span>
+                          <span className="text-emerald-700 text-[10px]">({inspectCandidate.uploadedAsset.sizeKb} KB)</span>
+                        </div>
+                        <span className="text-[10px] bg-emerald-50 text-emerald-800 font-bold px-2 py-0.5 rounded border border-emerald-200">Attachment</span>
+                      </div>
+                    )}
+                    {Array.isArray(inspectCandidate.submittedDocuments) && inspectCandidate.submittedDocuments.map((doc, dIdx) => (
+                      <div key={dIdx} className="flex items-center justify-between p-2 bg-white rounded-xl border border-emerald-200 shadow-2xs">
+                        <div className="flex items-center space-x-2 text-emerald-900">
+                          <FileText className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <span className="font-bold">{typeof doc === 'string' ? doc : doc.name || `Document ${dIdx + 1}`}</span>
+                          {doc.sizeKb && <span className="text-emerald-700 text-[10px]">({doc.sizeKb} KB)</span>}
+                        </div>
+                        <span className="text-[10px] bg-emerald-50 text-emerald-800 font-bold px-2 py-0.5 rounded border border-emerald-200">Verified</span>
+                      </div>
+                    ))}
                   </div>
-                  <span className="text-[10px] bg-white text-emerald-800 font-bold px-2 py-0.5 rounded border border-emerald-200">Verified Attachment</span>
                 </div>
               )}
             </div>

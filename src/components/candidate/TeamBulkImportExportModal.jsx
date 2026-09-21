@@ -43,7 +43,8 @@ export const TeamBulkImportExportModal = ({
   teamMembers: teamMembersProp,
   currentActor,
   onSuccess,
-  onImportSuccess
+  onImportSuccess,
+  onOpenHistoryModal
 }) => {
   const currentTeam = currentTeamProp || teamMembersProp || [];
   const handleSuccessCallback = (res) => {
@@ -59,13 +60,15 @@ export const TeamBulkImportExportModal = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [errorDetails, setErrorDetails] = useState('');
+  const [errorRows, setErrorRows] = useState([]);
   const [importResult, setImportResult] = useState(null);
   const [downloadDropdownOpen, setDownloadDropdownOpen] = useState(false);
   const fileInputRef = useRef(null);
 
   if (!isOpen) return null;
 
-  const candidateId = candidate?.id || candidate?.userId || 'usr-cand-1787300039192';
+  const candidateId = candidate?.id || candidate?.userId || currentActor?.candidateId || currentActor?.id || '';
   const candidateContext = getCandidateConstituencyContext(candidate);
 
   const handleFileChange = (e) => {
@@ -78,6 +81,8 @@ export const TeamBulkImportExportModal = ({
   const processFile = async (fileObj) => {
     setFile(fileObj);
     setErrorMsg('');
+    setErrorDetails('');
+    setErrorRows([]);
     setImportResult(null);
     setIsProcessing(true);
 
@@ -87,7 +92,8 @@ export const TeamBulkImportExportModal = ({
       setFilterCategory('all');
       setSearchQuery('');
     } catch (err) {
-      setErrorMsg(err.message || 'Failed to parse file. Please ensure it is a valid .xlsx, .xls, or .csv file.');
+      setErrorMsg('Roster upload failed — no successful database commit.');
+      setErrorDetails(err.message || 'File parsing or validation failed.');
       setParsedData(null);
     } finally {
       setIsProcessing(false);
@@ -115,6 +121,8 @@ export const TeamBulkImportExportModal = ({
     setFile(null);
     setParsedData(null);
     setErrorMsg('');
+    setErrorDetails('');
+    setErrorRows([]);
     setImportResult(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
@@ -173,12 +181,15 @@ export const TeamBulkImportExportModal = ({
 
   const handleExecuteImport = async () => {
     if (!eligibleRows || eligibleRows.length === 0) {
-      setErrorMsg('No eligible rows to import. All rows are either duplicates, errors, or outside candidate constituency boundaries.');
+      setErrorMsg('Roster upload failed — no successful database commit.');
+      setErrorDetails('No eligible rows to import. All rows are either duplicates, syntax errors, or outside candidate constituency boundaries.');
       return;
     }
 
     setIsProcessing(true);
     setErrorMsg('');
+    setErrorDetails('');
+    setErrorRows([]);
 
     try {
       // Map eligible rows to service payload
@@ -208,13 +219,23 @@ export const TeamBulkImportExportModal = ({
       const result = await bulkImportTeamMembers(
         candidateId,
         rowsToImport,
-        { duplicateAction: duplicatePolicy },
+        {
+          duplicateAction: duplicatePolicy,
+          fileName: file?.name || 'Team_Roster_Import.xlsx'
+        },
         actor
       );
 
+      // Verify PostgreSQL transaction COMMIT and verification status
+      if (!result.success || !result.committed || !result.verified || result.databaseCommitStatus !== 'COMMITTED_AND_VERIFIED') {
+        throw new Error(result.message || 'Roster upload failed — no successful database commit.');
+      }
+
       // Attach client-side validation context to result
+      const committedMembersCount = result.verifiedRows || result.verifiedCount || (result.importedCount + (result.updatedCount || 0));
       const fullResult = {
         ...result,
+        committedMembersCount,
         rejectedMismatches: parsedData?.summary?.constituencyMismatchRows || 0,
         syntaxErrors: parsedData?.summary?.errorRows || 0,
         totalFileRows: parsedData?.summary?.totalRows || rowsToImport.length
@@ -223,7 +244,10 @@ export const TeamBulkImportExportModal = ({
       setImportResult(fullResult);
       handleSuccessCallback(fullResult);
     } catch (err) {
-      setErrorMsg(err.message || 'Bulk import failed. Please review your data.');
+      setErrorMsg('Roster upload failed — no successful database commit.');
+      setErrorDetails(err.message || err.details?.error || 'Database transaction failed to commit and verify records.');
+      setErrorRows(err.errors || err.details?.summary?.errors || []);
+      setImportResult(null); // NEVER show success!
     } finally {
       setIsProcessing(false);
     }
@@ -256,13 +280,29 @@ export const TeamBulkImportExportModal = ({
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="p-2 rounded-xl text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-            title="Close modal"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center space-x-2">
+            {onOpenHistoryModal && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenHistoryModal();
+                }}
+                className="flex items-center space-x-1 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors cursor-pointer border border-white/20"
+                title="View Database Import History & Status Logs"
+              >
+                <FileText className="w-3.5 h-3.5 text-amber-300" />
+                <span className="hidden sm:inline">View Import History</span>
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              className="p-2 rounded-xl text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              title="Close modal"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Tab Selector */}
@@ -344,9 +384,34 @@ export const TeamBulkImportExportModal = ({
         {/* Modal Body */}
         <div className="p-6 space-y-5 overflow-y-auto flex-1 bg-slate-50/30">
           {errorMsg && (
-            <div className="flex items-center space-x-2.5 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium animate-fadeIn">
-              <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
-              <span>{errorMsg}</span>
+            <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium animate-fadeIn space-y-2">
+              <div className="flex items-center space-x-2.5">
+                <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
+                <span className="font-extrabold text-rose-950 text-sm">
+                  {errorMsg}
+                </span>
+              </div>
+              {errorDetails && (
+                <div className="text-rose-700 ml-7 text-xs bg-white/80 p-2.5 rounded-lg border border-rose-200/80 font-mono">
+                  {errorDetails}
+                </div>
+              )}
+              {errorRows && errorRows.length > 0 && (
+                <div className="ml-7 pt-1">
+                  <div className="text-[11px] font-bold text-rose-950 mb-1">
+                    Row-level Errors ({errorRows.length}):
+                  </div>
+                  <div className="max-h-40 overflow-y-auto space-y-1 bg-white p-2.5 rounded-lg border border-rose-200 text-[11px]">
+                    {errorRows.map((er, idx) => (
+                      <div key={idx} className="flex items-start space-x-2 text-rose-800">
+                        <span className="font-bold shrink-0">Row {er.row || idx + 1}:</span>
+                        <span>{er.error || er.message}</span>
+                        {er.name && <span className="text-slate-500 font-normal">({er.name})</span>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -360,21 +425,25 @@ export const TeamBulkImportExportModal = ({
                     <CheckCircle2 className="w-9 h-9" />
                   </div>
                   
-                  <div className="space-y-1">
+                  <div className="space-y-1.5">
+                    <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-black uppercase tracking-wider mb-1 border border-emerald-300">
+                      <Database className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>PostgreSQL Verified • Transaction Committed</span>
+                    </div>
                     <h3 className="text-xl font-extrabold text-slate-900">
-                      Bulk Onboarding Successfully Completed!
+                      Roster uploaded successfully — {importResult.committedMembersCount || importResult.verifiedRows || (importResult.importedCount + (importResult.updatedCount || 0))} members committed to PostgreSQL.
                     </h3>
                     <p className="text-xs text-slate-600 max-w-lg mx-auto">
-                      Members have been verified, tagged with candidate ID <code>{candidateId}</code>, and assigned within the authorized boundaries of <strong>{candidateContext.pcName}</strong>.
+                      Members have been committed in a verified PostgreSQL transaction, tagged with candidate ID <code>{candidateId}</code>, and assigned within the authorized boundaries of <strong>{candidateContext.pcName}</strong>.
                     </p>
                   </div>
 
                   {/* Summary Metric Cards */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-2xl mx-auto text-left">
                     <div className="bg-emerald-50/60 p-3.5 rounded-xl border border-emerald-200">
-                      <span className="text-[11px] font-semibold text-emerald-800 block">Successfully Added</span>
-                      <span className="text-2xl font-black text-emerald-600">{importResult.importedCount}</span>
-                      <span className="text-[10px] text-emerald-700 block mt-0.5">New Cadres Active</span>
+                      <span className="text-[11px] font-semibold text-emerald-800 block">Committed to DB</span>
+                      <span className="text-2xl font-black text-emerald-600">{importResult.committedMembersCount || importResult.importedCount}</span>
+                      <span className="text-[10px] text-emerald-700 block mt-0.5">PostgreSQL Verified</span>
                     </div>
 
                     <div className="bg-blue-50/60 p-3.5 rounded-xl border border-blue-200">
@@ -803,12 +872,19 @@ export const TeamBulkImportExportModal = ({
                                       {r.phone || '--'}
                                     </td>
 
-                                    {/* Designation */}
+                                    {/* Designation & Derived Tier */}
                                     <td className="p-2.5 text-slate-700 font-medium">
-                                      {r.designation}
-                                      <span className="block text-[10px] text-slate-400 uppercase">
-                                        Tier: {r.role}
-                                      </span>
+                                      <div className="font-semibold text-slate-900 leading-tight">{r.designation}</div>
+                                      <div className="flex items-center space-x-1.5 mt-1 flex-wrap">
+                                        <span className={`inline-flex px-1.5 py-0.5 text-[9px] font-extrabold rounded border ${r.badgeColor || 'bg-slate-100 text-slate-700 border-slate-200'}`}>
+                                          {r.tierName || `Tier ${r.tierLevel || 4}`}
+                                        </span>
+                                        {r.category && (
+                                          <span className="text-[10px] text-slate-500 font-normal">
+                                            {r.category}
+                                          </span>
+                                        )}
+                                      </div>
                                     </td>
 
                                     {/* Territory / Scope */}

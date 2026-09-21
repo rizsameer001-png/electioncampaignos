@@ -181,6 +181,25 @@ export const CandidateIdentityHeader = ({
                 <span className="inline-flex items-center font-bold text-amber-700 bg-amber-50/80 px-1.5 py-0.5 rounded border border-amber-200/60">
                   {candidate.party || candidate.partyShort || 'Independent'}
                 </span>
+
+                {(candidate.symbolUrl || candidate.partySymbolUrl || candidate.symbolName || candidate.symbol) && (
+                  <>
+                    <span className="text-slate-300">•</span>
+                    <span className="inline-flex items-center space-x-1.5 font-bold text-blue-800 bg-blue-50/90 px-2 py-0.5 rounded border border-blue-200/70 text-xs">
+                      {(candidate.symbolUrl || candidate.partySymbolUrl) ? (
+                        <img
+                          src={candidate.symbolUrl || candidate.partySymbolUrl}
+                          alt={candidate.symbolName || candidate.symbol || 'Symbol'}
+                          referrerPolicy="no-referrer"
+                          className="w-4 h-4 object-contain rounded bg-white p-0.5 border border-slate-200 inline-block"
+                        />
+                      ) : (
+                        <Vote className="w-3.5 h-3.5 text-blue-600 inline-block" />
+                      )}
+                      <span>Symbol: {candidate.symbolName || candidate.symbol || (candidate.isIndependent ? 'Independent Free Symbol' : 'Party Official')}</span>
+                    </span>
+                  </>
+                )}
               </div>
 
               {/* Geographic Scope Line */}

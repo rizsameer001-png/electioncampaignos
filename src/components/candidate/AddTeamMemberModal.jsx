@@ -65,12 +65,12 @@ export const AddTeamMemberModal = ({
 
     try {
       setIsValidatingEmail(true);
-      const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || 'jwt-system-token';
+      const token = localStorage.getItem('auth_token') || localStorage.getItem('token') || localStorage.getItem('campaign_os_token') || '';
       const res = await fetch('/api/volunteers/check-uniqueness', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
         },
         body: JSON.stringify({ email: clean })
       });
@@ -96,12 +96,12 @@ export const AddTeamMemberModal = ({
 
     try {
       setIsValidatingPhone(true);
-      const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || 'jwt-system-token';
+      const token = localStorage.getItem('auth_token') || localStorage.getItem('token') || localStorage.getItem('campaign_os_token') || '';
       const res = await fetch('/api/volunteers/check-uniqueness', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
         },
         body: JSON.stringify({ phone: phoneVal.trim() })
       });
@@ -121,18 +121,51 @@ export const AddTeamMemberModal = ({
   // 1. Designation State (Dropdown)
   const [selectedDesignationId, setSelectedDesignationId] = useState('booth_pramukh');
 
-  // 2. Nested Operational Scope State (PC -> AC -> Booth)
-  // Default PC to candidate's PC or PC-77 (Varanasi)
-  const defaultPc = PARLIAMENTARY_CONSTITUENCIES.find(
-    (p) =>
-      candidate?.constituencyName &&
-      (p.name.toLowerCase().includes(candidate.constituencyName.toLowerCase()) ||
-        p.shortName.toLowerCase().includes(candidate.constituencyName.toLowerCase()))
-  ) || PARLIAMENTARY_CONSTITUENCIES[0];
+  // 2. Nested Operational Scope State (PC -> AC -> Booth) dynamically derived from logged-in candidate
+  const defaultPc = useMemo(() => {
+    const candidatePcTerm = (
+      candidate?.parliamentaryConstituency ||
+      candidate?.pcName ||
+      candidate?.constituencyName ||
+      candidate?.constituency ||
+      ''
+    ).trim();
 
-  const [selectedPcId, setSelectedPcId] = useState(defaultPc.id);
-  const [selectedAcId, setSelectedAcId] = useState('AC-388');
-  const [selectedBoothId, setSelectedBoothId] = useState('BTH-104');
+    if (candidatePcTerm) {
+      const matchedPc = PARLIAMENTARY_CONSTITUENCIES.find(
+        (p) =>
+          p.name.toLowerCase().includes(candidatePcTerm.toLowerCase()) ||
+          p.shortName.toLowerCase().includes(candidatePcTerm.toLowerCase()) ||
+          candidatePcTerm.toLowerCase().includes(p.name.toLowerCase()) ||
+          candidatePcTerm.toLowerCase().includes(p.shortName.toLowerCase())
+      );
+      if (matchedPc) return matchedPc;
+    }
+
+    const pcTitle = candidate?.parliamentaryConstituency || candidate?.pcName || candidate?.constituencyName || candidate?.constituency || 'Candidate Scope';
+    const acTitle = candidate?.assemblyConstituency || candidate?.acName || `${pcTitle} Segment`;
+
+    return {
+      id: `pc-${candidate?.id || 'dynamic-scope'}`,
+      name: pcTitle,
+      shortName: pcTitle,
+      code: candidate?.pcNumber ? `PC-${candidate.pcNumber}` : 'PC-HQ',
+      acs: [
+        {
+          id: `ac-${candidate?.id || 'dynamic-ac'}`,
+          name: acTitle,
+          shortName: acTitle,
+          code: candidate?.acNumber ? `AC-${candidate.acNumber}` : 'AC-HQ',
+          wardsCount: 25,
+          boothsCount: 240
+        }
+      ]
+    };
+  }, [candidate]);
+
+  const [selectedPcId, setSelectedPcId] = useState(defaultPc?.id || 'PC-01');
+  const [selectedAcId, setSelectedAcId] = useState(defaultPc?.acs?.[0]?.id || 'AC-01');
+  const [selectedBoothId, setSelectedBoothId] = useState(defaultPc?.acs?.[0]?.booths?.[0]?.id || 'BTH-01');
   const [pannaNumber, setPannaNumber] = useState('');
 
   // 3. Reporting Line State

@@ -506,6 +506,66 @@ export const CANONICAL_MANUAL_SECTIONS = [
     ]
   },
   {
+    id: 'campaign-admin-operations',
+    slug: 'campaign-admin-operations-guide',
+    category: 'Campaign Administration',
+    title: 'Campaign Admin Hub & CRM Settings',
+    short_description: 'Operational guide for Campaign Admins. Manage Grievances, Contacts, CRM interactions, and Newsletter Subscribers.',
+    roles: ['admin', 'super_admin', 'candidate'],
+    order_index: 25,
+    is_published: true,
+    image_url: 'https://images.unsplash.com/photo-1552664730-d307ca884978?auto=format&fit=crop&w=1200&q=80',
+    related_modules: [
+      { id: 'grievances', label: 'Grievance Management' },
+      { id: 'messages', label: 'Contact Messages' },
+      { id: 'crm', label: 'CRM & Administration' }
+    ],
+    tips: [
+      'Respond to citizen grievances within 24 hours to maintain high public satisfaction.',
+      'Regularly review Contact Messages to identify potential campaign volunteers or high-value donors.'
+    ],
+    important_notes: [
+      'Any changes to the CRM configuration apply immediately across the campaign.',
+      'Newsletter subscribers must be managed in compliance with data privacy regulations.'
+    ],
+    warnings: [
+      'Do not delete grievance records; always resolve and close them to maintain a proper audit trail.',
+      'Handle sensitive constituent contact information with care.'
+    ],
+    steps: [
+      {
+        stepNumber: 1,
+        title: 'Manage Citizen Grievances',
+        action: 'Navigate to the Grievance Management portal.',
+        detail: 'Review incoming complaints regarding local civic issues, assign them to team members, and track resolution status.',
+        subSteps: [
+          'Filter grievances by ward, priority, or category.',
+          'Change status to "In Progress" once field verification begins.'
+        ]
+      },
+      {
+        stepNumber: 2,
+        title: 'Review Contact Inquiries',
+        action: 'Open the Contact Messages tab.',
+        detail: 'Read direct messages sent by constituents through the public campaign portal.',
+        subSteps: [
+          'Identify messages requiring the Candidate\'s direct attention.',
+          'Draft and dispatch official campaign responses.'
+        ]
+      },
+      {
+        stepNumber: 3,
+        title: 'Oversee CRM & Volunteer Lead Generation',
+        action: 'Access the main CRM dashboard.',
+        detail: 'Manage incoming supporter registrations, track engagement levels, and verify volunteer sign-ups.',
+        subSteps: [
+          'Approve pending volunteer applications.',
+          'Assign verified volunteers to specific Ward Managers.'
+        ]
+      }
+    ]
+  },
+  {
     id: 'party-headquarters-operations',
     slug: 'party-headquarters-operations-guide',
     category: 'Party Central Headquarters',

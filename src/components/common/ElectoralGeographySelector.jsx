@@ -29,7 +29,7 @@ import { electoralHubService } from '../../services/electoralHubService.js';
 export default function ElectoralGeographySelector({
   value = {},
   onChange,
-  electionType = 'Vidhan Sabha (Assembly)',
+  electionType = '',
   onElectionTypeChange,
   disabled = false,
   compact = false,
@@ -62,6 +62,15 @@ export default function ElectoralGeographySelector({
 
   // Dropdown Open & Search State
   const [activeDropdown, setActiveDropdown] = useState(null);
+  const [dropdownDirections, setDropdownDirections] = useState({
+    state: 'down',
+    district: 'down',
+    pc: 'down',
+    ac: 'down',
+    ward: 'down',
+    booth: 'down'
+  });
+  const [electionTypeDirection, setElectionTypeDirection] = useState('down');
   const [searchQueries, setSearchQueries] = useState({
     state: '',
     district: '',
@@ -78,6 +87,40 @@ export default function ElectoralGeographySelector({
     ac: useRef(null),
     ward: useRef(null),
     booth: useRef(null)
+  };
+
+  const handleToggleDropdown = (tierKey) => {
+    if (activeDropdown === tierKey) {
+      setActiveDropdown(null);
+    } else {
+      const ref = dropdownRefs[tierKey]?.current;
+      if (ref) {
+        const rect = ref.getBoundingClientRect();
+        const spaceBelow = window.innerHeight - rect.bottom;
+        const spaceAbove = rect.top;
+        const shouldDropUp = spaceBelow < 250 && spaceAbove > spaceBelow;
+        setDropdownDirections(prev => ({
+          ...prev,
+          [tierKey]: shouldDropUp ? 'up' : 'down'
+        }));
+      }
+      setActiveDropdown(tierKey);
+    }
+  };
+
+  const handleToggleElectionTypeDropdown = () => {
+    if (electionTypeDropdownOpen) {
+      setElectionTypeDropdownOpen(false);
+    } else {
+      if (electionTypeDropdownRef.current) {
+        const rect = electionTypeDropdownRef.current.getBoundingClientRect();
+        const spaceBelow = window.innerHeight - rect.bottom;
+        const spaceAbove = rect.top;
+        const shouldDropUp = spaceBelow < 250 && spaceAbove > spaceBelow;
+        setElectionTypeDirection(shouldDropUp ? 'up' : 'down');
+      }
+      setElectionTypeDropdownOpen(true);
+    }
   };
 
   // Close dropdown on outside click
@@ -101,8 +144,12 @@ export default function ElectoralGeographySelector({
       setLoadingElectionTypes(true);
       try {
         const res = await electoralHubService.getElectionTypes();
-        if (isMounted && res.success && Array.isArray(res.data)) {
+        if (isMounted && res.success && Array.isArray(res.data) && res.data.length > 0) {
           setElectionTypes(res.data);
+          if (!electionType && onElectionTypeChange) {
+            const first = res.data[0];
+            onElectionTypeChange(first.name || first.label || first.id);
+          }
         }
       } catch (err) {
         console.warn('Electoral Hub election types load error:', err.message);
@@ -565,11 +612,6 @@ export default function ElectoralGeographySelector({
           <label className="text-[11px] font-bold text-slate-700 flex items-center space-x-1">
             <Icon className={`w-3.5 h-3.5 ${isPrimary ? 'text-blue-700' : 'text-blue-600'}`} />
             <span>{label}</span>
-            {isPrimary && (
-              <span className="ml-1 px-1.5 py-0.2 bg-blue-600 text-white rounded text-[9px] font-extrabold uppercase tracking-wider shadow-2xs">
-                {primaryBadge || 'Contested Scope'}
-              </span>
-            )}
           </label>
           {selectedName && (
             <button
@@ -592,7 +634,7 @@ export default function ElectoralGeographySelector({
           type="button"
           id={`electoral-dropdown-btn-${tierKey}`}
           disabled={isDisabled || disabled}
-          onClick={() => setActiveDropdown(isOpen ? null : tierKey)}
+          onClick={() => handleToggleDropdown(tierKey)}
           className={`w-full px-2.5 py-1.5 text-left rounded-lg border text-xs font-medium flex items-center justify-between transition-all ${
             isDisabled || disabled
               ? 'bg-slate-100/70 border-slate-200 text-slate-400 cursor-not-allowed'
@@ -628,7 +670,11 @@ export default function ElectoralGeographySelector({
 
         {/* Dropdown Menu Panel */}
         {isOpen && !isDisabled && !disabled && (
-          <div className="absolute z-50 mt-1.5 w-full bg-white rounded-xl shadow-xl border border-slate-200 py-2 animate-in fade-in zoom-in-95 duration-150">
+          <div className={`absolute z-50 left-0 w-full bg-white rounded-xl shadow-xl border border-slate-200 py-2 animate-in fade-in zoom-in-95 duration-150 ${
+            dropdownDirections[tierKey] === 'up'
+              ? 'bottom-full mb-1.5'
+              : 'top-full mt-1.5'
+          }`}>
             {/* Search Input */}
             <div className="px-2.5 pb-2 border-b border-slate-100">
               <div className="relative">
@@ -732,37 +778,31 @@ export default function ElectoralGeographySelector({
   };
 
   return (
-    <div className="space-y-3" id="universal-electoral-cascading-hub-selector">
+    <div className="space-y-3.5" id="universal-electoral-cascading-hub-selector">
       {/* Header & Hierarchy Guide */}
-      <div className="bg-slate-900 text-white p-3 rounded-xl border border-slate-800 shadow-xs space-y-2">
+      <div className="bg-gradient-to-r from-slate-900 via-slate-850 to-slate-900 text-white p-3.5 rounded-xl border border-slate-800 shadow-sm space-y-2.5">
         <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-2">
-            <div className="w-6 h-6 rounded-lg bg-blue-600 flex items-center justify-center">
+          <div className="flex items-center space-x-2.5">
+            <div className="w-6.5 h-6.5 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
               <Vote className="w-3.5 h-3.5 text-white" />
             </div>
             <div>
-              <span className="text-xs font-black tracking-tight flex items-center space-x-1.5">
-                <span>Universal Electoral Hub Geography</span>
-                <span className="px-1.5 py-0.2 bg-emerald-500/20 text-emerald-300 rounded text-[9px] font-bold border border-emerald-500/30">
-                  Live 6-Tier Cascade
-                </span>
+              <span className="text-xs font-extrabold tracking-tight">
+                Universal Electoral Hub Geography
               </span>
             </div>
           </div>
-          <span className="text-[10px] text-slate-400 font-mono">
-            {states.length > 0 ? `${states.length} Active States/UTs` : 'Connecting...'}
-          </span>
         </div>
 
         {/* Election Type Selector - Live Dropdown from Universal Electoral Hub */}
         {showElectionTypeSelector && (
-          <div className="pt-1.5 border-t border-slate-800 space-y-1" ref={electionTypeDropdownRef}>
+          <div className="pt-2 border-t border-slate-800 space-y-1.5" ref={electionTypeDropdownRef}>
             <div className="flex items-center justify-between">
               <label className="text-[10px] text-slate-300 font-bold uppercase tracking-wider flex items-center space-x-1">
                 <Vote className="w-3 h-3 text-blue-400" />
                 <span>Election Type *</span>
               </label>
-              <span className="text-[9px] text-emerald-400 font-medium flex items-center space-x-1">
+              <span className="text-[9.5px] text-emerald-400 font-bold flex items-center space-x-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse inline-block" />
                 <span>Electoral Hub Live</span>
               </span>
@@ -774,10 +814,10 @@ export default function ElectoralGeographySelector({
                 type="button"
                 id="candidate-election-type-dropdown-btn"
                 disabled={loadingElectionTypes}
-                onClick={() => setElectionTypeDropdownOpen(prev => !prev)}
-                className={`w-full px-2.5 py-1.5 rounded-lg border text-xs font-medium flex items-center justify-between transition-all ${
+                onClick={handleToggleElectionTypeDropdown}
+                className={`w-full px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-between transition-all cursor-pointer ${
                   electionTypeDropdownOpen
-                    ? 'bg-slate-800 border-blue-500 text-white ring-1 ring-blue-500/50'
+                    ? 'bg-slate-800 border-blue-500 text-white ring-2 ring-blue-500/30'
                     : 'bg-slate-800/90 border-slate-700 text-white hover:border-slate-600 hover:bg-slate-800'
                 }`}
               >
@@ -787,7 +827,7 @@ export default function ElectoralGeographySelector({
                   ) : (
                     <Building2 className="w-3.5 h-3.5 text-blue-400 shrink-0" />
                   )}
-                  <span className="font-bold text-slate-100 truncate">
+                  <span className="font-extrabold text-slate-100 truncate">
                     {(() => {
                       const matched = electionTypes.find(et => 
                         electionType === et.name || 
@@ -819,7 +859,11 @@ export default function ElectoralGeographySelector({
 
               {/* Dropdown Options List */}
               {electionTypeDropdownOpen && (
-                <div className="absolute z-50 mt-1 w-full bg-slate-900 rounded-xl shadow-2xl border border-slate-700 py-1 animate-in fade-in zoom-in-95 duration-150 divide-y divide-slate-800 max-h-56 overflow-y-auto">
+                <div className={`absolute z-50 left-0 w-full bg-slate-900 rounded-xl shadow-2xl border border-slate-700 py-1 animate-in fade-in zoom-in-95 duration-150 divide-y divide-slate-800 max-h-56 overflow-y-auto ${
+                  electionTypeDirection === 'up'
+                    ? 'bottom-full mb-1.5'
+                    : 'top-full mt-1.5'
+                }`}>
                   {electionTypes.length === 0 ? (
                     <div className="px-3 py-2 text-center text-[11px] text-slate-400">
                       {loadingElectionTypes ? 'Loading from Universal Electoral Hub...' : 'No election types available'}
@@ -949,28 +993,23 @@ export default function ElectoralGeographySelector({
               options: filteredDistricts,
               isLoading: loadingDistricts,
               isDisabled: !value.stateId,
-              placeholder: value.stateId ? 'Select District...' : 'Select State / UT first',
+              placeholder: 'Select District...',
               onSelect: handleSelectDistrict
             })}
 
             {/* Tier 3: Parliamentary Constituency (PC) */}
             {renderDropdown({
               tierKey: 'pc',
-              label: isLokSabha 
-                ? '3. Parliamentary Constituency (PC) *' 
-                : isVidhanSabha 
-                ? '3. Parliamentary Constituency (PC) *' 
-                : '3. Parliamentary Constituency (PC)',
+              label: '3. Parliamentary Constituency (PC) *',
               icon: Landmark,
               selectedName: value.pcName,
               selectedCode: value.pcCode,
               options: filteredPcs,
               isLoading: loadingPcs,
               isDisabled: !value.districtId && !value.stateId,
-              placeholder: value.districtId ? 'Select Parliamentary Constituency...' : 'Select District first',
+              placeholder: 'Select Parliamentary Constituency...',
               onSelect: handleSelectPc,
-              isPrimary: isLokSabha,
-              primaryBadge: 'Contested MP Seat'
+              isPrimary: isLokSabha
             })}
 
             {/* Tier 4: Assembly Constituency (AC) */}
@@ -979,51 +1018,49 @@ export default function ElectoralGeographySelector({
               label: isVidhanSabha 
                 ? '4. Assembly Constituency (AC) *' 
                 : isMunicipal || isPanchayat
-                ? '4. Assembly / Block Segment *'
-                : '4. Assembly Constituency (AC) (Optional)',
+                ? '4. Assembly / Block Segment'
+                : '4. Assembly Constituency (AC)',
               icon: Building2,
               selectedName: value.acName,
               selectedCode: value.acCode,
               options: filteredAcs,
               isLoading: loadingAcs,
               isDisabled: !value.pcId && !value.districtId,
-              placeholder: value.pcId ? 'Select Assembly Constituency...' : 'Select PC first',
+              placeholder: 'Select Assembly Constituency...',
               onSelect: handleSelectAc,
-              isPrimary: isVidhanSabha,
-              primaryBadge: 'Contested MLA Seat'
+              isPrimary: isVidhanSabha
             })}
 
             {/* Tier 5: Ward / Local Body */}
             {renderDropdown({
               tierKey: 'ward',
               label: isMunicipal 
-                ? '5. Municipal Ward / Nigam *' 
+                ? '5. Municipal Ward / Nigam' 
                 : isPanchayat 
-                ? '5. Gram Panchayat / Block Ward *' 
-                : '5. Ward (Municipal / Local)',
+                ? '5. Gram Panchayat / Block Ward' 
+                : '5. Ward',
               icon: Layers,
               selectedName: value.wardName,
               selectedCode: value.wardCode,
               options: filteredWards,
               isLoading: loadingWards,
               isDisabled: !value.acId,
-              placeholder: value.acId ? (wards.length > 0 ? 'Select Ward / Local Body...' : 'Optional / No Wards Mapped') : 'Select AC first',
+              placeholder: wards.length > 0 || !value.acId ? 'Select Ward...' : 'Optional / No Wards Mapped',
               onSelect: handleSelectWard,
-              isPrimary: isMunicipal || isPanchayat,
-              primaryBadge: isMunicipal ? 'Contested Ward' : 'Contested Panchayat'
+              isPrimary: isMunicipal || isPanchayat
             })}
 
             {/* Tier 6: Booth (Polling Station) */}
             {renderDropdown({
               tierKey: 'booth',
-              label: '6. Polling Station / Booth (Micro-Targeting)',
+              label: '6. Polling Station / Booth',
               icon: MapPin,
               selectedName: value.boothName,
               selectedCode: value.boothCode,
               options: filteredBooths,
               isLoading: loadingBooths,
               isDisabled: !value.acId,
-              placeholder: value.acId ? (booths.length > 0 ? 'Select Booth...' : 'Optional / No Booths Mapped') : 'Select AC / Ward first',
+              placeholder: booths.length > 0 || !value.acId ? 'Select Polling Station / Booth...' : 'Optional / No Booths Mapped',
               onSelect: handleSelectBooth
             })}
           </div>

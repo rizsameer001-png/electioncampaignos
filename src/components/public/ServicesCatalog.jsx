@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   BarChart3,
   Users,
@@ -14,22 +14,59 @@ import {
   Megaphone,
   Globe,
   Award,
-  ArrowRight
+  ArrowRight,
+  Layers,
+  Zap,
+  Check,
+  FileText,
+  X,
+  ExternalLink
 } from 'lucide-react';
+import { fetchServicesApi, getStoredServices } from '../../services/cmsService';
+
+const iconMap = {
+  BarChart3: BarChart3,
+  ShieldCheck: ShieldCheck,
+  Sparkles: Sparkles,
+  Megaphone: Megaphone,
+  Users: Users,
+  Globe: Globe,
+  MessageSquare: MessageSquare,
+  Award: Award
+};
 
 export function ServicesCatalog({ onInquirySubmitted }) {
+  const [servicesData, setServicesData] = useState(() => getStoredServices());
   const [selectedCategory, setSelectedCategory] = useState('ALL');
-  const [activeService, setActiveService] = useState(null); // Modal or detail view
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeService, setActiveService] = useState(null); // Modal view for service details
+  const [inquiryModalService, setInquiryModalService] = useState(null);
+
   const [inquiryForm, setInquiryForm] = useState({
     name: '',
     email: '',
     phone: '',
-    serviceInterest: 'Campaign Strategy & Micro-Targeting',
+    serviceInterest: '',
     message: ''
   });
   const [inquirySuccess, setInquirySuccess] = useState(false);
 
-  // 4 Core Categories (SPI-S-001)
+  useEffect(() => {
+    fetchServicesApi().then((res) => {
+      if (Array.isArray(res) && res.length > 0) {
+        setServicesData(res);
+      }
+    });
+
+    const handleUpdate = (e) => {
+      if (e.detail && Array.isArray(e.detail)) {
+        setServicesData(e.detail);
+      }
+    };
+    window.addEventListener('campaign_os_services_updated', handleUpdate);
+    return () => window.removeEventListener('campaign_os_services_updated', handleUpdate);
+  }, []);
+
   const categories = [
     { id: 'ALL', label: 'All Services' },
     { id: 'strategy', label: 'Campaign Strategy' },
@@ -38,143 +75,26 @@ export function ServicesCatalog({ onInquirySubmitted }) {
     { id: 'intelligence', label: 'Political Intelligence' }
   ];
 
-  // Service Catalog Data (SPI-S-001, SPI-S-002)
-  const servicesData = [
-    {
-      id: 'srv_101',
-      category: 'strategy',
-      categoryLabel: 'Campaign Strategy',
-      title: 'Constituency Micro-Targeting & Swing Strategy',
-      slug: 'constituency-micro-targeting',
-      icon: BarChart3,
-      description: 'Comprehensive booth-level demographic mapping, caste cluster analysis, and swing voter conversion modeling for assembly and parliamentary elections.',
-      pricing: '₹ 1,50,000 / Campaign',
-      features: [
-        'Polling booth swing voter probability scoring',
-        'Historical voter turnout & margin analysis',
-        'Opponent vulnerability & issue mapping',
-        '30-60-90 day strategic execution roadmap'
-      ]
-    },
-    {
-      id: 'srv_102',
-      category: 'strategy',
-      categoryLabel: 'Campaign Strategy',
-      title: '5-Pillar Election Readiness Audit',
-      slug: 'election-readiness-audit',
-      icon: ShieldCheck,
-      description: 'Systematic 100-point audit evaluating voter outreach, booth captain assignment, volunteer network density, financial compliance, and media readiness.',
-      pricing: '₹ 75,000 / Audit',
-      features: [
-        'Quantitative 0-100 Readiness Score report',
-        'Weak-booth identification and alert flags',
-        'ECI Model Code of Conduct risk check',
-        'Resource allocation recommendation plan'
-      ]
-    },
-    {
-      id: 'srv_103',
-      category: 'digital',
-      categoryLabel: 'Digital Campaigning',
-      title: 'AI Speeches, Manifestos & PR Engine',
-      slug: 'ai-speeches-manifesto-pr',
-      icon: Sparkles,
-      description: 'Generate hyper-localized rally speeches, manifesto pledges tailored to constituency wards, press releases, and multi-lingual social media content.',
-      pricing: '₹ 50,000 / Month',
-      features: [
-        'Regional dialect speech customization (Hindi, Awadhi, Bhojpuri, etc.)',
-        'Automated press release distribution templates',
-        'Social media slogan & carousel generator',
-        'Real-time opposition speech rebuttal drafts'
-      ]
-    },
-    {
-      id: 'srv_104',
-      category: 'digital',
-      categoryLabel: 'Digital Campaigning',
-      title: 'WhatsApp & Social Media Broadcast Management',
-      slug: 'whatsapp-social-broadcast',
-      icon: Megaphone,
-      description: 'Targeted broadcast campaigns across WhatsApp groups, YouTube shorts, Facebook, and X to amplify candidate messages and combat fake news.',
-      pricing: '₹ 80,000 / Month',
-      features: [
-        'Opt-in voter broadcast group management',
-        'Infographic & video reel creation',
-        'Daily digital sentiment & counter-narrative reports',
-        'Viral reel production guidelines'
-      ]
-    },
-    {
-      id: 'srv_105',
-      category: 'ground',
-      categoryLabel: 'Ground Operations',
-      title: 'Door-to-Door Canvassing & Volunteer Dispatch',
-      slug: 'door-to-door-canvassing',
-      icon: Users,
-      description: 'Deploy, train, and manage ground canvassers with GPS mobile app check-ins, voter grievance collection, and real-time door coverage tracking.',
-      pricing: '₹ 1,20,000 / Month',
-      features: [
-        'Booth Captain mobile app dashboard',
-        'GPS-verified door-to-door visit logging',
-        'Real-time voter grievance registration',
-        'Canvasser daily incentive and milestone tracking'
-      ]
-    },
-    {
-      id: 'srv_106',
-      category: 'ground',
-      categoryLabel: 'Ground Operations',
-      title: 'Polling Day GOTV (Get Out The Vote) War Room',
-      slug: 'gotv-war-room-management',
-      icon: Globe,
-      description: 'On-ground polling day command center tracking live hourly voter turnout, slip distribution, vehicle dispatch, and agent presence at every booth.',
-      pricing: '₹ 2,00,000 / Election Day',
-      features: [
-        'Hourly booth turnout telemetry feeds',
-        'Voter transport & slip assistance dispatch',
-        'Polling agent emergency reporting protocol',
-        'Real-time victory margin estimator'
-      ]
-    },
-    {
-      id: 'srv_107',
-      category: 'intelligence',
-      categoryLabel: 'Political Intelligence',
-      title: 'Voter Sentiment & Grievance AI Analysis',
-      slug: 'voter-sentiment-grievance-ai',
-      icon: MessageSquare,
-      description: 'Continuous monitoring of voter grievances (water, roads, jobs) using natural language AI to customize local promises and campaign speeches.',
-      pricing: '₹ 95,000 / Month',
-      features: [
-        'Ward-by-ward key issue priority ranking',
-        'Candidate sentiment tracking vs rivals',
-        'Automated grievance ticket routing to campaign team',
-        'Weekly public opinion survey reports'
-      ]
-    },
-    {
-      id: 'srv_108',
-      category: 'intelligence',
-      categoryLabel: 'Political Intelligence',
-      title: 'Opposition Intelligence & Vulnerability Mapping',
-      slug: 'opposition-intelligence-mapping',
-      icon: Award,
-      description: 'Ethical public-record analysis of rival candidates, past voting patterns, local anti-incumbency, and debate positioning guidelines.',
-      pricing: '₹ 1,10,000 / Campaign',
-      features: [
-        'Opponent speech transcript & promise analysis',
-        'Historical voter betrayal index mapping',
-        'Debate preparation point-by-point flashcards',
-        'Crisis communications response manual'
-      ]
-    }
-  ];
+  const publishedServices = servicesData.filter(s => s.isPublished !== false);
 
-  const filteredServices = selectedCategory === 'ALL'
-    ? servicesData
-    : servicesData.filter((s) => s.category === selectedCategory);
+  const filteredServices = publishedServices.filter((s) => {
+    const matchesCat = selectedCategory === 'ALL' || s.category === selectedCategory;
+    const matchesSearch = !searchQuery || 
+      s.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
+      s.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (s.categoryLabel && s.categoryLabel.toLowerCase().includes(searchQuery.toLowerCase()));
+    return matchesCat && matchesSearch;
+  });
 
-  const handleInquirySubmit = (e) => {
+  const handleOpenInquiry = (service) => {
+    setInquiryModalService(service);
+    setInquiryForm(prev => ({
+      ...prev,
+      serviceInterest: service.title
+    }));
+  };
+
+  const handleInquirySubmit = async (e) => {
     e.preventDefault();
     if (!inquiryForm.name || !inquiryForm.phone) return;
 
@@ -183,209 +103,394 @@ export function ServicesCatalog({ onInquirySubmitted }) {
       onInquirySubmitted(inquiryForm);
     }
 
+    try {
+      await fetch('/api/contact-messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: inquiryForm.name,
+          email: inquiryForm.email || 'noemail@aielection.in',
+          phone: inquiryForm.phone,
+          subject: `Service Inquiry: ${inquiryForm.serviceInterest}`,
+          message: inquiryForm.message || `Interested in deploying ${inquiryForm.serviceInterest}`,
+          source: 'Public Services Catalog Page'
+        })
+      });
+    } catch (err) {
+      console.warn('Could not post inquiry message:', err);
+    }
+
     setTimeout(() => {
       setInquirySuccess(false);
+      setInquiryModalService(null);
       setInquiryForm({
         name: '',
         email: '',
         phone: '',
-        serviceInterest: 'Campaign Strategy & Micro-Targeting',
+        serviceInterest: '',
         message: ''
       });
-    }, 4000);
+    }, 3500);
   };
 
   return (
-    <div className="space-y-10 text-xs">
-      {/* Header Banner */}
-      <div className="bg-slate-900 text-white p-8 rounded-3xl shadow-lg relative overflow-hidden border border-slate-800">
-        <div className="absolute top-0 right-0 w-80 h-80 bg-blue-600/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative z-10 max-w-3xl space-y-3">
-          <span className="px-3 py-1 bg-blue-500/20 text-blue-300 rounded-full text-xs font-bold border border-blue-400/30">
-            Official Services Catalog (SPI-S-001 - SPI-S-006)
-          </span>
-          <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-white">
-            Full-Spectrum Campaign & Political Technology Services
+    <div className="space-y-12 text-xs pb-16">
+      {/* Hero Header - Click2Public inspired modern AI Election Campaign branding */}
+      <div className="bg-gradient-to-br from-slate-900 via-slate-950 to-blue-950 text-white p-8 sm:p-12 rounded-3xl shadow-xl relative overflow-hidden border border-slate-800">
+        <div className="absolute top-0 right-0 w-96 h-96 bg-blue-600/15 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute bottom-0 left-1/4 w-72 h-72 bg-purple-600/10 rounded-full blur-3xl pointer-events-none" />
+        
+        <div className="relative z-10 max-w-4xl space-y-4">
+          <div className="inline-flex items-center space-x-2 px-3.5 py-1.5 bg-blue-500/20 text-blue-300 rounded-full text-[11px] font-bold border border-blue-400/30">
+            <Zap className="w-3.5 h-3.5 text-blue-400" />
+            <span>Official Election Services & War Room Deployment OS</span>
+          </div>
+
+          <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-white leading-tight">
+            High-Performance Political & Election Campaign Services
           </h1>
-          <p className="text-slate-300 text-xs sm:text-sm font-medium leading-relaxed">
-            Deploy cutting-edge data analytics, ground volunteer coordination, and AI-powered voter engagement tailored for Indian Assembly & Parliamentary elections.
+
+          <p className="text-slate-300 text-xs sm:text-sm font-medium leading-relaxed max-w-3xl">
+            Engineered for Lok Sabha, Vidhan Sabha, and Municipal candidates seeking absolute operational clarity. 
+            From constituency micro-targeting and AI speech synthesis to 24/7 booth turnout war rooms.
           </p>
+
+          <div className="pt-2 flex flex-wrap gap-4 text-xs font-semibold text-slate-300">
+            <div className="flex items-center space-x-2 bg-slate-800/80 px-3.5 py-2 rounded-xl border border-slate-700/60">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+              <span>PostgreSQL Secured & Verified</span>
+            </div>
+            <div className="flex items-center space-x-2 bg-slate-800/80 px-3.5 py-2 rounded-xl border border-slate-700/60">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+              <span>Real-Time Cloudinary Asset Pipeline</span>
+            </div>
+            <div className="flex items-center space-x-2 bg-slate-800/80 px-3.5 py-2 rounded-xl border border-slate-700/60">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+              <span>SuperAdmin Managed Catalog</span>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Category Filter Pills (SPI-S-001) */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-4">
-        {categories.map((cat) => (
-          <button
-            key={cat.id}
-            onClick={() => setSelectedCategory(cat.id)}
-            className={`px-4 py-2 rounded-xl font-bold transition-all ${
-              selectedCategory === cat.id
-                ? 'bg-blue-600 text-white shadow-md'
-                : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
-            }`}
-          >
-            {cat.label}
-          </button>
-        ))}
+      {/* Filter & Search Bar */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs">
+        {/* Category Tabs */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {categories.map((cat) => {
+            const isActive = selectedCategory === cat.id;
+            return (
+              <button
+                key={cat.id}
+                onClick={() => setSelectedCategory(cat.id)}
+                className={`px-4 py-2.5 rounded-xl font-bold text-xs transition-all duration-200 cursor-pointer ${
+                  isActive
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
+                }`}
+              >
+                {cat.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Search Input */}
+        <div className="relative w-full lg:w-72">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search campaign services..."
+            className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all"
+          />
+        </div>
       </div>
 
-      {/* Services Grid (SPI-S-002) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {filteredServices.map((service) => {
-          const Icon = service.icon;
-          return (
-            <div
-              key={service.id}
-              className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs hover:border-blue-400 transition-all flex flex-col justify-between space-y-4 group"
-            >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center group-hover:bg-blue-600 group-hover:text-white transition-colors">
-                    <Icon className="w-5 h-5" />
-                  </div>
-                  <span className="text-[10px] font-extrabold uppercase bg-slate-100 text-slate-600 px-2.5 py-1 rounded-full">
-                    {service.categoryLabel}
-                  </span>
-                </div>
-
-                <div>
-                  <h3 className="text-base font-extrabold text-slate-900 group-hover:text-blue-600 transition-colors">
-                    {service.title}
-                  </h3>
-                  <p className="text-slate-500 text-xs mt-1 leading-relaxed">
-                    {service.description}
-                  </p>
-                </div>
-
-                {/* Features List */}
-                <div className="space-y-1.5 pt-2">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Key Service Deliverables:</span>
-                  {service.features.map((f, idx) => (
-                    <div key={idx} className="flex items-start space-x-2 text-slate-700 font-medium">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
-                      <span>{f}</span>
+      {/* Services Grid */}
+      {filteredServices.length === 0 ? (
+        <div className="bg-white p-16 rounded-3xl border border-slate-200 text-center space-y-3">
+          <Layers className="w-10 h-10 text-slate-400 mx-auto" />
+          <h3 className="text-base font-bold text-slate-900">No Services Found</h3>
+          <p className="text-xs text-slate-500">No services match your active category filter or search query.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {filteredServices.map((service) => {
+            const IconComponent = iconMap[service.iconName] || BarChart3;
+            return (
+              <div
+                key={service.id}
+                className="bg-white rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-xl transition-all duration-300 flex flex-col justify-between overflow-hidden group"
+              >
+                {/* Image & Category Banner */}
+                <div className="relative h-48 w-full overflow-hidden bg-slate-900">
+                  {service.imageUrl ? (
+                    <img
+                      src={service.imageUrl}
+                      alt={service.title}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    />
+                  ) : (
+                    <div className="w-full h-full bg-gradient-to-br from-blue-900 to-slate-900 flex items-center justify-center">
+                      <IconComponent className="w-12 h-12 text-blue-400 opacity-60" />
                     </div>
-                  ))}
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/20 to-transparent" />
+                  
+                  <div className="absolute top-3 left-3">
+                    <span className="px-3 py-1 bg-white/90 backdrop-blur-md text-blue-900 text-[10px] font-extrabold rounded-lg uppercase tracking-wider shadow-sm">
+                      {service.categoryLabel || service.category}
+                    </span>
+                  </div>
+
+                  <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between">
+                    <span className="text-white font-black text-xs sm:text-sm bg-blue-600/90 backdrop-blur-md px-3 py-1.5 rounded-xl shadow-md">
+                      {service.pricing || 'Custom Pricing'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Content Body */}
+                <div className="p-6 space-y-4 flex-1 flex flex-col justify-between">
+                  <div className="space-y-2.5">
+                    <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shadow-xs">
+                      <IconComponent className="w-5 h-5" />
+                    </div>
+                    <h3 className="text-base font-extrabold text-slate-900 tracking-tight group-hover:text-blue-600 transition-colors">
+                      {service.title}
+                    </h3>
+                    <p className="text-xs text-slate-600 font-medium leading-relaxed line-clamp-3">
+                      {service.description}
+                    </p>
+                  </div>
+
+                  {/* Feature Bullets */}
+                  {Array.isArray(service.features) && service.features.length > 0 && (
+                    <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                      {service.features.slice(0, 3).map((feat, idx) => (
+                        <div key={idx} className="flex items-center space-x-2 text-[11px] text-slate-700">
+                          <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span className="truncate">{feat}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Actions */}
+                  <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
+                    <button
+                      onClick={() => setActiveService(service)}
+                      className="px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-bold text-xs transition-colors cursor-pointer flex-1 text-center"
+                    >
+                      View Details
+                    </button>
+                    <button
+                      onClick={() => handleOpenInquiry(service)}
+                      className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs transition-colors cursor-pointer shadow-sm flex items-center justify-center space-x-1.5 flex-1"
+                    >
+                      <span>{service.ctaText || 'Request Service'}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
+            );
+          })}
+        </div>
+      )}
 
-              {/* Footer / Pricing & CTA */}
-              <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] text-slate-400 font-bold uppercase block">Estimated Fee</span>
-                  <span className="text-sm font-black text-slate-900">{service.pricing}</span>
-                </div>
-
+      {/* Service Detail Modal */}
+      {activeService && (
+        <div className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs z-50 flex items-start justify-center pt-2 sm:pt-6 pb-10 p-4 sm:p-6 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-5xl lg:max-w-6xl w-full shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-200 overflow-hidden flex flex-col">
+            {/* STICKY TOP CONTROLS & NAVIGATION BAR */}
+            <div className="sticky top-0 z-30 bg-slate-900/95 backdrop-blur-md px-6 py-4 border-b border-slate-800 flex items-center justify-between shadow-md">
+              <div className="flex items-center space-x-3 truncate">
+                <span className="px-3 py-1 bg-blue-600 text-white text-[10px] sm:text-xs font-black rounded-lg uppercase tracking-wider shrink-0">
+                  {activeService.categoryLabel || activeService.category}
+                </span>
+                <h3 className="text-sm sm:text-base font-black text-white truncate">{activeService.title}</h3>
+              </div>
+              <div className="flex items-center space-x-2 shrink-0">
                 <button
                   onClick={() => {
-                    setInquiryForm({ ...inquiryForm, serviceInterest: service.title });
-                    document.getElementById('service-inquiry-section')?.scrollIntoView({ behavior: 'smooth' });
+                    const srv = activeService;
+                    setActiveService(null);
+                    handleOpenInquiry(srv);
                   }}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-xs transition-all flex items-center space-x-1.5 text-xs"
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs shadow-sm transition-all cursor-pointer flex items-center space-x-1.5"
                 >
-                  <span>Inquire Now</span>
+                  <span>{activeService.ctaText || 'Request Service'}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => setActiveService(null)}
+                  className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-xl transition-colors cursor-pointer flex items-center space-x-1 text-xs font-bold"
+                >
+                  <X className="w-4 h-4" />
+                  <span className="hidden sm:inline">Close</span>
                 </button>
               </div>
             </div>
-          );
-        })}
-      </div>
 
-      {/* Service Inquiry Form (SPI-S-003, SPI-S-004) */}
-      <div id="service-inquiry-section" className="bg-slate-900 text-white p-8 rounded-3xl shadow-xl border border-slate-800 space-y-6">
-        <div className="max-w-2xl">
-          <span className="text-[10px] font-extrabold uppercase text-emerald-400 bg-emerald-950/80 px-3 py-1 rounded-full border border-emerald-800">
-            Direct Service Inquiry (SPI-S-003)
-          </span>
-          <h2 className="text-2xl font-black mt-2">Request a Customized Service Proposal</h2>
-          <p className="text-slate-400 text-xs mt-1">
-            Fill in your campaign details. Our senior political strategy team will send a detailed scope document and auto-reply confirmation email (SPI-S-004).
-          </p>
-        </div>
+            {/* HERO SECTION */}
+            <div className="relative h-80 sm:h-96 bg-slate-900 shrink-0">
+              {activeService.imageUrl ? (
+                <img src={activeService.imageUrl} alt={activeService.title} className="w-full h-full object-cover" />
+              ) : (
+                <div className="w-full h-full bg-gradient-to-br from-blue-900 to-slate-900 flex items-center justify-center">
+                  <BarChart3 className="w-24 h-24 text-blue-400 opacity-60" />
+                </div>
+              )}
+              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/95 via-slate-950/40 to-transparent" />
+              <div className="absolute bottom-8 left-8 right-8 space-y-4">
+                <span className="px-4 py-1.5 bg-blue-600 text-white text-xs font-black rounded-xl uppercase tracking-wider shadow-sm">
+                  {activeService.categoryLabel || activeService.category}
+                </span>
+                <h2 className="text-3xl sm:text-5xl font-black text-white leading-tight tracking-tight">{activeService.title}</h2>
+              </div>
+            </div>
 
-        {inquirySuccess ? (
-          <div className="p-6 bg-emerald-900/80 border border-emerald-500 rounded-2xl text-emerald-200 text-center space-y-2">
-            <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto" />
-            <h3 className="text-lg font-bold text-white">Inquiry Submitted Successfully!</h3>
-            <p className="text-xs text-emerald-300">
-              An automated receipt email has been dispatched to <strong>{inquiryForm.email || inquiryForm.phone}</strong> and logged in the Admin Lead CRM.
-            </p>
+            <div className="p-8 sm:p-12 space-y-10">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 p-6 sm:p-8 bg-blue-50/70 border border-blue-100 rounded-3xl shadow-xs">
+                <div>
+                  <span className="text-xs sm:text-sm font-bold text-blue-900 uppercase tracking-wide block">Investment & Pricing</span>
+                  <span className="text-2xl sm:text-3xl font-black text-blue-950 mt-1 block">{activeService.pricing || 'Custom Package'}</span>
+                </div>
+                <button
+                  onClick={() => {
+                    const srv = activeService;
+                    setActiveService(null);
+                    handleOpenInquiry(srv);
+                  }}
+                  className="px-8 py-4 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl font-black text-sm sm:text-base shadow-lg transition-all cursor-pointer flex items-center space-x-3 shrink-0"
+                >
+                  <span>{activeService.ctaText || 'Request Service'}</span>
+                  <ArrowRight className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="space-y-4">
+                <h4 className="text-xs sm:text-sm font-extrabold text-slate-900 uppercase tracking-wider">Detailed Description & Methodology</h4>
+                <p className="text-base sm:text-lg text-slate-700 font-medium leading-relaxed">
+                  {activeService.detailedDescription || activeService.description}
+                </p>
+              </div>
+
+              {Array.isArray(activeService.features) && activeService.features.length > 0 && (
+                <div className="space-y-5">
+                  <h4 className="text-xs sm:text-sm font-extrabold text-slate-900 uppercase tracking-wider">Key Deliverables & Features</h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {activeService.features.map((feat, idx) => (
+                      <div key={idx} className="flex items-start space-x-3.5 p-5 bg-slate-50 border border-slate-100/80 rounded-2xl shadow-xs">
+                        <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                        <span className="text-sm sm:text-base text-slate-800 font-medium leading-snug">{feat}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
-        ) : (
-          <form onSubmit={handleInquirySubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1">Full Name *</label>
-              <input
-                type="text"
-                required
-                value={inquiryForm.name}
-                onChange={(e) => setInquiryForm({ ...inquiryForm, name: e.target.value })}
-                placeholder="e.g. Vikramaditya Singh"
-                className="w-full p-2.5 bg-slate-800 border border-slate-700 rounded-xl text-white font-medium text-xs focus:ring-2 focus:ring-blue-500 outline-hidden"
-              />
-            </div>
+        </div>
+      )}
 
-            <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1">Email Address</label>
-              <input
-                type="email"
-                value={inquiryForm.email}
-                onChange={(e) => setInquiryForm({ ...inquiryForm, email: e.target.value })}
-                placeholder="candidate@election.in"
-                className="w-full p-2.5 bg-slate-800 border border-slate-700 rounded-xl text-white font-medium text-xs focus:ring-2 focus:ring-blue-500 outline-hidden"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1">Phone / WhatsApp Number *</label>
-              <input
-                type="tel"
-                required
-                value={inquiryForm.phone}
-                onChange={(e) => setInquiryForm({ ...inquiryForm, phone: e.target.value })}
-                placeholder="+91 98765 43210"
-                className="w-full p-2.5 bg-slate-800 border border-slate-700 rounded-xl text-white font-medium text-xs focus:ring-2 focus:ring-blue-500 outline-hidden"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1">Service Interest Category</label>
-              <select
-                value={inquiryForm.serviceInterest}
-                onChange={(e) => setInquiryForm({ ...inquiryForm, serviceInterest: e.target.value })}
-                className="w-full p-2.5 bg-slate-800 border border-slate-700 rounded-xl text-white font-semibold text-xs focus:ring-2 focus:ring-blue-500 outline-hidden"
-              >
-                {servicesData.map((s) => (
-                  <option key={s.id} value={s.title}>{s.title}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-bold text-slate-300 mb-1">Constituency & Message</label>
-              <textarea
-                rows={3}
-                value={inquiryForm.message}
-                onChange={(e) => setInquiryForm({ ...inquiryForm, message: e.target.value })}
-                placeholder="Specify your target constituency name, election timeline, and key requirements..."
-                className="w-full p-2.5 bg-slate-800 border border-slate-700 rounded-xl text-white font-medium text-xs focus:ring-2 focus:ring-blue-500 outline-hidden"
-              />
-            </div>
-
-            <div className="sm:col-span-2 pt-2">
+      {/* Inquiry Request Modal */}
+      {inquiryModalService && (
+        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-200">
+            <div className="bg-gradient-to-r from-slate-900 to-blue-950 text-white p-6 relative">
               <button
-                type="submit"
-                className="w-full py-3 bg-blue-600 hover:bg-blue-500 text-white font-extrabold rounded-xl shadow-lg transition-all flex items-center justify-center space-x-2 text-xs"
+                onClick={() => setInquiryModalService(null)}
+                className="absolute top-4 right-4 w-8 h-8 bg-white/10 hover:bg-white/20 text-white rounded-full flex items-center justify-center transition-colors cursor-pointer"
               >
-                <Send className="w-4 h-4" />
-                <span>Submit Service Inquiry & Receive Proposal</span>
+                <X className="w-4 h-4" />
               </button>
+              <h3 className="text-base font-black text-white">Request Service Deployment</h3>
+              <p className="text-xs text-slate-300 mt-1">
+                {inquiryModalService.title} ({inquiryModalService.pricing})
+              </p>
             </div>
-          </form>
-        )}
-      </div>
+
+            <form onSubmit={handleInquirySubmit} className="p-6 space-y-4">
+              {inquirySuccess ? (
+                <div className="p-6 bg-emerald-50 border border-emerald-200 rounded-2xl text-center space-y-2">
+                  <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
+                  <h4 className="text-sm font-bold text-emerald-900">Inquiry Submitted Successfully!</h4>
+                  <p className="text-xs text-emerald-700">Our election war room strategy director will contact you within 2 hours.</p>
+                </div>
+              ) : (
+                <>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-700">Candidate / Campaign Manager Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={inquiryForm.name}
+                      onChange={(e) => setInquiryForm({ ...inquiryForm, name: e.target.value })}
+                      placeholder="e.g. Rajesh Sharma (Candidate)"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-slate-700">Mobile Phone / WhatsApp *</label>
+                      <input
+                        type="tel"
+                        required
+                        value={inquiryForm.phone}
+                        onChange={(e) => setInquiryForm({ ...inquiryForm, phone: e.target.value })}
+                        placeholder="+91 98765 43210"
+                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-slate-700">Email Address</label>
+                      <input
+                        type="email"
+                        value={inquiryForm.email}
+                        onChange={(e) => setInquiryForm({ ...inquiryForm, email: e.target.value })}
+                        placeholder="candidate@election.in"
+                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-700">Constituency & Target Requirements</label>
+                    <textarea
+                      rows={3}
+                      value={inquiryForm.message}
+                      onChange={(e) => setInquiryForm({ ...inquiryForm, message: e.target.value })}
+                      placeholder="Mention your assembly/parliamentary constituency and timeline..."
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 resize-none"
+                    />
+                  </div>
+
+                  <div className="pt-2 flex justify-end space-x-3">
+                    <button
+                      type="button"
+                      onClick={() => setInquiryModalService(null)}
+                      className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs transition-colors cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs shadow-md transition-all cursor-pointer flex items-center space-x-2"
+                    >
+                      <span>Submit Inquiry</span>
+                      <Send className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </>
+              )}
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

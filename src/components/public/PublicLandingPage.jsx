@@ -8,15 +8,27 @@ import { ReadinessEngine } from '../readiness/ReadinessEngine.jsx';
 import ConstituencyIntelModule from '../constituency/ConstituencyIntelModule.jsx';
 import { AiCampaignPlanner } from '../planner/AiCampaignPlanner.jsx';
 import { HeroSection } from './HeroSection.jsx';
+import { AboutPage } from './AboutPage.jsx';
 import { ElectionReadinessCalculator } from './ElectionReadinessCalculator.jsx';
-import { getStoredVoters } from '../../services/voterService.js';
+import { AdvisersSection } from './AdvisersSection.jsx';
+import { MediaPartnersSection } from './MediaPartnersSection.jsx';
+import { TestimonialsSection } from './TestimonialsSection.jsx';
+import { fetchVotersPaginated } from '../../services/voterService.js';
 import {
   getStoredBlogs,
   fetchBlogsApi,
   getStoredPolicies,
   fetchPoliciesApi,
   getStoredFaqs,
-  fetchFaqsApi
+  fetchFaqsApi,
+  getStoredAdvisers,
+  fetchAdvisersApi,
+  getStoredMediaPartners,
+  fetchMediaPartnersApi,
+  getStoredTestimonials,
+  fetchTestimonialsApi,
+  getStoredServices,
+  fetchServicesApi
 } from '../../services/cmsService.js';
 import {
   submitContactMessage,
@@ -35,6 +47,7 @@ import {
   Briefcase,
   Layers,
   Sparkles,
+  Megaphone,
   Send,
   HelpCircle,
   Building,
@@ -68,7 +81,10 @@ import {
   Copy,
   Calendar,
   Clock,
-  User
+  User,
+  Compass,
+  Building2,
+  FileCheck2
 } from 'lucide-react';
 
 export const PublicLandingPage = ({
@@ -81,7 +97,14 @@ export const PublicLandingPage = ({
   const { platformBranding, openAuthModal: contextOpenAuthModal } = useAuth();
   const openAuthModal = propOpenAuthModal || contextOpenAuthModal;
 
-  const [internalSection, setInternalSection] = useState('home');
+  const [internalSection, setInternalSection] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const path = window.location.pathname;
+      if (path === '/about') return 'about';
+    }
+    return 'home';
+  });
+
   const [isNavMobileOpen, setIsNavMobileOpen] = useState(false);
   const activeTab = propSection || internalSection;
 
@@ -283,6 +306,10 @@ export const PublicLandingPage = ({
   const [cmsBlogs, setCmsBlogs] = useState(() => getStoredBlogs());
   const [cmsPolicies, setCmsPolicies] = useState(() => getStoredPolicies());
   const [cmsFaqs, setCmsFaqs] = useState(() => getStoredFaqs());
+  const [cmsAdvisers, setCmsAdvisers] = useState(() => getStoredAdvisers());
+  const [cmsMediaPartners, setCmsMediaPartners] = useState(() => getStoredMediaPartners());
+  const [cmsTestimonials, setCmsTestimonials] = useState(() => getStoredTestimonials());
+  const [cmsServices, setCmsServices] = useState(() => getStoredServices());
 
   const handleCopyArticleLink = (art) => {
     if (navigator?.clipboard?.writeText) {
@@ -297,21 +324,69 @@ export const PublicLandingPage = ({
     fetchBlogsApi().then(data => { if (data && data.length > 0) setCmsBlogs(data); });
     fetchPoliciesApi().then(data => { if (data && data.length > 0) setCmsPolicies(data); });
     fetchFaqsApi().then(data => { if (data && data.length > 0) setCmsFaqs(data); });
+    fetchAdvisersApi().then(data => { if (data && data.length > 0) setCmsAdvisers(data); });
+    fetchMediaPartnersApi().then(data => { if (data && data.length > 0) setCmsMediaPartners(data); });
+    fetchTestimonialsApi().then(data => { if (data && data.length > 0) setCmsTestimonials(data); });
+    fetchServicesApi().then(data => { if (data && data.length > 0) setCmsServices(data); });
 
     const handleBlogsUpdate = () => setCmsBlogs(getStoredBlogs());
     const handlePoliciesUpdate = () => setCmsPolicies(getStoredPolicies());
     const handleFaqsUpdate = () => setCmsFaqs(getStoredFaqs());
+    const handleAdvisersUpdate = () => setCmsAdvisers(getStoredAdvisers());
+    const handleMediaUpdate = () => setCmsMediaPartners(getStoredMediaPartners());
+    const handleTestimonialsUpdate = () => setCmsTestimonials(getStoredTestimonials());
+    const handleServicesUpdate = () => setCmsServices(getStoredServices());
 
     window.addEventListener('campaign_os_blogs_updated', handleBlogsUpdate);
     window.addEventListener('campaign_os_policies_updated', handlePoliciesUpdate);
     window.addEventListener('campaign_os_faqs_updated', handleFaqsUpdate);
+    window.addEventListener('campaign_os_advisers_updated', handleAdvisersUpdate);
+    window.addEventListener('campaign_os_media_partners_updated', handleMediaUpdate);
+    window.addEventListener('campaign_os_testimonials_updated', handleTestimonialsUpdate);
+    window.addEventListener('campaign_os_services_updated', handleServicesUpdate);
 
     return () => {
       window.removeEventListener('campaign_os_blogs_updated', handleBlogsUpdate);
       window.removeEventListener('campaign_os_policies_updated', handlePoliciesUpdate);
       window.removeEventListener('campaign_os_faqs_updated', handleFaqsUpdate);
+      window.removeEventListener('campaign_os_advisers_updated', handleAdvisersUpdate);
+      window.removeEventListener('campaign_os_media_partners_updated', handleMediaUpdate);
+      window.removeEventListener('campaign_os_testimonials_updated', handleTestimonialsUpdate);
+      window.removeEventListener('campaign_os_services_updated', handleServicesUpdate);
     };
   }, []);
+
+  const activeAdvisers = (cmsAdvisers || [])
+    .filter(a => a.status === 'active')
+    .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
+
+  const activeMediaPartners = (cmsMediaPartners || [])
+    .filter(m => m.status === 'active')
+    .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
+
+  const activeTestimonials = (cmsTestimonials || [])
+    .filter(t => t.status === 'active')
+    .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
+
+  const featuredServices = (cmsServices || [])
+    .filter(s => s.isPublished !== false)
+    .sort((a, b) => {
+      if (a.isFeatured && !b.isFeatured) return -1;
+      if (!a.isFeatured && b.isFeatured) return 1;
+      return (a.displayOrder || 0) - (b.displayOrder || 0);
+    })
+    .slice(0, 3);
+
+  const serviceIconMap = {
+    BarChart3: BarChart3,
+    ShieldCheck: ShieldCheck,
+    Sparkles: Sparkles,
+    Megaphone: Megaphone,
+    Users: Users,
+    Globe: Globe,
+    MessageSquare: MessageSquare,
+    Award: Award
+  };
 
   const blogArticles = cmsBlogs.filter(b => b.isPublished !== false);
 
@@ -469,7 +544,8 @@ export const PublicLandingPage = ({
 
   const handleVoterSearch = async (e) => {
     e.preventDefault();
-    if (!voterQuery.trim() && !epicNoQuery.trim()) {
+    const query = (epicNoQuery.trim() || voterQuery.trim());
+    if (!query) {
       alert('Please enter either Voter Name or EPIC Card No. to search.');
       return;
     }
@@ -477,46 +553,28 @@ export const PublicLandingPage = ({
     setIsSearchingBooth(true);
 
     try {
-      const stored = getStoredVoters();
-      const nameQ = voterQuery.trim().toLowerCase();
-      const epicQ = epicNoQuery.trim().toLowerCase();
-
-      // Search in stored voter intelligence records
-      const matches = stored.filter((v) => {
-        const vName = (v.name || '').toLowerCase();
-        const vEpic = (v.epic_No || '').toLowerCase();
-        const vCard = (v.epic_card_no || '').toLowerCase();
-        const vAssembly = (v.assembly_name || v.constituency_name || '').toLowerCase();
-
-        const matchEpic = epicQ ? (vEpic.includes(epicQ) || vCard.includes(epicQ)) : true;
-        const matchName = nameQ ? (vName.includes(nameQ) || nameQ.includes(vName)) : true;
-        
-        let matchAssembly = true;
-        if (assemblyFilter && assemblyFilter !== 'All') {
-          const filterClean = assemblyFilter.toLowerCase();
-          matchAssembly = vAssembly.includes(filterClean) || filterClean.includes(vAssembly);
-        }
-
-        if (epicQ && nameQ) return matchEpic && matchName && matchAssembly;
-        if (epicQ) return matchEpic && matchAssembly;
-        if (nameQ) return matchName && matchAssembly;
-        return false;
+      const paginated = await fetchVotersPaginated({
+        search: query,
+        limit: 10,
+        assembly: assemblyFilter !== 'All' ? assemblyFilter : ''
       });
+
+      const matches = paginated?.voters || [];
 
       if (matches.length > 0) {
         setSearchResult({
           found: true,
           matches: matches.map(m => ({
-            name: m.name,
-            epicNo: m.epic_No || m.epic_card_no || 'UP/54/218/142760',
-            boothNo: m.booth_id || 'Booth #42 - Govt Primary School, Assi Ghat',
-            constituency: m.assembly_name || m.constituency_name || 'Varanasi South (AC-388)',
-            ward: m.ward || 'Ward #14 Assi',
-            serialNo: m.id ? m.id.replace('VTR-', '') : '142',
-            status: m.voter_status || 'Active Registered Elector (ECI Roll Verified)',
-            pollingStationAddress: 'Room No. 2, Govt Primary School, Assi Ghat, Varanasi - 221005',
-            googleMapsUrl: 'https://maps.google.com/?q=Govt+Primary+School+Assi+Ghat+Varanasi',
-            genderAge: `${m.gender || 'Elector'} • Age ${m.age || '30'}`
+            name: m.name || 'Elector',
+            epicNo: m.epic_No || m.epic_card_no || m.id || '',
+            boothNo: m.booth_name || (m.booth_number ? `Booth #${m.booth_number}` : m.booth_id || 'Assigned Polling Station'),
+            constituency: m.assembly_name || m.ac_name || m.pc_name || m.constituency_name || '',
+            ward: m.ward_name || m.ward || '',
+            serialNo: m.id ? String(m.id).replace('VTR-', '') : '',
+            status: m.voter_status || m.status_tag || 'Active Registered Elector',
+            pollingStationAddress: m.locality || m.booth_name || 'Designated Polling Station',
+            googleMapsUrl: m.locality ? `https://maps.google.com/?q=${encodeURIComponent(m.locality)}` : '',
+            genderAge: `${m.gender || 'Elector'}${m.age ? ` • Age ${m.age}` : ''}`
           }))
         });
       } else {
@@ -527,6 +585,10 @@ export const PublicLandingPage = ({
       }
     } catch (err) {
       console.error('Polling booth lookup failed:', err);
+      setSearchResult({
+        found: false,
+        searchQuery: voterQuery || epicNoQuery
+      });
     } finally {
       setIsSearchingBooth(false);
     }
@@ -713,6 +775,14 @@ export const PublicLandingPage = ({
               >
                 Home
               </button>
+              <a
+                href="/about"
+                className={`px-2 xl:px-2.5 2xl:px-3 py-1.5 rounded-lg text-xs xl:text-sm font-bold tracking-tight whitespace-nowrap transition-colors cursor-pointer ${
+                  activeTab === 'about' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-900 hover:text-blue-600 hover:bg-slate-100'
+                }`}
+              >
+                About
+              </a>
               <button
                 onClick={() => setActiveTab('readiness')}
                 className={`px-2 xl:px-2.5 2xl:px-3 py-1.5 rounded-lg text-xs xl:text-sm font-bold tracking-tight whitespace-nowrap transition-colors cursor-pointer ${
@@ -911,6 +981,12 @@ export const PublicLandingPage = ({
             >
               Home
             </button>
+            <a
+              href="/about"
+              className={`block w-full text-left px-3 py-2.5 rounded-lg text-sm font-bold tracking-tight transition-colors ${activeTab === 'about' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
+            >
+              About
+            </a>
             <button
               onClick={() => { setActiveTab('readiness'); setIsNavMobileOpen(false); }}
               className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-bold tracking-tight transition-colors ${activeTab === 'readiness' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
@@ -1090,49 +1166,73 @@ export const PublicLandingPage = ({
               </div>
             </section>
 
-            {/* FEATURE HIGHLIGHTS */}
+            {/* FEATURED SERVICES SECTION (DYNAMICALLY PULLED FROM DATABASE) */}
             <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-              <div className="text-center max-w-2xl mx-auto">
-                <span className="px-3 py-1 bg-amber-100 text-amber-800 rounded-full text-xs font-extrabold uppercase tracking-wider">
-                  Core Political Intelligence
-                </span>
-                <h2 className="text-3xl font-black text-slate-900 mt-2">Built for Winning Indian Elections</h2>
-                <p className="text-xs sm:text-sm text-slate-600 mt-1">
-                  Everything a political candidate needs from booth management to AI rally speech generation.
-                </p>
+              <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+                <div className="space-y-2">
+                  <span className="px-3 py-1 bg-amber-100 text-amber-800 rounded-full text-xs font-extrabold uppercase tracking-wider">
+                    Core Political Intelligence & Services
+                  </span>
+                  <h2 className="text-3xl font-black text-slate-900">Featured Election Campaign Services</h2>
+                  <p className="text-xs sm:text-sm text-slate-600 max-w-2xl">
+                    Engineered for Lok Sabha, Vidhan Sabha, and Municipal candidates. SuperAdmin-managed and PostgreSQL secured.
+                  </p>
+                </div>
+                <button
+                  onClick={() => setActiveTab('services')}
+                  className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center space-x-2 shrink-0 cursor-pointer"
+                >
+                  <span>View All Services</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div className="p-6 bg-white rounded-3xl border border-slate-200 shadow-xs hover:shadow-md transition-all space-y-3">
-                  <div className="w-12 h-12 rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center font-bold">
-                    <BarChart3 className="w-6 h-6" />
-                  </div>
-                  <h3 className="text-lg font-black text-slate-900">Booth-Level Intelligence</h3>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    Map turnout history, voter demographics, and swing margin projections for every polling station in your constituency.
-                  </p>
+              {featuredServices.length === 0 ? (
+                <div className="bg-white p-8 rounded-3xl border border-slate-200 text-center text-slate-500 text-xs">
+                  No featured services published yet. Check back soon or visit the full catalog.
                 </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  {featuredServices.map((srv) => {
+                    const IconComp = serviceIconMap[srv.iconName] || Layers;
+                    return (
+                      <div key={srv.id} className="bg-white rounded-3xl border border-slate-200 shadow-xs hover:shadow-md transition-all p-6 flex flex-col justify-between space-y-4">
+                        <div className="space-y-3">
+                          <div className="flex items-center justify-between">
+                            <div className="w-12 h-12 rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center font-bold">
+                              <IconComp className="w-6 h-6" />
+                            </div>
+                            <span className="px-2.5 py-1 bg-blue-50 text-blue-800 text-[10px] font-black rounded-lg uppercase">
+                              {srv.categoryLabel || srv.category}
+                            </span>
+                          </div>
 
-                <div className="p-6 bg-white rounded-3xl border border-slate-200 shadow-xs hover:shadow-md transition-all space-y-3">
-                  <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center font-bold">
-                    <Sparkles className="w-6 h-6" />
-                  </div>
-                  <h3 className="text-lg font-black text-slate-900">AI Rally Speech Engine</h3>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    Generate rally speeches, press releases, and social slogans tailored specifically to local ward issues and dialects.
-                  </p>
-                </div>
+                          <h3 className="text-lg font-black text-slate-900 tracking-tight">{srv.title}</h3>
+                          <p className="text-xs text-slate-600 leading-relaxed line-clamp-3">{srv.description}</p>
+                          
+                          {srv.pricing && (
+                            <div className="text-xs font-bold text-blue-900 bg-blue-50/80 px-3 py-2 rounded-xl flex items-center justify-between">
+                              <span>Investment</span>
+                              <span>{srv.pricing}</span>
+                            </div>
+                          )}
+                        </div>
 
-                <div className="p-6 bg-white rounded-3xl border border-slate-200 shadow-xs hover:shadow-md transition-all space-y-3">
-                  <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center font-bold">
-                    <ShieldCheck className="w-6 h-6" />
-                  </div>
-                  <h3 className="text-lg font-black text-slate-900">ECI Compliance & War Room</h3>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    Automated expense tracking, legal compliance flags, and real-time GPS volunteer dispatch for field canvassing.
-                  </p>
+                        <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
+                          <button
+                            onClick={() => setActiveTab('services')}
+                            className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center space-x-1 cursor-pointer"
+                          >
+                            <span>Explore Service</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="text-[10px] font-bold text-slate-400">Featured Service</span>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              </div>
+              )}
             </section>
 
             {/* INTERACTIVE ELECTION READINESS CALCULATOR (FEATURED ON HOME PAGE) */}
@@ -1143,6 +1243,13 @@ export const PublicLandingPage = ({
                 />
               </div>
             </section>
+
+            {/* ------------------------------------------------------------------------ */}
+            {/* 3 NEW INTERACTIVE HOME PAGE SECTIONS                                    */}
+            {/* ------------------------------------------------------------------------ */}
+            <AdvisersSection advisers={cmsAdvisers} />
+            <MediaPartnersSection mediaPartners={cmsMediaPartners} />
+            <TestimonialsSection testimonials={cmsTestimonials} />
 
           </div>
         )}
@@ -2401,86 +2508,99 @@ export const PublicLandingPage = ({
           </div>
         )}
 
+        {/* ------------------------------------------------------------------------ */}
+        {/* ABOUT PAGE ROUTE                                                         */}
+        {/* ------------------------------------------------------------------------ */}
+        {activeTab === 'about' && (
+          <div className="animate-in fade-in duration-300 bg-white">
+            <AboutPage onOpenOnboarding={(type, tier) => openOnboardingModal(type, tier)} />
+          </div>
+        )}
+
       </main>
 
       {/* ======================================================================== */}
-      {/* NEWSLETTER & ELECTION INTEL SUBSCRIPTION BANNER (SECTION 2.10)           */}
+      {/* COMPACT LIGHT NEWSLETTER & ELECTION INTEL SUBSCRIPTION STRIPE (SECTION 2.10) */}
       {/* ======================================================================== */}
-      <section className="bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white py-12 px-4 sm:px-6 lg:px-8 border-t border-slate-800">
-        <div className="max-w-4xl mx-auto text-center space-y-6">
-          <div className="inline-flex items-center space-x-2 px-3 py-1 bg-blue-500/20 text-blue-300 rounded-full text-xs font-bold border border-blue-400/30">
-            <Mail className="w-3.5 h-3.5" />
-            <span>Weekly Political Intelligence & Swing Booth Bulletins</span>
-          </div>
-          
-          <div className="space-y-2">
-            <h3 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-              Subscribe to Election War Room Insights
-            </h3>
-            <p className="text-xs sm:text-sm text-slate-300 max-w-xl mx-auto leading-relaxed">
-              Get confidential booth-level strategies, voter turnout trends, and AI campaign playbook updates delivered straight to your inbox every Thursday.
-            </p>
-          </div>
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-8 sm:mb-10">
+        <div 
+          className="relative py-6 sm:py-7 px-5 sm:px-8 lg:px-10 rounded-2xl sm:rounded-3xl border border-indigo-200/70 shadow-lg shadow-indigo-100/60 overflow-hidden"
+          style={{ background: 'linear-gradient(135deg, #DBEAFE 0%, #E0E7FF 45%, #EDE9FE 75%, #D1FAE5 100%)' }}
+        >
+          {/* Subtle Ambient Radial Glow & Mint Accent Highlights */}
+          <div className="absolute -left-16 -bottom-16 w-60 h-60 bg-blue-400/15 rounded-full blur-2xl pointer-events-none" />
+          <div className="absolute -right-16 -top-16 w-64 h-64 bg-emerald-400/20 rounded-full blur-2xl pointer-events-none" />
+          <div className="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-blue-400 via-[#10B981] to-purple-400 opacity-60" />
 
-          {newsletterFeedback && (
-            <div className={`p-3.5 rounded-2xl max-w-md mx-auto text-xs font-bold flex items-center justify-center space-x-2 animate-in fade-in ${
-              newsletterFeedback.type === 'success'
-                ? 'bg-emerald-950/80 border border-emerald-500/50 text-emerald-300'
-                : 'bg-rose-950/80 border border-rose-500/50 text-rose-300'
-            }`}>
-              {newsletterFeedback.type === 'success' ? (
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-              ) : (
-                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-              )}
-              <span>{newsletterFeedback.message}</span>
+          <div className="relative z-10 flex flex-col lg:flex-row items-center justify-between gap-5 lg:gap-8">
+            
+            {/* Left Side: Compact Title & Supporting Text */}
+            <div className="space-y-1 text-center lg:text-left max-w-2xl">
+              <div className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-indigo-900/10 text-indigo-900 text-[11px] font-bold border border-indigo-300/60 mb-1 backdrop-blur-xs">
+                <Mail className="w-3 h-3 text-indigo-700 shrink-0" />
+                <span>Weekly Intelligence Bulletin</span>
+              </div>
+              <h3 className="text-lg sm:text-xl lg:text-2xl font-black text-indigo-950 tracking-tight">
+                Subscribe to Election War Room Insights
+              </h3>
+              <p className="text-xs text-indigo-900/80 font-medium leading-relaxed">
+                Confidential booth strategies, turnout trends & AI playbooks delivered every Thursday. No spam.
+              </p>
             </div>
-          )}
 
-          <form
-            onSubmit={(e) => handleNewsletterSubmit(e, 'Website Main Newsletter Section')}
-            className="flex flex-col sm:flex-row items-center justify-center gap-2.5 max-w-xl mx-auto"
-          >
-            <input
-              type="text"
-              placeholder="Your Name (optional)"
-              value={newsletterName}
-              onChange={(e) => setNewsletterName(e.target.value)}
-              className="w-full sm:w-1/3 px-4 py-3 bg-slate-800/90 border border-slate-700 rounded-xl text-xs text-white placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-            />
-            <input
-              type="email"
-              required
-              placeholder="Enter your email address..."
-              value={newsletterEmail}
-              onChange={(e) => setNewsletterEmail(e.target.value)}
-              className="w-full sm:w-2/3 px-4 py-3 bg-slate-800/90 border border-slate-700 rounded-xl text-xs text-white placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-            />
-            <button
-              type="submit"
-              disabled={isSubscribing}
-              className="w-full sm:w-auto px-6 py-3 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-700 text-white font-bold rounded-xl text-xs shadow-md transition-all shrink-0 cursor-pointer flex items-center justify-center space-x-1.5"
-            >
-              {isSubscribing ? (
-                <span>Subscribing...</span>
-              ) : (
-                <>
-                  <span>Subscribe</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </>
+            {/* Right Side: Compact Horizontal Form Controls */}
+            <div className="w-full lg:w-auto space-y-2 shrink-0">
+              {newsletterFeedback && (
+                <div className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center space-x-2 ${
+                  newsletterFeedback.type === 'success'
+                    ? 'bg-emerald-50 border border-emerald-300 text-emerald-900 shadow-2xs'
+                    : 'bg-rose-50 border border-rose-300 text-rose-900 shadow-2xs'
+                }`}>
+                  {newsletterFeedback.type === 'success' ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                  )}
+                  <span>{newsletterFeedback.message}</span>
+                </div>
               )}
-            </button>
-          </form>
-          
-          <div className="flex flex-wrap items-center justify-center gap-4 text-[11px] text-slate-400 font-medium pt-1">
-            <span className="flex items-center space-x-1">
-              <Check className="w-3.5 h-3.5 text-emerald-400" />
-              <span>No spam, strictly election research</span>
-            </span>
-            <span className="flex items-center space-x-1">
-              <Check className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Instant 1-click unsubscribe</span>
-            </span>
+
+              <form
+                onSubmit={(e) => handleNewsletterSubmit(e, 'Website Main Newsletter Section')}
+                className="flex flex-col sm:flex-row items-center gap-2 max-w-xl mx-auto lg:max-w-none"
+              >
+                <input
+                  type="text"
+                  placeholder="Name (optional)"
+                  value={newsletterName}
+                  onChange={(e) => setNewsletterName(e.target.value)}
+                  className="w-full sm:w-36 px-3.5 py-2.5 bg-white text-slate-900 placeholder:text-slate-400 border border-indigo-200/80 rounded-xl text-xs font-medium focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-600 focus:border-indigo-600 shadow-2xs transition-all h-10"
+                />
+                <input
+                  type="email"
+                  required
+                  placeholder="Enter email address..."
+                  value={newsletterEmail}
+                  onChange={(e) => setNewsletterEmail(e.target.value)}
+                  className="w-full sm:w-64 px-3.5 py-2.5 bg-white text-slate-900 placeholder:text-slate-400 border border-indigo-200/80 rounded-xl text-xs font-medium focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-600 focus:border-indigo-600 shadow-2xs transition-all h-10"
+                />
+                <button
+                  type="submit"
+                  disabled={isSubscribing}
+                  className="w-full sm:w-auto px-5 py-2.5 bg-gradient-to-r from-indigo-700 via-indigo-800 to-purple-800 hover:from-indigo-600 hover:to-purple-700 disabled:opacity-60 text-white font-extrabold rounded-xl text-xs shadow-md hover:shadow-indigo-600/25 active:scale-[0.98] transition-all cursor-pointer flex items-center justify-center space-x-1.5 shrink-0 h-10"
+                >
+                  {isSubscribing ? (
+                    <span>Subscribing...</span>
+                  ) : (
+                    <>
+                      <span>Subscribe</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </>
+                  )}
+                </button>
+              </form>
+            </div>
+
           </div>
         </div>
       </section>
@@ -2504,10 +2624,15 @@ export const PublicLandingPage = ({
       )}
 
       {/* ======================================================================== */}
-      {/* PUBLIC FOOTER WITH BRANDING, DYNAMIC CONTACT & LEGAL POLICIES             */}
+      {/* SUPER-PREMIUM STRONG GRADIENT PUBLIC FOOTER WITH BRANDING & LEGAL        */}
       {/* ======================================================================== */}
-      <footer className="bg-slate-900 text-slate-300 py-14 border-t border-slate-800 text-sm mt-auto">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10">
+      <footer className="bg-gradient-to-br from-blue-700 via-indigo-800 to-violet-900 text-white py-16 border-t border-indigo-400/30 text-sm mt-auto relative overflow-hidden shadow-2xl">
+        {/* Subtle Background Radial Glow Effects for Depth */}
+        <div className="absolute -top-32 left-1/4 w-[600px] h-[600px] bg-blue-400/20 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-32 right-1/4 w-[600px] h-[600px] bg-purple-500/25 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute inset-0 bg-[radial-gradient(rgba(255,255,255,0.08)_1px,transparent_1px)] [background-size:24px_24px] pointer-events-none" />
+
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10 sm:gap-12 relative z-10">
           
           {/* Column 1: Platform Brand & Mission */}
           <div className="space-y-4">
@@ -2526,62 +2651,70 @@ export const PublicLandingPage = ({
               showBrandName={true}
               showTagline={true}
             />
-            <p className="text-xs text-slate-400 leading-relaxed font-medium">
+            <p className="text-xs sm:text-sm text-blue-100/90 leading-relaxed font-medium">
               Next-generation election intelligence operating system empowering political candidates with booth analytics, speech generation, and volunteer management.
             </p>
-            <div className="inline-flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-300 font-semibold">
-              <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+            <div className="inline-flex items-center space-x-2 px-3.5 py-2 rounded-2xl bg-white/10 border border-white/20 text-xs text-white font-bold backdrop-blur-md shadow-sm">
+              <ShieldCheck className="w-4 h-4 text-emerald-300 shrink-0" />
               <span>ECI Model Code & DPDP 2023 Compliant</span>
             </div>
           </div>
 
           {/* Column 2: Public Navigation Links */}
           <div>
-            <h4 className="text-white font-black mb-4 text-sm uppercase tracking-wider">Public Navigation</h4>
-            <ul className="space-y-2.5 text-sm font-medium">
+            <h4 className="text-white font-black mb-4 text-xs sm:text-sm uppercase tracking-wider flex items-center space-x-2">
+              <Compass className="w-4 h-4 text-blue-200" />
+              <span>Platform & Navigation</span>
+            </h4>
+            <ul className="space-y-2.5 text-sm font-semibold">
               <li>
-                <button onClick={() => { setActiveTab('home'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-blue-400 transition-colors cursor-pointer">
-                  Home
+                <button onClick={() => { setActiveTab('home'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
+                  <span className="group-hover:translate-x-1.5 transition-transform duration-200">Home</span>
                 </button>
               </li>
               <li>
-                <button onClick={() => { setActiveTab('readiness'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-blue-400 transition-colors cursor-pointer">
-                  Readiness Calculator
+                <a href="/about" className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
+                  <span className="group-hover:translate-x-1.5 transition-transform duration-200">About</span>
+                </a>
+              </li>
+              <li>
+                <button onClick={() => { setActiveTab('readiness'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
+                  <span className="group-hover:translate-x-1.5 transition-transform duration-200">Readiness Calculator</span>
                 </button>
               </li>
               <li>
-                <button onClick={() => { setActiveTab('planner'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-blue-400 transition-colors cursor-pointer">
-                  AI Campaign Planner
+                <button onClick={() => { setActiveTab('planner'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
+                  <span className="group-hover:translate-x-1.5 transition-transform duration-200">AI Campaign Planner</span>
                 </button>
               </li>
               <li>
-                <button onClick={() => { setActiveTab('services'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-blue-400 transition-colors cursor-pointer">
-                  Services
+                <button onClick={() => { setActiveTab('services'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
+                  <span className="group-hover:translate-x-1.5 transition-transform duration-200">Services</span>
                 </button>
               </li>
               <li>
-                <button onClick={() => { setActiveTab('case-studies'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-blue-400 transition-colors cursor-pointer">
-                  Success Stories
+                <button onClick={() => { setActiveTab('case-studies'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
+                  <span className="group-hover:translate-x-1.5 transition-transform duration-200">Success Stories</span>
                 </button>
               </li>
               <li>
-                <button onClick={() => { setActiveTab('pricing'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-blue-400 transition-colors cursor-pointer">
-                  Pricing
+                <button onClick={() => { setActiveTab('pricing'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
+                  <span className="group-hover:translate-x-1.5 transition-transform duration-200">Pricing</span>
                 </button>
               </li>
               <li>
-                <button onClick={() => { setActiveTab('blog'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-blue-400 transition-colors cursor-pointer">
-                  Blogs
+                <button onClick={() => { setActiveTab('blog'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
+                  <span className="group-hover:translate-x-1.5 transition-transform duration-200">Blogs</span>
                 </button>
               </li>
               <li>
-                <button onClick={() => { setActiveTab('citizen'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-emerald-400 hover:text-emerald-300 transition-colors cursor-pointer font-bold">
-                  Citizen Portal
+                <button onClick={() => { setActiveTab('citizen'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-emerald-300 hover:text-emerald-200 font-extrabold transition-colors cursor-pointer flex items-center space-x-1.5 group">
+                  <span className="group-hover:translate-x-1.5 transition-transform duration-200">Citizen Portal</span>
                 </button>
               </li>
               <li>
-                <button onClick={() => { setActiveTab('contact'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-amber-400 hover:text-amber-300 transition-colors cursor-pointer font-bold">
-                  Contact Us
+                <button onClick={() => { setActiveTab('contact'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-amber-300 hover:text-amber-200 font-extrabold transition-colors cursor-pointer flex items-center space-x-1.5 group">
+                  <span className="group-hover:translate-x-1.5 transition-transform duration-200">Contact Us</span>
                 </button>
               </li>
             </ul>
@@ -2589,43 +2722,52 @@ export const PublicLandingPage = ({
 
           {/* Column 3: Dynamic Contact Details */}
           <div>
-            <h4 className="text-white font-black mb-4 text-sm uppercase tracking-wider">Contact & Headquarters</h4>
-            <div className="space-y-3.5 text-sm">
-              <div className="flex items-start space-x-2.5">
-                <MapPin className="w-4 h-4 text-amber-400 mt-1 shrink-0" />
+            <h4 className="text-white font-black mb-4 text-xs sm:text-sm uppercase tracking-wider flex items-center space-x-2">
+              <Building2 className="w-4 h-4 text-blue-200" />
+              <span>Contact & Headquarters</span>
+            </h4>
+            <div className="space-y-4 text-sm">
+              <div className="flex items-start space-x-3">
+                <div className="p-2.5 rounded-xl bg-white/10 border border-white/15 text-white shrink-0 mt-0.5 backdrop-blur-xs">
+                  <MapPin className="w-4 h-4" />
+                </div>
                 <div>
-                  <span className="text-xs text-slate-400 block font-semibold uppercase tracking-wider">Headquarters</span>
-                  <span className="text-slate-200 font-medium leading-snug">{address}</span>
+                  <span className="text-[11px] text-blue-200/80 block font-bold uppercase tracking-wider">Headquarters</span>
+                  <span className="text-white font-extrabold leading-snug">{address}</span>
                 </div>
               </div>
 
-              <div className="flex items-start space-x-2.5">
-                <Mail className="w-4 h-4 text-blue-400 mt-1 shrink-0" />
+              <div className="flex items-start space-x-3">
+                <div className="p-2.5 rounded-xl bg-white/10 border border-white/15 text-white shrink-0 mt-0.5 backdrop-blur-xs">
+                  <Mail className="w-4 h-4" />
+                </div>
                 <div>
-                  <span className="text-xs text-slate-400 block font-semibold uppercase tracking-wider">Official Inquiries</span>
-                  <a href={`mailto:${email}`} className="text-slate-200 hover:text-blue-400 transition-colors font-medium break-all">
+                  <span className="text-[11px] text-blue-200/80 block font-bold uppercase tracking-wider">Official Inquiries</span>
+                  <a href={`mailto:${email}`} className="text-white hover:text-amber-300 transition-colors font-bold break-all">
                     {email}
                   </a>
                 </div>
               </div>
 
-              <div className="flex items-start space-x-2.5">
-                <Phone className="w-4 h-4 text-emerald-400 mt-1 shrink-0" />
+              <div className="flex items-start space-x-3">
+                <div className="p-2.5 rounded-xl bg-white/10 border border-white/15 text-white shrink-0 mt-0.5 backdrop-blur-xs">
+                  <Phone className="w-4 h-4" />
+                </div>
                 <div>
-                  <span className="text-xs text-slate-400 block font-semibold uppercase tracking-wider">Helpline / Contact No</span>
-                  <a href={`tel:${phone}`} className="text-amber-400 hover:text-amber-300 transition-colors font-bold text-base">
+                  <span className="text-[11px] text-blue-200/80 block font-bold uppercase tracking-wider">Helpline / Contact No</span>
+                  <a href={`tel:${phone}`} className="text-amber-300 hover:text-amber-200 transition-colors font-black text-base">
                     {phone}
                   </a>
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-slate-800">
+              <div className="pt-2">
                 <button
                   onClick={() => openOnboardingModal(heroElectionType, 'Premium')}
-                  className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white text-xs font-black shadow-md transition-all cursor-pointer text-center"
-                  style={{ fontWeight: 900 }}
+                  className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-indigo-950 font-black shadow-lg hover:shadow-xl hover:scale-[1.02] transition-all cursor-pointer text-center group flex items-center justify-center space-x-2"
                 >
-                  ⚡ Get Campaign Proposal
+                  <Sparkles className="w-4 h-4 text-indigo-950 group-hover:rotate-12 transition-transform" />
+                  <span>Get Campaign Proposal</span>
                 </button>
               </div>
             </div>
@@ -2633,15 +2775,20 @@ export const PublicLandingPage = ({
 
           {/* Column 4: Legal Policies, Cookies, Terms & FAQ */}
           <div>
-            <h4 className="text-white font-black mb-4 text-sm uppercase tracking-wider">Policies, Terms & FAQ</h4>
-            <ul className="space-y-2.5 text-sm font-medium">
+            <h4 className="text-white font-black mb-4 text-xs sm:text-sm uppercase tracking-wider flex items-center space-x-2">
+              <FileCheck2 className="w-4 h-4 text-violet-200" />
+              <span>Policies, Terms & FAQ</span>
+            </h4>
+            <ul className="space-y-3 text-sm font-semibold">
               <li>
                 <button
                   type="button"
                   onClick={() => handleOpenPolicyModal('privacy')}
-                  className="hover:text-blue-400 transition-colors cursor-pointer flex items-center space-x-2"
+                  className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-2.5 group"
                 >
-                  <ShieldCheck className="w-4 h-4 text-blue-400 shrink-0" />
+                  <div className="p-1.5 rounded-lg bg-white/10 text-white group-hover:bg-white group-hover:text-indigo-900 transition-colors">
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                  </div>
                   <span>Privacy Policy</span>
                 </button>
               </li>
@@ -2649,9 +2796,11 @@ export const PublicLandingPage = ({
                 <button
                   type="button"
                   onClick={() => handleOpenPolicyModal('cookies')}
-                  className="hover:text-blue-400 transition-colors cursor-pointer flex items-center space-x-2"
+                  className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-2.5 group"
                 >
-                  <Layers className="w-4 h-4 text-amber-400 shrink-0" />
+                  <div className="p-1.5 rounded-lg bg-white/10 text-white group-hover:bg-white group-hover:text-indigo-900 transition-colors">
+                    <Layers className="w-4 h-4 shrink-0" />
+                  </div>
                   <span>Cookies Policy</span>
                 </button>
               </li>
@@ -2659,9 +2808,11 @@ export const PublicLandingPage = ({
                 <button
                   type="button"
                   onClick={() => handleOpenPolicyModal('terms')}
-                  className="hover:text-blue-400 transition-colors cursor-pointer flex items-center space-x-2"
+                  className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-2.5 group"
                 >
-                  <FileText className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <div className="p-1.5 rounded-lg bg-white/10 text-white group-hover:bg-white group-hover:text-indigo-900 transition-colors">
+                    <FileText className="w-4 h-4 shrink-0" />
+                  </div>
                   <span>Terms & Conditions</span>
                 </button>
               </li>
@@ -2669,19 +2820,21 @@ export const PublicLandingPage = ({
                 <button
                   type="button"
                   onClick={() => handleOpenPolicyModal('faq')}
-                  className="hover:text-blue-400 transition-colors cursor-pointer flex items-center space-x-2"
+                  className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-2.5 group"
                 >
-                  <HelpCircle className="w-4 h-4 text-purple-400 shrink-0" />
-                  <span>Frequently Asked Questions (FAQ)</span>
+                  <div className="p-1.5 rounded-lg bg-white/10 text-white group-hover:bg-white group-hover:text-indigo-900 transition-colors">
+                    <HelpCircle className="w-4 h-4 shrink-0" />
+                  </div>
+                  <span>Frequently Asked Questions</span>
                 </button>
               </li>
-              <li className="pt-2 border-t border-slate-800 text-xs text-slate-400 space-y-1.5">
-                <div className="flex items-center space-x-1.5 text-emerald-400 font-semibold">
-                  <Lock className="w-3.5 h-3.5" />
+              <li className="pt-3 border-t border-white/15 text-xs space-y-1.5">
+                <div className="flex items-center space-x-1.5 text-emerald-300 font-extrabold">
+                  <Lock className="w-3.5 h-3.5 text-emerald-300" />
                   <span>AES-256 Voter Encryption</span>
                 </div>
-                <div className="flex items-center space-x-1.5 text-slate-400">
-                  <Check className="w-3.5 h-3.5 text-blue-400" />
+                <div className="flex items-center space-x-1.5 text-blue-200 font-semibold">
+                  <Check className="w-3.5 h-3.5 text-blue-200" />
                   <span>ISO 27001 Security Standard</span>
                 </div>
               </li>
@@ -2691,37 +2844,37 @@ export const PublicLandingPage = ({
         </div>
 
         {/* Footer Bottom Bar */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 mt-10 border-t border-slate-800 flex flex-col md:flex-row items-center justify-between text-xs text-slate-400 gap-4">
-          <p>© 2026 {brandName}. All rights reserved. Empowering Democratic Elections.</p>
-          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 font-medium text-slate-400">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 mt-12 border-t border-white/15 flex flex-col md:flex-row items-center justify-between text-xs text-blue-100/80 font-medium gap-4 relative z-10">
+          <p>© 2026 <span className="font-extrabold text-white">{brandName}</span>. All rights reserved. Empowering Democratic Elections.</p>
+          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 font-semibold text-blue-100/90">
             <button
               type="button"
               onClick={() => handleOpenPolicyModal('privacy')}
-              className="hover:text-blue-400 transition-colors cursor-pointer"
+              className="hover:text-white transition-colors cursor-pointer"
             >
               Privacy Policy
             </button>
-            <span className="text-slate-700">·</span>
+            <span className="text-white/30">·</span>
             <button
               type="button"
               onClick={() => handleOpenPolicyModal('cookies')}
-              className="hover:text-blue-400 transition-colors cursor-pointer"
+              className="hover:text-white transition-colors cursor-pointer"
             >
               Cookies Policy
             </button>
-            <span className="text-slate-700">·</span>
+            <span className="text-white/30">·</span>
             <button
               type="button"
               onClick={() => handleOpenPolicyModal('terms')}
-              className="hover:text-blue-400 transition-colors cursor-pointer"
+              className="hover:text-white transition-colors cursor-pointer"
             >
               Terms & Conditions
             </button>
-            <span className="text-slate-700">·</span>
+            <span className="text-white/30">·</span>
             <button
               type="button"
               onClick={() => handleOpenPolicyModal('faq')}
-              className="hover:text-blue-400 transition-colors cursor-pointer"
+              className="hover:text-white transition-colors cursor-pointer"
             >
               FAQ
             </button>

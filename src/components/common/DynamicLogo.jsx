@@ -124,7 +124,7 @@ export const DynamicLogo = ({
               </div>
             ) : (
               <div className={`${boxSize} rounded-xl overflow-hidden shrink-0 flex items-center justify-center p-1.5 transition-all ${
-                dark ? 'bg-slate-800/80 border border-slate-700/80' : 'bg-white/90 border border-slate-200/80 shadow-2xs'
+                dark ? (isFooter ? 'bg-white/95 border border-white/60 shadow-md backdrop-blur-md' : 'bg-slate-800/80 border border-slate-700/80') : 'bg-white/90 border border-slate-200/80 shadow-2xs'
               }`}>
                 <img
                   src={optimizedLogoUrl}
@@ -157,7 +157,7 @@ export const DynamicLogo = ({
             </span>
           )}
           {showTagline && tagline && (
-            <span className={`text-[11px] sm:text-[12px] font-bold ${dark ? 'text-slate-400' : 'text-slate-500'} block tracking-tight leading-tight mt-0.5`}>
+            <span className={`text-[11px] sm:text-[12px] font-bold ${dark ? (isFooter ? 'text-blue-100/90' : 'text-slate-400') : 'text-slate-500'} block tracking-tight leading-tight mt-0.5`}>
               {tagline}
             </span>
           )}

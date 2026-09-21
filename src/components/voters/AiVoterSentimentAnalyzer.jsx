@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Sparkles,
   Bot,
@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 import { analyzeVoterSentimentApi, batchAnalyzeVotersApi } from '../../services/api';
 import {
-  getStoredVoters,
+  fetchVotersPaginated,
   saveVoterInteraction,
   fetchCanvassHistory,
   saveCanvassLogToDb,
@@ -43,21 +43,30 @@ export default function AiVoterSentimentAnalyzer({
   selectedVoter = null,
   onVoterUpdated = null,
   onNavigateToVoter = null,
-  candidateName = 'Rajesh Kumar Sharma',
-  constituency = 'Varanasi'
+  candidateName = '',
+  constituency = ''
 }) {
   const [activeTab, setActiveTab] = useState('single'); // 'single' | 'batch' | 'history'
-  const [votersList, setVotersList] = useState(() => getStoredVoters());
+  const [votersList, setVotersList] = useState(selectedVoter ? [selectedVoter] : []);
   const [liveCanvassLogs, setLiveCanvassLogs] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
 
-  // Load real canvass history from PostgreSQL
+  // Load real canvass history & voter list from PostgreSQL
   const loadLiveCanvassHistory = async () => {
     setLoadingHistory(true);
     try {
-      const logs = await fetchCanvassHistory();
-      if (Array.isArray(logs) && logs.length > 0) {
+      const [logs, paginated] = await Promise.all([
+        fetchCanvassHistory().catch(() => []),
+        fetchVotersPaginated({ limit: 50, constituency: constituency !== 'All' ? constituency : '' }).catch(() => null)
+      ]);
+      if (Array.isArray(logs)) {
         setLiveCanvassLogs(logs);
+      }
+      if (paginated?.voters && Array.isArray(paginated.voters)) {
+        setVotersList(paginated.voters);
+        if (!selectedVoter && paginated.voters.length > 0) {
+          setSelectedVoterId(paginated.voters[0].id);
+        }
       }
     } catch (e) {
       console.warn('Canvass history fetch notice:', e);
@@ -68,10 +77,10 @@ export default function AiVoterSentimentAnalyzer({
 
   useEffect(() => {
     loadLiveCanvassHistory();
-  }, []);
+  }, [constituency]);
 
   // Single Analyzer State
-  const [selectedVoterId, setSelectedVoterId] = useState(selectedVoter?.id || 'VTR-1004');
+  const [selectedVoterId, setSelectedVoterId] = useState(selectedVoter?.id || '');
   const [channel, setChannel] = useState('Phone Call Transcript');
   const [interactionText, setInteractionText] = useState('');
   const [analyzing, setAnalyzing] = useState(false);

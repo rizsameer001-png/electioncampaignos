@@ -73,10 +73,13 @@ import VoterHierarchySyncModal from './VoterHierarchySyncModal';
 import AdvancedBulkPipelineModal from './AdvancedBulkPipelineModal';
 import VoterDistributionDashboard from './VoterDistributionDashboard';
 import UniversalDataImporter from '../common/UniversalDataImporter';
+import CommittedDataVerificationHub from '../electoral/CommittedDataVerificationHub.jsx';
 import BulkExportGranularityModal from './BulkExportGranularityModal';
 import VoterGeographicMapExplorer from './VoterGeographicMapExplorer';
 import SyncDebuggerDashboardModal from './SyncDebuggerDashboardModal';
 import { getPendingSyncQueue } from '../../services/voterService';
+import { electoralHubService } from '../../services/electoralHubService';
+import { useGeographyHierarchy } from '../../hooks/useGeographyHierarchy';
 import { PermissionGuard } from '../auth/PermissionGuard.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -95,7 +98,7 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
   const { role, currentUser, authorizedConstituency, authorizedState, isCandidateRestricted } = useAuth();
   const isCandidate = role === 'candidate' || isCandidateRestricted;
   const isRestrictedRole = role === 'candidate' || role === 'campaign_manager' || role === 'volunteer' || isCandidateRestricted || (role !== 'super_admin' && role !== 'admin');
-  const candidateScopeConstituency = authorizedConstituency || currentUser?.constituencyName || 'Varanasi';
+  const candidateScopeConstituency = authorizedConstituency || currentUser?.constituencyName || '';
 
   const [moduleTab, setModuleTab] = useState('directory'); // 'directory' | 'geomap' | 'sentiment' | 'analytics' | 'importer'
   const [sentimentTargetVoter, setSentimentTargetVoter] = useState(null);
@@ -111,7 +114,7 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
   const [showGranularExportModal, setShowGranularExportModal] = useState(false);
   const [granularExportConfig, setGranularExportConfig] = useState({
     granularity: 'PC',
-    pc: 'Varanasi Lok Sabha (PC-77)',
+    pc: '',
     ac: '',
     booth: '',
     format: 'xlsx'
@@ -140,14 +143,66 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
   const [emailSearch, setEmailSearch] = useState('');
   const [showAdvancedSearch, setShowAdvancedSearch] = useState(false);
 
-  // Geographic Filter States
-  const [stateFilter, setStateFilter] = useState(isCandidate ? (authorizedState || 'Uttar Pradesh') : 'All');
-  const [constituencyFilter, setConstituencyFilter] = useState(
-    isCandidate ? candidateScopeConstituency : (selectedConstituencyName || 'All')
-  );
-  const [assemblyFilter, setAssemblyFilter] = useState('All');
-  const [wardFilter, setWardFilter] = useState('All');
-  const [boothFilter, setBoothFilter] = useState('All');
+  // 6-Tier Geographic Hierarchy State managed via useGeographyHierarchy hook
+  const {
+    selectedStateId,
+    selectedDistrictId,
+    selectedPcId,
+    selectedAcId,
+    selectedWardId,
+    selectedBoothId,
+    setSelectedState,
+    setSelectedDistrict,
+    setSelectedPc,
+    setSelectedAc,
+    setSelectedWard,
+    setSelectedBooth,
+    states,
+    districts,
+    pcs,
+    acs,
+    wards,
+    booths,
+    loadingStates,
+    loadingDistricts,
+    loadingPcs,
+    loadingAcs,
+    loadingWards,
+    loadingBooths,
+    fetchedStates,
+    fetchedDistricts,
+    fetchedPcs,
+    fetchedAcs,
+    fetchedWards,
+    fetchedBooths,
+    isStatesEmpty,
+    isDistrictsEmpty,
+    isPcsEmpty,
+    isAcsEmpty,
+    isWardsEmpty,
+    isBoothsEmpty,
+    currentState,
+    currentDistrict,
+    currentPc,
+    currentAc,
+    currentWard,
+    currentBooth,
+    resetTo,
+    clearAll: clearGeographyHierarchy,
+    breadcrumbTrail: geoBreadcrumbTrail
+  } = useGeographyHierarchy({
+    autoFetch: true,
+    initialState: isCandidate ? (authorizedState || '') : '',
+    initialPc: isCandidate ? (candidateScopeConstituency || '') : (selectedConstituencyName || ''),
+    onSelectionChange: () => setCurrentPage(1)
+  });
+
+  const stateFilter = currentState?.name || selectedStateId || '';
+  const districtFilter = currentDistrict?.name || selectedDistrictId || '';
+  const constituencyFilter = currentPc?.name || selectedPcId || '';
+  const assemblyFilter = currentAc?.name || selectedAcId || '';
+  const wardFilter = currentWard?.name || selectedWardId || '';
+  const boothFilter = currentBooth?.booth_number ? String(currentBooth.booth_number) : (currentBooth?.name || selectedBoothId || '');
 
   // Status & Key Interests Filter
   const [statusTagFilter, setStatusTagFilter] = useState('All');
@@ -165,6 +220,8 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
   const [showHierarchySyncModal, setShowHierarchySyncModal] = useState(false);
   const [showAdvancedPipelineModal, setShowAdvancedPipelineModal] = useState(false);
   const [showSyncDebuggerModal, setShowSyncDebuggerModal] = useState(false);
+  const [showVerificationModal, setShowVerificationModal] = useState(false);
+  const [verificationBatchId, setVerificationBatchId] = useState(null);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [pendingSyncErrors, setPendingSyncErrors] = useState(0);
   const [backupCount, setBackupCount] = useState(0);
@@ -202,34 +259,34 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
     name: '',
     epic_No: '',
     epic_card_no: '',
-    age: 35,
+    age: '',
     gender: 'Male',
     phone: '',
     email: '',
-    state: 'Uttar Pradesh',
-    constituency_name: selectedConstituencyName || 'Varanasi',
-    assembly_name: 'Varanasi Cantt Assembly (AC-388)',
-    ward: 'Ward #14 Dashaswamedh',
-    booth_id: 'Booth #42 - Govt Inter College',
-    booth_number: 42,
-    locality: 'Dashaswamedh Market',
-    pincode: '221001',
-    caste_community_tag: 'Handloom Artisan / OBC',
-    status_tag: 'Supporter',
-    support_likelihood: 'Strong Supporter',
-    key_interests: ['🧵 Handloom & Small Business', '⚡ Power & Solar Subsidy'],
+    state: '',
+    constituency_name: selectedConstituencyName || '',
+    assembly_name: '',
+    ward: '',
+    booth_id: '',
+    booth_number: '',
+    locality: '',
+    pincode: '',
+    caste_community_tag: '',
+    status_tag: 'Undecided',
+    support_likelihood: 'Undecided',
+    key_interests: [],
     voter_status: 'Active',
-    last_contacted_date: new Date().toISOString().slice(0, 10),
+    last_contacted_date: '',
     key_demands: ''
   });
 
   // Bulk Actions State
   const [showBulkGeoModal, setShowBulkGeoModal] = useState(false);
   const [bulkGeoForm, setBulkGeoForm] = useState({
-    ward: 'Ward #14 Dashaswamedh',
-    booth_id: 'Booth #42 - Govt Inter College',
+    ward: '',
+    booth_id: '',
     locality: '',
-    pincode: '221001'
+    pincode: ''
   });
 
   const [showBulkInterestModal, setShowBulkInterestModal] = useState(false);
@@ -238,9 +295,9 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
   // Sync selectedConstituencyName if passed from parent
   useEffect(() => {
     if (selectedConstituencyName && selectedConstituencyName !== 'All') {
-      setConstituencyFilter(selectedConstituencyName);
+      setSelectedPc(selectedConstituencyName);
     }
-  }, [selectedConstituencyName]);
+  }, [selectedConstituencyName, setSelectedPc]);
 
   // Load backups count and hierarchy meta on mount
   useEffect(() => {
@@ -268,7 +325,7 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
     }
   };
 
-  // Main Data Query Function (Paginated Server-Side)
+  // Main Data Query Function (Paginated Server-Side with 100% PostgreSQL fidelity)
   const loadPaginatedVoters = useCallback(async () => {
     setLoading(true);
     try {
@@ -280,11 +337,13 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
         name: nameSearch.trim(),
         phone: phoneSearch.trim(),
         email: emailSearch.trim(),
-        state: stateFilter !== 'All' ? stateFilter : '',
-        constituency: constituencyFilter !== 'All' ? constituencyFilter : '',
-        ac: assemblyFilter !== 'All' ? assemblyFilter : '',
-        ward: wardFilter !== 'All' ? wardFilter : '',
-        booth: boothFilter !== 'All' ? boothFilter : '',
+        state: stateFilter,
+        district: districtFilter,
+        constituency: constituencyFilter,
+        pc: constituencyFilter,
+        ac: assemblyFilter,
+        ward: wardFilter,
+        booth: boothFilter,
         statusTag: statusTagFilter !== 'All' ? statusTagFilter : '',
         gender: genderFilter !== 'All' ? genderFilter : ''
       };
@@ -315,6 +374,7 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
     phoneSearch,
     emailSearch,
     stateFilter,
+    districtFilter,
     constituencyFilter,
     assemblyFilter,
     wardFilter,
@@ -358,123 +418,6 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
     showError('Operation Alert', msg);
     setTimeout(() => setErrorMsg(''), 4000);
   };
-
-  // Geographic Hierarchical Options (derived dynamically from database, current voters, hierarchySummary and defaults)
-  const stateOptions = useMemo(() => {
-    const set = new Set(['All']);
-    if (dbFilterOptions?.states) {
-      dbFilterOptions.states.forEach(s => { if (s && s !== 'All') set.add(s); });
-    }
-    ['Uttar Pradesh', 'Delhi NCR', 'Bihar', 'Maharashtra', 'Karnataka', 'West Bengal'].forEach(s => set.add(s));
-    if (Array.isArray(voters)) {
-      voters.forEach(v => { if (v.state) set.add(v.state); });
-    }
-    return Array.from(set);
-  }, [dbFilterOptions, voters]);
-
-  const constituencyOptions = useMemo(() => {
-    const set = new Set(['All']);
-    if (dbFilterOptions?.constituencies) {
-      dbFilterOptions.constituencies.forEach(c => { if (c && c !== 'All') set.add(c); });
-    }
-    ['Varanasi', 'South Delhi', 'Lucknow', 'Gorakhpur', 'Patna Sahib', 'Mumbai North'].forEach(c => set.add(c));
-    if (Array.isArray(voters)) {
-      voters.forEach(v => {
-        if (v.constituency_name) set.add(v.constituency_name);
-        if (v.parliamentary_constituency) set.add(v.parliamentary_constituency);
-      });
-    }
-    return Array.from(set);
-  }, [dbFilterOptions, voters]);
-
-  const assemblyOptions = useMemo(() => {
-    const set = new Set(['All']);
-    if (dbFilterOptions?.assemblies) {
-      dbFilterOptions.assemblies.forEach(a => { if (a && a !== 'All') set.add(a); });
-    }
-    if (hierarchySummary && hierarchySummary.assemblies) {
-      hierarchySummary.assemblies.forEach(a => { if (a.name) set.add(a.name); });
-    }
-    [
-      'Varanasi Cantt Assembly (AC-388)',
-      'Varanasi South Assembly (AC-389)',
-      'Varanasi North Assembly (AC-390)',
-      'Rohaniya Assembly (AC-387)',
-      'Sevapuri Assembly (AC-391)',
-      'Kalka Ji Assembly (AC-51)'
-    ].forEach(a => set.add(a));
-    if (Array.isArray(voters)) {
-      voters.forEach(v => {
-        if (v.assembly_name) set.add(v.assembly_name);
-      });
-    }
-    return Array.from(set);
-  }, [dbFilterOptions, hierarchySummary, voters]);
-
-  const wardOptions = useMemo(() => {
-    const set = new Set(['All']);
-    if (dbFilterOptions?.wards) {
-      dbFilterOptions.wards.forEach(w => { if (w && w !== 'All') set.add(w); });
-    }
-    if (hierarchySummary && hierarchySummary.assemblies) {
-      hierarchySummary.assemblies.forEach(a => {
-        if (Array.isArray(a.wards)) {
-          a.wards.forEach(w => { if (w.name) set.add(w.name); });
-        }
-      });
-    }
-    [
-      'Ward #14 Dashaswamedh',
-      'Ward #08 Godowlia',
-      'Ward #22 Bhelupur',
-      'Ward #14 Assi',
-      'Ward #35 Sigra',
-      'Ward #67 Chittaranjan Park',
-      'Ward #68 Greater Kailash'
-    ].forEach(w => set.add(w));
-    if (Array.isArray(voters)) {
-      voters.forEach(v => {
-        if (v.ward) set.add(v.ward);
-      });
-    }
-    return Array.from(set);
-  }, [dbFilterOptions, hierarchySummary, voters]);
-
-  const boothOptions = useMemo(() => {
-    const set = new Set(['All']);
-    if (dbFilterOptions?.booths) {
-      dbFilterOptions.booths.forEach(b => { if (b && b !== 'All') set.add(b); });
-    }
-    if (hierarchySummary && hierarchySummary.assemblies) {
-      hierarchySummary.assemblies.forEach(a => {
-        if (Array.isArray(a.wards)) {
-          a.wards.forEach(w => {
-            if (Array.isArray(w.booths)) {
-              w.booths.forEach(b => {
-                if (b.name) set.add(b.name);
-                else if (b.id) set.add(b.id);
-              });
-            }
-          });
-        }
-      });
-    }
-    [
-      'Booth #42 - Govt Inter College',
-      'Booth #18 - Bengali Tola School',
-      'Booth #09 - Bhelupur Community Hall',
-      'Booth #42 - Govt Primary School, Assi Ghat',
-      'Booth #12 - CR Park Boys School',
-      'Booth #05 - GK Community Hall'
-    ].forEach(b => set.add(b));
-    if (Array.isArray(voters)) {
-      voters.forEach(v => {
-        if (v.booth_id) set.add(v.booth_id);
-        else if (v.booth_number) set.add(`Booth #${v.booth_number}`);
-      });
-    }
-    return Array.from(set);
-  }, [dbFilterOptions, hierarchySummary, voters]);
 
   // Open Create Form
   const handleOpenCreateModal = () => {
@@ -1250,10 +1193,10 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
           selectedAssembly={assemblyFilter}
           selectedBooth={boothFilter}
           onApplyFilter={({ constituency, ac, ward, booth }) => {
-            if (constituency) setConstituencyFilter(constituency);
-            if (ac) setAssemblyFilter(ac);
-            if (ward) setWardFilter(ward);
-            if (booth) setBoothFilter(booth);
+            if (constituency) setSelectedPc(constituency);
+            if (ac) setSelectedAc(ac);
+            if (ward) setSelectedWard(ward);
+            if (booth) setSelectedBooth(booth);
             setCurrentPage(1);
           }}
           onTriggerExport={(exportMeta) => {
@@ -1272,6 +1215,13 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
           <PermissionGuard module="universal_data_importer" action="write">
             <UniversalDataImporter
               defaultEntity="voters"
+              onClose={() => setModuleTab('directory')}
+              onViewCommitted={(entity, batchId) => {
+                setVerificationBatchId(batchId || null);
+                setShowVerificationModal(true);
+                loadPaginatedVoters();
+              }}
+              onViewIngestionStatus={() => setModuleTab('directory')}
               onImportComplete={async () => {
                 await loadPaginatedVoters();
                 notifySuccess('Voter records imported and validated into the database successfully!');
@@ -1311,46 +1261,139 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
         <>
           {/* Geography & Categorization Filter Bar */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
-            {/* Row 1: Geographic Hierarchy Selectors */}
-            <div className="space-y-1.5">
+            {/* Row 1: Geographic Hierarchy Selectors (6-Tier Cascading PostgreSQL Integration) */}
+            <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center space-x-2 text-xs font-bold text-slate-700 uppercase tracking-wider">
-                  <MapPin className="w-3.5 h-3.5 text-blue-600" />
+                  <MapPin className="w-3.5 h-3.5 text-indigo-600" />
                   <span>1. Map & Filter by Geographic Hierarchy:</span>
+                  {(selectedStateId || selectedDistrictId || selectedPcId || selectedAcId || selectedWardId || selectedBoothId) && (
+                    <span className="px-2 py-0.5 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-full text-[10px] font-bold">
+                      PostgreSQL Filter Active
+                    </span>
+                  )}
                 </div>
-                <button
-                  onClick={() => setShowHierarchyModal(true)}
-                  className="text-xs text-indigo-600 hover:text-indigo-800 font-bold flex items-center space-x-1 cursor-pointer"
-                >
-                  <Compass className="w-3.5 h-3.5" />
-                  <span>Explore Hierarchy Tree</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  {(selectedStateId || selectedDistrictId || selectedPcId || selectedAcId || selectedWardId || selectedBoothId) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearGeographyHierarchy();
+                        setCurrentPage(1);
+                      }}
+                      className="text-xs text-slate-500 hover:text-slate-800 font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <X className="w-3 h-3" />
+                      <span>Clear Hierarchy</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowHierarchyModal(true)}
+                    className="text-xs text-indigo-600 hover:text-indigo-800 font-bold flex items-center space-x-1 cursor-pointer"
+                  >
+                    <Compass className="w-3.5 h-3.5" />
+                    <span>Explore Hierarchy Tree</span>
+                  </button>
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-                {/* State */}
-                <div>
-                  <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">State</label>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                {/* 1. STATE / UT */}
+                <div className="space-y-1">
+                  <label className="text-slate-600 font-bold text-[11px] flex items-center justify-between">
+                    <span className="flex items-center gap-1">
+                      <span>1. State / UT</span>
+                      {isStatesEmpty && <span className="text-[10px] text-amber-600 font-semibold">(0 in DB)</span>}
+                    </span>
+                    {loadingStates ? (
+                      <span className="flex items-center gap-1 text-[10px] text-indigo-600 font-semibold">
+                        <RefreshCw className="w-3 h-3 animate-spin" />
+                        <span>Loading</span>
+                      </span>
+                    ) : (
+                      <span className="text-[10px] text-slate-400">{states.length} available</span>
+                    )}
+                  </label>
                   <select
-                    value={stateFilter}
-                    onChange={e => handleFilterChange(setStateFilter, e.target.value)}
-                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 focus:bg-white focus:outline-hidden"
+                    value={selectedStateId}
+                    onChange={e => setSelectedState(e.target.value)}
+                    disabled={loadingStates}
+                    className={`w-full px-2.5 py-1.5 bg-slate-50 border rounded-lg text-xs font-semibold text-slate-800 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 cursor-pointer transition-colors ${
+                      loadingStates ? 'border-indigo-300 bg-indigo-50/30' : 'border-slate-300'
+                    }`}
                   >
-                    {stateOptions.map(opt => (
-                      <option key={opt} value={opt}>{opt}</option>
+                    <option value="">
+                      {loadingStates ? 'Fetching States from PostgreSQL...' : states.length === 0 && fetchedStates ? 'No States in Database' : 'All States (Select State)'}
+                    </option>
+                    {states.map(st => (
+                      <option key={st.id || st.name} value={st.id || st.name}>
+                        {st.name} {st.state_code || st.stateCode ? `(${st.state_code || st.stateCode})` : ''}
+                      </option>
                     ))}
                   </select>
                 </div>
 
-                {/* Constituency */}
-                <div>
-                  <div className="flex items-center justify-between mb-0.5">
-                    <label className="text-[11px] font-semibold text-slate-600">Constituency (PC)</label>
-                    {isCandidate && (
+                {/* 2. DISTRICT */}
+                <div className="space-y-1">
+                  <label className="text-slate-600 font-bold text-[11px] flex items-center justify-between">
+                    <span className="flex items-center gap-1">
+                      <span>2. District</span>
+                      {isDistrictsEmpty && <span className="text-[10px] text-amber-600 font-semibold">(0 in DB)</span>}
+                    </span>
+                    {loadingDistricts ? (
+                      <span className="flex items-center gap-1 text-[10px] text-indigo-600 font-semibold">
+                        <RefreshCw className="w-3 h-3 animate-spin" />
+                        <span>Loading</span>
+                      </span>
+                    ) : selectedStateId ? (
+                      <span className="text-[10px] text-slate-400">{districts.length} available</span>
+                    ) : null}
+                  </label>
+                  <select
+                    value={selectedDistrictId}
+                    onChange={e => setSelectedDistrict(e.target.value)}
+                    disabled={!selectedStateId || loadingDistricts || isDistrictsEmpty}
+                    className={`w-full px-2.5 py-1.5 bg-slate-50 border rounded-lg text-xs font-semibold text-slate-800 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
+                      loadingDistricts ? 'border-indigo-300 bg-indigo-50/30' : 'border-slate-300'
+                    }`}
+                  >
+                    <option value="">
+                      {!selectedStateId
+                        ? 'Select State First'
+                        : loadingDistricts
+                          ? 'Fetching Districts from PostgreSQL...'
+                          : isDistrictsEmpty
+                            ? 'No Districts in PostgreSQL for this State'
+                            : 'All Districts in Scope'}
+                    </option>
+                    {districts.map(d => (
+                      <option key={d.id || d.name} value={d.id || d.name}>
+                        {d.name} District
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* 3. PARLIAMENTARY CONSTITUENCY (PC) */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label className="text-slate-600 font-bold text-[11px] flex items-center gap-1">
+                      <span>3. Lok Sabha (PC)</span>
+                      {isPcsEmpty && <span className="text-[10px] text-amber-600 font-semibold">(0 in DB)</span>}
+                    </label>
+                    {isCandidate ? (
                       <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 bg-indigo-100 text-indigo-800 rounded">
                         Authorized Scope
                       </span>
-                    )}
+                    ) : loadingPcs ? (
+                      <span className="flex items-center gap-1 text-[10px] text-indigo-600 font-semibold">
+                        <RefreshCw className="w-3 h-3 animate-spin" />
+                        <span>Loading</span>
+                      </span>
+                    ) : selectedStateId ? (
+                      <span className="text-[10px] text-slate-400">{pcs.length} available</span>
+                    ) : null}
                   </div>
                   {isCandidate ? (
                     <div className="w-full px-2.5 py-1.5 bg-indigo-50/70 border border-indigo-200 rounded-lg text-xs font-bold text-indigo-900 flex items-center justify-between">
@@ -1359,58 +1402,195 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
                     </div>
                   ) : (
                     <select
-                      value={constituencyFilter}
-                      onChange={e => handleFilterChange(setConstituencyFilter, e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 focus:bg-white focus:outline-hidden"
+                      value={selectedPcId}
+                      onChange={e => setSelectedPc(e.target.value)}
+                      disabled={!selectedStateId || loadingPcs || isPcsEmpty}
+                      className={`w-full px-2.5 py-1.5 bg-slate-50 border rounded-lg text-xs font-semibold text-slate-800 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
+                        loadingPcs ? 'border-indigo-300 bg-indigo-50/30' : 'border-slate-300'
+                      }`}
                     >
-                      {constituencyOptions.map(opt => (
-                        <option key={opt} value={opt}>{opt}</option>
+                      <option value="">
+                        {!selectedStateId
+                          ? 'Select State First'
+                          : loadingPcs
+                            ? 'Fetching PCs from PostgreSQL...'
+                            : isPcsEmpty
+                              ? 'No PCs in PostgreSQL for this State'
+                              : 'All PCs in Scope'}
+                      </option>
+                      {pcs.map(p => (
+                        <option key={p.id || p.name} value={p.id || p.name}>
+                          {p.pc_number || p.pcNumber ? `#${p.pc_number || p.pcNumber} ` : ''}{p.name}
+                        </option>
                       ))}
                     </select>
                   )}
                 </div>
 
-                {/* Assembly */}
-                <div>
-                  <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">Assembly Segment (AC)</label>
+                {/* 4. ASSEMBLY SEGMENT (AC) */}
+                <div className="space-y-1">
+                  <label className="text-slate-600 font-bold text-[11px] flex items-center justify-between">
+                    <span className="flex items-center gap-1">
+                      <span>4. Assembly (AC)</span>
+                      {isAcsEmpty && <span className="text-[10px] text-amber-600 font-semibold">(0 in DB)</span>}
+                    </span>
+                    {loadingAcs ? (
+                      <span className="flex items-center gap-1 text-[10px] text-indigo-600 font-semibold">
+                        <RefreshCw className="w-3 h-3 animate-spin" />
+                        <span>Loading</span>
+                      </span>
+                    ) : (selectedStateId || selectedDistrictId || selectedPcId) ? (
+                      <span className="text-[10px] text-slate-400">{acs.length} available</span>
+                    ) : null}
+                  </label>
                   <select
-                    value={assemblyFilter}
-                    onChange={e => handleFilterChange(setAssemblyFilter, e.target.value)}
-                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 focus:bg-white focus:outline-hidden"
+                    value={selectedAcId}
+                    onChange={e => setSelectedAc(e.target.value)}
+                    disabled={(!selectedStateId && !selectedDistrictId && !selectedPcId) || loadingAcs || isAcsEmpty}
+                    className={`w-full px-2.5 py-1.5 bg-slate-50 border rounded-lg text-xs font-semibold text-slate-800 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
+                      loadingAcs ? 'border-indigo-300 bg-indigo-50/30' : 'border-slate-300'
+                    }`}
                   >
-                    {assemblyOptions.map(opt => (
-                      <option key={opt} value={opt}>{opt}</option>
+                    <option value="">
+                      {!selectedStateId && !selectedDistrictId && !selectedPcId
+                        ? 'Select Parent Level'
+                        : loadingAcs
+                          ? 'Fetching ACs from PostgreSQL...'
+                          : isAcsEmpty
+                            ? 'No ACs in PostgreSQL for this scope'
+                            : 'All Assembly Segments'}
+                    </option>
+                    {acs.map(a => (
+                      <option key={a.id || a.name} value={a.id || a.name}>
+                        {a.ac_number || a.acNumber ? `AC #${a.ac_number || a.acNumber} ` : ''}{a.name}
+                      </option>
                     ))}
                   </select>
                 </div>
 
-                {/* Ward */}
-                <div>
-                  <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">Municipal Ward / Zone</label>
+                {/* 5. MUNICIPAL WARD / ZONE */}
+                <div className="space-y-1">
+                  <label className="text-slate-600 font-bold text-[11px] flex items-center justify-between">
+                    <span className="flex items-center gap-1">
+                      <span>5. Ward / Zone</span>
+                      {isWardsEmpty && <span className="text-[10px] text-amber-600 font-semibold">(0 in DB)</span>}
+                    </span>
+                    {loadingWards ? (
+                      <span className="flex items-center gap-1 text-[10px] text-indigo-600 font-semibold">
+                        <RefreshCw className="w-3 h-3 animate-spin" />
+                        <span>Loading</span>
+                      </span>
+                    ) : selectedAcId ? (
+                      <span className="text-[10px] text-slate-400">{wards.length} available</span>
+                    ) : null}
+                  </label>
                   <select
-                    value={wardFilter}
-                    onChange={e => handleFilterChange(setWardFilter, e.target.value)}
-                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 focus:bg-white focus:outline-hidden"
+                    value={selectedWardId}
+                    onChange={e => setSelectedWard(e.target.value)}
+                    disabled={!selectedAcId || loadingWards || isWardsEmpty}
+                    className={`w-full px-2.5 py-1.5 bg-slate-50 border rounded-lg text-xs font-semibold text-slate-800 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
+                      loadingWards ? 'border-indigo-300 bg-indigo-50/30' : 'border-slate-300'
+                    }`}
                   >
-                    {wardOptions.map(opt => (
-                      <option key={opt} value={opt}>{opt}</option>
+                    <option value="">
+                      {!selectedAcId
+                        ? 'Select AC First'
+                        : loadingWards
+                          ? 'Fetching Wards from PostgreSQL...'
+                          : isWardsEmpty
+                            ? 'No Wards in PostgreSQL for this AC'
+                            : 'All Wards in AC'}
+                    </option>
+                    {wards.map(w => (
+                      <option key={w.id || w.name} value={w.id || w.name}>
+                        {w.ward_number || w.wardNumber ? `W#${w.ward_number || w.wardNumber} ` : ''}{w.name}
+                      </option>
                     ))}
                   </select>
                 </div>
 
-                {/* Polling Booth */}
-                <div>
-                  <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">Polling Booth Station</label>
+                {/* 6. POLLING BOOTH STATION */}
+                <div className="space-y-1">
+                  <label className="text-slate-600 font-bold text-[11px] flex items-center justify-between">
+                    <span className="flex items-center gap-1">
+                      <span>6. Polling Booth</span>
+                      {isBoothsEmpty && <span className="text-[10px] text-amber-600 font-semibold">(0 in DB)</span>}
+                    </span>
+                    {loadingBooths ? (
+                      <span className="flex items-center gap-1 text-[10px] text-indigo-600 font-semibold">
+                        <RefreshCw className="w-3 h-3 animate-spin" />
+                        <span>Loading</span>
+                      </span>
+                    ) : selectedAcId ? (
+                      <span className="text-[10px] text-slate-400">{booths.length} available</span>
+                    ) : null}
+                  </label>
                   <select
-                    value={boothFilter}
-                    onChange={e => handleFilterChange(setBoothFilter, e.target.value)}
-                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 focus:bg-white focus:outline-hidden"
+                    value={selectedBoothId}
+                    onChange={e => setSelectedBooth(e.target.value)}
+                    disabled={!selectedAcId || loadingBooths || isBoothsEmpty}
+                    className={`w-full px-2.5 py-1.5 bg-slate-50 border rounded-lg text-xs font-semibold text-slate-800 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
+                      loadingBooths ? 'border-indigo-300 bg-indigo-50/30' : 'border-slate-300'
+                    }`}
                   >
-                    {boothOptions.map(opt => (
-                      <option key={opt} value={opt}>{opt}</option>
+                    <option value="">
+                      {!selectedAcId
+                        ? 'Select AC/Ward First'
+                        : loadingBooths
+                          ? 'Fetching Booths from PostgreSQL...'
+                          : isBoothsEmpty
+                            ? 'No Booths in PostgreSQL for this scope'
+                            : 'All Booths in Scope'}
+                    </option>
+                    {booths.map(b => (
+                      <option key={b.id || b.name} value={b.booth_number ? String(b.booth_number) : (b.id || b.name)}>
+                        {b.booth_number || b.boothNumber ? `B#${b.booth_number || b.boothNumber} - ` : ''}{b.name}
+                      </option>
                     ))}
                   </select>
                 </div>
+              </div>
+
+              {/* PostgreSQL Scope Status Bar / Empty State Feedback */}
+              {(isDistrictsEmpty || isPcsEmpty || isAcsEmpty || isWardsEmpty || isBoothsEmpty) && (
+                <div className="p-3 bg-amber-50 border border-amber-200/80 rounded-xl flex items-center gap-2.5 text-xs text-amber-800 animate-fade-in">
+                  <Layers className="w-4 h-4 text-amber-600 shrink-0" />
+                  <div className="flex-1">
+                    <span className="font-bold">Authoritative PostgreSQL Status: </span>
+                    <span>
+                      {isDistrictsEmpty && 'No districts are recorded in PostgreSQL under the selected State. '}
+                      {isPcsEmpty && 'No Parliamentary Constituencies (PCs) recorded under this State. '}
+                      {isAcsEmpty && 'No Assembly Constituencies (ACs) recorded under this selection. '}
+                      {isWardsEmpty && 'No municipal wards recorded under this Assembly Segment. '}
+                      {isBoothsEmpty && 'No polling booths recorded under this selection. '}
+                      <strong className="text-amber-900 font-semibold">Strict 100% database fidelity is active — no fallback or synthetic mock options are displayed.</strong>
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Dynamic Breadcrumb with 1-Click Drill-Up */}
+              <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1.5 text-xs font-bold text-slate-600">
+                <span className="text-slate-400 text-[11px] mr-1">Scope Trail:</span>
+                {geoBreadcrumbTrail.map((crumb, idx) => (
+                  <React.Fragment key={crumb.level}>
+                    {idx > 0 && <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetTo(crumb.level);
+                        setCurrentPage(1);
+                      }}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                        crumb.active
+                          ? 'bg-indigo-600 text-white shadow-2xs'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      {crumb.label}
+                    </button>
+                  </React.Fragment>
+                ))}
               </div>
             </div>
 
@@ -1559,14 +1739,10 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
                     )}
                   </button>
 
-                  {(stateFilter !== 'All' || constituencyFilter !== 'All' || assemblyFilter !== 'All' || wardFilter !== 'All' || boothFilter !== 'All' || statusTagFilter !== 'All' || selectedInterestFilter !== 'All' || searchQuery || epicSearch || nameSearch || phoneSearch || emailSearch) && (
+                  {(selectedStateId || selectedDistrictId || selectedPcId || selectedAcId || selectedWardId || selectedBoothId || statusTagFilter !== 'All' || selectedInterestFilter !== 'All' || searchQuery || epicSearch || nameSearch || phoneSearch || emailSearch) && (
                     <button
                       onClick={() => {
-                        setStateFilter('All');
-                        setConstituencyFilter('All');
-                        setAssemblyFilter('All');
-                        setWardFilter('All');
-                        setBoothFilter('All');
+                        clearGeographyHierarchy();
                         setStatusTagFilter('All');
                         setSelectedInterestFilter('All');
                         setSearchQuery('');
@@ -2097,14 +2273,14 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
         selectedConstituency={constituencyFilter !== 'All' ? constituencyFilter : 'Varanasi'}
         onApplyFilter={(filters) => {
           if (typeof filters === 'object' && filters !== null) {
-            if (filters.constituency && filters.constituency !== 'All') setConstituencyFilter(filters.constituency);
-            if (filters.ac && filters.ac !== 'All') setAssemblyFilter(filters.ac);
-            if (filters.ward && filters.ward !== 'All') setWardFilter(filters.ward);
-            if (filters.booth && filters.booth !== 'All') setBoothFilter(filters.booth);
+            if (filters.constituency && filters.constituency !== 'All') setSelectedPc(filters.constituency);
+            if (filters.ac && filters.ac !== 'All') setSelectedAc(filters.ac);
+            if (filters.ward && filters.ward !== 'All') setSelectedWard(filters.ward);
+            if (filters.booth && filters.booth !== 'All') setSelectedBooth(filters.booth);
             const appliedLabel = filters.booth !== 'All' ? filters.booth : (filters.ward !== 'All' ? filters.ward : (filters.ac !== 'All' ? filters.ac : filters.constituency));
             notifySuccess(`Applied filter: ${appliedLabel}`);
           } else if (typeof filters === 'string') {
-            setAssemblyFilter(filters);
+            setSelectedAc(filters);
             notifySuccess(`Applied filter: ${filters}`);
           }
           setShowHierarchyModal(false);
@@ -2567,6 +2743,32 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
             showSuccess('Cloud Sync Complete', 'Pending changes synchronized with PostgreSQL database.');
           }}
         />
+      )}
+
+      {/* Committed Data Verification Hub Modal */}
+      {showVerificationModal && (
+        <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl max-h-[90vh] overflow-y-auto p-6 relative border border-slate-200">
+            <button
+              onClick={() => {
+                setShowVerificationModal(false);
+                loadPaginatedVoters();
+              }}
+              className="absolute top-4 right-4 w-9 h-9 bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 rounded-full transition-all cursor-pointer font-bold flex items-center justify-center z-20 shadow-sm"
+              title="Close Verification Hub"
+            >
+              ✕
+            </button>
+            <CommittedDataVerificationHub
+              initialEntity="voters"
+              highlightBatchId={verificationBatchId}
+              onClose={() => {
+                setShowVerificationModal(false);
+                loadPaginatedVoters();
+              }}
+            />
+          </div>
+        </div>
       )}
     </div>
   );

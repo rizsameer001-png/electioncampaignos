@@ -52,6 +52,7 @@ const ROLE_PROFILES = [
   { id: 'candidate', label: 'Candidate', badge: 'Candidate', badgeColor: 'emerald', desc: 'Candidate Setup, Constituency Command & Delegation' },
   { id: 'campaign_manager', label: 'Campaign Manager', badge: 'Manager', badgeColor: 'blue', desc: 'War Room Field Execution & Volunteer Dispatch' },
   { id: 'volunteer', label: 'Volunteer', badge: 'Volunteer', badgeColor: 'amber', desc: 'Ground Canvassing, Polling Booths & Voter Slips' },
+  { id: 'admin', label: 'Campaign Admin', badge: 'Admin', badgeColor: 'rose', desc: 'Campaign Settings, CRM, & Grievance Management' },
   { id: 'super_admin', label: 'Super Admin', badge: 'Super Admin', badgeColor: 'purple', desc: 'Master Platform Governance, Security & User Roles' },
   { id: 'party', label: 'Party', badge: 'Party HQ', badgeColor: 'indigo', desc: 'Statewide Ticket Nominations & Manifesto Compliance' },
   { id: 'survey_intel', label: 'Survey / Intelligence', badge: 'Survey / Intel', badgeColor: 'teal', desc: 'Field Opinion Polling, Swing Analysis & Civic Grievances' }
