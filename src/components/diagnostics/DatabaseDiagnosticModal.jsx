@@ -33,7 +33,14 @@ import {
   compileDiagnosticReport
 } from '../../services/diagnosticService.js';
 
-export const DatabaseDiagnosticModal = ({ isOpen, onClose }) => {
+export const DatabaseDiagnosticModal = ({
+  isOpen,
+  onClose,
+  initialEmail = '',
+  initialPhone = '',
+  initialConstituency = '',
+  initialCandidate = null
+}) => {
   const [activeTab, setActiveTab] = useState('visibility'); // 'visibility' | 'infrastructure' | 'guide'
   const [loading, setLoading] = useState(false);
   const [healthData, setHealthData] = useState(null);
@@ -45,9 +52,15 @@ export const DatabaseDiagnosticModal = ({ isOpen, onClose }) => {
   const [actionMessage, setActionMessage] = useState(null);
 
   // Search target candidate fields
-  const [targetEmail, setTargetEmail] = useState('rizsameer007@gmail.com');
-  const [targetPhone, setTargetPhone] = useState('+91 99608 87452');
-  const [targetConstituency, setTargetConstituency] = useState('Kanpur');
+  const [targetEmail, setTargetEmail] = useState(initialEmail || initialCandidate?.email || 'rizsameer007@gmail.com');
+  const [targetPhone, setTargetPhone] = useState(initialPhone || initialCandidate?.phone || '+91 99608 87452');
+  const [targetConstituency, setTargetConstituency] = useState(initialConstituency || initialCandidate?.constituency || 'Kanpur');
+
+  useEffect(() => {
+    if (initialEmail) setTargetEmail(initialEmail);
+    if (initialPhone) setTargetPhone(initialPhone);
+    if (initialConstituency) setTargetConstituency(initialConstituency);
+  }, [initialEmail, initialPhone, initialConstituency]);
 
   const currentDomain = typeof window !== 'undefined' ? window.location.origin : '';
   const isRenderDomain = currentDomain.includes('render.com');
@@ -58,11 +71,11 @@ export const DatabaseDiagnosticModal = ({ isOpen, onClose }) => {
     try {
       // 1. Inspect Local Storage
       const local = inspectLocalStorageCampaignData();
-      setLocalData(local);
+      setLocalData(local || {});
 
       // 2. Fetch Backend Database Health
       const health = await fetchDatabaseHealth();
-      setHealthData(health);
+      setHealthData(health || {});
 
       // 3. Verify Candidate Cloud Status
       const cloud = await verifyCandidateCloudStatus({
@@ -70,9 +83,10 @@ export const DatabaseDiagnosticModal = ({ isOpen, onClose }) => {
         phone: targetPhone,
         constituency: targetConstituency
       });
-      setCloudVerification(cloud);
+      setCloudVerification(cloud || {});
     } catch (err) {
       console.error('Diagnostic error:', err);
+      setActionMessage({ type: 'error', text: `Diagnostic error: ${err.message}` });
     } finally {
       setLoading(false);
     }
@@ -498,19 +512,19 @@ export const DatabaseDiagnosticModal = ({ isOpen, onClose }) => {
                       Central persistence shared across all live sites (including <code>chunavjsx.onrender.com</code>).
                     </p>
 
-                    {cloudVerification?.foundInDatabase ? (
+                    {cloudVerification?.foundInDatabase && cloudVerification?.candidate ? (
                       <div className="space-y-2 bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs">
                         <div className="flex justify-between">
                           <span className="text-slate-500">Candidate:</span>
-                          <span className="font-bold text-slate-900">{cloudVerification.candidate.name}</span>
+                          <span className="font-bold text-slate-900">{cloudVerification.candidate.name || 'Candidate'}</span>
                         </div>
                         <div className="flex justify-between">
                           <span className="text-slate-500">Email:</span>
-                          <span className="font-mono text-slate-700">{cloudVerification.candidate.email}</span>
+                          <span className="font-mono text-slate-700">{cloudVerification.candidate.email || targetEmail}</span>
                         </div>
                         <div className="flex justify-between">
                           <span className="text-slate-500">Constituency:</span>
-                          <span className="font-medium text-slate-800">{cloudVerification.candidate.constituency}</span>
+                          <span className="font-medium text-slate-800">{cloudVerification.candidate.constituency || targetConstituency}</span>
                         </div>
                         <div className="flex justify-between">
                           <span className="text-slate-500">DB Status:</span>
@@ -519,7 +533,7 @@ export const DatabaseDiagnosticModal = ({ isOpen, onClose }) => {
                               ? 'bg-emerald-100 text-emerald-800'
                               : 'bg-amber-100 text-amber-800'
                           }`}>
-                            {cloudVerification.candidate.status}
+                            {cloudVerification.candidate.status || 'pending'}
                           </span>
                         </div>
                         <div className="pt-2 border-t border-slate-200 flex items-center justify-between">
@@ -621,8 +635,9 @@ export const DatabaseDiagnosticModal = ({ isOpen, onClose }) => {
                 </h3>
 
                 <div className="divide-y divide-slate-100 bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
-                  {healthData?.diagnostics?.map((diag) => (
-                    <div key={diag.id} className="p-4 flex items-start justify-between gap-4">
+                  {Array.isArray(healthData?.diagnostics) && healthData.diagnostics.length > 0 ? (
+                    healthData.diagnostics.map((diag) => (
+                    <div key={diag.id || diag.name} className="p-4 flex items-start justify-between gap-4">
                       <div className="flex items-start space-x-3">
                         <div className="mt-0.5">
                           {diag.status === 'pass' && (
@@ -664,7 +679,12 @@ export const DatabaseDiagnosticModal = ({ isOpen, onClose }) => {
                         {diag.status}
                       </span>
                     </div>
-                  ))}
+                    ))
+                  ) : (
+                    <div className="p-6 text-center text-xs text-slate-500">
+                      {loading ? 'Running automated infrastructure integrity checks...' : 'No diagnostic checks available or server offline.'}
+                    </div>
+                  )}
                 </div>
               </div>
 

@@ -67,7 +67,7 @@ export const VolunteerCandidateInfoModal = ({
         <div className="space-y-2 text-xs">
           <strong className="text-slate-900 block">Candidate Key Commitments & Priorities:</strong>
           <p className="text-slate-600 leading-relaxed font-medium bg-slate-50 p-3 rounded-xl border border-slate-200">
-            {candidate.campaignSummary || 'Committed to 24x7 potable piped water, upgraded senior secondary school infrastructure, expanded mohalla clinics, and women safety streetlighting across Okhla.'}
+            {candidate.campaignSummary || 'Committed to development, public welfare, infrastructure improvement, and community safety across the constituency.'}
           </p>
         </div>
 

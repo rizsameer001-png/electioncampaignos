@@ -808,6 +808,26 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
+
+      CREATE TABLE IF NOT EXISTS success_stories (
+        id VARCHAR(100) PRIMARY KEY,
+        category VARCHAR(100) NOT NULL DEFAULT 'seq-assembly',
+        election_type VARCHAR(100) NOT NULL DEFAULT 'Assembly',
+        party_or_candidate VARCHAR(255),
+        title VARCHAR(500) NOT NULL,
+        description TEXT,
+        population VARCHAR(100),
+        voters_reached VARCHAR(100),
+        outcome_result VARCHAR(500),
+        display_order INTEGER DEFAULT 1,
+        is_published BOOLEAN DEFAULT true,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        created_by VARCHAR(255),
+        updated_by VARCHAR(255)
+      );
+
+      ALTER TABLE success_stories ADD COLUMN IF NOT EXISTS category VARCHAR(100) DEFAULT 'seq-assembly';
     `);
 
     // T. GPS Tracking, Telemetry & Field Reports
@@ -1911,6 +1931,21 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
           3,
           'active'
         )
+        ON CONFLICT DO NOTHING;
+      `);
+    }
+
+    // 11b. Seed Success Stories if empty
+    const storyCount = await client.query('SELECT COUNT(*) FROM success_stories;');
+    if (parseInt(storyCount.rows[0].count, 10) === 0) {
+      console.log('🌱 Seeding Success Stories table...');
+      await client.query(`
+        INSERT INTO success_stories (id, category, election_type, party_or_candidate, title, description, population, voters_reached, outcome_result, display_order, is_published)
+        VALUES 
+          ('story-1', 'seq-assembly', 'Assembly', 'Progressive Front', 'Varanasi South Assembly Election 2026', 'Deployed AI booth-level sentiment tracking and localized Hindi speech engine to flip 38 swing polling booths in Assi & Godowlia wards.', '385,000', '310,000', 'Won by 18,420 Margin (+14% Shift)', 1, true),
+          ('story-2', 'seq-municipal', 'Municipal', 'Independent Candidate', 'Gorakhpur Urban Municipal Ward 14', 'Used citizen grievance tracking and hyper-local sanitation issue campaigns to defeat 2-term incumbent candidate.', '62,000', '48,500', 'Won by 3,840 Margin (First Time Victory)', 2, true),
+          ('story-3', 'seq-lok-sabha', 'Lok Sabha', 'National Coalition', 'Lucknow Parliamentary Constituency 2024', 'Executed multi-channel digital canvassing and real-time war room telemetry across 2,100 booths to secure decisive victory.', '1,950,000', '1,420,000', 'Won by 142,500 Margin (+18% Turnout)', 3, true),
+          ('story-4', 'seq-panchayat', 'Panchayat', 'Jan Shakti Front', 'Lucknow Central Ward 22 Panchayat', 'Offline volunteer sync ensured zero voter drop-offs despite poor network connectivity in outer rural wards.', '18,500', '15,200', 'Won by 1,240 Margin', 4, true)
         ON CONFLICT DO NOTHING;
       `);
     }

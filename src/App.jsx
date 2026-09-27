@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { ThemeProvider } from './context/ThemeContext.jsx';
 import { ToastProvider } from './context/ToastContext.jsx';
 import { SearchProvider } from './context/SearchContext.jsx';
+import ErrorBoundary from './components/common/ErrorBoundary.jsx';
 import ToastContainer from './components/common/ToastContainer.jsx';
 import { GlobalSearchModal } from './components/search/GlobalSearchModal.jsx';
 import { AuthContainer } from './components/AuthContainer.jsx';
@@ -98,7 +99,7 @@ const AiHubView = () => {
   const [tone, setTone] = useState('Inspirational & High Energy');
   const [language, setLanguage] = useState('Hinglish (Hindi + English)');
   const [duration, setDuration] = useState('5 Minutes');
-  const [constituency, setConstituency] = useState(currentUser?.constituency || currentUser?.constituencyName || 'Varanasi');
+  const [constituency, setConstituency] = useState(currentUser?.constituency || currentUser?.constituencyName || '');
 
   // Manifesto form state
   const [party, setParty] = useState(currentUser?.party || currentUser?.party_affiliation || 'Independent');
@@ -1217,7 +1218,15 @@ function MainApp() {
         return <VotersManagementModule />;
       case 'campaign-roadmap':
       case 'roadmap':
-        return <CampaignRoadmapTimeline />;
+      case 'elections':
+      case 'elections-master':
+      case 'election-dashboard':
+      case 'elections-directory':
+      case 'polling-phases':
+      case 'phase-timeline':
+      case 'election-calendar':
+      case 'statutory-calendar':
+        return <CampaignRoadmapTimeline activeViewId={activeView} />;
       case 'campaign-planner':
         return <AiCampaignPlanner />;
       case 'fundraising':
@@ -1293,9 +1302,11 @@ function MainApp() {
 
   return (
     <AuthContainer activeView={activeView} setActiveView={setActiveView}>
-      <div className={`transition-all duration-200 ease-in-out ${isTransitioning ? 'opacity-30 scale-[0.995] pointer-events-none' : 'opacity-100 scale-100'}`}>
-        {renderCurrentView()}
-      </div>
+      <ErrorBoundary key={activeView}>
+        <div className={`transition-all duration-200 ease-in-out ${isTransitioning ? 'opacity-30 scale-[0.995] pointer-events-none' : 'opacity-100 scale-100'}`}>
+          {renderCurrentView()}
+        </div>
+      </ErrorBoundary>
       <GlobalSearchModal onNavigateGlobal={setActiveView} />
     </AuthContainer>
   );

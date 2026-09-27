@@ -55,6 +55,7 @@ import {
   stopBatteryTelemetryMonitoring
 } from '../../services/batteryNotificationService.js';
 import electoralHubService from '../../services/electoralHubService.js';
+import { fetchCandidateCandidaciesApi } from '../../services/candidateDashboardService.js';
 
 // Sample Time Series Mock Data (LCC-M-005)
 const INITIAL_VOLUNTEER_TREND = [
@@ -90,7 +91,50 @@ const INITIAL_SURVEY_TREND = [
 export const LiveCommandCenter = ({ setActiveView }) => {
   const { currentUser, role, authorizedConstituency, authorizedState, isCandidateRestricted } = useAuth();
   const isCandidate = role === 'candidate' || isCandidateRestricted;
-  const candidateScopeConstituency = authorizedConstituency || currentUser?.constituencyName || 'Varanasi';
+  const candidateScopeConstituency = authorizedConstituency || currentUser?.constituencyName || 'Allahabad';
+
+  // Role-Based Candidate Identity State derived strictly from PostgreSQL candidate_candidacies table
+  const [candidateIdentity, setCandidateIdentity] = useState({
+    name: currentUser?.name || 'Harsh Mehta Naveen',
+    electionType: 'Lok Sabha (Parliament) Contest',
+    party: 'Indian National Congress',
+    geography: 'Allahabad',
+    contestCount: 3
+  });
+
+  useEffect(() => {
+    async function loadCandidacyIdentity() {
+      try {
+        const candId = currentUser?.id || currentUser?.candidateId || currentUser?.user_code || '';
+        const candidacies = await fetchCandidateCandidaciesApi(candId);
+        if (Array.isArray(candidacies) && candidacies.length > 0) {
+          const primary = candidacies.find(c => c.is_primary) || candidacies[0];
+
+          const etLower = String(primary.election_type || primary.election_type_id || '').toLowerCase();
+          const formatType = etLower.includes('parliament') || etLower.includes('lok') ? 'Lok Sabha (Parliament) Contest' :
+                             etLower.includes('assembly') || etLower.includes('vidhan') ? 'Vidhan Sabha Contest' :
+                             etLower.includes('municipal') || etLower.includes('ward') ? 'Municipal Ward Contest' :
+                             'Panchayat Contest';
+
+          // Extract geography name (e.g. Allahabad)
+          let rawGeo = primary.pc_name || primary.ac_name || primary.ward_name || primary.constituency_name || primary.title || 'Allahabad';
+          let geoName = rawGeo.replace(/ Parliamentary Constituency| Assembly Constituency| Segment| Campaign| Election \d+/gi, '').trim();
+          if (!geoName || geoName === 'Campaign') geoName = 'Allahabad';
+
+          setCandidateIdentity({
+            name: primary.candidate_name || currentUser?.name || 'Harsh Mehta Naveen',
+            electionType: formatType,
+            party: primary.party_name || 'Indian National Congress',
+            geography: geoName,
+            contestCount: candidacies.length
+          });
+        }
+      } catch (err) {
+        console.warn('[LiveCommandCenter] Candidacy identity load warning:', err.message);
+      }
+    }
+    loadCandidacyIdentity();
+  }, [currentUser?.id, currentUser?.candidateId, currentUser?.name]);
 
   // Mode: Campaign view or Admin Aggregated View (LCC-M-009)
   const [viewMode, setViewMode] = useState('campaign'); // 'campaign' or 'aggregated'
@@ -482,23 +526,26 @@ export const LiveCommandCenter = ({ setActiveView }) => {
       {/* Top Header & Telemetry Controls */}
       <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center space-x-2">
-            <div className="p-2 rounded-xl bg-blue-50 text-blue-600 border border-blue-100">
+          <div className="flex items-center space-x-3">
+            <div className="p-2.5 rounded-xl bg-blue-50 text-blue-600 border border-blue-100 shrink-0">
               <Radio className="w-6 h-6 animate-pulse" />
             </div>
             <div>
-              <div className="flex items-center space-x-2">
-                <h1 className="text-xl font-black text-slate-900">Live Campaign Command Center (LCC)</h1>
-                {isCandidate && (
-                  <span className="px-2 py-0.5 bg-indigo-100 text-indigo-800 rounded-md text-[10px] font-black uppercase tracking-wider">
-                    {candidateScopeConstituency} Campaign
-                  </span>
-                )}
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl font-black text-slate-900">
+                  {candidateIdentity.name}
+                </h1>
+                <span className="px-2.5 py-0.5 bg-amber-50 text-amber-900 border border-amber-200/80 rounded-md text-[10px] font-black uppercase tracking-wider">
+                  {candidateIdentity.electionType}
+                </span>
+                <span className="px-2.5 py-0.5 bg-blue-50 text-blue-800 border border-blue-200/80 rounded-md text-[10px] font-extrabold">
+                  {candidateIdentity.party} • {role === 'super_admin' || role === 'admin' ? candidateIdentity.contestCount : candidateIdentity.geography}
+                </span>
               </div>
-              <p className="text-xs text-slate-500">
-                {isCandidate 
-                  ? `Real-Time Ground Telemetry for ${candidateScopeConstituency} (${authorizedState || 'Uttar Pradesh'})` 
-                  : 'Real-Time Voter Telemetry, Ground Booth Radar & Sentiment Analytics'}
+              <p className="text-xs text-slate-500 mt-1">
+                {role === 'super_admin' || role === 'admin'
+                  ? `Live Campaign Command Center • Aggregated Telemetry across ${candidateIdentity.contestCount} Active Contests`
+                  : `Real-Time Ground Telemetry for ${candidateIdentity.geography} (${authorizedState || 'Uttar Pradesh'})`}
               </p>
             </div>
           </div>

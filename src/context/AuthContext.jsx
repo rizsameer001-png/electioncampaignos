@@ -24,6 +24,7 @@ import {
   checkMobileUniqueness,
   validateContactAndUniqueness
 } from '../utils/validationUtils.js';
+import { FEATURE_PERMISSIONS } from '../config/permissions.js';
 
 const AuthContext = createContext(undefined);
 
@@ -295,7 +296,9 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem('campaign_os_branding', JSON.stringify(platformBranding));
+    try {
+      localStorage.setItem('campaign_os_branding', JSON.stringify(platformBranding));
+    } catch (_) {}
     window.dispatchEvent(new CustomEvent('campaign_os_branding_updated', { detail: platformBranding }));
     applyFavicon(platformBranding.faviconUrl, {
       icon: platformBranding.logoIcon || 'Vote',
@@ -305,7 +308,9 @@ export const AuthProvider = ({ children }) => {
   }, [platformBranding]);
 
   useEffect(() => {
-    localStorage.setItem('campaign_os_landing_banners', JSON.stringify(landingBanners));
+    try {
+      localStorage.setItem('campaign_os_landing_banners', JSON.stringify(landingBanners));
+    } catch (_) {}
     window.dispatchEvent(new CustomEvent('campaign_os_banners_updated', { detail: landingBanners }));
   }, [landingBanners]);
 
@@ -332,15 +337,21 @@ export const AuthProvider = ({ children }) => {
   };
 
   useEffect(() => {
-    localStorage.setItem('campaign_os_users', JSON.stringify(allUsers));
+    try {
+      localStorage.setItem('campaign_os_users', JSON.stringify(allUsers));
+    } catch (e) {
+      console.warn('localStorage quota exceeded while saving campaign_os_users:', e);
+    }
   }, [allUsers]);
 
   useEffect(() => {
-    if (currentUser) {
-      localStorage.setItem('campaign_os_current_user', JSON.stringify(currentUser));
-    } else {
-      localStorage.removeItem('campaign_os_current_user');
-    }
+    try {
+      if (currentUser) {
+        localStorage.setItem('campaign_os_current_user', JSON.stringify(currentUser));
+      } else {
+        localStorage.removeItem('campaign_os_current_user');
+      }
+    } catch (_) {}
   }, [currentUser]);
 
   const role = currentUser ? currentUser.role : 'public';
@@ -383,7 +394,9 @@ export const AuthProvider = ({ children }) => {
   });
 
   useEffect(() => {
-    localStorage.setItem('campaign_os_notifications', JSON.stringify(systemNotifications));
+    try {
+      localStorage.setItem('campaign_os_notifications', JSON.stringify(systemNotifications));
+    } catch (_) {}
   }, [systemNotifications]);
 
   const addSystemNotification = (notif) => {
@@ -422,15 +435,21 @@ export const AuthProvider = ({ children }) => {
   };
 
   useEffect(() => {
-    localStorage.setItem('campaign_os_audit_logs', JSON.stringify(auditLogs));
+    try {
+      localStorage.setItem('campaign_os_audit_logs', JSON.stringify(auditLogs));
+    } catch (_) {}
   }, [auditLogs]);
 
   useEffect(() => {
-    localStorage.setItem('campaign_os_failed_attempts', JSON.stringify(failedAttempts));
+    try {
+      localStorage.setItem('campaign_os_failed_attempts', JSON.stringify(failedAttempts));
+    } catch (_) {}
   }, [failedAttempts]);
 
   useEffect(() => {
-    localStorage.setItem('campaign_os_lockouts', JSON.stringify(lockouts));
+    try {
+      localStorage.setItem('campaign_os_lockouts', JSON.stringify(lockouts));
+    } catch (_) {}
   }, [lockouts]);
 
   // Dynamic Access Control Matrix initialized from localStorage or defaults
@@ -527,106 +546,8 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  // Permission Matrix check based on Super Admin configured policy
-  const PERMISSION_MATRIX = {
-    user_management_all: ['super_admin'],
-    user_management: ['super_admin'],
-    admin_management: ['super_admin'],
-    candidate_approval: ['super_admin', 'admin'],
-    constituency_crud: ['super_admin', 'admin'],
-    view_all_campaigns: ['super_admin', 'admin'],
-    own_campaign_dashboard: ['super_admin', 'admin', 'candidate'],
-    dashboard: ['super_admin', 'admin', 'candidate', 'volunteer'],
-    ai_tools_access: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    social_media_sharing: ['super_admin', 'admin', 'candidate'],
-    volunteer_assignment: ['super_admin', 'admin', 'candidate'],
-    action_task_assignments: ['super_admin', 'admin', 'candidate', 'volunteer'],
-    'action-task-assignments': ['super_admin', 'admin', 'candidate', 'volunteer'],
-    volunteer_tasks: ['super_admin', 'admin', 'candidate', 'volunteer'],
-    'volunteer-tasks': ['super_admin', 'admin', 'candidate', 'volunteer'],
-    voter_canvassing: ['super_admin', 'admin', 'candidate', 'volunteer'],
-    'voter-canvassing': ['super_admin', 'admin', 'candidate', 'volunteer'],
-    voters: ['super_admin', 'admin', 'candidate', 'volunteer'],
-    campaign_roadmap: ['super_admin', 'admin', 'candidate', 'volunteer'],
-    'campaign-roadmap': ['super_admin', 'admin', 'candidate', 'volunteer'],
-    volunteer_roster: ['super_admin', 'admin', 'candidate', 'volunteer'],
-    'volunteer-roster': ['super_admin', 'admin', 'candidate', 'volunteer'],
-    volunteers: ['super_admin', 'admin', 'candidate', 'volunteer'],
-    volunteer_import_export: ['super_admin', 'admin', 'candidate'],
-    'volunteer-import-export': ['super_admin', 'admin', 'candidate'],
-    preview_public_site: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    'preview-public-site': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    public_landing: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    'public-landing': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    task_management: ['super_admin', 'admin', 'candidate', 'volunteer'],
-    booth_map_intel: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    'booth-map-intel': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    booth_mapping: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    'booth-mapping': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    constituency_intel: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    'constituency-intel': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    electoral_heatmap: ['super_admin', 'admin', 'candidate'],
-    'electoral-heatmap': ['super_admin', 'admin', 'candidate'],
-    gps_tracking: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    'gps-tracking': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    financial_dashboard: ['super_admin', 'admin', 'candidate'],
-    'financial-dashboard': ['super_admin', 'admin', 'candidate'],
-    field_telemetry: ['super_admin', 'admin'],
-    'field-telemetry': ['super_admin', 'admin'],
-    electoral_data_hub: ['super_admin', 'admin'],
-    'electoral-data-hub': ['super_admin', 'admin'],
-    party_lifecycle: ['super_admin', 'admin'],
-    'party-lifecycle': ['super_admin', 'admin'],
-    candidate_management: ['super_admin', 'admin', 'candidate'],
-    'candidate-management': ['super_admin', 'admin', 'candidate'],
-    candidates: ['super_admin', 'admin', 'candidate'],
-    roll_ingestion: ['super_admin', 'admin'],
-    'roll-ingestion': ['super_admin', 'admin'],
-    electoral_import: ['super_admin', 'admin'],
-    'electoral-import': ['super_admin', 'admin'],
-    voter_bulk_import: ['super_admin', 'admin'],
-    'voter-bulk-import': ['super_admin', 'admin'],
-    bulk_csv_upload: ['super_admin', 'admin'],
-    'bulk-csv-upload': ['super_admin', 'admin'],
-    booth_canvassing: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    'booth-canvassing': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    turnout_forecast: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    'turnout-forecast': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    booth_reporting: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    public_interface_view: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    system_settings: ['super_admin'],
-    cms_management: ['super_admin', 'admin'],
-    'cms-management': ['super_admin', 'admin'],
-    grievance_management: ['super_admin', 'admin'],
-    'grievance-management': ['super_admin', 'admin'],
-    citizen_grievances: ['super_admin', 'admin'],
-    'citizen-grievances': ['super_admin', 'admin'],
-    ai_usage_monitoring: ['super_admin', 'admin'],
-    export_reports: ['super_admin', 'admin', 'candidate'],
-    campaign_planner: ['super_admin', 'admin', 'candidate'],
-    readiness: ['super_admin', 'admin', 'candidate'],
-    campaign_manager_access: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    'campaign-manager': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    'campaign_manager': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    'campaign-manager-hub': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    'campaign_manager_os': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    'campaign-admin': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    'campaign_admin': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    'campaign_admin_dashboard': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    cm_view_team: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    cm_assign_tasks: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    cm_review_tasks: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    cm_monitor_performance: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    cm_view_team_activity: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    cm_manage_booth_coverage: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-    cm_manage_campaign_budget: ['super_admin', 'admin'],
-    cm_manage_candidate_profile: ['super_admin', 'admin', 'candidate'],
-    cm_manage_candidate_approvals: ['super_admin', 'admin'],
-    user_manual: ['super_admin'],
-    'user-manual': ['super_admin'],
-    manual: ['super_admin'],
-    guide: ['super_admin']
-  };
+  // Permission Matrix check based on Super Admin configured policy from permissions.js
+  const PERMISSION_MATRIX = FEATURE_PERMISSIONS;
 
   const hasPermission = (featureKey) => {
     if (role === 'super_admin') {

@@ -30,6 +30,31 @@ export const CandidateCampaignReviewTab = ({
   const strong = strategyData?.strongAreas || [];
   const weak = strategyData?.weakAreas || [];
 
+  if (strong.length === 0 && weak.length === 0) {
+    return (
+      <div className="space-y-6 animate-in fade-in duration-200" id="candidate-review-root">
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-4">
+          <div className="space-y-1">
+            <h2 className="text-xl font-black text-slate-900 flex items-center space-x-2">
+              <Sparkles className="w-5 h-5 text-indigo-600" />
+              <span>Campaign Strategic Review & AI Gap Analysis</span>
+            </h2>
+            <p className="text-xs text-slate-500">
+              Data-verified constituency strengths, critical vulnerabilities, and 1-click strategic remedial actions
+            </p>
+          </div>
+        </div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-16 text-center space-y-3 shadow-2xs">
+          <Sparkles className="w-12 h-12 text-slate-300 mx-auto" />
+          <h3 className="text-base font-bold text-slate-800">No performance data available for your current constituency scope.</h3>
+          <p className="text-xs text-slate-500 max-w-sm mx-auto">
+            Strategic review and gap analytics will populate automatically once PostgreSQL campaign actions and task progress are recorded.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 animate-in fade-in duration-200" id="candidate-review-root">
       {/* Header Banner */}

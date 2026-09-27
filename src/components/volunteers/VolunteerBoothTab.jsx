@@ -13,7 +13,10 @@ import {
   ShieldCheck
 } from 'lucide-react';
 
-export const VolunteerBoothTab = ({ booth, profile }) => {
+export const VolunteerBoothTab = ({ booth = {}, profile = {} }) => {
+  const safeBooth = booth || {};
+  const safeProfile = profile || {};
+
   return (
     <div className="space-y-6">
       
@@ -27,21 +30,21 @@ export const VolunteerBoothTab = ({ booth, profile }) => {
             <div>
               <div className="flex items-center space-x-2">
                 <h2 className="text-xl font-black text-slate-900">
-                  📍 Booth {booth.number || '128'}
+                  📍 {safeBooth.name || (safeBooth.boothNumber ? `Booth ${safeBooth.boothNumber}` : 'Assigned Booth')}
                 </h2>
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-200">
                   Active On Ground
                 </span>
               </div>
               <p className="text-xs text-slate-500 font-medium mt-0.5">
-                {booth.name || 'Govt Boys Senior Secondary School, Room 4'} • {booth.area || 'Ward 42'}
+                {safeBooth.buildingName || safeBooth.name || 'Booth Facility'} • {safeProfile.ward || safeBooth.ward || safeBooth.area || 'Assigned Territory'}
               </p>
             </div>
           </div>
 
           <div className="text-xs text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-200 self-start sm:self-auto">
-            <p className="font-semibold"><strong>Constituency:</strong> {profile.constituency}</p>
-            <p className="text-slate-500 text-[11px]"><strong>Address:</strong> {booth.address}</p>
+            <p className="font-semibold"><strong>Constituency:</strong> {safeProfile.constituency || 'Not assigned'}</p>
+            <p className="text-slate-500 text-[11px]"><strong>Address:</strong> {safeBooth.address || safeBooth.buildingName || 'Not assigned'}</p>
           </div>
         </div>
 
@@ -49,26 +52,26 @@ export const VolunteerBoothTab = ({ booth, profile }) => {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
           <div className="bg-blue-50/70 p-3.5 rounded-xl border border-blue-100">
             <span className="text-slate-500 font-bold uppercase text-[10px] block">Assigned Volunteers</span>
-            <p className="text-2xl font-black text-blue-700 mt-1">{booth.assignedVolunteers || 18}</p>
-            <span className="text-[11px] text-blue-600 font-semibold">Full Team Ready</span>
+            <p className="text-2xl font-black text-blue-700 mt-1">{safeBooth.assignedVolunteers ?? 0}</p>
+            <span className="text-[11px] text-blue-600 font-semibold">Field Cadre</span>
           </div>
 
           <div className="bg-emerald-50/70 p-3.5 rounded-xl border border-emerald-100">
             <span className="text-slate-500 font-bold uppercase text-[10px] block">Today's Activity</span>
-            <p className="text-2xl font-black text-emerald-700 mt-1">{booth.todayActivity || 12}</p>
-            <span className="text-[11px] text-emerald-600 font-semibold">+4 vs yesterday</span>
+            <p className="text-2xl font-black text-emerald-700 mt-1">{safeBooth.todayActivity ?? 0}</p>
+            <span className="text-[11px] text-emerald-600 font-semibold">Logged Actions</span>
           </div>
 
           <div className="bg-purple-50/70 p-3.5 rounded-xl border border-purple-100">
             <span className="text-slate-500 font-bold uppercase text-[10px] block">Surveys Completed</span>
-            <p className="text-2xl font-black text-purple-700 mt-1">{booth.surveysCompleted || 34}</p>
-            <span className="text-[11px] text-purple-600 font-semibold">Target: 50</span>
+            <p className="text-2xl font-black text-purple-700 mt-1">{safeBooth.surveysCompleted ?? 0}</p>
+            <span className="text-[11px] text-purple-600 font-semibold">Voter Submissions</span>
           </div>
 
           <div className="bg-rose-50/70 p-3.5 rounded-xl border border-rose-100">
             <span className="text-slate-500 font-bold uppercase text-[10px] block">Issues Reported</span>
-            <p className="text-2xl font-black text-rose-700 mt-1">{booth.issuesReported || 6}</p>
-            <span className="text-[11px] text-rose-600 font-semibold">4 In Progress / Resolved</span>
+            <p className="text-2xl font-black text-rose-700 mt-1">{safeBooth.issuesReported ?? 0}</p>
+            <span className="text-[11px] text-rose-600 font-semibold">Grievance Tickets</span>
           </div>
         </div>
       </div>
@@ -94,9 +97,9 @@ export const VolunteerBoothTab = ({ booth, profile }) => {
               className="w-12 h-12 rounded-xl object-cover ring-2 ring-blue-500/20"
             />
             <div>
-              <h4 className="text-sm font-black text-slate-900">{profile.reportingManager?.name || 'Arif Ahmed'}</h4>
-              <p className="text-xs text-blue-600 font-bold">Booth Coordinator</p>
-              <p className="text-[11px] text-slate-500">{profile.reportingManager?.phone || '+91 98711 22334'}</p>
+              <h4 className="text-sm font-black text-slate-900">{profile.reportingManager?.name || 'Not assigned'}</h4>
+              <p className="text-xs text-blue-600 font-bold">{profile.reportingManager?.role || 'Lead Coordinator'}</p>
+              <p className="text-[11px] text-slate-500">{profile.reportingManager?.phone || 'Not assigned'}</p>
             </div>
           </div>
 
@@ -106,14 +109,14 @@ export const VolunteerBoothTab = ({ booth, profile }) => {
 
           <div className="grid grid-cols-2 gap-2 pt-1">
             <a
-              href={`tel:${profile.reportingManager?.phone || '+919871122334'}`}
+              href={`tel:${profile.reportingManager?.phone || ''}`}
               className="py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl flex items-center justify-center space-x-1.5 transition-colors shadow-2xs"
             >
               <Phone className="w-3.5 h-3.5" />
               <span>Call Lead</span>
             </a>
             <a
-              href={`https://wa.me/${(profile.reportingManager?.phone || '9871122334').replace(/\D/g, '')}`}
+              href={`https://wa.me/${(profile.reportingManager?.phone || '').replace(/\D/g, '')}`}
               target="_blank"
               rel="noopener noreferrer"
               className="py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center justify-center space-x-1.5 transition-colors shadow-2xs"
@@ -130,42 +133,50 @@ export const VolunteerBoothTab = ({ booth, profile }) => {
             <div>
               <h3 className="text-sm font-black text-slate-900 flex items-center space-x-2">
                 <Users className="w-4 h-4 text-blue-600" />
-                <span>Booth 128 Volunteer Team ({booth.assignedVolunteers || 18} Assigned)</span>
+                <span>{safeBooth.name || 'Booth'} Volunteer Team ({safeBooth.teamMembers?.length || safeBooth.assignedVolunteers || 0} Assigned)</span>
               </h3>
-              <p className="text-xs text-slate-500">Volunteers assigned to Booth 128 for ground canvassing</p>
+              <p className="text-xs text-slate-500">Volunteers assigned to {safeBooth.name || 'this booth'} for ground canvassing</p>
             </div>
           </div>
 
           <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-            {booth.teamMembers && booth.teamMembers.map((member) => (
-              <div
-                key={member.id}
-                className="p-3 bg-slate-50/70 hover:bg-slate-100 rounded-xl border border-slate-200/80 flex items-center justify-between text-xs transition-colors"
-              >
-                <div>
-                  <div className="flex items-center space-x-2">
-                    <strong className="text-slate-900 font-bold">{member.name}</strong>
-                    <span className="px-2 py-0.5 bg-blue-100 text-blue-800 font-extrabold rounded-md text-[10px]">
-                      {member.role}
-                    </span>
-                  </div>
-                  <span className="text-[11px] text-slate-500">{member.phone}</span>
-                </div>
-
-                <div className="flex items-center space-x-2">
-                  <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-bold rounded text-[10px]">
-                    {member.status}
-                  </span>
-                  <a
-                    href={`tel:${member.phone}`}
-                    className="p-1.5 bg-white text-slate-700 hover:text-blue-600 rounded-lg border border-slate-200"
-                    title="Call Volunteer"
-                  >
-                    <Phone className="w-3.5 h-3.5" />
-                  </a>
-                </div>
+            {(!safeBooth.teamMembers || safeBooth.teamMembers.length === 0) ? (
+              <div className="p-6 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-center text-xs text-slate-500">
+                No other volunteers currently registered for this booth.
               </div>
-            ))}
+            ) : (
+              safeBooth.teamMembers.map((member) => (
+                <div
+                  key={member.id}
+                  className="p-3 bg-slate-50/70 hover:bg-slate-100 rounded-xl border border-slate-200/80 flex items-center justify-between text-xs transition-colors"
+                >
+                  <div>
+                    <div className="flex items-center space-x-2">
+                      <strong className="text-slate-900 font-bold">{member.name}</strong>
+                      <span className="px-2 py-0.5 bg-blue-100 text-blue-800 font-extrabold rounded-md text-[10px]">
+                        {member.role || 'Volunteer'}
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-slate-500">{member.phone || 'Not assigned'}</span>
+                  </div>
+
+                  <div className="flex items-center space-x-2">
+                    <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-bold rounded text-[10px]">
+                      {member.status || 'Active'}
+                    </span>
+                    {member.phone && (
+                      <a
+                        href={`tel:${member.phone}`}
+                        className="p-1.5 bg-white text-slate-700 hover:text-blue-600 rounded-lg border border-slate-200"
+                        title="Call Volunteer"
+                      >
+                        <Phone className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
       </div>

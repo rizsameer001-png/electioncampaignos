@@ -1506,3 +1506,204 @@ export async function deleteAboutApi(id) {
   return filtered;
 }
 
+// ----------------------------------------------------------------------------
+// SUCCESS STORIES MANAGEMENT
+// ----------------------------------------------------------------------------
+export const SUCCESS_STORY_CATEGORIES = [
+  { code: 'seq-lok-sabha', label: 'Lok Sabha' },
+  { code: 'seq-assembly', label: 'Assembly' },
+  { code: 'seq-mlc', label: 'MLC' },
+  { code: 'seq-municipal', label: 'Municipal' },
+  { code: 'seq-panchayat', label: 'Panchayat' },
+  { code: 'crud', label: 'CRUD' }
+];
+
+export function getStoryCategoryLabel(codeOrLabel) {
+  if (!codeOrLabel) return 'Assembly';
+  const match = SUCCESS_STORY_CATEGORIES.find(c => c.code === codeOrLabel || c.label === codeOrLabel);
+  return match ? match.label : codeOrLabel;
+}
+
+export function getStoryCategoryCode(codeOrLabel) {
+  if (!codeOrLabel) return 'seq-assembly';
+  const match = SUCCESS_STORY_CATEGORIES.find(c => c.code === codeOrLabel || c.label === codeOrLabel);
+  return match ? match.code : 'seq-assembly';
+}
+
+export const INITIAL_SUCCESS_STORIES = [
+  {
+    id: 'story-1',
+    category: 'seq-assembly',
+    categoryLabel: 'Assembly',
+    electionType: 'Assembly',
+    partyOrCandidate: 'Progressive Front',
+    title: 'Varanasi South Assembly Election 2026',
+    description: 'Deployed AI booth-level sentiment tracking and localized Hindi speech engine to flip 38 swing polling booths in Assi & Godowlia wards.',
+    population: '385,000',
+    votersReached: '310,000',
+    outcomeResult: 'Won by 18,420 Margin (+14% Shift)',
+    displayOrder: 1,
+    isPublished: true
+  },
+  {
+    id: 'story-2',
+    category: 'seq-municipal',
+    categoryLabel: 'Municipal',
+    electionType: 'Municipal',
+    partyOrCandidate: 'Independent Candidate',
+    title: 'Gorakhpur Urban Municipal Ward 14',
+    description: 'Used citizen grievance tracking and hyper-local sanitation issue campaigns to defeat 2-term incumbent candidate.',
+    population: '62,000',
+    votersReached: '48,500',
+    outcomeResult: 'Won by 3,840 Margin (First Time Victory)',
+    displayOrder: 2,
+    isPublished: true
+  },
+  {
+    id: 'story-3',
+    category: 'seq-lok-sabha',
+    categoryLabel: 'Lok Sabha',
+    electionType: 'Lok Sabha',
+    partyOrCandidate: 'National Coalition',
+    title: 'Lucknow Parliamentary Constituency 2024',
+    description: 'Executed multi-channel digital canvassing and real-time war room telemetry across 2,100 booths to secure decisive victory.',
+    population: '1,950,000',
+    votersReached: '1,420,000',
+    outcomeResult: 'Won by 142,500 Margin (+18% Turnout)',
+    displayOrder: 3,
+    isPublished: true
+  },
+  {
+    id: 'story-4',
+    category: 'seq-panchayat',
+    categoryLabel: 'Panchayat',
+    electionType: 'Panchayat',
+    partyOrCandidate: 'Jan Shakti Front',
+    title: 'Lucknow Central Ward 22 Panchayat',
+    description: 'Offline volunteer sync ensured zero voter drop-offs despite poor network connectivity in outer rural wards.',
+    population: '18,500',
+    votersReached: '15,200',
+    outcomeResult: 'Won by 1,240 Margin',
+    displayOrder: 4,
+    isPublished: true
+  }
+];
+
+export function getStoredSuccessStories() {
+  try {
+    const data = localStorage.getItem('campaign_os_success_stories');
+    if (data) return JSON.parse(data);
+  } catch (e) {
+    console.error('Error reading success stories from storage:', e);
+  }
+  return INITIAL_SUCCESS_STORIES;
+}
+
+export function saveStoredSuccessStories(stories) {
+  try {
+    localStorage.setItem('campaign_os_success_stories', JSON.stringify(stories));
+    window.dispatchEvent(new CustomEvent('campaign_os_success_stories_updated', { detail: stories }));
+  } catch (e) {
+    console.error('Error saving success stories to storage:', e);
+  }
+}
+
+export async function fetchPublicSuccessStoriesApi(categoryFilter = 'All') {
+  try {
+    const queryStr = categoryFilter && categoryFilter !== 'All' ? `?category=${encodeURIComponent(categoryFilter)}` : '';
+    const res = await fetch(`/api/success-stories${queryStr}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data)) {
+        return data.data;
+      }
+    }
+  } catch (e) {
+    console.warn('Could not fetch public success stories from API:', e);
+  }
+  return getStoredSuccessStories().filter(s => s.isPublished && (categoryFilter === 'All' || s.category === categoryFilter || s.categoryLabel === categoryFilter || s.electionType === categoryFilter));
+}
+
+export async function fetchAdminSuccessStoriesApi(categoryFilter = 'All') {
+  try {
+    const queryStr = categoryFilter && categoryFilter !== 'All' ? `?category=${encodeURIComponent(categoryFilter)}` : '';
+    const res = await fetch(`/api/admin/success-stories${queryStr}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data)) {
+        saveStoredSuccessStories(data.data);
+        return data.data;
+      }
+    }
+  } catch (e) {
+    console.warn('Could not fetch admin success stories from API:', e);
+  }
+  return getStoredSuccessStories();
+}
+
+export async function createOrUpdateSuccessStoryApi(story) {
+  const current = getStoredSuccessStories();
+  const id = story.id || `story-${Date.now()}`;
+  const isEditing = current.some(s => s.id === id);
+
+  const category = getStoryCategoryCode(story.category || story.categoryLabel || story.electionType);
+  const categoryLabel = getStoryCategoryLabel(category);
+
+  const updatedObj = {
+    ...story,
+    id,
+    category,
+    categoryLabel,
+    electionType: categoryLabel,
+    partyOrCandidate: story.partyOrCandidate || story.party_or_candidate || '',
+    title: story.title || 'Untitled Candidate Success Story',
+    description: story.description || story.summary || '',
+    population: story.population || 'N/A',
+    votersReached: story.votersReached || story.voters_reached || 'N/A',
+    outcomeResult: story.outcomeResult || story.outcome_result || 'N/A',
+    displayOrder: parseInt(story.displayOrder ?? story.display_order ?? 1, 10),
+    isPublished: story.isPublished !== undefined ? Boolean(story.isPublished) : (story.is_published !== undefined ? Boolean(story.is_published) : true)
+  };
+
+  let updatedList;
+  if (isEditing) {
+    updatedList = current.map(s => s.id === id ? { ...s, ...updatedObj, updatedAt: new Date().toISOString() } : s);
+  } else {
+    updatedList = [...current, { ...updatedObj, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }];
+  }
+
+  saveStoredSuccessStories(updatedList);
+
+  try {
+    const res = await fetch('/api/admin/success-stories', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updatedObj)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && data.data) {
+        // Refresh full list from backend
+        const refreshed = await fetchAdminSuccessStoriesApi();
+        return refreshed;
+      }
+    }
+  } catch (e) {
+    console.warn('Could not sync success story to API:', e);
+  }
+  return updatedList;
+}
+
+export async function deleteSuccessStoryApi(id) {
+  const current = getStoredSuccessStories();
+  const filtered = current.filter(s => s.id !== id);
+  saveStoredSuccessStories(filtered);
+
+  try {
+    await fetch(`/api/admin/success-stories/${id}`, { method: 'DELETE' });
+  } catch (e) {
+    console.warn('Could not delete success story on API:', e);
+  }
+  return filtered;
+}
+

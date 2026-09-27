@@ -47,6 +47,7 @@ import ElectoralDataHealthDashboard from './ElectoralDataHealthDashboard';
 import CommittedDataVerificationHub from './CommittedDataVerificationHub';
 import DataIngestionStatusWidget from './DataIngestionStatusWidget';
 import ElectoralCascadingExplorer from './ElectoralCascadingExplorer';
+import MasterGeographyManager from './MasterGeographyManager';
 
 export const ElectoralDataHub = () => {
   // Navigation tab: 'voter-geography' | 'hierarchy' | 'data-health' | 'analytics' | 'importer' | 'exporter'
@@ -457,6 +458,22 @@ export const ElectoralDataHub = () => {
       {/* Main Hub Navigation Tabs */}
       <div className="bg-white p-2 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-2 overflow-x-auto">
         <button
+          id="tab-btn-master-geography"
+          onClick={() => setActiveHubTab('master-geography')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 cursor-pointer ${
+            activeHubTab === 'master-geography'
+              ? 'bg-indigo-600 text-white shadow-md ring-2 ring-indigo-300'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Database className="w-3.5 h-3.5" />
+          <span>Master Geography Manager</span>
+          <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-800 text-[10px] rounded-full font-black">
+            State • Dist • PC • AC
+          </span>
+        </button>
+
+        <button
           id="tab-btn-voter-geography"
           onClick={() => setActiveHubTab('voter-geography')}
           className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 cursor-pointer ${
@@ -579,6 +596,11 @@ export const ElectoralDataHub = () => {
           <span>Constituency Data Exporter & CSV Tool</span>
         </button>
       </div>
+
+      {/* TAB: MASTER GEOGRAPHY DATA MANAGER (States, Districts, PCs, ACs) */}
+      {activeHubTab === 'master-geography' && (
+        <MasterGeographyManager />
+      )}
 
       {/* TAB: 100% POSTGRESQL CASCADING NAVIGATION & VOTER ROLL TABLE */}
       {activeHubTab === 'voter-geography' && (

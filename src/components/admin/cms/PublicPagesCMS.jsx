@@ -39,7 +39,8 @@ import {
   Award,
   Newspaper,
   Quote,
-  Compass
+  Compass,
+  Trophy
 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import { CloudinaryImageUploader } from '../../common/CloudinaryImageUploader.jsx';
@@ -76,7 +77,14 @@ import {
   getStoredAbout,
   fetchAboutApi,
   createOrUpdateAboutApi,
-  deleteAboutApi
+  deleteAboutApi,
+  getStoredSuccessStories,
+  fetchAdminSuccessStoriesApi,
+  createOrUpdateSuccessStoryApi,
+  deleteSuccessStoryApi,
+  SUCCESS_STORY_CATEGORIES,
+  getStoryCategoryCode,
+  getStoryCategoryLabel
 } from '../../../services/cmsService.js';
 
 export function PublicPagesCMS({ onOpenPublicTab }) {
@@ -333,6 +341,28 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
     ctaText: 'Request Service'
   });
 
+  // --------------------------------------------------------------------------
+  // SUCCESS STORIES STATE
+  // --------------------------------------------------------------------------
+  const [successStories, setSuccessStories] = useState(getStoredSuccessStories);
+  const [storySearch, setStorySearch] = useState('');
+  const [storyTypeFilter, setStoryTypeFilter] = useState('All'); // 'All', 'Lok Sabha', 'Assembly', 'MLC', 'Municipal', 'Panchayat'
+  const [isStoryModalOpen, setIsStoryModalOpen] = useState(false);
+  const [editingStory, setEditingStory] = useState(null);
+  const [deleteStoryConfirm, setDeleteStoryConfirm] = useState(null);
+  const [storyFormData, setStoryFormData] = useState({
+    id: '',
+    electionType: 'Assembly',
+    partyOrCandidate: '',
+    title: '',
+    description: '',
+    population: '',
+    votersReached: '',
+    outcomeResult: '',
+    displayOrder: 1,
+    isPublished: true
+  });
+
   // Load from backend on mount
   useEffect(() => {
     fetchBlogsApi().then(data => data && setBlogs(data));
@@ -343,6 +373,7 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
     fetchTestimonialsApi().then(data => data && setTestimonials(data));
     fetchServicesApi().then(data => data && setServices(data));
     fetchAboutApi().then(data => data && setAboutSections(data));
+    fetchAdminSuccessStoriesApi().then(data => data && setSuccessStories(data));
 
     const handleBlogsUpdate = (e) => setBlogs(e.detail);
     const handlePoliciesUpdate = (e) => setPolicies(e.detail);
@@ -353,6 +384,7 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
     const handleTestimonialsUpdate = (e) => setTestimonials(e.detail);
     const handleServicesUpdate = (e) => setServices(e.detail);
     const handleAboutUpdate = (e) => setAboutSections(e.detail);
+    const handleStoriesUpdate = (e) => setSuccessStories(e.detail);
 
     window.addEventListener('campaign_os_blogs_updated', handleBlogsUpdate);
     window.addEventListener('campaign_os_policies_updated', handlePoliciesUpdate);
@@ -363,6 +395,7 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
     window.addEventListener('campaign_os_testimonials_updated', handleTestimonialsUpdate);
     window.addEventListener('campaign_os_services_updated', handleServicesUpdate);
     window.addEventListener('campaign_os_about_updated', handleAboutUpdate);
+    window.addEventListener('campaign_os_success_stories_updated', handleStoriesUpdate);
 
     return () => {
       window.removeEventListener('campaign_os_blogs_updated', handleBlogsUpdate);
@@ -374,6 +407,7 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
       window.removeEventListener('campaign_os_testimonials_updated', handleTestimonialsUpdate);
       window.removeEventListener('campaign_os_services_updated', handleServicesUpdate);
       window.removeEventListener('campaign_os_about_updated', handleAboutUpdate);
+      window.removeEventListener('campaign_os_success_stories_updated', handleStoriesUpdate);
     };
   }, []);
 
@@ -381,6 +415,99 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
   };
+
+  // --------------------------------------------------------------------------
+  // SUCCESS STORIES HANDLERS
+  // --------------------------------------------------------------------------
+  const handleOpenNewStory = () => {
+    setEditingStory(null);
+    setStoryFormData({
+      id: `story-${Date.now()}`,
+      category: 'seq-assembly',
+      electionType: 'Assembly',
+      partyOrCandidate: '',
+      title: '',
+      description: '',
+      population: '',
+      votersReached: '',
+      outcomeResult: '',
+      displayOrder: successStories.length + 1,
+      isPublished: true
+    });
+    setIsStoryModalOpen(true);
+  };
+
+  const handleOpenEditStory = (story) => {
+    setEditingStory(story);
+    const catCode = story.category || getStoryCategoryCode(story.electionType || story.election_type);
+    const catLabel = getStoryCategoryLabel(catCode);
+    setStoryFormData({
+      id: story.id,
+      category: catCode,
+      electionType: catLabel,
+      partyOrCandidate: story.partyOrCandidate || story.party_or_candidate || '',
+      title: story.title || '',
+      description: story.description || story.summary || '',
+      population: story.population || '',
+      votersReached: story.votersReached || story.voters_reached || '',
+      outcomeResult: story.outcomeResult || story.outcome_result || story.result || '',
+      displayOrder: story.displayOrder ?? story.display_order ?? 1,
+      isPublished: story.isPublished !== undefined ? Boolean(story.isPublished) : (story.is_published !== undefined ? Boolean(story.is_published) : true)
+    });
+    setIsStoryModalOpen(true);
+  };
+
+  const handleSaveStory = async (e) => {
+    e.preventDefault();
+    if (!storyFormData.title.trim()) {
+      triggerToast('⚠️ Please enter a story title');
+      return;
+    }
+    const catCode = storyFormData.category || getStoryCategoryCode(storyFormData.electionType);
+    const catLabel = getStoryCategoryLabel(catCode);
+    const payload = {
+      ...storyFormData,
+      category: catCode,
+      categoryLabel: catLabel,
+      electionType: catLabel
+    };
+    const updated = await createOrUpdateSuccessStoryApi(payload);
+    if (Array.isArray(updated)) setSuccessStories(updated);
+    setIsStoryModalOpen(false);
+    triggerToast('✅ Success story saved successfully');
+  };
+
+  const handleTogglePublishStory = async (story) => {
+    const isCurrentlyPublished = story.isPublished !== undefined ? Boolean(story.isPublished) : (story.is_published !== undefined ? Boolean(story.is_published) : true);
+    const updatedObj = {
+      ...story,
+      id: story.id,
+      title: story.title,
+      isPublished: !isCurrentlyPublished
+    };
+    const updated = await createOrUpdateSuccessStoryApi(updatedObj);
+    if (Array.isArray(updated)) setSuccessStories(updated);
+    triggerToast(!isCurrentlyPublished ? '👁️ Story published' : '🙈 Story unpublished');
+  };
+
+  const handleDeleteStory = async (id) => {
+    const updated = await deleteSuccessStoryApi(id);
+    if (Array.isArray(updated)) setSuccessStories(updated);
+    setDeleteStoryConfirm(null);
+    triggerToast('🗑️ Success story deleted');
+  };
+
+  const filteredSuccessStories = successStories.filter(s => {
+    const normCat = s.category || getStoryCategoryCode(s.electionType || s.election_type);
+    const catLabel = s.categoryLabel || s.electionType || s.election_type || 'Assembly';
+    const typeMatches = storyTypeFilter === 'All' || catLabel === storyTypeFilter || normCat === storyTypeFilter;
+    const searchLower = storySearch.toLowerCase();
+    const titleMatches = (s.title || '').toLowerCase().includes(searchLower);
+    const partyMatches = (s.partyOrCandidate || s.party_or_candidate || s.party || '').toLowerCase().includes(searchLower);
+    const descMatches = (s.description || s.summary || '').toLowerCase().includes(searchLower);
+    const outcomeMatches = (s.outcomeResult || s.outcome_result || s.result || '').toLowerCase().includes(searchLower);
+    return typeMatches && (titleMatches || partyMatches || descMatches || outcomeMatches);
+  });
 
   // --------------------------------------------------------------------------
   // ADVISERS HANDLERS
@@ -1081,7 +1208,29 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
             <Compass className="w-4 h-4" />
             <span>About Page Sections ({aboutSections.length})</span>
           </button>
+
+          <button
+            onClick={() => setActiveCmsTab('success_stories')}
+            className={`px-4 py-2.5 rounded-xl transition-all flex items-center space-x-2 cursor-pointer ${
+              activeCmsTab === 'success_stories'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+            }`}
+          >
+            <Trophy className="w-4 h-4 text-amber-400" />
+            <span>Success Stories ({successStories.length})</span>
+          </button>
         </div>
+
+        {activeCmsTab === 'success_stories' && (
+          <button
+            onClick={handleOpenNewStory}
+            className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-xs rounded-xl shadow-xs flex items-center space-x-1.5 shrink-0 transition-all cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add Success Story</span>
+          </button>
+        )}
 
         {activeCmsTab === 'blogs' && (
           <button
@@ -3679,6 +3828,365 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------------------ */}
+      {/* SUCCESS STORIES SECTION                                                   */}
+      {/* ------------------------------------------------------------------------ */}
+      {activeCmsTab === 'success_stories' && (
+        <div className="space-y-6">
+          {/* Header & Controls */}
+          <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4">
+            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+              <div>
+                <h2 className="text-xl font-black text-slate-900 flex items-center space-x-2">
+                  <Trophy className="w-5 h-5 text-amber-500" />
+                  <span>Candidate Success Stories & Proven Electoral Outcomes</span>
+                </h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  PostgreSQL-backed candidate outcome cards displayed on the public home page across Lok Sabha, Assembly, MLC, Municipal & Panchayat seats.
+                </p>
+              </div>
+              <button
+                onClick={handleOpenNewStory}
+                className="px-4 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-xs rounded-xl shadow-xs flex items-center space-x-2 cursor-pointer transition-all"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add Success Story</span>
+              </button>
+            </div>
+
+            {/* Search & Category Filter Tabs */}
+            <div className="flex flex-col md:flex-row items-center justify-between gap-3 pt-2 border-t border-slate-100">
+              <div className="relative w-full md:w-72">
+                <Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Search by title, party, outcome..."
+                  value={storySearch}
+                  onChange={(e) => setStorySearch(e.target.value)}
+                  className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                />
+              </div>
+
+              {/* Category Filter Tabs */}
+              <div className="flex items-center space-x-1 overflow-x-auto w-full md:w-auto text-xs font-bold">
+                {['All', 'Lok Sabha', 'Assembly', 'MLC', 'Municipal', 'Panchayat'].map((type) => (
+                  <button
+                    key={type}
+                    onClick={async () => {
+                      setStoryTypeFilter(type);
+                      const data = await fetchAdminSuccessStoriesApi(type);
+                      if (Array.isArray(data)) setSuccessStories(data);
+                    }}
+                    className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer whitespace-nowrap ${
+                      storyTypeFilter === type
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {type}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Stories List / Grid */}
+          {filteredSuccessStories.length === 0 ? (
+            <div className="bg-white p-12 rounded-3xl border border-slate-200 text-center space-y-3">
+              <Trophy className="w-10 h-10 text-slate-300 mx-auto" />
+              <h3 className="font-black text-slate-800 text-base">No Success Stories Found</h3>
+              <p className="text-xs text-slate-500 max-w-md mx-auto">
+                No published or draft success stories match your active filter. Click "Add Success Story" to create a new outcome record in PostgreSQL.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {filteredSuccessStories.map((story) => {
+                const isPublished = story.isPublished !== undefined ? Boolean(story.isPublished) : (story.is_published !== undefined ? Boolean(story.is_published) : true);
+                const electionType = story.electionType || story.election_type || 'Assembly';
+                const party = story.partyOrCandidate || story.party_or_candidate || 'Candidate';
+                const votersReached = story.votersReached || story.voters_reached || 'N/A';
+                const outcomeResult = story.outcomeResult || story.outcome_result || story.result || 'N/A';
+
+                return (
+                  <div key={story.id} className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs hover:shadow-md transition-all space-y-4 flex flex-col justify-between">
+                    <div className="space-y-3">
+                      {/* Top Badges */}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center space-x-2">
+                          <span className="px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-extrabold border border-blue-200">
+                            {electionType} Election
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold">
+                            {party}
+                          </span>
+                        </div>
+                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold flex items-center space-x-1 ${
+                          isPublished
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}>
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>{isPublished ? 'Published' : 'Draft'}</span>
+                        </span>
+                      </div>
+
+                      {/* Title & Description */}
+                      <h3 className="text-lg font-black text-slate-900 leading-snug">{story.title}</h3>
+                      <p className="text-xs text-slate-600 leading-relaxed font-medium">
+                        {story.description || story.summary}
+                      </p>
+
+                      {/* Population & Voters Reached */}
+                      <div className="grid grid-cols-2 gap-3 pt-1 text-xs">
+                        <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100">
+                          <div className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Population</div>
+                          <div className="font-extrabold text-slate-900 mt-0.5">{story.population || 'N/A'}</div>
+                        </div>
+                        <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100">
+                          <div className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Voters Reached</div>
+                          <div className="font-extrabold text-blue-700 mt-0.5">{votersReached}</div>
+                        </div>
+                      </div>
+
+                      {/* Outcome Result Box */}
+                      <div className="p-3 bg-emerald-50 rounded-2xl border border-emerald-200 text-xs font-bold text-emerald-900 flex items-center justify-between">
+                        <span>🏆 Outcome Result:</span>
+                        <span className="text-emerald-700 font-black">{outcomeResult}</span>
+                      </div>
+                    </div>
+
+                    {/* Footer Actions */}
+                    <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold">
+                      <span className="text-[10px] text-slate-400">
+                        Order: #{story.displayOrder ?? story.display_order ?? 1}
+                      </span>
+                      <div className="flex items-center space-x-2">
+                        <button
+                          onClick={() => handleTogglePublishStory(story)}
+                          className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer flex items-center space-x-1 ${
+                            isPublished
+                              ? 'bg-amber-50 text-amber-700 hover:bg-amber-100'
+                              : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                          }`}
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>{isPublished ? 'Unpublish' : 'Publish'}</span>
+                        </button>
+                        <button
+                          onClick={() => handleOpenEditStory(story)}
+                          className="p-1.5 bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-600 rounded-xl transition-all cursor-pointer"
+                          title="Edit Story"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => setDeleteStoryConfirm(story)}
+                          className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl transition-all cursor-pointer"
+                          title="Delete Story"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------------------ */}
+      {/* SUCCESS STORY CREATE / EDIT MODAL                                        */}
+      {/* ------------------------------------------------------------------------ */}
+      {isStoryModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl p-6 md:p-8 max-w-2xl w-full space-y-6 shadow-2xl border border-slate-200 my-8">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+              <div>
+                <h3 className="text-lg font-black text-slate-900 flex items-center space-x-2">
+                  <Trophy className="w-5 h-5 text-amber-500" />
+                  <span>{editingStory ? 'Edit Candidate Success Story' : 'Add Candidate Success Story'}</span>
+                </h3>
+                <p className="text-xs text-slate-500">Super Admin PostgreSQL CRUD module for public election outcomes.</p>
+              </div>
+              <button
+                onClick={() => setIsStoryModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 hover:bg-slate-200 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveStory} className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-bold text-slate-800 text-xs mb-1">Category / Election Type *</label>
+                  <select
+                    value={storyFormData.category || getStoryCategoryCode(storyFormData.electionType)}
+                    onChange={(e) => {
+                      const catCode = e.target.value;
+                      const catLabel = getStoryCategoryLabel(catCode);
+                      setStoryFormData({ ...storyFormData, category: catCode, electionType: catLabel });
+                    }}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  >
+                    {SUCCESS_STORY_CATEGORIES.map(cat => (
+                      <option key={cat.code} value={cat.code}>{cat.label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-800 text-xs mb-1">Party / Candidate Name *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Progressive Front / Independent"
+                    value={storyFormData.partyOrCandidate}
+                    onChange={(e) => setStoryFormData({ ...storyFormData, partyOrCandidate: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-xs text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-800 text-xs mb-1">Story Title *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Varanasi South Assembly Election 2026"
+                  value={storyFormData.title}
+                  onChange={(e) => setStoryFormData({ ...storyFormData, title: e.target.value })}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-800 text-xs mb-1">Description / Summary *</label>
+                <textarea
+                  rows={3}
+                  required
+                  placeholder="Brief summary of AI strategy and ground execution that led to outcome..."
+                  value={storyFormData.description}
+                  onChange={(e) => setStoryFormData({ ...storyFormData, description: e.target.value })}
+                  className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-medium text-xs text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-bold text-slate-800 text-xs mb-1">Population</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 385,000"
+                    value={storyFormData.population}
+                    onChange={(e) => setStoryFormData({ ...storyFormData, population: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-xs text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-800 text-xs mb-1">Voters Reached</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 310,000"
+                    value={storyFormData.votersReached}
+                    onChange={(e) => setStoryFormData({ ...storyFormData, votersReached: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-xs text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-800 text-xs mb-1">Outcome Result *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Won by 18,420 Margin (+14% Shift)"
+                  value={storyFormData.outcomeResult}
+                  onChange={(e) => setStoryFormData({ ...storyFormData, outcomeResult: e.target.value })}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs text-emerald-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-bold text-slate-800 text-xs mb-1">Display Order</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={storyFormData.displayOrder}
+                    onChange={(e) => setStoryFormData({ ...storyFormData, displayOrder: parseInt(e.target.value) || 1 })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-800 text-xs mb-1">Publishing Status</label>
+                  <select
+                    value={storyFormData.isPublished ? 'published' : 'draft'}
+                    onChange={(e) => setStoryFormData({ ...storyFormData, isPublished: e.target.value === 'published' })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  >
+                    <option value="published">Published (Visible on Home Page)</option>
+                    <option value="draft">Draft (Hidden from Public)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-slate-200 flex items-center justify-end space-x-3">
+                <button
+                  type="button"
+                  onClick={() => setIsStoryModalOpen(false)}
+                  className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs shadow-md transition-all cursor-pointer"
+                >
+                  {editingStory ? 'Save Changes' : 'Publish Success Story'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------------------ */}
+      {/* DELETE SUCCESS STORY CONFIRMATION MODAL                                  */}
+      {/* ------------------------------------------------------------------------ */}
+      {deleteStoryConfirm && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl border border-slate-200 text-center animate-in zoom-in-95">
+            <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+              <Trash2 className="w-6 h-6" />
+            </div>
+            <h3 className="font-black text-lg text-slate-900">Delete Success Story?</h3>
+            <p className="text-xs text-slate-500">
+              Are you sure you want to delete <strong className="text-slate-800">"{deleteStoryConfirm.title}"</strong> from PostgreSQL?
+            </p>
+            <div className="flex items-center justify-center space-x-3 pt-2">
+              <button
+                onClick={() => setDeleteStoryConfirm(null)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => handleDeleteStory(deleteStoryConfirm.id)}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-xs cursor-pointer"
+              >
+                Yes, Delete Story
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

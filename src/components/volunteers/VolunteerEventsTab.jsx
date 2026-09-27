@@ -13,9 +13,11 @@ import {
 } from 'lucide-react';
 
 export const VolunteerEventsTab = ({
-  events,
+  events = [],
   onUpdateEventRsvp
 }) => {
+  const safeEvents = Array.isArray(events) ? events : [];
+
   return (
     <div className="space-y-6">
       
@@ -24,7 +26,7 @@ export const VolunteerEventsTab = ({
         <div>
           <h2 className="text-lg font-black text-slate-900 flex items-center space-x-2">
             <Calendar className="w-5 h-5 text-amber-600" />
-            <span>My Campaign Events ({events.length})</span>
+            <span>My Campaign Events ({safeEvents.length})</span>
           </h2>
           <p className="text-xs text-slate-500">
             Upcoming ward meetings, volunteer training sessions, and candidate rallies
@@ -37,8 +39,14 @@ export const VolunteerEventsTab = ({
       </div>
 
       {/* Events List */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {events.map((evt) => {
+      {safeEvents.length === 0 ? (
+        <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center space-y-2 text-slate-500 text-xs">
+          <p className="font-bold text-slate-700 text-sm">No upcoming campaign events scheduled for your ward/booth</p>
+          <p>Ward meetings, rallies, and volunteer training sessions will be displayed here when announced.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {safeEvents.map((evt) => {
           const rsvpBadge =
             evt.rsvp === 'Attending'
               ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
@@ -136,6 +144,7 @@ export const VolunteerEventsTab = ({
           );
         })}
       </div>
+      )}
     </div>
   );
 };

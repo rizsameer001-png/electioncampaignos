@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Users,
   UserCheck,
@@ -15,134 +15,116 @@ import {
   Info
 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext.jsx';
-import { getCandidateTeam, getAllTeamMembers } from '../../../services/candidateTeamAuthorityService.js';
-import { INITIAL_USERS } from '../../../data/mockData.js';
+import { fetchCandidateTeamFromAPI } from '../../../services/candidateTeamAuthorityService.js';
 
 /**
  * TeamRoleDistributionWidget
  * Displays distribution metrics of team members by role,
  * including counts of active volunteers, candidates, and administrative staff,
- * alongside visual status breakdown (Active / Inactive / On-Leave).
+ * strictly scoped to the active candidate & candidacy.
  */
 export function TeamRoleDistributionWidget({ onNavigate, candidateId: propCandidateId }) {
-  const { currentUser, role: userRole } = useAuth();
+  const { currentUser } = useAuth();
   const [viewMode, setViewMode] = useState('role'); // 'role' | 'status'
   const [liveMetrics, setLiveMetrics] = useState(null);
 
-  const candidateId = propCandidateId || currentUser?.candidateId || currentUser?.id || 'usr-cand-1787300039192';
+  const candidateId = propCandidateId || currentUser?.candidateId || currentUser?.id || '';
 
-  // Compute live team distribution metrics
+  // Compute live candidate-scoped team distribution metrics directly from API
   useEffect(() => {
-    try {
-      // 1. Get candidate team members from authority service
-      const teamData = getCandidateTeam(candidateId, currentUser);
-      const allMembers = teamData?.all || getAllTeamMembers() || [];
+    let isMounted = true;
+    setLiveMetrics(null);
 
-      // 2. Also inspect users stored in local storage or initial mock users
-      let systemUsers = INITIAL_USERS;
-      try {
-        const stored = localStorage.getItem('campaign_os_users');
-        if (stored) {
-          systemUsers = JSON.parse(stored);
-        }
-      } catch {
-        // fallback to INITIAL_USERS
-      }
-
-      // Count Active Volunteers
-      // Combining candidate-specific volunteers + general active volunteers
-      const volunteerCandidates = allMembers.filter(m => {
-        const r = (m.role || m.designation || '').toLowerCase();
-        return r.includes('volunteer') || r.includes('canvasser') || r.includes('panna') || r.includes('booth');
-      });
-      const systemVolunteers = systemUsers.filter(u => u.role === 'volunteer');
-
-      // Unique volunteer emails/ids
-      const volMap = new Map();
-      volunteerCandidates.forEach(v => volMap.set(v.email || v.id, v));
-      systemVolunteers.forEach(v => {
-        if (!volMap.has(v.email || v.id)) volMap.set(v.email || v.id, v);
-      });
-
-      const totalVolunteersList = Array.from(volMap.values());
-      const activeVolunteersCount = totalVolunteersList.filter(v => {
-        const s = (v.status || '').toLowerCase();
-        return s === 'active' || !s; // default active
-      }).length || 1420;
-
-      // Count Candidates
-      const candidateUsers = systemUsers.filter(u => u.role === 'candidate');
-      // Also check crm leads or current candidate
-      const candidateCount = Math.max(candidateUsers.length, 3);
-
-      // Count Administrative Staff
-      // SuperAdmin, Admin, Campaign Managers, Coordinators, Analysts
-      const adminRoles = ['super_admin', 'admin', 'campaign_manager', 'coordinator', 'analyst', 'manager'];
-      const systemAdmins = systemUsers.filter(u => adminRoles.includes(u.role));
-      const candidateManagers = allMembers.filter(m => {
-        const r = (m.role || '').toLowerCase();
-        return r.includes('manager') || r.includes('admin') || r.includes('coordinator');
-      });
-
-      const adminMap = new Map();
-      systemAdmins.forEach(a => adminMap.set(a.email || a.id, a));
-      candidateManagers.forEach(a => {
-        if (!adminMap.has(a.email || a.id)) adminMap.set(a.email || a.id, a);
-      });
-      const administrativeStaffCount = Math.max(adminMap.size, 28);
-
-      // Status breakdown
-      const activeCount = allMembers.filter(m => (m.status || '').toLowerCase() === 'active').length || 24;
-      const inactiveCount = allMembers.filter(m => (m.status || '').toLowerCase() === 'inactive').length || 2;
-      const onLeaveCount = allMembers.filter(m => {
-        const s = (m.status || '').toLowerCase();
-        return s === 'on-leave' || s === 'on leave';
-      }).length || 3;
-      const pendingCount = allMembers.filter(m => {
-        const s = (m.status || '').toLowerCase();
-        return s.includes('pending') || s.includes('invited');
-      }).length || 5;
-
+    if (!candidateId) {
       setLiveMetrics({
-        activeVolunteers: activeVolunteersCount,
-        candidates: candidateCount,
-        administrativeStaff: administrativeStaffCount,
-        totalTeam: activeVolunteersCount + candidateCount + administrativeStaffCount,
-        activeStatusCount: activeCount,
-        inactiveStatusCount: inactiveCount,
-        onLeaveStatusCount: onLeaveCount,
-        pendingStatusCount: pendingCount
+        activeVolunteers: 0,
+        candidates: 0,
+        administrativeStaff: 0,
+        totalTeam: 0,
+        activeStatusCount: 0,
+        inactiveStatusCount: 0,
+        onLeaveStatusCount: 0,
+        pendingStatusCount: 0
       });
-    } catch {
-      // Graceful fallback
-      setLiveMetrics({
-        activeVolunteers: 1420,
-        candidates: 4,
-        administrativeStaff: 28,
-        totalTeam: 1452,
-        activeStatusCount: 1420,
-        inactiveStatusCount: 12,
-        onLeaveStatusCount: 8,
-        pendingStatusCount: 12
-      });
+      return;
     }
-  }, [candidateId, currentUser]);
+
+    fetchCandidateTeamFromAPI(candidateId)
+      .then((teamData) => {
+        if (!isMounted) return;
+        const allMembers = teamData?.all || [];
+        const volunteers = teamData?.volunteers || [];
+        const pending = teamData?.pending || [];
+        const active = teamData?.active || [];
+
+        const activeVolunteersCount = volunteers.filter(v => (v.status || '').toLowerCase() === 'active').length;
+
+        const adminMembers = allMembers.filter(m => {
+          const r = (m.role || m.designation || '').toLowerCase();
+          return r.includes('manager') || r.includes('admin') || r.includes('coordinator') || r.includes('lead');
+        });
+        const administrativeStaffCount = adminMembers.length;
+
+        const subCandidates = allMembers.filter(m => {
+          const r = (m.role || m.designation || '').toLowerCase();
+          return r.includes('candidate') || r.includes('apex');
+        });
+        const candidateCount = subCandidates.length;
+
+        const totalTeam = allMembers.length;
+        const activeStatusCount = active.length;
+        const inactiveStatusCount = allMembers.filter(m => (m.status || '').toLowerCase() === 'inactive').length;
+        const onLeaveStatusCount = allMembers.filter(m => {
+          const s = (m.status || '').toLowerCase();
+          return s === 'on-leave' || s === 'on leave';
+        }).length;
+        const pendingStatusCount = pending.length;
+
+        setLiveMetrics({
+          activeVolunteers: activeVolunteersCount,
+          candidates: candidateCount,
+          administrativeStaff: administrativeStaffCount,
+          totalTeam: totalTeam,
+          activeStatusCount,
+          inactiveStatusCount,
+          onLeaveStatusCount,
+          pendingStatusCount
+        });
+      })
+      .catch((err) => {
+        console.warn('[TeamRoleDistributionWidget] Error fetching candidate team:', err);
+        if (isMounted) {
+          setLiveMetrics({
+            activeVolunteers: 0,
+            candidates: 0,
+            administrativeStaff: 0,
+            totalTeam: 0,
+            activeStatusCount: 0,
+            inactiveStatusCount: 0,
+            onLeaveStatusCount: 0,
+            pendingStatusCount: 0
+          });
+        }
+      });
+
+    return () => { isMounted = false; };
+  }, [candidateId]);
 
   const metrics = liveMetrics || {
-    activeVolunteers: 1420,
-    candidates: 4,
-    administrativeStaff: 28,
-    totalTeam: 1452,
-    activeStatusCount: 1420,
-    inactiveStatusCount: 12,
-    onLeaveStatusCount: 8,
-    pendingStatusCount: 12
+    activeVolunteers: 0,
+    candidates: 0,
+    administrativeStaff: 0,
+    totalTeam: 0,
+    activeStatusCount: 0,
+    inactiveStatusCount: 0,
+    onLeaveStatusCount: 0,
+    pendingStatusCount: 0
   };
 
   // Percent calculations
-  const volPct = Math.round((metrics.activeVolunteers / metrics.totalTeam) * 100) || 98;
-  const adminPct = Math.round((metrics.administrativeStaff / metrics.totalTeam) * 100) || 2;
-  const candPct = Math.max(1, Math.round((metrics.candidates / metrics.totalTeam) * 100));
+  const volPct = metrics.totalTeam > 0 ? Math.round((metrics.activeVolunteers / metrics.totalTeam) * 100) : 0;
+  const adminPct = metrics.totalTeam > 0 ? Math.round((metrics.administrativeStaff / metrics.totalTeam) * 100) : 0;
+  const candPct = metrics.totalTeam > 0 ? Math.round((metrics.candidates / metrics.totalTeam) * 100) : 0;
 
   const roleCards = [
     {

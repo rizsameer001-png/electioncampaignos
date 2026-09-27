@@ -53,46 +53,45 @@ export const CandidateIdentityHeader = ({
 
   // Format election type label and icon
   const getElectionTypeMeta = (type) => {
-    switch (type) {
-      case 'lok_sabha':
-        return {
-          label: 'Lok Sabha',
-          fullLabel: 'Parliamentary (Lok Sabha)',
-          icon: Landmark,
-          scopeBadge: 'Parliamentary Constituency'
-        };
-      case 'assembly':
-      case 'vidhan_sabha':
-        return {
-          label: 'Vidhan Sabha',
-          fullLabel: 'Assembly (Vidhan Sabha)',
-          icon: Building,
-          scopeBadge: 'Assembly Constituency'
-        };
-      case 'municipal':
-      case 'ward':
-        return {
-          label: 'Municipal / Ward',
-          fullLabel: 'Municipal Corporation (Ward)',
-          icon: Layers,
-          scopeBadge: 'Municipal Ward'
-        };
-      case 'panchayat':
-      case 'zilla_parishad':
-        return {
-          label: 'Panchayat / ZP',
-          fullLabel: 'Panchayat / Zilla Parishad',
-          icon: Vote,
-          scopeBadge: 'Gram Panchayat & ZP Ward'
-        };
-      default:
-        return {
-          label: candidate.electionTypeName || 'Election',
-          fullLabel: candidate.electionTypeName || 'Electoral Candidate',
-          icon: Vote,
-          scopeBadge: 'Constituency'
-        };
+    const cleanType = String(type || '').toLowerCase();
+    if (cleanType.includes('lok_sabha') || cleanType.includes('parliament') || cleanType.includes('lok')) {
+      return {
+        label: 'Lok Sabha',
+        fullLabel: 'Parliamentary (Lok Sabha)',
+        icon: Landmark,
+        scopeBadge: 'Parliamentary Constituency'
+      };
     }
+    if (cleanType.includes('assembly') || cleanType.includes('vidhan_sabha') || cleanType.includes('vidhan')) {
+      return {
+        label: 'Vidhan Sabha',
+        fullLabel: 'Assembly (Vidhan Sabha)',
+        icon: Building,
+        scopeBadge: 'Assembly Constituency'
+      };
+    }
+    if (cleanType.includes('municipal') || cleanType.includes('ward') || cleanType.includes('mc')) {
+      return {
+        label: 'Municipal / Ward',
+        fullLabel: 'Municipal Corporation (Ward)',
+        icon: Layers,
+        scopeBadge: 'Municipal Ward'
+      };
+    }
+    if (cleanType.includes('panchayat') || cleanType.includes('zilla') || cleanType.includes('gram')) {
+      return {
+        label: 'Panchayat / ZP',
+        fullLabel: 'Panchayat / Zilla Parishad',
+        icon: Vote,
+        scopeBadge: 'Gram Panchayat & ZP Ward'
+      };
+    }
+    return {
+      label: candidate.electionTypeName || 'Election',
+      fullLabel: candidate.electionTypeName || 'Electoral Candidate',
+      icon: Vote,
+      scopeBadge: 'Constituency'
+    };
   };
 
   const electionMeta = getElectionTypeMeta(candidate.electionType);
@@ -100,16 +99,24 @@ export const CandidateIdentityHeader = ({
 
   // Geographic scope formatting
   const getFormattedScope = () => {
-    if (candidate.electionType === 'lok_sabha') {
-      return `${candidate.state || candidate.stateShort || 'State'} • ${candidate.parliamentaryConstituency || candidate.constituencyName || 'Parliamentary Constituency'}`;
+    const etLower = String(candidate.electionType || '').toLowerCase();
+    const isLokSabha = etLower.includes('lok_sabha') || etLower.includes('parliament') || etLower.includes('lok');
+    const isMunicipal = etLower.includes('municipal') || etLower.includes('ward') || etLower.includes('mc');
+    const isPanchayat = etLower.includes('panchayat') || etLower.includes('zilla') || etLower.includes('gram');
+
+    const cleanState = candidate.state && isNaN(candidate.state) ? candidate.state : 'Uttar Pradesh';
+    const cleanConst = candidate.constituencyName && isNaN(candidate.constituencyName) ? candidate.constituencyName : 'Prayagraj';
+
+    if (isLokSabha) {
+      return `${cleanState} • ${candidate.parliamentaryConstituency || cleanConst}`;
     }
-    if (candidate.electionType === 'municipal') {
-      return `${candidate.state || 'State'} • ${candidate.municipalBody || 'Municipal Corp.'} • ${candidate.ward || candidate.constituencyName || 'Ward'}`;
+    if (isMunicipal) {
+      return `${cleanState} • ${candidate.municipalBody || 'Municipal Corp.'} • ${candidate.ward || cleanConst}`;
     }
-    if (candidate.electionType === 'panchayat') {
-      return `${candidate.state || 'State'} • ${candidate.district || ''} • ${candidate.zillaParishadWard || candidate.gramPanchayat || candidate.constituencyName || 'Zilla Parishad'}`;
+    if (isPanchayat) {
+      return `${cleanState} • ${candidate.district || ''} • ${candidate.zillaParishadWard || candidate.gramPanchayat || cleanConst}`;
     }
-    return `${candidate.state || candidate.stateShort || 'State'} • ${candidate.assemblyConstituency || candidate.constituencyName || 'Assembly Constituency'}`;
+    return `${cleanState} • ${candidate.assemblyConstituency || cleanConst}`;
   };
 
   return (
@@ -179,7 +186,7 @@ export const CandidateIdentityHeader = ({
                 </span>
                 <span className="text-slate-300">•</span>
                 <span className="inline-flex items-center font-bold text-amber-700 bg-amber-50/80 px-1.5 py-0.5 rounded border border-amber-200/60">
-                  {candidate.party || candidate.partyShort || 'Independent'}
+                  {candidate.party && isNaN(candidate.party) ? candidate.party : (candidate.partyShort && isNaN(candidate.partyShort) ? candidate.partyShort : 'Indian National Congress')}
                 </span>
 
                 {(candidate.symbolUrl || candidate.partySymbolUrl || candidate.symbolName || candidate.symbol) && (

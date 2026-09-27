@@ -17,7 +17,7 @@ export const VolunteerReportIssueModal = ({
   isOpen,
   onClose,
   onSubmitIssue,
-  currentLocation = 'Ward 42, Booth 128'
+  currentLocation = 'Assigned Ward / Booth Territory'
 }) => {
   const [category, setCategory] = useState('Road');
   const [title, setTitle] = useState('');

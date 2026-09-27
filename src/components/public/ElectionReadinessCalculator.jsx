@@ -652,8 +652,9 @@ export function ElectionReadinessCalculator({ onOpenOnboarding }) {
               initialTier={budgetLakhs >= 100 ? 'War Room' : budgetLakhs >= 30 ? 'Premium' : 'Basic'}
               onClose={() => setShowOnboardingModal(false)}
               onSuccess={(lead) => {
-                alert(`Readiness Campaign Proposal Generated! Lead ID: ${lead.id}. Our political strategy team will reach out shortly.`);
-                setShowOnboardingModal(false);
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(new CustomEvent('campaign_os_candidate_registered', { detail: lead }));
+                }
               }}
             />
           </div>

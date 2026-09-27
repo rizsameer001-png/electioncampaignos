@@ -35,7 +35,6 @@ import {
   FileCheck2,
   Activity
 } from 'lucide-react';
-import { INITIAL_VOLUNTEERS as FALLBACK_VOLUNTEERS } from '../../data/mockData.js';
 import {
   VolunteerStatusBadge,
   VolunteerBatteryBadge,
@@ -47,153 +46,8 @@ import {
 } from '../../services/volunteerMetricsService.js';
 import { VolunteerDistanceSummaryModal } from './VolunteerDistanceSummaryModal.jsx';
 
-// Enhanced initial campaign roster state if none exists in storage
-const DEFAULT_CAMPAIGN_VOLUNTEERS = [
-  {
-    id: 'vol-101',
-    name: 'Rahul Kumar',
-    email: 'rahul.kumar@campaign.in',
-    phone: '+91 98765 43210',
-    role: 'Booth Captain',
-    roleTier: 'Tier 3 • Ground Unit Head',
-    status: 'Active', // 'Active', 'On Duty', 'Inactive', 'On Leave'
-    isActive: true,
-    assignedBooth: 'Booth 128 (Govt Boys Sr Sec School)',
-    region: 'Ward 188 (Zakir Nagar / Jamia)',
-    tasksCompleted: 32,
-    tasksTotal: 35,
-    attendanceRate: 98,
-    lastActive: 'Just now (Active)',
-    joinedDate: '2026-01-12',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'
-  },
-  {
-    id: 'vol-102',
-    name: 'Priya Sharma',
-    email: 'priya.s@volunteers.in',
-    phone: '+91 98765 12345',
-    role: 'Ground Canvasser',
-    roleTier: 'Tier 5 • Direct Outreach',
-    status: 'On Duty',
-    isActive: true,
-    assignedBooth: 'Booth #108 (Assi Inter College)',
-    region: 'Ward #5 - Assi Ghat',
-    tasksCompleted: 41,
-    tasksTotal: 42,
-    attendanceRate: 98,
-    lastActive: 'Just now (GPS Live)',
-    joinedDate: '2026-02-14',
-    avatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=150&auto=format&fit=crop&q=80'
-  },
-  {
-    id: 'vol-103',
-    name: 'Mohd. Salim Ansari',
-    email: 'salim.weaver@volunteers.in',
-    phone: '+91 91234 56789',
-    role: 'Ward Coordinator',
-    roleTier: 'Tier 2 • Field Leadership',
-    status: 'Active',
-    isActive: true,
-    assignedBooth: 'Booth #112 (Madanpura Primary Center)',
-    region: 'Ward #14 - Madanpura',
-    tasksCompleted: 28,
-    tasksTotal: 30,
-    attendanceRate: 91,
-    lastActive: '25 mins ago',
-    joinedDate: '2026-02-20',
-    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80'
-  },
-  {
-    id: 'vol-104',
-    name: 'Vikram Singh',
-    email: 'vikram.singh@volunteers.in',
-    phone: '+91 94150 99887',
-    role: 'Panna Pramukh',
-    roleTier: 'Tier 4 • Micro-Targeting',
-    status: 'Inactive',
-    isActive: false,
-    assignedBooth: 'Booth #72 (BHU Gate South)',
-    region: 'Ward #8 - Lanka',
-    tasksCompleted: 19,
-    tasksTotal: 25,
-    attendanceRate: 84,
-    lastActive: 'Yesterday',
-    joinedDate: '2026-03-01',
-    avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80'
-  },
-  {
-    id: 'vol-105',
-    name: 'Kavita Patel',
-    email: 'kavita.patel@volunteers.in',
-    phone: '+91 98234 11223',
-    role: 'Digital Warrior',
-    roleTier: 'Tier 5 • Media Cell',
-    status: 'Active',
-    isActive: true,
-    assignedBooth: 'Booth #95 (Sigra Stadium Complex)',
-    region: 'Ward #9 - Sigra',
-    tasksCompleted: 54,
-    tasksTotal: 55,
-    attendanceRate: 99,
-    lastActive: '5 mins ago',
-    joinedDate: '2026-02-05',
-    avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&auto=format&fit=crop&q=80'
-  },
-  {
-    id: 'vol-106',
-    name: 'Rohan Deshmukh',
-    email: 'rohan.d@volunteers.in',
-    phone: '+91 97654 32109',
-    role: 'Polling Day Agent',
-    roleTier: 'Tier 5 • Security & EVM',
-    status: 'On Leave',
-    isActive: false,
-    assignedBooth: 'Booth #104 (Godowlia Girls School)',
-    region: 'Ward #12 - Godowlia',
-    tasksCompleted: 14,
-    tasksTotal: 18,
-    attendanceRate: 78,
-    lastActive: '3 days ago',
-    joinedDate: '2026-03-10',
-    avatar: 'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?w=150&auto=format&fit=crop&q=80'
-  },
-  {
-    id: 'vol-107',
-    name: 'Sunita Meena',
-    email: 'sunita.m@volunteers.in',
-    phone: '+91 98112 34567',
-    role: 'Ground Canvasser',
-    roleTier: 'Tier 5 • Direct Outreach',
-    status: 'On Duty',
-    isActive: true,
-    assignedBooth: 'Booth #61 (Cantonment Primary)',
-    region: 'Ward #3 - Cantonment',
-    tasksCompleted: 38,
-    tasksTotal: 40,
-    attendanceRate: 95,
-    lastActive: 'Just now (GPS Live)',
-    joinedDate: '2026-02-18',
-    avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80'
-  },
-  {
-    id: 'vol-108',
-    name: 'Amitabh Verma',
-    email: 'amitabh.v@volunteers.in',
-    phone: '+91 99334 55667',
-    role: 'Booth Captain',
-    roleTier: 'Tier 3 • Ground Unit Head',
-    status: 'Active',
-    isActive: true,
-    assignedBooth: 'Booth #88 (Assi Inter College)',
-    region: 'Ward #5 - Assi Ghat',
-    tasksCompleted: 29,
-    tasksTotal: 31,
-    attendanceRate: 93,
-    lastActive: '1 hour ago',
-    joinedDate: '2026-02-25',
-    avatar: 'https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?w=150&auto=format&fit=crop&q=80'
-  }
-];
+// Initial campaign roster state (PostgreSQL database driven)
+const DEFAULT_CAMPAIGN_VOLUNTEERS = [];
 
 /**
  * VolunteerRosterTable
@@ -211,14 +65,14 @@ export function VolunteerRosterTable({
 }) {
   // Campaign State for Volunteers
   const [campaignVolunteers, setCampaignVolunteers] = useState(() => {
-    if (propVolunteers && propVolunteers.length > 0) {
+    if (Array.isArray(propVolunteers)) {
       return propVolunteers;
     }
     const saved = localStorage.getItem('campaign_os_volunteers_roster');
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) return parsed;
       } catch (e) {
         console.error('Error loading saved volunteer roster:', e);
       }
@@ -228,19 +82,19 @@ export function VolunteerRosterTable({
 
   // Live Database Aggregated Metrics State
   const [liveMetrics, setLiveMetrics] = useState({
-    totalDistanceKm: 48.6,
-    totalDistanceFormatted: '48.6 km',
-    totalDoorsKnocked: 482,
-    doorsKnockedFormatted: '482',
-    totalSurveyCounts: 340,
-    surveyCountsFormatted: '340',
-    totalVolunteers: 8,
-    onlineVolunteers: 6,
-    offlineVolunteers: 2,
-    onlinePercentage: 75,
-    averageBatteryPercentage: 82,
+    totalDistanceKm: 0,
+    totalDistanceFormatted: '0 km',
+    totalDoorsKnocked: 0,
+    doorsKnockedFormatted: '0',
+    totalSurveyCounts: 0,
+    surveyCountsFormatted: '0',
+    totalVolunteers: 0,
+    onlineVolunteers: 0,
+    offlineVolunteers: 0,
+    onlinePercentage: 0,
+    averageBatteryPercentage: 0,
     lowBatteryAlerts: 0,
-    source: 'initial'
+    source: 'database'
   });
 
   const [isLoadingTelemetry, setIsLoadingTelemetry] = useState(false);
@@ -299,14 +153,18 @@ export function VolunteerRosterTable({
 
   // Sync when propVolunteers change
   useEffect(() => {
-    if (propVolunteers && propVolunteers.length > 0) {
+    if (Array.isArray(propVolunteers)) {
       setCampaignVolunteers(propVolunteers);
     }
   }, [propVolunteers]);
 
-  // Persist to campaign state storage
+  // Persist to campaign state storage with quota guard
   useEffect(() => {
-    localStorage.setItem('campaign_os_volunteers_roster', JSON.stringify(campaignVolunteers));
+    try {
+      localStorage.setItem('campaign_os_volunteers_roster', JSON.stringify(campaignVolunteers));
+    } catch (err) {
+      console.warn('Could not persist volunteer roster to localStorage (quota exceeded):', err);
+    }
   }, [campaignVolunteers]);
 
   // Filter & Search States

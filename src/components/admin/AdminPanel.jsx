@@ -33,7 +33,8 @@ import { SubscribersManagement } from './SubscribersManagement.jsx';
 import { CandidateApprovalsQueue } from './CandidateApprovalsQueue.jsx';
 import { GrievanceManagement } from './GrievanceManagement.jsx';
 import { DatabaseMigrationHub } from './DatabaseMigrationHub.jsx';
-import { AlertTriangle, Database } from 'lucide-react';
+import { GpsAccessControl } from './GpsAccessControl.jsx';
+import { AlertTriangle, Database, Compass } from 'lucide-react';
 
 export function AdminPanel({ setActiveView }) {
   const { role, switchRole, approveCandidate, allUsers } = useAuth();
@@ -91,6 +92,7 @@ export function AdminPanel({ setActiveView }) {
     { id: 'reports', label: 'Reports & Analytics', icon: FileText },
     { id: 'audit_logs', label: 'Audit Logs', icon: ShieldCheck },
     ...(role === 'super_admin' ? [
+      { id: 'gps_access', label: 'GPS Access Control', icon: Compass, isSuperAdminBadge: true },
       { id: 'schema_migrations', label: 'Schema Migration & DB Export', icon: Database, isSuperAdminBadge: true }
     ] : [])
   ];
@@ -133,6 +135,8 @@ export function AdminPanel({ setActiveView }) {
         return <ReportsAnalytics />;
       case 'audit_logs':
         return <AuditLogs />;
+      case 'gps_access':
+        return <GpsAccessControl />;
       case 'leads':
         return <LeadManagement />;
       default:

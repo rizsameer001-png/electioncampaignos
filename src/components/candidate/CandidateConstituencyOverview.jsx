@@ -33,19 +33,19 @@ export const CandidateConstituencyOverview = ({
   const electoral = constituency?.electoralStructure || {};
   const demographics = constituency?.demographics || {};
 
-  const totalBooths = Number(electoral.totalBooths) || 384;
-  const coveredBooths = Number(electoral.coveredBooths) || 312;
-  const partialBooths = Number(electoral.partiallyCoveredBooths) || 48;
-  const uncoveredBooths = Number(electoral.uncoveredBooths) || 24;
-  const rawCoverage = totalBooths > 0 ? Math.round((coveredBooths / totalBooths) * 100) : 82;
-  const coveragePercent = isNaN(rawCoverage) ? 82 : Math.min(100, rawCoverage);
-  const avgVoters = Number(electoral.avgVotersPerBooth) || 960;
+  const totalBooths = Number(electoral.totalBooths) || 0;
+  const coveredBooths = Number(electoral.coveredBooths) || 0;
+  const partialBooths = Number(electoral.partiallyCoveredBooths) || 0;
+  const uncoveredBooths = Number(electoral.uncoveredBooths) || 0;
+  const rawCoverage = totalBooths > 0 ? Math.round((coveredBooths / totalBooths) * 100) : 0;
+  const coveragePercent = isNaN(rawCoverage) ? 0 : Math.min(100, rawCoverage);
+  const avgVoters = Number(electoral.avgVotersPerBooth) || (totalBooths > 0 && totalVoters > 0 ? Math.round(totalVoters / totalBooths) : 0);
 
-  const totalVoters = Number(demographics.registeredVoters) || 362450;
-  const maleVoters = Number(demographics.maleVoters) || 194200;
-  const femaleVoters = Number(demographics.femaleVoters) || 168120;
-  const otherVoters = Number(demographics.otherVoters) || 130;
-  const genderRatio = Number(demographics.genderRatio) || 865;
+  const totalVoters = Number(demographics.registeredVoters) || 0;
+  const maleVoters = Number(demographics.maleVoters) || 0;
+  const femaleVoters = Number(demographics.femaleVoters) || 0;
+  const otherVoters = Number(demographics.otherVoters) || 0;
+  const genderRatio = Number(demographics.genderRatio) || 0;
 
   const assemblySegments = constituency?.assemblySegments || [];
   const zones = electoral.zones || [];

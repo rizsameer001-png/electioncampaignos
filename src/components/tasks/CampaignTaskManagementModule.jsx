@@ -723,6 +723,16 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
     }
   };
 
+  const handleDownloadCsvTemplate = () => {
+    window.location.href = '/api/tasks/template/csv';
+    showToast('📥 Downloaded CSV task template successfully!');
+  };
+
+  const handleDownloadXlsxTemplate = () => {
+    window.location.href = '/api/tasks/template/xlsx';
+    showToast('📥 Downloaded Excel task template successfully!');
+  };
+
   // Bulk Import CSV
   const handleBulkCsvImport = (e) => {
     const file = e.target.files[0];
@@ -751,38 +761,26 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
           updateProgressToast(toastId, {
             progress: 85,
             stage: `Persisting ${raw.length} task records into PostgreSQL database...`,
-            detail: 'Indexing deadline dates and ward assignments'
+            detail: 'Validating against PostgreSQL volunteer and wing registries'
           });
 
           const imported = raw.map((row, idx) => ({
-            id: `tsk-imp-${Date.now()}-${idx}`,
             actionType: row['Action Type'] || row['actionType'] || 'door_knocking',
             title: row['Title'] || row['title'] || 'Campaign Ground Action',
-            description: row['Description'] || row['description'] || 'Bulk imported assignment',
-            assignedType: row['Assigned Type'] || 'individual',
-            assignedToId: null,
-            assignedToName: row['Assigned To'] || row['assignedTo'] || 'Field Volunteer',
-            assignedToPhone: row['Phone'] || '',
-            assignedWing: null,
-            boothCode: row['Booth Code'] || 'BTH-104',
-            assignedBooth: row['Booth'] || row['assignedBooth'] || 'Booth #104 (Godowlia Girls School)',
-            ward: row['Ward'] || row['ward'] || 'Ward #12 - Godowlia',
-            constituency: constituency || 'Varanasi',
-            priority: row['Priority'] || 'Medium',
-            status: row['Status'] || 'Pending',
-            targetMetric: Number(row['Target Metric']) || 100,
-            completedMetric: Number(row['Completed Metric']) || 0,
-            metricUnit: row['Unit'] || 'Units',
-            deadline: row['Deadline'] || new Date(Date.now() + 86400000 * 3).toISOString().split('T')[0],
-            dueTime: '18:00',
-            createdAt: new Date().toISOString(),
-            isOverdue: false,
-            supervisor: 'Campaign Admin',
-            briefingNotes: row['Briefing Notes'] || '',
-            volunteerNotes: '',
-            proofPhotos: [],
-            voterFeedbackTags: [],
-            history: [{ timestamp: new Date().toISOString(), action: 'Bulk Imported via Spreadsheet', user: 'Admin' }]
+            description: row['Description'] || row['description'] || '',
+            volunteerId: row['Volunteer ID'] || row['volunteerId'] || row['Assigned To'] || '',
+            assignedWing: row['Campaign Wing ID'] || row['assignedWing'] || row['Wing'] || '',
+            priority: row['Priority'] || row['priority'] || 'Medium',
+            targetMetric: Number(row['Target Goal'] || row['Target Metric'] || row['targetMetric']) || 100,
+            deadline: row['Deadline Date'] || row['Deadline'] || row['deadline'] || '',
+            dueTime: row['Due Time'] || row['dueTime'] || '18:00',
+            stateName: row['State'] || row['stateName'] || '',
+            districtName: row['District'] || row['districtName'] || '',
+            pcName: row['PC'] || row['pcName'] || '',
+            acName: row['AC'] || row['acName'] || '',
+            zone: row['Zone'] || row['zone'] || '',
+            ward: row['Ward'] || row['ward'] || '',
+            assignedBooth: row['Booth'] || row['assignedBooth'] || ''
           }));
 
           const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token') || '';
@@ -796,6 +794,10 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
           });
           const json = await res.json();
           if (!res.ok || !json.success) {
+            if (json.rowErrors && json.rowErrors.length > 0) {
+              const errDetails = json.rowErrors.map(err => `Row ${err.row}: ${err.error}`).join('\n');
+              throw new Error(`Row-Level Validation Error:\n${errDetails}`);
+            }
             throw new Error(json.error || 'Failed to save imported tasks to database');
           }
 
@@ -804,7 +806,7 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
 
           completeProgressToast(toastId, {
             title: 'Task Import Successful',
-            message: `Synchronized ${imported.length} new tasks from "${file.name}".`,
+            message: `Synchronized ${imported.length} new tasks into PostgreSQL.`,
             type: 'import-success',
             meta: {
               fileName: file.name,
@@ -813,14 +815,6 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
               saved: imported.length,
               updated: 0
             }
-          });
-
-          showImportSuccess({
-            fileName: file.name,
-            fileType: file.name.endsWith('.csv') ? 'CSV' : 'Excel',
-            total: imported.length,
-            saved: imported.length,
-            updated: 0
           });
 
           showToast(`📥 Successfully imported ${imported.length} tasks from spreadsheet!`);
@@ -839,6 +833,14 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
         });
         showError('Import Error', err.message);
       }
+    };
+    reader.onerror = () => {
+      completeProgressToast(toastId, {
+        title: 'Import Failed',
+        message: 'Could not read file from disk. Please check file permissions.',
+        type: 'error'
+      });
+      showError('File Read Error', 'Could not read the uploaded spreadsheet file.');
     };
     reader.readAsBinaryString(file);
   };
@@ -2500,15 +2502,40 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
             </div>
 
             <div className="p-6 space-y-4 text-xs">
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-2 p-3 bg-indigo-50/60 border border-indigo-100 rounded-2xl">
+                <div>
+                  <span className="font-bold text-indigo-900 block">Download Template</span>
+                  <span className="text-[10px] text-indigo-600">Get pre-formatted schema template matching PostgreSQL backend</span>
+                </div>
+                <div className="flex items-center space-x-2">
+                  <button
+                    type="button"
+                    onClick={handleDownloadCsvTemplate}
+                    className="px-3 py-1.5 bg-white hover:bg-indigo-50 text-indigo-700 font-bold border border-indigo-200 rounded-xl shadow-xs transition-colors flex items-center space-x-1 cursor-pointer"
+                  >
+                    <Download className="w-3 h-3" />
+                    <span>CSV Template</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadXlsxTemplate}
+                    className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-xs transition-colors flex items-center space-x-1 cursor-pointer"
+                  >
+                    <Download className="w-3 h-3" />
+                    <span>Excel Template (.xlsx)</span>
+                  </button>
+                </div>
+              </div>
+
               <p className="text-slate-600 font-medium">
-                Upload a spreadsheet with columns: <code>Action Type</code>, <code>Title</code>, <code>Assigned To</code>, <code>Ward</code>, <code>Booth</code>, <code>Target Metric</code>, <code>Deadline</code>, <code>Priority</code>.
+                Upload your completed spreadsheet matching the schema: <code className="text-indigo-600 font-bold">Action Type</code> (required), <code className="text-indigo-600 font-bold">Title</code> (required), <code className="text-indigo-600 font-bold">Volunteer ID OR Campaign Wing ID</code> (required), <code className="text-slate-500">Priority</code>, <code className="text-slate-500">Target Goal</code>, <code className="text-slate-500">Deadline Date</code>, <code className="text-slate-500">Due Time</code>, <code className="text-slate-500">State/District/PC/AC/Zone/Ward/Booth</code>.
               </p>
 
               <div className="p-8 border-2 border-dashed border-slate-300 rounded-2xl text-center space-y-3 bg-slate-50 hover:bg-slate-100 transition-colors">
                 <Upload className="w-8 h-8 text-indigo-600 mx-auto" />
                 <div>
                   <span className="font-extrabold text-slate-800 block text-xs">Select CSV or Excel file</span>
-                  <span className="text-[10px] text-slate-400">Supports .csv, .xlsx formats</span>
+                  <span className="text-[10px] text-slate-400">Supports .csv, .xlsx formats with strict PostgreSQL row validation</span>
                 </div>
                 <input
                   type="file"

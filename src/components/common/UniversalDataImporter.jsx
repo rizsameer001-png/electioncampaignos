@@ -47,6 +47,11 @@ import dataValidationService, {
   cleanPhoneNumber,
   cleanEpicNumber
 } from '../../services/dataValidationService.js';
+import masterGeographyService from '../../services/masterGeographyService.js';
+import {
+  buildGeographyIndex,
+  resolveAndValidateGeography
+} from '../../utils/masterGeographyUtils.js';
 
 // Schema Definitions for all uploadable entities with synchronized cross-template naming
 export const ENTITY_SCHEMAS = {
@@ -284,38 +289,56 @@ export const ENTITY_SCHEMAS = {
     color: 'blue',
     description: 'Delimited legislative assembly constituencies (Vidhan Sabha) mapped to Parliamentary constituencies.',
     fields: [
-      { key: 'ac_number', label: 'Assembly Constituency Number', required: true, type: 'number', aliases: ['ac_number', 'ac_no', 'acno', 'ac_num', 'assembly_no', 'assembly_number', 'ac', 'number', 'constituency_no', 'constituency_number', 'sl_no', 's_no', 'sno', 'id'], example: 388 },
-      { key: 'ac_name', label: 'Assembly Constituency Name', required: true, type: 'string', aliases: ['ac_name', 'acname', 'name', 'assembly_name', 'assembly', 'vidhan_sabha', 'vidhansabha', 'constituency', 'constituency_name', 'assembly_constituency', 'assembly_constituency_name', 'segment_name'], example: 'Varanasi Cantt' },
-      { key: 'ac_code', label: 'Unique AC Code', required: false, type: 'string', aliases: ['ac_code', 'accode', 'code', 'ac_id', 'acid'], example: 'AC-388-UP' },
-      { key: 'state_name', label: 'State', required: false, type: 'string', aliases: ['state_name', 'state', 'state_code'], example: 'Uttar Pradesh' },
-      { key: 'district_name', label: 'District Name', required: false, type: 'string', aliases: ['district_name', 'district', 'dist', 'dist_name'], example: 'Varanasi' },
-      { key: 'pc_name', label: 'Parliamentary Constituency (PC)', required: false, type: 'string', aliases: ['pc_name', 'constituency_name', 'pc', 'constituency', 'parliamentary', 'lok_sabha', 'loksabha'], example: 'Varanasi (PC-77)' },
-      { key: 'total_electors', label: 'Total Registered Electors', required: false, type: 'number', aliases: ['total_electors', 'electors', 'voters', 'total_voters', 'totalelectors'], example: 420000 },
-      { key: 'total_booths', label: 'Total Polling Booths', required: false, type: 'number', aliases: ['total_booths', 'booths', 'stations', 'totalbooths', 'polling_stations'], example: 380 },
-      { key: 'urban_pct', label: 'Urban Population Percentage (%)', required: false, type: 'number', aliases: ['urban_pct', 'urban', 'urban_percentage', 'urban_percent', 'urbanpct'], example: 85.5 }
+      { key: 'state_name', label: 'State Name', required: true, type: 'string', aliases: ['state_name', 'state', 'statename', 'state_title'], example: 'Uttar Pradesh' },
+      { key: 'district_name', label: 'District Name', required: true, type: 'string', aliases: ['district_name', 'district', 'districtname', 'dist', 'district_title'], example: 'Varanasi' },
+      { key: 'pc_name', label: 'Parliamentary Constituency Name', required: true, type: 'string', aliases: ['pc_name', 'pcname', 'pc', 'parliamentary_constituency', 'parliamentary'], example: 'Varanasi' },
+      { key: 'ac_name', label: 'Assembly Constituency Name', required: true, type: 'string', aliases: ['ac_name', 'acname', 'assembly_name', 'assembly', 'vidhan_sabha', 'constituency', 'constituency_name', 'assembly_constituency', 'assembly_constituency_name', 'segment_name'], example: 'Varanasi North' },
+      { key: 'state_code', label: 'State Code', required: false, type: 'string', aliases: ['state_code', 'statecode'], example: 'UP' },
+      { key: 'district_code', label: 'District Code', required: false, type: 'string', aliases: ['district_code', 'districtcode'], example: 'UP-VAR' },
+      { key: 'pc_code', label: 'PC Code', required: false, type: 'string', aliases: ['pc_code', 'pccode'], example: 'PC-UP-77' },
+      { key: 'ac_code', label: 'AC Code', required: false, type: 'string', aliases: ['ac_code', 'accode', 'code', 'ac_id'], example: 'AC-UP-388' },
+      { key: 'ac_number', label: 'Assembly Constituency Number', required: true, type: 'number', aliases: ['ac_number', 'ac_no', 'acno', 'ac_num', 'assembly_no', 'assembly_number', 'number', 'constituency_no', 'sl_no', 's_no', 'sno'], example: 388 },
+      { key: 'category', label: 'Category', required: false, type: 'string', aliases: ['category', 'cat', 'reservation'], example: 'GEN' },
+      { key: 'total_electors', label: 'Total Registered Electors', required: false, type: 'number', aliases: ['total_electors', 'electors', 'voters', 'total_voters', 'totalelectors'], example: 395000 },
+      { key: 'total_booths', label: 'Total Polling Booths', required: false, type: 'number', aliases: ['total_booths', 'booths', 'stations', 'totalbooths'], example: 380 },
+      { key: 'urban_pct', label: 'Urban Percentage (%)', required: false, type: 'number', aliases: ['urban_pct', 'urban', 'urban_percent'], example: 95 },
+      { key: 'rural_pct', label: 'Rural Percentage (%)', required: false, type: 'number', aliases: ['rural_pct', 'rural', 'rural_percent'], example: 5 },
+      { key: 'literacy_rate', label: 'Literacy Rate (%)', required: false, type: 'number', aliases: ['literacy_rate', 'literacy', 'literacy_pct'], example: 82.4 }
     ],
     sampleData: [
       {
-        ac_number: 388,
-        ac_code: 'AC-388-UP',
-        ac_name: 'Varanasi Cantt',
         state_name: 'Uttar Pradesh',
         district_name: 'Varanasi',
-        pc_name: 'Varanasi (PC-77)',
-        total_electors: 420000,
+        pc_name: 'Varanasi',
+        ac_name: 'Varanasi North',
+        state_code: 'UP',
+        district_code: 'UP-VAR',
+        pc_code: 'PC-UP-77',
+        ac_code: 'AC-UP-388',
+        ac_number: 388,
+        category: 'GEN',
+        total_electors: 395000,
         total_booths: 380,
-        urban_pct: 88.5
+        urban_pct: 95,
+        rural_pct: 5,
+        literacy_rate: 82.4
       },
       {
-        ac_number: 389,
-        ac_code: 'AC-389-UP',
-        ac_name: 'Varanasi South',
-        state_name: 'Uttar Pradesh',
-        district_name: 'Varanasi',
-        pc_name: 'Varanasi (PC-77)',
-        total_electors: 310000,
-        total_booths: 290,
-        urban_pct: 95.0
+        state_name: 'Uttarakhand',
+        district_name: 'Udham Singh Nagar',
+        pc_name: 'Nainital-Udhamsingh Nagar',
+        ac_name: 'Khatima',
+        state_code: 'UK',
+        district_code: 'UK-USN',
+        pc_code: 'PC-UK-04',
+        ac_code: 'AC-70-UK',
+        ac_number: 70,
+        category: 'GEN',
+        total_electors: 118000,
+        total_booths: 140,
+        urban_pct: 40,
+        rural_pct: 60,
+        literacy_rate: 78.2
       }
     ]
   },
@@ -371,7 +394,11 @@ export const ENTITY_SCHEMAS = {
       { key: 'primary_designation', label: 'Primary Designation', required: true, type: 'string', aliases: ['primary_designation', 'designation', 'role', 'title', 'position'], example: 'District Campaign Director' },
       { key: 'phone', label: 'Mobile Contact', required: false, type: 'string', aliases: ['phone', 'mobile', 'contact', 'telephone', 'mobile_number'], example: '+91 98111 22334' },
       { key: 'email', label: 'Email Address', required: false, type: 'string', aliases: ['email', 'email_address', 'mail'], example: 'amitabh.sen@campaign.org' },
-      { key: 'status', label: 'Status (Active / On Leave)', required: false, type: 'enum', options: ['Active', 'On Leave', 'Inactive'], aliases: ['status', 'state'], example: 'Active' }
+      { key: 'status', label: 'Status (Active / On Leave)', required: false, type: 'enum', options: ['Active', 'On Leave', 'Inactive'], aliases: ['status', 'state'], example: 'Active' },
+      { key: 'state_name', label: 'Assigned State', required: false, type: 'string', aliases: ['state_name', 'state', 'state_code'], example: 'Uttar Pradesh' },
+      { key: 'district_name', label: 'Assigned District', required: false, type: 'string', aliases: ['district_name', 'district', 'dist'], example: 'Varanasi' },
+      { key: 'pc_name', label: 'Assigned Parliamentary Constituency', required: false, type: 'string', aliases: ['pc_name', 'constituency_name', 'pc', 'constituency', 'parliamentary'], example: 'Varanasi (PC-77)' },
+      { key: 'ac_name', label: 'Assigned Assembly Segment', required: false, type: 'string', aliases: ['ac_name', 'assembly_name', 'assembly', 'ac'], example: 'Varanasi Cantt (AC-390)' }
     ],
     sampleData: [
       {
@@ -496,6 +523,22 @@ export default function UniversalDataImporter({
   const [commitProgress, setCommitProgress] = useState(0);
   const [commitStage, setCommitStage] = useState('');
   const [commitResult, setCommitResult] = useState(null);
+
+  // Authoritative Geography Mapping (Single Source of Truth from PostgreSQL)
+  const [authoritativeMapping, setAuthoritativeMapping] = useState(null);
+  const [geoIndex, setGeoIndex] = useState(null);
+  const [isRefreshingGeography, setIsRefreshingGeography] = useState(false);
+  const [geoLastRefreshed, setGeoLastRefreshed] = useState(null);
+  const [showAuthoritativeTableModal, setShowAuthoritativeTableModal] = useState(false);
+  const [geoModalSearch, setGeoModalSearch] = useState('');
+  const [geoModalPage, setGeoModalPage] = useState(1);
+  const [geoValidationStatus, setGeoValidationStatus] = useState({
+    total: 0,
+    mapped: 0,
+    ambiguous: 0,
+    invalid: 0,
+    sampleMappedHierarchy: ''
+  });
 
   const fileInputRef = useRef(null);
 
@@ -1058,8 +1101,46 @@ export default function UniversalDataImporter({
   const [validationOutput, setValidationOutput] = useState(null);
   const [autoFixNotice, setAutoFixNotice] = useState(null);
 
-  const runValidation = (rows, mapping, targetSchema = currentSchema) => {
+  const fetchGeographyMapping = async (silent = false) => {
+    setIsRefreshingGeography(true);
+    try {
+      const data = await masterGeographyService.getGeographyMapping();
+      if (data && data.success) {
+        setAuthoritativeMapping(data);
+        const idx = buildGeographyIndex(data);
+        setGeoIndex(idx);
+        setGeoLastRefreshed(new Date().toLocaleTimeString());
+        if (!silent) {
+          showToast(`Master Geography mapping synchronized from PostgreSQL (${data.summary?.totalMappingRows || 0} segments)`, 'success');
+        }
+        if (parsedRows && parsedRows.length > 0) {
+          runValidation(parsedRows, columnMap, currentSchema, idx);
+        }
+      }
+    } catch (err) {
+      console.warn('Failed to fetch authoritative geography mapping:', err);
+      if (!silent) {
+        showToast('Failed to refresh geography mapping: ' + (err.message || 'Network error'), 'error');
+      }
+    } finally {
+      setIsRefreshingGeography(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchGeographyMapping(true);
+    const handleGeoUpdate = () => {
+      fetchGeographyMapping(true);
+    };
+    window.addEventListener('master_geography_updated', handleGeoUpdate);
+    return () => {
+      window.removeEventListener('master_geography_updated', handleGeoUpdate);
+    };
+  }, []);
+
+  const runValidation = (rows, mapping, targetSchema = currentSchema, customGeoIndex = null) => {
     const activeSchema = targetSchema || currentSchema;
+    const activeGeoIndex = customGeoIndex || geoIndex;
     
     // Execute validation through the dedicated dataValidationService module
     const result = validateConstituencyDataset(rows, {
@@ -1068,33 +1149,93 @@ export default function UniversalDataImporter({
     });
     setValidationOutput(result);
 
-    const details = (result.rowDetails || result.rowResults || []).map((r, idx) => ({
-      rowIdx: r.rowIdx || r.rowNumber || idx + 1,
-      row: r.row || r.rawRecord || rows[idx],
-      isValid: r.isValid,
-      errors: r.errors?.map(e => typeof e === 'string' ? e : e.message) || [],
-      detailedErrors: r.errors || [],
-      warnings: r.warnings?.map(w => typeof w === 'string' ? w : w.message) || [],
-      detailedWarnings: r.warnings || [],
-      normalizedRecord: r.normalizedRecord || r.row || rows[idx]
-    }));
+    let validGeoCount = 0;
+    let ambiguousGeoCount = 0;
+    let invalidGeoCount = 0;
+    let firstValidMappedHierarchy = '';
 
-    const totalCount = result.total || result.totalRows || (result.summary && (result.summary.totalRecords || result.summary.totalUploaded)) || (rows ? rows.length : 0);
-    const validCount = result.valid !== undefined ? result.valid : (result.validRows !== undefined ? result.validRows : (result.summary ? (result.summary.validRecords || result.summary.cleanReadyToCommit || 0) : 0));
-    const errorCount = result.errors !== undefined ? result.errors : (result.errorCount !== undefined ? result.errorCount : (result.summary ? (result.summary.invalidRecords || result.summary.requiresFixing || 0) : 0));
+    const details = (result.rowDetails || result.rowResults || []).map((r, idx) => {
+      const rowObj = r.row || r.rawRecord || rows[idx];
+      let rowErrors = r.errors?.map(e => typeof e === 'string' ? e : e.message) || [];
+      let detailedErrors = r.errors ? [...r.errors] : [];
+      let isRowValid = r.isValid;
+      let geoResolution = null;
+
+      if (activeGeoIndex) {
+        const mappedRow = {};
+        activeSchema.fields.forEach(f => {
+          const col = mapping[f.key];
+          mappedRow[f.key] = col ? rowObj[col] : rowObj[f.key];
+        });
+
+        const hasGeoFields = Boolean(
+          mappedRow.state_id || mappedRow.state_name || rowObj.state_name || rowObj.state ||
+          mappedRow.district_id || mappedRow.district_name || rowObj.district_name || rowObj.district ||
+          mappedRow.pc_id || mappedRow.pc_name || rowObj.pc_name || rowObj.pc ||
+          mappedRow.ac_id || mappedRow.ac_name || rowObj.ac_name || rowObj.ac ||
+          mappedRow.ac_code || mappedRow.ac_number || rowObj.ac_code || rowObj.ac_number
+        );
+
+        if (activeSchema.id !== 'managers' || hasGeoFields) {
+          const isAcImport = activeSchema.id === 'acs';
+          geoResolution = resolveAndValidateGeography({ ...rowObj, ...mappedRow }, activeGeoIndex, { isAcImport });
+          if (geoResolution.isValid && geoResolution.canonical) {
+            validGeoCount++;
+            if (!firstValidMappedHierarchy && geoResolution.canonical.state_name) {
+              const c = geoResolution.canonical;
+              firstValidMappedHierarchy = `State ${c.state_id || 1} (${c.state_name || '—'}) → District ${c.district_id || '—'} (${c.district_name || '—'}) → PC ${c.pc_id || '—'} (${c.pc_name || '—'}) → AC ${c.ac_id || '—'} (${c.ac_name || '—'})`;
+            }
+          } else if (geoResolution.isAmbiguous) {
+            ambiguousGeoCount++;
+            isRowValid = false;
+            rowErrors.push(geoResolution.error);
+            detailedErrors.push({ field: 'geography', label: 'Geography Hierarchy', message: geoResolution.error, suggestion: 'Disambiguate by providing AC number or AC code.' });
+          } else {
+            invalidGeoCount++;
+            isRowValid = false;
+            rowErrors.push(geoResolution.error);
+            detailedErrors.push({ field: 'geography', label: 'Geography Hierarchy', message: geoResolution.error, suggestion: 'Verify State, District, PC, and AC relationships in Master Geography.' });
+          }
+        }
+      }
+
+      return {
+        rowIdx: r.rowIdx || r.rowNumber || idx + 1,
+        row: rowObj,
+        isValid: isRowValid,
+        errors: rowErrors,
+        detailedErrors,
+        warnings: r.warnings?.map(w => typeof w === 'string' ? w : w.message) || [],
+        detailedWarnings: r.warnings || [],
+        normalizedRecord: r.normalizedRecord || rowObj,
+        geoResolution
+      };
+    });
+
+    const totalCount = rows ? rows.length : 0;
+    const finalValidCount = details.filter(d => d.isValid).length;
+    const finalErrorCount = details.filter(d => !d.isValid).length;
     const duplicateCount = result.duplicates !== undefined ? result.duplicates : (result.summary ? ((result.summary.duplicateEpicsCount || 0) + (result.summary.duplicatePhonesCount || 0)) : 0);
-    const qualityScore = result.qualityScorePct !== undefined ? result.qualityScorePct : (result.summary ? result.summary.qualityScorePct : 100);
+    const qualityScore = totalCount > 0 ? Math.round((finalValidCount / totalCount) * 100) : 100;
+
+    setGeoValidationStatus({
+      total: totalCount,
+      mapped: validGeoCount,
+      ambiguous: ambiguousGeoCount,
+      invalid: invalidGeoCount,
+      sampleMappedHierarchy: firstValidMappedHierarchy
+    });
 
     setValidationResults({
       total: totalCount,
-      valid: validCount,
-      errors: errorCount,
+      valid: finalValidCount,
+      errors: finalErrorCount,
       duplicates: duplicateCount,
       qualityScorePct: qualityScore,
-      summary: result.summary || {
+      summary: {
         totalRecords: totalCount,
-        validRecords: validCount,
-        invalidRecords: errorCount,
+        validRecords: finalValidCount,
+        invalidRecords: finalErrorCount,
         qualityScorePct: qualityScore
       },
       rowDetails: details
@@ -1306,6 +1447,30 @@ export default function UniversalDataImporter({
     });
   }, [currentSchema, columnMap, mappingFilter, mappingSearch]);
 
+  const GEO_PAGE_SIZE = 25;
+  const filteredMappingRows = useMemo(() => {
+    const rows = authoritativeMapping?.mappingRows || authoritativeMapping?.tableRows || [];
+    if (!geoModalSearch.trim()) return rows;
+    const q = geoModalSearch.toLowerCase().trim();
+    return rows.filter(r =>
+      String(r.state_name || '').toLowerCase().includes(q) ||
+      String(r.state_id || '').includes(q) ||
+      String(r.district_name || '').toLowerCase().includes(q) ||
+      String(r.district_id || '').includes(q) ||
+      String(r.pc_name || '').toLowerCase().includes(q) ||
+      String(r.pc_id || '').includes(q) ||
+      String(r.ac_name || '').toLowerCase().includes(q) ||
+      String(r.ac_id || '').includes(q) ||
+      String(r.ac_code || '').toLowerCase().includes(q)
+    );
+  }, [authoritativeMapping, geoModalSearch]);
+
+  const totalGeoPages = Math.ceil(filteredMappingRows.length / GEO_PAGE_SIZE) || 1;
+  const paginatedGeoRows = useMemo(() => {
+    const start = (geoModalPage - 1) * GEO_PAGE_SIZE;
+    return filteredMappingRows.slice(start, start + GEO_PAGE_SIZE);
+  }, [filteredMappingRows, geoModalPage]);
+
   // --------------------------------------------------------------------------
   // STEP 4: REAL DATABASE COMMIT & INGESTION
   // --------------------------------------------------------------------------
@@ -1322,6 +1487,14 @@ export default function UniversalDataImporter({
 
     if (validationResults.valid === 0) {
       showError('Validation Error', 'No valid records found to commit. Please resolve schema errors first.');
+      return;
+    }
+
+    if (geoValidationStatus.invalid > 0 || geoValidationStatus.ambiguous > 0) {
+      showError(
+        'Geography Validation Error',
+        `Cannot commit dataset: ${geoValidationStatus.invalid} invalid and ${geoValidationStatus.ambiguous} ambiguous geography record(s) detected. All rows must resolve to valid Master Geography hierarchy.`
+      );
       return;
     }
 
@@ -1356,16 +1529,38 @@ export default function UniversalDataImporter({
           mappedObj[f.key] = val;
         });
 
-        // Ensure cross-compatible aliases are also attached
+        // Attach canonical resolved geography from PostgreSQL Master Geography
+        if (d.geoResolution?.canonical) {
+          const c = d.geoResolution.canonical;
+          mappedObj.state_id = c.state_id;
+          mappedObj.state_name = c.state_name;
+          mappedObj.state_code = c.state_code;
+          mappedObj.district_id = c.district_id;
+          mappedObj.district_name = c.district_name;
+          mappedObj.district_code = c.district_code;
+          mappedObj.pc_id = c.pc_id;
+          mappedObj.pc_name = c.pc_name;
+          mappedObj.pc_code = c.pc_code;
+          mappedObj.pc_number = c.pc_number;
+          mappedObj.ac_id = c.ac_id;
+          mappedObj.ac_name = c.ac_name;
+          mappedObj.ac_code = c.ac_code;
+          mappedObj.ac_number = c.ac_number;
+        }
+
+        // Ensure cross-compatible aliases are also attached using canonical resolved names without hardcoding
         if (selectedEntityId === 'voters') {
-          mappedObj.state = mappedObj.state_name || mappedObj.state || 'Uttar Pradesh';
-          mappedObj.constituency_name = mappedObj.pc_name || mappedObj.constituency_name || 'Varanasi';
-          mappedObj.parliamentary_constituency = mappedObj.pc_name || mappedObj.parliamentary_constituency || 'Varanasi (PC-77)';
-          mappedObj.assembly_name = mappedObj.ac_name || mappedObj.assembly_name || 'Varanasi Cantt (AC-388)';
+          mappedObj.state = mappedObj.state_name || mappedObj.state || '';
+          mappedObj.constituency_id = mappedObj.ac_id || null;
+          mappedObj.constituency_name = mappedObj.pc_name || mappedObj.constituency_name || '';
+          mappedObj.parliamentary_constituency = mappedObj.pc_name || mappedObj.parliamentary_constituency || '';
+          mappedObj.assembly_name = mappedObj.ac_name || mappedObj.assembly_name || '';
           mappedObj.ward = mappedObj.ward_name || mappedObj.ward || '';
           mappedObj.booth_id = mappedObj.booth_name || mappedObj.booth_id || '';
         } else if (selectedEntityId === 'volunteers') {
-          mappedObj.state = mappedObj.state_name || mappedObj.state || 'Uttar Pradesh';
+          mappedObj.state = mappedObj.state_name || mappedObj.state || '';
+          mappedObj.constituency_id = mappedObj.ac_id ? String(mappedObj.ac_id) : null;
+          mappedObj.constituency_name = mappedObj.ac_name || null;
           mappedObj.assigned_ward = mappedObj.ward_name || mappedObj.assigned_ward || '';
           mappedObj.assigned_booth = mappedObj.booth_name || mappedObj.assigned_booth || '';
           mappedObj.phone = mappedObj.phone || mappedObj.mobile || extractRowValue(rowData, { key: 'phone', aliases: ['phone', 'mobile', 'contact'] }, columnMap);
@@ -2003,6 +2198,101 @@ export default function UniversalDataImporter({
                   <div className="text-xl font-black text-amber-700 font-mono mt-0.5">{validationResults.duplicates}</div>
                   <span className="text-[10px] text-amber-600 font-medium">Repeat IDs / Anomaly flags</span>
                 </div>
+              </div>
+
+              {/* Authoritative Geography Mapping Panel */}
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                  <div className="flex items-center space-x-2">
+                    <div className="p-2 bg-emerald-50 text-emerald-600 rounded-xl">
+                      <MapPin className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                        <span>Geography Mapping</span>
+                        <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 text-[10px] font-bold rounded-full">
+                          Master Geography Authority
+                        </span>
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        Authoritative hierarchy: <strong>State → District → PC → AC</strong> via canonical PostgreSQL IDs (state_id → district_id → pc_id → ac_id).
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowAuthoritativeTableModal(true)}
+                      className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
+                      title="View authoritative State -> District -> PC -> AC table from PostgreSQL"
+                    >
+                      <Table className="w-3.5 h-3.5 text-slate-600" />
+                      <span>View Master Mapping</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => fetchGeographyMapping(false)}
+                      disabled={isRefreshingGeography}
+                      className="px-3.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer border border-emerald-200 disabled:opacity-50"
+                      title="Refresh Master Geography Mapping directly from PostgreSQL without rebuilding"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 text-emerald-600 ${isRefreshingGeography ? 'animate-spin' : ''}`} />
+                      <span>Refresh Geography Mapping</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Current Mapping & Validation Status Badges */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-bold text-slate-500">Mapped:</span>
+                    <span className="px-2.5 py-1 bg-white border border-slate-200 text-slate-800 rounded-lg text-xs font-mono font-bold shadow-2xs">
+                      {geoValidationStatus.sampleMappedHierarchy || 'State 1 → District 1 → PC 1 → AC 1'}
+                    </span>
+                    {geoLastRefreshed && (
+                      <span className="text-[10px] text-slate-400">Synced at {geoLastRefreshed}</span>
+                    )}
+                  </div>
+
+                  {/* Required status tags: ✓ 100 mapped | ⚠ 3 ambiguous | ✕ 2 invalid */}
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-lg font-bold text-xs">
+                      <Check className="w-3.5 h-3.5" />
+                      <span>{geoValidationStatus.mapped} mapped</span>
+                    </span>
+
+                    <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold text-xs ${
+                      geoValidationStatus.ambiguous > 0 ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-slate-100 text-slate-500'
+                    }`}>
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      <span>{geoValidationStatus.ambiguous} ambiguous</span>
+                    </span>
+
+                    <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold text-xs ${
+                      geoValidationStatus.invalid > 0 ? 'bg-rose-100 text-rose-900 border border-rose-300' : 'bg-slate-100 text-slate-500'
+                    }`}>
+                      <X className="w-3.5 h-3.5" />
+                      <span>{geoValidationStatus.invalid} invalid</span>
+                    </span>
+                  </div>
+                </div>
+
+                {/* If invalid cross-geography rows exist, show blocking warning */}
+                {(geoValidationStatus.invalid > 0 || geoValidationStatus.ambiguous > 0) && (
+                  <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs space-y-1 text-rose-900">
+                    <div className="flex items-center gap-1.5 font-bold">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>
+                        Commit Blocked: {geoValidationStatus.invalid} invalid cross-geography records and {geoValidationStatus.ambiguous} ambiguous records.
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-rose-700">
+                      Records with mismatched parent-child hierarchy (wrong State + District, wrong District + PC, wrong PC + AC, or unknown geography) cannot be written to PostgreSQL. Please correct file values or update Master Geography.
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* Real-time Data Validation Service Feedback Panel */}
@@ -2883,6 +3173,146 @@ export default function UniversalDataImporter({
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Authoritative Master Geography Mapping Table Modal */}
+      {showAuthoritativeTableModal && (
+        <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[90vh] overflow-hidden flex flex-col border border-slate-200">
+            {/* Modal Header */}
+            <div className="p-5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <div className="flex items-center space-x-3">
+                <div className="p-2.5 bg-emerald-100 text-emerald-800 rounded-xl">
+                  <MapPin className="w-6 h-6" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base font-black text-slate-900">
+                      Authoritative Master Geography Mapping
+                    </h3>
+                    <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-800 font-bold text-[10px] rounded-full border border-emerald-300">
+                      PostgreSQL Single Source of Truth
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    Authoritative hierarchy: <strong>State → District → PC → AC</strong> via canonical PostgreSQL IDs (state_id → district_id → pc_id → ac_id).
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => fetchGeographyMapping(false)}
+                  disabled={isRefreshingGeography}
+                  className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-xl border border-slate-300 shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  title="Refresh Master Geography directly from PostgreSQL"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 text-emerald-600 ${isRefreshingGeography ? 'animate-spin' : ''}`} />
+                  <span>Refresh Geography Mapping</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAuthoritativeTableModal(false)}
+                  className="w-8 h-8 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 rounded-xl flex items-center justify-center transition-all cursor-pointer font-bold"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Search & Count Bar */}
+            <div className="p-3.5 border-b border-slate-100 bg-white flex flex-col sm:flex-row items-center justify-between gap-3">
+              <div className="relative w-full sm:w-80">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  placeholder="Search State, District, PC, AC name or ID..."
+                  value={geoModalSearch}
+                  onChange={(e) => {
+                    setGeoModalSearch(e.target.value);
+                    setGeoModalPage(1);
+                  }}
+                  className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <div className="flex items-center gap-3 text-xs text-slate-500">
+                <span>
+                  Total Mappings: <strong className="text-slate-800 font-mono">{filteredMappingRows.length.toLocaleString()}</strong> rows
+                </span>
+                {geoLastRefreshed && (
+                  <span className="text-[11px] text-slate-400 border-l border-slate-200 pl-3">
+                    Synced at {geoLastRefreshed}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Table Content: | State | State ID | District | District ID | PC | PC ID | AC | AC ID | */}
+            <div className="overflow-x-auto flex-1 max-h-[55vh]">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead className="bg-slate-100/80 sticky top-0 text-slate-600 font-extrabold uppercase text-[10px] tracking-wider border-b border-slate-200 z-10">
+                  <tr>
+                    <th className="py-2.5 px-3">State</th>
+                    <th className="py-2.5 px-3 text-right">State ID</th>
+                    <th className="py-2.5 px-3">District</th>
+                    <th className="py-2.5 px-3 text-right">District ID</th>
+                    <th className="py-2.5 px-3">PC</th>
+                    <th className="py-2.5 px-3 text-right">PC ID</th>
+                    <th className="py-2.5 px-3">AC</th>
+                    <th className="py-2.5 px-3 text-right">AC ID</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 font-mono">
+                  {paginatedGeoRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-8 text-center text-slate-400 font-sans">
+                        No matching geography records found in Master Geography.
+                      </td>
+                    </tr>
+                  ) : (
+                    paginatedGeoRows.map((row, idx) => (
+                      <tr key={`${row.state_id}-${row.district_id}-${row.pc_id}-${row.ac_id}-${idx}`} className="hover:bg-slate-50 transition-colors">
+                        <td className="py-2 px-3 font-semibold text-slate-800 font-sans">{row.state_name || '—'}</td>
+                        <td className="py-2 px-3 text-right text-indigo-600 font-bold">{row.state_id || '—'}</td>
+                        <td className="py-2 px-3 text-slate-700 font-sans">{row.district_name || '—'}</td>
+                        <td className="py-2 px-3 text-right text-indigo-600 font-bold">{row.district_id || '—'}</td>
+                        <td className="py-2 px-3 text-slate-700 font-sans">{row.pc_name || '—'}</td>
+                        <td className="py-2 px-3 text-right text-indigo-600 font-bold">{row.pc_id || '—'}</td>
+                        <td className="py-2 px-3 text-slate-700 font-medium font-sans">{row.ac_name || '—'}</td>
+                        <td className="py-2 px-3 text-right text-emerald-600 font-bold">{row.ac_id || '—'}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Modal Pagination Footer */}
+            <div className="p-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between text-xs text-slate-500">
+              <div>
+                Showing page <span className="font-bold text-slate-800">{geoModalPage}</span> of <span className="font-bold text-slate-800">{totalGeoPages}</span> ({filteredMappingRows.length} total)
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setGeoModalPage(p => Math.max(1, p - 1))}
+                  disabled={geoModalPage <= 1}
+                  className="px-2.5 py-1 bg-white hover:bg-slate-100 disabled:opacity-40 rounded-lg border border-slate-200 font-bold text-slate-700 cursor-pointer"
+                >
+                  ← Prev
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGeoModalPage(p => Math.min(totalGeoPages, p + 1))}
+                  disabled={geoModalPage >= totalGeoPages}
+                  className="px-2.5 py-1 bg-white hover:bg-slate-100 disabled:opacity-40 rounded-lg border border-slate-200 font-bold text-slate-700 cursor-pointer"
+                >
+                  Next →
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

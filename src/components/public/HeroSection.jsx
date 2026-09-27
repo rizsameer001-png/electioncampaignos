@@ -450,8 +450,9 @@ export function HeroSection({
               initialTier={selectedTier}
               onClose={() => setShowOnboardingModal(false)}
               onSuccess={(lead) => {
-                alert(`Campaign Onboarding Request Registered! Lead ID: ${lead.id}. Our Political War Room team will contact you within 2 hours.`);
-                setShowOnboardingModal(false);
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(new CustomEvent('campaign_os_candidate_registered', { detail: lead }));
+                }
               }}
             />
           </div>

@@ -367,8 +367,8 @@ export function getConstituencyTemplate(templateType = 'voters', acContext = { a
         is_model_booth: 'true',
         blo_name: 'Rakesh Verma (BLO)',
         blo_phone: '9415201122',
-        latitude: '25.3176',
-        longitude: '82.9875'
+        latitude: '',
+        longitude: ''
       },
       {
         booth_number: 102,

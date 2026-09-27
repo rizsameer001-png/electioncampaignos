@@ -13,13 +13,14 @@ import {
 } from 'lucide-react';
 
 export const VolunteerTasksTab = ({
-  tasks,
+  tasks = [],
   onOpenTaskModal,
   onUpdateTaskStatus
 }) => {
   const [filterStatus, setFilterStatus] = useState('All');
+  const safeTasks = Array.isArray(tasks) ? tasks : [];
 
-  const filteredTasks = tasks.filter((t) => {
+  const filteredTasks = safeTasks.filter((t) => {
     if (filterStatus === 'All') return true;
     return t.status === filterStatus;
   });
@@ -38,7 +39,7 @@ export const VolunteerTasksTab = ({
         <div>
           <h2 className="text-lg font-black text-slate-900 flex items-center space-x-2">
             <Target className="w-5 h-5 text-blue-600" />
-            <span>My Ground Tasks ({tasks.length})</span>
+            <span>My Ground Tasks ({safeTasks.length})</span>
           </h2>
           <p className="text-xs text-slate-500">
             Action items assigned to you by Booth Coordinator & Campaign Manager
@@ -64,12 +65,18 @@ export const VolunteerTasksTab = ({
       </div>
 
       {/* Tasks Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {filteredTasks.map((tsk) => (
-          <div
-            key={tsk.id}
-            className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs hover:shadow-xs hover:border-blue-200 transition-all space-y-3.5 flex flex-col justify-between"
-          >
+      {filteredTasks.length === 0 ? (
+        <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center space-y-2 text-slate-500 text-xs">
+          <p className="font-bold text-slate-700 text-sm">No tasks assigned to your booth/ward at this time</p>
+          <p>Action items will automatically appear here when published by your campaign coordinator or lead.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {filteredTasks.map((tsk) => (
+            <div
+              key={tsk.id}
+              className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs hover:shadow-xs hover:border-blue-200 transition-all space-y-3.5 flex flex-col justify-between"
+            >
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full border ${priorityColors[tsk.priority] || priorityColors.Normal}`}>
@@ -150,6 +157,7 @@ export const VolunteerTasksTab = ({
           </div>
         ))}
       </div>
+      )}
     </div>
   );
 };

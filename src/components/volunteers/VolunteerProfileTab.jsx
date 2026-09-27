@@ -31,12 +31,12 @@ export const VolunteerProfileTab = ({
 
   const [isEditing, setIsEditing] = useState(false);
   const [formData, setFormData] = useState({
-    name: profile?.name || currentUser?.name || 'Rahul Kumar',
-    phone: profile?.phone || currentUser?.phone || '+91 98765 43210',
-    email: profile?.email || currentUser?.email || 'rahul.kumar@campaign.in',
-    designation: profile?.designation || currentUser?.designation || 'Booth Field Volunteer & Canvasser',
-    photo: profile?.photo || currentUser?.profilePhotoUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
-    emergencyContact: profile?.emergencyContact || '+91 98111 55555'
+    name: profile?.name || currentUser?.name || 'Volunteer',
+    phone: profile?.phone || currentUser?.phone || 'Not assigned',
+    email: profile?.email || currentUser?.email || 'Not assigned',
+    designation: profile?.designation || currentUser?.designation || 'Field Volunteer',
+    photo: profile?.photo || currentUser?.profilePhotoUrl || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(profile?.name || 'Volunteer')}`,
+    emergencyContact: profile?.emergencyContact || 'Not assigned'
   });
 
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
@@ -335,30 +335,30 @@ export const VolunteerProfileTab = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-1">
                 <span className="text-slate-500 font-medium">🏛️ Assigned Constituency</span>
-                <strong className="block text-sm font-black text-slate-900">{profile?.constituency || 'Okhla Assembly Constituency'}</strong>
+                <strong className="block text-sm font-black text-slate-900">{profile?.constituency || 'Not assigned'}</strong>
               </div>
 
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-1">
                 <span className="text-slate-500 font-medium">📍 Assigned Ward</span>
-                <strong className="block text-sm font-black text-slate-900">{profile?.ward || 'Ward 188 (Zakir Nagar / Jamia)'}</strong>
+                <strong className="block text-sm font-black text-slate-900">{profile?.ward || 'Not assigned'}</strong>
               </div>
 
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-1">
                 <span className="text-slate-500 font-medium">🏠 Assigned Polling Booth</span>
-                <strong className="block text-sm font-black text-blue-700">{profile?.booth || 'Booth 128 (Govt Boys Sr Sec School)'}</strong>
+                <strong className="block text-sm font-black text-blue-700">{profile?.booth || 'Not assigned'}</strong>
               </div>
 
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-1">
                 <span className="text-slate-500 font-medium">👤 Campaign Nominee</span>
                 <strong className="block text-sm font-black text-emerald-700">
-                  {profile?.candidate?.name || 'Aftab Ahmad'} ({profile?.candidate?.party || 'AAP'})
+                  {profile?.candidate?.name ? `${profile.candidate.name}${profile.candidate.party ? ` (${profile.candidate.party})` : ''}` : 'Not assigned'}
                 </strong>
               </div>
 
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-1">
                 <span className="text-slate-500 font-medium">📞 Reporting Manager</span>
                 <strong className="block text-sm font-black text-slate-900">
-                  {profile?.reportingManager?.name || 'Arif Ahmed'} ({profile?.reportingManager?.role || 'Booth Coordinator'})
+                  {profile?.reportingManager?.name ? `${profile.reportingManager.name}${profile.reportingManager.role ? ` (${profile.reportingManager.role})` : ''}` : 'Not assigned'}
                 </strong>
               </div>
 

@@ -17,11 +17,14 @@ import {
   ArrowDown
 } from 'lucide-react';
 
-export const VolunteerHierarchyCard = ({ profile, onOpenCandidateModal }) => {
+export const VolunteerHierarchyCard = ({ profile = {}, onOpenCandidateModal }) => {
   const [isHierarchyExpanded, setIsHierarchyExpanded] = useState(true);
   const [selectedLeader, setSelectedLeader] = useState(null);
 
-  const { candidate, reportingManager, reportingHierarchy } = profile;
+  const safeProfile = profile || {};
+  const candidate = safeProfile.candidate || {};
+  const reportingManager = safeProfile.reportingManager || {};
+  const reportingHierarchy = safeProfile.reportingHierarchy || [];
 
   return (
     <div className="space-y-4">
@@ -45,16 +48,16 @@ export const VolunteerHierarchyCard = ({ profile, onOpenCandidateModal }) => {
 
             <div className="flex items-center space-x-3">
               <img
-                src={candidate.photo}
-                alt={candidate.name}
+                src={candidate.photo || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(candidate.name || 'Candidate')}`}
+                alt={candidate.name || 'Candidate'}
                 className="w-12 h-12 rounded-xl object-cover ring-2 ring-emerald-400/40 shadow-xs"
               />
               <div>
-                <h3 className="text-base font-black text-white">{candidate.name}</h3>
-                <p className="text-xs text-emerald-300 font-semibold">{candidate.title}</p>
+                <h3 className="text-base font-black text-white">{candidate.name || 'Not assigned'}</h3>
+                <p className="text-xs text-emerald-300 font-semibold">{candidate.title || 'Assembly Nominee'}</p>
                 <p className="text-[11px] text-slate-300 flex items-center space-x-1 mt-0.5">
                   <MapPin className="w-3 h-3 text-emerald-400" />
-                  <span>{candidate.constituency}</span>
+                  <span>{candidate.constituency || safeProfile.constituency || 'Not assigned'}</span>
                 </p>
               </div>
             </div>
@@ -89,36 +92,36 @@ export const VolunteerHierarchyCard = ({ profile, onOpenCandidateModal }) => {
 
           <div className="flex items-center space-x-3">
             <img
-              src={reportingManager.avatar}
-              alt={reportingManager.name}
+              src={reportingManager.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(reportingManager.name || 'Manager')}`}
+              alt={reportingManager.name || 'Manager'}
               className="w-12 h-12 rounded-xl object-cover ring-2 ring-blue-500/20 shadow-2xs"
             />
             <div>
-              <h3 className="text-base font-black text-slate-900">{reportingManager.name}</h3>
-              <p className="text-xs font-bold text-blue-700">{reportingManager.role}</p>
+              <h3 className="text-base font-black text-slate-900">{reportingManager.name || 'Not assigned'}</h3>
+              <p className="text-xs font-bold text-blue-700">{reportingManager.role || 'Coordinator'}</p>
               <p className="text-[11px] text-slate-500 flex items-center space-x-1 mt-0.5">
                 <MapPin className="w-3 h-3 text-slate-400" />
-                <span>{reportingManager.location}</span>
+                <span>{reportingManager.location || safeProfile.ward || 'Not assigned'}</span>
               </p>
             </div>
           </div>
 
           <div className="text-[11px] text-slate-600 bg-slate-50 p-2 rounded-xl border border-slate-100 space-y-0.5">
-            <p><strong>Reports to:</strong> {reportingManager.reportsTo}</p>
-            <p><strong>Responsible for:</strong> {reportingManager.responsibleFor}</p>
+            <p><strong>Reports to:</strong> {reportingManager.reportsTo || 'Campaign Head'}</p>
+            <p><strong>Responsible for:</strong> {reportingManager.responsibleFor || 'Ground Canvassing Operations'}</p>
           </div>
 
           {/* Quick Contact Bar */}
           <div className="grid grid-cols-2 gap-2 pt-1">
             <a
-              href={`tel:${reportingManager.phone}`}
+              href={`tel:${reportingManager.phone || ''}`}
               className="py-1.5 px-3 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-xs rounded-xl flex items-center justify-center space-x-1.5 border border-blue-200 transition-colors"
             >
               <Phone className="w-3.5 h-3.5" />
               <span>Call</span>
             </a>
             <a
-              href={`https://wa.me/${(reportingManager.whatsapp || reportingManager.phone).replace(/\D/g, '')}`}
+              href={`https://wa.me/${(reportingManager.whatsapp || reportingManager.phone || '').toString().replace(/\D/g, '')}`}
               target="_blank"
               rel="noopener noreferrer"
               className="py-1.5 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-xs rounded-xl flex items-center justify-center space-x-1.5 border border-emerald-200 transition-colors"
@@ -136,30 +139,34 @@ export const VolunteerHierarchyCard = ({ profile, onOpenCandidateModal }) => {
               My Assignment Scope
             </span>
             <span className="text-xs font-extrabold text-slate-800">
-              Delhi Assembly 2026
+              {safeProfile.campaign || `${safeProfile.constituency || 'Constituency'} Campaign`}
             </span>
           </div>
 
           <div className="space-y-1.5 text-xs">
             <div className="flex justify-between py-1 border-b border-slate-50">
               <span className="text-slate-500 font-medium">🗳️ Election:</span>
-              <span className="font-bold text-slate-900">{profile.electionType || 'Assembly Election'}</span>
+              <span className="font-bold text-slate-900">{safeProfile.electionType || 'Assembly Election'}</span>
             </div>
             <div className="flex justify-between py-1 border-b border-slate-50">
               <span className="text-slate-500 font-medium">👤 Candidate:</span>
-              <span className="font-bold text-emerald-700">{candidate.name} ({candidate.party})</span>
+              <span className="font-bold text-emerald-700">
+                {candidate.name ? `${candidate.name}${candidate.party ? ` (${candidate.party})` : ''}` : 'Not assigned'}
+              </span>
             </div>
             <div className="flex justify-between py-1 border-b border-slate-50">
               <span className="text-slate-500 font-medium">🏛️ Constituency:</span>
-              <span className="font-bold text-slate-900">{profile.constituency}</span>
+              <span className="font-bold text-slate-900">{safeProfile.constituency || 'Not assigned'}</span>
             </div>
             <div className="flex justify-between py-1 border-b border-slate-50">
               <span className="text-slate-500 font-medium">📍 Ward:</span>
-              <span className="font-bold text-slate-900">{profile.ward}</span>
+              <span className="font-bold text-slate-900">{safeProfile.ward || 'Not assigned'}</span>
             </div>
             <div className="flex justify-between py-1">
               <span className="text-slate-500 font-medium">🏠 Booth:</span>
-              <span className="font-extrabold text-blue-700">{profile.booth} ({profile.boothTeamSize || 18} Vol.)</span>
+              <span className="font-extrabold text-blue-700">
+                {safeProfile.booth || 'Not assigned'}{safeProfile.boothTeamSize ? ` (${safeProfile.boothTeamSize} Vol.)` : ''}
+              </span>
             </div>
           </div>
         </div>

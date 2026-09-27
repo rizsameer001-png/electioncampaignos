@@ -39,19 +39,19 @@ export const VolunteerOverviewTab = ({
   onOpenSurveyModal,
   onOpenCandidateModal
 }) => {
-  // Count stats
-  const totalTasks = 8; // Prescribed summary: 8 Assigned • 3 Pending
-  const pendingTasks = tasks.filter((t) => t.status === 'Pending').length || 3;
+  // Real Count stats directly from props
+  const totalTasks = (tasks || []).length;
+  const pendingTasks = (tasks || []).filter((t) => t.status === 'Pending' || t.status === 'In Progress').length;
   
-  const totalSurveys = 12; // Prescribed summary: 12 Assigned • 7 Completed
-  const completedSurveys = surveys.reduce((acc, s) => acc + (s.completedCount || 0), 0) || 7;
+  const totalSurveys = (surveys || []).length;
+  const completedSurveys = (surveys || []).reduce((acc, s) => acc + (s.completedCount || (s.status === 'Completed' ? 1 : 0)), 0);
 
-  const upcomingEventsCount = events.length || 2;
-  const totalReports = reports.length || 4;
-  const resolvedReports = reports.filter((r) => r.status === 'Resolved').length || 2;
+  const upcomingEventsCount = (events || []).length;
+  const totalReports = (reports || []).length;
+  const resolvedReports = (reports || []).filter((r) => r.status === 'Resolved').length;
 
   // Filter today's primary tasks
-  const todayTasksList = tasks.slice(0, 3);
+  const todayTasksList = (tasks || []).slice(0, 3);
 
   return (
     <div className="space-y-6">
@@ -80,9 +80,9 @@ export const VolunteerOverviewTab = ({
           </div>
           <div className="mt-3">
             <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">My Tasks</h4>
-            <p className="text-xl font-black text-slate-900 mt-0.5">8 Assigned</p>
+            <p className="text-xl font-black text-slate-900 mt-0.5">{totalTasks} Assigned</p>
             <p className="text-[11px] font-bold text-rose-600 mt-0.5">
-              3 Pending
+              {pendingTasks} Pending
             </p>
           </div>
         </div>
@@ -102,7 +102,7 @@ export const VolunteerOverviewTab = ({
           </div>
           <div className="mt-3">
             <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">My Surveys</h4>
-            <p className="text-xl font-black text-slate-900 mt-0.5">12 Assigned</p>
+            <p className="text-xl font-black text-slate-900 mt-0.5">{totalSurveys} Assigned</p>
             <p className="text-[11px] font-bold text-emerald-600 mt-0.5">
               {completedSurveys} Completed
             </p>
@@ -126,7 +126,7 @@ export const VolunteerOverviewTab = ({
             <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">My Events</h4>
             <p className="text-xl font-black text-slate-900 mt-0.5">{upcomingEventsCount} Upcoming</p>
             <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
-              Next: 22 Aug (5 PM)
+              {events && events.length > 0 ? `Next: ${events[0].date}` : 'None scheduled'}
             </p>
           </div>
         </div>
@@ -146,10 +146,10 @@ export const VolunteerOverviewTab = ({
           </div>
           <div className="mt-3">
             <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">My Booth</h4>
-            <p className="text-xl font-black text-slate-900 mt-0.5">Booth 128</p>
+            <p className="text-xl font-black text-slate-900 mt-0.5">{profile?.boothNumber && profile.boothNumber !== 'Not assigned' ? `Booth #${profile.boothNumber}` : (profile?.booth && profile.booth !== 'Not assigned' ? profile.booth : 'Not assigned')}</p>
             <p className="text-[11px] font-bold text-emerald-600 mt-0.5 flex items-center space-x-1">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span>Active (18 Vol.)</span>
+              <span>Active ({booth?.assignedVolunteers || profile?.boothTeamSize || 0} Vol.)</span>
             </p>
           </div>
         </div>
@@ -179,10 +179,10 @@ export const VolunteerOverviewTab = ({
 
       {/* 3. REAL-TIME GPS TRACKING STATUS DISPLAY & MAP */}
       <VolunteerGpsStatusMap
-        volunteerName={profile?.name || 'Rahul Kumar'}
-        boothName={profile?.booth || 'Booth 128 (Govt Boys Sr Sec School)'}
-        wardName={profile?.ward || 'Ward 188 (Zakir Nagar / Jamia)'}
-        constituency={profile?.constituency || 'Okhla Assembly Constituency'}
+        volunteerName={profile?.name || 'Volunteer'}
+        boothName={profile?.booth || booth?.name || 'Booth Assigned'}
+        wardName={profile?.ward || booth?.area || 'Ward Assigned'}
+        constituency={profile?.constituency || 'Constituency HQ'}
         onLogActivityClick={() => onNavigateTab('activity')}
       />
 
@@ -401,8 +401,8 @@ export const VolunteerOverviewTab = ({
 
             <div className="space-y-2 text-xs">
               <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                <span className="text-sm font-black text-slate-900 block">Booth 128</span>
-                <span className="text-slate-500">Area: {booth.area || 'Ward 42'}</span>
+                <span className="text-sm font-black text-slate-900 block">{profile?.booth || booth.name || 'My Booth'}</span>
+                <span className="text-slate-500">Area: {profile?.ward || booth.area || 'Assigned Territory'}</span>
               </div>
 
               <div className="grid grid-cols-2 gap-2 text-xs">

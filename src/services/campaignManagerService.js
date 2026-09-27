@@ -27,24 +27,26 @@ export function getCampaignManagers() {
   const saved = localStorage.getItem(STORAGE_KEYS.MANAGERS);
   if (saved) {
     try {
-      return JSON.parse(saved);
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
     } catch (e) {
       console.error('Error parsing stored campaign managers:', e);
     }
   }
-  localStorage.setItem(STORAGE_KEYS.MANAGERS, JSON.stringify(CAMPAIGN_MANAGERS_PRESETS));
-  return CAMPAIGN_MANAGERS_PRESETS;
+  return [];
 }
 
 // Save Campaign Managers
 export function saveCampaignManagers(managers) {
-  localStorage.setItem(STORAGE_KEYS.MANAGERS, JSON.stringify(managers));
+  if (Array.isArray(managers)) {
+    localStorage.setItem(STORAGE_KEYS.MANAGERS, JSON.stringify(managers));
+  }
 }
 
 // Get single Campaign Manager by ID
 export function getCampaignManagerById(managerId) {
   const managers = getCampaignManagers();
-  return managers.find((m) => m.id === managerId) || managers[0];
+  return managers.find((m) => m.id === managerId) || null;
 }
 
 // Get all assignments for a manager
@@ -126,12 +128,101 @@ export function createScopedTask(taskData) {
 }
 
 // Get Hierarchy Tree for an assignment
-export function getHierarchyTree(assignmentId) {
-  if (HIERARCHY_TREES[assignmentId]) {
-    return HIERARCHY_TREES[assignmentId];
+export function getHierarchyTree(assignmentId, assignment = null, team = []) {
+  if (!assignment) return null;
+
+  const count = (team && team.length) || Number(assignment.teamCount) || 0;
+
+  // Group actual database team members into operational wings
+  const managers = (team || []).filter((m) => m.role === 'campaign_manager');
+  const coordinators = (team || []).filter((m) => m.role === 'coordinator' || m.designation?.toLowerCase().includes('coordinator'));
+  const volunteers = (team || []).filter((m) => m.role === 'volunteer' || (!m.role?.includes('manager') && !m.role?.includes('coordinator')));
+
+  const children = [];
+
+  if (managers.length > 0) {
+    children.push({
+      id: 'branch-managers',
+      name: 'Operations Management Wing',
+      role: 'Campaign Manager',
+      designation: 'Operations Management',
+      scope: assignment.constituencyName || 'Constituency Scope',
+      teamCount: managers.length,
+      progress: 80,
+      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
+      children: managers.slice(0, 10).map((m) => ({
+        id: m.id || m.member_id,
+        name: m.name,
+        role: m.role || 'Campaign Manager',
+        designation: m.designation || 'Campaign Lead',
+        scope: m.ward || m.assigned_scope || 'Constituency',
+        teamCount: 1,
+        progress: 75,
+        avatar: m.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
+        children: []
+      }))
+    });
   }
-  // Fallback to default tree structure adapted to assignment
-  return HIERARCHY_TREES['asg-ls-01'];
+
+  if (coordinators.length > 0) {
+    children.push({
+      id: 'branch-coordinators',
+      name: 'Zonal & Sector Coordinators',
+      role: 'Coordinator',
+      designation: 'Field Coordinators',
+      scope: `${assignment.constituencyName || 'Constituency'} Wards`,
+      teamCount: coordinators.length,
+      progress: 65,
+      avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80',
+      children: coordinators.slice(0, 10).map((m) => ({
+        id: m.id || m.member_id,
+        name: m.name,
+        role: m.role || 'Coordinator',
+        designation: m.designation || 'Zonal Lead',
+        scope: m.ward || m.assigned_scope || 'Ward Segment',
+        teamCount: 1,
+        progress: 60,
+        avatar: m.avatar || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80',
+        children: []
+      }))
+    });
+  }
+
+  if (volunteers.length > 0) {
+    children.push({
+      id: 'branch-volunteers',
+      name: 'Ground Volunteers & Canvassers',
+      role: 'Volunteer',
+      designation: 'Booth Field Volunteers',
+      scope: 'Booth Level Micro-Targeting',
+      teamCount: volunteers.length,
+      progress: 50,
+      avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&auto=format&fit=crop&q=80',
+      children: volunteers.slice(0, 10).map((m) => ({
+        id: m.id || m.member_id,
+        name: m.name,
+        role: m.role || 'Volunteer',
+        designation: m.designation || 'Canvasser',
+        scope: m.ward || m.assigned_scope || 'Booth',
+        teamCount: 1,
+        progress: 45,
+        avatar: m.avatar || 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&auto=format&fit=crop&q=80',
+        children: []
+      }))
+    });
+  }
+
+  return {
+    id: `root-${assignment.id || assignmentId}`,
+    name: assignment.managerName || assignment.title || 'Campaign Manager',
+    role: 'Campaign Manager',
+    designation: assignment.designation || 'Campaign Lead',
+    scope: `${assignment.constituencyName || 'Constituency Scope'} (Apex Authority)`,
+    teamCount: count,
+    progress: 75,
+    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
+    children: children
+  };
 }
 
 // Create a new Candidate -> Campaign Manager Assignment
@@ -317,10 +408,32 @@ export function updateCampaignManagerPhoto(managerId, photoUrl) {
   return updated.find((m) => m.id === managerId);
 }
 
+// Fetch Authoritative Authenticated Campaign Manager Profile & Scope from API
+export async function fetchCurrentCampaignManager() {
+  try {
+    const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token');
+    const res = await fetch('/api/campaign-managers/me', {
+      headers: {
+        'Accept': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      }
+    });
+    if (res.ok) {
+      const json = await res.json();
+      if (json.success) {
+        return json;
+      }
+    }
+  } catch (err) {
+    console.warn('[CampaignManagerService] Error fetching current manager from /me API:', err.message);
+  }
+  return null;
+}
+
 // Fetch Campaign Managers from Live PostgreSQL API
 export async function fetchCampaignManagersFromAPI() {
   try {
-    const token = localStorage.getItem('auth_token') || localStorage.getItem('token');
+    const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token');
     const res = await fetch('/api/campaign-managers', {
       headers: {
         'Accept': 'application/json',
@@ -337,13 +450,13 @@ export async function fetchCampaignManagersFromAPI() {
   } catch (err) {
     console.warn('[CampaignManagerService] Error fetching from API:', err.message);
   }
-  return getCampaignManagers();
+  return [];
 }
 
 // Fetch Scoped Team from Live PostgreSQL API
 export async function fetchScopedTeamFromAPI(candidateId) {
   try {
-    const token = localStorage.getItem('auth_token') || localStorage.getItem('token');
+    const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token');
     const candId = candidateId || 'usr-cand-1787300039192';
     const res = await fetch(`/api/campaign/team/${candId}`, {
       headers: {
@@ -365,5 +478,51 @@ export async function fetchScopedTeamFromAPI(candidateId) {
     console.warn('[CampaignManagerService] Error fetching team from API:', err.message);
   }
   return getScopedTeam();
+}
+
+// Fetch scoped teams by assignmentId
+export async function fetchScopedTeamsFromAPI(assignmentId) {
+  try {
+    const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token');
+    const url = assignmentId ? `/api/campaign-managers/scoped-teams?assignmentId=${assignmentId}` : '/api/campaign-managers/scoped-teams';
+    const res = await fetch(url, {
+      headers: {
+        'Accept': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      }
+    });
+    if (res.ok) {
+      const json = await res.json();
+      if (json.success && Array.isArray(json.data)) {
+        return json.data;
+      }
+    }
+  } catch (err) {
+    console.warn('[CampaignManagerService] Error fetching scoped teams from API:', err.message);
+  }
+  return [];
+}
+
+// Fetch scoped tasks by assignmentId
+export async function fetchScopedTasksFromAPI(assignmentId) {
+  try {
+    const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token');
+    const url = assignmentId ? `/api/campaign-managers/scoped-tasks?assignmentId=${assignmentId}` : '/api/campaign-managers/scoped-tasks';
+    const res = await fetch(url, {
+      headers: {
+        'Accept': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      }
+    });
+    if (res.ok) {
+      const json = await res.json();
+      if (json.success && Array.isArray(json.data)) {
+        return json.data;
+      }
+    }
+  } catch (err) {
+    console.warn('[CampaignManagerService] Error fetching scoped tasks from API:', err.message);
+  }
+  return [];
 }
 

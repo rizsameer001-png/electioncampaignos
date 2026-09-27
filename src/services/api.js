@@ -586,6 +586,28 @@ export async function updateCandidateSymbolApi(payload) {
   return data;
 }
 
+export async function getVolunteerDashboardDataApi() {
+  const token = localStorage.getItem('campaign_os_token') ||
+    localStorage.getItem('auth_token') ||
+    localStorage.getItem('token') ||
+    localStorage.getItem('campaign_os_auth_token') ||
+    '';
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  const res = await fetch('/api/volunteer/dashboard-data', {
+    method: 'GET',
+    headers
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || 'Failed to fetch volunteer dashboard data from backend');
+  }
+  return data.data;
+}
+
+
 
 
 

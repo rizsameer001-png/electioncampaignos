@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useSearch } from '../../context/SearchContext.jsx';
-import { searchGlobal, highlightMatch } from '../../services/globalSearchService.js';
 import {
   Search,
   X,
@@ -29,7 +28,8 @@ import {
   Settings,
   Flag,
   CheckSquare,
-  AlertTriangle
+  AlertTriangle,
+  Loader2
 } from 'lucide-react';
 
 const ICON_MAP = {
@@ -74,6 +74,76 @@ export const GlobalSearchModal = ({ onNavigateGlobal }) => {
   const inputRef = useRef(null);
   const resultsContainerRef = useRef(null);
 
+  // Dynamic API and debouncing states
+  const [dbResults, setDbResults] = useState({
+    modules: [],
+    tabs: [],
+    personnel: [],
+    data: [],
+    tasks: []
+  });
+  const [loading, setLoading] = useState(false);
+  const [debouncedQuery, setDebouncedQuery] = useState(searchQuery);
+
+  // Debounce the query input changes
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedQuery(searchQuery);
+    }, 250);
+    return () => clearTimeout(handler);
+  }, [searchQuery]);
+
+  // Fetch from dynamic PostgreSQL API endpoint
+  useEffect(() => {
+    let active = true;
+
+    async function fetchResults() {
+      if (!isSearchOpen) return;
+      setLoading(true);
+      try {
+        const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token') || '';
+        const categoryMap = {
+          all: 'all',
+          modules: 'modules',
+          tabs: 'tabs',
+          personnel: 'personnel',
+          data: 'data',
+          tasks: 'tasks'
+        };
+        const fetchCat = categoryMap[activeCategory] || 'all';
+        const url = `/api/search/global?q=${encodeURIComponent(debouncedQuery)}&category=${fetchCat}`;
+
+        const res = await fetch(url, {
+          headers: {
+            'Authorization': token ? `Bearer ${token}` : '',
+            'Content-Type': 'application/json'
+          }
+        });
+        if (!res.ok) throw new Error('Search API failed');
+        const json = await res.json();
+        if (json.success && active) {
+          setDbResults({
+            modules: json.modules || [],
+            tabs: json.tabs || [],
+            personnel: json.personnel || [],
+            data: json.data || [],
+            tasks: json.tasks || []
+          });
+        }
+      } catch (err) {
+        console.error('Error fetching global search results:', err);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    fetchResults();
+
+    return () => {
+      active = false;
+    };
+  }, [debouncedQuery, activeCategory, isSearchOpen]);
+
   // Auto-focus input when modal opens
   useEffect(() => {
     if (isSearchOpen) {
@@ -93,8 +163,27 @@ export const GlobalSearchModal = ({ onNavigateGlobal }) => {
 
   if (!isSearchOpen) return null;
 
-  const searchResults = searchGlobal(searchQuery, { category: activeCategory });
-  const allDisplayItems = searchResults.allResults || [];
+  // Assemble dynamic display list based on active category
+  let allDisplayItems = [];
+  if (activeCategory === 'all') {
+    allDisplayItems = [
+      ...dbResults.modules,
+      ...dbResults.tabs,
+      ...dbResults.personnel,
+      ...dbResults.data,
+      ...dbResults.tasks
+    ];
+  } else if (activeCategory === 'modules') {
+    allDisplayItems = dbResults.modules;
+  } else if (activeCategory === 'tabs') {
+    allDisplayItems = dbResults.tabs;
+  } else if (activeCategory === 'personnel') {
+    allDisplayItems = dbResults.personnel;
+  } else if (activeCategory === 'data') {
+    allDisplayItems = dbResults.data;
+  } else if (activeCategory === 'tasks') {
+    allDisplayItems = dbResults.tasks;
+  }
 
   const handleSelectItem = (item) => {
     if (searchQuery.trim()) {
@@ -103,6 +192,10 @@ export const GlobalSearchModal = ({ onNavigateGlobal }) => {
     closeSearch();
 
     if (item.type === 'module') {
+      if (onNavigateGlobal) {
+        onNavigateGlobal(item.viewId);
+      }
+    } else if (item.type === 'tab') {
       if (onNavigateGlobal) {
         onNavigateGlobal(item.viewId);
       }
@@ -137,11 +230,12 @@ export const GlobalSearchModal = ({ onNavigateGlobal }) => {
   };
 
   const categories = [
-    { id: 'all', label: 'All Results', count: (searchResults.modules.length + searchResults.personnel.length + searchResults.data.length + searchResults.tasks.length) },
-    { id: 'modules', label: 'Modules & Tools', count: searchResults.modules.length, icon: Layers },
-    { id: 'personnel', label: 'Managers & Team', count: searchResults.personnel.length, icon: Users },
-    { id: 'data', label: 'Data & Constituencies', count: searchResults.data.length, icon: Database },
-    { id: 'tasks', label: 'Tasks & Operations', count: searchResults.tasks.length, icon: ListTodo }
+    { id: 'all', label: 'All Results', count: (dbResults.modules.length + dbResults.tabs.length + dbResults.personnel.length + dbResults.data.length + dbResults.tasks.length) },
+    { id: 'modules', label: 'Modules & Tools', count: dbResults.modules.length, icon: Layers },
+    { id: 'tabs', label: 'Navigation Tabs', count: dbResults.tabs.length, icon: ChevronRight },
+    { id: 'personnel', label: 'Managers & Team', count: dbResults.personnel.length, icon: Users },
+    { id: 'data', label: 'Data & Constituencies', count: dbResults.data.length, icon: Database },
+    { id: 'tasks', label: 'Tasks & Operations', count: dbResults.tasks.length, icon: ListTodo }
   ];
 
   return (
@@ -157,7 +251,11 @@ export const GlobalSearchModal = ({ onNavigateGlobal }) => {
         {/* Top Search Input Bar */}
         <div className="p-3 sm:p-4 border-b border-slate-200 bg-slate-50/70 flex items-center space-x-3">
           <div className="p-2 bg-blue-600 text-white rounded-xl shadow-xs">
-            <Search className="w-5 h-5" />
+            {loading ? (
+              <Loader2 className="w-5 h-5 animate-spin" />
+            ) : (
+              <Search className="w-5 h-5" />
+            )}
           </div>
 
           <div className="flex-1 relative">
@@ -169,14 +267,18 @@ export const GlobalSearchModal = ({ onNavigateGlobal }) => {
               placeholder="Search all modules, managers, booths, tasks, constituencies, data..."
               className="w-full bg-transparent text-slate-900 font-semibold text-sm sm:text-base placeholder:text-slate-400 outline-hidden pr-8"
             />
-            {searchQuery && (
+            {loading ? (
+              <div className="absolute right-0 top-1/2 -translate-y-1/2">
+                <Loader2 className="w-4 h-4 text-blue-600 animate-spin" />
+              </div>
+            ) : searchQuery ? (
               <button
                 onClick={() => setSearchQuery('')}
                 className="absolute right-0 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 rounded-full"
               >
                 <X className="w-4 h-4" />
               </button>
-            )}
+            ) : null}
           </div>
 
           <div className="hidden sm:flex items-center space-x-1 px-2 py-1 bg-slate-200/80 rounded-lg text-[11px] font-bold text-slate-600">
@@ -255,7 +357,7 @@ export const GlobalSearchModal = ({ onNavigateGlobal }) => {
                   Quick Access Modules
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {searchResults.modules.slice(0, 4).map((mod, idx) => {
+                  {dbResults.modules.slice(0, 4).map((mod, idx) => {
                     const IconComp = ICON_MAP[mod.iconName] || Layers;
                     return (
                       <div
@@ -298,7 +400,15 @@ export const GlobalSearchModal = ({ onNavigateGlobal }) => {
             <div className="space-y-2">
               {allDisplayItems.map((item, index) => {
                 const isSelected = index === selectedIndex;
-                const IconComp = item.iconName ? ICON_MAP[item.iconName] || Layers : item.type === 'personnel' ? Users : item.type === 'electoral_data' ? Database : ListTodo;
+                const IconComp = item.iconName
+                  ? (ICON_MAP[item.iconName] || Layers)
+                  : item.type === 'tab'
+                  ? ChevronRight
+                  : item.type === 'personnel'
+                  ? Users
+                  : item.type === 'electoral_data'
+                  ? Database
+                  : ListTodo;
 
                 return (
                   <div
@@ -324,10 +434,12 @@ export const GlobalSearchModal = ({ onNavigateGlobal }) => {
                           className={`p-2.5 rounded-xl shrink-0 mt-0.5 ${
                             item.type === 'module'
                               ? 'bg-blue-100 text-blue-700'
+                              : item.type === 'tab'
+                              ? 'bg-amber-100 text-amber-700'
                               : item.type === 'personnel'
                               ? 'bg-emerald-100 text-emerald-700'
                               : item.type === 'electoral_data'
-                              ? 'bg-amber-100 text-amber-700'
+                              ? 'bg-cyan-100 text-cyan-700'
                               : 'bg-purple-100 text-purple-700'
                           }`}
                         >
@@ -344,10 +456,12 @@ export const GlobalSearchModal = ({ onNavigateGlobal }) => {
                             className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider ${
                               item.type === 'module'
                                 ? 'bg-blue-100 text-blue-800'
+                                : item.type === 'tab'
+                                ? 'bg-amber-100 text-amber-800'
                                 : item.type === 'personnel'
                                 ? 'bg-emerald-100 text-emerald-800'
                                 : item.type === 'electoral_data'
-                                ? 'bg-amber-100 text-amber-800'
+                                ? 'bg-cyan-100 text-cyan-800'
                                 : 'bg-purple-100 text-purple-800'
                             }`}
                           >
@@ -410,6 +524,8 @@ export const GlobalSearchModal = ({ onNavigateGlobal }) => {
                         <span>
                           {item.type === 'module'
                             ? 'Open'
+                            : item.type === 'tab'
+                            ? 'Switch Tab'
                             : item.type === 'personnel'
                             ? 'View Profile'
                             : item.type === 'electoral_data'

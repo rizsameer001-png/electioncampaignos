@@ -141,7 +141,7 @@ export const evaluateVolunteerBattery = (volunteer) => {
   const name = volunteer.name || `Volunteer (${volId})`;
   const phone = volunteer.phone || '+91 98765 43210';
   const booth = volunteer.assignedBooth || volunteer.assigned_booth || volunteer.assigned_booth_id || 'Booth #42';
-  const ward = volunteer.wardName || volunteer.ward_name || 'Varanasi Ward';
+  const ward = volunteer.wardName || volunteer.ward_name || 'Assigned Ward';
   const isCharging = !!volunteer.isCharging || !!volunteer.is_charging;
 
   // Trigger alert if below 15% and not actively charging above threshold

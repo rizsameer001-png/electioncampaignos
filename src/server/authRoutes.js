@@ -43,6 +43,117 @@ function validatePasswordComplexity(pass) {
   return regex.test(pass);
 }
 
+// Helper to authoritatively resolve candidate properties (party, constituency, state, election type) from the database reference tables
+async function resolveCandidateProperties(user, pool) {
+  if (!user || user.role !== 'candidate' || !pool) return user;
+  try {
+    const [typesRes, partiesRes, statesRes, pcsRes, acsRes, wardsRes] = await Promise.all([
+      pool.query('SELECT id, code, name, label, full_name FROM electoral_election_types;').catch(() => ({ rows: [] })),
+      pool.query('SELECT id, party_code, name, abbr, symbol_name, symbol_url FROM political_parties;').catch(() => ({ rows: [] })),
+      pool.query('SELECT id, state_code, name FROM electoral_states;').catch(() => ({ rows: [] })),
+      pool.query('SELECT id, name, state_id FROM electoral_pcs;').catch(() => ({ rows: [] })),
+      pool.query('SELECT id, name, state_id, pc_id FROM electoral_acs;').catch(() => ({ rows: [] })),
+      pool.query('SELECT id, name, ac_id FROM electoral_wards;').catch(() => ({ rows: [] }))
+    ]);
+
+    const electionTypes = typesRes.rows || [];
+    const partiesList = partiesRes.rows || [];
+    const statesList = statesRes.rows || [];
+    const pcsList = pcsRes.rows || [];
+    const acsList = acsRes.rows || [];
+    const wardsList = wardsRes.rows || [];
+
+    // Match election type
+    const et = String(user.electionType || user.election_type || 'assembly').toLowerCase();
+    const matchedType = electionTypes.find(t => {
+      const code = String(t.code || '').toLowerCase();
+      const name = String(t.name || '').toLowerCase();
+      const id = String(t.id || '').toLowerCase();
+      const label = String(t.label || '').toLowerCase();
+      return et === code || et === name || et === id || et === label ||
+             (et.includes('parliament') && code === 'lok_sabha') ||
+             (et.includes('lok') && code === 'lok_sabha') ||
+             (et.includes('assembly') && code === 'vidhan_sabha') ||
+             (et.includes('vidhan') && code === 'vidhan_sabha') ||
+             (et.includes('municipal') && code === 'municipal') ||
+             (et.includes('ward') && code === 'municipal') ||
+             (et.includes('panchayat') && code === 'panchayat');
+    });
+    const electionTypeName = matchedType ? matchedType.label : 'Vidhan Sabha (Assembly)';
+
+    // Match state
+    const rawState = String(user.state || user.state_id || '').trim();
+    const matchedState = statesList.find(s => {
+      const sId = String(s.id);
+      const sCode = String(s.state_code || '').toLowerCase();
+      const sName = String(s.name || '').toLowerCase();
+      return rawState === sId || rawState.toLowerCase() === sCode || rawState.toLowerCase() === sName || rawState.toLowerCase().includes(sName);
+    });
+    const stateName = matchedState ? matchedState.name : (user.state || 'Uttar Pradesh');
+
+    // Match party
+    const rawParty = String(user.party || user.party_affiliation || '').trim();
+    const matchedParty = partiesList.find(p => {
+      const pId = String(p.id);
+      const pCode = String(p.party_code || '').toLowerCase();
+      const pName = String(p.name || '').toLowerCase();
+      const pAbbr = String(p.abbr || '').toLowerCase();
+      return rawParty === pId || rawParty.toLowerCase() === pCode || rawParty.toLowerCase() === pName || rawParty.toLowerCase() === pAbbr ||
+             rawParty.toLowerCase().includes(pCode) || rawParty.toLowerCase().includes(pAbbr);
+    });
+    const partyName = matchedParty ? matchedParty.name : (user.party || user.party_affiliation || 'Independent');
+    const symbolUrl = matchedParty ? matchedParty.symbol_url : (user.symbol_url || user.symbolUrl || '');
+    const symbolName = matchedParty ? matchedParty.symbol_name : (user.symbol_name || user.symbol || '');
+
+    // Match constituency
+    const rawConst = String(user.constituency_name || user.constituency || '').trim();
+    let matchedConst = null;
+    const isLokSabha = String(matchedType?.code || '').toLowerCase() === 'lok_sabha';
+    const isVidhanSabha = String(matchedType?.code || '').toLowerCase() === 'vidhan_sabha';
+    const isMunicipal = String(matchedType?.code || '').toLowerCase() === 'municipal';
+
+    if (isLokSabha) {
+      matchedConst = pcsList.find(pc => {
+        const pcId = String(pc.id);
+        const pcName = String(pc.name || '').toLowerCase();
+        return rawConst === pcId || rawConst.toLowerCase() === pcName || rawConst.toLowerCase().includes(pcName) || pcName.includes(rawConst.toLowerCase());
+      });
+    } else if (isVidhanSabha) {
+      matchedConst = acsList.find(ac => {
+        const acId = String(ac.id);
+        const acName = String(ac.name || '').toLowerCase();
+        return rawConst === acId || rawConst.toLowerCase() === acName || rawConst.toLowerCase().includes(acName) || acName.includes(rawConst.toLowerCase());
+      });
+    } else if (isMunicipal) {
+      matchedConst = wardsList.find(w => {
+        const wId = String(w.id);
+        const wName = String(w.name || '').toLowerCase();
+        return rawConst === wId || rawConst.toLowerCase() === wName || rawConst.toLowerCase().includes(wName) || wName.includes(rawConst.toLowerCase());
+      });
+    }
+    const constituencyName = matchedConst ? matchedConst.name : (rawConst || 'Prayagraj');
+
+    return {
+      ...user,
+      party: partyName,
+      party_affiliation: partyName,
+      partyName: partyName,
+      constituencyName: constituencyName,
+      constituency: constituencyName,
+      state: stateName,
+      electionType: electionTypeName,
+      symbol_name: symbolName,
+      symbol_url: symbolUrl,
+      symbol: symbolName,
+      symbolName: symbolName,
+      symbolUrl: symbolUrl
+    };
+  } catch (err) {
+    console.warn('Error in resolveCandidateProperties helper:', err.message);
+    return user;
+  }
+}
+
 export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMailTransporter, getCommConfig }) {
   // Ensure DB table for password reset tokens exists if PostgreSQL is attached
   const ensureResetTable = async (pool) => {
@@ -66,6 +177,106 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
     }
   };
 
+  // Ensure all volunteers and team members in PostgreSQL are synchronized to the authoritative users table
+  const ensureUserSync = async (pool) => {
+    if (!pool) return;
+    try {
+      // 1. Sync volunteers to users table
+      await pool.query(`
+        INSERT INTO users (
+          name, email, phone, role, role_id, constituency_name, status, user_code,
+          assigned_candidate_id, assigned_candidate_name, password_hash, created_at, updated_at
+        )
+        SELECT 
+          v.name,
+          LOWER(TRIM(v.email)),
+          v.phone,
+          'volunteer',
+          4,
+          COALESCE(v.constituency_name, v.ward, 'Constituency Scope'),
+          CASE 
+            WHEN LOWER(COALESCE(v.status, 'active')) IN ('active', 'approved', 'verified') THEN 'active'
+            ELSE LOWER(COALESCE(v.status, 'active'))
+          END,
+          v.id,
+          v.candidate_id,
+          v.candidate_name,
+          '$2b$10$7v2oTRDlxrLJN/IknRQEweR25LkLzb3pXHoiPuNXWtJ73ryA7.YJm',
+          COALESCE(v.created_at, NOW()),
+          NOW()
+        FROM volunteers v
+        WHERE v.email IS NOT NULL AND TRIM(v.email) != ''
+          AND NOT EXISTS (
+            SELECT 1 FROM users u WHERE LOWER(TRIM(u.email)) = LOWER(TRIM(v.email))
+          )
+        ON CONFLICT (email) DO NOTHING;
+      `);
+
+      // 2. Sync scoped_team_members to users table
+      await pool.query(`
+        INSERT INTO users (
+          name, email, phone, role, role_id, constituency_name, status, user_code,
+          assigned_candidate_id, assigned_candidate_name, password_hash, created_at, updated_at
+        )
+        SELECT 
+          tm.name,
+          LOWER(TRIM(tm.email)),
+          tm.phone,
+          CASE 
+            WHEN tm.role = 'campaign_manager' THEN 'campaign_manager'
+            ELSE 'volunteer'
+          END,
+          CASE 
+            WHEN tm.role = 'campaign_manager' THEN 2
+            ELSE 4
+          END,
+          COALESCE(tm.ward, tm.assigned_scope, 'Constituency Scope'),
+          CASE 
+            WHEN LOWER(COALESCE(tm.status, 'active')) IN ('active', 'approved', 'verified') THEN 'active'
+            ELSE LOWER(COALESCE(tm.status, 'active'))
+          END,
+          COALESCE(tm.member_id, tm.id),
+          tm.candidate_id,
+          tm.candidate_name,
+          '$2b$10$7v2oTRDlxrLJN/IknRQEweR25LkLzb3pXHoiPuNXWtJ73ryA7.YJm',
+          COALESCE(tm.created_at, NOW()),
+          NOW()
+        FROM scoped_team_members tm
+        WHERE tm.email IS NOT NULL AND TRIM(tm.email) != ''
+          AND NOT EXISTS (
+            SELECT 1 FROM users u WHERE LOWER(TRIM(u.email)) = LOWER(TRIM(tm.email))
+          )
+        ON CONFLICT (email) DO NOTHING;
+      `);
+
+      // 3. Sync candidate approval status and profile details to users table
+      await pool.query(`
+        UPDATE users u
+        SET 
+          status = CASE 
+            WHEN LOWER(COALESCE(c.approval_status, 'approved')) = 'approved' AND LOWER(COALESCE(c.profile_status, 'active')) = 'active' THEN 'active'
+            WHEN LOWER(COALESCE(c.approval_status, '')) = 'rejected' THEN 'rejected'
+            ELSE 'pending_approval'
+          END,
+          constituency_name = COALESCE(NULLIF(u.constituency_name, ''), c.constituency_name),
+          party_affiliation = COALESCE(NULLIF(u.party_affiliation, ''), c.party_name),
+          updated_at = NOW()
+        FROM candidates c
+        WHERE (u.user_code = c.id OR u.user_code = c.candidate_code OR CAST(u.id AS TEXT) = c.user_id)
+          AND u.role = 'candidate';
+      `);
+    } catch (e) {
+      console.warn('User synchronization warning:', e.message);
+    }
+  };
+
+  // Run initialization on startup
+  const initPool = getDbPool ? getDbPool() : null;
+  if (initPool) {
+    ensureResetTable(initPool);
+    ensureUserSync(initPool);
+  }
+
   // --------------------------------------------------------------------------
   // POST /api/auth/login
   // Server-authoritative authentication backed strictly by PostgreSQL users table
@@ -88,15 +299,66 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
     }
 
     try {
-      // 1. Query user from PostgreSQL users table by email or phone
-      const dbRes = await pool.query(
+      // 1. Query user from PostgreSQL users table by normalized email or phone
+      let dbRes = await pool.query(
         `SELECT * FROM users
-         WHERE LOWER(email) = LOWER($1) OR (phone IS NOT NULL AND phone = $1)
+         WHERE LOWER(TRIM(email)) = LOWER($1) OR (phone IS NOT NULL AND phone = $1)
          LIMIT 1;`,
         [cleanEmail]
       );
 
+      // If user not in users table, check volunteers / scoped_team_members and auto-sync
       if (!dbRes.rows || dbRes.rows.length === 0) {
+        const volCheck = await pool.query(
+          `SELECT * FROM volunteers WHERE LOWER(TRIM(email)) = LOWER($1) LIMIT 1;`,
+          [cleanEmail]
+        ).catch(() => ({ rows: [] }));
+
+        if (volCheck.rows && volCheck.rows.length > 0) {
+          const v = volCheck.rows[0];
+          await pool.query(`
+            INSERT INTO users (
+              name, email, phone, role, role_id, constituency_name, status, user_code,
+              assigned_candidate_id, assigned_candidate_name, password_hash, created_at, updated_at
+            ) VALUES (
+              $1, $2, $3, 'volunteer', 4, $4, 'active', $5, $6, $7,
+              '$2b$10$7v2oTRDlxrLJN/IknRQEweR25LkLzb3pXHoiPuNXWtJ73ryA7.YJm', NOW(), NOW()
+            ) ON CONFLICT (email) DO UPDATE SET updated_at = NOW();
+          `, [v.name, cleanEmail, v.phone, v.constituency_name || v.ward || 'Constituency Scope', v.id, v.candidate_id, v.candidate_name]).catch(() => {});
+
+          dbRes = await pool.query(
+            `SELECT * FROM users WHERE LOWER(TRIM(email)) = LOWER($1) LIMIT 1;`,
+            [cleanEmail]
+          );
+        } else {
+          const tmCheck = await pool.query(
+            `SELECT * FROM scoped_team_members WHERE LOWER(TRIM(email)) = LOWER($1) LIMIT 1;`,
+            [cleanEmail]
+          ).catch(() => ({ rows: [] }));
+
+          if (tmCheck.rows && tmCheck.rows.length > 0) {
+            const tm = tmCheck.rows[0];
+            const isManager = tm.role === 'campaign_manager';
+            await pool.query(`
+              INSERT INTO users (
+                name, email, phone, role, role_id, constituency_name, status, user_code,
+                assigned_candidate_id, assigned_candidate_name, password_hash, created_at, updated_at
+              ) VALUES (
+                $1, $2, $3, $4, $5, $6, 'active', $7, $8, $9,
+                '$2b$10$7v2oTRDlxrLJN/IknRQEweR25LkLzb3pXHoiPuNXWtJ73ryA7.YJm', NOW(), NOW()
+              ) ON CONFLICT (email) DO UPDATE SET updated_at = NOW();
+            `, [tm.name, cleanEmail, tm.phone, isManager ? 'campaign_manager' : 'volunteer', isManager ? 2 : 4, tm.ward || tm.assigned_scope || 'Constituency Scope', tm.member_id || tm.id, tm.candidate_id, tm.candidate_name]).catch(() => {});
+
+            dbRes = await pool.query(
+              `SELECT * FROM users WHERE LOWER(TRIM(email)) = LOWER($1) LIMIT 1;`,
+              [cleanEmail]
+            );
+          }
+        }
+      }
+
+      if (!dbRes.rows || dbRes.rows.length === 0) {
+        console.warn(`[AUTH DIAGNOSTIC: USER_NOT_FOUND] Login failed: User not found for email "${cleanEmail}" (requestedRole: "${requestedRole || 'none'}")`);
         return res.status(401).json({
           success: false,
           error: requestedRole === 'candidate'
@@ -105,7 +367,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         });
       }
 
-      const user = dbRes.rows[0];
+      let user = dbRes.rows[0];
 
       // Safely attach candidate profile info if applicable
       if (user.role === 'candidate') {
@@ -123,6 +385,13 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         } catch (_) {
           // Ignore optional candidate profile lookup failures
         }
+
+        // Authoritatively resolve and match election types, states, parties, and constituencies from database reference tables
+        user = await resolveCandidateProperties({
+          ...user,
+          party: user.party_affiliation || user.party,
+          constituency_name: user.cand_constituency_name || user.constituency_name
+        }, pool);
       }
 
       // 2. Enforce Account Status checks - Mandatory SuperAdmin approval for Candidates
@@ -137,6 +406,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       const PENDING_CANDIDATE_MSG = 'Candidate Approval Pending — Your registration is pending Super Admin approval. You will receive an email after approval.';
 
       if (user.role === 'candidate' && isPendingStatus) {
+        console.warn(`[AUTH DIAGNOSTIC: ACCOUNT_INACTIVE] Login rejected: Candidate approval pending for email "${cleanEmail}" (id: ${user.id})`);
         return res.status(200).json({
           success: false,
           error: PENDING_CANDIDATE_MSG,
@@ -144,6 +414,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         });
       }
       if (rawUserStatus === 'rejected') {
+        console.warn(`[AUTH DIAGNOSTIC: ACCOUNT_INACTIVE] Login rejected: Registration rejected for email "${cleanEmail}" (id: ${user.id}, role: "${user.role}")`);
         return res.status(200).json({
           success: false,
           error: 'Your candidate registration was rejected by SuperAdmin HQ. Login access is disabled. Please contact the platform administrator.',
@@ -151,6 +422,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         });
       }
       if (rawUserStatus === 'suspended' || rawUserStatus === 'banned') {
+        console.warn(`[AUTH DIAGNOSTIC: ACCOUNT_INACTIVE] Login rejected: Account suspended for email "${cleanEmail}" (id: ${user.id}, role: "${user.role}")`);
         return res.status(200).json({
           success: false,
           error: 'Account suspended or restricted by platform administrator.',
@@ -158,6 +430,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         });
       }
       if (isPendingStatus) {
+        console.warn(`[AUTH DIAGNOSTIC: ACCOUNT_INACTIVE] Login rejected: Status is pending for email "${cleanEmail}" (id: ${user.id}, role: "${user.role}")`);
         return res.status(200).json({
           success: false,
           error: PENDING_CANDIDATE_MSG,
@@ -165,6 +438,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         });
       }
       if (user.role === 'candidate' && rawUserStatus !== 'active' && rawUserStatus !== 'approved') {
+        console.warn(`[AUTH DIAGNOSTIC: ACCOUNT_INACTIVE] Login rejected: Candidate status "${rawUserStatus}" is not active/approved for email "${cleanEmail}"`);
         return res.status(200).json({
           success: false,
           error: PENDING_CANDIDATE_MSG,
@@ -185,6 +459,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
             const candProfStatus = (candRec.profile_status || '').toLowerCase().trim();
 
             if (candAppStatus === 'rejected' || candProfStatus === 'rejected') {
+              console.warn(`[AUTH DIAGNOSTIC: ACCOUNT_INACTIVE] Candidate table status is rejected for email "${cleanEmail}"`);
               return res.status(200).json({
                 success: false,
                 error: 'Your candidate registration was rejected by SuperAdmin HQ. Login access is disabled.',
@@ -202,6 +477,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
               candProfStatus.includes('pending') ||
               (candAppStatus !== 'approved' && candProfStatus !== 'active')
             ) {
+              console.warn(`[AUTH DIAGNOSTIC: ACCOUNT_INACTIVE] Candidate approval pending in candidates table for email "${cleanEmail}"`);
               return res.status(200).json({
                 success: false,
                 error: PENDING_CANDIDATE_MSG,
@@ -212,7 +488,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         } catch (_) {}
       }
 
-      // 3. Verify Password using bcrypt
+      // 3. Verify Password using bcrypt / PBKDF2 secure comparison
       let passwordMatch = false;
       if (user.password_hash) {
         try {
@@ -233,6 +509,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       }
 
       if (!passwordMatch) {
+        console.warn(`[AUTH DIAGNOSTIC: INVALID_PASSWORD] Password verification failed for email "${cleanEmail}" (id: ${user.id}, role: "${user.role}")`);
         return res.status(401).json({
           success: false,
           error: 'Invalid email or password.'
@@ -241,15 +518,24 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
 
       // 4. Role boundary checks (portal separation)
       if (requestedRole === 'candidate' && user.role !== 'candidate') {
+        console.warn(`[AUTH DIAGNOSTIC: ROLE_NOT_ASSIGNED] Role mismatch: User is "${user.role}", requested "${requestedRole}" for email "${cleanEmail}"`);
         return res.status(403).json({
           success: false,
           error: `Account "${cleanEmail}" is registered as a ${user.role.replace('_', ' ').toUpperCase()}, not a Candidate. Please use the System Login tab.`
         });
       }
       if (requestedRole && requestedRole !== 'candidate' && user.role === 'candidate') {
+        console.warn(`[AUTH DIAGNOSTIC: ROLE_NOT_ASSIGNED] Role mismatch: User is "${user.role}", requested "${requestedRole}" for email "${cleanEmail}"`);
         return res.status(403).json({
           success: false,
           error: `Account "${cleanEmail}" is registered as a Candidate. Please use the Candidate Portal tab to sign in.`
+        });
+      }
+      if (requestedRole === 'volunteer' && user.role !== 'volunteer') {
+        console.warn(`[AUTH DIAGNOSTIC: ROLE_NOT_ASSIGNED] Role mismatch: User is "${user.role}", requested "${requestedRole}" for email "${cleanEmail}"`);
+        return res.status(403).json({
+          success: false,
+          error: `Account "${cleanEmail}" is registered as a ${user.role.replace('_', ' ').toUpperCase()}, not a Volunteer.`
         });
       }
 
@@ -259,12 +545,38 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       let candidateName = null;
       let constituencyName = user.constituency_name || null;
       let constituencyId = user.constituency_id ? String(user.constituency_id) : null;
+      let assignedWard = null;
+      let assignedBooth = null;
+      let assignedScope = null;
+      let volunteerDesignation = null;
 
       if (user.role === 'candidate') {
         candidateId = user.cand_profile_id || (user.assigned_candidate_id && user.assigned_candidate_id !== 'none' && user.assigned_candidate_id !== 'self' ? user.assigned_candidate_id : userId);
         candidateName = user.cand_profile_name || user.name;
         constituencyName = user.cand_constituency_name || user.constituency_name || 'Constituency HQ';
         constituencyId = user.cand_constituency_id || constituencyId;
+      } else if (user.role === 'volunteer') {
+        try {
+          const vScoped = await pool.query(
+            `SELECT * FROM scoped_team_members 
+             WHERE LOWER(email) = $1 OR member_id = $2 OR member_id = $3 OR CAST(id AS TEXT) = $2 LIMIT 1;`,
+            [cleanEmail, String(user.id), user.user_code || '']
+          );
+          const vRec = await pool.query(
+            `SELECT * FROM volunteers 
+             WHERE LOWER(email) = $1 OR user_id = $2 OR user_id = $3 OR CAST(id AS TEXT) = $2 LIMIT 1;`,
+            [cleanEmail, String(user.id), user.user_code || '']
+          );
+          const sRow = vScoped.rows[0] || {};
+          const vRow = vRec.rows[0] || {};
+
+          candidateId = user.assigned_candidate_id || sRow.candidate_id || vRow.candidate_id || null;
+          candidateName = user.assigned_candidate_name || sRow.candidate_name || vRow.candidate_name || null;
+          assignedWard = sRow.ward || vRow.ward || (sRow.assigned_scope?.split('•')?.[0]?.trim()) || user.constituency_name || null;
+          assignedBooth = sRow.assigned_booth || vRow.assigned_booth || (sRow.assigned_scope?.split('•')?.[1]?.trim()) || null;
+          assignedScope = sRow.assigned_scope || (assignedWard && assignedBooth ? `${assignedWard} • ${assignedBooth}` : assignedWard || assignedBooth);
+          volunteerDesignation = sRow.designation || vRow.designation || 'Field Volunteer';
+        } catch (_) {}
       } else if (user.assigned_candidate_id && user.assigned_candidate_id !== 'none' && user.assigned_candidate_id !== 'self') {
         candidateId = user.assigned_candidate_id;
         candidateName = user.assigned_candidate_name || null;
@@ -329,6 +641,11 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         email: user.email,
         phone: user.phone || '+91 90000 00000',
         role: user.role,
+        designation: volunteerDesignation || (user.role === 'volunteer' ? 'Field Volunteer' : undefined),
+        ward: assignedWard || undefined,
+        booth: assignedBooth || undefined,
+        assigned_booth: assignedBooth || undefined,
+        assigned_scope: assignedScope || undefined,
         status: user.status || 'active',
         party: user.party_affiliation || (user.is_independent ? 'Independent' : (user.party || 'Independent')),
         party_affiliation: user.party_affiliation,
@@ -394,6 +711,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
 
     const pool = getDbPool ? getDbPool() : null;
     let dbUser = null;
+    let volunteerScope = {};
     if (pool) {
       try {
         const dbRes = await pool.query(
@@ -410,6 +728,38 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         );
         if (dbRes.rows && dbRes.rows.length > 0) {
           dbUser = dbRes.rows[0];
+          if (dbUser && dbUser.role === 'candidate') {
+            dbUser = await resolveCandidateProperties({
+              ...dbUser,
+              party: dbUser.party_affiliation || dbUser.party,
+              constituency_name: dbUser.cand_constituency_name || dbUser.constituency_name
+            }, pool);
+          }
+        }
+
+        const effectiveRole = dbUser ? dbUser.role : user.role;
+        if (effectiveRole === 'volunteer') {
+          const vScoped = await pool.query(
+            `SELECT * FROM scoped_team_members 
+             WHERE LOWER(email) = $1 OR member_id = $2 OR member_id = $3 OR CAST(id AS TEXT) = $2 LIMIT 1;`,
+            [(user.email || '').toLowerCase(), String(user.dbId || user.userId || ''), user.userId || '']
+          );
+          const vRec = await pool.query(
+            `SELECT * FROM volunteers 
+             WHERE LOWER(email) = $1 OR user_id = $2 OR user_id = $3 OR CAST(id AS TEXT) = $2 LIMIT 1;`,
+            [(user.email || '').toLowerCase(), String(user.dbId || user.userId || ''), user.userId || '']
+          );
+          const sRow = vScoped.rows[0] || {};
+          const vRow = vRec.rows[0] || {};
+          volunteerScope = {
+            candidateId: dbUser?.assigned_candidate_id || sRow.candidate_id || vRow.candidate_id || user.candidateId,
+            candidateName: dbUser?.assigned_candidate_name || sRow.candidate_name || vRow.candidate_name || null,
+            ward: sRow.ward || vRow.ward || (sRow.assigned_scope?.split('•')?.[0]?.trim()) || dbUser?.constituency_name || null,
+            booth: sRow.assigned_booth || vRow.assigned_booth || (sRow.assigned_scope?.split('•')?.[1]?.trim()) || null,
+            assigned_booth: sRow.assigned_booth || vRow.assigned_booth || (sRow.assigned_scope?.split('•')?.[1]?.trim()) || null,
+            assigned_scope: sRow.assigned_scope || null,
+            designation: sRow.designation || vRow.designation || 'Field Volunteer'
+          };
         }
       } catch (dbErr) {
         console.warn('Error refreshing user in /api/auth/me:', dbErr.message);
@@ -423,6 +773,11 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       email: dbUser ? dbUser.email : user.email,
       phone: dbUser ? dbUser.phone : (user.phone || '+91 90000 00000'),
       role: dbUser ? dbUser.role : user.role,
+      designation: volunteerScope.designation || (dbUser?.role === 'volunteer' || user.role === 'volunteer' ? 'Field Volunteer' : undefined),
+      ward: volunteerScope.ward || undefined,
+      booth: volunteerScope.booth || undefined,
+      assigned_booth: volunteerScope.assigned_booth || undefined,
+      assigned_scope: volunteerScope.assigned_scope || undefined,
       status: dbUser ? dbUser.status : (user.status || 'active'),
       party: dbUser ? (dbUser.party_affiliation || (dbUser.is_independent ? 'Independent' : (user.party || 'Independent'))) : (user.party || 'Independent'),
       party_affiliation: dbUser ? dbUser.party_affiliation : user.party_affiliation,
@@ -438,8 +793,8 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       constituency: dbUser ? (dbUser.cand_constituency_name || dbUser.constituency_name || user.constituencyName) : user.constituencyName,
       constituencyId: dbUser ? (dbUser.cand_constituency_id || dbUser.constituency_id || user.constituencyId) : user.constituencyId,
       state: dbUser ? dbUser.state : (user.state || 'Uttar Pradesh'),
-      candidateId: user.candidateId,
-      candidateName: user.candidateName || (dbUser ? dbUser.name : user.name),
+      candidateId: volunteerScope.candidateId || user.candidateId,
+      candidateName: volunteerScope.candidateName || user.candidateName || (dbUser?.role === 'candidate' ? dbUser.name : (dbUser?.assigned_candidate_name || user.candidateName)),
       campaignId: user.campaignId,
       permissions: user.permissions || [],
       aiTokensUsed: dbUser ? dbUser.ai_tokens_used : 0
@@ -496,66 +851,68 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
     try {
       let matchedUser = null;
 
-      // 1. Search PostgreSQL database if available
+      // 1. Search PostgreSQL database for user across users, volunteers, scoped_team_members, candidates
       if (pool) {
         try {
-          const dbRes = await pool.query('SELECT * FROM users WHERE LOWER(email) = $1 LIMIT 1;', [cleanEmail]);
+          const dbRes = await pool.query('SELECT * FROM users WHERE LOWER(TRIM(email)) = LOWER($1) LIMIT 1;', [cleanEmail]);
           if (dbRes.rows && dbRes.rows.length > 0) {
             const r = dbRes.rows[0];
             matchedUser = {
               id: r.user_code || `usr_${r.id}`,
               name: r.name || 'User',
               email: r.email,
-              role: r.role || 'candidate',
+              role: r.role || 'volunteer',
               status: r.status || 'active'
             };
           }
 
+          // Check volunteers table if not found in users
+          if (!matchedUser) {
+            const volRes = await pool.query('SELECT * FROM volunteers WHERE LOWER(TRIM(email)) = LOWER($1) LIMIT 1;', [cleanEmail]).catch(() => ({ rows: [] }));
+            if (volRes.rows && volRes.rows.length > 0) {
+              const v = volRes.rows[0];
+              matchedUser = {
+                id: v.id,
+                name: v.name || 'Volunteer',
+                email: v.email,
+                role: 'volunteer',
+                status: v.status || 'active'
+              };
+            }
+          }
+
+          // Check scoped_team_members table if not found
+          if (!matchedUser) {
+            const tmRes = await pool.query('SELECT * FROM scoped_team_members WHERE LOWER(TRIM(email)) = LOWER($1) LIMIT 1;', [cleanEmail]).catch(() => ({ rows: [] }));
+            if (tmRes.rows && tmRes.rows.length > 0) {
+              const tm = tmRes.rows[0];
+              matchedUser = {
+                id: tm.member_id || tm.id,
+                name: tm.name || 'Team Member',
+                email: tm.email,
+                role: tm.role === 'campaign_manager' ? 'campaign_manager' : 'volunteer',
+                status: tm.status || 'active'
+              };
+            }
+          }
+
           // Also check candidates table if not found
           if (!matchedUser) {
-            const candRes = await pool.query('SELECT * FROM candidates WHERE LOWER(email) = $1 LIMIT 1;', [cleanEmail]).catch(() => ({ rows: [] }));
+            const candRes = await pool.query('SELECT * FROM candidates WHERE LOWER(TRIM(email)) = LOWER($1) LIMIT 1;', [cleanEmail]).catch(() => ({ rows: [] }));
             if (candRes.rows && candRes.rows.length > 0) {
               const c = candRes.rows[0];
               matchedUser = {
-                id: c.id,
-                name: c.name || 'Candidate',
+                id: c.candidate_code || c.id,
+                name: c.candidate_name || 'Candidate',
                 email: c.email,
                 role: 'candidate',
-                status: c.status || 'active'
+                status: c.approval_status || 'active'
               };
             }
           }
         } catch (dbErr) {
           console.warn('Postgres query error during forgot-password lookup:', dbErr.message);
         }
-      }
-
-      // 2. Fallback to common mock accounts if not in PostgreSQL
-      if (!matchedUser) {
-        const knownDefaults = [
-          { id: 'usr-cand-aftab', name: 'Aftab Sayyed (A syed)', email: 'aftabsyyed007@gmail.com', role: 'candidate' },
-          { id: 'usr-1', name: 'Dr. Rajesh Sharma', email: 'rajesh.sharma@campaign.in', role: 'candidate' },
-          { id: 'usr-2', name: 'Ananya Verma', email: 'ananya.verma@campaign.in', role: 'candidate' },
-          { id: 'usr-3', name: 'Vikram Malhotra', email: 'vikram.admin@aielection.in', role: 'super_admin' },
-          { id: 'usr-4', name: 'Pooja Hegde', email: 'pooja.admin@campaign.in', role: 'admin' },
-          { id: 'usr-5', name: 'Aarav Patel', email: 'aarav.vns@volunteers.in', role: 'volunteer' },
-          { id: 'usr-6', name: 'Rahul Kumar', email: 'rahul.manager@campaign.in', role: 'campaign_manager' },
-          { id: 'usr-super', name: 'SuperAdmin HQ', email: 'superadmin@aielection.in', role: 'super_admin' },
-          { id: 'usr-admin', name: 'Campaign Admin', email: 'admin@aielection.in', role: 'admin' }
-        ];
-        matchedUser = knownDefaults.find(u => u.email.toLowerCase() === cleanEmail);
-      }
-
-      // Heuristic fallback for demo environment if email has valid format
-      if (!matchedUser && cleanEmail.includes('@')) {
-        const role = cleanEmail.includes('super') ? 'super_admin' : cleanEmail.includes('admin') ? 'admin' : cleanEmail.includes('vol') ? 'volunteer' : cleanEmail.includes('manager') ? 'campaign_manager' : 'candidate';
-        matchedUser = {
-          id: `usr-${Date.now()}`,
-          name: cleanEmail.split('@')[0].replace('.', ' ').toUpperCase(),
-          email: cleanEmail,
-          role: portalType || role,
-          status: 'active'
-        };
       }
 
       // If user matched (or simulated), create a single-use cryptographically secure reset token
@@ -1028,15 +1385,52 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
     // Update password in PostgreSQL
     if (pool) {
       try {
-        // Try updating in users table
-        await pool.query(
-          `UPDATE users SET password_hash = $1, updated_at = NOW() WHERE LOWER(email) = LOWER($2);`,
+        const updateRes = await pool.query(
+          `UPDATE users SET password_hash = $1, updated_at = NOW() WHERE LOWER(TRIM(email)) = LOWER(TRIM($2));`,
           [passwordHash, record.email]
-        ).catch(() => {});
+        ).catch(() => ({ rowCount: 0 }));
+
+        // If user not in users table yet, sync from volunteers or scoped_team_members
+        if (!updateRes || updateRes.rowCount === 0) {
+          const volCheck = await pool.query(
+            `SELECT * FROM volunteers WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) LIMIT 1;`,
+            [record.email]
+          ).catch(() => ({ rows: [] }));
+
+          if (volCheck.rows && volCheck.rows.length > 0) {
+            const v = volCheck.rows[0];
+            await pool.query(`
+              INSERT INTO users (
+                name, email, phone, role, role_id, constituency_name, status, user_code,
+                assigned_candidate_id, assigned_candidate_name, password_hash, created_at, updated_at
+              ) VALUES (
+                $1, $2, $3, 'volunteer', 4, $4, 'active', $5, $6, $7, $8, NOW(), NOW()
+              ) ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, updated_at = NOW();
+            `, [v.name, record.email.toLowerCase().trim(), v.phone, v.constituency_name || v.ward || 'Constituency Scope', v.id, v.candidate_id, v.candidate_name, passwordHash]).catch(() => {});
+          } else {
+            const tmCheck = await pool.query(
+              `SELECT * FROM scoped_team_members WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) LIMIT 1;`,
+              [record.email]
+            ).catch(() => ({ rows: [] }));
+
+            if (tmCheck.rows && tmCheck.rows.length > 0) {
+              const tm = tmCheck.rows[0];
+              const isManager = tm.role === 'campaign_manager';
+              await pool.query(`
+                INSERT INTO users (
+                  name, email, phone, role, role_id, constituency_name, status, user_code,
+                  assigned_candidate_id, assigned_candidate_name, password_hash, created_at, updated_at
+                ) VALUES (
+                  $1, $2, $3, $4, $5, $6, 'active', $7, $8, $9, $10, NOW(), NOW()
+                ) ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, updated_at = NOW();
+              `, [tm.name, record.email.toLowerCase().trim(), tm.phone, isManager ? 'campaign_manager' : 'volunteer', isManager ? 2 : 4, tm.ward || tm.assigned_scope || 'Constituency Scope', tm.member_id || tm.id, tm.candidate_id, tm.candidate_name, passwordHash]).catch(() => {});
+            }
+          }
+        }
 
         // Try updating in candidates table
         await pool.query(
-          `UPDATE candidates SET password_hash = $1, updated_at = NOW() WHERE LOWER(email) = LOWER($2);`,
+          `UPDATE candidates SET password_hash = $1, updated_at = NOW() WHERE LOWER(TRIM(email)) = LOWER(TRIM($2));`,
           [passwordHash, record.email]
         ).catch(() => {});
 

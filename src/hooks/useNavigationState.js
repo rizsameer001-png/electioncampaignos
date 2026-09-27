@@ -190,14 +190,6 @@ export const DASHBOARD_SECTIONS_CATALOG = {
     icon: Briefcase,
     category: 'Public View',
     description: 'Public-facing candidate portal, manifesto showcase, and volunteer sign-ups.'
-  },
-  'public-services': {
-    id: 'public-services',
-    label: 'Services Catalog',
-    shortLabel: 'Public Services',
-    icon: Shield,
-    category: 'Public View',
-    description: 'Public civic services directory and citizen issue reporting portal.'
   }
 };
 

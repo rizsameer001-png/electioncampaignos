@@ -13,10 +13,12 @@
 import { Router } from 'express';
 import { requireAuth, isSuperAdmin, isOwnCandidate, isOwnConstituency, isOwnCampaign, isCandidateCampaign } from './authMiddleware.js';
 import { realtimeHub, EVENT_TYPES } from './realtimeHub.js';
-import { deriveServerTierAndRole, lookupDesignation, fetchDesignationsFromDb, CANONICAL_DESIGNATIONS } from './cadreDesignationMaster.js';
+import { deriveServerTierAndRole, lookupDesignation, fetchDesignationsFromDb, CANONICAL_DESIGNATIONS, initializeDesignationsTable } from './cadreDesignationMaster.js';
 import { auditVolunteerBatchImport } from './database_monitor.js';
+import { syncAuthoritativeVolunteer } from './volunteerHierarchyAuthority.js';
 
 export function registerCampaignGovernanceRoutes(app, pool) {
+  initializeDesignationsTable(pool).catch(console.warn);
   const router = Router();
 
   const inMemoryTasksMap = new Map();
@@ -32,21 +34,324 @@ export function registerCampaignGovernanceRoutes(app, pool) {
     }
   }
 
-  // Helper to check if an assignment belongs to candidate
+  // Helper to check if an assignment belongs to candidate or campaign manager
   async function isAssignmentOwnedByCandidate(user, assignmentId) {
     if (isSuperAdmin(user)) return true;
-    if (user.role !== 'candidate') return false;
     if (!assignmentId) return true;
 
-    const res = await safeQuery('SELECT candidate_id, constituency_name, constituency_id FROM campaign_manager_assignments WHERE id = $1;', [assignmentId]);
-    if (res.rows.length === 0) return true; // not in DB or demo
+    const res = await safeQuery('SELECT id, manager_id, candidate_id, constituency_name, constituency_id FROM campaign_manager_assignments WHERE id = $1;', [assignmentId]);
+    if (res.rows.length === 0) return false;
     const asg = res.rows[0];
-    return isOwnCandidate(user, asg.candidate_id) || isOwnConstituency(user, asg.constituency_name) || isOwnConstituency(user, asg.constituency_id);
+
+    if (user.role === 'candidate') {
+      return isOwnCandidate(user, asg.candidate_id) || isOwnConstituency(user, asg.constituency_name) || isOwnConstituency(user, asg.constituency_id);
+    }
+
+    if (user.role === 'campaign_manager') {
+      const uEmail = (user.email || '').toLowerCase().trim();
+      const uId = String(user.id || user.dbId || user.userId || '');
+      const uCode = user.userCode || (typeof user.userId === 'string' && user.userId.startsWith('cm-') ? user.userId : null);
+
+      // Direct manager_id match
+      if (asg.manager_id && (asg.manager_id === uId || asg.manager_id === uCode)) {
+        return true;
+      }
+      // Match via campaign_managers table
+      const cmRes = await safeQuery('SELECT id FROM campaign_managers WHERE LOWER(email) = $1 OR CAST(id AS TEXT) = $2 OR CAST(id AS TEXT) = $3 LIMIT 1;', [uEmail, uId, uCode || '']);
+      if (cmRes.rows.length > 0 && cmRes.rows[0].id === asg.manager_id) {
+        return true;
+      }
+      // Match via scoped_team_members table
+      const tmRes = await safeQuery('SELECT assignment_id FROM scoped_team_members WHERE LOWER(email) = $1 OR member_id = $2 OR CAST(id AS TEXT) = $3 LIMIT 1;', [uEmail, uCode || uId, uId]);
+      if (tmRes.rows.length > 0 && tmRes.rows[0].assignment_id === assignmentId) {
+        return true;
+      }
+      return false;
+    }
+
+    return false;
   }
 
   // ==========================================================================
   // 1. CAMPAIGN MANAGERS & ASSIGNMENTS
   // ==========================================================================
+
+  // GET /api/campaign-managers/me
+  // Authoritative runtime resolution: authenticated user_id → users → campaign_manager/scoped_team_member → active assignment → candidate/candidacy → election type → authoritative geography
+  app.get('/api/campaign-managers/me', requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      if (!user) {
+        return res.status(401).json({ success: false, error: 'Unauthorized' });
+      }
+
+      const userId = user.id || user.dbId || user.userId;
+      const userCode = user.userCode || (typeof user.userId === 'string' && user.userId.startsWith('cm-') ? user.userId : null);
+      const email = (user.email || '').toLowerCase().trim();
+
+      // 1. Fetch user from users table (authoritative type-safe lookup by id, user_code, or email)
+      const userRes = await safeQuery(
+        `SELECT id, name, email, phone, role, user_code, assigned_candidate_id, assigned_candidate_name, constituency_name 
+         FROM users 
+         WHERE CAST(id AS TEXT) = $1 OR user_code = $1 OR (user_code IS NOT NULL AND user_code = $2) OR (email IS NOT NULL AND LOWER(email) = $3) 
+         LIMIT 1;`,
+        [String(userId || ''), String(userCode || ''), email]
+      );
+      if (userRes.rows.length === 0) {
+        return res.status(404).json({ success: false, error: 'User record not found' });
+      }
+      const dbUser = userRes.rows[0];
+
+      // 2. Fetch campaign_manager record
+      let cm = null;
+      const cmRes = await safeQuery(
+        'SELECT * FROM campaign_managers WHERE CAST(id AS TEXT) = $1 OR CAST(id AS TEXT) = $2 OR (email IS NOT NULL AND LOWER(email) = $3) LIMIT 1;',
+        [String(dbUser.id), dbUser.user_code || '', email]
+      );
+      if (cmRes.rows.length > 0) {
+        cm = cmRes.rows[0];
+      }
+
+      // 3. Fetch scoped_team_member record if needed
+      let tm = null;
+      const tmRes = await safeQuery(
+        'SELECT * FROM scoped_team_members WHERE (email IS NOT NULL AND LOWER(email) = $1) OR member_id = $2 OR member_id = $3 OR CAST(id AS TEXT) = $4 LIMIT 1;',
+        [email, cm?.id || '', dbUser.user_code || '', String(dbUser.id)]
+      );
+      if (tmRes.rows.length > 0) {
+        tm = tmRes.rows[0];
+      }
+
+      // 4. Fetch assignments from campaign_manager_assignments
+      const managerIds = [cm?.id, dbUser.user_code, tm?.member_id, tm?.id, String(dbUser.id), String(userId)].filter(Boolean);
+      let asgRes = await safeQuery(
+        'SELECT * FROM campaign_manager_assignments WHERE manager_id = ANY($1) AND (is_active = true OR is_active IS NULL OR status = \'active\') ORDER BY created_at DESC;',
+        [managerIds]
+      );
+
+      // If no assignment found by manager_id, check if scoped_team_member has an explicit assignment_id
+      if (asgRes.rows.length === 0 && tm?.assignment_id) {
+        asgRes = await safeQuery(
+          'SELECT * FROM campaign_manager_assignments WHERE id = $1 AND (is_active = true OR is_active IS NULL OR status = \'active\') LIMIT 1;',
+          [tm.assignment_id]
+        );
+      }
+
+      let assignments = [];
+      if (asgRes.rows.length > 0) {
+        assignments = asgRes.rows;
+      } else if (tm && (tm.candidate_id || tm.assigned_scope)) {
+        // Synthesize dynamic assignment from scoped_team_member
+        assignments.push({
+          id: tm.assignment_id || `asg-${tm.id}`,
+          manager_id: cm?.id || tm.member_id || dbUser.user_code,
+          title: `${dbUser.name || cm?.name || tm.name} - ${tm.assigned_scope || 'Campaign Operations'}`,
+          election_type: 'Vidhan Sabha',
+          election_type_name: 'Vidhan Sabha (Assembly MLA)',
+          candidate_id: tm.candidate_id || dbUser.assigned_candidate_id,
+          candidate_name: tm.candidate_name || dbUser.assigned_candidate_name,
+          candidate_party: null,
+          constituency_id: null,
+          constituency_name: tm.assigned_scope || dbUser.constituency_name || 'Constituency Scope',
+          operational_scope: tm.scope_level || 'constituency',
+          operational_scope_label: tm.scope_level || 'Zone',
+          operational_scope_details: tm.assigned_scope || 'Constituency Scope',
+          designation: tm.designation || cm?.primary_designation || 'Campaign Manager',
+          purpose: 'Campaign Management & Field Delegation',
+          booths_count: Number(tm.booths_count) || 0,
+          wards_count: Number(tm.wards_count) || 0,
+          team_count: 0,
+          permissions: tm.permissions || cm?.permissions || [],
+          metrics: {},
+          is_active: true
+        });
+      }
+
+      if (assignments.length === 0) {
+        return res.json({
+          success: true,
+          hasAssignment: false,
+          manager: {
+            id: cm?.id || dbUser.user_code || `cm-${userId}`,
+            name: dbUser.name || cm?.name || 'Campaign Manager',
+            email: dbUser.email || cm?.email,
+            phone: dbUser.phone || cm?.phone,
+            avatar: cm?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(dbUser.name || 'manager')}`,
+            primaryDesignation: cm?.primary_designation || tm?.designation || 'Campaign Manager',
+            status: cm?.status || 'active',
+            assignments: []
+          },
+          activeAssignment: null,
+          allAssignments: []
+        });
+      }
+
+      // Format assignments and hydrate candidate party from candidates / users table
+      const formattedAssignments = await Promise.all(assignments.map(async (asg) => {
+        let party = asg.candidate_party;
+        let candName = asg.candidate_name;
+        let candConst = asg.constituency_name;
+        let electType = asg.election_type || 'Vidhan Sabha';
+        let electTypeName = asg.election_type_name;
+
+        if (asg.candidate_id) {
+          // 1. Check candidate_candidacies table for active or primary candidacy scope (if table exists)
+          const ccCheck = await safeQuery("SELECT to_regclass('public.candidate_candidacies') as tbl;");
+          if (ccCheck.rows[0]?.tbl) {
+            const candidacyRes = await safeQuery(
+              'SELECT * FROM candidate_candidacies WHERE candidate_id = $1 AND (is_active = true OR is_primary = true) ORDER BY is_primary DESC LIMIT 1;',
+              [asg.candidate_id]
+            );
+            if (candidacyRes.rows.length > 0) {
+              const candC = candidacyRes.rows[0];
+              if (candC.constituency_name) candConst = candC.constituency_name;
+              if (candC.election_type) electType = candC.election_type;
+              if (candC.election_type_name) electTypeName = candC.election_type_name;
+            }
+          }
+
+          // 2. Authoritative candidates table lookup
+          const candRes = await safeQuery(
+            'SELECT candidate_name, party_name, constituency_name, election_type FROM candidates WHERE id = $1 OR candidate_code = $1 LIMIT 1;',
+            [asg.candidate_id]
+          );
+          if (candRes.rows.length > 0) {
+            const cr = candRes.rows[0];
+            if (!party && cr.party_name) party = cr.party_name;
+            if (!candName && cr.candidate_name) candName = cr.candidate_name;
+            if (!candConst && cr.constituency_name) candConst = cr.constituency_name;
+            if (cr.election_type) {
+              const crEt = String(cr.election_type).toLowerCase();
+              if (crEt === 'assembly' || crEt === 'vidhan_sabha' || crEt === 'vidhan sabha') {
+                electType = 'Vidhan Sabha';
+                electTypeName = 'Vidhan Sabha (Assembly MLA)';
+              } else if (crEt === 'parliamentary' || crEt === 'lok_sabha' || crEt === 'lok sabha') {
+                electType = 'Lok Sabha';
+                electTypeName = 'Lok Sabha (Parliamentary)';
+              }
+            }
+          }
+
+          // 3. Also check users table if party is still null
+          if (!party) {
+            const candUserRes = await safeQuery(
+              'SELECT party_affiliation, constituency_name FROM users WHERE user_code = $1 OR CAST(id AS TEXT) = $1 LIMIT 1;',
+              [asg.candidate_id]
+            );
+            if (candUserRes.rows.length > 0 && candUserRes.rows[0].party_affiliation) {
+              party = candUserRes.rows[0].party_affiliation;
+            }
+          }
+        }
+
+        if (!electTypeName) {
+          const lowerEt = String(electType || '').toLowerCase();
+          if (lowerEt.includes('vidhan') || lowerEt.includes('assembly') || lowerEt.includes('ac')) {
+            electType = 'Vidhan Sabha';
+            electTypeName = 'Vidhan Sabha (Assembly MLA)';
+          } else if (lowerEt.includes('lok') || lowerEt.includes('parliament') || lowerEt.includes('pc')) {
+            electType = 'Lok Sabha';
+            electTypeName = 'Lok Sabha (Parliamentary)';
+          } else {
+            electTypeName = electType || 'Vidhan Sabha (Assembly MLA)';
+          }
+        }
+
+        // Real counts for this assignment directly from PostgreSQL tables
+        const teamCountRes = await safeQuery(
+          'SELECT COUNT(*) as c FROM scoped_team_members WHERE (assignment_id = $1 OR candidate_id = $2) AND (is_deleted IS NULL OR is_deleted = false);',
+          [asg.id, asg.candidate_id]
+        );
+        const taskCountRes = await safeQuery(
+          'SELECT COUNT(*) as total, COUNT(CASE WHEN LOWER(status) = \'completed\' THEN 1 END) as completed, COUNT(CASE WHEN LOWER(status) != \'completed\' THEN 1 END) as active FROM scoped_tasks WHERE assignment_id = $1 OR candidate_id = $2;',
+          [asg.id, asg.candidate_id]
+        );
+        const boothCountRes = await safeQuery(
+          'SELECT COUNT(DISTINCT NULLIF(TRIM(bth), \'\')) as c FROM (SELECT assigned_booth_id as bth FROM scoped_team_members WHERE (assignment_id = $1 OR candidate_id = $2) UNION SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(target_booths) = \'array\' THEN target_booths ELSE \'[]\'::jsonb END) as bth FROM scoped_tasks WHERE (assignment_id = $1 OR candidate_id = $2)) s;',
+          [asg.id, asg.candidate_id]
+        );
+        const wardCountRes = await safeQuery(
+          'SELECT COUNT(DISTINCT NULLIF(TRIM(ward), \'\')) as c FROM scoped_team_members WHERE (assignment_id = $1 OR candidate_id = $2);',
+          [asg.id, asg.candidate_id]
+        );
+        const doorVisitsRes = await safeQuery(
+          'SELECT COALESCE(SUM(completed_doors), 0) as c FROM scoped_tasks WHERE assignment_id = $1 OR candidate_id = $2;',
+          [asg.id, asg.candidate_id]
+        );
+        const surveysRes = await safeQuery(
+          'SELECT COUNT(*) as c FROM survey_responses sr JOIN scoped_team_members stm ON sr.recorded_by = stm.name WHERE stm.assignment_id = $1 OR stm.candidate_id = $2;',
+          [asg.id, asg.candidate_id]
+        );
+
+        const teamMembersCount = Number(teamCountRes.rows[0]?.c) || Number(asg.team_count) || 0;
+        const totalTasks = Number(taskCountRes.rows[0]?.total) || 0;
+        const completedTasks = Number(taskCountRes.rows[0]?.completed) || 0;
+        const activeTasks = Number(taskCountRes.rows[0]?.active) || 0;
+        const boothsCount = Number(boothCountRes.rows[0]?.c) || Number(asg.booths_count) || 0;
+        const wardsCount = Number(wardCountRes.rows[0]?.c) || Number(asg.wards_count) || 0;
+        const doorVisits = Number(doorVisitsRes.rows[0]?.c) || 0;
+        const surveysCount = Number(surveysRes.rows[0]?.c) || 0;
+
+        return {
+          id: asg.id,
+          managerId: asg.manager_id || cm?.id,
+          title: asg.title,
+          electionType: electType,
+          electionTypeName: asg.election_type_name || (electType === 'lok_sabha' ? 'Lok Sabha (Parliamentary)' : 'Vidhan Sabha (Assembly MLA)'),
+          candidateId: asg.candidate_id,
+          candidateName: candName || dbUser.assigned_candidate_name || 'Candidate',
+          candidateParty: party || 'Independent',
+          constituencyId: asg.constituency_id,
+          constituencyName: candConst || asg.constituency_name || dbUser.constituency_name || 'Constituency Scope',
+          operationalScope: asg.operational_scope || 'constituency',
+          operationalScopeLabel: asg.operational_scope_label || 'Constituency',
+          operationalScopeDetails: asg.operational_scope_details || 'Constituency Scope',
+          designation: asg.designation || cm?.primary_designation || tm?.designation || 'Campaign Manager',
+          purpose: asg.purpose,
+          boothsCount: boothsCount,
+          wardsCount: wardsCount,
+          teamCount: teamMembersCount,
+          permissions: asg.permissions || [],
+          metrics: {
+            teamMembers: teamMembersCount,
+            activeTasks: activeTasks,
+            completedTasks: completedTasks,
+            pendingTasks: activeTasks,
+            booths: boothsCount,
+            volunteers: teamMembersCount,
+            performancePercent: totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0,
+            doorVisits: doorVisits,
+            surveysCompleted: surveysCount
+          },
+          isActive: asg.is_active !== false,
+          createdAt: asg.created_at
+        };
+      }));
+
+      const activeAsg = formattedAssignments[0];
+
+      res.json({
+        success: true,
+        hasAssignment: true,
+        manager: {
+          id: cm?.id || dbUser.user_code || `cm-${userId}`,
+          name: dbUser.name || cm?.name,
+          email: dbUser.email || cm?.email,
+          phone: dbUser.phone || cm?.phone,
+          avatar: cm?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(dbUser.name || 'manager')}`,
+          primaryDesignation: activeAsg.designation,
+          designation: activeAsg.designation,
+          status: cm?.status || 'active',
+          assignments: formattedAssignments
+        },
+        activeAssignment: activeAsg,
+        allAssignments: formattedAssignments
+      });
+    } catch (err) {
+      console.error('[Campaign Managers ME API Error]:', err);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
 
   // GET /api/campaign-managers
   app.get('/api/campaign-managers', requireAuth, async (req, res) => {
@@ -62,12 +367,11 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       const assignmentsByManager = {};
       (asgRes.rows || []).forEach((asg) => {
         // Multi-tenant check for Candidate: Only include assignments belonging to this candidate
-        if (!isSuper && (user.role === 'candidate' || targetCandidateId)) {
+        if (!isSuper || targetCandidateId) {
           const effectiveCand = targetCandidateId || user.candidateId || user.id;
-          const isOwn = isOwnCandidate(user, asg.candidate_id) ||
-                        (effectiveCand && asg.candidate_id === effectiveCand) ||
-                        isOwnConstituency(user, asg.constituency_name) ||
-                        isOwnConstituency(user, asg.constituency_id);
+          const isOwn = (effectiveCand && asg.candidate_id && String(asg.candidate_id).toLowerCase() === String(effectiveCand).toLowerCase()) ||
+                        (user.candidateId && asg.candidate_id && String(asg.candidate_id).toLowerCase() === String(user.candidateId).toLowerCase()) ||
+                        isOwnCandidate(user, asg.candidate_id);
           if (!isOwn) return;
         }
 
@@ -116,9 +420,21 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         formatted = formatted.filter(m => m.assignments.length > 0);
       }
 
+      // If Campaign Manager: strictly isolate to their own authorized identity
+      if (!isSuper && user.role === 'campaign_manager') {
+        const uEmail = (user.email || '').toLowerCase().trim();
+        const uId = String(user.dbId || user.userId || '');
+        formatted = formatted.filter(m =>
+          (m.email && m.email.toLowerCase().trim() === uEmail) ||
+          m.id === uId ||
+          m.id === user.userCode ||
+          m.managerId === uId ||
+          m.managerId === user.userCode
+        );
+      }
+
       // Also incorporate scoped_team_members with manager/coordinator roles for this candidate (or all for superadmin)
-      const candId1 = targetCandidateId || user.candidateId || user.id || null;
-      const candId2 = user.id || null;
+      const targetCand = targetCandidateId || user.candidateId || user.userCode || (user.id ? String(user.id) : null);
       
       let teamMgrsRes;
       if (isSuper) {
@@ -142,13 +458,9 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       } else {
         teamMgrsRes = await safeQuery(
           `SELECT * FROM scoped_team_members 
-           WHERE (
-             candidate_id = $1 
-             OR candidate_id = $2 
-             OR candidate_id IS NULL 
-             OR candidate_id = ''
-             OR $1 IS NULL
-           )
+           WHERE candidate_id = $1
+           AND candidate_id IS NOT NULL 
+           AND candidate_id != ''
            AND (is_deleted IS NULL OR is_deleted = false)
            AND (
              role IN ('campaign_manager', 'coordinator', 'manager', 'lead', 'zonal_manager', 'zonal_operational_manager', 'admin')
@@ -163,7 +475,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
              OR LOWER(role) LIKE '%manager%'
            )
            ORDER BY created_at DESC;`,
-          [candId1, candId2]
+          [targetCand]
         );
       }
 
@@ -210,6 +522,19 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         }
       });
 
+      // If Campaign Manager: strictly isolate to their own authorized identity
+      if (!isSuper && user.role === 'campaign_manager') {
+        const uEmail = (user.email || '').toLowerCase().trim();
+        const uId = String(user.dbId || user.userId || '');
+        formatted = formatted.filter(m =>
+          (m.email && m.email.toLowerCase().trim() === uEmail) ||
+          m.id === uId ||
+          m.id === user.userCode ||
+          m.managerId === uId ||
+          m.managerId === user.userCode
+        );
+      }
+
       res.json({ success: true, count: formatted.length, data: formatted });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
@@ -217,9 +542,12 @@ export function registerCampaignGovernanceRoutes(app, pool) {
   });
 
   // GET /api/campaign-managers/:id
-  app.get('/api/campaign-managers/:id', requireAuth, async (req, res) => {
+  app.get('/api/campaign-managers/:id', requireAuth, async (req, res, next) => {
     try {
       const { id } = req.params;
+      if (['scoped-tasks', 'scoped-teams', 'available', 'assignments'].includes(id)) {
+        return next();
+      }
       const mRes = await safeQuery('SELECT * FROM campaign_managers WHERE id = $1;', [id]);
       if (mRes.rows.length === 0) {
         return res.status(404).json({ success: false, message: 'Campaign manager not found' });
@@ -237,6 +565,24 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           return res.status(403).json({
             success: false,
             error: 'Forbidden: Access denied to unassigned Campaign Manager',
+            code: 'FORBIDDEN_CM_ACCESS'
+          });
+        }
+      }
+
+      // Multi-tenant check: Campaign Manager can only access their own manager profile
+      if (!isSuper && user.role === 'campaign_manager') {
+        const uEmail = (user.email || '').toLowerCase().trim();
+        const uId = String(user.dbId || user.userId || '');
+        const isOwn = (m.email && m.email.toLowerCase().trim() === uEmail) ||
+                      m.id === uId ||
+                      m.id === user.userCode ||
+                      id === uId ||
+                      id === user.userCode;
+        if (!isOwn) {
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Access denied to other Campaign Manager data',
             code: 'FORBIDDEN_CM_ACCESS'
           });
         }
@@ -1241,8 +1587,12 @@ export function registerCampaignGovernanceRoutes(app, pool) {
             return res.status(403).json({ success: false, error: 'Forbidden: Access denied to unassigned team', code: 'FORBIDDEN_TEAM_ACCESS' });
           }
         }
-        let sql = 'SELECT * FROM scoped_team_members WHERE assignment_id = $1 ORDER BY created_at ASC;';
-        const result = await safeQuery(sql, [assignmentId]);
+        // Authoritative resolution of assignment's candidate_id
+        const asgRes = await safeQuery('SELECT candidate_id FROM campaign_manager_assignments WHERE id = $1 LIMIT 1;', [assignmentId]);
+        const candId = asgRes.rows[0]?.candidate_id;
+
+        let sql = 'SELECT * FROM scoped_team_members WHERE (assignment_id = $1 OR (candidate_id IS NOT NULL AND candidate_id = $2)) AND (is_deleted IS NULL OR is_deleted = false) ORDER BY created_at ASC;';
+        const result = await safeQuery(sql, [assignmentId, candId]);
         return res.json({ success: true, count: result.rows.length, data: result.rows });
       }
 
@@ -1513,14 +1863,17 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       let sql = 'SELECT * FROM scoped_team_members WHERE 1=1';
       const params = [];
       if (assignmentId) {
+        const asgRes = await safeQuery('SELECT candidate_id FROM campaign_manager_assignments WHERE id = $1 LIMIT 1;', [assignmentId]);
+        const candId = asgRes.rows[0]?.candidate_id;
         params.push(assignmentId);
-        sql += ` AND assignment_id = $${params.length}`;
+        params.push(candId || '');
+        sql += ` AND (assignment_id = $${params.length - 1} OR (candidate_id IS NOT NULL AND candidate_id = $${params.length}))`;
       }
       if (managerId) {
         params.push(managerId);
         sql += ` AND manager_id = $${params.length}`;
       }
-      sql += ' ORDER BY created_at ASC;';
+      sql += ' AND (is_deleted IS NULL OR is_deleted = false) ORDER BY created_at ASC;';
 
       const result = await safeQuery(sql, params);
       res.json({ success: true, count: result.rows.length, data: result.rows });
@@ -1610,17 +1963,33 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       if (!isSuper && user.role === 'candidate') {
         const myCandId = user.candidateId || user.id;
         params.push(myCandId);
-        // Include tasks matching candidate_id or tasks belonging to candidate's assignments
-        sql += ` AND (candidate_id = $${params.length} OR candidate_id IS NULL OR assignment_id IN (SELECT id FROM campaign_manager_assignments WHERE candidate_id = $${params.length}))`;
+        sql += ` AND (candidate_id = $${params.length} OR assignment_id IN (SELECT id FROM campaign_manager_assignments WHERE candidate_id = $${params.length}))`;
+      } else if (!isSuper && user.role === 'campaign_manager') {
+        const myMgrId = user.userId || user.dbId;
+        const myCandId = user.candidateId;
+        params.push(myMgrId);
+        if (myCandId) {
+          params.push(myCandId);
+          sql += ` AND (manager_id = $${params.length - 1} OR (candidate_id IS NOT NULL AND candidate_id != '' AND candidate_id = $${params.length}) OR assignment_id IN (SELECT id FROM campaign_manager_assignments WHERE manager_id = $${params.length - 1}))`;
+        } else {
+          sql += ` AND (manager_id = $${params.length} OR assignment_id IN (SELECT id FROM campaign_manager_assignments WHERE manager_id = $${params.length}))`;
+        }
       }
 
-      if (candidateId) {
+      if (candidateId && isSuper) {
         params.push(candidateId);
         sql += ` AND candidate_id = $${params.length}`;
       }
       if (assignmentId) {
+        const asgRes = await safeQuery('SELECT candidate_id FROM campaign_manager_assignments WHERE id = $1 LIMIT 1;', [assignmentId]);
+        const candId = asgRes.rows[0]?.candidate_id;
         params.push(assignmentId);
-        sql += ` AND assignment_id = $${params.length}`;
+        if (candId) {
+          params.push(candId);
+          sql += ` AND (assignment_id = $${params.length - 1} OR (candidate_id IS NOT NULL AND candidate_id != '' AND candidate_id = $${params.length}))`;
+        } else {
+          sql += ` AND assignment_id = $${params.length}`;
+        }
       }
       if (managerId) {
         params.push(managerId);
@@ -2192,7 +2561,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       }
 
       const tasksRes = await safeQuery(
-        `SELECT * FROM scoped_tasks WHERE candidate_id = $1 OR candidate_id IS NULL;`,
+        `SELECT * FROM scoped_tasks WHERE candidate_id = $1;`,
         [targetCandId]
       );
       const rows = tasksRes.rows || [];
@@ -2467,7 +2836,219 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       const result = await safeQuery(sql, params);
       const rows = result.rows || [];
 
-      res.json({ success: true, count: rows.length, data: rows });
+      // If no candidate candidacies, build fallback from candidates / users table dynamically
+      if (rows.length === 0) {
+        const candId = requestedCandidateId || (user.role === 'candidate' ? (user.candidateId || user.id || user.userId) : null);
+        const candEmail = user.role === 'candidate' ? user.email : '';
+        if (candId) {
+          let finalId = candId;
+          let finalName = user.role === 'candidate' ? user.name : 'Candidate';
+          let finalEmail = candEmail;
+          let finalElectionType = 'assembly';
+          let finalConstituencyName = 'Campaign';
+          let finalState = 'Delhi (NCT)';
+          let finalPartyName = 'Independent';
+          let found = false;
+
+          const candQuery = await safeQuery(
+            'SELECT id, user_id, candidate_name, election_type, state, constituency_name, party_name FROM candidates WHERE id::text = $1 OR user_id::text = $1 LIMIT 1;',
+            [candId]
+          );
+
+          if (candQuery.rows.length > 0) {
+            const cRow = candQuery.rows[0];
+            finalId = cRow.id;
+            finalName = cRow.candidate_name;
+            finalState = cRow.state || finalState;
+            finalConstituencyName = cRow.constituency_name || finalConstituencyName;
+            finalPartyName = cRow.party_name || finalPartyName;
+            
+            const userQuery = await safeQuery('SELECT email, election_type FROM users WHERE id::text = $1 OR user_code = $1 OR email = $2 LIMIT 1;', [cRow.user_id, candEmail]);
+            const uRow = userQuery.rows[0] || {};
+            finalEmail = uRow.email || finalEmail;
+            finalElectionType = uRow.election_type || cRow.election_type || finalElectionType;
+            found = true;
+          } else {
+            const userQuery = await safeQuery(
+              "SELECT id, name, email, election_type, state, constituency_name, party_affiliation, user_code FROM users WHERE (id::text = $1 OR user_code = $1 OR LOWER(email) = LOWER($2)) AND role = 'candidate' LIMIT 1;",
+              [candId, candEmail]
+            );
+            if (userQuery.rows.length > 0) {
+              const uRow = userQuery.rows[0];
+              finalId = uRow.user_code || String(uRow.id);
+              finalName = uRow.name;
+              finalEmail = uRow.email;
+              finalElectionType = uRow.election_type || finalElectionType;
+              finalState = uRow.state || finalState;
+              finalConstituencyName = uRow.constituency_name || finalConstituencyName;
+              finalPartyName = uRow.party_affiliation || finalPartyName;
+              found = true;
+            }
+          }
+
+          if (found) {
+            rows.push({
+              id: 999900 + Math.floor(Math.random() * 100),
+              candidate_id: finalId,
+              candidate_email: finalEmail,
+              candidate_name: finalName,
+              election_type: finalElectionType,
+              title: finalConstituencyName || 'Campaign',
+              state: finalState || 'Delhi (NCT)',
+              party_name: finalPartyName,
+              is_primary: true,
+              status: 'active'
+            });
+          }
+        }
+      }
+
+      // Authoritatively resolve and match election types, states, parties, and constituencies from database reference tables
+      const [typesRes, partiesRes, statesRes, pcsRes, acsRes, wardsRes] = await Promise.all([
+        safeQuery('SELECT id, code, name, label, full_name FROM electoral_election_types;'),
+        safeQuery('SELECT id, party_code, name, abbr, symbol_name, symbol_url FROM political_parties;'),
+        safeQuery('SELECT id, state_code, name FROM electoral_states;'),
+        safeQuery('SELECT id, name, state_id FROM electoral_pcs;'),
+        safeQuery('SELECT id, name, state_id, pc_id FROM electoral_acs;'),
+        safeQuery('SELECT id, name, ac_id FROM electoral_wards;')
+      ]);
+
+      const electionTypes = typesRes.rows || [];
+      const partiesList = partiesRes.rows || [];
+      const statesList = statesRes.rows || [];
+      const pcsList = pcsRes.rows || [];
+      const acsList = acsRes.rows || [];
+      const wardsList = wardsRes.rows || [];
+
+      const mappedRows = rows.map(row => {
+        const et = String(row.election_type || '').toLowerCase();
+        
+        const matchedType = electionTypes.find(t => {
+          const code = String(t.code || '').toLowerCase();
+          const name = String(t.name || '').toLowerCase();
+          const id = String(t.id || '').toLowerCase();
+          const label = String(t.label || '').toLowerCase();
+
+          return et === code || 
+                 et === name || 
+                 et === id ||
+                 et === label ||
+                 (et.includes('parliament') && code === 'lok_sabha') ||
+                 (et.includes('lok') && code === 'lok_sabha') ||
+                 (et.includes('assembly') && code === 'vidhan_sabha') ||
+                 (et.includes('vidhan') && code === 'vidhan_sabha') ||
+                 (et.includes('municipal') && code === 'municipal') ||
+                 (et.includes('ward') && code === 'municipal') ||
+                 (et.includes('panchayat') && code === 'panchayat');
+        });
+
+        const electionTypeId = matchedType ? matchedType.id : (row.election_type_id || row.election_type);
+        const electionTypeName = matchedType ? matchedType.label : (row.election_type_name || row.election_type);
+
+        // 1. Resolve State
+        const rawState = String(row.state || row.state_id || '').trim();
+        const matchedState = statesList.find(s => {
+          const sId = String(s.id);
+          const sCode = String(s.state_code || '').toLowerCase();
+          const sName = String(s.name || '').toLowerCase();
+          const rawStateLower = rawState.toLowerCase();
+          return rawState === sId ||
+                 rawStateLower === sCode ||
+                 rawStateLower === sName ||
+                 rawStateLower.includes(sName);
+        });
+
+        const stateId = matchedState ? String(matchedState.id) : (row.state_id || '1');
+        const stateName = matchedState ? matchedState.name : (row.state || 'Uttar Pradesh');
+
+        // 2. Resolve Party
+        const rawParty = String(row.party_name || row.party_id || '').trim();
+        const matchedParty = partiesList.find(p => {
+          const pId = String(p.id);
+          const pCode = String(p.party_code || '').toLowerCase();
+          const pName = String(p.name || '').toLowerCase();
+          const pAbbr = String(p.abbr || '').toLowerCase();
+          const rawPartyLower = rawParty.toLowerCase();
+          return rawParty === pId ||
+                 rawPartyLower === pCode ||
+                 rawPartyLower === pName ||
+                 rawPartyLower === pAbbr ||
+                 rawPartyLower.includes(pCode) ||
+                 rawPartyLower.includes(pAbbr);
+        });
+
+        const partyId = matchedParty ? String(matchedParty.id) : (row.party_id || '6');
+        const partyName = matchedParty ? matchedParty.name : (row.party_name || 'Independent Contenders & Alliances');
+        const partySymbol = matchedParty ? matchedParty.symbol_url : (row.symbol_url || 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?auto=format&fit=crop&w=200&q=80');
+        const partySymbolName = matchedParty ? matchedParty.symbol_name : (row.symbol_name || 'Free Symbols List (ECI)');
+
+        // 3. Resolve Constituency
+        const rawConst = String(row.title || row.constituency_name || row.pc_name || row.ac_name || row.ward_name || row.constituency_id || '').trim();
+        let matchedConst = null;
+
+        const etStr = String(electionTypeId || '').toLowerCase();
+        const isLokSabha = etStr.includes('lok_sabha') || etStr.includes('parliament') || etStr.includes('lok');
+        const isVidhanSabha = etStr.includes('vidhan_sabha') || etStr.includes('assembly') || etStr.includes('vidhan');
+        const isMunicipal = etStr.includes('municipal') || etStr.includes('ward') || etStr.includes('mc');
+
+        if (isLokSabha) {
+          matchedConst = pcsList.find(pc => {
+            const pcId = String(pc.id);
+            const pcName = String(pc.name || '').toLowerCase();
+            const rawConstLower = rawConst.toLowerCase();
+            return rawConst === pcId ||
+                   rawConstLower === pcName ||
+                   rawConstLower.includes(pcName) ||
+                   pcName.includes(rawConstLower);
+          });
+        } else if (isVidhanSabha) {
+          matchedConst = acsList.find(ac => {
+            const acId = String(ac.id);
+            const acName = String(ac.name || '').toLowerCase();
+            const rawConstLower = rawConst.toLowerCase();
+            return rawConst === acId ||
+                   rawConstLower === acName ||
+                   rawConstLower.includes(acName) ||
+                   acName.includes(rawConstLower);
+          });
+        } else if (isMunicipal) {
+          matchedConst = wardsList.find(w => {
+            const wId = String(w.id);
+            const wName = String(w.name || '').toLowerCase();
+            const rawConstLower = rawConst.toLowerCase();
+            return rawConst === wId ||
+                   rawConstLower === wName ||
+                   rawConstLower.includes(wName) ||
+                   wName.includes(rawConstLower);
+          });
+        }
+
+        const constituencyId = matchedConst ? String(matchedConst.id) : (row.constituency_id || '3');
+        const constituencyName = matchedConst ? matchedConst.name : (rawConst || 'Prayagraj');
+
+        return {
+          ...row,
+          party_id: partyId,
+          party_name: partyName,
+          party_symbol: partySymbol,
+          symbol_name: partySymbolName,
+          symbol_url: partySymbol,
+          state_id: stateId,
+          state_name: stateName,
+          state: stateName,
+          constituency_id: constituencyId,
+          constituency_name: constituencyName,
+          constituency_type: isLokSabha ? 'PC' : (isVidhanSabha ? 'AC' : (isMunicipal ? 'Ward' : 'Panchayat')),
+          title: constituencyName,
+          pc_name: isLokSabha ? constituencyName : '',
+          ac_name: isVidhanSabha ? constituencyName : '',
+          ward_name: isMunicipal ? constituencyName : '',
+          election_type_id: electionTypeId,
+          election_type_name: electionTypeName
+        };
+      });
+
+      res.json({ success: true, count: mappedRows.length, data: mappedRows });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
@@ -4460,6 +5041,33 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         console.log(`[DEBUG STEP 7: DB Operation 2c Result] volunteers rowCount: ${stmt2c?.rowCount || 1}`);
       }
 
+      // Sync to authoritative users table for authentication
+      if (finalEmail && finalEmail.includes('@')) {
+        await runQuery(`
+          INSERT INTO users (
+            name, email, phone, role, role_id, constituency_name, status, user_code,
+            assigned_candidate_id, assigned_candidate_name, password_hash, created_at, updated_at
+          ) VALUES (
+            $1, $2, $3, $4, $5, $6, 'active', $7, $8, $9,
+            '$2b$10$7v2oTRDlxrLJN/IknRQEweR25LkLzb3pXHoiPuNXWtJ73ryA7.YJm', NOW(), NOW()
+          ) ON CONFLICT (email) DO UPDATE SET
+            name = EXCLUDED.name,
+            phone = EXCLUDED.phone,
+            constituency_name = EXCLUDED.constituency_name,
+            updated_at = NOW();
+        `, [
+          cleanName,
+          finalEmail.toLowerCase().trim(),
+          finalPhone,
+          effectiveRole === 'campaign_manager' ? 'campaign_manager' : 'volunteer',
+          effectiveRole === 'campaign_manager' ? 2 : 4,
+          assignedScope || ward || 'Constituency Scope',
+          memberId,
+          candidateId,
+          user.name || 'Candidate'
+        ]).catch(e => console.warn('Could not sync user to users table on single add:', e.message));
+      }
+
       // COMMIT Transaction
       if (client && isTxnActive) {
         await client.query('COMMIT');
@@ -5090,6 +5698,33 @@ export function registerCampaignGovernanceRoutes(app, pool) {
               `, [asgId, cmId, `${name} - ${designation || 'Campaign Manager'}`, candidateId, candidateName, assignedScope, designation || 'Campaign Manager']);
             }
 
+            // Sync into authoritative users table for authentication
+            if (email && email.includes('@')) {
+              await client.query(`
+                INSERT INTO users (
+                  name, email, phone, role, role_id, constituency_name, status, user_code,
+                  assigned_candidate_id, assigned_candidate_name, password_hash, created_at, updated_at
+                ) VALUES (
+                  $1, $2, $3, $4, $5, $6, 'active', $7, $8, $9,
+                  '$2b$10$7v2oTRDlxrLJN/IknRQEweR25LkLzb3pXHoiPuNXWtJ73ryA7.YJm', NOW(), NOW()
+                ) ON CONFLICT (email) DO UPDATE SET
+                  name = EXCLUDED.name,
+                  phone = EXCLUDED.phone,
+                  constituency_name = EXCLUDED.constituency_name,
+                  updated_at = NOW();
+              `, [
+                name,
+                email.toLowerCase().trim(),
+                phone || '+91 98765 00000',
+                role === 'campaign_manager' ? 'campaign_manager' : 'volunteer',
+                role === 'campaign_manager' ? 2 : 4,
+                assignedScope || wardName || 'Constituency Scope',
+                memberId,
+                candidateId,
+                candidateName
+              ]).catch(() => {});
+            }
+
             importedCount++;
             createdRecordIds.push(recordId);
             successLogs.push({
@@ -5508,25 +6143,26 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         return res.status(404).json({ success: false, error: 'Team member not found for this candidate.' });
       }
 
-      const prev = checkRes.rows[0].reporting_manager_name || 'Unassigned';
+      const item = checkRes.rows[0];
+      const prev = item.reporting_manager_name || 'Unassigned';
 
-      await safeQuery(`
-        UPDATE scoped_team_members
-        SET reporting_manager_id = $1,
-            reporting_manager_name = $2,
-            manager_id = $1,
-            last_activity = $3,
-            updated_at = NOW()
-        WHERE candidate_id = $4 AND (id = $5 OR member_id = $5);
-      `, [newManagerId, newManagerName, `Reporting manager updated to ${newManagerName}`, candidateId, memberId]);
-
-      // Also update volunteers table if present
-      await safeQuery(`
-        UPDATE volunteers
-        SET manager_id = $1,
-            updated_at = NOW()
-        WHERE candidate_id = $2 AND (id = $3 OR volunteer_id = $3);
-      `, [newManagerId, candidateId, memberId]);
+      if (pool) {
+        await syncAuthoritativeVolunteer(pool, {
+          id: item.member_id || item.id,
+          email: item.email,
+          name: item.name,
+          phone: item.phone,
+          candidateId,
+          role: item.role,
+          designation: item.designation,
+          ward: item.ward,
+          assignedBooth: item.assigned_booth,
+          assignedBoothId: item.assigned_booth_id,
+          reporting_manager_id: newManagerId,
+          reporting_manager_name: newManagerName,
+          status: item.status
+        });
+      }
 
       await logTeamAudit({
         id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -5780,6 +6416,24 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         `Scope re-allocated by ${user.name || 'Candidate'}`,
         item.id
       ]);
+
+      if (pool) {
+        await syncAuthoritativeVolunteer(pool, {
+          id: item.member_id || item.id,
+          email: item.email,
+          name: item.name,
+          phone: item.phone,
+          candidateId,
+          role: item.role,
+          designation: designation || item.designation,
+          ward: ward || item.ward,
+          assignedBooth: assignedBooth || item.assigned_booth,
+          assignedBoothId: assignedBoothId || item.assigned_booth_id,
+          reporting_manager_id: assignedManagerId || item.reporting_manager_id,
+          reporting_manager_name: assignedManagerName || item.reporting_manager_name,
+          status: item.status
+        });
+      }
 
       await logTeamAudit({
         id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -6177,6 +6831,25 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         if (updateRes.rows && updateRes.rows.length > 0) {
           updatedCount++;
           const item = updateRes.rows[0];
+
+          if (pool) {
+            await syncAuthoritativeVolunteer(pool, {
+              id: item.member_id || item.id,
+              email: item.email,
+              name: item.name,
+              phone: item.phone,
+              candidateId,
+              role: newRole,
+              designation: newDesignation || item.designation,
+              ward: item.ward,
+              assignedBooth: item.assigned_booth,
+              assignedBoothId: item.assigned_booth_id,
+              reporting_manager_id: item.reporting_manager_id,
+              reporting_manager_name: item.reporting_manager_name,
+              status: item.status
+            });
+          }
+
           await logTeamAudit({
             id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             timestamp: new Date().toISOString(),

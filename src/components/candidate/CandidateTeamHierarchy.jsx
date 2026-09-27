@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Users,
   ShieldCheck,
@@ -39,6 +39,21 @@ export const CandidateTeamHierarchy = ({
   });
 
   const [selectedZone, setSelectedZone] = useState('all');
+  const [liveVolunteers, setLiveVolunteers] = useState([]);
+
+  useEffect(() => {
+    const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || '';
+    const candId = candidate?.id || candidate?.candidate_code || '';
+    const url = candId ? `/api/volunteers?candidateId=${encodeURIComponent(candId)}` : '/api/volunteers';
+    fetch(url, { headers: { 'Authorization': `Bearer ${token}` } })
+      .then(r => r.ok ? r.json() : null)
+      .then(json => {
+        if (json && json.success && Array.isArray(json.data)) {
+          setLiveVolunteers(json.data);
+        }
+      })
+      .catch(() => {});
+  }, [candidate?.id]);
 
   const toggleTier = (tier) => {
     setExpandedTiers((prev) => ({
@@ -47,17 +62,12 @@ export const CandidateTeamHierarchy = ({
     }));
   };
 
-  const zones = constituency?.electoralStructure?.zones || [
-    { id: 'zone-1', name: 'Zone 1: Zakir Nagar & Batla House', leadManager: 'Rahul Kumar', boothsCount: 96, coveredBooths: 84, wardsCount: 2, coveragePercent: 88, voterCount: 68400 },
-    { id: 'zone-2', name: 'Zone 2: Abul Fazal & Jamia Nagar', leadManager: 'Priya Sharma', boothsCount: 104, coveredBooths: 92, wardsCount: 2, coveragePercent: 88, voterCount: 74200 },
-    { id: 'zone-3', name: 'Zone 3: Okhla Industrial & Noor Nagar', leadManager: 'Vikram Singh', boothsCount: 92, coveredBooths: 72, wardsCount: 2, coveragePercent: 78, voterCount: 65100 },
-    { id: 'zone-4', name: 'Zone 4: Madanpur Khadar & Jasola', leadManager: 'Amit Patel', boothsCount: 92, coveredBooths: 64, wardsCount: 2, coveragePercent: 70, voterCount: 76300 }
-  ];
+  const zones = constituency?.electoralStructure?.zones || [];
 
-  const totalBooths = constituency?.electoralStructure?.totalBooths || 384;
-  const coveredBooths = constituency?.electoralStructure?.coveredBooths || 312;
-  const totalVolunteers = 5240;
-  const activeVolunteers = 4180;
+  const totalBooths = constituency?.electoralStructure?.totalBooths || 0;
+  const coveredBooths = constituency?.electoralStructure?.coveredBooths || liveVolunteers.filter(v => v.assignedBooth || v.assignedBoothId).length;
+  const totalVolunteers = liveVolunteers.length;
+  const activeVolunteers = liveVolunteers.filter(v => ['active', 'approved', 'available'].includes((v.status || '').toLowerCase())).length;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200" id="candidate-team-hierarchy-root">
@@ -449,12 +459,12 @@ export const CandidateTeamHierarchy = ({
 
               <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 text-xs flex items-center justify-between text-slate-600">
                 <span>Standard Booth Committee: 1 Booth Adhyaksh + 2 Polling Agents + 1 Voter Slip Runner per booth.</span>
-                <span className="font-bold text-slate-900">384 Committes Established</span>
+                <span className="font-bold text-slate-900">{constituency?.electoralStructure?.totalBooths || 0} Committees Mapped</span>
               </div>
             </div>
           ) : (
             <p className="text-xs text-slate-500 italic">
-              Click to expand the 384 polling station committee matrices and agent assignments.
+              Click to expand polling station committee matrices and agent assignments.
             </p>
           )}
         </div>

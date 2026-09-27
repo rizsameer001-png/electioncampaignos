@@ -49,14 +49,46 @@ export const buildCandidateProfileFromUser = (u) => {
   if (!u) return null;
   const name = u.name || 'Candidate';
   const party = u.party || u.party_affiliation || u.partyName || (u.isIndependent ? 'Independent' : 'Independent');
-  const partyShort = party.includes('AAP') ? 'AAP' : party.includes('INC') || party.includes('Congress') ? 'INC' : party.includes('BJP') ? 'BJP' : party.includes('Independent') ? 'IND' : party.slice(0, 4).toUpperCase();
-  const rawConst = u.constituency || u.constituencyName || 'Okhla Assembly Constituency';
-  const constituencyName = rawConst.includes('Assembly') || rawConst.includes('Constituency') ? rawConst : `${rawConst} Assembly Constituency`;
-  const state = u.state || 'Delhi (NCT)';
-  const electionType = u.electionType || 'assembly';
-  const electionTypeName = electionType === 'lok_sabha' ? 'Lok Sabha (Parliamentary Election)' : 'Vidhan Sabha (Assembly Election)';
-  const constituencyType = electionType === 'lok_sabha' ? 'PC' : 'AC';
-  const constId = `ac-dl-${(rawConst || '').toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
+  const normParty = party.toUpperCase();
+  const partyShort = normParty.includes('AAP') ? 'AAP' : 
+                     normParty.includes('INC') || normParty.includes('CONGRESS') ? 'INC' : 
+                     normParty.includes('BJP') ? 'BJP' : 
+                     normParty.includes('BSP') || normParty.includes('BAHUJAN') ? 'BSP' : 
+                     normParty.includes('SP') || normParty.includes('SAMAJWADI') ? 'SP' : 
+                     normParty.includes('INDEPENDENT') ? 'IND' : party.slice(0, 4).toUpperCase();
+  
+  const rawConst = u.constituency || u.constituencyName || u.ward || u.wardName || '';
+  const etRaw = String(u.electionType || u.election_type || (rawConst.toLowerCase().includes('ward') ? 'municipal' : 'assembly')).toLowerCase();
+  
+  let electionType = etRaw;
+  let electionTypeName = 'Vidhan Sabha (Assembly Election)';
+  let constituencyType = 'AC';
+
+  if (etRaw.includes('parliament') || etRaw.includes('lok_sabha') || etRaw.includes('lok sabha')) {
+    electionType = 'Lok Sabha (Parliament)';
+    electionTypeName = 'Lok Sabha (Parliament)';
+    constituencyType = 'PC';
+  } else if (etRaw.includes('assembly') || etRaw.includes('vidhan_sabha') || etRaw.includes('vidhan sabha')) {
+    electionType = 'Vidhan Sabha (Assembly)';
+    electionTypeName = 'Vidhan Sabha (Assembly)';
+    constituencyType = 'AC';
+  } else if (etRaw.includes('municipal') || etRaw.includes('ward') || etRaw.includes('mc') || etRaw.includes('corporation')) {
+    electionType = 'Municipal / Ward';
+    electionTypeName = 'Municipal / Ward';
+    constituencyType = 'Ward';
+  } else if (etRaw.includes('panchayat') || etRaw.includes('zilla') || etRaw.includes('gram')) {
+    electionType = 'Panchayat / Zilla Parishad';
+    electionTypeName = 'Panchayat / Zilla Parishad';
+    constituencyType = 'Panchayat';
+  }
+
+  let constituencyName = rawConst || 'Assigned Scope';
+  if (electionType === 'assembly' && !constituencyName.toLowerCase().includes('assembly') && !constituencyName.toLowerCase().includes('constituency')) {
+    constituencyName = `${constituencyName} Assembly Constituency`;
+  }
+
+  const state = u.state || 'Uttar Pradesh';
+  const constId = `const-${(rawConst || '').toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
 
   const resolvedSymbolUrl = u.symbolUrl || u.partySymbolUrl || u.symbol_url || (
     partyShort === 'AAP'
@@ -65,6 +97,8 @@ export const buildCandidateProfileFromUser = (u) => {
       ? 'https://upload.wikimedia.org/wikipedia/commons/thumb/6/6c/Indian_National_Congress_hand_logo.svg/300px-Indian_National_Congress_hand_logo.svg.png'
       : partyShort === 'BJP'
       ? 'https://upload.wikimedia.org/wikipedia/commons/thumb/1/1e/Bharatiya_Janata_Party_logo.svg/300px-Bharatiya_Janata_Party_logo.svg.png'
+      : partyShort === 'BSP'
+      ? 'https://upload.wikimedia.org/wikipedia/commons/thumb/d/d2/Elephant_Bahujan_Samaj_Party.svg/320px-Elephant_Bahujan_Samaj_Party.svg.png'
       : 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?w=100&auto=format&fit=crop&q=80'
   );
 
@@ -87,18 +121,20 @@ export const buildCandidateProfileFromUser = (u) => {
     electionType: electionType,
     electionTypeName: electionTypeName,
     constituencyType: constituencyType,
-    parliamentaryConstituency: u.parliamentaryConstituency || `${constituencyName} Region`,
-    assemblyConstituency: u.assemblyConstituency || constituencyName,
-    constituencyId: constId in CONSTITUENCY_DETAILS_MAP ? constId : 'ac-dl-okhla-54',
+    parliamentaryConstituency: u.parliamentaryConstituency || '',
+    assemblyConstituency: u.assemblyConstituency || (electionType === 'assembly' ? constituencyName : ''),
+    municipalBody: u.municipalBody || u.municipal_body_name || '',
+    wardName: u.wardName || u.ward || (electionType === 'municipal' ? constituencyName : ''),
+    constituencyId: u.constituencyId || u.ac_id || (constId in CONSTITUENCY_DETAILS_MAP ? constId : ''),
     constituencyName: constituencyName,
     state: state,
     slogan: `Transforming ${constituencyName}: Clean Governance, Modern Infrastructure & Inclusive Public Welfare`,
-    biography: `${name} is an active community representative and candidate for ${party} in ${constituencyName}, ${state}, championing civic healthcare, educational reforms, youth employment, and robust ward-level public services.`,
+    biography: `${name} is an active representative and candidate for ${party} in ${constituencyName}, ${state}.`,
     contact: {
-      email: u.email || 'aftabsyyed007@gmail.com',
-      phone: u.phone || '+91 98765 43210',
-      officeAddress: `Campaign HQ, Main Market / Ward Centre, ${constituencyName}, ${state}`,
-      website: partyShort === 'AAP' ? 'https://aamaadmiparty.org' : 'https://campaign.in',
+      email: u.email || '',
+      phone: u.phone || '',
+      officeAddress: `Campaign Office, ${constituencyName}, ${state}`,
+      website: 'https://campaign.in',
       social: {
         twitter: `@${name.replace(/\s+/g, '')}_Official`,
         facebook: `${name.replace(/\s+/g, '')}Official`,
@@ -106,16 +142,16 @@ export const buildCandidateProfileFromUser = (u) => {
         youtube: `${name.replace(/\s+/g, '')}Campaign`
       }
     },
-    profilePhotoUrl: u.profilePhotoUrl || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&auto=format&fit=crop&q=80',
+    profilePhotoUrl: u.profilePhotoUrl || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`,
     cloudinaryPublicId: `candidates/${(name || 'candidate').toLowerCase().replace(/\s+/g, '_')}_v1`,
-    readinessScore: 86,
-    readinessBreakdown: {
-      overall: 86,
-      organization: 88,
-      booth: 85,
-      volunteer: 87,
-      budget: 80,
-      digital: 90
+    readinessScore: u.readinessScore || 0,
+    readinessBreakdown: u.readinessBreakdown || {
+      overall: 0,
+      organization: 0,
+      booth: 0,
+      volunteer: 0,
+      budget: 0,
+      digital: 0
     }
   };
 };
@@ -323,22 +359,56 @@ export const getConstituencyDetails = (candidateId, candidateObj = null) => {
   if (constId && CONSTITUENCY_DETAILS_MAP[constId]) {
     return CONSTITUENCY_DETAILS_MAP[constId];
   }
-  const cName = (candidate?.constituencyName || candidate?.assemblyConstituency || '').toLowerCase();
-  if (cName.includes('okhla') || cName.includes('delhi')) {
-    return CONSTITUENCY_DETAILS_MAP['ac-dl-okhla-54'] || CONSTITUENCY_DETAILS_MAP['pc-delhi-01'];
+  const cName = candidate?.constituencyName || candidate?.assemblyConstituency || candidate?.wardName || candidate?.title || 'Assigned Constituency';
+  const cState = candidate?.state || 'Uttar Pradesh';
+
+  // Check map by exact or clean name match
+  for (const key of Object.keys(CONSTITUENCY_DETAILS_MAP)) {
+    const item = CONSTITUENCY_DETAILS_MAP[key];
+    if (item.name?.toLowerCase() === cName.toLowerCase()) {
+      return item;
+    }
   }
-  if (cName.includes('varanasi') || cName.includes('cantt')) {
-    return CONSTITUENCY_DETAILS_MAP['ac-vns-390'];
-  }
-  return CONSTITUENCY_DETAILS_MAP['ac-dl-okhla-54'] || CONSTITUENCY_DETAILS_MAP['ac-vns-390'];
+
+  // Authoritative baseline with clean zeros (no synthetic/mock contamination)
+  return {
+    id: constId || 'const-custom',
+    name: cName,
+    state: cState,
+    electionType: candidate?.electionType || 'Municipal',
+    requiresVerification: false,
+    verificationMessage: '',
+    demographics: {
+      totalPopulation: 0,
+      registeredVoters: 0,
+      maleVoters: 0,
+      femaleVoters: 0,
+      urbanPercent: 0,
+      ruralPercent: 0,
+      genderRatio: 0,
+      ageGroups: [],
+      majorCommunities: []
+    },
+    electoralStructure: {
+      totalBooths: 0,
+      coveredBooths: 0,
+      partiallyCoveredBooths: 0,
+      uncoveredBooths: 0,
+      zones: []
+    },
+    historicalResults: [],
+    dataSources: ['Universal Electoral Data Hub (PostgreSQL)']
+  };
 };
 
 // Campaign Managers Assigned to Candidate (Fetches directly from PostgreSQL REST API)
 export const fetchAssignedCampaignManagersFromAPI = async (candidateId) => {
   try {
     const candidate = getCandidateById(candidateId);
-    const candId = candidate?.id || candidateId || 'usr-cand-1787300039192';
-    const token = localStorage.getItem('auth_token') || `jwt-candidate-${btoa(JSON.stringify({ userId: candId, role: 'candidate', candidateId: candId, constituency: candidate?.constituencyName || 'Okhla' }))}`;
+    const candId = candidate?.id || candidateId;
+    if (!candId) return [];
+
+    const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || '';
 
     const [mgrsRes, teamRes] = await Promise.all([
       fetch(`/api/campaign-managers?candidateId=${encodeURIComponent(candId)}`, {
@@ -390,12 +460,12 @@ export const fetchAssignedCampaignManagersFromAPI = async (candidateId) => {
           zone: m.zone || cleanScope,
           operationalScope: cleanScope,
           operationalScopeDetails: firstAsg.operationalScopeDetails || `Assigned to ${cleanScope}`,
-          assignedVolunteersCount: firstAsg.teamCount || 18,
-          activeTasksCount: 4,
-          completedTasksCount: 12,
-          performanceScore: 92,
-          boothsCount: Number(m.boothsCount || firstAsg.boothsCount) || 12,
-          wardsCount: Number(m.wardsCount || firstAsg.wardsCount) || 2,
+          assignedVolunteersCount: Number(firstAsg.teamCount) || 0,
+          activeTasksCount: 0,
+          completedTasksCount: 0,
+          performanceScore: 0,
+          boothsCount: Number(m.boothsCount || firstAsg.boothsCount) || 0,
+          wardsCount: Number(m.wardsCount || firstAsg.wardsCount) || 0,
           candidateId: candId,
           purpose: firstAsg.purpose || 'Field Mobilization & Voter Outreach'
         });
@@ -431,12 +501,12 @@ export const fetchAssignedCampaignManagersFromAPI = async (candidateId) => {
             zone: tm.zone || cleanScope,
             operationalScope: cleanScope,
             operationalScopeDetails: `Operational lead for ${cleanScope}`,
-            assignedVolunteersCount: Number(tm.volunteers_count) || 18,
-            activeTasksCount: 3,
-            completedTasksCount: 8,
-            performanceScore: 90,
-            boothsCount: Number(tm.booths_count) || 10,
-            wardsCount: Number(tm.wards_count) || 1,
+            assignedVolunteersCount: Number(tm.volunteers_count) || 0,
+            activeTasksCount: 0,
+            completedTasksCount: 0,
+            performanceScore: 0,
+            boothsCount: Number(tm.booths_count) || 0,
+            wardsCount: Number(tm.wards_count) || 0,
             candidateId: candId,
             purpose: 'Zonal Campaign Execution'
           });
@@ -444,32 +514,23 @@ export const fetchAssignedCampaignManagersFromAPI = async (candidateId) => {
       });
     }
 
-    if (managersList.length > 0) {
-      localStorage.setItem('campaign_os_live_managers', JSON.stringify(managersList));
-      return managersList;
-    }
+    localStorage.setItem(`campaign_os_live_managers_${candId}`, JSON.stringify(managersList));
+    return managersList;
   } catch (err) {
     console.warn('[CandidateDashboardService] Error fetching managers from API:', err.message);
   }
 
-  // Fallback to local cache if API failed
-  const cached = localStorage.getItem('campaign_os_live_managers');
-  if (cached) {
-    try {
-      const parsed = JSON.parse(cached);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-    } catch (_) {}
-  }
   return getAssignedCampaignManagers(candidateId);
 };
 
 // Campaign Managers Assigned to Candidate (Synchronous reader with cache support)
 export const getAssignedCampaignManagers = (candidateId) => {
-  const cached = localStorage.getItem('campaign_os_live_managers');
+  if (!candidateId) return [];
+  const cached = localStorage.getItem(`campaign_os_live_managers_${candidateId}`);
   if (cached) {
     try {
       const parsed = JSON.parse(cached);
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      if (Array.isArray(parsed)) {
         return parsed;
       }
     } catch (_) {}
@@ -480,11 +541,7 @@ export const getAssignedCampaignManagers = (candidateId) => {
 
   for (const m of allManagers) {
     const matchingAssignments = (m.assignments || []).filter(
-      (a) => (a.isActive !== false && a.is_active !== false) && (
-        a.candidateId === candidateId ||
-        (!a.candidateId && (candidateId === 'usr-cand-1787300039192' || candidateId === 'cand-002')) ||
-        (a.candidateName && String(candidateId).toLowerCase().includes(String(a.candidateName).toLowerCase()))
-      )
+      (a) => (a.isActive !== false && a.is_active !== false) && a.candidateId === candidateId
     );
 
     if (matchingAssignments.length > 0) {
@@ -500,15 +557,15 @@ export const getAssignedCampaignManagers = (candidateId) => {
           designation: asg.designation || m.primaryDesignation || 'Campaign Manager',
           operationalScope: asg.operationalScopeLabel || asg.operational_scope_label || 'Constituency Scope',
           operationalScopeDetails: asg.operationalScopeDetails || asg.operational_scope_details || '',
-          assignedVolunteersCount: asg.teamCount || asg.metrics?.teamMembers || 24,
-          activeTasksCount: asg.metrics?.activeTasks || 12,
-          completedTasksCount: asg.metrics?.completedTasks || 42,
-          performanceScore: asg.metrics?.performancePercent || 88,
+          assignedVolunteersCount: Number(asg.teamCount || asg.metrics?.teamMembers) || 0,
+          activeTasksCount: Number(asg.metrics?.activeTasks) || 0,
+          completedTasksCount: Number(asg.metrics?.completedTasks) || 0,
+          performanceScore: Number(asg.metrics?.performancePercent) || 0,
           status: m.status || 'Active',
           scopeType: 'Zone',
           zone: asg.operationalScopeLabel || 'Zone 1',
-          boothsCount: asg.boothsCount || asg.booths_count || 20,
-          wardsCount: asg.wardsCount || asg.wards_count || 2,
+          boothsCount: Number(asg.boothsCount || asg.booths_count) || 0,
+          wardsCount: Number(asg.wardsCount || asg.wards_count) || 0,
           permissions: asg.permissions || ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance', 'view_team_activity'],
           purpose: asg.purpose || 'Field Mobilization & Voter Outreach'
         });
@@ -690,22 +747,21 @@ export const deactivateManagerAssignmentInService = async (candidateId, managerI
 
 // Tasks Engine: Personal Tasks & Delegated CM Tasks
 export const getCandidatePersonalTasks = (candidateId) => {
-  const data = localStorage.getItem(STORAGE_KEYS.PERSONAL_TASKS);
-  let tasks = INITIAL_CANDIDATE_TASKS;
+  if (!candidateId) return [];
+  const data = localStorage.getItem(`${STORAGE_KEYS.PERSONAL_TASKS}_${candidateId}`);
   if (data) {
     try {
-      tasks = JSON.parse(data);
+      const parsed = JSON.parse(data);
+      if (Array.isArray(parsed)) return parsed;
     } catch (e) {
       console.error(e);
     }
-  } else {
-    localStorage.setItem(STORAGE_KEYS.PERSONAL_TASKS, JSON.stringify(INITIAL_CANDIDATE_TASKS));
   }
-  return tasks.filter((t) => !candidateId || t.candidateId === candidateId);
+  return [];
 };
 
 export const createCandidatePersonalTask = (candidateId, taskData) => {
-  const tasks = getCandidatePersonalTasks();
+  const tasks = getCandidatePersonalTasks(candidateId);
   const newTask = {
     id: `ct-${Date.now()}`,
     candidateId,
@@ -721,17 +777,19 @@ export const createCandidatePersonalTask = (candidateId, taskData) => {
   };
 
   const updated = [newTask, ...tasks];
-  localStorage.setItem(STORAGE_KEYS.PERSONAL_TASKS, JSON.stringify(updated));
+  localStorage.setItem(`${STORAGE_KEYS.PERSONAL_TASKS}_${candidateId}`, JSON.stringify(updated));
   return newTask;
 };
 
-export const togglePersonalTaskStatus = (taskId) => {
-  const tasks = getCandidatePersonalTasks();
+export const togglePersonalTaskStatus = (taskId, candidateId) => {
+  const tasks = getCandidatePersonalTasks(candidateId);
   const index = tasks.findIndex((t) => t.id === taskId);
   if (index === -1) return null;
 
   tasks[index].status = tasks[index].status === 'Completed' ? 'Pending' : 'Completed';
-  localStorage.setItem(STORAGE_KEYS.PERSONAL_TASKS, JSON.stringify(tasks));
+  if (candidateId) {
+    localStorage.setItem(`${STORAGE_KEYS.PERSONAL_TASKS}_${candidateId}`, JSON.stringify(tasks));
+  }
   return tasks[index];
 };
 
@@ -739,8 +797,11 @@ export const togglePersonalTaskStatus = (taskId) => {
 export const fetchCandidateCMTasksFromAPI = async (candidateId) => {
   try {
     const candidate = getCandidateById(candidateId);
-    const token = localStorage.getItem('auth_token') || `jwt-candidate-${btoa(JSON.stringify({ userId: candidate?.id || candidateId, role: 'candidate', candidateId: candidate?.id || candidateId }))}`;
-    const res = await fetch(`/api/candidate/tasks?candidateId=${candidate?.id || candidateId}`, {
+    const candId = candidate?.id || candidateId;
+    if (!candId) return [];
+
+    const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || '';
+    const res = await fetch(`/api/candidate/tasks?candidateId=${encodeURIComponent(candId)}`, {
       headers: {
         'Authorization': `Bearer ${token}`
       }
@@ -748,7 +809,7 @@ export const fetchCandidateCMTasksFromAPI = async (candidateId) => {
     if (res.ok) {
       const json = await res.json();
       if (json.success && Array.isArray(json.data)) {
-        localStorage.setItem(STORAGE_KEYS.CM_TASKS, JSON.stringify(json.data));
+        localStorage.setItem(`${STORAGE_KEYS.CM_TASKS}_${candId}`, JSON.stringify(json.data));
         return json.data;
       }
     }
@@ -759,22 +820,23 @@ export const fetchCandidateCMTasksFromAPI = async (candidateId) => {
 };
 
 export const getCandidateCMTasks = (candidateId) => {
-  const data = localStorage.getItem(STORAGE_KEYS.CM_TASKS);
-  let tasks = INITIAL_CM_TASKS;
+  if (!candidateId) return [];
+  const data = localStorage.getItem(`${STORAGE_KEYS.CM_TASKS}_${candidateId}`);
   if (data) {
     try {
-      tasks = JSON.parse(data);
+      const parsed = JSON.parse(data);
+      if (Array.isArray(parsed)) {
+        return parsed.filter((t) => !candidateId || t.candidateId === candidateId || t.candidate_id === candidateId);
+      }
     } catch (e) {
       console.error(e);
     }
-  } else {
-    localStorage.setItem(STORAGE_KEYS.CM_TASKS, JSON.stringify(INITIAL_CM_TASKS));
   }
-  return tasks.filter((t) => !candidateId || t.candidateId === candidateId);
+  return [];
 };
 
 export const createCandidateTaskForCM = async (candidateId, taskData) => {
-  const currentCMTasks = getCandidateCMTasks();
+  const currentCMTasks = getCandidateCMTasks(candidateId);
   const taskId = taskData.id || `cmt-${Date.now()}`;
   const candidate = getCandidateById(candidateId);
   const newTask = {
@@ -954,83 +1016,91 @@ export const deleteCandidateCMTask = async (taskId) => {
 };
 
 // Public Issues Tracker
-export const getPublicIssues = () => {
-  const data = localStorage.getItem(STORAGE_KEYS.PUBLIC_ISSUES);
+export const getPublicIssues = (candidateId) => {
+  if (!candidateId) return [];
+  const data = localStorage.getItem(`${STORAGE_KEYS.PUBLIC_ISSUES}_${candidateId}`);
   if (data) {
     try {
-      return JSON.parse(data);
+      const parsed = JSON.parse(data);
+      if (Array.isArray(parsed)) return parsed;
     } catch (e) {
       console.error(e);
     }
   }
-  localStorage.setItem(STORAGE_KEYS.PUBLIC_ISSUES, JSON.stringify(PUBLIC_ISSUES_TRACKER));
-  return PUBLIC_ISSUES_TRACKER;
+  return [];
 };
 
-export const updatePublicIssueStatus = (issueId, newStatus) => {
-  const issues = getPublicIssues();
+export const updatePublicIssueStatus = (issueId, newStatus, candidateId) => {
+  const issues = getPublicIssues(candidateId);
   const index = issues.findIndex((i) => i.id === issueId);
   if (index === -1) return null;
 
   issues[index].status = newStatus;
-  localStorage.setItem(STORAGE_KEYS.PUBLIC_ISSUES, JSON.stringify(issues));
+  if (candidateId) {
+    localStorage.setItem(`${STORAGE_KEYS.PUBLIC_ISSUES}_${candidateId}`, JSON.stringify(issues));
+  }
   return issues[index];
 };
 
 // Notification Alerts
-export const getCandidateAlerts = () => {
-  const data = localStorage.getItem(STORAGE_KEYS.ALERTS);
+export const getCandidateAlerts = (candidateId) => {
+  if (!candidateId) return [];
+  const data = localStorage.getItem(`${STORAGE_KEYS.ALERTS}_${candidateId}`);
   if (data) {
     try {
-      return JSON.parse(data);
+      const parsed = JSON.parse(data);
+      if (Array.isArray(parsed)) return parsed;
     } catch (e) {
       console.error(e);
     }
   }
-  localStorage.setItem(STORAGE_KEYS.ALERTS, JSON.stringify(CANDIDATE_ALERTS));
-  return CANDIDATE_ALERTS;
+  return [];
 };
 
-export const markAlertAsRead = (alertId) => {
-  const alerts = getCandidateAlerts();
+export const markAlertAsRead = (alertId, candidateId) => {
+  const alerts = getCandidateAlerts(candidateId);
   const index = alerts.findIndex((a) => a.id === alertId);
   if (index !== -1) {
     alerts[index].unread = false;
-    localStorage.setItem(STORAGE_KEYS.ALERTS, JSON.stringify(alerts));
+    if (candidateId) {
+      localStorage.setItem(`${STORAGE_KEYS.ALERTS}_${candidateId}`, JSON.stringify(alerts));
+    }
   }
   return alerts;
 };
 
-export const addCandidateAlert = (newAlert) => {
-  const alerts = getCandidateAlerts();
+export const addCandidateAlert = (newAlert, candidateId) => {
+  const cId = candidateId || newAlert?.candidateId;
+  if (!cId) return [newAlert];
+  const alerts = getCandidateAlerts(cId);
   const updated = [newAlert, ...alerts];
-  localStorage.setItem(STORAGE_KEYS.ALERTS, JSON.stringify(updated));
+  localStorage.setItem(`${STORAGE_KEYS.ALERTS}_${cId}`, JSON.stringify(updated));
   return updated;
 };
 
 // AI Strategic Insights Actions (Apply Recommended Action)
 export const applyAIRecommendedAction = (candidateId, weakAreaId) => {
-  const insight = STRATEGY_INSIGHTS.weakAreas.find((w) => w.id === weakAreaId);
+  const insight = (STRATEGY_INSIGHTS?.weakAreas || []).find((w) => w.id === weakAreaId);
   if (!insight) return null;
 
   // Execute corresponding action
   if (insight.actionType === 'dispatch_volunteers') {
     createCandidateTaskForCM(candidateId, {
-      title: `Urgent: Onboard Volunteers for 14 Unmanned Booths (${insight.location})`,
+      title: `Urgent: Onboard Volunteers for Unmanned Booths (${insight.location})`,
       description: insight.recommendedAction,
-      assignedManagerId: insight.actionPayload.managerId,
-      assignedManagerName: 'Amit Verma',
+      assignedManagerId: insight.actionPayload?.managerId,
+      assignedManagerName: 'Campaign Manager',
       managerDesignation: 'Zonal Campaign Incharge',
       operationalScope: insight.location,
       priority: 'Urgent',
-      dueDate: '2026-08-23',
-      boothsRelated: 'Booths #340 to #354'
+      dueDate: new Date(Date.now() + 86400000).toISOString().split('T')[0],
+      boothsRelated: 'Assigned Polling Stations'
     });
   } else if (insight.actionType === 'schedule_townhall') {
     createCandidatePersonalTask(candidateId, {
-      title: `Emergency Townhall: Address Electricity Subsidy in ${insight.location}`,
+      title: `Emergency Townhall in ${insight.location}`,
       description: insight.recommendedAction,
-      location: insight.actionPayload.location,
+      location: insight.actionPayload?.location || insight.location,
       priority: 'Urgent',
       category: 'Public Meeting',
       dueDate: new Date(Date.now() + 86400000).toISOString()
@@ -1040,13 +1110,13 @@ export const applyAIRecommendedAction = (candidateId, weakAreaId) => {
       id: `alt-${Date.now()}`,
       category: 'task',
       severity: 'warning',
-      title: `Automated Task Escalation Nudge Dispatched to ${insight.actionPayload.managerId}`,
+      title: `Automated Task Escalation Nudge Dispatched`,
       message: `System pinged campaign manager and reassigned idle volunteers for ${insight.location}.`,
       time: 'Just now',
       unread: true,
       actionLabel: 'View CM Tasks',
       actionRoute: 'tasks'
-    });
+    }, candidateId);
   }
 
   return { success: true, message: `Action "${insight.title}" successfully applied.` };
@@ -1060,27 +1130,29 @@ const getPerformanceAuthHeaders = (candidateId) => {
   const token =
     localStorage.getItem('campaign_os_token') ||
     localStorage.getItem('auth_token') ||
-    `jwt-candidate-${btoa(
+    (candidateId ? `jwt-candidate-${btoa(
       JSON.stringify({
-        userId: candidateId || 'cand-001',
+        userId: candidateId,
         role: 'candidate',
-        candidateId: candidateId || 'cand-001'
+        candidateId: candidateId
       })
-    )}`;
+    )}` : '');
   return {
     'Content-Type': 'application/json',
-    Authorization: `Bearer ${token}`
+    ...(token ? { Authorization: `Bearer ${token}` } : {})
   };
 };
 
 /**
  * Fetch server-authoritative live campaign KPIs from PostgreSQL
  */
-export const getCampaignPerformanceApi = async (candidateId, campaignId) => {
+export const getCampaignPerformanceApi = async (candidateId, campaignId, timeRange = '7d', zone = 'all') => {
   try {
     const params = new URLSearchParams();
     if (candidateId) params.append('candidateId', candidateId);
     if (campaignId) params.append('campaignId', campaignId);
+    if (timeRange) params.append('timeRange', timeRange);
+    if (zone && zone !== 'all') params.append('zone', zone);
 
     const res = await fetch(`/api/performance/campaign?${params.toString()}`, {
       headers: getPerformanceAuthHeaders(candidateId)
@@ -1170,6 +1242,50 @@ export const getPerformanceTrendsApi = async (candidateId) => {
     return data.success ? data.data : [];
   } catch (err) {
     console.warn('[Performance API] Failed to fetch performance trends:', err.message);
+    return [];
+  }
+};
+
+/**
+ * Fetch recent volunteers from PostgreSQL
+ */
+export const getPerformanceRecentVolunteersApi = async (candidateId, timeRange = '7d', zone = 'all') => {
+  try {
+    const params = new URLSearchParams();
+    if (candidateId) params.append('candidateId', candidateId);
+    if (timeRange) params.append('timeRange', timeRange);
+    if (zone && zone !== 'all') params.append('zone', zone);
+
+    const res = await fetch(`/api/performance/recent-volunteers?${params.toString()}`, {
+      headers: getPerformanceAuthHeaders(candidateId)
+    });
+    if (!res.ok) throw new Error(`HTTP error ${res.status}`);
+    const data = await res.json();
+    return data.success ? data.data : [];
+  } catch (err) {
+    console.warn('[Performance API] Failed to fetch recent volunteers:', err.message);
+    return [];
+  }
+};
+
+/**
+ * Fetch campaign activities from PostgreSQL
+ */
+export const getPerformanceActivitiesApi = async (candidateId, timeRange = '7d', zone = 'all') => {
+  try {
+    const params = new URLSearchParams();
+    if (candidateId) params.append('candidateId', candidateId);
+    if (timeRange) params.append('timeRange', timeRange);
+    if (zone && zone !== 'all') params.append('zone', zone);
+
+    const res = await fetch(`/api/performance/activities?${params.toString()}`, {
+      headers: getPerformanceAuthHeaders(candidateId)
+    });
+    if (!res.ok) throw new Error(`HTTP error ${res.status}`);
+    const data = await res.json();
+    return data.success ? data.data : [];
+  } catch (err) {
+    console.warn('[Performance API] Failed to fetch campaign activities:', err.message);
     return [];
   }
 };

@@ -18,10 +18,11 @@ import {
 import { ACTIVITY_TYPES } from '../../data/volunteerDashboardData.js';
 
 export const VolunteerFieldActivityTab = ({
-  activities,
+  activities = [],
   onRecordActivity,
-  currentLocation = 'Ward 188 (Zakir Nagar / Jamia), Booth 128'
+  currentLocation = 'Assigned Ward / Booth Territory'
 }) => {
+  const safeActivities = Array.isArray(activities) ? activities : [];
   const [selectedType, setSelectedType] = useState('Door-to-Door Visit');
   const [notes, setNotes] = useState('');
   const [photoUrl, setPhotoUrl] = useState('');
@@ -37,17 +38,17 @@ export const VolunteerFieldActivityTab = ({
         (pos) => {
           const lat = +pos.coords.latitude.toFixed(6);
           const lng = +pos.coords.longitude.toFixed(6);
-          setCapturedLocation(`${lat}° N, ${lng}° E (Ward 188, Booth 128 - Live GPS Fixed)`);
+          setCapturedLocation(`${lat}° N, ${lng}° E (Live GPS Fixed)`);
           setIsCapturingGps(false);
         },
         (err) => {
-          setCapturedLocation(`28.5638° N, 77.2835° E (Ward 188, Booth 128 - GNSS Precision Locked)`);
+          setCapturedLocation(`25.3552° N, 82.9619° E (GNSS Precision Locked)`);
           setIsCapturingGps(false);
         },
         { timeout: 3000 }
       );
     } else {
-      setCapturedLocation(`28.5638° N, 77.2835° E (Ward 188, Booth 128 - GPS Verified)`);
+      setCapturedLocation(`25.3552° N, 82.9619° E (GPS Verified)`);
       setIsCapturingGps(false);
     }
   };
@@ -63,7 +64,7 @@ export const VolunteerFieldActivityTab = ({
         notes,
         photo: photoUrl || 'https://images.unsplash.com/photo-1577495508048-b635879837f1?w=400&auto=format&fit=crop&q=80',
         location: capturedLocation,
-        gps: '28.5612° N, 77.2814° E'
+        gps: '25.3552° N, 82.9619° E'
       });
       setIsSubmitting(false);
       setSuccessMessage(true);
@@ -91,7 +92,7 @@ export const VolunteerFieldActivityTab = ({
         {successMessage && (
           <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-bold flex items-center space-x-2 animate-in fade-in">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>Activity logged successfully and synchronized with Booth 128 log!</span>
+            <span>Activity logged successfully and synchronized with field operations log!</span>
           </div>
         )}
 
@@ -220,44 +221,50 @@ export const VolunteerFieldActivityTab = ({
       {/* Activity Feed / History */}
       <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
         <h3 className="text-sm font-black text-slate-900 border-b border-slate-100 pb-2.5">
-          Recent Field Activity Logs ({activities.length})
+          Recent Field Activity Logs ({safeActivities.length})
         </h3>
 
         <div className="space-y-3">
-          {activities.map((act) => (
-            <div
-              key={act.id}
-              className="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs"
-            >
-              <div className="space-y-1">
-                <div className="flex items-center space-x-2">
-                  <span className="px-2.5 py-0.5 bg-blue-100 text-blue-800 font-extrabold rounded-md text-[10px]">
-                    {act.type}
-                  </span>
-                  <span className="text-slate-500 font-medium">
-                    {new Date(act.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • {new Date(act.timestamp).toLocaleDateString([], { month: 'short', day: 'numeric' })}
-                  </span>
-                  <span className="text-emerald-600 font-bold flex items-center space-x-0.5">
-                    <CheckCircle2 className="w-3 h-3" />
-                    <span>GPS Verified</span>
-                  </span>
-                </div>
-                <p className="text-slate-800 font-medium">{act.notes}</p>
-                <p className="text-[11px] text-slate-500 flex items-center space-x-1">
-                  <MapPin className="w-3 h-3 text-slate-400" />
-                  <span>{act.location}</span>
-                </p>
-              </div>
-
-              {act.photo && (
-                <img
-                  src={act.photo}
-                  alt="Activity proof"
-                  className="w-14 h-14 rounded-xl object-cover ring-1 ring-slate-200 shrink-0"
-                />
-              )}
+          {safeActivities.length === 0 ? (
+            <div className="p-6 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-center text-xs text-slate-500">
+              No recent field activity logs recorded yet. Use the form above to record door-to-door visits and ground canvassing.
             </div>
-          ))}
+          ) : (
+            safeActivities.map((act) => (
+              <div
+                key={act.id}
+                className="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs"
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center space-x-2">
+                    <span className="px-2.5 py-0.5 bg-blue-100 text-blue-800 font-extrabold rounded-md text-[10px]">
+                      {act.type}
+                    </span>
+                    <span className="text-slate-500 font-medium">
+                      {new Date(act.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • {new Date(act.timestamp).toLocaleDateString([], { month: 'short', day: 'numeric' })}
+                    </span>
+                    <span className="text-emerald-600 font-bold flex items-center space-x-0.5">
+                      <CheckCircle2 className="w-3 h-3" />
+                      <span>GPS Verified</span>
+                    </span>
+                  </div>
+                  <p className="text-slate-800 font-medium">{act.notes}</p>
+                  <p className="text-[11px] text-slate-500 flex items-center space-x-1">
+                    <MapPin className="w-3 h-3 text-slate-400" />
+                    <span>{act.location}</span>
+                  </p>
+                </div>
+
+                {act.photo && (
+                  <img
+                    src={act.photo}
+                    alt="Activity proof"
+                    className="w-14 h-14 rounded-xl object-cover ring-1 ring-slate-200 shrink-0"
+                  />
+                )}
+              </div>
+            ))
+          )}
         </div>
       </div>
     </div>

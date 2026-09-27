@@ -21,6 +21,33 @@ export const CandidateCampaignActivitiesTab = ({
 }) => {
   const [activeSubTab, setActiveSubTab] = useState('today'); // 'today', 'upcoming', 'completed'
 
+  const hasAnyData = todayActivities.length > 0 || upcomingPrograms.length > 0 || completedLog.length > 0;
+
+  if (!hasAnyData) {
+    return (
+      <div className="space-y-6 animate-in fade-in duration-200" id="candidate-activities-root">
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-4">
+          <div className="space-y-1">
+            <h2 className="text-xl font-black text-slate-900 flex items-center space-x-2">
+              <Calendar className="w-5 h-5 text-blue-600" />
+              <span>Campaign Programs & Field Engagements</span>
+            </h2>
+            <p className="text-xs text-slate-500">
+              Candidate schedule, mass public rallies, townhalls, and historic activity archives for {candidate?.name}
+            </p>
+          </div>
+        </div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-16 text-center space-y-3 shadow-2xs">
+          <Calendar className="w-12 h-12 text-slate-300 mx-auto" />
+          <h3 className="text-base font-bold text-slate-800">No campaign activity available yet</h3>
+          <p className="text-xs text-slate-500 max-w-sm mx-auto">
+            Dispatch campaign actions or assign ground tasks to populate live field activity metrics from PostgreSQL.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 animate-in fade-in duration-200" id="candidate-activities-root">
       {/* Header & Sub navigation */}

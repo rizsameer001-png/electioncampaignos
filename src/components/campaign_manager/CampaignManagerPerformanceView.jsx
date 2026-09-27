@@ -25,11 +25,15 @@ export const CampaignManagerPerformanceView = ({
   const totalCompletedTasks = tasks.filter((t) => t.status === 'Completed').length;
   const overallCompletionRate = totalAssignedTasks > 0 ? Math.round((totalCompletedTasks / totalAssignedTasks) * 100) : 0;
 
-  const totalDoorVisits = team.reduce((acc, m) => acc + (m.performance?.doorVisits || 0), 0);
-  const totalSurveys = team.reduce((acc, m) => acc + (m.performance?.surveysCount || 0), 0);
+  const totalDoorVisits = activeAssignment?.metrics?.doorVisits !== undefined
+    ? activeAssignment.metrics.doorVisits
+    : team.reduce((acc, m) => acc + (m.performance?.doorVisits || 0), 0);
+  const totalSurveys = activeAssignment?.metrics?.surveysCompleted !== undefined
+    ? activeAssignment.metrics.surveysCompleted
+    : team.reduce((acc, m) => acc + (m.performance?.surveysCount || 0), 0);
   const avgAttendance = team.length
     ? Math.round(team.reduce((acc, m) => acc + (m.performance?.attendanceRate || 0), 0) / team.length)
-    : 92;
+    : 0;
 
   // Ranked team members by completion rate
   const sortedMembers = [...team].sort((a, b) => {

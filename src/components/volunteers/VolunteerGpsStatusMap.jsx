@@ -27,21 +27,14 @@ import {
   CheckCircle2
 } from 'lucide-react';
 
-// Default initial breadcrumbs for Rahul Kumar's canvassing in Ward 188, Booth 128
-const INITIAL_BREADCRUMBS = [
-  { id: 'b-1', time: '09:15 AM', x: 140, y: 130, lat: 28.5602, lng: 77.2798, label: 'Started at Booth 128 (Govt Boys Sr Sec School)', votersMet: 6, status: 'Booth Check-in' },
-  { id: 'b-2', time: '10:00 AM', x: 190, y: 170, lat: 28.5610, lng: 77.2805, label: 'Street #3, Zakir Nagar West', votersMet: 14, status: 'Door-to-Door' },
-  { id: 'b-3', time: '11:15 AM', x: 260, y: 200, lat: 28.5618, lng: 77.2812, label: 'Main Bazaar Road, Jamia Nagar', votersMet: 22, status: 'Pamphlet Distribution' },
-  { id: 'b-4', time: '12:30 PM', x: 330, y: 250, lat: 28.5624, lng: 77.2820, label: 'Lane 7, Noor Nagar Extension', votersMet: 18, status: 'Voter List Verification' },
-  { id: 'b-5', time: '01:45 PM', x: 380, y: 290, lat: 28.5631, lng: 77.2828, label: 'Chowk Corner, Batla House', votersMet: 16, status: 'Community Interaction' },
-  { id: 'b-6', time: '02:30 PM', x: 440, y: 330, lat: 28.5638, lng: 77.2835, label: 'Lane 12, Zakir Nagar (Current Location)', votersMet: 12, status: 'Active Canvassing' }
-];
+// Default initial breadcrumbs (driven by live GPS telemetry)
+const INITIAL_BREADCRUMBS = [];
 
 export const VolunteerGpsStatusMap = ({
-  volunteerName = 'Rahul Kumar',
-  boothName = 'Booth 128 (Govt Boys Sr Sec School)',
-  wardName = 'Ward 188 (Zakir Nagar / Jamia)',
-  constituency = 'Okhla Assembly Constituency',
+  volunteerName = 'Ground Volunteer',
+  boothName = 'Assigned Booth',
+  wardName = 'Assigned Territory',
+  constituency = 'Assembly Constituency',
   onLogActivityClick
 }) => {
   // Live GPS tracking state
@@ -140,17 +133,17 @@ export const VolunteerGpsStatusMap = ({
           setTimeout(() => setPingNotification(null), 4000);
         },
         (err) => {
-          // Fallback simulation with realistic Delhi constituency lock
+          // Fallback simulation with realistic constituency lock
           console.warn('Geolocation error / using high precision simulator:', err.message);
           setCurrentCoords((prev) => ({
             ...prev,
-            lat: +(28.5638 + (Math.random() - 0.5) * 0.002).toFixed(6),
-            lng: +(77.2835 + (Math.random() - 0.5) * 0.002).toFixed(6),
-            address: 'Lane 12, Zakir Nagar (Ward 188 • Booth 128)'
+            lat: +(25.3552 + (Math.random() - 0.5) * 0.002).toFixed(6),
+            lng: +(82.9619 + (Math.random() - 0.5) * 0.002).toFixed(6),
+            address: `${wardName || 'Assigned Territory'} (${boothName || 'Booth Sector'})`
           }));
           setLastSeenSeconds(0);
           setIsPinging(false);
-          setPingNotification('GPS Ping Synced with Ward 188 Operations Cell (GNSS Emulated)');
+          setPingNotification(`GPS Ping Synced with ${wardName || 'Ward'} Operations Cell (GNSS Emulated)`);
           setTimeout(() => setPingNotification(null), 4000);
         },
         { timeout: 5000, enableHighAccuracy: true }
@@ -159,7 +152,7 @@ export const VolunteerGpsStatusMap = ({
       setTimeout(() => {
         setLastSeenSeconds(0);
         setIsPinging(false);
-        setPingNotification('GPS Ping Synced with Ward 188 Operations Cell');
+        setPingNotification(`GPS Ping Synced with ${wardName || 'Ward'} Operations Cell`);
         setTimeout(() => setPingNotification(null), 4000);
       }, 700);
     }
@@ -193,7 +186,7 @@ export const VolunteerGpsStatusMap = ({
       y: nextY,
       lat: nextLat,
       lng: nextLng,
-      address: `Street ${breadcrumbs.length * 2 + 1}, Jamia / Zakir Nagar`
+      address: `Street ${breadcrumbs.length * 2 + 1}, ${wardName || 'Assigned Territory'}`
     });
     setLastSeenSeconds(0);
     setPingNotification(`Walked to Checkpoint ${breadcrumbs.length + 1} (+${newCheckpoint.votersMet} voters canvassed)`);
@@ -475,7 +468,7 @@ export const VolunteerGpsStatusMap = ({
 
           {/* Sector Boundary Label */}
           <text x="85" y="90" fill={currentTheme.boundary} fontSize="11" fontWeight="800" letterSpacing="0.5">
-            WARD 188 • BOOTH 128 BOUNDARY PERIMETER
+            {(wardName || 'ASSIGNED TERRITORY').toUpperCase()} • {(boothName || 'BOOTH').toUpperCase()} BOUNDARY PERIMETER
           </text>
 
           {/* Major Canvassing Streets / Corridors */}
@@ -489,9 +482,9 @@ export const VolunteerGpsStatusMap = ({
           </g>
 
           {/* Street Labels */}
-          <text x="140" y="150" fill={currentTheme.text} fontSize="9" fontWeight="600">Zakir Nagar Main Rd</text>
-          <text x="320" y="180" fill={currentTheme.text} fontSize="9" fontWeight="600">Batla House Chowk</text>
-          <text x="260" y="320" fill={currentTheme.text} fontSize="9" fontWeight="600">Noor Nagar Extn</text>
+          <text x="140" y="150" fill={currentTheme.text} fontSize="9" fontWeight="600">Main Sector Road</text>
+          <text x="320" y="180" fill={currentTheme.text} fontSize="9" fontWeight="600">Central Junction</text>
+          <text x="260" y="320" fill={currentTheme.text} fontSize="9" fontWeight="600">Lane Extension</text>
 
           {/* High Priority Voter Clusters (Heat Zones) */}
           {showHeatZones && (
@@ -507,13 +500,13 @@ export const VolunteerGpsStatusMap = ({
             </g>
           )}
 
-          {/* Fixed POI: Booth 128 Polling Station */}
+          {/* Fixed POI: Booth Polling Station */}
           {showBooths && (
-            <g transform="translate(140, 130)" className="cursor-pointer" onClick={() => setSelectedPin({ title: 'Booth 128 Polling Center', desc: 'Govt Boys Sr Sec School • 1,480 Registered Voters', type: 'booth' })}>
+            <g transform="translate(140, 130)" className="cursor-pointer" onClick={() => setSelectedPin({ title: `${boothName || 'Polling Center'}`, desc: `${wardName || 'Ward Area'} • Assigned Polling Station`, type: 'booth' })}>
               <circle cx="0" cy="0" r="14" fill="#2563eb" fillOpacity="0.25" stroke="#3b82f6" strokeWidth="2" />
               <rect x="-8" y="-8" width="16" height="16" rx="4" fill="#2563eb" />
-              <text x="0" y="4" fill="#ffffff" fontSize="9" fontWeight="black" textAnchor="middle">128</text>
-              <text x="18" y="4" fill={currentTheme.text} fontSize="10" fontWeight="bold">Polling Booth #128</text>
+              <text x="0" y="4" fill="#ffffff" fontSize="9" fontWeight="black" textAnchor="middle">★</text>
+              <text x="18" y="4" fill={currentTheme.text} fontSize="10" fontWeight="bold">Polling Booth ({boothName || 'Assigned'})</text>
             </g>
           )}
 
@@ -581,7 +574,7 @@ export const VolunteerGpsStatusMap = ({
         <div className="absolute top-3 left-3 bg-slate-900/85 backdrop-blur-xs text-white p-2.5 rounded-xl border border-slate-700/80 text-[11px] space-y-1.5 shadow-md">
           <div className="flex items-center space-x-1.5 font-bold text-slate-200">
             <Compass className="w-3.5 h-3.5 text-blue-400 animate-spin" style={{ animationDuration: '18s' }} />
-            <span>North • Sector 188</span>
+            <span>North • {wardName || 'Active Sector'}</span>
           </div>
           <div className="text-[10px] text-slate-400 space-y-0.5 pt-1 border-t border-slate-700">
             <div className="flex items-center space-x-1.5">

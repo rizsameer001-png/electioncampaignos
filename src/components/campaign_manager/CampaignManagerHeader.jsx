@@ -35,7 +35,7 @@ export const CampaignManagerHeader = ({
   onUpdateManagerPhoto,
   allManagers = []
 }) => {
-  const { updateUserProfile } = useAuth();
+  const { currentUser, role, updateUserProfile } = useAuth();
   const fileInputRef = useRef(null);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [uploadToast, setUploadToast] = useState(null);
@@ -172,7 +172,7 @@ export const CampaignManagerHeader = ({
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-                  Welcome, {manager?.name || 'Rahul Kumar'}
+                  Welcome, {manager?.name || currentUser?.name || 'Campaign Manager'}
                 </h1>
                 <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-black bg-blue-100 text-blue-800 border border-blue-200">
                   <Shield className="w-3 h-3 text-blue-600" />
@@ -199,13 +199,13 @@ export const CampaignManagerHeader = ({
                 <span className="flex items-center space-x-1 text-slate-900 font-bold">
                   <span>Designation:</span>
                   <span className="text-blue-700 font-extrabold bg-blue-50 px-2 py-0.5 rounded border border-blue-100">
-                    {activeAssignment?.designation || manager?.primaryDesignation || 'Ground Operations Manager'}
+                    {activeAssignment?.designation || manager?.primaryDesignation || currentUser?.designation || 'Campaign Lead'}
                   </span>
                 </span>
                 <span className="text-slate-300">•</span>
                 <span className="flex items-center space-x-1">
                   <MapPin className="w-3.5 h-3.5 text-slate-500" />
-                  <span>{activeAssignment?.constituencyName || 'Constituency Scope'}</span>
+                  <span>{activeAssignment?.constituencyName || currentUser?.constituencyName || 'Constituency Scope'}</span>
                 </span>
               </div>
             </div>
@@ -255,7 +255,7 @@ export const CampaignManagerHeader = ({
               </span>
               {allAssignments.length > 1 && (
                 <span className="text-[10px] bg-blue-100 text-blue-800 font-bold px-1.5 py-0.2 rounded">
-                  {allAssignments.length} Scopes Held
+                  {allAssignments.length} Scopes
                 </span>
               )}
             </div>
@@ -285,25 +285,25 @@ export const CampaignManagerHeader = ({
             </div>
           </div>
 
-          {/* Card 2: Candidate Status (Assigned vs Not Assigned) */}
+          {/* Card 2: Candidate Status */}
           <div className={`p-3.5 rounded-xl border space-y-1.5 ${isInternalNoCandidate ? 'bg-rose-50/60 border-rose-200/80' : 'bg-blue-50/60 border-blue-200/80'}`}>
             <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider">
               <span className={`flex items-center space-x-1 ${isInternalNoCandidate ? 'text-rose-700' : 'text-blue-700'}`}>
                 <UserCheck className="w-3.5 h-3.5" />
-                <span>Candidate Linkage</span>
+                <span>Candidate</span>
               </span>
               <span className={`text-[10px] font-black px-1.5 py-0.2 rounded ${isInternalNoCandidate ? 'bg-rose-200 text-rose-800' : 'bg-blue-200 text-blue-800'}`}>
-                {isInternalNoCandidate ? 'No Candidate' : 'Assigned Candidate'}
+                {isInternalNoCandidate ? 'None' : 'Assigned'}
               </span>
             </div>
 
             {isInternalNoCandidate ? (
               <div>
                 <div className="font-black text-rose-900 text-sm">
-                  Candidate: Not Assigned
+                  Internal Operations
                 </div>
                 <div className="text-[11px] text-rose-700 font-medium">
-                  Independent Campaign / Ground Survey & Research
+                  Ground Survey & Research
                 </div>
               </div>
             ) : (
@@ -312,7 +312,7 @@ export const CampaignManagerHeader = ({
                   {activeAssignment?.candidateName}
                 </div>
                 <div className="text-[11px] text-blue-700 font-medium truncate">
-                  {activeAssignment?.candidateParty || 'Political Party Unspecified'}
+                  {activeAssignment?.candidateParty || 'Party Unspecified'}
                 </div>
               </div>
             )}
@@ -323,15 +323,15 @@ export const CampaignManagerHeader = ({
             <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 uppercase tracking-wider">
               <span className="flex items-center space-x-1">
                 {getElectionIcon(activeAssignment?.electionType)}
-                <span>Election & Territory</span>
+                <span>Electoral Boundary</span>
               </span>
               <span className="text-[10px] bg-slate-200 text-slate-800 font-bold px-1.5 py-0.2 rounded">
-                {activeAssignment?.electionTypeName || 'Election Type'}
+                {activeAssignment?.electionTypeName || 'Election'}
               </span>
             </div>
 
             <div className="font-bold text-slate-900 truncate">
-              {activeAssignment?.operationalScopeDetails || 'Booths & Wards within Boundary'}
+              {activeAssignment?.operationalScopeDetails || 'Scope Boundary'}
             </div>
 
             <div className="flex items-center space-x-3 text-[11px] text-slate-600">
@@ -339,45 +339,8 @@ export const CampaignManagerHeader = ({
               <span>•</span>
               <span><strong>Wards:</strong> {activeAssignment?.wardsCount || 0}</span>
               <span>•</span>
-              <span><strong>Team:</strong> {activeAssignment?.teamCount || 0} Members</span>
+              <span><strong>Team:</strong> {activeAssignment?.teamCount || 0}</span>
             </div>
-          </div>
-        </div>
-
-        {/* Persona Quick Switcher for Testing/Demonstration of Prompt Scenarios */}
-        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center space-x-2 text-slate-500 font-medium">
-            <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-            <span className="font-bold text-slate-700">Explore Scenarios:</span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {allManagers.map((m) => {
-              const isSelected = m.id === manager?.id;
-              const hasCandidate = m.assignments[0]?.candidateId;
-              return (
-                <button
-                  key={m.id}
-                  onClick={() => onSwitchManagerPreset(m.id)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center space-x-1.5 ${
-                    isSelected
-                      ? 'bg-blue-600 text-white shadow-2xs'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                  }`}
-                >
-                  <span>{m.name}</span>
-                  <span className={`text-[9px] px-1 py-0.2 rounded font-black ${
-                    isSelected
-                      ? 'bg-blue-700 text-white'
-                      : hasCandidate
-                      ? 'bg-blue-200 text-blue-800'
-                      : 'bg-rose-200 text-rose-800'
-                  }`}>
-                    {hasCandidate ? m.assignments[0]?.electionTypeName?.split(' ')[0] : 'No Candidate'}
-                  </span>
-                </button>
-              );
-            })}
           </div>
         </div>
       </div>

@@ -92,10 +92,10 @@ export const CommandCenterKpis = ({
   const doorsKnocked = Number(fieldActivityData.doorsKnocked) || 0;
   const votersSurveyed = Number(fieldActivityData.votersSurveyed) || 0;
   const totalInteractions = Number(voterOutreachData.totalContacted) || (doorsKnocked + votersSurveyed);
-  const favorableSentiment = Number(voterOutreachData.favorableSentimentPercent) || (surveyData?.sentimentDistribution?.positive || 72);
+  const favorableSentiment = Number(voterOutreachData.favorableSentimentPercent) || (surveyData?.sentimentDistribution?.positive || 0);
 
   // 6. Booth Coverage
-  const totalBooths = Number(constituency?.electoralStructure?.totalBooths) || 384;
+  const totalBooths = Number(constituency?.electoralStructure?.totalBooths) || 0;
   const coveredBooths = Number(volunteersData.boothAssignedCount) || Number(constituency?.electoralStructure?.coveredBooths) || 0;
   const coveragePercent = totalBooths > 0 ? Math.min(100, Math.round((coveredBooths / totalBooths) * 100)) : 0;
   const uncoveredBooths = Math.max(0, totalBooths - coveredBooths);

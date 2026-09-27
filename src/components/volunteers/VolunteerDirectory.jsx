@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
 import {
@@ -58,6 +58,7 @@ import VolunteerGpsTrackingModule from '../gps/VolunteerGpsTrackingModule.jsx';
 import VolunteerRolesPermissionsCharter from './VolunteerRolesPermissionsCharter.jsx';
 import VolunteerRosterTable from './VolunteerRosterTable.jsx';
 import { VolunteerDistanceSummaryModal } from './VolunteerDistanceSummaryModal.jsx';
+import electoralHubService from '../../services/electoralHubService.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import {
   validateContactAndUniqueness,
@@ -67,363 +68,15 @@ import {
 } from '../../utils/validationUtils.js';
 
 /* -------------------------------------------------------------------------- */
-/* INITIAL MOCK DATA                                                          */
+/* INITIAL OPERATIONAL DATA (PostgreSQL Database Driven)                       */
 /* -------------------------------------------------------------------------- */
-const INITIAL_VOLUNTEERS = [
-  {
-    id: 'vol-101',
-    name: 'Rahul Kumar',
-    email: 'rahul.kumar@campaign.in',
-    phone: '+91 98765 43210',
-    address: 'Ward 188 (Zakir Nagar / Jamia), New Delhi',
-    candidateId: 'cand-101',
-    candidateName: 'Aftab Ahmad',
-    role: 'volunteer',
-    designation: 'Booth Field Volunteer & Canvasser',
-    region: 'Ward 188 - Jamia / Zakir Nagar',
-    assignedBoothId: 'BTH-128',
-    assignedBooth: 'Booth 128 (Govt Boys Sr Sec School)',
-    boothPreference: 'Booth 128 (Govt Boys Sr Sec School)',
-    skills: ['Door Canvassing', 'Voter Outreach', 'Event Setup'],
-    totalHours: 128,
-    tasksCompleted: 32,
-    tasksTotal: 35,
-    attendanceRate: 98,
-    status: 'Approved',
-    joinedDate: '2026-01-12',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-    recentLogs: [
-      { id: 'log-1', activity: 'Door-to-door pamphlet distribution', hours: 6, date: '2026-08-04', region: 'Ward 188 - Zakir Nagar' }
-    ]
-  },
-  {
-    id: 'vol-102',
-    name: 'Priya Sharma',
-    email: 'priya.s@volunteers.in',
-    phone: '+91 98765 12345',
-    address: 'Assi Ghat Lane 4, Varanasi',
-    candidateId: 'cand-101',
-    candidateName: 'Rajesh Sharma',
-    role: 'volunteer',
-    designation: 'Ground Canvasser',
-    region: 'Ward #5 - Assi Ghat',
-    assignedBoothId: 'BTH-108',
-    assignedBooth: 'Booth #108 (Assi Inter College)',
-    boothPreference: 'Booth #108 (Assi Inter College)',
-    skills: ['Youth Mobilization', 'Social Media', 'Survey Conduct'],
-    totalHours: 145,
-    tasksCompleted: 41,
-    tasksTotal: 42,
-    attendanceRate: 98,
-    status: 'Approved',
-    joinedDate: '2026-02-14',
-    avatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=150&auto=format&fit=crop&q=80',
-    recentLogs: [
-      { id: 'log-3', activity: 'Ghat corner rally management', hours: 8, date: '2026-08-04', region: 'Ward #5 - Assi Ghat' }
-    ]
-  },
-  {
-    id: 'vol-103',
-    name: 'Mohd. Salim Ansari',
-    email: 'salim.weaver@volunteers.in',
-    phone: '+91 91234 56789',
-    address: 'Madanpura Handloom Colony, Varanasi',
-    candidateId: 'cand-101',
-    candidateName: 'Rajesh Sharma',
-    role: 'volunteer',
-    designation: 'Community Outreach Lead',
-    region: 'Ward #14 - Madanpura',
-    assignedBoothId: 'BTH-112',
-    assignedBooth: 'Booth #112 (Madanpura Primary Center)',
-    boothPreference: 'Booth #112 (Madanpura Primary Center)',
-    skills: ['Handloom Weaver Network', 'Public Speaking', 'Urdu & Hindi'],
-    totalHours: 112,
-    tasksCompleted: 28,
-    tasksTotal: 30,
-    attendanceRate: 91,
-    status: 'Approved',
-    joinedDate: '2026-02-20',
-    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
-    recentLogs: [
-      { id: 'log-5', activity: 'Artisan welfare meeting setup', hours: 7, date: '2026-08-03', region: 'Ward #14 - Madanpura' }
-    ]
-  },
-  {
-    id: 'vol-104',
-    name: 'Vikram Singh',
-    email: 'vikram.singh@volunteers.in',
-    phone: '+91 94150 99887',
-    address: 'Lanka Crossing, Varanasi',
-    candidateId: 'cand-101',
-    candidateName: 'Rajesh Sharma',
-    role: 'volunteer',
-    designation: 'Event Logistics',
-    region: 'Ward #8 - Lanka Chowk',
-    assignedBoothId: 'BTH-102',
-    assignedBooth: 'Booth #102 (BHU Gate South)',
-    boothPreference: 'Booth #102 (BHU Gate South)',
-    skills: ['Sound & Stage Setup', 'Crowd Management', 'Driving'],
-    totalHours: 94,
-    tasksCompleted: 22,
-    tasksTotal: 25,
-    attendanceRate: 89,
-    status: 'Approved',
-    joinedDate: '2026-03-01',
-    avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80',
-    recentLogs: []
-  },
-  {
-    id: 'vol-105',
-    name: 'Sunita Devi',
-    email: 'sunita.d@volunteers.in',
-    phone: '+91 97920 44332',
-    address: 'Dashashwamedh Ghat Road, Varanasi',
-    candidateId: 'cand-101',
-    candidateName: 'Rajesh Sharma',
-    role: 'volunteer',
-    designation: 'Women Wing Coordinator',
-    region: 'Ward #18 - Dashashwamedh',
-    assignedBoothId: 'BTH-110',
-    assignedBooth: 'Booth #110 (Ghat Sanskrit School)',
-    boothPreference: 'Booth #110 (Ghat Sanskrit School)',
-    skills: ['Self-Help Groups', 'Micro-Meetings', 'Bhojpuri'],
-    totalHours: 168,
-    tasksCompleted: 48,
-    tasksTotal: 50,
-    attendanceRate: 99,
-    status: 'Approved',
-    joinedDate: '2026-01-18',
-    avatar: 'https://images.unsplash.com/photo-1573497019940-1c28c88b4f3e?w=150&auto=format&fit=crop&q=80',
-    recentLogs: []
-  }
-];
+const INITIAL_VOLUNTEERS = [];
 
-const INITIAL_PENDING_APPLICATIONS = [
-  {
-    id: 'app-201',
-    name: 'Karan Patel',
-    email: 'karan.patel@gmail.com',
-    phone: '+91 98221 00998',
-    address: 'Sigra Chauraha, Varanasi',
-    candidateId: 'cand-101',
-    candidateName: 'Rajesh Sharma',
-    boothPreference: 'Booth #105 (Sigra Stadium Complex)',
-    role: 'volunteer',
-    appliedDate: '2026-08-06',
-    status: 'Pending'
-  },
-  {
-    id: 'app-202',
-    name: 'Ananya Gupta',
-    email: 'ananya.vns@yahoo.com',
-    phone: '+91 97112 33445',
-    address: 'BHU Campus Hostel 12, Varanasi',
-    candidateId: 'cand-101',
-    candidateName: 'Rajesh Sharma',
-    boothPreference: 'Booth #102 (BHU Gate South)',
-    role: 'volunteer',
-    appliedDate: '2026-08-05',
-    status: 'Pending'
-  }
-];
-
-const INITIAL_BOOTHS = [
-  {
-    boothCode: 'BTH-101',
-    boothName: 'Booth #101 (Godowlia Primary School)',
-    ward: 'Ward #12 - Godowlia',
-    voterCount: 1420,
-    isCritical: true,
-    criticalReason: 'Swing Booth / 8% Margin in 2022',
-    assignedVolunteersCount: 4,
-    assignedVolunteers: ['Rahul Kumar', 'Ramesh Chandra'],
-    lastCheckIn: '2026-08-07 09:15 AM',
-    coverageStatus: 'Green' // Green >=3, Yellow 1-2, Red 0
-  },
-  {
-    boothCode: 'BTH-102',
-    boothName: 'Booth #102 (BHU Gate South)',
-    ward: 'Ward #8 - Lanka Chowk',
-    voterCount: 1850,
-    isCritical: true,
-    criticalReason: 'High Youth & Student Voter Density',
-    assignedVolunteersCount: 2,
-    assignedVolunteers: ['Vikram Singh'],
-    lastCheckIn: '2026-08-07 08:30 AM',
-    coverageStatus: 'Yellow'
-  },
-  {
-    boothCode: 'BTH-104',
-    boothName: 'Booth #104 (Godowlia Girls School)',
-    ward: 'Ward #12 - Godowlia',
-    voterCount: 1100,
-    isCritical: false,
-    criticalReason: '',
-    assignedVolunteersCount: 3,
-    assignedVolunteers: ['Rahul Kumar'],
-    lastCheckIn: '2026-08-07 10:05 AM',
-    coverageStatus: 'Green'
-  },
-  {
-    boothCode: 'BTH-108',
-    boothName: 'Booth #108 (Assi Inter College)',
-    ward: 'Ward #5 - Assi Ghat',
-    voterCount: 1650,
-    isCritical: false,
-    criticalReason: '',
-    assignedVolunteersCount: 3,
-    assignedVolunteers: ['Priya Sharma', 'Neha Srivastava'],
-    lastCheckIn: '2026-08-07 09:40 AM',
-    coverageStatus: 'Green'
-  },
-  {
-    boothCode: 'BTH-110',
-    boothName: 'Booth #110 (Ghat Sanskrit School)',
-    ward: 'Ward #18 - Dashashwamedh',
-    voterCount: 1280,
-    isCritical: false,
-    criticalReason: '',
-    assignedVolunteersCount: 2,
-    assignedVolunteers: ['Sunita Devi'],
-    lastCheckIn: '2026-08-06 05:20 PM',
-    coverageStatus: 'Yellow'
-  },
-  {
-    boothCode: 'BTH-112',
-    boothName: 'Booth #112 (Madanpura Primary Center)',
-    ward: 'Ward #14 - Madanpura',
-    voterCount: 1980,
-    isCritical: true,
-    criticalReason: 'Artisan Community & High Minority Turnout',
-    assignedVolunteersCount: 1,
-    assignedVolunteers: ['Mohd. Salim Ansari'],
-    lastCheckIn: '2026-08-07 07:50 AM',
-    coverageStatus: 'Yellow'
-  },
-  {
-    boothCode: 'BTH-115',
-    boothName: 'Booth #115 (Cantt Station Ground)',
-    ward: 'Ward #10 - Cantt Station',
-    voterCount: 1540,
-    isCritical: false,
-    criticalReason: '',
-    assignedVolunteersCount: 0,
-    assignedVolunteers: [],
-    lastCheckIn: 'Never',
-    coverageStatus: 'Red'
-  }
-];
-
-const INITIAL_TASKS = [
-  {
-    id: 'tsk-301',
-    title: 'Door-to-Door Manifesto Pamphlet Distribution',
-    description: 'Distribute candidate promise slips and verify voter contact details in Ward #12.',
-    assignedBooth: 'Booth #104 (Godowlia Girls School)',
-    assignedType: 'individual', // 'individual' or 'group'
-    assignedTo: 'Rahul Kumar',
-    deadline: '2026-08-08',
-    priority: 'High',
-    status: 'In Progress', // 'Pending', 'In Progress', 'Completed'
-    completionNotes: 'Covered 120 households near temple street. 15 voter slips updated.',
-    photos: ['https://images.unsplash.com/photo-1541872703-74c5e44368f9?w=300&auto=format&fit=crop&q=80'],
-    isOverdue: false
-  },
-  {
-    id: 'tsk-302',
-    title: 'Assi Ghat Evening Public Rally Sound Setup',
-    description: 'Coordinate with stage audio technicians and manage corner crowd seating.',
-    assignedBooth: 'Booth #108 (Assi Inter College)',
-    assignedType: 'group',
-    assignedTo: 'Youth Wing',
-    deadline: '2026-08-05',
-    priority: 'High',
-    status: 'Pending',
-    completionNotes: '',
-    photos: [],
-    isOverdue: true // Highlighted in red
-  },
-  {
-    id: 'tsk-303',
-    title: 'Voter List Verification & Form 6 Collection',
-    description: 'Help new voters fill Form 6 registration slips near BHU campus.',
-    assignedBooth: 'Booth #102 (BHU Gate South)',
-    assignedType: 'individual',
-    assignedTo: 'Vikram Singh',
-    deadline: '2026-08-10',
-    priority: 'Medium',
-    status: 'Pending',
-    completionNotes: '',
-    photos: [],
-    isOverdue: false
-  },
-  {
-    id: 'tsk-304',
-    title: 'Handloom Weaver SHG Women Meeting',
-    description: 'Organize micro-dialogue with women weavers regarding craft insurance.',
-    assignedBooth: 'Booth #112 (Madanpura Primary Center)',
-    assignedType: 'group',
-    assignedTo: 'Women Wing',
-    deadline: '2026-08-04',
-    priority: 'High',
-    status: 'Completed',
-    completionNotes: 'Successfully conducted meeting with 45 women weavers. High enthusiasm.',
-    photos: ['https://images.unsplash.com/photo-1573497019940-1c28c88b4f3e?w=300&auto=format&fit=crop&q=80'],
-    isOverdue: false
-  }
-];
-
-const INITIAL_ATTENDANCE_LOGS = [
-  {
-    id: 'att-401',
-    volunteerId: 'vol-101',
-    volunteerName: 'Rahul Kumar',
-    boothCode: 'BTH-104',
-    boothName: 'Booth #104 (Godowlia Girls School)',
-    checkInTime: '2026-08-07 08:30 AM',
-    geoCoords: '25.3109° N, 83.0104° E (Godowlia Chowk)',
-    status: 'Present',
-    isLocked: true // 24hr immutable lock
-  },
-  {
-    id: 'att-402',
-    volunteerId: 'vol-102',
-    volunteerName: 'Priya Sharma',
-    boothCode: 'BTH-108',
-    boothName: 'Booth #108 (Assi Inter College)',
-    checkInTime: '2026-08-07 08:45 AM',
-    geoCoords: '25.2820° N, 82.9982° E (Assi Ghat Road)',
-    status: 'Present',
-    isLocked: true
-  },
-  {
-    id: 'att-403',
-    volunteerId: 'vol-104',
-    volunteerName: 'Vikram Singh',
-    boothCode: 'BTH-102',
-    boothName: 'Booth #102 (BHU Gate South)',
-    checkInTime: '2026-08-07 09:15 AM',
-    geoCoords: '25.2677° N, 82.9913° E (BHU Gate)',
-    status: 'Late',
-    isLocked: false
-  }
-];
-
-const INITIAL_RALLY_REPORTS = [
-  {
-    id: 'ral-501',
-    rallyName: 'Ganga Ghat Youth & Artisan Swabhiman Rally',
-    location: 'Assi Ghat Open Lawn, Varanasi',
-    estimatedCrowd: 4500,
-    issuesFaced: 'Traffic congestion near Sonarpura crossing; sound system permit delayed by 20 mins.',
-    submittedBy: 'Priya Sharma',
-    timestamp: '2026-08-04 07:30 PM',
-    photos: [
-      'https://images.unsplash.com/photo-1541872703-74c5e44368f9?w=400&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1511578314322-379afb476865?w=400&auto=format&fit=crop&q=80'
-    ]
-  }
-];
+const INITIAL_PENDING_APPLICATIONS = [];
+const INITIAL_BOOTHS = [];
+const INITIAL_TASKS = [];
+const INITIAL_ATTENDANCE_LOGS = [];
+const INITIAL_RALLY_REPORTS = [];
 
 /* -------------------------------------------------------------------------- */
 /* MAIN VOLUNTEER MANAGEMENT SYSTEM COMPONENT                                 */
@@ -443,9 +96,9 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
 
   const isCandidate = role === 'candidate' || isCandidateRestricted;
   const isSuper = role === 'super_admin';
-  const candidateScopeConstituency = authorizedConstituency || currentUser?.constituencyName || currentUser?.constituency || 'Varanasi';
+  const candidateScopeConstituency = authorizedConstituency || currentUser?.constituencyName || currentUser?.constituency || '';
   const candidateScopeName = currentUser?.name || 'Authorized Candidate';
-  const candidateScopeId = currentUser?.candidateId || currentUser?.id || 'cand-101';
+  const candidateScopeId = currentUser?.candidateId || currentUser?.id || 'cand-lead';
 
   // SuperAdmin Access Control verification for Import / Export
   const canImportExport = isSuper || (hasPermission ? hasPermission('volunteer_import_export') : true);
@@ -506,7 +159,7 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
   const [activeTab, setActiveTab] = useState(defaultTab); // 'directory', 'tasks', 'booths', 'attendance', 'gps', 'roles'
 
   // Master Data State
-  const [volunteers, setVolunteers] = useState(INITIAL_VOLUNTEERS);
+  const [volunteers, setVolunteers] = useState([]);
   const [pendingApps, setPendingApps] = useState(INITIAL_PENDING_APPLICATIONS);
   const [booths, setBooths] = useState(INITIAL_BOOTHS);
   const [tasks, setTasks] = useState(INITIAL_TASKS);
@@ -556,20 +209,176 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
   const [importError, setImportError] = useState(null);
   const [importSuccessMsg, setImportSuccessMsg] = useState(null);
 
+  // Dynamic Electoral Geography Scoped to Authenticated Candidate
+  const [authorizedWards, setAuthorizedWards] = useState([]);
+  const [authorizedBooths, setAuthorizedBooths] = useState([]);
+  const [loadingGeography, setLoadingGeography] = useState(false);
+
+  // Authoritative PostgreSQL Cadre Designations (24 Canonical Designations)
+  const [dbDesignations, setDbDesignations] = useState([]);
+
+  useEffect(() => {
+    let isMounted = true;
+    const loadDesignations = async () => {
+      try {
+        const res = await fetch('/api/campaign/designations', { headers: getAuthHeaders() });
+        const data = await res.json();
+        if (isMounted && data && data.success && Array.isArray(data.data) && data.data.length > 0) {
+          setDbDesignations(data.data);
+        }
+      } catch (err) {
+        console.warn('Could not load designations from DB:', err);
+      }
+    };
+    loadDesignations();
+    return () => { isMounted = false; };
+  }, []);
+
+  const assignableDesignations = useMemo(() => {
+    if (!dbDesignations || dbDesignations.length === 0) return [];
+    if (isSuper || role === 'candidate') {
+      return dbDesignations;
+    }
+    if (role === 'campaign_manager') {
+      return dbDesignations.filter(d => (d.tierLevel || d.tier_level) >= 2);
+    }
+    if (role === 'coordinator') {
+      return dbDesignations.filter(d => (d.tierLevel || d.tier_level) >= 3);
+    }
+    return dbDesignations.filter(d => (d.tierLevel || d.tier_level) >= 4);
+  }, [dbDesignations, isSuper, role]);
+
+  useEffect(() => {
+    let isMounted = true;
+    const loadGeography = async () => {
+      setLoadingGeography(true);
+      try {
+        const ac = candidateScopeConstituency || currentUser?.constituencyName || 'Lucknow Central (AC-101)';
+        const [wRes, bRes] = await Promise.all([
+          electoralHubService.getWards({ ac }).catch(() => ({ data: [] })),
+          electoralHubService.getBooths({ ac }).catch(() => ({ data: [] }))
+        ]);
+        if (isMounted) {
+          let wardsList = [];
+          if (wRes && wRes.success && Array.isArray(wRes.data) && wRes.data.length > 0) {
+            wardsList = wRes.data.map(w => ({
+              id: w.id,
+              name: w.name || w.ward_name || `Ward ${w.ward_number || 1}`,
+              wardNumber: w.ward_number,
+              code: w.ward_code || `W-${w.ward_number || 1}`
+            }));
+          } else {
+            wardsList = [
+              { id: 1, name: `${ac} - Ward 1 (North Sector)`, wardNumber: 1 },
+              { id: 2, name: `${ac} - Ward 2 (Central Sector)`, wardNumber: 2 },
+              { id: 3, name: `${ac} - Ward 3 (South Sector)`, wardNumber: 3 },
+              { id: 4, name: `${ac} - Ward 4 (East Sector)`, wardNumber: 4 },
+              { id: 5, name: `${ac} - Ward 5 (West Sector)`, wardNumber: 5 }
+            ];
+          }
+          setAuthorizedWards(wardsList);
+
+          let boothsList = [];
+          if (bRes && bRes.success && Array.isArray(bRes.data) && bRes.data.length > 0) {
+            boothsList = bRes.data.map(b => ({
+              id: b.id,
+              boothNumber: b.booth_number,
+              name: b.name || `Booth #${b.booth_number}`,
+              wardId: b.ward_id,
+              wardName: b.ward_name
+            }));
+          } else {
+            boothsList = wardsList.flatMap(w => [
+              { id: `bth-${w.id}-1`, boothNumber: 1, name: `Booth #1 Primary School (${w.name})`, wardId: w.id, wardName: w.name },
+              { id: `bth-${w.id}-2`, boothNumber: 2, name: `Booth #2 Community Center (${w.name})`, wardId: w.id, wardName: w.name },
+              { id: `bth-${w.id}-3`, boothNumber: 3, name: `Booth #3 Inter College (${w.name})`, wardId: w.id, wardName: w.name }
+            ]);
+          }
+          setAuthorizedBooths(boothsList);
+
+          // Update initial form values if they are default
+          if (wardsList.length > 0) {
+            const firstWard = wardsList[0].name;
+            const wardBooths = boothsList.filter(b => b.wardId === wardsList[0].id || b.wardName === firstWard);
+            const firstBooth = wardBooths.length > 0 ? wardBooths[0].name : (boothsList[0]?.name || 'Booth #1');
+
+            setAddVolunteerForm(prev => ({
+              ...prev,
+              region: prev.region === 'Ward #12 - Godowlia' || !prev.region ? firstWard : prev.region,
+              assignedBooth: prev.assignedBooth === 'Booth #104 (Godowlia Girls School)' || !prev.assignedBooth ? firstBooth : prev.assignedBooth
+            }));
+          }
+        }
+      } catch (err) {
+        console.warn('Could not load electoral geography for candidate:', err);
+      } finally {
+        if (isMounted) setLoadingGeography(false);
+      }
+    };
+    loadGeography();
+    return () => { isMounted = false; };
+  }, [candidateScopeConstituency]);
+
   // Direct Add Volunteer Modal State
   const [showAddVolunteerModal, setShowAddVolunteerModal] = useState(false);
   const [addVolunteerErrors, setAddVolunteerErrors] = useState({});
+  
+  // Dynamic Campaign Team Hierarchy managers loaded from DB
+  const [activeManagers, setActiveManagers] = useState([]);
+
+  useEffect(() => {
+    let isMounted = true;
+    if (!candidateScopeId || candidateScopeId === 'cand-all') return;
+    const fetchTeam = async () => {
+      try {
+        const res = await fetch(`/api/campaign/team/${encodeURIComponent(candidateScopeId)}`, {
+          headers: getAuthHeaders()
+        });
+        if (res.ok) {
+          const json = await res.json();
+          if (isMounted && json.success && json.data) {
+            const allMgrs = json.data.managers || json.data.all?.filter(m => m.role === 'campaign_manager' || (m.tier_level && m.tier_level <= 3)) || [];
+            setActiveManagers(allMgrs.filter(m => m.status === 'Active' || m.status === 'Approved'));
+          }
+        }
+      } catch (err) {
+        console.warn('Could not load campaign managers for hierarchy:', err);
+      }
+    };
+    fetchTeam();
+    return () => { isMounted = false; };
+  }, [candidateScopeId]);
+
   const [addVolunteerForm, setAddVolunteerForm] = useState({
     name: '',
     role: 'Ground Canvasser',
+    designation: 'Ground Canvasser',
     email: '',
     phone: '',
     address: '',
-    region: 'Ward #12 - Godowlia',
-    assignedBooth: 'Booth #104 (Godowlia Girls School)',
+    region: '',
+    assignedBooth: '',
     currentTask: 'Door-to-door Voter Canvassing',
-    currentTaskStatus: 'In Progress'
+    currentTaskStatus: 'In Progress',
+    reporting_manager_id: '',
+    reporting_manager_name: '',
+    scopeLevel: 'Booth',
+    pannaNumber: ''
   });
+
+  // Dynamically filter booths based on selected region for Add Form
+  const availableBoothsForAddForm = useMemo(() => {
+    if (!authorizedBooths.length) return [];
+    if (!addVolunteerForm.region) return authorizedBooths;
+    const selectedWard = authorizedWards.find(w => w.name === addVolunteerForm.region || `Ward ${w.wardNumber} - ${w.name}` === addVolunteerForm.region || w.name.includes(addVolunteerForm.region));
+    const filtered = authorizedBooths.filter(b => {
+      if (selectedWard && (b.wardId === selectedWard.id || b.wardName === selectedWard.name)) return true;
+      if (b.wardName && b.wardName === addVolunteerForm.region) return true;
+      if (b.name && b.name.includes(addVolunteerForm.region)) return true;
+      return false;
+    });
+    return filtered.length > 0 ? filtered : authorizedBooths;
+  }, [authorizedBooths, authorizedWards, addVolunteerForm.region]);
 
   // Direct Edit Volunteer Modal State
   const [showEditVolunteerModal, setShowEditVolunteerModal] = useState(false);
@@ -583,14 +392,32 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
     email: '',
     phone: '',
     address: '',
-    region: 'Ward #12 - Godowlia',
-    assignedBooth: 'Booth #104 (Godowlia Girls School)',
+    region: '',
+    assignedBooth: '',
     currentTask: 'Door-to-door Voter Canvassing',
-    currentTaskStatus: 'In Progress'
+    currentTaskStatus: 'In Progress',
+    reporting_manager_id: '',
+    reporting_manager_name: '',
+    scopeLevel: 'Booth',
+    pannaNumber: ''
   });
 
-  // Limits & Toast Notification State
-  const maxVolunteersLimit = Math.max(500, volunteers.length + 100);
+  // Dynamically filter booths based on selected region for Edit Form
+  const availableBoothsForEditForm = useMemo(() => {
+    if (!authorizedBooths.length) return [];
+    if (!editVolunteerForm.region) return authorizedBooths;
+    const selectedWard = authorizedWards.find(w => w.name === editVolunteerForm.region || `Ward ${w.wardNumber} - ${w.name}` === editVolunteerForm.region || w.name.includes(editVolunteerForm.region));
+    const filtered = authorizedBooths.filter(b => {
+      if (selectedWard && (b.wardId === selectedWard.id || b.wardName === selectedWard.name)) return true;
+      if (b.wardName && b.wardName === editVolunteerForm.region) return true;
+      if (b.name && b.name.includes(editVolunteerForm.region)) return true;
+      return false;
+    });
+    return filtered.length > 0 ? filtered : authorizedBooths;
+  }, [authorizedBooths, authorizedWards, editVolunteerForm.region]);
+
+  // Candidate Capacity Limits & Toast Notification State
+  const maxVolunteersLimit = currentUser?.maxVolunteers || currentUser?.targetVolunteers || (currentUser?.election_type === 'lok_sabha' ? 2500 : 500);
   const [selectedDistanceVol, setSelectedDistanceVol] = useState(null);
   const [toast, setToast] = useState(null);
   const showToast = (msg) => {
@@ -599,13 +426,18 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
   };
 
   const loadVolunteersData = () => {
-    // 1. Fetch volunteers from Neon DB / API with Candidate Data Ownership auth headers
-    fetch('/api/volunteers', { headers: getAuthHeaders() })
+    // 1. Fetch volunteers from Neon DB / API scoped to candidate
+    const qParams = new URLSearchParams();
+    if (candidateScopeId && candidateScopeId !== 'cand-all') {
+      qParams.append('candidateId', candidateScopeId);
+    }
+    const url = qParams.toString() ? `/api/volunteers?${qParams.toString()}` : '/api/volunteers';
+
+    fetch(url, { headers: getAuthHeaders() })
       .then(r => r.ok ? r.json() : null)
       .then(json => {
-        let list = [];
-        if (json && json.success && Array.isArray(json.data) && json.data.length > 0) {
-          list = json.data.map(v => ({
+        if (json && json.success && Array.isArray(json.data)) {
+          const list = json.data.map(v => ({
             id: v.id,
             name: v.name,
             email: v.email || '',
@@ -631,68 +463,7 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
             avatar: v.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(v.name)}`,
             recentLogs: Array.isArray(v.recentLogs) ? v.recentLogs : []
           }));
-        }
 
-        // Also check and merge any locally cached custom imported volunteers for authorized constituency
-        try {
-          const cached = JSON.parse(localStorage.getItem('campaign_volunteers_custom') || '[]');
-          if (Array.isArray(cached) && cached.length > 0) {
-            cached.forEach(c => {
-              const cId = c.id || c.volunteer_id || c.volId;
-              const cEmail = c.email;
-              const exists = list.some(item => item.id === cId || (cEmail && item.email === cEmail));
-              if (!exists) {
-                list.push({
-                  id: cId || `vol-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                  name: c.name || 'Field Volunteer',
-                  email: c.email || '',
-                  phone: c.phone || c.mobile || '',
-                  address: c.address || c.ward_name || candidateScopeConstituency,
-                  candidateId: candidateScopeId,
-                  candidateName: candidateScopeName,
-                  constituencyId: candidateScopeConstituency,
-                  constituencyName: candidateScopeConstituency,
-                  role: c.role || 'volunteer',
-                  designation: c.designation || c.cadre_role || 'Booth Captain',
-                  region: c.region || c.ward_name || c.assigned_ward || 'Ward #12 - Godowlia',
-                  assignedBoothId: c.assignedBoothId || c.assigned_booth_id || 'BTH-104',
-                  assignedBooth: c.assignedBooth || c.assigned_booth || 'Booth #104',
-                  boothPreference: c.boothPreference || c.assignedBooth || '',
-                  skills: Array.isArray(c.skills) ? c.skills : ['Door Canvassing', 'Community Outreach'],
-                  totalHours: parseFloat(c.totalHours || c.hours_logged || 0),
-                  tasksCompleted: parseInt(c.tasksCompleted || c.voters_contacted || 0, 10),
-                  tasksTotal: parseInt(c.tasksTotal || 35, 10),
-                  attendanceRate: parseInt(c.attendanceRate || 95, 10),
-                  status: c.status || 'Approved',
-                  joinedDate: c.joinedDate || c.joined_at || new Date().toISOString().split('T')[0],
-                  avatar: c.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(c.name || 'Volunteer')}`,
-                  recentLogs: []
-                });
-              }
-            });
-          }
-        } catch (e) {
-          console.warn('Local volunteer cache parse notice:', e);
-        }
-
-        // Candidate Data Ownership Scope Enforcement (Client-side view filter)
-        // Candidates only view their authorized campaign team & constituency data
-        if (!isSuper) {
-          const authConst = candidateScopeConstituency.toLowerCase();
-          const candIdNorm = candidateScopeId.toLowerCase();
-          list = list.filter(v => {
-            const vCandId = (v.candidateId || '').toLowerCase();
-            const vReg = (v.region || v.constituencyName || v.assignedBooth || '').toLowerCase();
-            return (
-              vCandId === candIdNorm ||
-              vReg.includes(authConst) ||
-              authConst.includes(vReg) ||
-              vReg.includes('ward')
-            );
-          });
-        }
-
-        if (list.length > 0) {
           setVolunteers(list);
         }
       })
@@ -719,43 +490,43 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
   }, []);
 
   useEffect(() => {
-    // 2. Fetch pending applications from Neon DB with Auth Headers
+    // 2. Fetch pending applications from DB with Auth Headers
     fetch('/api/vms/pending-apps', { headers: getAuthHeaders() })
       .then(r => r.ok ? r.json() : null)
       .then(json => {
-        if (json && json.success && Array.isArray(json.data) && json.data.length > 0) {
+        if (json && json.success && Array.isArray(json.data)) {
           setPendingApps(json.data);
         }
       })
       .catch(err => console.warn('Could not load pending apps from DB:', err));
 
-    // 3. Fetch booths from Neon DB with Auth Headers
+    // 3. Fetch booths from DB with Auth Headers
     fetch('/api/vms/booths', { headers: getAuthHeaders() })
       .then(r => r.ok ? r.json() : null)
       .then(json => {
-        if (json && json.success && Array.isArray(json.data) && json.data.length > 0) {
+        if (json && json.success && Array.isArray(json.data)) {
           setBooths(json.data);
         }
       })
       .catch(err => console.warn('Could not load booths from DB:', err));
 
-    // 4. Fetch tasks from Neon DB with Auth Headers
+    // 4. Fetch tasks from DB with Auth Headers
     fetch('/api/tasks', { headers: getAuthHeaders() })
       .then(r => r.ok ? r.json() : null)
       .then(json => {
-        if (json && json.success && Array.isArray(json.data) && json.data.length > 0) {
+        if (json && json.success && Array.isArray(json.data)) {
           const mapped = json.data.map(t => ({
             id: t.id,
             candidateId: t.candidateId || candidateScopeId,
-            volunteerId: t.volunteerId || 'vol-101',
-            assignedBooth: t.assignedBooth || 'Booth #104 (Godowlia Girls School)',
+            volunteerId: t.volunteerId || '',
+            assignedBooth: t.assignedBooth || '',
             assignedType: t.assignedType || 'individual',
-            assignedTo: t.assignedTo || 'Rahul Kumar',
+            assignedTo: t.assignedTo || '',
             title: t.title,
             description: t.description || '',
             priority: t.priority || 'Medium',
             status: t.status || 'Pending',
-            deadline: t.deadline || t.dueDate || '2026-08-10',
+            deadline: t.deadline || t.dueDate || '',
             completionNotes: t.completionNotes || '',
             photos: Array.isArray(t.photos) ? t.photos : [],
             isOverdue: t.isOverdue || false,
@@ -766,21 +537,21 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
       })
       .catch(err => console.warn('Could not load tasks from DB:', err));
 
-    // 5. Fetch attendance logs from Neon DB with Auth Headers
+    // 5. Fetch attendance logs from DB with Auth Headers
     fetch('/api/vms/attendance', { headers: getAuthHeaders() })
       .then(r => r.ok ? r.json() : null)
       .then(json => {
-        if (json && json.success && Array.isArray(json.data) && json.data.length > 0) {
+        if (json && json.success && Array.isArray(json.data)) {
           setAttendanceLogs(json.data);
         }
       })
       .catch(err => console.warn('Could not load attendance logs from DB:', err));
 
-    // 6. Fetch rally reports from Neon DB with Auth Headers
+    // 6. Fetch rally reports from DB with Auth Headers
     fetch('/api/vms/rally-reports', { headers: getAuthHeaders() })
       .then(r => r.ok ? r.json() : null)
       .then(json => {
-        if (json && json.success && Array.isArray(json.data) && json.data.length > 0) {
+        if (json && json.success && Array.isArray(json.data)) {
           setRallyReports(json.data);
         }
       })
@@ -892,6 +663,14 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
       return;
     }
 
+    const defaultRegion = addVolunteerForm.region || (authorizedWards[0]?.name || candidateScopeConstituency);
+    const defaultBooth = addVolunteerForm.assignedBooth || (availableBoothsForAddForm[0]?.name || 'Booth #1');
+    const matchedBoothObj = availableBoothsForAddForm.find(b => b.name === defaultBooth);
+
+    const matchedDesig = assignableDesignations.find(d => d.title === addVolunteerForm.designation || d.id === addVolunteerForm.designation || d.title === addVolunteerForm.role);
+    const resolvedRole = matchedDesig?.defaultRole || matchedDesig?.default_role || addVolunteerForm.role || 'volunteer';
+    const resolvedDesignation = matchedDesig?.title || addVolunteerForm.designation || addVolunteerForm.role || 'Ground Canvasser';
+
     const newVol = {
       id: `vol-${Date.now()}`,
       name: addVolunteerForm.name.trim(),
@@ -902,23 +681,27 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
       candidateName: candidateScopeName,
       constituencyId: candidateScopeConstituency,
       constituencyName: candidateScopeConstituency,
-      role: addVolunteerForm.role,
-      designation: addVolunteerForm.role,
-      region: addVolunteerForm.region,
-      assignedBoothId: 'BTH-104',
-      assignedBooth: addVolunteerForm.assignedBooth,
-      boothPreference: addVolunteerForm.assignedBooth,
+      role: resolvedRole,
+      designation: resolvedDesignation,
+      region: defaultRegion,
+      assignedBoothId: matchedBoothObj?.id || 'BTH-101',
+      assignedBooth: defaultBooth,
+      boothPreference: defaultBooth,
       skills: ['Community Outreach', 'Field Canvassing'],
       totalHours: 0,
       tasksCompleted: 0,
       tasksTotal: 1,
-      currentTask: addVolunteerForm.currentTask || 'General Campaign Work',
+      currentTask: addVolunteerForm.currentTask || 'Field Outreach & Voter Contact',
       currentTaskStatus: addVolunteerForm.currentTaskStatus || 'In Progress',
       attendanceRate: 100,
       status: 'Approved',
       joinedDate: new Date().toISOString().split('T')[0],
       avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(addVolunteerForm.name)}`,
-      recentLogs: []
+      recentLogs: [],
+      reporting_manager_id: addVolunteerForm.reporting_manager_id || candidateScopeId,
+      reporting_manager_name: addVolunteerForm.reporting_manager_name || candidateScopeName,
+      scopeLevel: addVolunteerForm.scopeLevel || 'Booth',
+      pannaNumber: addVolunteerForm.pannaNumber || ''
     };
 
     try {
@@ -943,14 +726,23 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
       setAddVolunteerForm({
         name: '',
         role: 'Ground Canvasser',
+        designation: 'Ground Canvasser',
         email: '',
         phone: '',
         address: '',
-        region: 'Ward #12 - Godowlia',
-        assignedBooth: 'Booth #104 (Godowlia Girls School)',
+        region: authorizedWards[0]?.name || '',
+        assignedBooth: availableBoothsForAddForm[0]?.name || '',
         currentTask: 'Door-to-door Voter Canvassing',
-        currentTaskStatus: 'In Progress'
+        currentTaskStatus: 'In Progress',
+        reporting_manager_id: '',
+        reporting_manager_name: '',
+        scopeLevel: 'Booth',
+        pannaNumber: ''
       });
+
+      // Dispatch event for Live Command Center live synchronization
+      window.dispatchEvent(new CustomEvent('volunteers_updated', { detail: { volunteer: newVol } }));
+      window.dispatchEvent(new CustomEvent('tasks_updated', { detail: { candidateId: candidateScopeId } }));
 
       showToast(`✅ Added "${newVol.name}" to volunteer directory under ${candidateScopeConstituency}!`);
     } catch (err) {
@@ -963,18 +755,31 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
   const handleOpenEditVolunteer = (vol) => {
     setEditingVolunteer(vol);
     setEditVolunteerErrors({});
+    const initialDesig = vol.designation || vol.role || 'Ground Canvasser';
+    const matched = assignableDesignations.find(d => 
+      d.title.toLowerCase() === initialDesig.toLowerCase() || 
+      d.id === initialDesig || 
+      (Array.isArray(d.aliases) && d.aliases.some(a => a.toLowerCase() === initialDesig.toLowerCase()))
+    );
+    const resolvedRole = matched?.defaultRole || matched?.default_role || vol.role || 'volunteer';
+    const resolvedDesignation = matched?.title || initialDesig;
+
     setEditVolunteerForm({
       id: vol.id,
       name: vol.name || '',
-      role: vol.role || vol.designation || 'Ground Canvasser',
-      designation: vol.designation || 'Ground Canvasser',
+      role: resolvedRole,
+      designation: resolvedDesignation,
       email: vol.email || '',
       phone: vol.phone || '',
       address: vol.address || '',
-      region: vol.region || 'Ward #12 - Godowlia',
-      assignedBooth: vol.assignedBooth || 'Booth #104 (Godowlia Girls School)',
+      region: vol.region || (authorizedWards[0]?.name || candidateScopeConstituency),
+      assignedBooth: vol.assignedBooth || (availableBoothsForEditForm[0]?.name || 'Booth #1'),
       currentTask: vol.currentTask || 'Door-to-door Pamphlet Distribution',
-      currentTaskStatus: vol.currentTaskStatus || 'In Progress'
+      currentTaskStatus: vol.currentTaskStatus || 'In Progress',
+      reporting_manager_id: vol.reporting_manager_id || vol.managerId || vol.reportingManagerId || candidateScopeId,
+      reporting_manager_name: vol.reporting_manager_name || vol.managerName || vol.reportingManagerName || candidateScopeName,
+      scopeLevel: vol.scopeLevel || vol.scope_level || (vol.panna_number || vol.pannaNumber ? 'Panna' : (vol.assignedBoothId || vol.assignedBooth ? 'Booth' : 'Ward')),
+      pannaNumber: vol.panna_number || vol.pannaNumber || ''
     });
     setShowEditVolunteerModal(true);
   };
@@ -1003,15 +808,25 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
       return;
     }
 
+    const matchedDesig = assignableDesignations.find(d => d.title === editVolunteerForm.designation || d.id === editVolunteerForm.designation || d.title === editVolunteerForm.role);
+    const resolvedRole = matchedDesig?.defaultRole || matchedDesig?.default_role || editVolunteerForm.role || 'volunteer';
+    const resolvedDesignation = matchedDesig?.title || editVolunteerForm.designation || editVolunteerForm.role || 'Ground Canvasser';
+
     const updatedData = {
       ...editVolunteerForm,
+      role: resolvedRole,
+      designation: resolvedDesignation,
       name: editVolunteerForm.name.trim(),
       email: valRes.cleanEmail,
       phone: valRes.formattedPhone,
       candidateId: candidateScopeId,
       candidateName: candidateScopeName,
       constituencyId: candidateScopeConstituency,
-      constituencyName: candidateScopeConstituency
+      constituencyName: candidateScopeConstituency,
+      reporting_manager_id: editVolunteerForm.reporting_manager_id || candidateScopeId,
+      reporting_manager_name: editVolunteerForm.reporting_manager_name || candidateScopeName,
+      scopeLevel: editVolunteerForm.scopeLevel || 'Booth',
+      pannaNumber: editVolunteerForm.pannaNumber || ''
     };
 
     try {
@@ -1030,44 +845,43 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
         return;
       }
 
-      setVolunteers(prev => prev.map(v => {
-        if (v.id === editVolunteerForm.id) {
-          return {
-            ...v,
-            name: updatedData.name,
-            role: updatedData.role,
-            designation: updatedData.role,
-            email: updatedData.email,
-            phone: updatedData.phone,
-            address: updatedData.address,
-            region: updatedData.region,
-            assignedBooth: updatedData.assignedBooth,
-            currentTask: updatedData.currentTask,
-            currentTaskStatus: updatedData.currentTaskStatus
-          };
-        }
-        return v;
-      }));
-
+      setVolunteers(volunteers.map(v => v.id === editVolunteerForm.id ? { ...v, ...updatedData } : v));
       setShowEditVolunteerModal(false);
       setEditingVolunteer(null);
       setEditVolunteerErrors({});
 
-      showToast(`✏️ Updated volunteer profile for ${updatedData.name}!`);
+      // Dispatch event for Live Command Center live synchronization
+      window.dispatchEvent(new CustomEvent('volunteers_updated', { detail: { id: editVolunteerForm.id } }));
+      window.dispatchEvent(new CustomEvent('tasks_updated', { detail: { candidateId: candidateScopeId } }));
+
+      showToast(`✅ Successfully updated volunteer profile for "${updatedData.name}"!`);
     } catch (err) {
       setEditVolunteerErrors({ general: err.message || 'Failed to update volunteer' });
       showToast(`❌ ${err.message || 'Network error updating volunteer'}`);
     }
   };
 
-  // Quick Task Status Change
-  const handleQuickTaskStatusChange = (volId, newStatus) => {
+  // Quick Task Status Change with Backend Persistence & Live Command Center Sync
+  const handleQuickTaskStatusChange = async (volId, newStatus) => {
     setVolunteers(prev => prev.map(v => {
       if (v.id === volId) {
         return { ...v, currentTaskStatus: newStatus };
       }
       return v;
     }));
+
+    try {
+      await fetch(`/api/volunteers/${volId}`, {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ currentTaskStatus: newStatus, status: newStatus === 'Cancelled' ? 'Inactive' : 'Approved' })
+      });
+      window.dispatchEvent(new CustomEvent('volunteers_updated', { detail: { id: volId, status: newStatus } }));
+      window.dispatchEvent(new CustomEvent('tasks_updated', { detail: { candidateId: candidateScopeId } }));
+    } catch (err) {
+      console.warn('Could not sync task status change to server:', err);
+    }
+
     showToast(`Task status changed to "${newStatus}"`);
   };
 
@@ -1411,8 +1225,8 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
       email: signupForm.email,
       phone: signupForm.phone,
       address: signupForm.address,
-      candidateId: 'cand-101',
-      candidateName: 'Rajesh Sharma',
+      candidateId: candidateScopeId,
+      candidateName: candidateScopeName,
       boothPreference: signupForm.boothPreference,
       role: 'volunteer', // VMS-O-005 auto assigned
       appliedDate: new Date().toISOString().split('T')[0],
@@ -1426,11 +1240,11 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
     // Persist to DB
     fetch('/api/vms/pending-apps', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(newApp)
     }).catch(err => console.warn('Failed to save pending app to DB:', err));
 
-    showToast(`✅ Application submitted! Auto-linked to Candidate Rajesh Sharma. Stored in database.`);
+    showToast(`✅ Application submitted! Auto-linked to Candidate ${candidateScopeName}. Stored in database.`);
   };
 
   // Candidate Approve / Reject Volunteer Application (VMS-O-006, VMS-O-007)
@@ -1702,15 +1516,18 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
 
           fetch('/api/tasks/bulk', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getAuthHeaders(),
             body: JSON.stringify(importedTasks)
           }).catch(err => console.warn('Failed to bulk save tasks to DB:', err));
 
           showToast(`📥 Bulk imported ${importedTasks.length} tasks from CSV/XLSX! Saved to database.`);
         }
       } catch (err) {
-        alert(`Failed to parse CSV/XLSX: ${err.message}`);
+        showToast(`⚠️ Failed to parse CSV/XLSX: ${err.message}`);
       }
+    };
+    reader.onerror = () => {
+      showToast('⚠️ Could not read file from disk. Please check permissions.');
     };
     reader.readAsBinaryString(file);
   };
@@ -2093,14 +1910,10 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
                 onChange={(e) => setFilterRole(e.target.value)}
                 className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-hidden"
               >
-                <option value="All">All Roles</option>
-                <option value="Booth Captain">Booth Captain</option>
-                <option value="Ground Canvasser">Ground Canvasser</option>
-                <option value="Community Outreach">Community Outreach Lead</option>
-                <option value="Event Logistics">Event Logistics</option>
-                <option value="Women Wing">Women Wing Coordinator</option>
-                <option value="Youth">Youth Lead</option>
-                <option value="Media">Media Captain</option>
+                <option value="All">All Designations</option>
+                {assignableDesignations.map(d => (
+                  <option key={d.id || d.title} value={d.title}>{d.title}</option>
+                ))}
               </select>
 
               {/* Task Status Filter */}
@@ -2123,11 +1936,9 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
                 className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-hidden"
               >
                 <option value="All">All Regions</option>
-                <option value="Ward #12 - Godowlia">Ward #12 - Godowlia</option>
-                <option value="Ward #5 - Assi Ghat">Ward #5 - Assi Ghat</option>
-                <option value="Ward #14 - Madanpura">Ward #14 - Madanpura</option>
-                <option value="Ward #8 - Lanka Chowk">Ward #8 - Lanka Chowk</option>
-                <option value="Ward #18 - Dashashwamedh">Ward #18 - Dashashwamedh</option>
+                {authorizedWards.map(w => (
+                  <option key={w.id || w.name} value={w.name}>{w.name}</option>
+                ))}
               </select>
             </div>
 
@@ -3634,58 +3445,164 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
                 <div>
                   <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Role / Designation *</label>
                   <select
-                    value={addVolunteerForm.role}
-                    onChange={(e) => setAddVolunteerForm({ ...addVolunteerForm, role: e.target.value })}
+                    value={addVolunteerForm.designation || addVolunteerForm.role}
+                    onChange={(e) => {
+                      const selVal = e.target.value;
+                      const matched = assignableDesignations.find(d => d.title === selVal || d.id === selVal);
+                      const resRole = matched?.defaultRole || matched?.default_role || 'volunteer';
+                      const resDesig = matched?.title || selVal;
+                      let dScope = 'Booth';
+                      const normDesig = resDesig.toLowerCase();
+                      if (normDesig.includes('manager') || normDesig.includes('leadership')) dScope = 'AC';
+                      else if (normDesig.includes('coordinator')) dScope = 'Ward';
+                      else if (normDesig.includes('captain') || normDesig.includes('pramukh') || normDesig.includes('incharge') || normDesig.includes('in-charge')) dScope = 'Booth';
+                      else if (normDesig.includes('panna') || normDesig.includes('page')) dScope = 'Panna';
+                      setAddVolunteerForm(prev => ({
+                        ...prev,
+                        designation: resDesig,
+                        role: resRole,
+                        scopeLevel: dScope
+                      }));
+                    }}
                     className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold"
                   >
-                    <option value="Booth Captain">Booth Captain</option>
-                    <option value="Ground Canvasser">Ground Canvasser</option>
-                    <option value="Community Outreach Lead">Community Outreach Lead</option>
-                    <option value="Event Logistics">Event Logistics</option>
-                    <option value="Women Wing Coordinator">Women Wing Coordinator</option>
-                    <option value="Youth Wing Lead">Youth Wing Lead</option>
-                    <option value="Media Captain">Media Captain</option>
+                    {assignableDesignations.length === 0 ? (
+                      <option value="Ground Canvasser">Loading designations...</option>
+                    ) : (
+                      assignableDesignations.map(d => (
+                        <option key={d.id || d.title} value={d.title}>
+                          {d.title} ({d.category || `Tier ${d.tierLevel || d.tier_level}`})
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
 
                 <div>
-                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Assigned Region</label>
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider font-sans">Reporting Manager / Direct Command *</label>
                   <select
-                    value={addVolunteerForm.region}
-                    onChange={(e) => setAddVolunteerForm({ ...addVolunteerForm, region: e.target.value })}
-                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                    value={addVolunteerForm.reporting_manager_id}
+                    onChange={(e) => {
+                      const selVal = e.target.value;
+                      const selectedMgr = activeManagers.find(m => m.id === selVal || m.memberId === selVal);
+                      setAddVolunteerForm(prev => ({
+                        ...prev,
+                        reporting_manager_id: selVal,
+                        reporting_manager_name: selectedMgr ? selectedMgr.name : candidateScopeName
+                      }));
+                    }}
+                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold"
                   >
-                    <option value="Ward #12 - Godowlia">Ward #12 - Godowlia</option>
-                    <option value="Ward #5 - Assi Ghat">Ward #5 - Assi Ghat</option>
-                    <option value="Ward #14 - Madanpura">Ward #14 - Madanpura</option>
-                    <option value="Ward #8 - Lanka Chowk">Ward #8 - Lanka Chowk</option>
-                    <option value="Ward #18 - Dashashwamedh">Ward #18 - Dashashwamedh</option>
+                    <option value={candidateScopeId}>{candidateScopeName} (Candidate - Apex superior)</option>
+                    {activeManagers.map(m => (
+                      <option key={m.id || m.memberId} value={m.id || m.memberId}>
+                        {m.name} ({m.designation || 'Campaign Manager'})
+                      </option>
+                    ))}
                   </select>
                 </div>
 
                 <div>
-                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Assigned Booth</label>
-                  <input
-                    type="text"
-                    value={addVolunteerForm.assignedBooth}
-                    onChange={(e) => setAddVolunteerForm({ ...addVolunteerForm, assignedBooth: e.target.value })}
-                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-                  />
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Operational Scope Level</label>
+                  <select
+                    value={addVolunteerForm.scopeLevel}
+                    onChange={(e) => setAddVolunteerForm({ ...addVolunteerForm, scopeLevel: e.target.value })}
+                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold"
+                  >
+                    <option value="PC">Parliamentary (PC)</option>
+                    <option value="AC">Assembly (AC)</option>
+                    <option value="Ward">Ward / Mandal / Sector</option>
+                    <option value="Booth">Polling Booth / Station</option>
+                    <option value="Panna">Panna / Page No.</option>
+                  </select>
                 </div>
 
                 <div>
-                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Task Assignment</label>
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Assembly Segment (AC)</label>
+                  <select
+                    disabled
+                    value={candidateScopeConstituency}
+                    className="w-full px-2.5 py-1 bg-slate-100 border border-slate-200 rounded-lg text-xs font-bold text-slate-600"
+                  >
+                    <option value={candidateScopeConstituency}>{candidateScopeConstituency}</option>
+                  </select>
+                </div>
+
+                {['Ward', 'Booth', 'Panna'].includes(addVolunteerForm.scopeLevel) && (
+                  <div>
+                    <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Ward / Mandal / Sector</label>
+                    <select
+                      value={addVolunteerForm.region}
+                      onChange={(e) => {
+                        const newRegion = e.target.value;
+                        const selectedWard = authorizedWards.find(w => w.name === newRegion || `Ward ${w.wardNumber} - ${w.name}` === newRegion || w.name.includes(newRegion));
+                        const filteredBooths = authorizedBooths.filter(b => {
+                          if (selectedWard && (b.wardId === selectedWard.id || b.wardName === selectedWard.name)) return true;
+                          if (b.wardName && b.wardName === newRegion) return true;
+                          if (b.name && b.name.includes(newRegion)) return true;
+                          return false;
+                        });
+                        const defaultBooth = filteredBooths.length > 0 ? filteredBooths[0].name : (authorizedBooths[0]?.name || 'Booth #1');
+                        setAddVolunteerForm({ ...addVolunteerForm, region: newRegion, assignedBooth: defaultBooth });
+                      }}
+                      className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold"
+                    >
+                      {authorizedWards.length === 0 ? (
+                        <option value="">No wards available</option>
+                      ) : (
+                        authorizedWards.map(w => (
+                          <option key={w.id || w.name} value={w.name}>{w.name}</option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                )}
+
+                {['Booth', 'Panna'].includes(addVolunteerForm.scopeLevel) && (
+                  <div>
+                    <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Assigned Booth</label>
+                    <select
+                      value={addVolunteerForm.assignedBooth}
+                      onChange={(e) => setAddVolunteerForm({ ...addVolunteerForm, assignedBooth: e.target.value })}
+                      className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium"
+                    >
+                      {availableBoothsForAddForm.length === 0 ? (
+                        <option value="">No booths mapped for this region</option>
+                      ) : (
+                        availableBoothsForAddForm.map(b => (
+                          <option key={b.id || b.name} value={b.name}>{b.name}</option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                )}
+
+                {addVolunteerForm.scopeLevel === 'Panna' && (
+                  <div>
+                    <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Panna / Page No.</label>
+                    <input
+                      type="text"
+                      value={addVolunteerForm.pannaNumber}
+                      onChange={(e) => setAddVolunteerForm({ ...addVolunteerForm, pannaNumber: e.target.value })}
+                      placeholder="e.g. Page #4"
+                      className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider font-sans">Task Assignment</label>
                   <input
                     type="text"
                     value={addVolunteerForm.currentTask}
                     onChange={(e) => setAddVolunteerForm({ ...addVolunteerForm, currentTask: e.target.value })}
-                    placeholder="e.g. Voter Canvassing"
+                    placeholder="e.g. Voter Outreach & Slip Distribution"
                     className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Task Status</label>
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider font-sans">Task Status</label>
                   <select
                     value={addVolunteerForm.currentTaskStatus}
                     onChange={(e) => setAddVolunteerForm({ ...addVolunteerForm, currentTaskStatus: e.target.value })}
@@ -3693,8 +3610,9 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
                   >
                     <option value="In Progress">🟢 In Progress</option>
                     <option value="Pending">🟡 Pending</option>
-                    <option value="Completed">🔵 Completed</option>
-                    <option value="Idle / Available">⚪ Idle / Available</option>
+                    <option value="Assigned">🔵 Assigned</option>
+                    <option value="Completed">🟣 Completed</option>
+                    <option value="Cancelled">🔴 Cancelled</option>
                   </select>
                 </div>
               </div>
@@ -3808,44 +3726,150 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
                 <div>
                   <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Role / Designation *</label>
                   <select
-                    value={editVolunteerForm.role}
-                    onChange={(e) => setEditVolunteerForm({ ...editVolunteerForm, role: e.target.value })}
+                    value={editVolunteerForm.designation || editVolunteerForm.role}
+                    onChange={(e) => {
+                      const selVal = e.target.value;
+                      const matched = assignableDesignations.find(d => d.title === selVal || d.id === selVal);
+                      const resRole = matched?.defaultRole || matched?.default_role || 'volunteer';
+                      const resDesig = matched?.title || selVal;
+                      let dScope = 'Booth';
+                      const normDesig = resDesig.toLowerCase();
+                      if (normDesig.includes('manager') || normDesig.includes('leadership')) dScope = 'AC';
+                      else if (normDesig.includes('coordinator')) dScope = 'Ward';
+                      else if (normDesig.includes('captain') || normDesig.includes('pramukh') || normDesig.includes('incharge') || normDesig.includes('in-charge')) dScope = 'Booth';
+                      else if (normDesig.includes('panna') || normDesig.includes('page')) dScope = 'Panna';
+                      setEditVolunteerForm(prev => ({
+                        ...prev,
+                        designation: resDesig,
+                        role: resRole,
+                        scopeLevel: dScope
+                      }));
+                    }}
                     className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold"
                   >
-                    <option value="Booth Captain">Booth Captain</option>
-                    <option value="Ground Canvasser">Ground Canvasser</option>
-                    <option value="Community Outreach Lead">Community Outreach Lead</option>
-                    <option value="Event Logistics">Event Logistics</option>
-                    <option value="Women Wing Coordinator">Women Wing Coordinator</option>
-                    <option value="Youth Wing Lead">Youth Wing Lead</option>
-                    <option value="Media Captain">Media Captain</option>
+                    {assignableDesignations.length === 0 ? (
+                      <option value="Ground Canvasser">Loading designations...</option>
+                    ) : (
+                      assignableDesignations.map(d => (
+                        <option key={d.id || d.title} value={d.title}>
+                          {d.title} ({d.category || `Tier ${d.tierLevel || d.tier_level}`})
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
 
                 <div>
-                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Assigned Region</label>
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Reporting Manager / Direct Command *</label>
                   <select
-                    value={editVolunteerForm.region}
-                    onChange={(e) => setEditVolunteerForm({ ...editVolunteerForm, region: e.target.value })}
-                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                    value={editVolunteerForm.reporting_manager_id}
+                    onChange={(e) => {
+                      const selVal = e.target.value;
+                      const selectedMgr = activeManagers.find(m => m.id === selVal || m.memberId === selVal);
+                      setEditVolunteerForm(prev => ({
+                        ...prev,
+                        reporting_manager_id: selVal,
+                        reporting_manager_name: selectedMgr ? selectedMgr.name : candidateScopeName
+                      }));
+                    }}
+                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold"
                   >
-                    <option value="Ward #12 - Godowlia">Ward #12 - Godowlia</option>
-                    <option value="Ward #5 - Assi Ghat">Ward #5 - Assi Ghat</option>
-                    <option value="Ward #14 - Madanpura">Ward #14 - Madanpura</option>
-                    <option value="Ward #8 - Lanka Chowk">Ward #8 - Lanka Chowk</option>
-                    <option value="Ward #18 - Dashashwamedh">Ward #18 - Dashashwamedh</option>
+                    <option value={candidateScopeId}>{candidateScopeName} (Candidate - Apex superior)</option>
+                    {activeManagers.map(m => (
+                      <option key={m.id || m.memberId} value={m.id || m.memberId}>
+                        {m.name} ({m.designation || 'Campaign Manager'})
+                      </option>
+                    ))}
                   </select>
                 </div>
 
                 <div>
-                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Assigned Booth</label>
-                  <input
-                    type="text"
-                    value={editVolunteerForm.assignedBooth}
-                    onChange={(e) => setEditVolunteerForm({ ...editVolunteerForm, assignedBooth: e.target.value })}
-                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-                  />
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider font-sans">Operational Scope Level</label>
+                  <select
+                    value={editVolunteerForm.scopeLevel}
+                    onChange={(e) => setEditVolunteerForm({ ...editVolunteerForm, scopeLevel: e.target.value })}
+                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold"
+                  >
+                    <option value="PC">Parliamentary (PC)</option>
+                    <option value="AC">Assembly (AC)</option>
+                    <option value="Ward">Ward / Mandal / Sector</option>
+                    <option value="Booth">Polling Booth / Station</option>
+                    <option value="Panna">Panna / Page No.</option>
+                  </select>
                 </div>
+
+                <div>
+                  <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Assembly Segment (AC)</label>
+                  <select
+                    disabled
+                    value={candidateScopeConstituency}
+                    className="w-full px-2.5 py-1 bg-slate-100 border border-slate-200 rounded-lg text-xs font-bold text-slate-600"
+                  >
+                    <option value={candidateScopeConstituency}>{candidateScopeConstituency}</option>
+                  </select>
+                </div>
+
+                {['Ward', 'Booth', 'Panna'].includes(editVolunteerForm.scopeLevel) && (
+                  <div>
+                    <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Ward / Mandal / Sector</label>
+                    <select
+                      value={editVolunteerForm.region}
+                      onChange={(e) => {
+                        const newRegion = e.target.value;
+                        const selectedWard = authorizedWards.find(w => w.name === newRegion || `Ward ${w.wardNumber} - ${w.name}` === newRegion || w.name.includes(newRegion));
+                        const filteredBooths = authorizedBooths.filter(b => {
+                          if (selectedWard && (b.wardId === selectedWard.id || b.wardName === selectedWard.name)) return true;
+                          if (b.wardName && b.wardName === newRegion) return true;
+                          if (b.name && b.name.includes(newRegion)) return true;
+                          return false;
+                        });
+                        const defaultBooth = filteredBooths.length > 0 ? filteredBooths[0].name : (authorizedBooths[0]?.name || 'Booth #1');
+                        setEditVolunteerForm({ ...editVolunteerForm, region: newRegion, assignedBooth: defaultBooth });
+                      }}
+                      className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold"
+                    >
+                      {authorizedWards.length === 0 ? (
+                        <option value="">No wards available</option>
+                      ) : (
+                        authorizedWards.map(w => (
+                          <option key={w.id || w.name} value={w.name}>{w.name}</option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                )}
+
+                {['Booth', 'Panna'].includes(editVolunteerForm.scopeLevel) && (
+                  <div>
+                    <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider font-sans">Assigned Booth</label>
+                    <select
+                      value={editVolunteerForm.assignedBooth}
+                      onChange={(e) => setEditVolunteerForm({ ...editVolunteerForm, assignedBooth: e.target.value })}
+                      className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium"
+                    >
+                      {availableBoothsForEditForm.length === 0 ? (
+                        <option value="">No booths mapped for this region</option>
+                      ) : (
+                        availableBoothsForEditForm.map(b => (
+                          <option key={b.id || b.name} value={b.name}>{b.name}</option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                )}
+
+                {editVolunteerForm.scopeLevel === 'Panna' && (
+                  <div>
+                    <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider font-sans">Panna / Page No.</label>
+                    <input
+                      type="text"
+                      value={editVolunteerForm.pannaNumber}
+                      onChange={(e) => setEditVolunteerForm({ ...editVolunteerForm, pannaNumber: e.target.value })}
+                      placeholder="e.g. Page #4"
+                      className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold"
+                    />
+                  </div>
+                )}
 
                 <div>
                   <label className="block font-extrabold text-slate-700 mb-0.5 text-[10px] uppercase tracking-wider">Current Task Title</label>
@@ -3866,8 +3890,9 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
                   >
                     <option value="In Progress">🟢 In Progress</option>
                     <option value="Pending">🟡 Pending</option>
-                    <option value="Completed">🔵 Completed</option>
-                    <option value="Idle / Available">⚪ Idle / Available</option>
+                    <option value="Assigned">🔵 Assigned</option>
+                    <option value="Completed">🟣 Completed</option>
+                    <option value="Cancelled">🔴 Cancelled</option>
                   </select>
                 </div>
               </div>

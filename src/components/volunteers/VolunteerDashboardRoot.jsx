@@ -12,7 +12,8 @@ import {
   User,
   Sparkles,
   RefreshCw,
-  Plus
+  Plus,
+  Loader2
 } from 'lucide-react';
 import {
   getVolunteerProfile,
@@ -31,8 +32,7 @@ import {
   updateEventRsvp,
   getVolunteerNotifications,
   markNotificationAsRead,
-  markAllNotificationsAsRead,
-  resetVolunteerDataToDefaults
+  markAllNotificationsAsRead
 } from '../../services/volunteerDashboardService.js';
 
 import { VolunteerHeader } from './VolunteerHeader.jsx';
@@ -49,8 +49,12 @@ import { VolunteerReportIssueModal } from './VolunteerReportIssueModal.jsx';
 import { VolunteerTaskModal } from './VolunteerTaskModal.jsx';
 import { VolunteerStartSurveyModal } from './VolunteerStartSurveyModal.jsx';
 import { VolunteerCandidateInfoModal } from './VolunteerCandidateInfoModal.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { getVolunteerDashboardDataApi } from '../../services/api.js';
 
 export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
+  const { currentUser } = useAuth();
+
   // Navigation State (Strict 8 items)
   const [activeTab, setActiveTab] = useState(initialTab);
 
@@ -60,15 +64,49 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
     }
   }, [initialTab]);
 
-  // Live persistent data states
-  const [profile, setProfile] = useState(getVolunteerProfile);
-  const [tasks, setTasks] = useState(getVolunteerTasks);
-  const [booth, setBooth] = useState(getBoothDetails);
-  const [surveys, setSurveys] = useState(getVolunteerSurveys);
-  const [activities, setActivities] = useState(getFieldActivities);
-  const [reports, setReports] = useState(getVolunteerReports);
-  const [events, setEvents] = useState(getVolunteerEvents);
-  const [notifications, setNotifications] = useState(getVolunteerNotifications);
+  // Live authoritative data states from backend API
+  const [profile, setProfile] = useState(null);
+  const [tasks, setTasks] = useState([]);
+  const [booth, setBooth] = useState(null);
+  const [surveys, setSurveys] = useState([]);
+  const [activities, setActivities] = useState([]);
+  const [reports, setReports] = useState([]);
+  const [events, setEvents] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+
+  // Fetch Authoritative Volunteer Dashboard Data from PostgreSQL
+  const loadDashboardData = async () => {
+    try {
+      setProfileLoading(true);
+      setLoadError(null);
+      const data = await getVolunteerDashboardDataApi();
+      if (data && data.profile) {
+        setProfile(data.profile);
+        setTasks(data.tasks || []);
+        setBooth(data.booth || null);
+        setSurveys(data.surveys || []);
+        setActivities(data.activities || []);
+        setReports(data.reports || []);
+        setEvents(data.events || []);
+        setNotifications(data.notifications || []);
+      } else {
+        setProfile(null);
+        setLoadError('No volunteer profile assignment found for this account.');
+      }
+    } catch (err) {
+      console.warn('Could not fetch volunteer dashboard data from API:', err);
+      setProfile(null);
+      setLoadError(err.message || 'Failed to connect to volunteer service.');
+    } finally {
+      setProfileLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadDashboardData();
+  }, [currentUser]);
 
   // Modal States
   const [isReportIssueModalOpen, setIsReportIssueModalOpen] = useState(false);
@@ -125,29 +163,65 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
     setNotifications(updated);
   };
 
-  const handleResetData = () => {
-    if (window.confirm('Reset Volunteer Dashboard demo data to initial state?')) {
-      const initial = resetVolunteerDataToDefaults();
-      setProfile(initial.profile);
-      setTasks(initial.tasks);
-      setBooth(initial.booth);
-      setSurveys(initial.surveys);
-      setActivities(initial.activities);
-      setReports(initial.reports);
-      setEvents(initial.events);
-      setNotifications(initial.notifications);
-    }
-  };
+  // 1. Explicit Loading UI State Guard
+  if (profileLoading) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-6 text-slate-600 font-sans">
+        <div className="flex items-center space-x-3 bg-white px-6 py-4 rounded-2xl border border-slate-200 shadow-xs">
+          <Loader2 className="w-5 h-5 text-blue-600 animate-spin" />
+          <span className="text-xs font-black text-slate-800">Loading Volunteer Ground Workspace...</span>
+        </div>
+      </div>
+    );
+  }
 
-  // Nav Items definition (Strict 8 items)
+  // 2. Explicit Profile Unavailable / Retry State Guard
+  if (!profile) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-6 text-slate-600 font-sans">
+        <div className="max-w-md w-full bg-white p-8 rounded-2xl border border-slate-200 shadow-xs text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto border border-amber-200">
+            <AlertTriangle className="w-6 h-6" />
+          </div>
+          <div className="space-y-1">
+            <h3 className="text-base font-black text-slate-900">Volunteer Profile Unavailable</h3>
+            <p className="text-xs text-slate-500">
+              {loadError || 'Unable to retrieve your authenticated volunteer ground assignment details from the database.'}
+            </p>
+          </div>
+          <div className="pt-2">
+            <button
+              onClick={() => loadDashboardData()}
+              className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow-xs transition-colors inline-flex items-center space-x-2"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>Retry Connection</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 3. Only rendered once profile is confirmed non-null
+  const safeBooth = booth || {};
+  const safeTasks = Array.isArray(tasks) ? tasks : [];
+  const safeReports = Array.isArray(reports) ? reports : [];
+
+  const wardLabel = profile.ward || (profile.wardNumber ? `Ward ${profile.wardNumber}` : null);
+  const boothLabel = profile.booth || (profile.boothNumber ? `Booth #${profile.boothNumber}` : null);
+  const locationString = wardLabel && boothLabel
+    ? `${wardLabel}, ${boothLabel}`
+    : (wardLabel || boothLabel || 'Not assigned');
+
   const navTabs = [
     { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'tasks', label: 'My Tasks', icon: Target, badge: tasks.filter(t => t.status === 'Pending').length },
+    { id: 'tasks', label: 'My Tasks', icon: Target, badge: safeTasks.filter(t => t?.status === 'Pending').length },
     { id: 'surveys', label: 'My Surveys', icon: ClipboardList },
     { id: 'events', label: 'My Events', icon: Calendar },
     { id: 'booth', label: 'My Booth', icon: MapPin },
     { id: 'activity', label: 'Field Activity', icon: Navigation },
-    { id: 'reports', label: 'My Reports', icon: AlertTriangle, badge: reports.filter(r => r.status !== 'Resolved').length },
+    { id: 'reports', label: 'My Reports', icon: AlertTriangle, badge: safeReports.filter(r => r?.status !== 'Resolved').length },
     { id: 'profile', label: 'Profile', icon: User }
   ];
 
@@ -208,7 +282,7 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
             tasks={tasks}
             surveys={surveys}
             events={events}
-            booth={booth}
+            booth={safeBooth}
             reports={reports}
             notifications={notifications}
             onNavigateTab={(tab) => setActiveTab(tab)}
@@ -243,7 +317,7 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
 
         {activeTab === 'booth' && (
           <VolunteerBoothTab
-            booth={booth}
+            booth={safeBooth}
             profile={profile}
           />
         )}
@@ -252,7 +326,7 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
           <VolunteerFieldActivityTab
             activities={activities}
             onRecordActivity={handleRecordActivity}
-            currentLocation={`${profile.ward}, ${profile.booth}`}
+            currentLocation={locationString}
           />
         )}
 
@@ -277,7 +351,7 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
         isOpen={isReportIssueModalOpen}
         onClose={() => setIsReportIssueModalOpen(false)}
         onSubmitIssue={handleSubmitIssue}
-        currentLocation={`${profile.ward}, ${profile.booth}`}
+        currentLocation={locationString}
       />
 
       <VolunteerTaskModal

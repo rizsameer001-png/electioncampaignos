@@ -58,6 +58,10 @@ export const CandidateOnboardingForm = ({
   const [uploadedAsset, setUploadedAsset] = useState(null);
   const [contactErrors, setContactErrors] = useState({});
   const [submissionError, setSubmissionError] = useState('');
+  
+  // Explicit DB Cloud Sync States: 'idle' | 'syncing' | 'success' | 'failed' | 'unauthorized' | 'empty'
+  const [cloudSyncState, setCloudSyncState] = useState('idle');
+  const [cloudSyncError, setCloudSyncError] = useState(null);
 
   // Normalize initial election type without hardcoded fallback
   const normalizeInitialType = (val) => {
@@ -725,28 +729,8 @@ export const CandidateOnboardingForm = ({
       console.warn('Could not save lead to CRM localStorage:', err);
     }
 
-    // Direct Cloud DB Push for immediate synchronization
-    try {
-      pushCandidateToDatabase({
-        name: newLead.name,
-        email: newLead.email,
-        phone: newLead.phone,
-        constituency: newLead.assemblyConstituency || newLead.parliamentaryConstituency || newLead.constituency || 'Varanasi',
-        state: newLead.state || 'Uttar Pradesh',
-        party: newLead.party || 'Independent',
-        role: 'candidate',
-        status: 'pending_approval'
-      }).then(res => {
-        if (res && res.success) {
-          newLead.syncedToCloud = true;
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('campaign_os_users_updated'));
-          }
-        }
-      }).catch(e => console.warn('Background candidate DB push notice:', e));
-    } catch (pushErr) {
-      console.warn('Could not trigger direct cloud push:', pushErr);
-    }
+    // Trigger Direct Cloud DB Push with explicit state management
+    triggerCloudDbSync(newLead);
 
     // Global Custom Event Dispatch for instant cross-tab & cross-component sync
     if (typeof window !== 'undefined') {
@@ -762,7 +746,54 @@ export const CandidateOnboardingForm = ({
     setSubmitted(true);
 
     if (onSuccess) {
-      onSuccess(newLead);
+      try {
+        onSuccess(newLead);
+      } catch (err) {
+        console.warn('onSuccess callback handled safely:', err);
+      }
+    }
+  };
+
+  const triggerCloudDbSync = async (targetLead) => {
+    const leadToSync = targetLead || leadRecord;
+    if (!leadToSync) {
+      setCloudSyncState('empty');
+      return;
+    }
+
+    setCloudSyncState('syncing');
+    setCloudSyncError(null);
+
+    try {
+      const res = await pushCandidateToDatabase({
+        name: leadToSync.name || 'Anonymous Candidate',
+        email: leadToSync.email,
+        phone: leadToSync.phone,
+        constituency: leadToSync.assemblyConstituency || leadToSync.parliamentaryConstituency || leadToSync.constituency || 'Varanasi',
+        state: leadToSync.state || 'Uttar Pradesh',
+        party: leadToSync.party || 'Independent',
+        role: 'candidate',
+        status: 'pending_approval',
+        electionType: leadToSync.electionType || formData.electionType
+      });
+
+      if (res && res.success) {
+        setCloudSyncState('success');
+        setCloudSyncError(null);
+        leadToSync.syncedToCloud = true;
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('campaign_os_users_updated'));
+        }
+      } else if (res?.statusCode === 401 || res?.errorCode === 'UNAUTHORIZED') {
+        setCloudSyncState('unauthorized');
+        setCloudSyncError(res?.error || 'Authorization required for cloud database synchronization.');
+      } else {
+        setCloudSyncState('failed');
+        setCloudSyncError(res?.error || res?.resolutionGuide || 'Failed to sync with PostgreSQL cloud database.');
+      }
+    } catch (err) {
+      setCloudSyncState('failed');
+      setCloudSyncError(err?.message || 'Network failure communicating with cloud database.');
     }
   };
 
@@ -869,6 +900,73 @@ export const CandidateOnboardingForm = ({
                   ))}
                 </div>
               </div>
+            </div>
+
+            {/* DB Cloud Sync Status Card */}
+            <div className="max-w-lg mx-auto text-left">
+              {cloudSyncState === 'syncing' && (
+                <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-blue-900 text-xs flex items-center justify-between">
+                  <div className="flex items-center space-x-2">
+                    <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin shrink-0" />
+                    <div>
+                      <p className="font-bold text-[11px]">Synchronizing with Cloud Database...</p>
+                      <p className="text-[10px] text-blue-700">Writing candidate record into central PostgreSQL cluster</p>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-bold px-2 py-0.5 bg-blue-200/60 text-blue-800 rounded-full">Syncing</span>
+                </div>
+              )}
+
+              {cloudSyncState === 'success' && (
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-900 text-xs flex items-center justify-between">
+                  <div className="flex items-center space-x-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <div>
+                      <p className="font-bold text-[11px]">Database Cloud Synchronized</p>
+                      <p className="text-[10px] text-emerald-700">Candidate record successfully committed to PostgreSQL database</p>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-bold px-2 py-0.5 bg-emerald-200 text-emerald-900 rounded-full">Active in DB</span>
+                </div>
+              )}
+
+              {cloudSyncState === 'failed' && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-900 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-start space-x-2">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-bold text-[11px]">Cloud Database Sync Warning</p>
+                      <p className="text-[10px] text-rose-700">{cloudSyncError || 'Could not push record to PostgreSQL.'}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => triggerCloudDbSync(leadRecord)}
+                    className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-lg text-[10px] transition-colors shrink-0 flex items-center justify-center space-x-1 cursor-pointer"
+                  >
+                    <span>Retry Sync</span>
+                  </button>
+                </div>
+              )}
+
+              {cloudSyncState === 'unauthorized' && (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-start space-x-2">
+                    <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-bold text-[11px]">Authorization Required</p>
+                      <p className="text-[10px] text-amber-700">{cloudSyncError || 'Authentication token required for DB write.'}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => triggerCloudDbSync(leadRecord)}
+                    className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-[10px] transition-colors shrink-0 flex items-center justify-center space-x-1 cursor-pointer"
+                  >
+                    <span>Retry Sync</span>
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-2">
@@ -1681,6 +1779,10 @@ export const CandidateOnboardingForm = ({
         <DatabaseDiagnosticModal
           isOpen={showDiagnostics}
           onClose={() => setShowDiagnostics(false)}
+          initialEmail={leadRecord?.email || formData.email}
+          initialPhone={leadRecord?.phone || formData.phone}
+          initialConstituency={leadRecord?.constituency || derivedConstituency || formData.stateName}
+          initialCandidate={leadRecord}
         />
       )}
     </div>

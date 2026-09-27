@@ -12,13 +12,20 @@ export async function fetchDatabaseHealth() {
     });
     const duration = Math.round(performance.now() - start);
 
-    if (!res.ok) {
+    let data = null;
+    try {
+      data = await res.json();
+    } catch (parseErr) {
+      data = null;
+    }
+
+    if (!res.ok || !data) {
       return {
         success: false,
         apiReachable: true,
         httpStatus: res.status,
         latencyMs: duration,
-        error: `Server responded with HTTP ${res.status}: ${res.statusText}`,
+        error: data?.error || `Server responded with HTTP ${res.status}: ${res.statusText}`,
         database: {
           configured: false,
           connected: false
@@ -26,7 +33,6 @@ export async function fetchDatabaseHealth() {
       };
     }
 
-    const data = await res.json();
     return {
       ...data,
       apiReachable: true,
@@ -128,10 +134,23 @@ export async function verifyCandidateCloudStatus({ email, phone, constituency })
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, phone, constituency })
     });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+    
+    let data = null;
+    try {
+      data = await res.json();
+    } catch (e) {
+      data = null;
     }
-    return await res.json();
+
+    if (!res.ok || !data) {
+      return {
+        success: false,
+        error: data?.error || `HTTP ${res.status}: ${res.statusText}`,
+        databaseConnected: false,
+        visibilityStatus: 'CONNECTION_ERROR'
+      };
+    }
+    return data;
   } catch (err) {
     return {
       success: false,
@@ -220,16 +239,23 @@ export async function pushCandidateToDatabase(candidateData) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(candidateData)
     });
-    const data = await res.json();
-    if (!res.ok || !data.success) {
+    
+    let data = null;
+    try {
+      data = await res.json();
+    } catch (e) {
+      data = null;
+    }
+
+    if (!res.ok || !data?.success) {
       const errorObj = {
         success: false,
-        error: data.error || `HTTP ${res.status}: Failed to push candidate to cloud database.`,
-        errorCode: data.errorCode || `HTTP_${res.status}`,
-        failingField: data.failingField || null,
-        resolutionGuide: data.resolutionGuide || 'Verify required fields (name, email, phone, constituency) and ensure database connection is active.',
+        error: data?.error || `HTTP ${res.status}: Failed to push candidate to cloud database.`,
+        errorCode: data?.errorCode || (res.status === 401 ? 'UNAUTHORIZED' : res.status === 403 ? 'FORBIDDEN' : `HTTP_${res.status}`),
+        failingField: data?.failingField || null,
+        resolutionGuide: data?.resolutionGuide || 'Verify required fields (name, email, phone, constituency) and ensure database connection is active.',
         statusCode: res.status,
-        receivedPayload: data.receivedPayload || candidateData
+        receivedPayload: data?.receivedPayload || candidateData
       };
       recordSyncError(candidateData, errorObj);
       return errorObj;
@@ -260,9 +286,17 @@ export async function approveCandidateInDatabase(email) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email })
     });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || `HTTP ${res.status}`);
+    let data = null;
+    try {
+      data = await res.json();
+    } catch (e) {
+      data = null;
+    }
+    if (!res.ok || !data?.success) {
+      return {
+        success: false,
+        error: data?.error || `HTTP ${res.status}: Approval failed`
+      };
     }
     return data;
   } catch (err) {
@@ -278,10 +312,22 @@ export async function fetchSyncManifest() {
     const res = await fetch('/api/diagnostics/sync-manifest', {
       headers: { 'Cache-Control': 'no-cache' }
     });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+    let data = null;
+    try {
+      data = await res.json();
+    } catch (e) {
+      data = null;
     }
-    return await res.json();
+    if (!res.ok || !data) {
+      return {
+        success: false,
+        databaseConnected: false,
+        error: data?.error || `HTTP ${res.status}: ${res.statusText}`,
+        candidates: [],
+        stats: { totalUsers: 0, totalCandidates: 0, activeCandidates: 0, pendingCandidates: 0 }
+      };
+    }
+    return data;
   } catch (err) {
     return {
       success: false,
@@ -300,9 +346,23 @@ export async function batchSyncRecords(items) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ items })
     });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || `HTTP ${res.status}`);
+    let data = null;
+    try {
+      data = await res.json();
+    } catch (e) {
+      data = null;
+    }
+    if (!res.ok || !data?.success) {
+      return {
+        success: false,
+        error: data?.error || `HTTP ${res.status}: Batch sync failed`,
+        syncedCount: 0,
+        failed: items.map(it => ({
+          item: it,
+          error: data?.error || `HTTP ${res.status}: Batch sync rejected`,
+          errorCode: 'BATCH_REJECTED'
+        }))
+      };
     }
 
     // Record errors for any failed items
@@ -347,10 +407,39 @@ export async function diagnosePendingItems(items) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ items })
     });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+    let data = null;
+    try {
+      data = await res.json();
+    } catch (e) {
+      data = null;
     }
-    return await res.json();
+    if (!res.ok || !data) {
+      return {
+        success: false,
+        error: data?.error || `HTTP ${res.status}: ${res.statusText}`,
+        totalInspected: items.length,
+        failedCount: items.length,
+        validCount: 0,
+        databaseConnected: false,
+        results: items.map((it, idx) => ({
+          index: idx,
+          id: it.id || `item-${idx}`,
+          title: it.name || it.candidateName || `Item #${idx + 1}`,
+          item: it,
+          isValid: false,
+          status: 'FAILED',
+          errors: [{
+            field: 'network',
+            code: 'DIAGNOSTIC_API_FAILED',
+            message: `Could not reach diagnostic API: HTTP ${res.status}`,
+            guidance: 'Ensure backend server is running and reachable.'
+          }],
+          warnings: [],
+          canSync: false
+        }))
+      };
+    }
+    return data;
   } catch (err) {
     return {
       success: false,

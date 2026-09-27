@@ -72,14 +72,15 @@ import {
 } from 'lucide-react';
 
 export const CandidateDashboardRoot = () => {
-  const { currentUser } = useAuth();
+  const { currentUser, updateUserProfile } = useAuth();
 
   // Determine active candidate id strictly from authenticated user / session
   const authorizedCandidateId = currentUser?.role === 'candidate'
-    ? (currentUser?.id || currentUser?.candidateId || 'usr-cand-1787300039192')
-    : (currentUser?.candidateId || 'usr-cand-1787300039192');
+    ? (currentUser?.id || currentUser?.candidateId || currentUser?.userId || currentUser?.dbId || '')
+    : (currentUser?.candidateId || currentUser?.id || '');
 
   const [activeTab, setActiveTab] = useState('overview');
+  const [isLoaded, setIsLoaded] = useState(false);
   const [isAlertsModalOpen, setIsAlertsModalOpen] = useState(false);
   const [isCreateTaskModalOpen, setIsCreateTaskModalOpen] = useState(false);
   const [taskPreselectedManager, setTaskPreselectedManager] = useState(null);
@@ -96,19 +97,19 @@ export const CandidateDashboardRoot = () => {
   const [personalTasks, setPersonalTasks] = useState(getCandidatePersonalTasks(authorizedCandidateId));
   const [cmTasks, setCmTasks] = useState(getCandidateCMTasks(authorizedCandidateId));
   const [changeRequests, setChangeRequests] = useState(getProfileChangeRequests(authorizedCandidateId));
-  const [publicIssues, setPublicIssues] = useState(getPublicIssues());
-  const [alerts, setAlerts] = useState(getCandidateAlerts());
-  const [strategyData, setStrategyData] = useState(STRATEGY_INSIGHTS);
-  const [budgetData, setBudgetData] = useState(CAMPAIGN_BUDGET_PROGRESS);
-  const [surveyData, setSurveyData] = useState(SURVEY_INTELLIGENCE);
+  const [publicIssues, setPublicIssues] = useState(getPublicIssues(authorizedCandidateId));
+  const [alerts, setAlerts] = useState(getCandidateAlerts(authorizedCandidateId));
+  const [budgetData, setBudgetData] = useState(null);
+  const [surveyData, setSurveyData] = useState(null);
 
   // Sync state when authenticated user or active candidacy changes
   const refreshAllData = async (candId, selectedCandidacyId = null) => {
+    if (!candId) return;
     let activeCand = getCandidateById(candId, currentUser);
 
     // Fetch real candidacies from PostgreSQL
     const fetchedCandidacies = await fetchCandidateCandidaciesApi(candId);
-    setCandidacies(fetchedCandidacies);
+    setCandidacies(fetchedCandidacies || []);
 
     let activeCandScope = null;
     if (fetchedCandidacies && fetchedCandidacies.length > 0) {
@@ -121,25 +122,48 @@ export const CandidateDashboardRoot = () => {
       setActiveCandidacyId(activeCandScope?.id);
 
       // Mutate candidate profile in view to match active candidacy scope
+      const etLower = String(activeCandScope.election_type_id || activeCandScope.election_type || '').toLowerCase();
+      const resolvedConstituencyType = etLower.includes('parliament') || etLower.includes('lok') ? 'PC' :
+                                       etLower.includes('assembly') || etLower.includes('vidhan') ? 'AC' :
+                                       etLower.includes('municipal') || etLower.includes('ward') ? 'Ward' : 'Panchayat';
+
       activeCand = {
         ...activeCand,
-        electionType: activeCandScope.election_type,
-        electionTypeName: activeCandScope.election_type === 'parliamentary' ? 'Parliamentary (Lok Sabha MP)' :
-                          activeCandScope.election_type === 'assembly' ? 'Assembly (Vidhan Sabha MLA)' :
-                          activeCandScope.election_type === 'municipal' ? 'Municipal Body (MC Ward)' :
-                          'Panchayat (Gram Panchayat)',
-        constituencyType: activeCandScope.election_type === 'parliamentary' ? 'PC' :
-                          activeCandScope.election_type === 'assembly' ? 'AC' :
-                          activeCandScope.election_type === 'municipal' ? 'Ward' : 'Panchayat',
-        constituencyName: activeCandScope.title || activeCandScope.ac_name || activeCandScope.pc_name || activeCandScope.ward_name,
+        electionType: activeCandScope.election_type_id || activeCandScope.election_type,
+        electionTypeName: activeCandScope.election_type_name || activeCandScope.election_type,
+        constituencyType: resolvedConstituencyType,
+        constituencyName: activeCandScope.constituency_name || activeCandScope.title || activeCandScope.ward_name || activeCandScope.ac_name || activeCandScope.pc_name || activeCandScope.municipal_body_name,
         parliamentaryConstituency: activeCandScope.pc_name || '',
         assemblyConstituency: activeCandScope.ac_name || '',
         municipalBody: activeCandScope.municipal_body_name || '',
         wardName: activeCandScope.ward_name || '',
         gramPanchayat: activeCandScope.gram_panchayat_name || '',
         panchayatWard: activeCandScope.panchayat_ward || '',
-        party: activeCandScope.party_name || activeCand.party
+        party: activeCandScope.party_name,
+        partyShort: activeCandScope.party_code || activeCandScope.party_name,
+        state: activeCandScope.state_name || activeCandScope.state,
+        symbol: activeCandScope.symbol_name,
+        symbolName: activeCandScope.symbol_name,
+        symbolUrl: activeCandScope.party_symbol || activeCandScope.symbol_url,
+        partySymbolUrl: activeCandScope.party_symbol || activeCandScope.symbol_url
       };
+
+      // Keep currentUser in context perfectly synced with the resolved database properties to prevent raw IDs
+      if (currentUser && currentUser.role === 'candidate' && updateUserProfile) {
+        if (currentUser.party !== activeCandScope.party_name ||
+            currentUser.constituencyName !== activeCandScope.constituency_name ||
+            currentUser.state !== activeCandScope.state_name ||
+            currentUser.electionType !== activeCandScope.election_type_name) {
+          updateUserProfile({
+            party: activeCandScope.party_name,
+            constituencyName: activeCandScope.constituency_name,
+            state: activeCandScope.state_name,
+            electionType: activeCandScope.election_type_name,
+            election_type: activeCandScope.election_type_name,
+            party_affiliation: activeCandScope.party_name
+          });
+        }
+      }
     }
 
     const baseConst = getConstituencyDetails(candId, activeCand);
@@ -147,8 +171,8 @@ export const CandidateDashboardRoot = () => {
     setConstituency(baseConst);
     setPersonalTasks(getCandidatePersonalTasks(candId));
     setChangeRequests(getProfileChangeRequests(candId));
-    setPublicIssues(getPublicIssues());
-    setAlerts(getCandidateAlerts());
+    setPublicIssues(getPublicIssues(candId));
+    setAlerts(getCandidateAlerts(candId));
 
     // Fetch live managers and tasks asynchronously from PostgreSQL API
     try {
@@ -156,57 +180,84 @@ export const CandidateDashboardRoot = () => {
         fetchAssignedCampaignManagersFromAPI(candId),
         fetchCandidateCMTasksFromAPI(candId)
       ]);
-      if (liveManagers && Array.isArray(liveManagers)) {
-        setManagers(liveManagers);
-      } else {
-        setManagers(getAssignedCampaignManagers(candId));
-      }
-      if (liveCmTasks && Array.isArray(liveCmTasks)) {
-        setCmTasks(liveCmTasks);
-      } else {
-        setCmTasks(getCandidateCMTasks(candId));
-      }
+      setManagers(Array.isArray(liveManagers) ? liveManagers : []);
+      setCmTasks(Array.isArray(liveCmTasks) ? liveCmTasks : []);
     } catch (err) {
       console.warn('Error syncing PostgreSQL managers/tasks:', err);
-      setManagers(getAssignedCampaignManagers(candId));
-      setCmTasks(getCandidateCMTasks(candId));
+      setManagers([]);
+      setCmTasks([]);
     }
 
     // Fetch real-time live metrics from PostgreSQL database tables
     try {
+      const isMunicipal = activeCand?.electionType === 'municipal' || activeCandScope?.election_type === 'municipal';
       const [liveMetricsRes, partiesRes] = await Promise.all([
         electoralHubService.getLiveMetricsDashboard(),
         electoralHubService.getParties()
       ]);
 
       if (liveMetricsRes && liveMetricsRes.success) {
-        const candConstName = (activeCand?.constituencyName || activeCand?.assemblyConstituency || activeCand?.parliamentaryConstituency || '').toLowerCase();
-        
-        // Find matching AC or PC from database rows
-        const matchedAc = (liveMetricsRes.acs || []).find(a => 
-          candConstName.includes((a.name || '').toLowerCase()) || (a.name || '').toLowerCase().includes(candConstName)
-        ) || (liveMetricsRes.acs || [])[0];
+        if (!isMunicipal) {
+          const candConstId = activeCand?.constituencyId || activeCand?.ac_id || '';
+          const candConstName = (activeCand?.constituencyName || activeCand?.assemblyConstituency || activeCand?.parliamentaryConstituency || '').toLowerCase();
+          
+          // Find matching AC from database rows using authoritative IDs/codes first, NOT loose text matching alone
+          const matchedAc = (liveMetricsRes.acs || []).find(a => 
+            (candConstId && (String(a.id) === String(candConstId) || String(a.ac_code) === String(candConstId) || String(a.ac_number) === String(candConstId))) ||
+            (candConstName && a.name && (a.name.toLowerCase() === candConstName || a.name.toLowerCase() === candConstName.replace(' assembly constituency', '').trim()))
+          );
 
-        if (matchedAc) {
-          const electors = Number(matchedAc.total_electors) || 284000;
-          const booths = Number(matchedAc.total_booths || matchedAc.booth_count) || 384;
+          if (matchedAc) {
+            const electors = Number(matchedAc.total_electors) || 0;
+            const booths = Number(matchedAc.total_booths || matchedAc.booth_count) || 0;
+            setConstituency(prev => ({
+              ...prev,
+              id: matchedAc.id || prev?.id,
+              name: matchedAc.name || prev?.name,
+              state: matchedAc.state_name || prev?.state,
+              demographics: {
+                ...prev?.demographics,
+                registeredVoters: electors,
+                totalPopulation: Math.round(electors * 1.25),
+                maleVoters: Math.round(electors * 0.52),
+                femaleVoters: Math.round(electors * 0.48),
+                urbanPercent: matchedAc.urban_pct !== undefined ? Number(matchedAc.urban_pct) : 0,
+                ruralPercent: matchedAc.rural_pct !== undefined ? Number(matchedAc.rural_pct) : 0
+              },
+              electoralStructure: {
+                ...prev?.electoralStructure,
+                totalBooths: booths,
+                coveredBooths: 0,
+                partiallyCoveredBooths: 0,
+                uncoveredBooths: booths
+              },
+              isVerified: true,
+              requiresVerification: false
+            }));
+          }
+        } else {
+          // Municipal Contest: strictly isolated to Ward scope with clean zeros/electoral hub data
           setConstituency(prev => ({
             ...prev,
+            name: activeCand?.wardName || activeCand?.constituencyName || 'Municipal Ward',
+            electionType: 'Municipal',
+            requiresVerification: false,
+            verificationMessage: '',
             demographics: {
               ...prev?.demographics,
-              registeredVoters: electors,
-              totalPopulation: Math.round(electors * 1.25),
-              maleVoters: Math.round(electors * 0.53),
-              femaleVoters: Math.round(electors * 0.47),
-              urbanPercent: matchedAc.urban_pct !== undefined ? Number(matchedAc.urban_pct) : (prev?.demographics?.urbanPercent || 85),
-              ruralPercent: matchedAc.rural_pct !== undefined ? Number(matchedAc.rural_pct) : (prev?.demographics?.ruralPercent || 15)
+              registeredVoters: 0,
+              totalPopulation: 0,
+              maleVoters: 0,
+              femaleVoters: 0,
+              urbanPercent: 100,
+              ruralPercent: 0
             },
             electoralStructure: {
               ...prev?.electoralStructure,
-              totalBooths: booths,
-              coveredBooths: Math.round(booths * 0.82),
-              partiallyCoveredBooths: Math.round(booths * 0.12),
-              uncoveredBooths: Math.round(booths * 0.06)
+              totalBooths: 0,
+              coveredBooths: 0,
+              partiallyCoveredBooths: 0,
+              uncoveredBooths: 0
             }
           }));
         }
@@ -229,6 +280,8 @@ export const CandidateDashboardRoot = () => {
       }
     } catch (err) {
       console.warn('Real-time database electorate fetch fallback:', err);
+    } finally {
+      setIsLoaded(true);
     }
   };
 
@@ -317,6 +370,68 @@ export const CandidateDashboardRoot = () => {
   const pendingReviewsCount = cmTasks.filter((t) => t.status === 'Submitted for Review').length;
   const unreadAlertsCount = alerts.filter((a) => a.unread).length;
 
+  const strategyData = cmTasks.length === 0 ? { strongAreas: [], weakAreas: [] } : {
+    strongAreas: cmTasks.filter(t => t.status === 'Completed').length > 0 ? [
+      {
+        id: 'str-pg-1',
+        title: 'PostgreSQL Verified Task Execution',
+        badge: 'Verified Execution',
+        metric: `${cmTasks.filter(t => t.status === 'Completed').length} Completed`,
+        description: 'Completed ground actions and proof of work successfully recorded in PostgreSQL.'
+      }
+    ] : [],
+    weakAreas: cmTasks.filter(t => t.status === 'Pending' || t.status === 'Overdue').length > 0 ? [
+      {
+        id: 'weak-pg-1',
+        title: 'Pending & Overdue Campaign Actions',
+        severity: 'High',
+        location: constituency?.name || 'Constituency',
+        description: `${cmTasks.filter(t => t.status === 'Pending' || t.status === 'Overdue').length} tasks require immediate volunteer deployment and follow-up.`,
+        recommendedAction: 'Deploy field campaign units to complete pending operational tasks.'
+      }
+    ] : []
+  };
+
+  const todayActivities = cmTasks
+    .filter(t => t.status === 'Pending' || t.status === 'In Progress')
+    .map(t => ({
+      id: t.id,
+      time: t.dueTime || '10:00 AM',
+      status: t.status === 'In Progress' ? 'in_progress' : 'pending',
+      type: t.actionType || 'Ground Action',
+      title: t.title,
+      location: t.ward || constituency?.name || 'Constituency Ward',
+      attendance: `${t.completedMetric || 0} / ${t.targetMetric || 100}`,
+      volunteersInvolved: 5,
+      outcome: t.volunteerNotes || t.description || 'Dispatched via PostgreSQL REST API.',
+      photos: t.proofPhotos || []
+    }));
+
+  const completedLog = cmTasks
+    .filter(t => t.status === 'Completed')
+    .map(t => ({
+      id: t.id,
+      date: t.updatedAt ? new Date(t.updatedAt).toLocaleDateString() : 'Today',
+      title: t.title,
+      location: t.ward || constituency?.name || 'Constituency Ward',
+      attendance: `${t.completedMetric || 0} Achieved`,
+      outcome: t.volunteerNotes || t.completionNotes || 'Successfully completed.',
+      photoUrl: t.proofPhotos?.[0] || null
+    }));
+
+  if (!isLoaded) {
+    return (
+      <div className="min-h-screen bg-slate-100/70 flex flex-col items-center justify-center p-6 space-y-4">
+        <div className="flex items-center space-x-3 bg-white px-5 py-4 rounded-2xl border border-slate-200 shadow-sm animate-pulse">
+          <RefreshCw className="w-5 h-5 text-blue-600 animate-spin" />
+          <span className="text-xs font-black text-slate-700 uppercase tracking-wider">
+            Loading server-authoritative candidate environment...
+          </span>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-100/70 p-3 sm:p-6 lg:p-8 space-y-6">
       {/* Top Scoped Bar: Election-Aware Active Candidacy Command Scope */}
@@ -331,12 +446,12 @@ export const CandidateDashboardRoot = () => {
             <div className="flex items-center space-x-2 flex-wrap gap-y-1">
               <h2 className="font-black text-slate-900 text-base">{candidate?.name}</h2>
               <span className={`px-2 py-0.5 font-black text-[10px] uppercase rounded-full ${
-                candidate?.electionType === 'parliamentary' ? 'bg-purple-100 text-purple-800' :
-                candidate?.electionType === 'assembly' ? 'bg-blue-100 text-blue-800' :
-                candidate?.electionType === 'municipal' ? 'bg-emerald-100 text-emerald-800' :
+                String(candidate?.electionType || '').toLowerCase().includes('parliament') || String(candidate?.electionType || '').toLowerCase().includes('lok') ? 'bg-purple-100 text-purple-800' :
+                String(candidate?.electionType || '').toLowerCase().includes('assembly') || String(candidate?.electionType || '').toLowerCase().includes('vidhan') ? 'bg-blue-100 text-blue-800' :
+                String(candidate?.electionType || '').toLowerCase().includes('municipal') || String(candidate?.electionType || '').toLowerCase().includes('ward') ? 'bg-emerald-100 text-emerald-800' :
                 'bg-amber-100 text-amber-800'
               }`}>
-                {candidate?.electionType || 'Assembly'} Contest
+                {candidate?.electionTypeName || candidate?.electionType || 'Assembly'} Contest
               </span>
             </div>
             <p className="text-xs text-slate-500 font-medium">
@@ -452,9 +567,9 @@ export const CandidateDashboardRoot = () => {
       {activeTab === 'campaign' && (
         <CandidateCampaignActivitiesTab
           candidate={candidate}
-          todayActivities={TODAY_CAMPAIGN_ACTIVITIES}
-          upcomingPrograms={UPCOMING_CAMPAIGN_PROGRAMS}
-          completedLog={COMPLETED_ACTIVITIES_LOG}
+          todayActivities={todayActivities}
+          upcomingPrograms={[]}
+          completedLog={completedLog}
         />
       )}
 

@@ -28,7 +28,8 @@ import {
   getStoredTestimonials,
   fetchTestimonialsApi,
   getStoredServices,
-  fetchServicesApi
+  fetchServicesApi,
+  fetchPublicSuccessStoriesApi
 } from '../../services/cmsService.js';
 import {
   submitContactMessage,
@@ -241,62 +242,31 @@ export const PublicLandingPage = ({
 
   const currentTypeInfo = electionTypeDetails[heroElectionType] || electionTypeDetails['Assembly'];
 
-  // Case Studies State & Filter (Section 2.6)
+  // Case Studies State & Filter (Section 2.6 - PostgreSQL Dynamic)
   const [caseStudyFilter, setCaseStudyFilter] = useState('All');
-  const caseStudies = [
-    {
-      id: 'cs1',
-      title: 'Varanasi South Assembly Election 2026',
-      electionType: 'Assembly',
-      population: '385,000',
-      votersReached: '310,000',
-      engagement: '92% Booth Canvassing Coverage',
-      result: 'Won by 18,420 Margin (+14% Shift)',
-      summary: 'Deployed AI booth-level sentiment tracking and localized Hindi speech engine to flip 38 swing polling booths in Assi & Godowlia wards.',
-      party: 'Progressive Front',
-      tag: 'Assembly'
-    },
-    {
-      id: 'cs2',
-      title: 'Gorakhpur Urban Municipal Ward 14',
-      electionType: 'Municipal',
-      population: '62,000',
-      votersReached: '48,500',
-      engagement: '96% WhatsApp Ward Reach',
-      result: 'Won by 3,840 Margin (First Time Victory)',
-      summary: 'Used citizen grievance tracking and hyper-local sanitation issue campaigns to defeat 2-term incumbent candidate.',
-      party: 'Independent Candidate',
-      tag: 'Municipal'
-    },
-    {
-      id: 'cs3',
-      title: 'Amethi Parliamentary Constituency',
-      electionType: 'Lok Sabha',
-      population: '1,820,000',
-      votersReached: '1,450,000',
-      engagement: '1,420 Active Booth Captains',
-      result: 'Won by 62,100 Vote Margin',
-      summary: 'Integrated multi-assembly war room command, tracking 1,600+ polling stations with offline volunteer canvassing app.',
-      party: 'National Alliance',
-      tag: 'Lok Sabha'
-    },
-    {
-      id: 'cs4',
-      title: 'Lucknow Central Ward 22 Panchayat',
-      electionType: 'Panchayat',
-      population: '18,500',
-      votersReached: '15,200',
-      engagement: '88% Personal Door Touches',
-      result: 'Won by 1,240 Margin',
-      summary: 'Offline volunteer sync ensured zero voter drop-offs despite poor network connectivity in outer rural wards.',
-      party: 'Jan Shakti Front',
-      tag: 'Panchayat'
-    }
-  ];
+  const [caseStudies, setCaseStudies] = useState([]);
 
-  const filteredCaseStudies = caseStudyFilter === 'All'
-    ? caseStudies
-    : caseStudies.filter(c => c.tag === caseStudyFilter);
+  useEffect(() => {
+    async function loadSuccessStories() {
+      const data = await fetchPublicSuccessStoriesApi();
+      if (Array.isArray(data)) setCaseStudies(data);
+    }
+    loadSuccessStories();
+
+    const handleStoriesUpdate = (e) => {
+      if (Array.isArray(e.detail)) {
+        setCaseStudies(e.detail.filter(s => s.isPublished || s.is_published));
+      }
+    };
+    window.addEventListener('campaign_os_success_stories_updated', handleStoriesUpdate);
+    return () => window.removeEventListener('campaign_os_success_stories_updated', handleStoriesUpdate);
+  }, []);
+
+  const filteredCaseStudies = caseStudies.filter(c => {
+    const type = c.electionType || c.election_type || c.tag || 'Assembly';
+    if (caseStudyFilter === 'All') return true;
+    return type === caseStudyFilter;
+  });
 
   // Blog Engine State (Section 2.8 - CMS Connected)
   const [blogCategory, setBlogCategory] = useState('All');
@@ -1357,11 +1327,15 @@ export const PublicLandingPage = ({
             </div>
 
             {/* Filter Tabs */}
-            <div className="flex justify-center space-x-2 text-xs font-bold">
-              {['All', 'Assembly', 'Municipal', 'Lok Sabha', 'Panchayat'].map((tag) => (
+            <div className="flex justify-center space-x-2 text-xs font-bold flex-wrap gap-y-2">
+              {['All', 'Lok Sabha', 'Assembly', 'MLC', 'Municipal', 'Panchayat'].map((tag) => (
                 <button
                   key={tag}
-                  onClick={() => setCaseStudyFilter(tag)}
+                  onClick={async () => {
+                    setCaseStudyFilter(tag);
+                    const data = await fetchPublicSuccessStoriesApi(tag);
+                    if (Array.isArray(data)) setCaseStudies(data);
+                  }}
                   className={`px-4 py-2 rounded-xl transition-all cursor-pointer ${
                     caseStudyFilter === tag
                       ? 'bg-blue-600 text-white shadow-xs'
@@ -1375,35 +1349,45 @@ export const PublicLandingPage = ({
 
             {/* Case Study Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {filteredCaseStudies.map((cs) => (
-                <div key={cs.id} className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs hover:shadow-md transition-all space-y-4">
-                  <div className="flex items-center justify-between">
-                    <span className="px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-extrabold border border-blue-200">
-                      {cs.electionType} Election
-                    </span>
-                    <span className="text-xs font-bold text-slate-500">{cs.party}</span>
-                  </div>
+              {filteredCaseStudies.map((cs) => {
+                const electionType = cs.electionType || cs.election_type || cs.tag || 'Assembly';
+                const party = cs.partyOrCandidate || cs.party_or_candidate || cs.party || 'Candidate';
+                const description = cs.description || cs.summary || '';
+                const votersReached = cs.votersReached || cs.voters_reached || 'N/A';
+                const outcomeResult = cs.outcomeResult || cs.outcome_result || cs.result || 'N/A';
 
-                  <h3 className="text-xl font-black text-slate-900">{cs.title}</h3>
-                  <p className="text-xs text-slate-600 leading-relaxed font-medium">{cs.summary}</p>
+                return (
+                  <div key={cs.id} className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs hover:shadow-md transition-all space-y-4 flex flex-col justify-between">
+                    <div className="space-y-4">
+                      <div className="flex items-center justify-between">
+                        <span className="px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-extrabold border border-blue-200">
+                          {electionType} Election
+                        </span>
+                        <span className="text-xs font-bold text-slate-500">{party}</span>
+                      </div>
 
-                  <div className="grid grid-cols-2 gap-3 pt-2 text-xs">
-                    <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100">
-                      <div className="text-[10px] text-slate-500 font-bold uppercase">Population</div>
-                      <div className="font-extrabold text-slate-900 mt-0.5">{cs.population}</div>
+                      <h3 className="text-xl font-black text-slate-900">{cs.title}</h3>
+                      <p className="text-xs text-slate-600 leading-relaxed font-medium">{description}</p>
+
+                      <div className="grid grid-cols-2 gap-3 pt-2 text-xs">
+                        <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100">
+                          <div className="text-[10px] text-slate-500 font-bold uppercase">Population</div>
+                          <div className="font-extrabold text-slate-900 mt-0.5">{cs.population || 'N/A'}</div>
+                        </div>
+                        <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100">
+                          <div className="text-[10px] text-slate-500 font-bold uppercase">Voters Reached</div>
+                          <div className="font-extrabold text-blue-700 mt-0.5">{votersReached}</div>
+                        </div>
+                      </div>
                     </div>
-                    <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100">
-                      <div className="text-[10px] text-slate-500 font-bold uppercase">Voters Reached</div>
-                      <div className="font-extrabold text-blue-700 mt-0.5">{cs.votersReached}</div>
+
+                    <div className="p-3.5 bg-emerald-50 rounded-2xl border border-emerald-200 text-xs font-bold text-emerald-900 flex items-center justify-between">
+                      <span>🏆 Outcome Result:</span>
+                      <span className="text-emerald-700 font-black">{outcomeResult}</span>
                     </div>
                   </div>
-
-                  <div className="p-3.5 bg-emerald-50 rounded-2xl border border-emerald-200 text-xs font-bold text-emerald-900 flex items-center justify-between">
-                    <span>🏆 Outcome Result:</span>
-                    <span className="text-emerald-700 font-black">{cs.result}</span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

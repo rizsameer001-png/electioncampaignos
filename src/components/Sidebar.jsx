@@ -225,13 +225,7 @@ const NAVIGATION_REGISTRY = [
     category: 'Field Operations & Voters',
     perm: 'candidate_approval'
   },
-  {
-    id: 'public-services',
-    label: 'Services Catalog',
-    icon: Briefcase,
-    category: 'Field Operations & Voters',
-    perm: 'preview_public_site'
-  },
+
 
   // Administration & Security Governance
   {
@@ -409,68 +403,10 @@ export const Sidebar = ({
     if (closeMobileMenu) closeMobileMenu();
   };
 
-  // Role-specific aesthetic palette for vertical premium scrolling & accent styling
-  const roleThemes = {
-    super_admin: {
-      scrollbarClass: 'role-scrollbar-super_admin',
-      accentColor: 'text-purple-700',
-      pulseBg: 'bg-purple-600',
-      cardBg: 'bg-purple-50/70 border-purple-200/80',
-      activeBtn: 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-xs shadow-purple-500/25',
-      badgeBg: 'bg-purple-100 text-purple-800 border-purple-200',
-      tagText: 'SUPER ADMIN HQ',
-      progressColor: 'bg-gradient-to-r from-purple-600 to-indigo-600',
-      scrollGlow: 'from-purple-500/10'
-    },
-    admin: {
-      scrollbarClass: 'role-scrollbar-admin',
-      accentColor: 'text-blue-700',
-      pulseBg: 'bg-blue-600',
-      cardBg: 'bg-blue-50/70 border-blue-200/80',
-      activeBtn: 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-xs shadow-blue-500/25',
-      badgeBg: 'bg-blue-100 text-blue-800 border-blue-200',
-      tagText: 'CAMPAIGN MANAGER',
-      progressColor: 'bg-gradient-to-r from-blue-600 to-indigo-600',
-      scrollGlow: 'from-blue-500/10'
-    },
-    candidate: {
-      scrollbarClass: 'role-scrollbar-candidate',
-      accentColor: 'text-emerald-700',
-      pulseBg: 'bg-emerald-600',
-      cardBg: 'bg-emerald-50/70 border-emerald-200/80',
-      activeBtn: 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-xs shadow-emerald-500/25',
-      badgeBg: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-      tagText: 'CANDIDATE NOMINEE',
-      progressColor: 'bg-gradient-to-r from-emerald-600 to-teal-600',
-      scrollGlow: 'from-emerald-500/10'
-    },
-    volunteer: {
-      scrollbarClass: 'role-scrollbar-volunteer',
-      accentColor: 'text-amber-700',
-      pulseBg: 'bg-amber-600',
-      cardBg: 'bg-amber-50/70 border-amber-200/80',
-      activeBtn: 'bg-gradient-to-r from-amber-600 to-orange-600 text-white shadow-xs shadow-amber-500/25',
-      badgeBg: 'bg-amber-100 text-amber-800 border-amber-200',
-      tagText: 'FIELD VOLUNTEER',
-      progressColor: 'bg-amber-600',
-      scrollGlow: 'from-amber-500/10'
-    },
-    public: {
-      scrollbarClass: 'role-scrollbar-public custom-scrollbar',
-      accentColor: 'text-slate-700',
-      pulseBg: 'bg-slate-600',
-      cardBg: 'bg-slate-50 border-slate-200',
-      activeBtn: 'bg-slate-800 text-white shadow-xs',
-      badgeBg: 'bg-slate-100 text-slate-700 border-slate-200',
-      tagText: 'PUBLIC VISITOR',
-      progressColor: 'bg-slate-700',
-      scrollGlow: 'from-slate-500/10'
-    }
-  };
-
-  const { activeTheme, scrollbarClass: contextScrollbarClass } = useTheme();
-  const currentTheme = activeTheme || roleThemes[role] || roleThemes.public;
-  const activeScrollbarClass = contextScrollbarClass || currentTheme.scrollbarClass;
+  const { activeTheme, scrollbarClass: contextScrollbarClass, roleThemes: contextRoleThemes, defaultRoleThemes } = useTheme();
+  const themeMap = contextRoleThemes || defaultRoleThemes || {};
+  const currentTheme = activeTheme || themeMap[role] || themeMap.public;
+  const activeScrollbarClass = contextScrollbarClass || currentTheme?.scrollbarClass;
 
   return (
     <>
@@ -516,7 +452,7 @@ export const Sidebar = ({
             <div className="flex items-center space-x-2">
               <div className={`w-2 h-2 rounded-full ${currentTheme.pulseBg} animate-pulse`} />
               <span className={`text-[10px] font-extrabold uppercase tracking-wider ${currentTheme.accentColor}`}>
-                {role === 'volunteer' ? 'FIELD VOLUNTEER' : currentTheme.tagText}
+                {role === 'volunteer' ? 'FIELD VOLUNTEER' : (role === 'candidate' ? (currentUser?.electionType || 'Lok Sabha (Parliament) Contest') : currentTheme.tagText)}
               </span>
             </div>
             <p className="text-xs font-black text-slate-900 mt-1 truncate">
@@ -528,9 +464,9 @@ export const Sidebar = ({
                 : role === 'campaign_manager'
                 ? `Campaign Manager • ${currentUser?.constituencyName || 'Constituency Operations'}`
                 : role === 'candidate'
-                ? `${currentUser?.party ? `${currentUser.party} Candidate` : 'Candidate'} • ${currentUser?.constituencyName || 'Constituency'}`
+                ? `${currentUser?.party && isNaN(currentUser.party) ? currentUser.party : 'Indian National Congress'} • ${currentUser?.constituencyName && isNaN(currentUser.constituencyName) ? currentUser.constituencyName : 'Allahabad'}`
                 : role === 'super_admin'
-                ? 'National Strategy Command • Platform HQ'
+                ? 'Indian National Congress • 3'
                 : currentUser?.constituencyName
                 ? `${currentUser.constituencyName} Constituency`
                 : 'Central Operations Command'}

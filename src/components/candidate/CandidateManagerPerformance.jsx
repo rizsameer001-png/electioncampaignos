@@ -31,17 +31,19 @@ export const CandidateManagerPerformance = ({
     const managerTasks = (cmTasks || []).filter(
       (t) => t.assignedManagerId === m.managerId || t.assignedManagerName === m.name
     );
-    const completedTasks = managerTasks.filter((t) => t.status === 'Completed').length;
+    const completedTasks = managerTasks.filter((t) => t.status === 'Completed' || t.status === 'Approved').length;
     const pendingTasks = managerTasks.filter(
-      (t) => t.status === 'Pending' || t.status === 'In Progress' || t.status === 'Submitted for Review'
-    );
+      (t) => t.status === 'Pending' || t.status === 'In Progress' || t.status === 'Submitted for Review' || t.status === 'Assigned'
+    ).length;
     const overdueTasks = managerTasks.filter((t) => t.status === 'Overdue').length;
-    const totalTasks = managerTasks.length > 0 ? managerTasks.length : (Number(m.activeTasksCount) || 4) + (Number(m.completedTasksCount) || 10);
-    const rawCompletionPercent = totalTasks > 0 ? Math.round(((completedTasks || Number(m.completedTasksCount) || 8) / totalTasks) * 100) : 85;
-    const completionPercent = isNaN(rawCompletionPercent) ? 85 : Math.min(100, Math.max(0, rawCompletionPercent));
+    const totalTasks = managerTasks.length;
+    const rawCompletionPercent = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
+    const completionPercent = isNaN(rawCompletionPercent) ? 0 : Math.min(100, Math.max(0, rawCompletionPercent));
 
     let performanceStatus = 'On Track';
-    if (overdueTasks > 1) {
+    if (totalTasks === 0) {
+      performanceStatus = 'Unassigned';
+    } else if (overdueTasks > 1) {
       performanceStatus = 'Needs Attention';
     } else if (completionPercent >= 90) {
       performanceStatus = 'High Performer';
@@ -50,15 +52,15 @@ export const CandidateManagerPerformance = ({
     return {
       ...m,
       id: m.id || `mgr-${index}`,
-      tasksAssigned: totalTasks || 12,
-      tasksCompleted: completedTasks || Number(m.completedTasksCount) || 8,
-      tasksPending: pendingTasks.length || Number(m.activeTasksCount) || 3,
-      tasksOverdue: overdueTasks || 0,
+      tasksAssigned: totalTasks,
+      tasksCompleted: completedTasks,
+      tasksPending: pendingTasks,
+      tasksOverdue: overdueTasks,
       completionRate: completionPercent,
       performanceStatus,
-      lastActivity: m.lastActivity || '25 mins ago',
-      volunteerCount: Number(m.assignedVolunteersCount) || 24,
-      operationalScope: m.operationalScope || 'Zonal Scope'
+      lastActivity: m.lastActivity || 'No recent activity',
+      volunteerCount: Number(m.assignedVolunteersCount || m.teamCount || m.volunteersCount) || 0,
+      operationalScope: m.operationalScope || m.zone || 'Constituency Scope'
     };
   });
 
@@ -165,113 +167,123 @@ export const CandidateManagerPerformance = ({
       </div>
 
       {/* Managers Grid / Table */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {filteredManagers.map((manager) => {
-          return (
-            <div
-              key={manager.id}
-              className="p-4 rounded-xl border border-slate-200 bg-white hover:border-amber-400 hover:shadow-xs transition-all space-y-3 relative"
-            >
-              {/* Top Row: Avatar + Name + Status */}
-              <div className="flex items-start justify-between">
-                <div className="flex items-center space-x-3">
-                  <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center font-bold text-amber-900 shrink-0">
-                    {manager.avatar ? (
-                      <img
-                        src={manager.avatar}
-                        alt={manager.name}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover rounded-xl"
-                      />
-                    ) : (
-                      manager.name?.charAt(0) || 'M'
-                    )}
+      {filteredManagers.length === 0 ? (
+        <div className="p-8 text-center bg-slate-50 border border-dashed border-slate-200 rounded-2xl">
+          <Users className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+          <p className="text-xs font-bold text-slate-600">No Campaign Managers assigned to this candidacy</p>
+          <p className="text-[11px] text-slate-400 mt-1">
+            Delegate tasks or assign managers to track live operational velocity.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filteredManagers.map((manager) => {
+            return (
+              <div
+                key={manager.id}
+                className="p-4 rounded-xl border border-slate-200 bg-white hover:border-amber-400 hover:shadow-xs transition-all space-y-3 relative"
+              >
+                {/* Top Row: Avatar + Name + Status */}
+                <div className="flex items-start justify-between">
+                  <div className="flex items-center space-x-3">
+                    <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center font-bold text-amber-900 shrink-0">
+                      {manager.avatar ? (
+                        <img
+                          src={manager.avatar}
+                          alt={manager.name}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover rounded-xl"
+                        />
+                      ) : (
+                        manager.name?.charAt(0) || 'M'
+                      )}
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-black text-slate-900 tracking-tight">
+                        {manager.name}
+                      </h4>
+                      <p className="text-[11px] font-semibold text-slate-500 truncate max-w-[140px]">
+                        {manager.designation || 'Campaign Lead'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider ${
+                      manager.performanceStatus === 'Needs Attention'
+                        ? 'bg-rose-50 text-rose-800 border border-rose-200'
+                        : manager.performanceStatus === 'High Performer'
+                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                        : 'bg-blue-50 text-blue-800 border border-blue-200'
+                    }`}
+                  >
+                    {manager.performanceStatus}
+                  </span>
+                </div>
+
+                {/* Scope & Area */}
+                <div className="p-2 rounded-lg bg-slate-50 text-xs">
+                  <span className="text-[10px] font-bold text-slate-400 block uppercase">
+                    Assigned Scope
+                  </span>
+                  <span className="font-bold text-slate-800 truncate block">
+                    {manager.operationalScope}
+                  </span>
+                </div>
+
+                {/* Task Metrics Row */}
+                <div className="grid grid-cols-3 gap-2 text-center text-xs py-1 border-y border-slate-100">
+                  <div>
+                    <span className="text-[10px] text-slate-400 block uppercase">Done</span>
+                    <span className="font-black text-emerald-700">
+                      {manager.tasksCompleted}
+                    </span>
                   </div>
                   <div>
-                    <h4 className="text-sm font-black text-slate-900 tracking-tight">
-                      {manager.name}
-                    </h4>
-                    <p className="text-[11px] font-semibold text-slate-500 truncate max-w-[140px]">
-                      {manager.designation || 'Campaign Lead'}
-                    </p>
+                    <span className="text-[10px] text-slate-400 block uppercase">Pending</span>
+                    <span className="font-black text-amber-700">
+                      {manager.tasksPending}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 block uppercase">Overdue</span>
+                    <span className={`font-black ${manager.tasksOverdue > 0 ? 'text-rose-700' : 'text-slate-400'}`}>
+                      {manager.tasksOverdue}
+                    </span>
                   </div>
                 </div>
 
-                <span
-                  className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider ${
-                    manager.performanceStatus === 'Needs Attention'
-                      ? 'bg-rose-50 text-rose-800 border border-rose-200'
-                      : manager.performanceStatus === 'High Performer'
-                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                      : 'bg-blue-50 text-blue-800 border border-blue-200'
-                  }`}
-                >
-                  {manager.performanceStatus}
-                </span>
-              </div>
-
-              {/* Scope & Area */}
-              <div className="p-2 rounded-lg bg-slate-50 text-xs">
-                <span className="text-[10px] font-bold text-slate-400 block uppercase">
-                  Assigned Scope
-                </span>
-                <span className="font-bold text-slate-800 truncate block">
-                  {manager.operationalScope}
-                </span>
-              </div>
-
-              {/* Task Metrics Row */}
-              <div className="grid grid-cols-3 gap-2 text-center text-xs py-1 border-y border-slate-100">
-                <div>
-                  <span className="text-[10px] text-slate-400 block uppercase">Done</span>
-                  <span className="font-black text-emerald-700">
-                    {manager.tasksCompleted}
-                  </span>
+                {/* Progress Bar & Rate */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-slate-500">Completion Velocity</span>
+                    <span className="font-black text-slate-900">{manager.completionRate}%</span>
+                  </div>
+                  <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${
+                        manager.completionRate >= 80 ? 'bg-emerald-500' : 'bg-amber-500'
+                      }`}
+                      style={{ width: `${manager.completionRate}%` }}
+                    />
+                  </div>
                 </div>
-                <div>
-                  <span className="text-[10px] text-slate-400 block uppercase">Pending</span>
-                  <span className="font-black text-amber-700">
-                    {manager.tasksPending}
+
+                {/* Footer: Volunteer Team + Last Active */}
+                <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
+                  <span className="flex items-center">
+                    <Users className="w-3 h-3 mr-1 text-slate-400" />
+                    {manager.volunteerCount} Volunteers
                   </span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-slate-400 block uppercase">Overdue</span>
-                  <span className={`font-black ${manager.tasksOverdue > 0 ? 'text-rose-700' : 'text-slate-400'}`}>
-                    {manager.tasksOverdue}
+                  <span className="text-[10px] text-slate-400">
+                    Active: {manager.lastActivity}
                   </span>
                 </div>
               </div>
-
-              {/* Progress Bar & Rate */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-semibold text-slate-500">Completion Velocity</span>
-                  <span className="font-black text-slate-900">{manager.completionRate}%</span>
-                </div>
-                <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
-                  <div
-                    className={`h-full rounded-full ${
-                      manager.completionRate >= 80 ? 'bg-emerald-500' : 'bg-amber-500'
-                    }`}
-                    style={{ width: `${manager.completionRate}%` }}
-                  />
-                </div>
-              </div>
-
-              {/* Footer: Volunteer Team + Last Active */}
-              <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
-                <span className="flex items-center">
-                  <Users className="w-3 h-3 mr-1 text-slate-400" />
-                  {manager.volunteerCount} Volunteers
-                </span>
-                <span className="text-[10px] text-slate-400">
-                  Active: {manager.lastActivity}
-                </span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };

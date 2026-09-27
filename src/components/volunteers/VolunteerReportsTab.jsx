@@ -14,14 +14,16 @@ import {
 } from 'lucide-react';
 
 export const VolunteerReportsTab = ({
-  reports,
+  reports = [],
   onOpenReportIssue,
   onUpdateReportStatus
 }) => {
   const [filterCategory, setFilterCategory] = useState('All');
   const [filterStatus, setFilterStatus] = useState('All');
 
-  const filteredReports = reports.filter((r) => {
+  const safeReports = Array.isArray(reports) ? reports : [];
+
+  const filteredReports = safeReports.filter((r) => {
     if (filterCategory !== 'All' && r.category !== filterCategory) return false;
     if (filterStatus !== 'All' && r.status !== filterStatus) return false;
     return true;
@@ -42,7 +44,7 @@ export const VolunteerReportsTab = ({
         <div>
           <h2 className="text-lg font-black text-slate-900 flex items-center space-x-2">
             <AlertTriangle className="w-5 h-5 text-rose-600" />
-            <span>My Submitted Reports ({reports.length})</span>
+            <span>My Submitted Reports ({safeReports.length})</span>
           </h2>
           <p className="text-xs text-slate-500">
             Civic grievances and booth escalations logged directly from your constituency ground

@@ -603,12 +603,52 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
       return;
     }
     if (selectedVoterIds.length === 0) return;
-    if (window.confirm(`Are you sure you want to delete ${selectedVoterIds.length} selected constituents?`)) {
-      bulkDeleteVoterRecords(selectedVoterIds);
-      setSelectedVoterIds([]);
-      notifySuccess(`Deleted ${selectedVoterIds.length} constituents.`);
-      await loadPaginatedVoters();
-      loadMetaInfo();
+    if (window.confirm(`Delete ${selectedVoterIds.length} selected voters?`)) {
+      const res = await bulkDeleteVoterRecords(selectedVoterIds, 'selected', null);
+      if (res && res.success) {
+        setSelectedVoterIds([]);
+        notifySuccess(`Successfully deleted ${res.deletedCount || selectedVoterIds.length} constituents.`);
+        await loadPaginatedVoters();
+        loadMetaInfo();
+      } else {
+        showError('Bulk Deletion Failed', res?.error || 'Unknown error occurred during bulk deletion.');
+      }
+    }
+  };
+
+  const handleDeleteAllMatching = async () => {
+    if (isRestrictedRole) {
+      showError('Action Prohibited', 'Deleting voter records is strictly prohibited for Candidate, Campaign Manager, and Volunteer roles.');
+      return;
+    }
+
+    const activeFilters = {
+      search: searchQuery.trim(),
+      epicNo: epicSearch.trim(),
+      name: nameSearch.trim(),
+      phone: phoneSearch.trim(),
+      email: emailSearch.trim(),
+      state: stateFilter,
+      district: districtFilter,
+      constituency: constituencyFilter,
+      pc: constituencyFilter,
+      ac: assemblyFilter,
+      ward: wardFilter,
+      booth: boothFilter,
+      statusTag: statusTagFilter !== 'All' ? statusTagFilter : '',
+      gender: genderFilter !== 'All' ? genderFilter : ''
+    };
+
+    if (window.confirm(`Delete ALL matching voters? This action permanently removes all constituents matching active filters across PostgreSQL. Proceed?`)) {
+      const res = await bulkDeleteVoterRecords([], 'filtered', activeFilters);
+      if (res && res.success) {
+        setSelectedVoterIds([]);
+        notifySuccess(`Successfully deleted ${res.deletedCount} matching constituents.`);
+        await loadPaginatedVoters();
+        loadMetaInfo();
+      } else {
+        showError('Filtered Deletion Failed', res?.error || 'Unknown error occurred during bulk filtered deletion.');
+      }
     }
   };
 
@@ -1944,6 +1984,17 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
                 >
                   <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-indigo-600' : ''}`} />
                 </button>
+
+                {!isRestrictedRole && (
+                  <button
+                    onClick={handleDeleteAllMatching}
+                    className="ml-2 px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 hover:text-rose-700 text-xs font-bold rounded-lg border border-rose-200 shadow-2xs flex items-center space-x-1 transition-all cursor-pointer"
+                    title="Permanently delete ALL voter records matching active filter settings across PostgreSQL"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete All Matching</span>
+                  </button>
+                )}
               </div>
             </div>
 

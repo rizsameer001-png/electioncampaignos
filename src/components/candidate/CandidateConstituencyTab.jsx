@@ -38,6 +38,16 @@ export const CandidateConstituencyTab = ({
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200" id="candidate-constituency-root">
+      {constituency?.requiresVerification && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-center space-x-3 text-amber-900 text-xs shadow-2xs">
+          <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
+          <div>
+            <span className="font-bold block text-sm">Constituency assignment requires verification</span>
+            <span>{constituency.verificationMessage || 'AC not found in authoritative electoral registry. Please verify candidate candidacy records with Super Admin.'}</span>
+          </div>
+        </div>
+      )}
+
       {/* Top Banner: Locked Electoral Territory Identity */}
       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">

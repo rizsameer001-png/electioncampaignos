@@ -25,23 +25,26 @@ export const CandidateReadinessScoreCard = ({
 }) => {
   if (!candidate) return null;
 
-  const score = candidate.readinessScore || 88;
+  const score = Number(candidate.readinessScore) || 0;
   const breakdown = candidate.readinessBreakdown || {
-    overall: 88,
-    booth: 86,
-    volunteer: 88,
-    manager: 92,
-    voterIntel: 84,
-    survey: 85,
-    tasks: 89,
-    budget: 82,
-    social: 91
+    overall: score,
+    booth: 0,
+    volunteer: 0,
+    manager: 0,
+    voterIntel: 0,
+    survey: 0,
+    tasks: 0,
+    budget: 0,
+    social: 0
   };
 
   // Determine status label and styling
   let statusLabel = 'Ready for Polling';
   let statusBadgeColor = 'bg-emerald-50 text-emerald-800 border-emerald-200';
-  if (score < 75) {
+  if (score < 40) {
+    statusLabel = 'Initial Setup • Building Base Operations';
+    statusBadgeColor = 'bg-slate-100 text-slate-700 border-slate-200';
+  } else if (score < 75) {
     statusLabel = 'In Progress • Rapid Ground Acceleration';
     statusBadgeColor = 'bg-amber-50 text-amber-800 border-amber-200';
   } else if (score < 85) {
@@ -54,7 +57,7 @@ export const CandidateReadinessScoreCard = ({
     {
       id: 'booth',
       label: 'Booth Coverage',
-      score: breakdown.booth || 86,
+      score: breakdown.booth || 0,
       icon: Building,
       tab: 'constituency',
       color: 'amber'
@@ -62,7 +65,7 @@ export const CandidateReadinessScoreCard = ({
     {
       id: 'volunteer',
       label: 'Volunteer Strength',
-      score: breakdown.volunteer || 88,
+      score: breakdown.volunteer || 0,
       icon: Users,
       tab: 'volunteers',
       color: 'blue'
@@ -70,7 +73,7 @@ export const CandidateReadinessScoreCard = ({
     {
       id: 'manager',
       label: 'Manager Coverage',
-      score: breakdown.manager || 92,
+      score: breakdown.manager || 0,
       icon: UserCheck,
       tab: 'managers',
       color: 'purple'
@@ -78,7 +81,7 @@ export const CandidateReadinessScoreCard = ({
     {
       id: 'voterIntel',
       label: 'Voter Intelligence',
-      score: breakdown.voterIntel || 84,
+      score: breakdown.voterIntel || 0,
       icon: BarChart3,
       tab: 'constituency',
       color: 'indigo'
@@ -86,7 +89,7 @@ export const CandidateReadinessScoreCard = ({
     {
       id: 'survey',
       label: 'Survey & Feedback',
-      score: breakdown.survey || 85,
+      score: breakdown.survey || 0,
       icon: MessageSquare,
       tab: 'surveys',
       color: 'rose'
@@ -94,7 +97,7 @@ export const CandidateReadinessScoreCard = ({
     {
       id: 'tasks',
       label: 'Campaign Tasks',
-      score: breakdown.tasks || 89,
+      score: breakdown.tasks || 0,
       icon: CheckSquare,
       tab: 'tasks',
       color: 'emerald'
@@ -102,7 +105,7 @@ export const CandidateReadinessScoreCard = ({
     {
       id: 'budget',
       label: 'Budget & Fund Progress',
-      score: breakdown.budget || 82,
+      score: breakdown.budget || 0,
       icon: Wallet,
       tab: 'budget',
       color: 'teal'
@@ -110,37 +113,36 @@ export const CandidateReadinessScoreCard = ({
     {
       id: 'social',
       label: 'Social & Communication',
-      score: breakdown.social || 91,
+      score: breakdown.social || 0,
       icon: Share2,
       tab: 'campaign',
       color: 'orange'
     }
   ];
 
-  // Top actionable gaps with 1-click trigger
-  const actionableGaps = [
-    {
-      id: 'gap-01',
-      title: '14 Uncovered Outer Perimeter Polling Booths',
-      impact: '+3.4% Readiness boost',
-      actionLabel: 'Dispatch Zonal Manager',
-      actionTab: 'managers'
-    },
-    {
-      id: 'gap-02',
-      title: 'Negative Sentiment in Weaver Clusters (-7.2%)',
-      impact: '+2.8% Sentiment recovery',
-      actionLabel: 'Schedule Townhall Meeting',
-      actionTab: 'campaign'
-    },
-    {
-      id: 'gap-03',
-      title: '5 Overdue Ground Field Tasks in Wards 13 & 17',
-      impact: '+2.1% Execution velocity',
-      actionLabel: 'Escalate to Ground Leads',
+  // Dynamically derive actionable gaps based on candidate's real state
+  const uncovered = Number(constituency?.electoralStructure?.uncoveredBooths) || 0;
+  const actionableGaps = [];
+
+  if (uncovered > 0) {
+    actionableGaps.push({
+      id: 'gap-booths',
+      title: `${uncovered} Unassigned Polling Stations in ${constituency?.name || 'Constituency'}`,
+      impact: 'Readiness boost',
+      actionLabel: 'Assign Booth Agents',
+      actionTab: 'volunteers'
+    });
+  }
+
+  if (actionableGaps.length === 0) {
+    actionableGaps.push({
+      id: 'gap-onboarding',
+      title: `Campaign Setup for ${candidate.name || 'Candidate'} (${candidate.electionTypeName || 'Campaign'})`,
+      impact: 'Foundation',
+      actionLabel: 'Deploy Field Tasks',
       actionTab: 'tasks'
-    }
-  ];
+    });
+  }
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 sm:p-6 space-y-6">

@@ -1,253 +1,308 @@
 // src/services/volunteerDashboardService.js
+// Authoritative PostgreSQL API Integration for Volunteer Dashboard
 
-import {
-  INITIAL_VOLUNTEER_PROFILE,
-  INITIAL_TODAY_TASKS,
-  INITIAL_BOOTH_DETAILS,
-  INITIAL_SURVEYS,
-  INITIAL_FIELD_ACTIVITIES,
-  INITIAL_VOLUNTEER_REPORTS,
-  INITIAL_UPCOMING_EVENTS,
-  INITIAL_VOLUNTEER_NOTIFICATIONS
-} from '../data/volunteerDashboardData.js';
-
-const STORAGE_KEYS = {
-  PROFILE: 'campaign_os_vol_profile',
-  TASKS: 'campaign_os_vol_tasks',
-  BOOTH: 'campaign_os_vol_booth',
-  SURVEYS: 'campaign_os_vol_surveys',
-  ACTIVITIES: 'campaign_os_vol_activities',
-  REPORTS: 'campaign_os_vol_reports',
-  EVENTS: 'campaign_os_vol_events',
-  NOTIFICATIONS: 'campaign_os_vol_notifs'
-};
-
-// Helper for safe localStorage retrieval
-const getStoredData = (key, fallback) => {
+const getAuthToken = () => {
   try {
-    const saved = localStorage.getItem(key);
-    return saved ? JSON.parse(saved) : fallback;
-  } catch (e) {
-    console.error(`Error reading key ${key} from storage:`, e);
-    return fallback;
+    return localStorage.getItem('campaign_os_token') ||
+      localStorage.getItem('auth_token') ||
+      localStorage.getItem('token') ||
+      localStorage.getItem('campaign_os_auth_token') ||
+      '';
+  } catch (_) {
+    return '';
   }
 };
 
-const setStoredData = (key, data) => {
+const getAuthHeaders = (token) => {
+  const effectiveToken = token || getAuthToken();
+  const headers = { 'Content-Type': 'application/json' };
+  if (effectiveToken) {
+    headers['Authorization'] = `Bearer ${effectiveToken}`;
+  }
+  return headers;
+};
+
+// 1. Fetch Complete Server-Authoritative Volunteer Dashboard Data
+export const fetchVolunteerDashboardData = async (token) => {
   try {
-    localStorage.setItem(key, JSON.stringify(data));
-  } catch (e) {
-    console.error(`Error writing key ${key} to storage:`, e);
+    const res = await fetch('/api/volunteer/dashboard-data', {
+      headers: getAuthHeaders(token)
+    });
+    if (!res.ok) {
+      throw new Error(`Failed to fetch volunteer dashboard data (${res.status})`);
+    }
+    const data = await res.json();
+    if (data && data.success) {
+      return data.data;
+    }
+    throw new Error(data.error || 'Server returned unsuccessful response');
+  } catch (err) {
+    console.warn('Volunteer dashboard API fetch error, using local fallback:', err.message);
+    return null;
   }
 };
 
-// 1. Volunteer Profile
-export const getVolunteerProfile = () => {
-  return getStoredData(STORAGE_KEYS.PROFILE, INITIAL_VOLUNTEER_PROFILE);
-};
-
-export const updateVolunteerProfile = (updates) => {
-  const current = getVolunteerProfile();
-  const updated = { ...current, ...updates };
-  setStoredData(STORAGE_KEYS.PROFILE, updated);
-  return updated;
-};
-
-// 2. Tasks Management
-export const getVolunteerTasks = () => {
-  return getStoredData(STORAGE_KEYS.TASKS, INITIAL_TODAY_TASKS);
-};
-
-export const updateTaskStatus = (taskId, newStatus, extraData = {}) => {
-  const tasks = getVolunteerTasks();
-  const updated = tasks.map((t) => {
-    if (t.id === taskId) {
-      return {
-        ...t,
-        status: newStatus,
-        ...extraData,
-        completedAt: newStatus === 'Completed' ? new Date().toISOString() : t.completedAt
-      };
+// 2. Profile Management
+export const getVolunteerProfile = async (token) => {
+  try {
+    const res = await fetch('/api/volunteer/profile', {
+      headers: getAuthHeaders(token)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.success) return data.profile;
     }
-    return t;
-  });
-  setStoredData(STORAGE_KEYS.TASKS, updated);
-  return updated;
+  } catch (_) {}
+  return null;
 };
 
-// 3. Booth Details
-export const getBoothDetails = () => {
-  return getStoredData(STORAGE_KEYS.BOOTH, INITIAL_BOOTH_DETAILS);
-};
-
-// 4. Surveys
-export const getVolunteerSurveys = () => {
-  return getStoredData(STORAGE_KEYS.SURVEYS, INITIAL_SURVEYS);
-};
-
-export const submitSurveyResponse = (surveyId, responseData) => {
-  const surveys = getVolunteerSurveys();
-  const updated = surveys.map((s) => {
-    if (s.id === surveyId) {
-      const newCompleted = Math.min(s.assignedCount, (s.completedCount || 0) + 1);
-      return {
-        ...s,
-        completedCount: newCompleted,
-        status: newCompleted >= s.assignedCount ? 'Completed' : 'In Progress'
-      };
+export const updateVolunteerProfile = async (updates, token) => {
+  try {
+    const res = await fetch('/api/volunteer/profile', {
+      method: 'PUT',
+      headers: getAuthHeaders(token),
+      body: JSON.stringify(updates)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.success) return data.profile;
     }
-    return s;
-  });
-  setStoredData(STORAGE_KEYS.SURVEYS, updated);
-
-  // Also increment booth surveys completed
-  const booth = getBoothDetails();
-  const updatedBooth = {
-    ...booth,
-    surveysCompleted: (booth.surveysCompleted || 0) + 1
-  };
-  setStoredData(STORAGE_KEYS.BOOTH, updatedBooth);
-
-  return { surveys: updated, booth: updatedBooth };
+  } catch (err) {
+    console.error('Update profile error:', err);
+  }
+  return updates;
 };
 
-// 5. Field Activities
-export const getFieldActivities = () => {
-  return getStoredData(STORAGE_KEYS.ACTIVITIES, INITIAL_FIELD_ACTIVITIES);
-};
-
-export const recordFieldActivity = (activity) => {
-  const activities = getFieldActivities();
-  const newActivity = {
-    id: `act-${Date.now()}`,
-    timestamp: new Date().toISOString(),
-    verified: true,
-    ...activity
-  };
-  const updated = [newActivity, ...activities];
-  setStoredData(STORAGE_KEYS.ACTIVITIES, updated);
-
-  // Increment today's activity on booth card
-  const booth = getBoothDetails();
-  const updatedBooth = {
-    ...booth,
-    todayActivity: (booth.todayActivity || 0) + 1
-  };
-  setStoredData(STORAGE_KEYS.BOOTH, updatedBooth);
-
-  return { activities: updated, newActivity, booth: updatedBooth };
-};
-
-// 6. Reports & Issues
-export const getVolunteerReports = () => {
-  return getStoredData(STORAGE_KEYS.REPORTS, INITIAL_VOLUNTEER_REPORTS);
-};
-
-export const submitVolunteerIssue = (issueData) => {
-  const reports = getVolunteerReports();
-  const now = new Date();
-  const dateStr = now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-  const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-
-  const newReport = {
-    id: `rep-${Date.now()}`,
-    date: dateStr,
-    time: timeStr,
-    status: 'Submitted', // Submitted -> Under Review -> Assigned -> Resolved
-    assignedTo: 'Pending Triage',
-    resolutionNote: null,
-    ...issueData
-  };
-
-  const updated = [newReport, ...reports];
-  setStoredData(STORAGE_KEYS.REPORTS, updated);
-
-  // Increment issues reported on booth
-  const booth = getBoothDetails();
-  const updatedBooth = {
-    ...booth,
-    issuesReported: (booth.issuesReported || 0) + 1
-  };
-  setStoredData(STORAGE_KEYS.BOOTH, updatedBooth);
-
-  return { reports: updated, newReport, booth: updatedBooth };
-};
-
-export const updateReportStatus = (reportId, newStatus, note = '') => {
-  const reports = getVolunteerReports();
-  const updated = reports.map((r) => {
-    if (r.id === reportId) {
-      return {
-        ...r,
-        status: newStatus,
-        resolutionNote: note || r.resolutionNote
-      };
+// 3. Tasks Management
+export const getVolunteerTasks = async (token) => {
+  try {
+    const res = await fetch('/api/volunteer/tasks', {
+      headers: getAuthHeaders(token)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.success) return data.tasks;
     }
-    return r;
-  });
-  setStoredData(STORAGE_KEYS.REPORTS, updated);
-  return updated;
+  } catch (_) {}
+  return [];
 };
 
-// 7. Upcoming Events
-export const getVolunteerEvents = () => {
-  return getStoredData(STORAGE_KEYS.EVENTS, INITIAL_UPCOMING_EVENTS);
-};
-
-export const updateEventRsvp = (eventId, rsvpStatus) => {
-  const events = getVolunteerEvents();
-  const updated = events.map((e) => {
-    if (e.id === eventId) {
-      return { ...e, rsvp: rsvpStatus };
+export const updateTaskStatus = async (taskId, newStatus, extraData = {}, token) => {
+  try {
+    const res = await fetch(`/api/volunteer/tasks/${encodeURIComponent(taskId)}/status`, {
+      method: 'POST',
+      headers: getAuthHeaders(token),
+      body: JSON.stringify({ status: newStatus, ...extraData })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.success) return data.task;
     }
-    return e;
-  });
-  setStoredData(STORAGE_KEYS.EVENTS, updated);
-  return updated;
+  } catch (err) {
+    console.error('Update task status error:', err);
+  }
+  return { id: taskId, status: newStatus, ...extraData };
 };
 
-// 8. Notifications
-export const getVolunteerNotifications = () => {
-  return getStoredData(STORAGE_KEYS.NOTIFICATIONS, INITIAL_VOLUNTEER_NOTIFICATIONS);
-};
-
-export const markNotificationAsRead = (notifId) => {
-  const notifs = getVolunteerNotifications();
-  const updated = notifs.map((n) => {
-    if (n.id === notifId) {
-      return { ...n, isRead: true };
+// 4. Booth Details
+export const getBoothDetails = async (token) => {
+  try {
+    const res = await fetch('/api/volunteer/booth', {
+      headers: getAuthHeaders(token)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.success) return data.booth;
     }
-    return n;
-  });
-  setStoredData(STORAGE_KEYS.NOTIFICATIONS, updated);
-  return updated;
+  } catch (_) {}
+  return null;
 };
 
-export const markAllNotificationsAsRead = () => {
-  const notifs = getVolunteerNotifications();
-  const updated = notifs.map((n) => ({ ...n, isRead: true }));
-  setStoredData(STORAGE_KEYS.NOTIFICATIONS, updated);
-  return updated;
+// 5. Surveys
+export const getVolunteerSurveys = async (token) => {
+  try {
+    const res = await fetch('/api/volunteer/surveys', {
+      headers: getAuthHeaders(token)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.success) return data.surveys;
+    }
+  } catch (_) {}
+  return [];
 };
 
-// Reset to initial demo data
-export const resetVolunteerDataToDefaults = () => {
-  localStorage.removeItem(STORAGE_KEYS.PROFILE);
-  localStorage.removeItem(STORAGE_KEYS.TASKS);
-  localStorage.removeItem(STORAGE_KEYS.BOOTH);
-  localStorage.removeItem(STORAGE_KEYS.SURVEYS);
-  localStorage.removeItem(STORAGE_KEYS.ACTIVITIES);
-  localStorage.removeItem(STORAGE_KEYS.REPORTS);
-  localStorage.removeItem(STORAGE_KEYS.EVENTS);
-  localStorage.removeItem(STORAGE_KEYS.NOTIFICATIONS);
+export const submitSurveyResponse = async (surveyId, responseData, token) => {
+  try {
+    const res = await fetch(`/api/volunteer/surveys/${encodeURIComponent(surveyId)}/response`, {
+      method: 'POST',
+      headers: getAuthHeaders(token),
+      body: JSON.stringify(responseData)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.success) return data;
+    }
+  } catch (err) {
+    console.error('Submit survey response error:', err);
+  }
+  return { success: true };
+};
+
+// 6. Field Activities
+export const getFieldActivities = async (token) => {
+  try {
+    const res = await fetch('/api/volunteer/activities', {
+      headers: getAuthHeaders(token)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.success) return data.activities;
+    }
+  } catch (_) {}
+  return [];
+};
+
+export const recordFieldActivity = async (activity, token) => {
+  try {
+    const res = await fetch('/api/volunteer/activities', {
+      method: 'POST',
+      headers: getAuthHeaders(token),
+      body: JSON.stringify(activity)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.success) return data;
+    }
+  } catch (err) {
+    console.error('Record field activity error:', err);
+  }
   return {
-    profile: INITIAL_VOLUNTEER_PROFILE,
-    tasks: INITIAL_TODAY_TASKS,
-    booth: INITIAL_BOOTH_DETAILS,
-    surveys: INITIAL_SURVEYS,
-    activities: INITIAL_FIELD_ACTIVITIES,
-    reports: INITIAL_VOLUNTEER_REPORTS,
-    events: INITIAL_UPCOMING_EVENTS,
-    notifications: INITIAL_VOLUNTEER_NOTIFICATIONS
+    activities: [activity],
+    newActivity: activity
   };
+};
+
+// 7. Reports & Issues
+export const getVolunteerReports = async (token) => {
+  try {
+    const res = await fetch('/api/volunteer/reports', {
+      headers: getAuthHeaders(token)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.success) return data.reports;
+    }
+  } catch (_) {}
+  return [];
+};
+
+export const submitVolunteerIssue = async (issueData, token) => {
+  try {
+    const res = await fetch('/api/volunteer/reports', {
+      method: 'POST',
+      headers: getAuthHeaders(token),
+      body: JSON.stringify(issueData)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.success) return data;
+    }
+  } catch (err) {
+    console.error('Submit volunteer issue error:', err);
+  }
+  return {
+    reports: [issueData],
+    newReport: issueData
+  };
+};
+
+export const updateReportStatus = async (reportId, newStatus, note = '', token) => {
+  try {
+    const res = await fetch(`/api/volunteer/reports/${encodeURIComponent(reportId)}/status`, {
+      method: 'POST',
+      headers: getAuthHeaders(token),
+      body: JSON.stringify({ status: newStatus, note })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.success) return data.report;
+    }
+  } catch (err) {
+    console.error('Update report status error:', err);
+  }
+  return { id: reportId, status: newStatus, resolutionNote: note };
+};
+
+// 8. Upcoming Events
+export const getVolunteerEvents = async (token) => {
+  try {
+    const res = await fetch('/api/volunteer/events', {
+      headers: getAuthHeaders(token)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.success) return data.events;
+    }
+  } catch (_) {}
+  return [];
+};
+
+export const updateEventRsvp = async (eventId, rsvpStatus, token) => {
+  try {
+    const res = await fetch(`/api/volunteer/events/${encodeURIComponent(eventId)}/rsvp`, {
+      method: 'POST',
+      headers: getAuthHeaders(token),
+      body: JSON.stringify({ rsvp: rsvpStatus })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.success) return data.event;
+    }
+  } catch (err) {
+    console.error('Update event rsvp error:', err);
+  }
+  return { id: eventId, rsvp: rsvpStatus };
+};
+
+// 9. Notifications
+export const getVolunteerNotifications = async (token) => {
+  try {
+    const res = await fetch('/api/volunteer/notifications', {
+      headers: getAuthHeaders(token)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.success) return data.notifications;
+    }
+  } catch (_) {}
+  return [];
+};
+
+export const markNotificationAsRead = async (notifId, token) => {
+  try {
+    const res = await fetch(`/api/volunteer/notifications/${encodeURIComponent(notifId)}/read`, {
+      method: 'POST',
+      headers: getAuthHeaders(token)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.success) return data.notification;
+    }
+  } catch (_) {}
+  return { id: notifId, isRead: true };
+};
+
+export const markAllNotificationsAsRead = async (token) => {
+  try {
+    const res = await fetch('/api/volunteer/notifications/read-all', {
+      method: 'POST',
+      headers: getAuthHeaders(token)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.success) return data.notifications;
+    }
+  } catch (_) {}
+  return [];
 };

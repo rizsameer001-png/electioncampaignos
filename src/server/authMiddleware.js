@@ -67,8 +67,14 @@ export function createAuthMiddleware(pool) {
       // Normalization of roles
       if (role === 'superadmin' || role === 'super_admin') {
         role = 'super_admin';
-      } else if (role === 'admin') {
+      } else if (role === 'admin' || role === 'party_admin' || role === 'party') {
         role = 'admin';
+      } else if (role === 'booth_incharge' || role === 'booth_captain' || role === 'booth_adhyaksh') {
+        role = 'booth_incharge';
+      } else if (role === 'ground_canvasser' || role === 'field_volunteer' || role === 'panna_pramukh') {
+        role = 'volunteer';
+      } else if (role === 'survey' || role === 'intelligence' || role === 'survey_agent' || role === 'telecalling_agent') {
+        role = 'survey';
       }
 
       let userStatus = payload.status || 'active';
@@ -83,33 +89,50 @@ export function createAuthMiddleware(pool) {
       let pcId = payload.pcId || null;
       let acId = payload.acId || null;
       let wardId = payload.wardId || null;
+      let assignedWard = payload.assignedWard || payload.ward || null;
+      let assignedBooth = payload.assignedBooth || payload.booth || null;
+      let assignedBoothId = payload.assignedBoothId || payload.boothId || null;
+      let designation = payload.designation || null;
+      let tierLevel = payload.tierLevel !== undefined ? payload.tierLevel : (role === 'super_admin' || role === 'admin' || role === 'candidate' ? 0 : role === 'campaign_manager' ? 1 : role === 'coordinator' ? 2 : role === 'booth_incharge' ? 3 : 4);
+      let reportingManagerId = payload.reportingManagerId || null;
       let permissions = payload.permissions || [];
-      let operationalScope = payload.operationalScope || (role === 'candidate' ? 'constituency' : 'booth');
+      let operationalScope = payload.operationalScope || (role === 'candidate' ? 'constituency' : role === 'campaign_manager' ? 'constituency' : role === 'coordinator' ? 'ward' : 'booth');
+      let dbUser = null;
 
       // Authoritative PostgreSQL lookup
       if (pool && (userId || email)) {
         try {
           const userQuery = await pool.query(
-            `SELECT * FROM users WHERE CAST(id AS TEXT) = $1 OR (email IS NOT NULL AND LOWER(email) = $2) LIMIT 1;`,
+            `SELECT * FROM users WHERE CAST(id AS TEXT) = $1 OR user_code = $1 OR (email IS NOT NULL AND LOWER(email) = $2) LIMIT 1;`,
             [String(userId || ''), email || '']
           );
 
           if (userQuery.rows.length > 0) {
-            const dbUser = userQuery.rows[0];
-            role = (dbUser.role || role).toLowerCase().trim();
-            if (role === 'superadmin') role = 'super_admin';
+            dbUser = userQuery.rows[0];
+            const rawRole = (dbUser.role || role).toLowerCase().trim();
+            if (rawRole === 'superadmin' || rawRole === 'super_admin') role = 'super_admin';
+            else if (rawRole === 'admin' || rawRole === 'party_admin' || rawRole === 'party') role = 'admin';
+            else if (rawRole === 'booth_incharge' || rawRole === 'booth_captain' || rawRole === 'booth_adhyaksh') role = 'booth_incharge';
+            else if (rawRole === 'survey' || rawRole === 'intelligence') role = 'survey';
+            else role = rawRole;
+
             userStatus = dbUser.status || userStatus;
             if (dbUser.name) candidateName = dbUser.name;
             if (dbUser.constituency_name) constituencyName = dbUser.constituency_name;
             if (dbUser.constituency_id) constituencyId = dbUser.constituency_id;
             if (dbUser.election_type) electionType = dbUser.election_type;
+            if (role === 'candidate') {
+              if (dbUser.user_code) candidateId = dbUser.user_code;
+            } else {
+              if (dbUser.assigned_candidate_id) candidateId = dbUser.assigned_candidate_id;
+            }
           }
 
           if (role === 'candidate') {
             // Authoritative candidates table lookup
             const candQuery = await pool.query(
-              `SELECT * FROM candidates WHERE user_id = $1 OR CAST(id AS TEXT) = $1 OR (candidate_code IS NOT NULL AND candidate_code = $1) LIMIT 1;`,
-              [String(userId || candidateId || '')]
+              `SELECT * FROM candidates WHERE user_id = $1 OR CAST(id AS TEXT) = $1 OR (candidate_code IS NOT NULL AND candidate_code = $1) OR (candidate_name ILIKE $2) LIMIT 1;`,
+              [String(userId || candidateId || ''), candidateName || '']
             );
 
             if (candQuery.rows.length > 0) {
@@ -143,24 +166,76 @@ export function createAuthMiddleware(pool) {
                 campaignId = `camp-${dbProf.id}`;
               }
             }
+            if (!candidateId) {
+              candidateId = `usr-cand-${userId}`;
+            }
           } else if (role === 'campaign_manager') {
             // Authoritative campaign manager lookup
+            const userCode = dbUser?.user_code || String(userId || '');
             const cmQuery = await pool.query(
-              `SELECT cma.*, cm.name as manager_name, cm.email as manager_email, cm.candidate_id as mgr_cand_id
+              `SELECT cma.*, cm.id as mgr_db_id, cm.name as manager_name, cm.email as manager_email, cm.candidate_id as mgr_cand_id, cma.candidate_id as assignment_candidate_id
                FROM campaign_managers cm
                LEFT JOIN campaign_manager_assignments cma ON (cma.manager_id = cm.id AND (cma.is_active = true OR cma.is_active IS NULL))
-               WHERE cm.user_id = $1 OR CAST(cm.id AS TEXT) = $1 OR (cm.email IS NOT NULL AND LOWER(cm.email) = $2)
+               WHERE CAST(cm.id AS TEXT) = $1 OR CAST(cm.id AS TEXT) = $2 OR (cm.email IS NOT NULL AND LOWER(cm.email) = $3)
                ORDER BY cma.created_at DESC LIMIT 1;`,
-              [String(userId || ''), email || '']
+              [String(userId || ''), userCode, email || '']
             );
             if (cmQuery.rows.length > 0) {
               const dbCm = cmQuery.rows[0];
-              candidateId = dbCm.candidate_id || dbCm.mgr_cand_id || candidateId;
+              candidateId = dbCm.assignment_candidate_id || dbCm.candidate_id || dbCm.mgr_cand_id || candidateId;
               campaignId = dbCm.campaign_id || campaignId;
               constituencyName = dbCm.constituency_name || constituencyName;
               constituencyId = dbCm.constituency_id || constituencyId;
+              electionType = dbCm.election_type || electionType;
               operationalScope = dbCm.operational_scope || operationalScope;
-              if (Array.isArray(dbCm.permissions)) permissions = dbCm.permissions;
+              if (Array.isArray(dbCm.permissions) && dbCm.permissions.length > 0) permissions = dbCm.permissions;
+            }
+            if (!candidateId && dbUser && dbUser.assigned_candidate_id) {
+              candidateId = dbUser.assigned_candidate_id;
+            }
+            if (dbUser && dbUser.assigned_candidate_name) {
+              candidateName = dbUser.assigned_candidate_name;
+            }
+          } else {
+            // Authoritative lookup for Coordinator, Booth Incharge, Volunteer, Survey
+            const userCode = dbUser?.user_code || String(userId || '');
+            const teamQuery = await pool.query(
+              `SELECT * FROM scoped_team_members 
+               WHERE member_id = $1 OR member_id = $2 OR (email IS NOT NULL AND LOWER(email) = $3)
+               LIMIT 1;`,
+              [String(userId || ''), userCode, email || '']
+            );
+            if (teamQuery.rows.length > 0) {
+              const tm = teamQuery.rows[0];
+              candidateId = tm.candidate_id || candidateId;
+              candidateName = tm.candidate_name || candidateName;
+              designation = tm.designation || designation;
+              tierLevel = tm.tier_level !== undefined ? tm.tier_level : tierLevel;
+              assignedWard = tm.ward || assignedWard;
+              assignedBooth = tm.assigned_booth || assignedBooth;
+              assignedBoothId = tm.assigned_booth_id || assignedBoothId;
+              reportingManagerId = tm.reporting_manager_id || reportingManagerId;
+              operationalScope = tm.scope_level || (role === 'coordinator' ? 'ward' : 'booth');
+              if (tm.permissions && Array.isArray(tm.permissions)) permissions = tm.permissions;
+            }
+
+            const volQuery = await pool.query(
+              `SELECT * FROM volunteers 
+               WHERE user_id = $1 OR user_id = $2 OR CAST(id AS TEXT) = $1 OR (email IS NOT NULL AND LOWER(email) = $3)
+               LIMIT 1;`,
+              [String(userId || ''), userCode, email || '']
+            );
+            if (volQuery.rows.length > 0) {
+              const vr = volQuery.rows[0];
+              candidateId = vr.candidate_id || candidateId;
+              candidateName = vr.candidate_name || candidateName;
+              constituencyName = vr.constituency_name || constituencyName;
+              constituencyId = vr.constituency_id || constituencyId;
+              designation = vr.designation || designation;
+              assignedWard = vr.ward || vr.region || assignedWard;
+              assignedBooth = vr.assigned_booth || assignedBooth;
+              assignedBoothId = vr.assigned_booth_id || assignedBoothId;
+              reportingManagerId = vr.reporting_manager_id || vr.manager_id || reportingManagerId;
             }
           }
         } catch (dbErr) {
@@ -169,13 +244,18 @@ export function createAuthMiddleware(pool) {
       }
 
       req.user = {
+        id: dbUser?.id || (typeof userId === 'number' ? userId : null) || (payload.dbId ? Number(payload.dbId) : null) || userId,
         userId: userId || candidateId,
-        dbId: userId,
+        dbId: dbUser?.id || (typeof userId === 'number' ? userId : null) || (payload.dbId ? Number(payload.dbId) : null) || userId,
+        userCode: dbUser?.user_code || (typeof userId === 'string' && userId.startsWith('cm-') ? userId : null),
         email: email || `${role}@campaign.in`,
-        name: candidateName || payload.name || 'Campaign User',
+        name: dbUser?.name || candidateName || payload.name || 'Campaign User',
         role: role,
+        designation: designation || (role === 'candidate' ? 'Candidate' : role === 'campaign_manager' ? 'Campaign Manager' : role === 'coordinator' ? 'Constituency Coordinator' : role === 'booth_incharge' ? 'Booth Captain' : 'Field Volunteer'),
+        tierLevel: tierLevel,
         status: userStatus,
         candidateId: candidateId || (role === 'candidate' ? userId : null),
+        candidateName: candidateName || (role === 'candidate' ? (dbUser?.name || payload.name) : ''),
         campaignId: campaignId || (candidateId ? `camp-${candidateId}` : null),
         electionType: electionType || 'Lok Sabha (Parliamentary)',
         constituencyId: constituencyId || null,
@@ -185,6 +265,10 @@ export function createAuthMiddleware(pool) {
         pcId: pcId || null,
         acId: acId || null,
         wardId: wardId || null,
+        assignedWard: assignedWard,
+        assignedBooth: assignedBooth,
+        assignedBoothId: assignedBoothId,
+        reportingManagerId: reportingManagerId,
         operationalScope: operationalScope,
         permissions: permissions
       };
@@ -219,7 +303,7 @@ export function requireAuth(req, res, next) {
       code: 'ACCOUNT_SUSPENDED'
     });
   }
-  if (req.user.role === 'candidate' && (req.user.status === 'pending_approval' || req.user.status === 'pending' || req.user.status === 'rejected' || req.user.status !== 'active')) {
+  if (req.user.role === 'candidate' && (req.user.status === 'pending_approval' || req.user.status === 'pending' || req.user.status === 'rejected' || (req.user.status !== 'active' && req.user.status !== 'approved'))) {
     return res.status(403).json({
       success: false,
       error: req.user.status === 'rejected'
@@ -250,7 +334,9 @@ export const CAPABILITY_MATRIX = {
     'system_settings',
     'cms_management',
     'ai_usage_monitoring',
-    'platform_admin'
+    'platform_admin',
+    'volunteer_roster',
+    'volunteer_import_export'
   ],
   candidate: [
     'dashboard_view',
@@ -267,6 +353,7 @@ export const CAPABILITY_MATRIX = {
     'voter_canvassing',
     'campaign_roadmap',
     'volunteer_roster',
+    'volunteer_manage',
     'volunteer_import_export',
     'electoral_bulk_import',
     'electoral_data_admin',
@@ -278,11 +365,34 @@ export const CAPABILITY_MATRIX = {
     'assigned_scope_read',
     'task_submit',
     'task_execute',
+    'task_manage',
     'volunteer_view',
+    'volunteer_manage',
     'booth_map_intel',
     'voter_canvassing',
     'electoral_bulk_import',
     'electoral_data_admin',
+    'ai_tools_access',
+    'export_reports'
+  ],
+  coordinator: [
+    'dashboard_view',
+    'assigned_scope_read',
+    'task_submit',
+    'task_execute',
+    'volunteer_view',
+    'volunteer_manage',
+    'booth_map_intel',
+    'voter_canvassing',
+    'ai_tools_access'
+  ],
+  booth_incharge: [
+    'dashboard_view',
+    'assigned_scope_read',
+    'volunteer_booth_view',
+    'booth_tasks',
+    'booth_attendance',
+    'voter_canvassing',
     'ai_tools_access'
   ],
   volunteer: [
@@ -295,6 +405,14 @@ export const CAPABILITY_MATRIX = {
     'volunteer_activity',
     'volunteer_reports',
     'volunteer_profile',
+    'ai_tools_access'
+  ],
+  survey: [
+    'dashboard_view',
+    'survey_tasks',
+    'survey_forms',
+    'tele_calling',
+    'submit_feedback',
     'ai_tools_access'
   ],
   public: [
@@ -466,20 +584,20 @@ export function isSuperAdmin(user) {
 export function isOwnCandidate(user, targetCandidateId) {
   if (!user) return false;
   if (isSuperAdmin(user)) return true;
-  if (user.role !== 'candidate') return false;
   if (!targetCandidateId) return true; // generic request without target ID
 
   const target = targetCandidateId.toString().trim().toLowerCase();
   
-  // Check primary candidateId, userId, dbId, and id
+  // Check primary candidateId, assignedCandidateId, userId, dbId, and id
   if (user.candidateId && user.candidateId.toString().toLowerCase() === target) return true;
+  if (user.assignedCandidateId && user.assignedCandidateId.toString().toLowerCase() === target) return true;
   if (user.userId && user.userId.toString().toLowerCase() === target) return true;
   if (user.dbId && user.dbId.toString().toLowerCase() === target) return true;
   if (user.id && user.id.toString().toLowerCase() === target) return true;
 
   // Check normalized suffix matches (e.g. usr-cand-1789853241511 vs 1789853241511 vs cand-1789853241511)
   const cleanTarget = target.replace(/^(usr-cand-|cand-|usr-)/, '');
-  const cleanUserCand = (user.candidateId || '').toString().toLowerCase().replace(/^(usr-cand-|cand-|usr-)/, '');
+  const cleanUserCand = (user.candidateId || user.assignedCandidateId || '').toString().toLowerCase().replace(/^(usr-cand-|cand-|usr-)/, '');
   const cleanUserId = (user.userId || '').toString().toLowerCase().replace(/^(usr-cand-|cand-|usr-)/, '');
   const cleanDbId = (user.dbId || '').toString().toLowerCase().replace(/^(usr-cand-|cand-|usr-)/, '');
   const cleanId = (user.id || '').toString().toLowerCase().replace(/^(usr-cand-|cand-|usr-)/, '');
@@ -497,19 +615,24 @@ export function isOwnCandidate(user, targetCandidateId) {
 export function isOwnConstituency(user, targetConstituency) {
   if (!user) return false;
   if (isSuperAdmin(user)) return true;
-  if (user.role !== 'candidate') return false;
   if (!targetConstituency) return true; // not filtering by constituency
 
   const target = targetConstituency.toString().trim().toLowerCase();
-  const userConstName = (user.constituencyName || '').toString().toLowerCase();
+  const userConstName = (user.constituencyName || user.constituency || '').toString().toLowerCase();
   const userConstId = (user.constituencyId || '').toString().toLowerCase();
 
-  // If exact match
+  // Exact match or mutual substring inclusion
   if (userConstName === target || userConstId === target) return true;
 
-  // Exact substring matches
   if (target.length > 2 && userConstName.length > 2) {
     if (userConstName.includes(target) || target.includes(userConstName)) return true;
+  }
+
+  // Check if target is a ward or booth matching candidate scope
+  if (target.includes('ward') || target.includes('booth')) {
+    if (userConstName && (target.includes(userConstName) || userConstName.includes(target.split('-')[0].trim()))) {
+      return true;
+    }
   }
 
   return false;
@@ -521,12 +644,11 @@ export function isOwnConstituency(user, targetConstituency) {
 export function isOwnCampaign(user, targetCampaignId) {
   if (!user) return false;
   if (isSuperAdmin(user)) return true;
-  if (user.role !== 'candidate') return false;
   if (!targetCampaignId) return true;
 
   const target = targetCampaignId.toString().trim().toLowerCase();
   const userCamp = (user.campaignId || '').toString().toLowerCase();
-  const userCandId = (user.candidateId || '').toString().toLowerCase();
+  const userCandId = (user.candidateId || user.assignedCandidateId || '').toString().toLowerCase();
 
   if (userCamp === target || `camp-${userCandId}` === target || userCandId === target) return true;
 
@@ -566,7 +688,6 @@ export function isCandidateCampaign(user, campaign) {
 export function isOwnVolunteer(user, volunteer) {
   if (!user) return false;
   if (isSuperAdmin(user)) return true;
-  if (user.role !== 'candidate') return false;
   if (!volunteer) return false;
 
   const volCandId = volunteer.candidateId || volunteer.candidate_id;
@@ -574,9 +695,9 @@ export function isOwnVolunteer(user, volunteer) {
     return isOwnCandidate(user, volCandId);
   }
 
-  const volRegion = volunteer.currentWard || volunteer.ward_name || volunteer.region || volunteer.assignedBooth || volunteer.assigned_booth || volunteer.constituency_name || volunteer.constituency || '';
-  if (volRegion) {
-    return isOwnConstituency(user, volRegion);
+  const volRegion = volunteer.currentWard || volunteer.ward_name || volunteer.region || volunteer.constituency_name || volunteer.constituency || '';
+  if (volRegion && (user.constituencyName || user.constituency) && isOwnConstituency(user, volRegion)) {
+    return true;
   }
 
   return false;
@@ -591,38 +712,19 @@ export function isDeletableUnderCandidateHierarchy(roleOrDesignation) {
   if (!roleOrDesignation) return true; // default field volunteer
   const normalized = roleOrDesignation.toString().toLowerCase().trim();
 
-  // SuperAdmin and Candidate accounts are protected and cannot be deleted by Candidates
+  // SuperAdmin, Admin, Platform Admin, and Candidate accounts are protected
   if (
     normalized.includes('super_admin') ||
     normalized.includes('superadmin') ||
     normalized === 'admin' ||
     normalized.includes('platform_admin') ||
-    normalized.includes('platform admin')
+    normalized.includes('platform admin') ||
+    normalized === 'candidate'
   ) {
     return false;
   }
-  if (normalized === 'candidate' || normalized.includes('candidate')) {
-    return false;
-  }
 
-  // Allowed candidate hierarchy roles
-  const allowed = [
-    'volunteer',
-    'field volunteer',
-    'canvasser',
-    'ground canvasser',
-    'field canvasser',
-    'booth captain',
-    'booth_captain',
-    'coordinator',
-    'ward coordinator',
-    'area coordinator',
-    'campaign manager',
-    'campaign_manager',
-    'manager'
-  ];
-
-  return allowed.some(a => normalized.includes(a));
+  return true;
 }
 
 /**
@@ -639,23 +741,159 @@ export function resolveCandidateAliases(...args) {
 }
 
 /**
- * Matcher: Check if Candidate has full ownership to view/edit/delete a target member
+ * Matcher: Check if target booth matches user's assigned booth scope
  */
-export function canCandidateManageMember(user, member) {
+export function isOwnBooth(user, targetBooth) {
+  if (!user) return false;
+  if (isSuperAdmin(user) || user.role === 'candidate' || user.role === 'campaign_manager' || user.role === 'coordinator') return true;
+  if (!targetBooth) return true;
+
+  const target = targetBooth.toString().trim().toLowerCase();
+  const uBooth = (user.assignedBooth || '').toString().trim().toLowerCase();
+  const uBoothId = (user.assignedBoothId || '').toString().trim().toLowerCase();
+
+  if (uBooth === target || uBoothId === target) return true;
+  if (uBooth && target && (uBooth.includes(target) || target.includes(uBooth))) return true;
+  return false;
+}
+
+/**
+ * Matcher: Check if target ward matches user's assigned ward scope
+ */
+export function isOwnWard(user, targetWard) {
+  if (!user) return false;
+  if (isSuperAdmin(user) || user.role === 'candidate' || user.role === 'campaign_manager') return true;
+  if (!targetWard) return true;
+
+  const target = targetWard.toString().trim().toLowerCase();
+  const uWard = (user.assignedWard || user.constituencyName || '').toString().trim().toLowerCase();
+
+  if (uWard === target) return true;
+  if (uWard && target && (uWard.includes(target) || target.includes(uWard))) return true;
+  return false;
+}
+
+/**
+ * Determine hierarchy tier level:
+ * Tier 0: SuperAdmin, Admin, Candidate
+ * Tier 1: Campaign Manager
+ * Tier 2: Coordinator
+ * Tier 3: Booth Captain / Booth Incharge
+ * Tier 4: Volunteer / Ground Canvasser / Survey / Telecalling
+ */
+export function getRoleTierLevel(role, designation) {
+  const normRole = (role || '').toString().toLowerCase().trim();
+  const normDesig = (designation || '').toString().toLowerCase().trim();
+
+  if (normRole === 'super_admin' || normRole === 'superadmin' || normRole === 'admin') return 0;
+  if (normRole === 'candidate') return 0;
+  if (normRole === 'campaign_manager' || normDesig.includes('campaign manager') || normDesig.includes('operations manager') || normDesig.includes('strategist')) return 1;
+  if (normRole === 'coordinator' || normDesig.includes('coordinator') || normDesig.includes('prabhari') || normDesig.includes('incharge')) return 2;
+  if (normRole === 'booth_incharge' || normRole === 'booth_captain' || normDesig.includes('booth captain') || normDesig.includes('booth adhyaksh') || normDesig.includes('booth incharge')) return 3;
+  return 4; // Volunteer / Ground Canvasser / Survey
+}
+
+/**
+ * Verify if user is authorized to export roster/data
+ */
+export function canUserExport(user) {
   if (!user) return false;
   if (isSuperAdmin(user)) return true;
-  if (user.role !== 'candidate') return false;
-  if (!member) return false;
+  if (user.role === 'candidate') {
+    return !user.permissions || user.permissions.length === 0 || user.permissions.includes('volunteer_import_export') || user.permissions.includes('export_reports');
+  }
+  if (user.role === 'campaign_manager') {
+    return Array.isArray(user.permissions) && (user.permissions.includes('volunteer_import_export') || user.permissions.includes('export_reports') || user.permissions.includes('export_data'));
+  }
+  return false;
+}
 
-  const targetCandId = member.candidateId || member.candidate_id;
-  if (targetCandId) {
-    return isOwnCandidate(user, targetCandId);
+/**
+ * Matcher: Check if Candidate or Manager has full ownership to view/edit/delete a target member
+ */
+export function canCandidateManageMember(user, member) {
+  return canUserManageMember(user, member, 'manage');
+}
+
+/**
+ * Enterprise Multi-Role Hierarchy Access Verification
+ * Validates whether `user` is authorized to perform `action` ('view' | 'create' | 'edit' | 'delete' | 'manage') on `member`
+ */
+export function canUserManageMember(user, member, action = 'view') {
+  if (!user) return false;
+  if (isSuperAdmin(user)) return true;
+
+  const targetCandId = member ? (member.candidateId || member.candidate_id) : null;
+  const targetRegion = member ? (member.region || member.constituencyName || member.constituency_name || member.ward || member.assignedBooth || member.assigned_booth) : null;
+  const targetRole = member ? (member.role || 'volunteer') : 'volunteer';
+  const targetDesig = member ? (member.designation || 'Field Volunteer') : 'Field Volunteer';
+  const targetTier = getRoleTierLevel(targetRole, targetDesig);
+  const userTier = getRoleTierLevel(user.role, user.designation);
+
+  if (user.role === 'candidate') {
+    if (targetCandId && !isOwnCandidate(user, targetCandId) && !isOwnConstituency(user, targetRegion)) {
+      return false;
+    }
+    // Candidate cannot delete SuperAdmin or other Candidates
+    if (action === 'delete' || action === 'manage') {
+      if (!isDeletableUnderCandidateHierarchy(targetRole) || !isDeletableUnderCandidateHierarchy(targetDesig)) {
+        return false;
+      }
+    }
+    return true;
   }
 
-  const targetRegion = member.region || member.constituencyName || member.constituency_name || member.assignedBooth || member.assigned_booth;
-  if (targetRegion) {
-    return isOwnConstituency(user, targetRegion);
+  if (user.role === 'campaign_manager') {
+    if (targetCandId && !isOwnCandidate(user, targetCandId) && !isOwnConstituency(user, targetRegion)) {
+      return false;
+    }
+    if (action === 'delete' || action === 'edit' || action === 'manage') {
+      // Campaign Manager can manage Tiers 2-4 (Coordinator, Booth Captain, Volunteer)
+      // Cannot delete Candidate, SuperAdmin, or fellow Campaign Managers (Tier 0 or 1)
+      if (targetTier <= 1) return false;
+    }
+    return true;
   }
 
-  return true;
+  if (user.role === 'coordinator') {
+    if (targetCandId && !isOwnCandidate(user, targetCandId)) return false;
+    if (targetRegion && !isOwnWard(user, targetRegion)) return false;
+    if (action === 'delete' || action === 'edit' || action === 'manage') {
+      // Coordinator can only manage Tiers 3-4 (Booth Captain, Volunteer) in their ward
+      if (targetTier <= 2) return false;
+    }
+    return true;
+  }
+
+  if (user.role === 'booth_incharge' || user.role === 'booth_captain') {
+    if (targetCandId && !isOwnCandidate(user, targetCandId)) return false;
+    const targetBooth = member ? (member.assignedBooth || member.assigned_booth || member.assignedBoothId || member.assigned_booth_id) : null;
+    if (targetBooth && !isOwnBooth(user, targetBooth)) return false;
+    if (action === 'delete' || action === 'manage') {
+      // Booth Captain cannot delete team members
+      return false;
+    }
+    return true;
+  }
+
+  if (user.role === 'volunteer' || user.role === 'survey') {
+    const isSelf = member && (
+      String(member.id) === String(user.userId) || 
+      String(member.userId) === String(user.userId) || 
+      String(member.user_id) === String(user.userId) ||
+      (member.email && user.email && member.email.toLowerCase() === user.email.toLowerCase())
+    );
+    if (action === 'view') {
+      // Volunteer can view own record or teammates in same assigned booth
+      const targetBooth = member ? (member.assignedBooth || member.assigned_booth) : null;
+      return isSelf || (targetBooth && isOwnBooth(user, targetBooth));
+    }
+    if (action === 'edit') {
+      // Volunteer can only edit self
+      return isSelf;
+    }
+    return false;
+  }
+
+  return false;
 }

@@ -39,7 +39,7 @@ const EMPTY_KPI_SUMMARY = {
   volunteers: {
     totalRegistered: 0,
     newThisWeek: 0,
-    targetSignups: 500,
+    targetSignups: 0,
     boothAssignedPercent: 0,
     boothAssignedCount: 0,
     verifiedPercent: 0,
@@ -50,8 +50,8 @@ const EMPTY_KPI_SUMMARY = {
     percentCompleted: 0,
     totalContacted: 0,
     contactedThisWeek: 0,
-    targetGoal: 5000,
-    favorableSentimentPercent: 72,
+    targetGoal: 0,
+    favorableSentimentPercent: 0,
     totalHouseholdsVisited: 0,
     overallCoveragePercent: 0
   },
@@ -65,12 +65,12 @@ const EMPTY_KPI_SUMMARY = {
     averageAttendancePerEvent: 0
   },
   campaignVelocity: {
-    daysToPolling: 18,
+    daysToPolling: null,
     compositeIndex: 0,
     boothsCovered: 0,
-    totalBooths: 384,
+    totalBooths: 0,
     boothCoveragePercent: 0,
-    pollingDate: 'T-18 Days to Polling'
+    pollingDate: 'Polling date not configured'
   }
 };
 
@@ -121,8 +121,9 @@ export const CentralDashboard = ({
     const candidateId = candidate?.id || candidate?.candidateId || currentUser?.candidateId || currentUser?.id;
     if (!candidateId) return;
 
+    setIsLoading(true);
     try {
-      const liveData = await getCampaignPerformanceApi(candidateId);
+      const liveData = await getCampaignPerformanceApi(candidateId, null, timeHorizon, selectedZone);
       if (liveData) {
         setKpiSummary(liveData);
         setLastRefreshedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
@@ -132,7 +133,7 @@ export const CentralDashboard = ({
     } finally {
       setIsLoading(false);
     }
-  }, [candidate?.id, candidate?.candidateId, currentUser?.candidateId, currentUser?.id]);
+  }, [candidate?.id, candidate?.candidateId, currentUser?.candidateId, currentUser?.id, timeHorizon, selectedZone]);
 
   useEffect(() => {
     fetchPerformanceData();
@@ -443,19 +444,33 @@ export const CentralDashboard = ({
       {/* 4. Deep-Dive KPI Modules Rendering */}
       {(activeSection === 'all' || activeSection === 'volunteers') && (
         <VolunteerSignupsSection
-          timeRange={timeHorizon === '30d' ? '30d' : timeHorizon === 'all' ? '30d' : '7d'}
+          kpiSummary={kpiSummary}
+          candidate={candidate}
+          constituency={constituency}
+          timeRange={timeHorizon}
+          zone={selectedZone}
           onOpenRegisterModal={() => setIsRegisterVolunteerOpen(true)}
         />
       )}
 
       {(activeSection === 'all' || activeSection === 'outreach') && (
         <VoterOutreachSection
-          onOpenLogOutreachModal={() => setIsLogOutreachOpen(false)}
+          kpiSummary={kpiSummary}
+          candidate={candidate}
+          constituency={constituency}
+          timeRange={timeHorizon}
+          zone={selectedZone}
+          onOpenLogOutreachModal={() => setIsLogOutreachOpen(true)}
         />
       )}
 
       {(activeSection === 'all' || activeSection === 'events') && (
         <CampaignEventsSection
+          kpiSummary={kpiSummary}
+          candidate={candidate}
+          constituency={constituency}
+          timeRange={timeHorizon}
+          zone={selectedZone}
           onOpenScheduleEventModal={() => setIsScheduleEventOpen(true)}
         />
       )}

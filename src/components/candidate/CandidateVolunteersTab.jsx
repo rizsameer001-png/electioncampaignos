@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Users,
   Building,
@@ -28,17 +28,32 @@ export const CandidateVolunteersTab = ({
   const [activeSubView, setActiveSubView] = useState('hierarchy'); // 'hierarchy', 'boothMatrix'
   const [selectedZone, setSelectedZone] = useState('all');
   const [searchBooth, setSearchBooth] = useState('');
+  const [liveVolunteers, setLiveVolunteers] = useState([]);
 
-  const totalVolunteers = 5240;
-  const activeVolunteers = 4180;
-  const inactiveVolunteers = 1060;
-  const totalManagersCount = managers.length || 28;
-  const boothVolunteers = 4600;
+  useEffect(() => {
+    const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || '';
+    const candId = candidate?.id || candidate?.candidate_code || '';
+    const url = candId ? `/api/volunteers?candidateId=${encodeURIComponent(candId)}` : '/api/volunteers';
+    fetch(url, { headers: { 'Authorization': `Bearer ${token}` } })
+      .then(r => r.ok ? r.json() : null)
+      .then(json => {
+        if (json && json.success && Array.isArray(json.data)) {
+          setLiveVolunteers(json.data);
+        }
+      })
+      .catch(() => {});
+  }, [candidate?.id]);
 
-  const totalBooths = Number(constituency?.electoralStructure?.totalBooths) || 384;
-  const coveredBooths = Number(constituency?.electoralStructure?.coveredBooths) || 312;
-  const partialBooths = Number(constituency?.electoralStructure?.partiallyCoveredBooths) || 48;
-  const uncoveredBooths = Number(constituency?.electoralStructure?.uncoveredBooths) || 24;
+  const totalVolunteers = liveVolunteers.length;
+  const activeVolunteers = liveVolunteers.filter(v => ['active', 'approved', 'available'].includes((v.status || '').toLowerCase())).length;
+  const inactiveVolunteers = totalVolunteers - activeVolunteers;
+  const totalManagersCount = managers.length;
+  const boothVolunteers = liveVolunteers.filter(v => v.role === 'booth_incharge' || (v.designation || '').toLowerCase().includes('booth')).length;
+
+  const totalBooths = Number(constituency?.electoralStructure?.totalBooths) || 0;
+  const coveredBooths = Number(constituency?.electoralStructure?.coveredBooths) || boothVolunteers;
+  const partialBooths = Number(constituency?.electoralStructure?.partiallyCoveredBooths) || 0;
+  const uncoveredBooths = Math.max(0, totalBooths - coveredBooths);
   const coveragePercent = totalBooths > 0 ? Math.min(100, Math.round((coveredBooths / totalBooths) * 100)) : 0;
 
   const zones = constituency?.electoralStructure?.zones || [];

@@ -14,15 +14,15 @@ import {
 
 export const CampaignManagerMetrics = ({ activeAssignment }) => {
   const metrics = activeAssignment?.metrics || {
-    teamMembers: 128,
-    activeTasks: 74,
-    completedTasks: 52,
-    pendingTasks: 22,
-    booths: 110,
-    volunteers: 128,
-    performancePercent: 82,
-    doorVisits: 3840,
-    surveysCompleted: 2650
+    teamMembers: 0,
+    activeTasks: 0,
+    completedTasks: 0,
+    pendingTasks: 0,
+    booths: 0,
+    volunteers: 0,
+    performancePercent: 0,
+    doorVisits: 0,
+    surveysCompleted: 0
   };
 
   return (
@@ -40,10 +40,6 @@ export const CampaignManagerMetrics = ({ activeAssignment }) => {
           <div className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
             {metrics.teamMembers}
           </div>
-          <div className="text-[11px] text-emerald-600 font-semibold flex items-center space-x-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-            <span>Authorized Scope Only</span>
-          </div>
         </div>
 
         {/* Metric 2: Active Tasks */}
@@ -56,9 +52,6 @@ export const CampaignManagerMetrics = ({ activeAssignment }) => {
           </div>
           <div className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
             {metrics.activeTasks}
-          </div>
-          <div className="text-[11px] text-indigo-600 font-semibold">
-            In progress across territory
           </div>
         </div>
 
@@ -73,9 +66,6 @@ export const CampaignManagerMetrics = ({ activeAssignment }) => {
           <div className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
             {metrics.completedTasks}
           </div>
-          <div className="text-[11px] text-emerald-600 font-semibold">
-            Verified submissions
-          </div>
         </div>
 
         {/* Metric 4: Pending Tasks */}
@@ -88,9 +78,6 @@ export const CampaignManagerMetrics = ({ activeAssignment }) => {
           </div>
           <div className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
             {metrics.pendingTasks}
-          </div>
-          <div className="text-[11px] text-amber-600 font-semibold">
-            Requires action / review
           </div>
         </div>
       </div>
@@ -108,9 +95,6 @@ export const CampaignManagerMetrics = ({ activeAssignment }) => {
           <div className="text-2xl sm:text-3xl font-black text-purple-900 tracking-tight">
             {metrics.booths}
           </div>
-          <div className="text-[11px] text-purple-700 font-medium">
-            Assigned polling stations
-          </div>
         </div>
 
         {/* Active Volunteers */}
@@ -124,9 +108,6 @@ export const CampaignManagerMetrics = ({ activeAssignment }) => {
           <div className="text-2xl sm:text-3xl font-black text-blue-900 tracking-tight">
             {metrics.volunteers}
           </div>
-          <div className="text-[11px] text-blue-700 font-medium">
-            Field canvassers on roster
-          </div>
         </div>
 
         {/* Scoped Performance Score */}
@@ -139,7 +120,6 @@ export const CampaignManagerMetrics = ({ activeAssignment }) => {
           </div>
           <div className="text-2xl sm:text-3xl font-black text-emerald-700 tracking-tight flex items-baseline space-x-1">
             <span>{metrics.performancePercent}%</span>
-            <span className="text-xs text-emerald-600 font-bold">score</span>
           </div>
           <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
             <div
@@ -158,10 +138,7 @@ export const CampaignManagerMetrics = ({ activeAssignment }) => {
             </div>
           </div>
           <div className="text-2xl sm:text-3xl font-black text-amber-900 tracking-tight">
-            {metrics.doorVisits ? metrics.doorVisits.toLocaleString() : '1,420'}
-          </div>
-          <div className="text-[11px] text-amber-700 font-medium">
-            Households canvassed
+            {Number(metrics.doorVisits || 0).toLocaleString()}
           </div>
         </div>
 
@@ -174,10 +151,7 @@ export const CampaignManagerMetrics = ({ activeAssignment }) => {
             </div>
           </div>
           <div className="text-2xl sm:text-3xl font-black text-indigo-900 tracking-tight">
-            {metrics.surveysCompleted ? metrics.surveysCompleted.toLocaleString() : '980'}
-          </div>
-          <div className="text-[11px] text-indigo-700 font-medium">
-            Voter feedback forms
+            {Number(metrics.surveysCompleted || 0).toLocaleString()}
           </div>
         </div>
       </div>

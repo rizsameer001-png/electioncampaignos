@@ -23,33 +23,40 @@ export const CandidateCampaignProgress = ({
   const completedTasks =
     (personalTasks || []).filter((t) => t.status === 'Completed').length +
     (cmTasks || []).filter((t) => t.status === 'Completed').length;
-  const rawTaskProgress = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 84;
-  const taskProgress = isNaN(rawTaskProgress) ? 84 : Math.min(100, Math.max(0, rawTaskProgress));
+  const rawTaskProgress = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
+  const taskProgress = isNaN(rawTaskProgress) ? 0 : Math.min(100, Math.max(0, rawTaskProgress));
 
-  const totalBooths = Number(constituency?.electoralStructure?.totalBooths) || 384;
-  const coveredBooths = Number(constituency?.electoralStructure?.coveredBooths) || 312;
-  const rawBoothProgress = totalBooths > 0 ? Math.round((coveredBooths / totalBooths) * 100) : 81;
-  const boothProgress = isNaN(rawBoothProgress) ? 81 : Math.min(100, Math.max(0, rawBoothProgress));
+  const totalBooths = Number(constituency?.electoralStructure?.totalBooths) || 0;
+  const coveredBooths = Number(constituency?.electoralStructure?.coveredBooths) || 0;
+  const rawBoothProgress = totalBooths > 0 ? Math.round((coveredBooths / totalBooths) * 100) : 0;
+  const boothProgress = isNaN(rawBoothProgress) ? 0 : Math.min(100, Math.max(0, rawBoothProgress));
 
-  const volunteerForceTotal = 5240;
-  const volunteerDeployed = 4180;
-  const rawVolunteerProgress = Math.round((volunteerDeployed / volunteerForceTotal) * 100);
-  const volunteerProgress = isNaN(rawVolunteerProgress) ? 80 : Math.min(100, Math.max(0, rawVolunteerProgress));
+  const volunteerForceTotal = Number(constituency?.volunteersCount) || 0;
+  const volunteerDeployed = Number(constituency?.activeVolunteersCount) || 0;
+  const rawVolunteerProgress = volunteerForceTotal > 0 ? Math.round((volunteerDeployed / volunteerForceTotal) * 100) : 0;
+  const volunteerProgress = isNaN(rawVolunteerProgress) ? 0 : Math.min(100, Math.max(0, rawVolunteerProgress));
 
-  const programsCompleted = 8;
-  const programsTotal = 12;
-  const rawProgramsProgress = Math.round((programsCompleted / programsTotal) * 100);
-  const programsProgress = isNaN(rawProgramsProgress) ? 67 : Math.min(100, Math.max(0, rawProgramsProgress));
+  const programsCompleted = 0;
+  const programsTotal = 0;
+  const rawProgramsProgress = programsTotal > 0 ? Math.round((programsCompleted / programsTotal) * 100) : 0;
+  const programsProgress = isNaN(rawProgramsProgress) ? 0 : Math.min(100, Math.max(0, rawProgramsProgress));
 
-  const surveyConducted = Number(surveyData?.totalSurveysConducted) || 8640;
-  const surveyTarget = Number(surveyData?.targetCoverage) || 11000;
-  const rawSurveyProgress = surveyTarget > 0 ? Math.round((surveyConducted / surveyTarget) * 100) : 78;
-  const surveyProgress = isNaN(rawSurveyProgress) ? 78 : Math.min(100, Math.max(0, rawSurveyProgress));
+  const surveyConducted = Number(surveyData?.totalSurveysConducted) || 0;
+  const surveyTarget = Number(surveyData?.targetCoverage) || 0;
+  const rawSurveyProgress = surveyTarget > 0 ? Math.round((surveyConducted / surveyTarget) * 100) : 0;
+  const surveyProgress = isNaN(rawSurveyProgress) ? 0 : Math.min(100, Math.max(0, rawSurveyProgress));
 
-  const rawOverall = Math.round(
-    (taskProgress + boothProgress + volunteerProgress + programsProgress + surveyProgress) / 5
-  );
-  const overallProgress = isNaN(rawOverall) ? 82 : Math.min(100, Math.max(0, rawOverall));
+  const activeStreams = [
+    totalTasks > 0 ? taskProgress : null,
+    totalBooths > 0 ? boothProgress : null,
+    volunteerForceTotal > 0 ? volunteerProgress : null,
+    programsTotal > 0 ? programsProgress : null,
+    surveyTarget > 0 ? surveyProgress : null
+  ].filter(s => s !== null);
+
+  const overallProgress = activeStreams.length > 0 
+    ? Math.round(activeStreams.reduce((a, b) => a + b, 0) / activeStreams.length) 
+    : 0;
 
   const progressStreams = [
     {

@@ -20,7 +20,8 @@ export function getVoterApiHeaders() {
         const userStr = localStorage.getItem('campaign_os_current_user');
         if (userStr) {
           const u = JSON.parse(userStr);
-          token = u.token || `jwt-${u.role || 'super_admin'}-${btoa(JSON.stringify(u))}`;
+          const claims = { userId: u.id || u.userId, role: u.role || 'super_admin', email: u.email, candidateId: u.candidateId };
+          token = u.token || `jwt-${u.role || 'super_admin'}-${btoa(JSON.stringify(claims))}`;
         }
       } catch (_) {}
     }
@@ -1112,24 +1113,37 @@ export async function saveVoterInteraction(voterId, interactionData) {
 /**
  * Bulk delete multiple voter records
  */
-export async function bulkDeleteVoterRecords(voterIds = []) {
+export async function bulkDeleteVoterRecords(voterIds = [], mode = 'selected', filters = null) {
   try {
+    const payload = {
+      mode,
+      ids: voterIds,
+      filters
+    };
     const res = await fetch('/api/voters/bulk-delete', {
       method: 'POST',
       headers: getVoterApiHeaders(),
-      body: JSON.stringify({ ids: voterIds })
+      body: JSON.stringify(payload)
     });
     if (res.ok) {
       const json = await res.json();
       if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('voters_updated', { detail: { deletedIds: voterIds } }));
+        window.dispatchEvent(new CustomEvent('voters_updated', { detail: { deletedIds: voterIds, mode, filters } }));
       }
       return json;
+    } else {
+      const errText = await res.text();
+      try {
+        const errJson = JSON.parse(errText);
+        return { success: false, error: errJson.error || 'Server error' };
+      } catch (_) {
+        return { success: false, error: errText || 'Server error' };
+      }
     }
   } catch (err) {
     console.error('[VoterService] Bulk delete error:', err);
+    return { success: false, error: err.message };
   }
-  return { success: false };
 }
 
 /**

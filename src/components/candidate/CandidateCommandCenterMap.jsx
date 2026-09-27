@@ -51,7 +51,7 @@ export const CandidateCommandCenterMap = ({
   const [selectedEntity, setSelectedEntity] = useState(null);
 
   // Generate scoped wards and booths dynamically based on candidate's constituency
-  const constituencyId = candidate?.constituencyId || 'ac-dl-okhla-54';
+  const constituencyId = candidate?.constituencyId || candidate?.ac_id || '';
   const isOkhla = constituencyId.includes('okhla') || (candidate?.name || '').toLowerCase().includes('syed');
   const isVaranasi = constituencyId.includes('vns') || (candidate?.name || '').toLowerCase().includes('ananya');
 
@@ -67,8 +67,7 @@ export const CandidateCommandCenterMap = ({
         { id: 'w-okh-7', code: 'W-07', name: 'Sarita Vihar Pocket A-L', category: 'Gated Colonies', status: 'Moderate', coverage: 74, voters: 31200, volunteers: 15, centroid: [230, 470], bounds: [[130, 400], [330, 410], [350, 530], [220, 545], [120, 500]], color: '#f59e0b' },
         { id: 'w-okh-8', code: 'W-08', name: 'Madanpur Khadar Ext & J.J. Colony', category: 'Critical Gap', status: 'Needs Support', coverage: 65, voters: 34800, volunteers: 11, centroid: [430, 480], bounds: [[340, 410], [530, 410], [510, 545], [410, 550], [340, 520]], color: '#ef4444' }
       ];
-    } else {
-      // Default Varanasi Wards
+    } else if (isVaranasi) {
       return [
         { id: 'w-vns-1', code: 'W-14', name: 'Dashaswamedh Ghat Core', category: 'High Support', status: 'Optimal', coverage: 93, voters: 21500, volunteers: 22, centroid: [160, 160], bounds: [[90, 80], [230, 80], [250, 220], [170, 240], [80, 200]], color: '#10b981' },
         { id: 'w-vns-2', code: 'W-12', name: 'Godowlia Market & Chowk', category: 'Trader Base', status: 'Optimal', coverage: 89, voters: 19800, volunteers: 19, centroid: [320, 150], bounds: [[240, 80], [390, 80], [410, 210], [330, 230], [245, 210]], color: '#10b981' },
@@ -79,8 +78,17 @@ export const CandidateCommandCenterMap = ({
         { id: 'w-vns-7', code: 'W-03', name: 'Nadesar & Railway Colony', category: 'Semi-Urban', status: 'Moderate', coverage: 71, voters: 28900, volunteers: 13, centroid: [230, 470], bounds: [[130, 400], [330, 410], [350, 530], [220, 545], [120, 500]], color: '#f59e0b' },
         { id: 'w-vns-8', code: 'W-09', name: 'Shivpur Outer Ring Road', category: 'Critical Gap', status: 'Needs Support', coverage: 62, voters: 31500, volunteers: 10, centroid: [430, 480], bounds: [[340, 410], [530, 410], [510, 545], [410, 550], [340, 520]], color: '#ef4444' }
       ];
+    } else {
+      // Dynamic Candidate Scope (e.g. Municipal Ward / Custom Constituency)
+      const baseName = candidate?.wardName || candidate?.constituencyName || constituency?.name || 'Constituency Scope';
+      return [
+        { id: 'w-cust-1', code: 'Sec-01', name: `${baseName} - Sector A`, category: 'Target Area', status: 'Active', coverage: 0, voters: 0, volunteers: 0, centroid: [200, 180], bounds: [[100, 90], [290, 90], [300, 260], [190, 270], [90, 240]], color: '#3b82f6' },
+        { id: 'w-cust-2', code: 'Sec-02', name: `${baseName} - Sector B`, category: 'Target Area', status: 'Active', coverage: 0, voters: 0, volunteers: 0, centroid: [440, 180], bounds: [[320, 90], [520, 90], [510, 260], [420, 270], [310, 240]], color: '#3b82f6' },
+        { id: 'w-cust-3', code: 'Sec-03', name: `${baseName} - Sector C`, category: 'Target Area', status: 'Active', coverage: 0, voters: 0, volunteers: 0, centroid: [200, 400], bounds: [[100, 290], [290, 300], [300, 480], [190, 490], [90, 460]], color: '#3b82f6' },
+        { id: 'w-cust-4', code: 'Sec-04', name: `${baseName} - Sector D`, category: 'Target Area', status: 'Active', coverage: 0, voters: 0, volunteers: 0, centroid: [440, 400], bounds: [[320, 290], [520, 300], [510, 480], [420, 490], [310, 460]], color: '#3b82f6' }
+      ];
     }
-  }, [isOkhla]);
+  }, [isOkhla, isVaranasi, candidate?.wardName, candidate?.constituencyName, constituency?.name]);
 
   const constituencyBooths = useMemo(() => {
     return constituencyWards.flatMap((ward, wIdx) => {

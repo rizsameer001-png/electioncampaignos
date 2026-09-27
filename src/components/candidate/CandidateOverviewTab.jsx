@@ -328,7 +328,7 @@ export const CandidateOverviewTab = ({
       {/* 6.5. Team Role Distribution & Cadre Telemetry Widget */}
       <div className="animate-card-entrance animation-delay-400">
         <TeamRoleDistributionWidget
-          candidateId={candidate?.id || 'cand_varanasi_001'}
+          candidateId={candidate?.id || ''}
           onNavigate={(target) => onNavigateTab && onNavigateTab('team')}
         />
       </div>

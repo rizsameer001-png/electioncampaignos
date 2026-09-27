@@ -120,27 +120,51 @@ export const MANDATORY_FIELDS_BY_SCHEMA = {
   ],
   acs: [
     {
-      key: 'ac_number',
-      label: 'Assembly Constituency Number',
+      key: 'state_name',
+      label: 'State Name',
       required: true,
-      aliases: [
-        'ac_number', 'ac_no', 'acno', 'ac_num', 'assembly_no', 'assembly_number',
-        'ac', 'number', 'constituency_no', 'constituency_number', 'sl_no', 's_no', 'sno', 'id'
-      ],
-      example: '388',
-      hint: 'Official ECI Assembly Constituency number (1-403 for UP)'
+      aliases: ['state_name', 'state', 'statename', 'state_title'],
+      example: 'Uttar Pradesh',
+      hint: 'State name'
+    },
+    {
+      key: 'district_name',
+      label: 'District Name',
+      required: true,
+      aliases: ['district_name', 'district', 'districtname', 'dist'],
+      example: 'Varanasi',
+      hint: 'District name'
+    },
+    {
+      key: 'pc_name',
+      label: 'Parliamentary Constituency Name',
+      required: true,
+      aliases: ['pc_name', 'pcname', 'pc', 'parliamentary_constituency', 'parliamentary'],
+      example: 'Varanasi',
+      hint: 'Lok Sabha PC name'
     },
     {
       key: 'ac_name',
       label: 'Assembly Constituency Name',
       required: true,
       aliases: [
-        'ac_name', 'acname', 'name', 'assembly_name', 'assembly',
+        'ac_name', 'acname', 'assembly_name', 'assembly',
         'constituency', 'constituency_name', 'vidhan_sabha', 'vidhansabha',
         'assembly_constituency', 'assembly_constituency_name', 'segment_name'
       ],
-      example: 'Varanasi Cantt',
+      example: 'Varanasi North',
       hint: 'Official Vidhan Sabha constituency name'
+    },
+    {
+      key: 'ac_number',
+      label: 'Assembly Constituency Number',
+      required: true,
+      aliases: [
+        'ac_number', 'ac_no', 'acno', 'ac_num', 'assembly_no', 'assembly_number',
+        'ac', 'number', 'constituency_no', 'constituency_number', 'sl_no', 's_no', 'sno'
+      ],
+      example: '388',
+      hint: 'Official ECI Assembly Constituency number (1-403 for UP)'
     }
   ],
   pcs: [

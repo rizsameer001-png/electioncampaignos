@@ -55,7 +55,7 @@ export const EditMemberScopeModal = ({
       : [member.ward || 'Ward #12 - Godowlia']
   );
   const [selectedBooth, setSelectedBooth] = useState(member.assignedBoothId || member.assigned_booth_id || 'BTH-104');
-  const [selectedManagerId, setSelectedManagerId] = useState(member.assignedManagerId || member.assigned_manager_id || (activeManagers[0]?.id || 'cm-rahul-kumar'));
+  const [selectedManagerId, setSelectedManagerId] = useState(member.assignedManagerId || member.assigned_manager_id || (activeManagers[0]?.id || ''));
   const [boothsCount, setBoothsCount] = useState(member.boothsCount || member.booths_count || 15);
   const [wardsCount, setWardsCount] = useState(member.wardsCount || member.wards_count || 2);
   const [isSubmitting, setIsSubmitting] = useState(false);

@@ -402,9 +402,79 @@ export const electoralHubService = {
     });
   },
 
-  // 14. Elections Master
-  async getElections() {
-    return await fetchJson('/api/elections');
+  // 14. Elections Master & Polling Phases (PostgreSQL Database-Backed)
+  async getElections(params = {}) {
+    const query = new URLSearchParams();
+    if (params.status) query.append('status', params.status);
+    if (params.electionYear) query.append('electionYear', params.electionYear);
+    if (params.stateId) query.append('stateId', params.stateId);
+    if (params.electionTypeId) query.append('electionTypeId', params.electionTypeId);
+    const qs = query.toString();
+    return await fetchJson(`/api/elections${qs ? '?' + qs : ''}`);
+  },
+
+  async getElectionById(id) {
+    return await fetchJson(`/api/elections/${encodeURIComponent(id)}`);
+  },
+
+  async createElection(electionData) {
+    return await fetchJson('/api/elections', {
+      method: 'POST',
+      body: JSON.stringify(electionData)
+    });
+  },
+
+  async updateElection(id, electionData) {
+    return await fetchJson(`/api/elections/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(electionData)
+    });
+  },
+
+  async deleteElection(id) {
+    return await fetchJson(`/api/elections/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    });
+  },
+
+  // Polling Phases Schedule
+  async getPollingPhases(params = {}) {
+    const query = new URLSearchParams();
+    if (params.electionId) query.append('electionId', params.electionId);
+    if (params.stateId) query.append('stateId', params.stateId);
+    const qs = query.toString();
+    return await fetchJson(`/api/electoral/phases${qs ? '?' + qs : ''}`);
+  },
+
+  async getPollingPhaseById(id) {
+    return await fetchJson(`/api/electoral/phases/${encodeURIComponent(id)}`);
+  },
+
+  async createPollingPhase(phaseData) {
+    return await fetchJson('/api/electoral/phases', {
+      method: 'POST',
+      body: JSON.stringify(phaseData)
+    });
+  },
+
+  async updatePollingPhase(id, phaseData) {
+    return await fetchJson(`/api/electoral/phases/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(phaseData)
+    });
+  },
+
+  async updatePollingPhaseDates(id, datesData) {
+    return await fetchJson(`/api/electoral/phases/${encodeURIComponent(id)}/dates`, {
+      method: 'PATCH',
+      body: JSON.stringify(datesData)
+    });
+  },
+
+  async deletePollingPhase(id) {
+    return await fetchJson(`/api/electoral/phases/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    });
   },
 
   // 15. Candidate Nominations & Election Lifecycle

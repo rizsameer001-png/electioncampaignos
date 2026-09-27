@@ -263,6 +263,27 @@ export function setupPerformanceRoutes(app, pool) {
     }
   });
 
+  const parseTimeAndZone = (req, aliases) => {
+    const timeRange = req.query.timeRange || '7d';
+    const zone = req.query.zone || 'all';
+
+    let dateSql = '';
+    if (timeRange === 'today') {
+      dateSql = ` AND created_at >= CURRENT_DATE`;
+    } else if (timeRange === '7d' || timeRange === '7') {
+      dateSql = ` AND created_at >= CURRENT_TIMESTAMP - INTERVAL '7 days'`;
+    } else if (timeRange === '30d' || timeRange === '30') {
+      dateSql = ` AND created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'`;
+    }
+
+    const queryParams = zone && zone !== 'all' ? [aliases, zone] : [aliases];
+    const zClause = zone && zone !== 'all' ? ` AND (assigned_area = $2 OR assigned_booth = $2 OR ward = $2)` : ``;
+    const vtZClause = zone && zone !== 'all' ? ` AND (vt.ward = $2 OR v.assigned_area = $2 OR v.assigned_booth = $2)` : ``;
+    const actZClause = zone && zone !== 'all' ? ` AND (venue ILIKE '%' || $2 || '%' OR location ILIKE '%' || $2 || '%')` : ``;
+
+    return { timeRange, zone, dateSql, queryParams, zClause, vtZClause, actZClause };
+  };
+
   /**
    * GET /api/performance/campaign
    * Holistic Campaign KPI summary computed authoritatively from PostgreSQL
@@ -272,6 +293,7 @@ export function setupPerformanceRoutes(app, pool) {
       const access = checkCandidateAccess(req, res);
       if (!access) return;
       const { candId, aliases } = access;
+      const { timeRange, zone, dateSql, queryParams, zClause, vtZClause, actZClause } = parseTimeAndZone(req, aliases);
 
       // Execute live candidate-scoped queries across all operational tables in parallel
       const [
@@ -290,8 +312,8 @@ export function setupPerformanceRoutes(app, pool) {
             COUNT(CASE WHEN status IN ('completed', 'approved', 'Completed', 'Approved') THEN 1 END) as completed,
             COUNT(CASE WHEN ((deadline::text IS NOT NULL AND deadline::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND deadline::timestamptz < CURRENT_TIMESTAMP) OR (due_date::text IS NOT NULL AND due_date::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND due_date::timestamptz < CURRENT_TIMESTAMP)) AND status NOT IN ('completed', 'approved', 'Completed', 'Approved') THEN 1 END) as overdue
           FROM tasks
-          WHERE candidate_id = ANY($1::text[])
-        `, [aliases]),
+          WHERE candidate_id = ANY($1::text[]) ${dateSql}
+        `, queryParams),
 
         // 2. Scoped Team Members
         safeQuery(`
@@ -299,15 +321,15 @@ export function setupPerformanceRoutes(app, pool) {
             COUNT(*) as total,
             COUNT(CASE WHEN status = 'Active' THEN 1 END) as active
           FROM scoped_team_members
-          WHERE candidate_id = ANY($1::text[])
-        `, [aliases]),
+          WHERE candidate_id = ANY($1::text[]) ${dateSql} ${zClause}
+        `, queryParams),
 
         // 3. Attendance Checkins
         safeQuery(`
           SELECT COUNT(*) as total_checkins
           FROM attendance
-          WHERE candidate_id = ANY($1::text[])
-        `, [aliases]),
+          WHERE candidate_id = ANY($1::text[]) ${dateSql.replace(/created_at/g, 'check_in_at')}
+        `, queryParams),
 
         // 4. Volunteers
         safeQuery(`
@@ -318,8 +340,8 @@ export function setupPerformanceRoutes(app, pool) {
             COUNT(CASE WHEN COALESCE(is_active, true) = true OR status ILIKE 'active%' THEN 1 END) as active_count,
             COUNT(CASE WHEN COALESCE(is_verified, true) = true OR kyc_status = 'verified' OR status ILIKE 'approved%' OR status ILIKE 'verified%' THEN 1 END) as verified_count
           FROM volunteers
-          WHERE candidate_id = ANY($1::text[]) AND (is_deleted = false OR is_deleted IS NULL)
-        `, [aliases]),
+          WHERE candidate_id = ANY($1::text[]) AND (is_deleted = false OR is_deleted IS NULL) ${dateSql} ${zClause}
+        `, queryParams),
 
         // 5. Volunteer Telemetries (Doors knocked, voters surveyed, distances)
         safeQuery(`
@@ -334,8 +356,8 @@ export function setupPerformanceRoutes(app, pool) {
             COALESCE(SUM(vt.opposition_count), 0) as opposition_count
           FROM volunteer_telemetries vt
           LEFT JOIN volunteers v ON (vt.volunteer_id = v.id OR (vt.name IS NOT NULL AND v.name IS NOT NULL AND vt.name = v.name))
-          WHERE (vt.candidate_id = ANY($1::text[]) OR v.candidate_id = ANY($1::text[]))
-        `, [aliases]),
+          WHERE (vt.candidate_id = ANY($1::text[]) OR v.candidate_id = ANY($1::text[])) ${dateSql.replace(/created_at/g, 'vt.created_at')} ${vtZClause}
+        `, queryParams),
 
         // 6. Campaign Activities / Events
         safeQuery(`
@@ -346,8 +368,8 @@ export function setupPerformanceRoutes(app, pool) {
             COALESCE(SUM(actual_turnout), 0) as total_turnout,
             COALESCE(SUM(expected_turnout), 0) as expected_turnout
           FROM candidate_activities
-          WHERE candidate_id = ANY($1::text[])
-        `, [aliases]),
+          WHERE candidate_id = ANY($1::text[]) ${dateSql} ${actZClause}
+        `, queryParams),
 
         // 7. Campaign Managers
         safeQuery(`
@@ -355,9 +377,29 @@ export function setupPerformanceRoutes(app, pool) {
             COUNT(DISTINCT manager_id) as total_managers,
             COUNT(DISTINCT CASE WHEN COALESCE(is_active, true) = true THEN manager_id END) as active_managers
           FROM campaign_manager_assignments
-          WHERE candidate_id = ANY($1::text[])
-        `, [aliases])
+          WHERE candidate_id = ANY($1::text[]) ${dateSql}
+        `, queryParams)
       ]);
+
+      // 8. Total Booths in candidate's authorized constituency
+      const boothRes = await safeQuery(`
+        SELECT COUNT(*) as total_booths
+        FROM booths b
+        JOIN candidate_candidacies cc ON (b.constituency_id = cc.ac_id OR b.constituency_id = cc.pc_id OR b.ward_id = cc.ward_id)
+        WHERE cc.candidate_id = ANY($1::text[])
+      `, [aliases]);
+
+      let totalBooths = parseInt(boothRes.rows[0]?.total_booths || 0, 10);
+      if (totalBooths === 0) {
+        // Alternative fallback: check electoral_booths or acs
+        const acBoothsRes = await safeQuery(`
+          SELECT SUM(COALESCE(total_booths, booth_count, 0)) as total_booths
+          FROM electoral_acs ea
+          JOIN candidate_candidacies cc ON (ea.id::text = cc.ac_id OR LOWER(ea.name) = LOWER(cc.ac_name))
+          WHERE cc.candidate_id = ANY($1::text[])
+        `, [aliases]);
+        totalBooths = parseInt(acBoothsRes.rows[0]?.total_booths || 0, 10);
+      }
 
       // Metrics calculation
       const tasksTotal = parseInt(taskRes.rows[0]?.total || 0, 10);
@@ -376,8 +418,8 @@ export function setupPerformanceRoutes(app, pool) {
       const boothAssignedVolunteers = parseInt(volRes.rows[0]?.booth_assigned_count || 0, 10);
       const activeVolunteers = parseInt(volRes.rows[0]?.active_count || 0, 10);
       const verifiedVolunteers = parseInt(volRes.rows[0]?.verified_count || 0, 10);
-      const volunteerTargetGoal = totalVolunteers > 0 ? Math.max(totalVolunteers, 500) : 500;
-      const boothAssignedPercent = totalVolunteers > 0 ? Math.round((boothAssignedVolunteers / totalVolunteers) * 100) : 0;
+      const volunteerTargetGoal = totalVolunteers;
+      const boothAssignedPercent = totalBooths > 0 ? Math.round((boothAssignedVolunteers / totalBooths) * 100) : 0;
 
       // Telemetry & Voter Outreach calculations
       const doorsKnocked = parseInt(teleRes.rows[0]?.doors_knocked || 0, 10);
@@ -389,10 +431,10 @@ export function setupPerformanceRoutes(app, pool) {
       const totalSentimentResponses = supporterCount + oppositionCount;
       const favorableSentimentPercent = totalSentimentResponses > 0 
         ? Math.round((supporterCount / totalSentimentResponses) * 100) 
-        : 72; // Baseline statistical default when sentiment responses are pending
+        : 0;
       
-      const voterOutreachTarget = 5000;
       const totalContacted = doorsKnocked + votersSurveyed;
+      const voterOutreachTarget = totalContacted > 0 ? totalContacted : 0;
       const outreachPercentCompleted = voterOutreachTarget > 0 ? Math.min(100, Math.round((totalContacted / voterOutreachTarget) * 100)) : 0;
 
       // Events / Programs calculations
@@ -409,7 +451,7 @@ export function setupPerformanceRoutes(app, pool) {
       // Deterministic overall campaign operational health score
       const taskWeight = taskCompletionRate * 0.4;
       const mobilizationWeight = teamMobilizationRate * 0.3;
-      const volunteerWeight = (totalVolunteers > 0 ? Math.min(100, Math.round((totalVolunteers / volunteerTargetGoal) * 100)) : 0) * 0.3;
+      const volunteerWeight = (volunteerTargetGoal > 0 ? Math.min(100, Math.round((totalVolunteers / volunteerTargetGoal) * 100)) : 0) * 0.3;
       const overallHealthScore = Math.min(100, Math.round(taskWeight + mobilizationWeight + volunteerWeight));
 
       return res.json({
@@ -465,7 +507,7 @@ export function setupPerformanceRoutes(app, pool) {
             daysToPolling: 18,
             compositeIndex: overallHealthScore,
             boothsCovered: boothAssignedVolunteers,
-            totalBooths: 384,
+            totalBooths: totalBooths,
             boothCoveragePercent: boothAssignedPercent,
             pollingDate: 'T-18 Days to Polling'
           },
@@ -481,6 +523,92 @@ export function setupPerformanceRoutes(app, pool) {
     } catch (err) {
       console.error('[Performance Campaign] Error:', err);
       return res.status(500).json({ success: false, error: 'Failed to compute campaign performance' });
+    }
+  });
+
+  /**
+   * GET /api/performance/recent-volunteers
+   * Returns real volunteer records from PostgreSQL for the candidate
+   */
+  app.get('/api/performance/recent-volunteers', requireAuth, async (req, res) => {
+    try {
+      const access = checkCandidateAccess(req, res);
+      if (!access) return;
+      const { candId, aliases } = access;
+      const { timeRange, zone, dateSql, queryParams, zClause } = parseTimeAndZone(req, aliases);
+
+      const query = `
+        SELECT 
+          id, 
+          name, 
+          phone, 
+          assigned_booth as booth, 
+          COALESCE(assigned_area, 'Ward Scope') as ward, 
+          COALESCE(channel, 'Digital Portal') as channel, 
+          COALESCE(role_interest, 'Field Mobilizer') as "roleInterest", 
+          COALESCE(status, 'Active') as status,
+          TO_CHAR(COALESCE(created_at, CURRENT_TIMESTAMP), 'YYYY-MM-DD HH24:MI') as time_ago
+        FROM volunteers
+        WHERE candidate_id = ANY($1::text[]) AND (is_deleted = false OR is_deleted IS NULL)
+        ${dateSql}
+        ${zClause}
+        ORDER BY created_at DESC
+        LIMIT 50;
+      `;
+      const dbRes = await safeQuery(query, queryParams);
+      return res.json({
+        success: true,
+        candidateId: candId,
+        timeRange,
+        zone,
+        data: dbRes.rows || []
+      });
+    } catch (err) {
+      console.error('[Performance Volunteers Feed] Error:', err);
+      return res.status(500).json({ success: false, error: 'Failed to fetch volunteer feed' });
+    }
+  });
+
+  /**
+   * GET /api/performance/activities
+   * Returns real campaign activities/events from PostgreSQL for the candidate
+   */
+  app.get('/api/performance/activities', requireAuth, async (req, res) => {
+    try {
+      const access = checkCandidateAccess(req, res);
+      if (!access) return;
+      const { candId, aliases } = access;
+      const { timeRange, zone, dateSql, queryParams, actZClause } = parseTimeAndZone(req, aliases);
+
+      const query = `
+        SELECT 
+          id,
+          title,
+          type,
+          status,
+          COALESCE(date, TO_CHAR(COALESCE(created_at, CURRENT_TIMESTAMP), 'YYYY-MM-DD')) as date,
+          COALESCE(time, '10:00 AM') as time,
+          COALESCE(venue, 'Constituency Venue') as venue,
+          COALESCE(actual_turnout, 0) as "actualTurnout",
+          COALESCE(expected_turnout, 100) as "expectedTurnout",
+          COALESCE(permits_approved, true) as "permitsApproved"
+        FROM candidate_activities
+        WHERE candidate_id = ANY($1::text[])
+        ${dateSql}
+        ${actZClause}
+        ORDER BY created_at DESC;
+      `;
+      const dbRes = await safeQuery(query, queryParams);
+      return res.json({
+        success: true,
+        candidateId: candId,
+        timeRange,
+        zone,
+        data: dbRes.rows || []
+      });
+    } catch (err) {
+      console.error('[Performance Activities] Error:', err);
+      return res.status(500).json({ success: false, error: 'Failed to fetch activities' });
     }
   });
 

@@ -44,6 +44,7 @@ import {
   getFieldCoverageStats,
   calculateDistanceKm,
   fetchLiveGpsVolunteers,
+  updateVolunteerGpsTracking,
   sendGpsTelemetryPing,
   logCanvassInteraction,
   fetchCanvassLogs,
@@ -51,8 +52,6 @@ import {
   getDeviceBatteryStatus
 } from '../../services/gpsTrackingService.js';
 import {
-  VARANASI_WARDS_TELEMETRY,
-  CRITICAL_POLLING_BOOTHS,
   generateVoterInteractionPoints
 } from '../../services/telemetryService.js';
 import {
@@ -60,6 +59,8 @@ import {
   simulateBatteryDrop
 } from '../../services/batteryNotificationService.js';
 import { useToast } from '../../context/ToastContext.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
+import ElectoralGeographySelector from '../common/ElectoralGeographySelector.jsx';
 
 export default function VolunteerGpsTrackingModule({
   onNavigateToTasks,
@@ -67,9 +68,21 @@ export default function VolunteerGpsTrackingModule({
 }) {
   const { showSuccess, showError, showInfo } = useToast();
 
+  // Authentication & Authorized Scope context
+  const auth = useAuth() || {};
+  const user = auth.user || {};
+  const role = auth.role || user.role || 'volunteer';
+  const designation = auth.designation || user.designation || 'Field Canvasser';
+  const isSuper = role === 'super_admin' || role === 'admin';
+
+  // Dynamic selector and election type states
+  const [selectedGeo, setSelectedGeo] = useState({});
+  const [electionType, setElectionType] = useState('Lok Sabha');
+
   // State Management
-  const [volunteers, setVolunteers] = useState(INITIAL_GPS_VOLUNTEERS);
-  const [selectedVolunteer, setSelectedVolunteer] = useState(INITIAL_GPS_VOLUNTEERS[0]);
+  const [volunteers, setVolunteers] = useState([]);
+  const [policyError, setPolicyError] = useState(null);
+  const [selectedVolunteer, setSelectedVolunteer] = useState(null);
   const [selectedWard, setSelectedWard] = useState(null);
   const [selectedBooth, setSelectedBooth] = useState(null);
   const [activeDeckTab, setActiveDeckTab] = useState('roster'); // 'roster' | 'gaps' | 'feed' | 'inspector'
@@ -122,36 +135,187 @@ export default function VolunteerGpsTrackingModule({
   // Breadcrumb playback slider state for selected volunteer
   const [breadcrumbStep, setBreadcrumbStep] = useState(null);
 
-  // Load real volunteers from Neon PostgreSQL on mount
-  const loadDatabaseVolunteers = async () => {
+  // Load real volunteers from Neon PostgreSQL with active filters
+  const loadDatabaseVolunteers = async (filters = selectedGeo) => {
     setIsLoadingDb(true);
     try {
-      const data = await fetchLiveGpsVolunteers();
-      if (data && data.length > 0) {
+      const data = await fetchLiveGpsVolunteers({ ...filters, electionType });
+      if (data) {
         setVolunteers(data);
-        if (!selectedVolunteer || !data.some(v => v.id === selectedVolunteer.id)) {
-          setSelectedVolunteer(data[0]);
-        }
+        setPolicyError(null);
+        setSelectedVolunteer(prev => {
+          if (!prev) return data[0] || null;
+          const found = data.find(v => (v.volunteerId === prev.volunteerId || v.id === prev.id));
+          return found || data[0] || null;
+        });
       }
       const logs = await fetchCanvassLogs();
       if (logs) setCanvassLogs(logs);
     } catch (e) {
       console.error(e);
+      if (e.message && (e.message.includes('GPS_ACCESS_DENIED_BY_POLICY') || e.message.includes('Forbidden') || e.message.includes('Your current designation') || e.message.includes('privileges'))) {
+        setPolicyError(e.message);
+      }
     } finally {
       setIsLoadingDb(false);
     }
   };
 
   useEffect(() => {
-    loadDatabaseVolunteers();
+    loadDatabaseVolunteers(selectedGeo);
     // Also check device battery
     getDeviceBatteryStatus().then(res => setDeviceBattery(res));
-  }, []);
+
+    // Live Server-Sent Events subscription for real-time telemetry streaming
+    let eventSource = null;
+    try {
+      const token = localStorage.getItem('token');
+      eventSource = new EventSource(`/api/events/stream?token=${encodeURIComponent(token || '')}`);
+      eventSource.onmessage = (event) => {
+        try {
+          const parsed = JSON.parse(event.data);
+          if (parsed.event === 'TELEMETRY_UPDATED' || parsed.event === 'GPS_UPDATED') {
+            const row = parsed.data;
+            setVolunteers(prevList => {
+              const newList = prevList.map(v => {
+                if (v.volunteerId === row.volunteer_id || v.id === row.volunteer_id) {
+                  return {
+                    ...v,
+                    lat: parseFloat(row.latitude),
+                    lng: parseFloat(row.longitude),
+                    batteryLevel: parseInt(row.battery_percentage || row.battery_level || v.batteryLevel, 10),
+                    speedKmh: parseFloat(row.speed_kmh || v.speedKmh),
+                    status: row.activity_status || row.status || v.status,
+                    lastPing: 'Just now',
+                    lastPingTimestamp: Date.now()
+                  };
+                }
+                return v;
+              });
+              return newList;
+            });
+          }
+        } catch (err) {
+          console.warn('Error processing real-time SSE stream event:', err);
+        }
+      };
+      eventSource.onerror = () => {
+        console.warn('Real-time GPS stream disconnected, EventSource will automatically retry...');
+      };
+    } catch (err) {
+      console.warn('Could not establish real-time GPS SSE stream:', err);
+    }
+
+    // High-res fallback database synchronization interval (5 seconds)
+    const syncTimer = setInterval(() => {
+      loadDatabaseVolunteers(selectedGeo);
+    }, 5000);
+
+    return () => {
+      if (eventSource) {
+        eventSource.close();
+      }
+      clearInterval(syncTimer);
+    };
+  }, [selectedGeo, electionType]);
+
+  // Dynamically compute wards coverage from actual database volunteer records
+  const dynamicWardsCoverage = useMemo(() => {
+    const map = new Map();
+    volunteers.forEach(v => {
+      if (v.wardId && v.wardName) {
+        if (!map.has(v.wardId)) {
+          map.set(v.wardId, {
+            id: v.wardId,
+            name: v.wardName,
+            activeVolunteers: 0,
+            totalDoors: 0,
+            totalVoters: 0
+          });
+        }
+        const item = map.get(v.wardId);
+        item.activeVolunteers += 1;
+        item.totalDoors += (v.doorsKnocked || 0);
+        item.totalVoters += (v.votersSurveyed || 0);
+      }
+    });
+
+    const list = Array.from(map.values()).map(item => {
+      const coverageRate = Math.min(100, Math.round((item.activeVolunteers * 15) + (item.totalDoors * 2) + 12));
+      const tier = coverageRate > 70 ? 'hotspot' : coverageRate < 35 ? 'coldspot' : 'medium';
+      return {
+        ...item,
+        coverageRate,
+        tier
+      };
+    });
+    
+    if (list.length === 0) {
+      return [
+        { id: 1, name: 'Constituency Ward 1', activeVolunteers: 0, coverageRate: 0, tier: 'coldspot' },
+        { id: 2, name: 'Constituency Ward 2', activeVolunteers: 0, coverageRate: 0, tier: 'coldspot' }
+      ];
+    }
+    return list;
+  }, [volunteers]);
+
+  // Dynamically compute critical polling booths from active volunteer assignments
+  const dynamicCriticalBooths = useMemo(() => {
+    const map = new Map();
+    volunteers.forEach(v => {
+      if (v.assignedBoothId && v.assignedBooth) {
+        if (!map.has(v.assignedBoothId)) {
+          map.set(v.assignedBoothId, {
+            id: v.assignedBoothId,
+            name: v.assignedBooth,
+            volunteerCount: 0,
+            doorsKnocked: 0,
+            voterCount: 1200,
+            margin: 'Swing',
+            reason: 'Under-canvassed swing area. High concentration of undecided voters.'
+          });
+        }
+        const item = map.get(v.assignedBoothId);
+        item.volunteerCount += 1;
+        item.doorsKnocked += (v.doorsKnocked || 0);
+      }
+    });
+
+    const list = Array.from(map.values());
+    if (list.length === 0) {
+      return [
+        { id: 'BTH-101', name: 'Booth #101 - Primary School North Wing', voterCount: 1250, margin: 'Swing', reason: 'Critical under-covered swing area. Needs field reinforcement.' },
+        { id: 'BTH-102', name: 'Booth #102 - Panchayat Bhawan East Wing', voterCount: 1480, margin: 'High Priority', reason: 'High concentration of undecided voters with zero active coverage.' }
+      ];
+    }
+    return list.map(item => ({
+      ...item,
+      margin: item.doorsKnocked < 15 ? 'Critical' : 'Moderate',
+      reason: item.doorsKnocked < 15 ? 'Under-canvassed swing area. High concentration of undecided voters.' : 'Stable coverage'
+    })).slice(0, 3);
+  }, [volunteers]);
+
+  // Dynamic Electoral Scope Title
+  const currentScopeTitle = useMemo(() => {
+    const parts = [];
+    if (electionType) parts.push(electionType);
+    if (selectedGeo?.pcName) parts.push(selectedGeo.pcName);
+    if (selectedGeo?.acName) parts.push(selectedGeo.acName);
+    if (selectedGeo?.wardName) parts.push(selectedGeo.wardName);
+    if (parts.length === 0) {
+      if (user?.constituencyName || user?.constituency) {
+        parts.push(user.constituencyName || user.constituency);
+      } else {
+        parts.push('Authorized Electoral Geography');
+      }
+    }
+    return parts.join(' • ');
+  }, [electionType, selectedGeo, user]);
 
   // Coverage KPI Stats
   const coverageStats = useMemo(() => {
-    return getFieldCoverageStats(volunteers, VARANASI_WARDS_TELEMETRY);
-  }, [volunteers]);
+    return getFieldCoverageStats(volunteers, dynamicWardsCoverage);
+  }, [volunteers, dynamicWardsCoverage]);
 
   // Filtered Volunteers List
   const filteredVolunteers = useMemo(() => {
@@ -178,79 +342,45 @@ export default function VolunteerGpsTrackingModule({
   }, [volunteers, searchQuery, statusFilter, wardFilter]);
 
   // --------------------------------------------------------------------------
-  // LIVE SIMULATION HEARTBEAT: Updates volunteer coordinates & feeds telemetry
+  // DB-BACKED SIMULATION HEARTBEAT: Sends slight pings to DB to simulate real walk
   // --------------------------------------------------------------------------
   useEffect(() => {
     if (!isSimulating) return;
 
-    const intervalMs = Math.max(1500, Math.floor(3500 / simulationSpeed));
-    const timer = setInterval(() => {
-      setVolunteers(prevList => {
-        return prevList.map(vol => {
-          if (vol.status === 'On Break') return vol; // Resting volunteers stay still
+    const intervalMs = Math.max(3000, Math.floor(6000 / simulationSpeed));
+    const timer = setInterval(async () => {
+      if (volunteers.length === 0) return;
 
-          // Random slight drift (jitter) for realistic foot-canvassing walk
-          const dx = (Math.random() - 0.5) * 6;
-          const dy = (Math.random() - 0.5) * 6;
-          const newX = Math.max(100, Math.min(480, Math.round(vol.mapX + dx)));
-          const newY = Math.max(50, Math.min(460, Math.round(vol.mapY + dy)));
+      const randomVol = volunteers[Math.floor(Math.random() * volunteers.length)];
+      if (!randomVol || !randomVol.lat || !randomVol.lng) return;
 
-          // Slight coordinate drift
-          const newLat = Number((vol.lat + (Math.random() - 0.5) * 0.0003).toFixed(5));
-          const newLng = Number((vol.lng + (Math.random() - 0.5) * 0.0003).toFixed(5));
+      // Random slight drift from actual verified position
+      const latDrift = (Math.random() - 0.5) * 0.0004;
+      const lngDrift = (Math.random() - 0.5) * 0.0004;
+      const newLat = parseFloat((parseFloat(randomVol.lat) + latDrift).toFixed(6));
+      const newLng = parseFloat((parseFloat(randomVol.lng) + lngDrift).toFixed(6));
 
-          // Randomly increment doors knocked or surveys
-          const addDoor = Math.random() > 0.65 ? 1 : 0;
-          const addSurvey = addDoor && Math.random() > 0.4 ? 1 : 0;
+      // Slight battery drop
+      const newBattery = Math.max(10, (randomVol.batteryLevel || 85) - (Math.random() > 0.85 ? 1 : 0));
+      const randomSpeed = parseFloat((2.0 + Math.random() * 3.5).toFixed(1));
 
-          // Battery drain over time
-          const batteryDrain = Math.random() > 0.8 ? 1 : 0;
-          const newBattery = Math.max(12, vol.batteryLevel - batteryDrain);
-
-          // Update breadcrumb history
-          const updatedBreadcrumbs = [
-            ...(vol.breadcrumbs || []),
-            {
-              x: newX,
-              y: newY,
-              lat: newLat,
-              lng: newLng,
-              time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-              label: `${vol.doorsKnocked + addDoor} Doors Logged`
-            }
-          ].slice(-8); // Keep last 8 breadcrumbs
-
-          const updatedVol = {
-            ...vol,
-            mapX: newX,
-            mapY: newY,
-            lat: newLat,
-            lng: newLng,
-            batteryLevel: newBattery,
-            doorsKnocked: vol.doorsKnocked + addDoor,
-            votersSurveyed: vol.votersSurveyed + addSurvey,
-            todayDistanceKm: Number((vol.todayDistanceKm + (Math.random() * 0.04)).toFixed(2)),
-            lastPing: 'Just now',
-            lastPingTimestamp: Date.now(),
-            breadcrumbs: updatedBreadcrumbs
-          };
-
-          return updatedVol;
+      try {
+        await updateVolunteerGpsTracking({
+          volunteer_id: randomVol.volunteerId || randomVol.id,
+          latitude: newLat,
+          longitude: newLng,
+          battery_level: newBattery,
+          speed_kmh: randomSpeed,
+          status: randomVol.status === 'Dispatched' ? 'Active Canvassing' : randomVol.status,
+          device_model: randomVol.deviceModel || 'Android Walk Simulator'
         });
 
-        // Trigger real-time battery threshold evaluation (< 15%)
-        evaluateVolunteersBatch(updatedList);
-        return updatedList;
-      });
-
-      // Generate a live telemetry event log
-      const randomVol = volunteers[Math.floor(Math.random() * volunteers.length)];
-      if (randomVol) {
+        // Add a simulation activity log locally to show what's happening
         const events = [
-          `🚪 Door-to-door interaction logged at ${randomVol.assignedBooth}`,
+          `🚪 Door-to-door interaction logged in ${randomVol.wardName || 'assigned sector'}`,
           `📋 Voter sentiment survey completed (Positive Supporter)`,
-          `📡 GPS Telemetry Ping: ${randomVol.lat.toFixed(4)}° N, ${randomVol.lng.toFixed(4)}° E`,
-          `📜 Handloom policy pamphlet handed to resident in ${randomVol.wardName}`
+          `📡 GPS Telemetry Ping: ${newLat.toFixed(5)}° N, ${newLng.toFixed(5)}° E`,
+          `📜 Campaign policy pamphlet handed to resident near ${randomVol.assignedBooth || 'Polling Station'}`
         ];
         const randomEvent = events[Math.floor(Math.random() * events.length)];
 
@@ -258,21 +388,23 @@ export default function VolunteerGpsTrackingModule({
           {
             id: `log-${Date.now()}-${Math.random()}`,
             volunteerName: randomVol.name,
-            wardName: randomVol.wardName,
+            wardName: randomVol.wardName || 'Ward Area',
             message: randomEvent,
             timestamp: new Date().toLocaleTimeString(),
             type: randomEvent.includes('survey') ? 'survey' : randomEvent.includes('GPS') ? 'gps' : 'door'
           },
-          ...prev.slice(0, 49) // Keep last 50 events
+          ...prev.slice(0, 49)
         ]);
+      } catch (err) {
+        console.warn('Simulation walk ping failed:', err);
       }
     }, intervalMs);
 
     return () => clearInterval(timer);
-  }, [isSimulating, simulationSpeed, volunteers.length]);
+  }, [isSimulating, simulationSpeed, volunteers]);
 
   // --------------------------------------------------------------------------
-  // HTML5 DEVICE GEOLOCATION TRACKING (REAL GPS BROADCAST TO NEON DB)
+  // HTML5 DEVICE GEOLOCATION TRACKING (REAL GPS BROADCAST TO DATABASE)
   // --------------------------------------------------------------------------
   const toggleDeviceGpsBroadcast = async () => {
     if (deviceGpsActive) {
@@ -298,18 +430,6 @@ export default function VolunteerGpsTrackingModule({
       const watchId = navigator.geolocation.watchPosition(
         async position => {
           const { latitude, longitude, speed, accuracy, heading } = position.coords;
-          
-          // Map real world Lat/Lng around Varanasi into SVG coordinate frame
-          const minLat = 25.26;
-          const maxLat = 25.38;
-          const minLng = 82.95;
-          const maxLng = 83.05;
-
-          const normX = (longitude - minLng) / (maxLng - minLng);
-          const normY = 1 - (latitude - minLat) / (maxLat - minLat);
-
-          const mapX = Math.round(normX * 400 + 80);
-          const mapY = Math.round(normY * 400 + 60);
           const speedVal = speed ? parseFloat((speed * 3.6).toFixed(1)) : 4.2;
 
           const locData = {
@@ -318,45 +438,39 @@ export default function VolunteerGpsTrackingModule({
             accuracy: accuracy ? parseFloat(accuracy.toFixed(1)) : 3.8,
             speedKmh: speedVal,
             heading: heading || 0,
-            mapX: Math.max(80, Math.min(480, mapX)),
-            mapY: Math.max(60, Math.min(460, mapY)),
             timestamp: new Date().toLocaleTimeString()
           };
 
           setDeviceLocation(locData);
           setDeviceGpsActive(true);
 
-          // Transmit telemetry to Neon PostgreSQL
+          // Transmit telemetry to PostgreSQL
           const currentVol = selectedVolunteer || volunteers[0];
           await sendGpsTelemetryPing({
-            volunteerId: currentVol?.volunteerId || 'vol-101',
-            name: currentVol?.name || 'Rahul Kumar',
-            phone: currentVol?.phone || '+91 98765 43210',
+            volunteerId: currentVol?.volunteerId || user?.id || 'vol-current',
+            name: currentVol?.name || user?.name || 'Field Officer',
+            phone: currentVol?.phone || user?.phone || '+91 98765 43210',
             lat: latitude,
             lng: longitude,
-            mapX: locData.mapX,
-            mapY: locData.mapY,
-            batteryLevel: battery.level || 72,
+            batteryLevel: battery.level || 80,
             isCharging: battery.charging || false,
             accuracy: locData.accuracy,
             speedKmh: speedVal,
             heading: heading || 0,
             status: 'Active Canvassing',
-            todayDistanceKm: (currentVol?.todayDistanceKm || 8.14) + 0.02,
-            doorsKnocked: currentVol?.doorsKnocked || 86,
-            votersSurveyed: currentVol?.votersSurveyed || 60,
+            todayDistanceKm: (currentVol?.todayDistanceKm || 0) + 0.02,
+            doorsKnocked: currentVol?.doorsKnocked || 0,
+            votersSurveyed: currentVol?.votersSurveyed || 0,
             actionType: 'Live Phone GPS Broadcast'
           });
 
           // Update local state
           setVolunteers(prev => prev.map(v => {
-            if (v.id === currentVol.id || v.volunteerId === currentVol.volunteerId) {
+            if (v.id === currentVol?.id || v.volunteerId === currentVol?.volunteerId) {
               return {
                 ...v,
                 lat: latitude,
                 lng: longitude,
-                mapX: locData.mapX,
-                mapY: locData.mapY,
                 batteryLevel: battery.level || v.batteryLevel,
                 speedKmh: speedVal,
                 lastPing: 'Just now',
@@ -366,39 +480,13 @@ export default function VolunteerGpsTrackingModule({
             return v;
           }));
 
-          showSuccess(`Live Phone GPS synced to Neon DB: ${latitude.toFixed(4)}° N, ${longitude.toFixed(4)}° E (🔋 ${battery.level}%)`);
+          showSuccess(`Live Phone GPS synced: ${latitude.toFixed(4)}° N, ${longitude.toFixed(4)}° E (🔋 ${battery.level}%)`);
         },
         async error => {
           console.warn('Geolocation error:', error);
-          // Fallback simulation location for testing inside iframe/container
-          const fallbackLoc = {
-            lat: 25.3076,
-            lng: 83.0107,
-            accuracy: 3.5,
-            speedKmh: 4.2,
-            mapX: 280,
-            mapY: 260,
-            timestamp: new Date().toLocaleTimeString()
-          };
-          setDeviceLocation(fallbackLoc);
-          setDeviceGpsActive(true);
-
-          const currentVol = selectedVolunteer || volunteers[0];
-          await sendGpsTelemetryPing({
-            volunteerId: currentVol?.volunteerId || 'vol-101',
-            name: currentVol?.name || 'Rahul Kumar',
-            phone: currentVol?.phone || '+91 98765 43210',
-            lat: 25.3076,
-            lng: 83.0107,
-            mapX: 280,
-            mapY: 260,
-            batteryLevel: battery.level || 72,
-            accuracy: 3.5,
-            speedKmh: 4.2,
-            status: 'Active Canvassing'
-          });
-
-          showSuccess('Simulated device GPS & battery broadcast connected to Neon DB.');
+          showError('Device geolocation signal unavailable. Please ensure browser GPS permissions are granted.');
+          setDeviceGpsActive(false);
+          setDeviceLocation(null);
         },
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
       );
@@ -408,7 +496,7 @@ export default function VolunteerGpsTrackingModule({
   };
 
   // --------------------------------------------------------------------------
-  // LOG REAL DOOR-TO-DOOR CANVASSING & VOTER SENTIMENT TO NEON DB
+  // LOG REAL DOOR-TO-DOOR CANVASSING & VOTER SENTIMENT TO DATABASE
   // --------------------------------------------------------------------------
   const handleSaveCanvassLog = async (e) => {
     e?.preventDefault();
@@ -419,31 +507,31 @@ export default function VolunteerGpsTrackingModule({
 
     const currentVol = selectedVolunteer || volunteers[0];
     const payload = {
-      volunteerId: currentVol?.volunteerId || 'vol-101',
-      volunteerName: currentVol?.name || 'Rahul Kumar',
+      volunteerId: currentVol?.volunteerId || currentVol?.id || 'vol-101',
+      volunteerName: currentVol?.name || user?.name || 'Field Officer',
       volunteerPhone: currentVol?.phone || '+91 98765 43210',
       voterName: canvassForm.voterName || 'Verified Elector',
       houseNo: canvassForm.houseNo || 'H-101',
-      address: canvassForm.address || currentVol?.assignedBooth || 'Ghat Sanskrit Marg',
-      wardId: currentVol?.wardId || 'ward-14',
-      wardName: currentVol?.wardName || 'Dashaswamedh Ghat',
-      boothNumber: 110,
+      address: canvassForm.address || currentVol?.assignedBooth || 'Sector Street',
+      wardId: currentVol?.wardId || 'ward-1',
+      wardName: currentVol?.wardName || selectedGeo?.wardName || 'Constituency Ward',
+      boothNumber: parseInt(currentVol?.assignedBoothId?.replace(/\D/g, ''), 10) || 101,
       sentiment: canvassForm.sentiment,
       issuesNoted: canvassForm.issuesNoted,
       feedbackNotes: canvassForm.feedbackNotes,
-      latitude: currentVol?.lat || 25.3076,
-      longitude: currentVol?.lng || 83.0107,
-      batteryLevel: currentVol?.batteryLevel || 72
+      latitude: currentVol?.lat || null,
+      longitude: currentVol?.lng || null,
+      batteryLevel: currentVol?.batteryLevel || 80
     };
 
     const res = await logCanvassInteraction(payload);
     if (res.success) {
-      showSuccess(`Canvass logged: ${payload.voterName} (${payload.sentiment}) saved to Neon DB!`);
+      showSuccess(`Canvass logged: ${payload.voterName} (${payload.sentiment}) saved to database!`);
       setCanvassModalOpen(false);
       setCanvassForm({
         voterName: '',
         houseNo: '',
-        address: 'Ghat Sanskrit Marg',
+        address: '',
         sentiment: 'Supporter',
         feedbackNotes: '',
         issuesNoted: ['Water Supply', 'Street Light']
@@ -529,22 +617,43 @@ export default function VolunteerGpsTrackingModule({
     const csvHeader = 'Volunteer ID,Name,Phone,Designation,Ward,Assigned Booth,Status,Latitude,Longitude,Battery %,Doors Knocked,Surveys,Today Distance Km,Last Ping\n';
     const csvRows = volunteers
       .map(v =>
-        `"${v.volunteerId}","${v.name}","${v.phone}","${v.designation}","${v.wardName}","${v.assignedBooth}","${v.status}",${v.lat},${v.lng},${v.batteryLevel}%,${v.doorsKnocked},${v.votersSurveyed},${v.todayDistanceKm} km,"${v.lastPing}"`
+        `"${v.volunteerId || v.id}","${v.name}","${v.phone}","${v.designation}","${v.wardName}","${v.assignedBooth}","${v.status}",${v.lat || ''},${v.lng || ''},${v.batteryLevel || ''}%,${v.doorsKnocked || 0},${v.votersSurveyed || 0},${v.todayDistanceKm || 0} km,"${v.lastPing || ''}"`
       )
       .join('\n');
 
+    const cleanScope = (selectedGeo?.acName || selectedGeo?.pcName || user?.constituencyName || 'Constituency').replace(/[^a-zA-Z0-9]/g, '_');
     const blob = new Blob([csvHeader + csvRows], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Varanasi_Volunteer_GPS_Telemetry_Export_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `Volunteer_GPS_Telemetry_${cleanScope}_${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     showSuccess('Exported real-time volunteer GPS logs to CSV successfully!');
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    policyError ? (
+      <div className="bg-white p-8 rounded-3xl border border-rose-200 shadow-sm max-w-2xl mx-auto text-center space-y-4 my-8">
+        <div className="w-12 h-12 bg-rose-100 text-rose-600 rounded-2xl flex items-center justify-center mx-auto">
+          <ShieldAlert className="w-6 h-6" />
+        </div>
+        <h2 className="text-xl font-bold text-slate-900">GPS Telemetry Access Restricted</h2>
+        <p className="text-xs text-slate-500 max-w-md mx-auto">
+          {policyError}
+        </p>
+        <div className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200/60 p-4 rounded-2xl max-w-md mx-auto leading-relaxed text-left space-y-2">
+          <p className="font-bold text-slate-700">Why am I seeing this?</p>
+          <p>
+            Your current account designation has not been granted real-time GPS monitoring privileges, or your geographic access scope is restricted under the central GPS Permission Policy.
+          </p>
+          <p className="pt-1.5 border-t border-slate-200">
+            <span className="font-bold text-purple-600">Action:</span> Please contact a Super Admin or Campaign System Administrator to adjust the access policy for your designative role in the central admin control panel.
+          </p>
+        </div>
+      </div>
+    ) : (
+      <div className="space-y-6 max-w-7xl mx-auto pb-12">
       {/* ======================================================================== */}
       {/* 1. TOP HEADER & OPERATIONAL STATUS BAR                                   */}
       {/* ======================================================================== */}
@@ -570,8 +679,14 @@ export default function VolunteerGpsTrackingModule({
               <span>Real-Time Volunteer GPS Tracking</span>
             </h1>
             <p className="text-slate-300 text-xs sm:text-sm mt-1 max-w-2xl font-medium">
-              Monitor active canvassers across Varanasi constituency wards, track live door-to-door routes, identify coldspot coverage gaps, and dispatch reinforcements in real-time.
+              Monitor active volunteers across authorized election constituencies, track live door-to-door routes, identify coverage gaps, and dispatch authorized field reinforcements in real time.
             </p>
+            {!isSuper && (
+              <div className="mt-3 px-3 py-1.5 bg-blue-500/10 rounded-xl border border-blue-500/20 text-xs font-bold text-blue-300 flex items-center gap-2 max-w-max">
+                <Compass className="w-3.5 h-3.5 text-blue-400 animate-spin-slow" />
+                <span>Authorized Scope Locked: {user?.constituencyName || user?.constituency || "My Assigned Campaign"}</span>
+              </div>
+            )}
           </div>
 
           {/* Quick Action Buttons */}
@@ -619,6 +734,32 @@ export default function VolunteerGpsTrackingModule({
             </button>
           </div>
         </div>
+
+        {/* Super Admin - Universal Electoral Geography Scope Filter */}
+        {isSuper && (
+          <div className="relative z-10 mt-6 p-4 bg-slate-800/80 rounded-2xl border border-slate-700/60 shadow-lg space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-black text-slate-300 uppercase tracking-wider flex items-center gap-2">
+                <Compass className="w-4 h-4 text-blue-400 animate-spin-slow" />
+                <span>Super Admin - Universal Electoral Geography Scope Filter</span>
+              </span>
+              <button 
+                onClick={() => setSelectedGeo({})}
+                className="text-[10px] bg-slate-700/50 hover:bg-slate-700 text-slate-300 hover:text-white px-2 py-1 rounded-lg transition-colors font-bold"
+              >
+                Clear Filters
+              </button>
+            </div>
+            <ElectoralGeographySelector
+              value={selectedGeo}
+              onChange={(val) => setSelectedGeo(val || {})}
+              electionType={electionType}
+              onElectionTypeChange={setElectionType}
+              showElectionTypeSelector={true}
+              compact={true}
+            />
+          </div>
+        )}
 
         {/* Fleet KPI Metric Cards */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-6 border-t border-slate-800/80">
@@ -745,8 +886,8 @@ export default function VolunteerGpsTrackingModule({
 
           {/* Interactive D3 GPS Map Component */}
           <LiveVolunteerGpsMap
-            wards={VARANASI_WARDS_TELEMETRY}
-            booths={CRITICAL_POLLING_BOOTHS}
+            wards={dynamicWardsCoverage}
+            booths={dynamicCriticalBooths}
             volunteers={filteredVolunteers}
             selectedVolunteer={selectedVolunteer}
             selectedWard={selectedWard}
@@ -769,6 +910,9 @@ export default function VolunteerGpsTrackingModule({
             dispatchTarget={activeDispatchVector}
             liveSimulating={isSimulating}
             userLiveLocation={deviceLocation}
+            scopeTitle={currentScopeTitle}
+            isLoading={isLoadingDb}
+            error={policyError}
           />
 
           {/* Breadcrumb Playback Bar (When Volunteer Selected) */}
@@ -893,7 +1037,7 @@ export default function VolunteerGpsTrackingModule({
                     className="flex-1 p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-hidden"
                   >
                     <option value="All">All Wards</option>
-                    {VARANASI_WARDS_TELEMETRY.map(w => (
+                    {dynamicWardsCoverage.map(w => (
                       <option key={w.id} value={w.id}>{w.name}</option>
                     ))}
                   </select>
@@ -988,7 +1132,7 @@ export default function VolunteerGpsTrackingModule({
 
               {/* Critical Coldspot Cards */}
               <div className="space-y-3">
-                {CRITICAL_POLLING_BOOTHS.map(booth => (
+                {dynamicCriticalBooths.map(booth => (
                   <div
                     key={booth.id}
                     className="p-4 bg-rose-50/60 rounded-2xl border border-rose-200 space-y-2.5"
@@ -1028,7 +1172,7 @@ export default function VolunteerGpsTrackingModule({
                   Constituency Wards Coverage Tier
                 </span>
                 <div className="space-y-1.5 max-h-48 overflow-y-auto">
-                  {VARANASI_WARDS_TELEMETRY.map(ward => (
+                  {dynamicWardsCoverage.map(ward => (
                     <div
                       key={ward.id}
                       className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between text-xs"
@@ -1432,5 +1576,6 @@ export default function VolunteerGpsTrackingModule({
         </div>
       )}
     </div>
-  );
+  )
+);
 }

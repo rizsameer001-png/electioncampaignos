@@ -7,6 +7,24 @@
 
 import { MASTER_ELECTORAL_DATA } from './electoralMasterData.js';
 import { requireAuth, requirePermission, isSuperAdmin, isOwnCandidate, isOwnConstituency } from './authMiddleware.js';
+import {
+  auditMasterGeographyDatabase,
+  reconcileMasterGeographyDataset,
+  fetchGeographyList,
+  createGeographyRecord,
+  updateGeographyRecord,
+  getCsvTemplate,
+  getXlsxTemplate,
+  exportGeographyCsv,
+  exportGeographyXlsx,
+  fetchAuthoritativeGeographyMapping,
+  buildGeographyIndex,
+  resolveAndValidateGeography,
+  checkGeographyVoterDependency,
+  deleteGeographyRecord,
+  bulkDeleteGeographyRecords,
+  executeForceDeleteGeography
+} from './masterGeographyReconciliationService.js';
 
 // In-Memory Synchronized Store (Mutable clone for dynamic live session additions and fallback)
 const memoryStore = {
@@ -37,6 +55,31 @@ export function registerElectoralRoutes(app, pool) {
     }
     const res = await pool.query(sqlText, params);
     return res && res.rows ? res.rows : [];
+  };
+
+  // Dedicated audit logger for electoral master operations using security_audit_logs
+  const logElectoralAudit = async (entry) => {
+    if (!pool) return;
+    try {
+      await pool.query(
+        `INSERT INTO security_audit_logs (id, timestamp, user_id, user_email, role, action, resource, outcome, details, ip)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [
+          entry.id || `audit-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+          new Date(),
+          entry.userId || entry.user_id || 'system',
+          entry.userEmail || entry.user_email || 'admin@aielection.in',
+          entry.role || 'super_admin',
+          entry.action || 'ELECTORAL_SCHEDULE_ACTION',
+          entry.resource || 'electoral_schedule',
+          entry.outcome || 'SUCCESS',
+          typeof entry.details === 'object' ? JSON.stringify(entry.details) : String(entry.details || ''),
+          entry.ip || '127.0.0.1'
+        ]
+      );
+    } catch (e) {
+      console.warn('[ElectoralRoutes] Failed to log audit event:', e.message);
+    }
   };
 
   // =========================================================================
@@ -2158,33 +2201,315 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Bulk Delete Voters from PostgreSQL
-  app.post(['/api/electoral/voters/bulk-delete', '/api/voters/bulk-delete'], async (req, res) => {
-    try {
-      const { voterIds, ids } = req.body;
-      const targetIds = (voterIds || ids || []).map(id => parseInt(id, 10)).filter(id => !isNaN(id));
+  app.post(['/api/electoral/voters/bulk-delete', '/api/voters/bulk-delete'], requireAuth, async (req, res) => {
+    // Local helper to translate UI filters into parameterized WHERE SQL clauses exactly matching GET /api/voters
+    const buildVotersWhereClauseLocal = (user, isSuper, filters) => {
+      const whereConditions = [];
+      const queryParams = [];
 
-      if (targetIds.length === 0) {
-        return res.status(400).json({ success: false, error: 'No valid voter IDs provided for deletion.' });
+      const search = (filters.search || '').trim().toLowerCase();
+      const epicNo = (filters.epicNo || filters.epic_no || '').trim().toLowerCase();
+      const name = (filters.name || '').trim().toLowerCase();
+      const email = (filters.email || '').trim().toLowerCase();
+      const phone = (filters.phone || '').trim().toLowerCase();
+
+      const constituency = (filters.constituency || filters.constituency_name || filters.constituencyId || '').trim();
+      const district = (filters.district || filters.district_name || filters.districtId || '').trim();
+      const pc = (filters.pc || filters.parliamentary_constituency || '').trim();
+      const ac = (filters.ac || filters.assembly || filters.assembly_name || '').trim();
+      const ward = (filters.ward || '').trim();
+      const booth = (filters.booth || filters.booth_id || '').trim();
+      const statusTag = (filters.statusTag || filters.status_tag || '').trim();
+      const gender = (filters.gender || '').trim();
+      const casteCommunity = (filters.casteCommunity || filters.caste_community_tag || '').trim();
+      const interest = (filters.interest || filters.key_interest || '').trim();
+      const state = (filters.state || '').trim();
+
+      // If Candidate and no specific constituency param was given, scope to Candidate's own constituency
+      if (!isSuper && user.role === 'candidate' && (!constituency || constituency === 'All') && (!pc || pc === 'All') && (!ac || ac === 'All')) {
+        const candidateConst = user.constituencyName || 'Okhla';
+        const cleanConst = candidateConst.replace(/\s*\(PC[-\s]*\d+\)/gi, '').replace(/\s*assembly/gi, '').trim();
+        queryParams.push(`%${cleanConst.toLowerCase()}%`);
+        const cIdx = queryParams.length;
+        whereConditions.push(`(
+          LOWER(v.constituency_name) LIKE $${cIdx} OR 
+          LOWER(COALESCE(c.name, '')) LIKE $${cIdx} OR
+          LOWER(v.parliamentary_constituency) LIKE $${cIdx}
+        )`);
       }
 
-      const sql = `DELETE FROM voters WHERE id = ANY($1::int[]) RETURNING id;`;
-      const deleteRes = await safeQuery(sql, [targetIds]);
-      const deletedCount = deleteRes ? deleteRes.length : 0;
+      // Global multi-field search (EPIC, name, email, phone, booth, ward, locality)
+      if (search) {
+        queryParams.push(`%${search}%`);
+        const pIdx = queryParams.length;
+        whereConditions.push(`(
+          LOWER(v.name) LIKE $${pIdx} OR 
+          LOWER(v.epic_no) LIKE $${pIdx} OR 
+          LOWER(v.epic_card_no) LIKE $${pIdx} OR 
+          LOWER(v.email) LIKE $${pIdx} OR 
+          v.phone LIKE $${pIdx} OR 
+          LOWER(v.voter_code) LIKE $${pIdx} OR 
+          LOWER(v.ward) LIKE $${pIdx} OR 
+          LOWER(v.booth_id) LIKE $${pIdx} OR 
+          LOWER(v.locality) LIKE $${pIdx} OR
+          LOWER(v.key_demands) LIKE $${pIdx}
+        )`);
+      }
 
-      // Also clean memory store if present
-      if (memoryStore.voters) {
+      // Targeted Field Searches
+      if (epicNo) {
+        queryParams.push(`%${epicNo}%`);
+        const pIdx = queryParams.length;
+        whereConditions.push(`(LOWER(v.epic_no) LIKE $${pIdx} OR LOWER(v.epic_card_no) LIKE $${pIdx})`);
+      }
+
+      if (name) {
+        queryParams.push(`%${name}%`);
+        const pIdx = queryParams.length;
+        whereConditions.push(`LOWER(v.name) LIKE $${pIdx}`);
+      }
+
+      if (email) {
+        queryParams.push(`%${email}%`);
+        const pIdx = queryParams.length;
+        whereConditions.push(`LOWER(v.email) LIKE $${pIdx}`);
+      }
+
+      if (phone) {
+        queryParams.push(`%${phone}%`);
+        const pIdx = queryParams.length;
+        whereConditions.push(`v.phone LIKE $${pIdx}`);
+      }
+
+      // Geographic filters
+      if (state && state !== 'All') {
+        queryParams.push(state);
+        whereConditions.push(`v.state = $${queryParams.length}`);
+      }
+
+      if (district && district !== 'All') {
+        const cleanDist = district.replace(/\s*district/gi, '').trim();
+        queryParams.push(`%${cleanDist.toLowerCase()}%`);
+        const dIdx = queryParams.length;
+        whereConditions.push(`(
+          LOWER(COALESCE(v.constituency_name, '')) LIKE $${dIdx} OR
+          LOWER(COALESCE(v.parliamentary_constituency, '')) LIKE $${dIdx} OR
+          LOWER(COALESCE(v.locality, '')) LIKE $${dIdx}
+        )`);
+      }
+
+      if (constituency && constituency !== 'All') {
+        const cleanConst = constituency.replace(/\s*\(PC[-\s]*\d+\)/gi, '').replace(/\s*lok\s*sabha/gi, '').trim();
+        queryParams.push(`%${cleanConst.toLowerCase()}%`);
+        const cIdx = queryParams.length;
+        whereConditions.push(`(
+          LOWER(v.constituency_name) LIKE $${cIdx} OR 
+          LOWER(COALESCE(c.name, '')) LIKE $${cIdx} OR
+          LOWER(v.parliamentary_constituency) LIKE $${cIdx}
+        )`);
+      }
+
+      if (pc && pc !== 'All') {
+        const cleanPc = pc.replace(/\s*\(PC[-\s]*\d+\)/gi, '').replace(/\s*lok\s*sabha/gi, '').trim();
+        const pcParam = cleanPc || pc;
+        queryParams.push(`%${pcParam.toLowerCase()}%`);
+        const pIdx = queryParams.length;
+        whereConditions.push(`(
+          LOWER(v.parliamentary_constituency) LIKE $${pIdx} OR 
+          LOWER(v.constituency_name) LIKE $${pIdx} OR 
+          LOWER(COALESCE(c.constituency_mp, '')) LIKE $${pIdx} OR
+          LOWER(COALESCE(c.name, '')) LIKE $${pIdx}
+        )`);
+      }
+
+      if (ac && ac !== 'All') {
+        const acNumMatch = ac.match(/AC[-\s]*(\d+)/i) || ac.match(/\b(\d{3})\b/);
+        const acNum = acNumMatch ? acNumMatch[1] : null;
+        const cleanAc = ac.replace(/\s*\(AC[-\s]*\d+\)/gi, '').replace(/\s*assembly/gi, '').trim();
+
+        queryParams.push(`%${(cleanAc || ac).toLowerCase()}%`);
+        const aIdx = queryParams.length;
+
+        let acCond = `(LOWER(v.assembly_name) LIKE $${aIdx} OR LOWER(COALESCE(c.constituency_mla, '')) LIKE $${aIdx})`;
+        if (acNum) {
+          queryParams.push(`%${acNum}%`);
+          const anIdx = queryParams.length;
+          acCond = `(${acCond} OR LOWER(v.assembly_name) LIKE $${anIdx} OR LOWER(COALESCE(v.booth_id, '')) LIKE $${anIdx})`;
+        }
+        whereConditions.push(acCond);
+      }
+
+      if (ward && ward !== 'All') {
+        const cleanWard = ward.replace(/^Ward\s*#?\s*\d+\s*/i, '').trim();
+        const wardNumMatch = ward.match(/Ward\s*#?\s*(\d+)/i);
+        const wardNum = wardNumMatch ? parseInt(wardNumMatch[1], 10) : null;
+
+        queryParams.push(`%${ward.toLowerCase()}%`);
+        const wIdx = queryParams.length;
+        let wardCond = `(v.ward ILIKE $${wIdx})`;
+
+        if (cleanWard && cleanWard.length >= 3) {
+          queryParams.push(`%${cleanWard.toLowerCase()}%`);
+          const cwIdx = queryParams.length;
+          wardCond = `(${wardCond} OR LOWER(v.ward) LIKE $${cwIdx})`;
+        }
+        if (wardNum !== null) {
+          queryParams.push(`%Ward #${wardNum}%`);
+          const wn1 = queryParams.length;
+          queryParams.push(`%Ward #0${wardNum}%`);
+          const wn2 = queryParams.length;
+          wardCond = `(${wardCond} OR v.ward ILIKE $${wn1} OR v.ward ILIKE $${wn2})`;
+        }
+        whereConditions.push(wardCond);
+      }
+
+      if (booth && booth !== 'All') {
+        const rawBooth = booth.trim();
+        const idMatch = rawBooth.match(/([A-Za-z0-9]+(?:-[A-Za-z0-9]+)+)/);
+        const extractedId = idMatch ? idMatch[1] : null;
+
+        const numMatch = rawBooth.match(/Booth\s*#?\s*(\d+)/i) || rawBooth.match(/-B0*(\d+)/i) || rawBooth.match(/^(\d+)$/);
+        const extractedNum = numMatch ? String(parseInt(numMatch[1], 10)) : null;
+
+        queryParams.push(rawBooth);
+        const b1 = queryParams.length;
+
+        let boothConditions = [
+          `v.booth_id = $${b1}`,
+          `LOWER(v.booth_id) = LOWER($${b1})`,
+          `CAST(v.booth_number AS TEXT) = $${b1}`,
+          `STRPOS(LOWER($${b1}), LOWER(v.booth_id)) > 0`,
+          `v.booth_id ILIKE '%' || $${b1} || '%'`
+        ];
+
+        if (extractedId) {
+          queryParams.push(extractedId);
+          const b2 = queryParams.length;
+          boothConditions.push(`v.booth_id ILIKE $${b2}`);
+          boothConditions.push(`STRPOS(LOWER($${b2}), LOWER(v.booth_id)) > 0`);
+          boothConditions.push(`STRPOS(LOWER(v.booth_id), LOWER($${b2})) > 0`);
+        }
+
+        if (extractedNum) {
+          queryParams.push(extractedNum);
+          const b3 = queryParams.length;
+          boothConditions.push(`CAST(v.booth_number AS TEXT) = $${b3}`);
+          boothConditions.push(`v.booth_id ILIKE '%-B' || LPAD($${b3}, 3, '0') || '%'`);
+          boothConditions.push(`v.booth_id ILIKE '%-B' || $${b3} || '%'`);
+        }
+
+        whereConditions.push(`(${boothConditions.join(' OR ')})`);
+      }
+
+      // Categorization filters
+      if (statusTag && statusTag !== 'All') {
+        queryParams.push(statusTag);
+        whereConditions.push(`(v.status_tag = $${queryParams.length} OR v.support_likelihood = $${queryParams.length} OR v.support_status = $${queryParams.length})`);
+      }
+
+      if (gender && gender !== 'All') {
+        queryParams.push(gender);
+        whereConditions.push(`v.gender = $${queryParams.length}`);
+      }
+
+      if (casteCommunity && casteCommunity !== 'All') {
+        queryParams.push(casteCommunity);
+        whereConditions.push(`v.caste_community_tag = $${queryParams.length}`);
+      }
+
+      if (interest && interest !== 'All') {
+        queryParams.push(`%${interest}%`);
+        whereConditions.push(`CAST(v.key_interests AS TEXT) ILIKE $${queryParams.length}`);
+      }
+
+      const whereClause = whereConditions.length > 0 ? `WHERE ${whereConditions.join(' AND ')}` : '';
+      return { whereClause, queryParams };
+    };
+
+    let client = null;
+    try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
+      // Strict capability check: Candidates, Campaign Managers, and Volunteers are strictly prohibited from bulk deleting voters
+      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager' || user.role === 'volunteer' || user.role !== 'admin')) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Bulk deletion of voters is strictly prohibited for Candidates, Campaign Managers, and Volunteers. Bulk voter deletion is restricted to Super Admin.',
+          code: 'FORBIDDEN_CAPABILITY_ACCESS'
+        });
+      }
+
+      const { mode, ids, filters } = req.body || {};
+      const resolvedMode = mode || (ids && ids.length > 0 ? 'selected' : 'filtered');
+
+      let targetIds = [];
+
+      if (resolvedMode === 'selected') {
+        if (!ids || !Array.isArray(ids) || ids.length === 0) {
+          return res.status(400).json({ success: false, error: 'No voter IDs provided for selected bulk deletion.' });
+        }
+        targetIds = ids.map(id => parseInt(id, 10)).filter(id => !isNaN(id));
+      } else if (resolvedMode === 'filtered') {
+        const activeFilters = filters || {};
+        const { whereClause, queryParams } = buildVotersWhereClauseLocal(user, isSuper, activeFilters);
+
+        // Fetch matching IDs under active filters directly from PostgreSQL
+        const sql = `
+          SELECT v.id 
+          FROM voters v
+          LEFT JOIN constituencies c ON (v.constituency_id = c.id OR LOWER(v.constituency_name) = LOWER(c.name))
+          ${whereClause};
+        `;
+        const fetchRes = await pool.query(sql, queryParams);
+        targetIds = (fetchRes.rows || []).map(row => parseInt(row.id, 10)).filter(id => !isNaN(id));
+      } else {
+        return res.status(400).json({ success: false, error: `Invalid bulk delete mode "${resolvedMode}".` });
+      }
+
+      if (targetIds.length === 0) {
+        return res.json({
+          success: true,
+          deletedCount: 0,
+          message: '0 matching voter records found in database. No deletions were made.'
+        });
+      }
+
+      // Clean memory store if present
+      if (memoryStore && memoryStore.voters) {
         memoryStore.voters = memoryStore.voters.filter(v => !targetIds.includes(parseInt(v.id, 10)));
       }
 
+      // Single transaction block
+      client = await pool.connect();
+      await client.query('BEGIN');
+
+      const deleteSql = `DELETE FROM voters WHERE id = ANY($1::int[]) RETURNING id;`;
+      const deleteRes = await client.query(deleteSql, [targetIds]);
+      const deletedCount = deleteRes.rows ? deleteRes.rows.length : 0;
+
+      await client.query('COMMIT');
+
       return res.json({
         success: true,
-        message: `Successfully deleted ${deletedCount} voter(s) from PostgreSQL.`,
         deletedCount,
-        affectedRows: deletedCount
+        message: `Successfully deleted ${deletedCount} voter(s) from PostgreSQL in 1 transaction.`
       });
+
     } catch (err) {
-      console.error('Error bulk deleting voters from PostgreSQL:', err);
+      if (client) {
+        try {
+          await client.query('ROLLBACK');
+        } catch (rollbackErr) {
+          console.error('Error rolling back bulk delete transaction in electoralRoutes:', rollbackErr);
+        }
+      }
+      console.error('Error bulk deleting voters from PostgreSQL (electoralRoutes):', err);
       res.status(500).json({ success: false, error: err.message });
+    } finally {
+      if (client && typeof client.release === 'function') {
+        client.release();
+      }
     }
   });
 
@@ -2550,11 +2875,1310 @@ export function registerElectoralRoutes(app, pool) {
   // 5. CANDIDATE NOMINATIONS & ELECTION LIFECYCLE (DATABASE-FIRST)
   // =========================================================================
 
-  // Elections Master
+  // =========================================================================
+  // 5. ELECTIONS MASTER, POLLING PHASES & STATUTORY SCHEDULE (DATABASE-FIRST)
+  // =========================================================================
+
+  // 5.1 GET all Elections (Fully joined with Electoral Data Hub types, states, seat counts, and phase counts)
   app.get('/api/elections', async (req, res) => {
     try {
-      const rows = await safeQuery('SELECT * FROM elections ORDER BY election_year DESC, id ASC', [], () => memoryStore.elections);
+      const { status, electionYear, stateId, electionTypeId } = req.query;
+      let sql = `
+        SELECT 
+          e.*,
+          t.name as election_type_name,
+          t.label as election_type_label,
+          t.tier as election_type_tier,
+          t.scope as election_type_scope,
+          s.name as state_name,
+          s.state_code as state_code,
+          COALESCE((SELECT COUNT(*) FROM polling_phases p WHERE p.election_id = e.id), 0)::integer as total_phases,
+          COALESCE((SELECT COUNT(*) FROM campaign_roadmap_events ev WHERE ev.election_id = e.id), 0)::integer as total_milestones
+        FROM elections e
+        LEFT JOIN electoral_election_types t ON e.election_type_id = t.id
+        LEFT JOIN electoral_states s ON e.state_id = s.id
+        WHERE 1=1
+      `;
+      const params = [];
+      if (status && status !== 'ALL' && status !== 'all') {
+        params.push(status);
+        sql += ` AND e.status = $${params.length}`;
+      }
+      if (electionYear && electionYear !== 'ALL' && electionYear !== 'all') {
+        params.push(parseInt(electionYear, 10));
+        sql += ` AND e.election_year = $${params.length}`;
+      }
+      if (stateId && stateId !== 'ALL' && stateId !== 'all') {
+        params.push(parseInt(stateId, 10));
+        sql += ` AND e.state_id = $${params.length}`;
+      }
+      if (electionTypeId && electionTypeId !== 'ALL' && electionTypeId !== 'all') {
+        params.push(electionTypeId);
+        sql += ` AND e.election_type_id = $${params.length}`;
+      }
+      sql += ` ORDER BY e.election_year DESC, e.id ASC`;
+      const rows = await safeQuery(sql, params);
       res.json({ success: true, data: rows });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // 5.2 GET single Election by ID with its polling phases & milestones
+  app.get('/api/elections/:id', async (req, res) => {
+    try {
+      const { id } = req.params;
+      const sql = `
+        SELECT 
+          e.*,
+          t.name as election_type_name,
+          t.label as election_type_label,
+          t.tier as election_type_tier,
+          t.scope as election_type_scope,
+          s.name as state_name,
+          s.state_code as state_code
+        FROM elections e
+        LEFT JOIN electoral_election_types t ON e.election_type_id = t.id
+        LEFT JOIN electoral_states s ON e.state_id = s.id
+        WHERE e.id = $1
+      `;
+      const rows = await safeQuery(sql, [id]);
+      if (!rows.length) {
+        return res.status(404).json({ success: false, error: `Election with ID "${id}" not found.` });
+      }
+      const election = rows[0];
+
+      // Retrieve associated phases
+      const phases = await safeQuery(
+        `SELECT p.*, s.name as state_name 
+         FROM polling_phases p 
+         LEFT JOIN electoral_states s ON p.state_id = s.id 
+         WHERE p.election_id = $1 
+         ORDER BY p.phase_number ASC`,
+        [id]
+      );
+
+      // Retrieve associated milestones
+      const milestones = await safeQuery(
+        `SELECT ev.*, s.name as state_name, pc.name as pc_name, ac.name as ac_name 
+         FROM campaign_roadmap_events ev 
+         LEFT JOIN electoral_states s ON ev.state_id = s.id 
+         LEFT JOIN electoral_pcs pc ON ev.pc_id = pc.id 
+         LEFT JOIN electoral_acs ac ON ev.ac_id = ac.id 
+         WHERE ev.election_id = $1 
+         ORDER BY ev.event_date ASC, ev.event_time ASC`,
+        [id]
+      );
+
+      res.json({ 
+        success: true, 
+        data: {
+          ...election,
+          phases,
+          milestones
+        } 
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // 5.3 POST create new Election (Validated against Electoral Data Hub, persistent in PostgreSQL)
+  app.post('/api/elections', requireAuth, async (req, res) => {
+    const client = await pool.connect();
+    try {
+      if (req.user?.role !== 'super_admin' && req.user?.role !== 'admin') {
+        return res.status(403).json({ success: false, error: 'Unauthorized: Creating elections requires SUPER_ADMIN or ADMIN authority.' });
+      }
+
+      const {
+        id,
+        title,
+        election_type_id,
+        election_year,
+        state_id,
+        total_seats,
+        status,
+        nomination_start_date,
+        nomination_end_date,
+        scrutiny_date,
+        withdrawal_end_date,
+        polling_start_date,
+        polling_end_date,
+        counting_date,
+        result_declaration_date,
+        code_of_conduct_date,
+        description
+      } = req.body;
+
+      if (!title || !title.trim()) {
+        return res.status(400).json({ success: false, error: 'Election title is required.' });
+      }
+      if (!election_type_id) {
+        return res.status(400).json({ success: false, error: 'Election type is required.' });
+      }
+      if (!election_year || isNaN(parseInt(election_year, 10))) {
+        return res.status(400).json({ success: false, error: 'Valid election year is required.' });
+      }
+
+      // Verify election type exists in Universal Electoral Data Hub
+      const typeCheck = await client.query('SELECT id, name FROM electoral_election_types WHERE id = $1', [election_type_id]);
+      if (typeCheck.rows.length === 0) {
+        return res.status(400).json({ success: false, error: `Invalid election_type_id "${election_type_id}". Must exist in Universal Electoral Data Hub.` });
+      }
+
+      // Verify state exists in Universal Electoral Data Hub if provided
+      const cleanStateId = state_id ? parseInt(state_id, 10) : null;
+      if (cleanStateId) {
+        const stateCheck = await client.query('SELECT id, name FROM electoral_states WHERE id = $1', [cleanStateId]);
+        if (stateCheck.rows.length === 0) {
+          return res.status(400).json({ success: false, error: `Invalid state_id "${cleanStateId}". Must exist in Universal Electoral Data Hub.` });
+        }
+      }
+
+      // Server-side date sequence validation
+      if (nomination_start_date && nomination_end_date && nomination_end_date < nomination_start_date) {
+        return res.status(400).json({ success: false, error: 'Nomination end date cannot be earlier than nomination start date.' });
+      }
+      if (nomination_end_date && scrutiny_date && scrutiny_date < nomination_end_date) {
+        return res.status(400).json({ success: false, error: 'Scrutiny date cannot be earlier than nomination end date.' });
+      }
+      if (scrutiny_date && withdrawal_end_date && withdrawal_end_date < scrutiny_date) {
+        return res.status(400).json({ success: false, error: 'Withdrawal end date cannot be earlier than scrutiny date.' });
+      }
+      if (withdrawal_end_date && polling_start_date && polling_start_date < withdrawal_end_date) {
+        return res.status(400).json({ success: false, error: 'Polling start date cannot be earlier than withdrawal end date.' });
+      }
+      if (polling_start_date && counting_date && counting_date < polling_start_date) {
+        return res.status(400).json({ success: false, error: 'Counting date cannot be earlier than polling start date.' });
+      }
+
+      const generatedId = id && id.trim() ? id.trim() : `ELEC-${election_year}-${cleanStateId ? 'ST' + cleanStateId : 'NAT'}-${Date.now().toString().slice(-4)}`;
+
+      await client.query('BEGIN');
+
+      await client.query(`
+        INSERT INTO elections (
+          id, title, election_type_id, election_year, state_id, total_seats, status,
+          nomination_start_date, nomination_end_date, scrutiny_date, withdrawal_end_date,
+          polling_start_date, polling_end_date, counting_date, result_declaration_date,
+          code_of_conduct_date, description, created_at, updated_at
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+        )
+      `, [
+        generatedId,
+        title.trim(),
+        election_type_id,
+        parseInt(election_year, 10),
+        cleanStateId,
+        total_seats ? parseInt(total_seats, 10) : 0,
+        status || 'UNDER_PREPARATION',
+        nomination_start_date || null,
+        nomination_end_date || null,
+        scrutiny_date || null,
+        withdrawal_end_date || null,
+        polling_start_date || null,
+        polling_end_date || null,
+        counting_date || null,
+        result_declaration_date || null,
+        code_of_conduct_date || null,
+        description || null
+      ]);
+
+      await client.query('COMMIT');
+
+      // Re-read row after commit to guarantee persistence
+      const reReadRes = await pool.query(`
+        SELECT 
+          e.*,
+          t.name as election_type_name,
+          t.label as election_type_label,
+          s.name as state_name,
+          s.state_code as state_code
+        FROM elections e
+        LEFT JOIN electoral_election_types t ON e.election_type_id = t.id
+        LEFT JOIN electoral_states s ON e.state_id = s.id
+        WHERE e.id = $1
+      `, [generatedId]);
+
+      const committedElection = reReadRes.rows[0];
+
+      await logElectoralAudit({
+        userId: req.user?.id,
+        userEmail: req.user?.email,
+        role: req.user?.role,
+        action: 'CREATE_ELECTION',
+        resource: `elections/${generatedId}`,
+        outcome: 'SUCCESS',
+        details: { electionId: generatedId, title: committedElection?.title }
+      });
+
+      res.status(201).json({ success: true, data: committedElection });
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      res.status(500).json({ success: false, error: err.message });
+    } finally {
+      client.release();
+    }
+  });
+
+  // 5.4 PUT update Election
+  app.put('/api/elections/:id', requireAuth, async (req, res) => {
+    const client = await pool.connect();
+    try {
+      if (req.user?.role !== 'super_admin' && req.user?.role !== 'admin') {
+        return res.status(403).json({ success: false, error: 'Unauthorized: Modifying elections requires SUPER_ADMIN or ADMIN authority.' });
+      }
+
+      const { id } = req.params;
+      const {
+        title,
+        election_type_id,
+        election_year,
+        state_id,
+        total_seats,
+        status,
+        nomination_start_date,
+        nomination_end_date,
+        scrutiny_date,
+        withdrawal_end_date,
+        polling_start_date,
+        polling_end_date,
+        counting_date,
+        result_declaration_date,
+        code_of_conduct_date,
+        description
+      } = req.body;
+
+      const existing = await client.query('SELECT * FROM elections WHERE id = $1', [id]);
+      if (existing.rows.length === 0) {
+        return res.status(404).json({ success: false, error: `Election with ID "${id}" not found.` });
+      }
+
+      const cleanStateId = state_id !== undefined ? (state_id ? parseInt(state_id, 10) : null) : existing.rows[0].state_id;
+      if (cleanStateId) {
+        const stateCheck = await client.query('SELECT id FROM electoral_states WHERE id = $1', [cleanStateId]);
+        if (stateCheck.rows.length === 0) {
+          return res.status(400).json({ success: false, error: `Invalid state_id "${cleanStateId}". Must exist in Universal Electoral Data Hub.` });
+        }
+      }
+
+      await client.query('BEGIN');
+
+      await client.query(`
+        UPDATE elections SET
+          title = COALESCE($1, title),
+          election_type_id = COALESCE($2, election_type_id),
+          election_year = COALESCE($3, election_year),
+          state_id = $4,
+          total_seats = COALESCE($5, total_seats),
+          status = COALESCE($6, status),
+          nomination_start_date = COALESCE($7, nomination_start_date),
+          nomination_end_date = COALESCE($8, nomination_end_date),
+          scrutiny_date = COALESCE($9, scrutiny_date),
+          withdrawal_end_date = COALESCE($10, withdrawal_end_date),
+          polling_start_date = COALESCE($11, polling_start_date),
+          polling_end_date = COALESCE($12, polling_end_date),
+          counting_date = COALESCE($13, counting_date),
+          result_declaration_date = COALESCE($14, result_declaration_date),
+          code_of_conduct_date = COALESCE($15, code_of_conduct_date),
+          description = COALESCE($16, description),
+          updated_at = CURRENT_TIMESTAMP
+        WHERE id = $17
+      `, [
+        title ? title.trim() : null,
+        election_type_id || null,
+        election_year ? parseInt(election_year, 10) : null,
+        cleanStateId,
+        total_seats !== undefined ? parseInt(total_seats, 10) : null,
+        status || null,
+        nomination_start_date !== undefined ? nomination_start_date : null,
+        nomination_end_date !== undefined ? nomination_end_date : null,
+        scrutiny_date !== undefined ? scrutiny_date : null,
+        withdrawal_end_date !== undefined ? withdrawal_end_date : null,
+        polling_start_date !== undefined ? polling_start_date : null,
+        polling_end_date !== undefined ? polling_end_date : null,
+        counting_date !== undefined ? counting_date : null,
+        result_declaration_date !== undefined ? result_declaration_date : null,
+        code_of_conduct_date !== undefined ? code_of_conduct_date : null,
+        description !== undefined ? description : null,
+        id
+      ]);
+
+      await client.query('COMMIT');
+
+      // Re-read row after commit
+      const reReadRes = await pool.query(`
+        SELECT 
+          e.*,
+          t.name as election_type_name,
+          t.label as election_type_label,
+          s.name as state_name,
+          s.state_code as state_code
+        FROM elections e
+        LEFT JOIN electoral_election_types t ON e.election_type_id = t.id
+        LEFT JOIN electoral_states s ON e.state_id = s.id
+        WHERE e.id = $1
+      `, [id]);
+
+      await logElectoralAudit({
+        userId: req.user?.id,
+        userEmail: req.user?.email,
+        role: req.user?.role,
+        action: 'UPDATE_ELECTION',
+        resource: `elections/${id}`,
+        outcome: 'SUCCESS',
+        details: { electionId: id }
+      });
+
+      res.json({ success: true, data: reReadRes.rows[0] });
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      res.status(500).json({ success: false, error: err.message });
+    } finally {
+      client.release();
+    }
+  });
+
+  // 5.5 DELETE Election (SUPER_ADMIN only)
+  app.delete('/api/elections/:id', requireAuth, async (req, res) => {
+    try {
+      if (req.user?.role !== 'super_admin') {
+        return res.status(403).json({ success: false, error: 'Unauthorized: Deleting elections requires SUPER_ADMIN authority.' });
+      }
+      const { id } = req.params;
+      const resDel = await pool.query('DELETE FROM elections WHERE id = $1 RETURNING id, title', [id]);
+      if (resDel.rows.length === 0) {
+        return res.status(404).json({ success: false, error: `Election with ID "${id}" not found.` });
+      }
+
+      await logElectoralAudit({
+        userId: req.user?.id,
+        userEmail: req.user?.email,
+        role: req.user?.role,
+        action: 'DELETE_ELECTION',
+        resource: `elections/${id}`,
+        outcome: 'SUCCESS',
+        details: { electionId: id }
+      });
+
+      res.json({ success: true, message: `Election "${resDel.rows[0].title}" deleted successfully.` });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // =========================================================================
+  // 5.6 POLLING PHASE SCHEDULE (DATABASE-BACKED & CANONICAL GEOGRAPHY RESOLVED)
+  // =========================================================================
+
+  // GET all Polling Phases (supports filtering by electionId, stateId)
+  app.get('/api/electoral/phases', async (req, res) => {
+    try {
+      const { electionId, stateId } = req.query;
+      let sql = `
+        SELECT 
+          p.*,
+          e.title as election_title,
+          e.election_year as election_year,
+          e.election_type_id as election_type_id,
+          s.name as state_name,
+          s.state_code as state_code
+        FROM polling_phases p
+        LEFT JOIN elections e ON p.election_id = e.id
+        LEFT JOIN electoral_states s ON p.state_id = s.id
+        WHERE 1=1
+      `;
+      const params = [];
+      if (electionId && electionId !== 'ALL' && electionId !== 'all') {
+        params.push(electionId);
+        sql += ` AND p.election_id = $${params.length}`;
+      }
+      if (stateId && stateId !== 'ALL' && stateId !== 'all') {
+        params.push(parseInt(stateId, 10));
+        sql += ` AND p.state_id = $${params.length}`;
+      }
+      sql += ` ORDER BY p.phase_number ASC, p.poll_date ASC`;
+
+      const rows = await safeQuery(sql, params);
+
+      // Collect all assigned_pcs and assigned_acs across rows to resolve in batch
+      const allPcIds = new Set();
+      const allAcIds = new Set();
+      rows.forEach(r => {
+        if (Array.isArray(r.assigned_pcs)) {
+          r.assigned_pcs.forEach(id => allPcIds.add(parseInt(id, 10)));
+        }
+        if (Array.isArray(r.assigned_acs)) {
+          r.assigned_acs.forEach(id => allAcIds.add(parseInt(id, 10)));
+        }
+      });
+
+      let pcsMap = {};
+      if (allPcIds.size > 0) {
+        const pcRows = await safeQuery(`SELECT id, pc_code, name FROM electoral_pcs WHERE id = ANY($1)`, [[...allPcIds]]);
+        pcRows.forEach(pc => { pcsMap[pc.id] = pc; });
+      }
+
+      let acsMap = {};
+      if (allAcIds.size > 0) {
+        const acRows = await safeQuery(`SELECT id, ac_code, name, pc_id FROM electoral_acs WHERE id = ANY($1)`, [[...allAcIds]]);
+        acRows.forEach(ac => { acsMap[ac.id] = ac; });
+      }
+
+      const resolved = rows.map(r => {
+        const pcsResolved = (Array.isArray(r.assigned_pcs) ? r.assigned_pcs : [])
+          .map(id => pcsMap[id] || { id, name: `PC #${id} (Data unavailable)` });
+        const acsResolved = (Array.isArray(r.assigned_acs) ? r.assigned_acs : [])
+          .map(id => acsMap[id] || { id, name: `AC #${id} (Data unavailable)` });
+        return {
+          ...r,
+          assigned_pcs_resolved: pcsResolved,
+          assigned_acs_resolved: acsResolved
+        };
+      });
+
+      res.json({ success: true, data: resolved });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // GET single Polling Phase by ID
+  app.get('/api/electoral/phases/:id', async (req, res) => {
+    try {
+      const { id } = req.params;
+      const rows = await safeQuery(`
+        SELECT 
+          p.*,
+          e.title as election_title,
+          s.name as state_name
+        FROM polling_phases p
+        LEFT JOIN elections e ON p.election_id = e.id
+        LEFT JOIN electoral_states s ON p.state_id = s.id
+        WHERE p.id = $1
+      `, [id]);
+      if (rows.length === 0) {
+        return res.status(404).json({ success: false, error: `Phase with ID "${id}" not found.` });
+      }
+      res.json({ success: true, data: rows[0] });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST create new Polling Phase (Server validated against Universal Electoral Data Hub, committed to PostgreSQL)
+  app.post('/api/electoral/phases', requireAuth, async (req, res) => {
+    const client = await pool.connect();
+    try {
+      if (req.user?.role !== 'super_admin' && req.user?.role !== 'admin') {
+        return res.status(403).json({ success: false, error: 'Unauthorized: Creating polling phases requires SUPER_ADMIN or ADMIN authority.' });
+      }
+
+      const {
+        id,
+        election_id,
+        phase_number,
+        phase_name,
+        state_id,
+        notification_date,
+        nomination_last_date,
+        scrutiny_date,
+        withdrawal_last_date,
+        poll_date,
+        counting_date,
+        total_constituencies,
+        status,
+        assigned_pcs,
+        assigned_acs,
+        description
+      } = req.body;
+
+      if (!election_id) {
+        return res.status(400).json({ success: false, error: 'Election ID is required.' });
+      }
+      if (!phase_name || !phase_name.trim()) {
+        return res.status(400).json({ success: false, error: 'Phase name is required.' });
+      }
+      if (!poll_date) {
+        return res.status(400).json({ success: false, error: 'Poll date is required.' });
+      }
+
+      // Verify election exists in PostgreSQL
+      const elRes = await client.query('SELECT id, state_id, election_type_id FROM elections WHERE id = $1', [election_id]);
+      if (elRes.rows.length === 0) {
+        return res.status(400).json({ success: false, error: `Invalid election_id "${election_id}". Election does not exist in database.` });
+      }
+      const election = elRes.rows[0];
+
+      // Validate state_id
+      const effectiveStateId = state_id ? parseInt(state_id, 10) : election.state_id;
+      if (effectiveStateId) {
+        const stateCheck = await client.query('SELECT id FROM electoral_states WHERE id = $1', [effectiveStateId]);
+        if (stateCheck.rows.length === 0) {
+          return res.status(400).json({ success: false, error: `Invalid state_id "${effectiveStateId}". Must exist in Universal Electoral Data Hub.` });
+        }
+      }
+
+      // Validate date relationships
+      if (notification_date && nomination_last_date && nomination_last_date < notification_date) {
+        return res.status(400).json({ success: false, error: 'Nomination deadline cannot be before notification date.' });
+      }
+      if (nomination_last_date && scrutiny_date && scrutiny_date < nomination_last_date) {
+        return res.status(400).json({ success: false, error: 'Scrutiny date cannot be before nomination deadline.' });
+      }
+      if (scrutiny_date && withdrawal_last_date && withdrawal_last_date < scrutiny_date) {
+        return res.status(400).json({ success: false, error: 'Withdrawal deadline cannot be before scrutiny date.' });
+      }
+      if (withdrawal_last_date && poll_date && poll_date < withdrawal_last_date) {
+        return res.status(400).json({ success: false, error: 'Poll date cannot be before withdrawal deadline.' });
+      }
+      if (poll_date && counting_date && counting_date < poll_date) {
+        return res.status(400).json({ success: false, error: 'Counting date cannot be before poll date.' });
+      }
+
+      // Validate assigned PCs against Universal Electoral Data Hub
+      const cleanPcs = Array.isArray(assigned_pcs) ? assigned_pcs.map(Number).filter(n => !isNaN(n)) : [];
+      if (cleanPcs.length > 0) {
+        const checkPcs = await client.query('SELECT id, state_id FROM electoral_pcs WHERE id = ANY($1)', [cleanPcs]);
+        if (checkPcs.rows.length !== cleanPcs.length) {
+          return res.status(400).json({ success: false, error: 'One or more assigned PC IDs do not exist in Electoral Data Hub.' });
+        }
+        if (effectiveStateId) {
+          const invalidPc = checkPcs.rows.find(p => p.state_id !== effectiveStateId);
+          if (invalidPc) {
+            return res.status(400).json({ success: false, error: `PC ID ${invalidPc.id} does not belong to the selected State (ID: ${effectiveStateId}). Cross-geography assignment is prohibited.` });
+          }
+        }
+      }
+
+      // Validate assigned ACs against Universal Electoral Data Hub
+      const cleanAcs = Array.isArray(assigned_acs) ? assigned_acs.map(Number).filter(n => !isNaN(n)) : [];
+      if (cleanAcs.length > 0) {
+        const checkAcs = await client.query('SELECT id, state_id FROM electoral_acs WHERE id = ANY($1)', [cleanAcs]);
+        if (checkAcs.rows.length !== cleanAcs.length) {
+          return res.status(400).json({ success: false, error: 'One or more assigned AC IDs do not exist in Electoral Data Hub.' });
+        }
+        if (effectiveStateId) {
+          const invalidAc = checkAcs.rows.find(a => a.state_id !== effectiveStateId);
+          if (invalidAc) {
+            return res.status(400).json({ success: false, error: `AC ID ${invalidAc.id} does not belong to the selected State (ID: ${effectiveStateId}). Cross-geography assignment is prohibited.` });
+          }
+        }
+      }
+
+      let nextPhaseNumber = phase_number ? parseInt(phase_number, 10) : 1;
+      if (!phase_number) {
+        const maxRes = await client.query('SELECT COALESCE(MAX(phase_number), 0) + 1 as next_num FROM polling_phases WHERE election_id = $1', [election_id]);
+        nextPhaseNumber = maxRes.rows[0].next_num;
+      }
+
+      const generatedId = id && id.trim() ? id.trim() : `PHASE-${election_id}-P${nextPhaseNumber}-${Date.now().toString().slice(-4)}`;
+
+      await client.query('BEGIN');
+
+      await client.query(`
+        INSERT INTO polling_phases (
+          id, election_id, phase_number, phase_name, state_id,
+          notification_date, nomination_last_date, scrutiny_date, withdrawal_last_date,
+          poll_date, counting_date, total_constituencies, status,
+          assigned_pcs, assigned_acs, description, created_at, updated_at
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+        )
+      `, [
+        generatedId,
+        election_id,
+        nextPhaseNumber,
+        phase_name.trim(),
+        effectiveStateId,
+        notification_date || null,
+        nomination_last_date || null,
+        scrutiny_date || null,
+        withdrawal_last_date || null,
+        poll_date,
+        counting_date || null,
+        total_constituencies ? parseInt(total_constituencies, 10) : (cleanAcs.length || cleanPcs.length || 0),
+        status || 'Scheduled',
+        JSON.stringify(cleanPcs),
+        JSON.stringify(cleanAcs),
+        description || null
+      ]);
+
+      await client.query('COMMIT');
+
+      // Re-read row after commit to guarantee persistence
+      const reRead = await pool.query(`
+        SELECT 
+          p.*,
+          e.title as election_title,
+          s.name as state_name
+        FROM polling_phases p
+        LEFT JOIN elections e ON p.election_id = e.id
+        LEFT JOIN electoral_states s ON p.state_id = s.id
+        WHERE p.id = $1
+      `, [generatedId]);
+
+      await logElectoralAudit({
+        userId: req.user?.id,
+        userEmail: req.user?.email,
+        role: req.user?.role,
+        action: 'CREATE_POLLING_PHASE',
+        resource: `polling_phases/${generatedId}`,
+        outcome: 'SUCCESS',
+        details: { phaseId: generatedId, phaseName: phase_name, electionId: election_id }
+      });
+
+      res.status(201).json({ success: true, data: reRead.rows[0] });
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      res.status(500).json({ success: false, error: err.message });
+    } finally {
+      client.release();
+    }
+  });
+
+  // PUT update Polling Phase
+  app.put('/api/electoral/phases/:id', requireAuth, async (req, res) => {
+    const client = await pool.connect();
+    try {
+      if (req.user?.role !== 'super_admin' && req.user?.role !== 'admin') {
+        return res.status(403).json({ success: false, error: 'Unauthorized: Modifying polling phases requires SUPER_ADMIN or ADMIN authority.' });
+      }
+
+      const { id } = req.params;
+      const {
+        phase_name,
+        notification_date,
+        nomination_last_date,
+        scrutiny_date,
+        withdrawal_last_date,
+        poll_date,
+        counting_date,
+        total_constituencies,
+        status,
+        assigned_pcs,
+        assigned_acs,
+        description
+      } = req.body;
+
+      const existing = await client.query('SELECT * FROM polling_phases WHERE id = $1', [id]);
+      if (existing.rows.length === 0) {
+        return res.status(404).json({ success: false, error: `Phase with ID "${id}" not found.` });
+      }
+
+      await client.query('BEGIN');
+
+      await client.query(`
+        UPDATE polling_phases SET
+          phase_name = COALESCE($1, phase_name),
+          notification_date = COALESCE($2, notification_date),
+          nomination_last_date = COALESCE($3, nomination_last_date),
+          scrutiny_date = COALESCE($4, scrutiny_date),
+          withdrawal_last_date = COALESCE($5, withdrawal_last_date),
+          poll_date = COALESCE($6, poll_date),
+          counting_date = COALESCE($7, counting_date),
+          total_constituencies = COALESCE($8, total_constituencies),
+          status = COALESCE($9, status),
+          assigned_pcs = COALESCE($10, assigned_pcs),
+          assigned_acs = COALESCE($11, assigned_acs),
+          description = COALESCE($12, description),
+          updated_at = CURRENT_TIMESTAMP
+        WHERE id = $13
+      `, [
+        phase_name ? phase_name.trim() : null,
+        notification_date !== undefined ? notification_date : null,
+        nomination_last_date !== undefined ? nomination_last_date : null,
+        scrutiny_date !== undefined ? scrutiny_date : null,
+        withdrawal_last_date !== undefined ? withdrawal_last_date : null,
+        poll_date || null,
+        counting_date !== undefined ? counting_date : null,
+        total_constituencies !== undefined ? parseInt(total_constituencies, 10) : null,
+        status || null,
+        assigned_pcs ? JSON.stringify(assigned_pcs) : null,
+        assigned_acs ? JSON.stringify(assigned_acs) : null,
+        description !== undefined ? description : null,
+        id
+      ]);
+
+      await client.query('COMMIT');
+
+      // Re-read row after commit
+      const reRead = await pool.query(`
+        SELECT p.*, e.title as election_title, s.name as state_name
+        FROM polling_phases p
+        LEFT JOIN elections e ON p.election_id = e.id
+        LEFT JOIN electoral_states s ON p.state_id = s.id
+        WHERE p.id = $1
+      `, [id]);
+
+      await logElectoralAudit({
+        userId: req.user?.id,
+        userEmail: req.user?.email,
+        role: req.user?.role,
+        action: 'UPDATE_POLLING_PHASE',
+        resource: `polling_phases/${id}`,
+        outcome: 'SUCCESS',
+        details: { phaseId: id }
+      });
+
+      res.json({ success: true, data: reRead.rows[0] });
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      res.status(500).json({ success: false, error: err.message });
+    } finally {
+      client.release();
+    }
+  });
+
+  // PATCH drag/drop date changes for Polling Phase (Verified commit & re-read)
+  app.patch('/api/electoral/phases/:id/dates', requireAuth, async (req, res) => {
+    const client = await pool.connect();
+    try {
+      if (req.user?.role !== 'super_admin' && req.user?.role !== 'admin') {
+        return res.status(403).json({ success: false, error: 'Unauthorized: Modifying phase dates requires SUPER_ADMIN or ADMIN authority.' });
+      }
+
+      const { id } = req.params;
+      const {
+        poll_date,
+        notification_date,
+        nomination_last_date,
+        scrutiny_date,
+        withdrawal_last_date,
+        counting_date
+      } = req.body;
+
+      const existing = await client.query('SELECT * FROM polling_phases WHERE id = $1', [id]);
+      if (existing.rows.length === 0) {
+        return res.status(404).json({ success: false, error: `Phase with ID "${id}" not found.` });
+      }
+
+      await client.query('BEGIN');
+
+      await client.query(`
+        UPDATE polling_phases SET
+          poll_date = COALESCE($1, poll_date),
+          notification_date = COALESCE($2, notification_date),
+          nomination_last_date = COALESCE($3, nomination_last_date),
+          scrutiny_date = COALESCE($4, scrutiny_date),
+          withdrawal_last_date = COALESCE($5, withdrawal_last_date),
+          counting_date = COALESCE($6, counting_date),
+          updated_at = CURRENT_TIMESTAMP
+        WHERE id = $7
+      `, [
+        poll_date || null,
+        notification_date !== undefined ? notification_date : null,
+        nomination_last_date !== undefined ? nomination_last_date : null,
+        scrutiny_date !== undefined ? scrutiny_date : null,
+        withdrawal_last_date !== undefined ? withdrawal_last_date : null,
+        counting_date !== undefined ? counting_date : null,
+        id
+      ]);
+
+      await client.query('COMMIT');
+
+      // Re-read row after commit
+      const reRead = await pool.query(`
+        SELECT p.*, e.title as election_title, s.name as state_name
+        FROM polling_phases p
+        LEFT JOIN elections e ON p.election_id = e.id
+        LEFT JOIN electoral_states s ON p.state_id = s.id
+        WHERE p.id = $1
+      `, [id]);
+
+      await logElectoralAudit({
+        userId: req.user?.id,
+        userEmail: req.user?.email,
+        role: req.user?.role,
+        action: 'UPDATE_PHASE_DATES',
+        resource: `polling_phases/${id}`,
+        outcome: 'SUCCESS',
+        details: { phaseId: id, newPollDate: poll_date }
+      });
+
+      res.json({ success: true, data: reRead.rows[0] });
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      res.status(500).json({ success: false, error: err.message });
+    } finally {
+      client.release();
+    }
+  });
+
+  // DELETE Polling Phase
+  app.delete('/api/electoral/phases/:id', requireAuth, async (req, res) => {
+    try {
+      if (req.user?.role !== 'super_admin') {
+        return res.status(403).json({ success: false, error: 'Unauthorized: Deleting polling phases requires SUPER_ADMIN authority.' });
+      }
+      const { id } = req.params;
+      const resDel = await pool.query('DELETE FROM polling_phases WHERE id = $1 RETURNING id, phase_name', [id]);
+      if (resDel.rows.length === 0) {
+        return res.status(404).json({ success: false, error: `Phase with ID "${id}" not found.` });
+      }
+
+      await logElectoralAudit({
+        userId: req.user?.id,
+        userEmail: req.user?.email,
+        role: req.user?.role,
+        action: 'DELETE_POLLING_PHASE',
+        resource: `polling_phases/${id}`,
+        outcome: 'SUCCESS',
+        details: { phaseId: id }
+      });
+
+      res.json({ success: true, message: `Phase "${resDel.rows[0].phase_name}" deleted successfully.` });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // =========================================================================
+  // 5.7 CAMPAIGN ROADMAP & STATUTORY MILESTONES (DATABASE-BACKED VIA POSTGRESQL)
+  // =========================================================================
+
+  // GET all Roadmap Milestones & Statutory Events (joined with Electoral Data Hub geography)
+  app.get('/api/roadmap/events', async (req, res) => {
+    try {
+      const { electionId, category, phase, priority, status, search } = req.query;
+      let sql = `
+        SELECT 
+          ev.id,
+          ev.title,
+          ev.category,
+          ev.event_date as date,
+          ev.event_time as time,
+          ev.location,
+          ev.speakers,
+          ev.priority,
+          ev.status,
+          ev.phase,
+          ev.description,
+          ev.checklist,
+          ev.is_ec_mandatory as "isEcMandatory",
+          ev.election_id,
+          ev.phase_id,
+          ev.state_id,
+          ev.pc_id,
+          ev.ac_id,
+          ev.ward_id,
+          ev.candidate_id,
+          ev.created_at,
+          ev.updated_at,
+          el.title as election_title,
+          st.name as state_name,
+          pc.name as pc_name,
+          ac.name as ac_name,
+          w.name as ward_name
+        FROM campaign_roadmap_events ev
+        LEFT JOIN elections el ON ev.election_id = el.id
+        LEFT JOIN electoral_states st ON ev.state_id = st.id
+        LEFT JOIN electoral_pcs pc ON ev.pc_id = pc.id
+        LEFT JOIN electoral_acs ac ON ev.ac_id = ac.id
+        LEFT JOIN electoral_wards w ON ev.ward_id = w.id
+        WHERE 1=1
+      `;
+      const params = [];
+      if (electionId && electionId !== 'ALL' && electionId !== 'all') {
+        params.push(electionId);
+        sql += ` AND ev.election_id = $${params.length}`;
+      }
+      if (category && category !== 'ALL' && category !== 'all') {
+        params.push(category);
+        sql += ` AND ev.category = $${params.length}`;
+      }
+      if (priority && priority !== 'ALL' && priority !== 'all') {
+        params.push(priority);
+        sql += ` AND ev.priority = $${params.length}`;
+      }
+      if (status && status !== 'ALL' && status !== 'all') {
+        params.push(status);
+        sql += ` AND ev.status = $${params.length}`;
+      }
+      if (phase && phase !== 'ALL' && phase !== 'all') {
+        params.push(phase);
+        sql += ` AND ev.phase = $${params.length}`;
+      }
+      if (search && search.trim()) {
+        params.push(`%${search.trim()}%`);
+        sql += ` AND (ev.title ILIKE $${params.length} OR ev.location ILIKE $${params.length} OR ev.speakers ILIKE $${params.length} OR ev.description ILIKE $${params.length})`;
+      }
+
+      sql += ` ORDER BY ev.event_date ASC, ev.event_time ASC`;
+
+      const rows = await safeQuery(sql, params);
+      res.json({ success: true, data: rows });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST create new Roadmap Milestone / Deadline (Committed to PostgreSQL campaign_roadmap_events)
+  app.post('/api/roadmap/events', requireAuth, async (req, res) => {
+    const client = await pool.connect();
+    try {
+      const {
+        title,
+        category,
+        date,
+        time,
+        location,
+        speakers,
+        priority,
+        status,
+        phase,
+        description,
+        checklist,
+        isEcMandatory,
+        election_id,
+        phase_id,
+        state_id,
+        pc_id,
+        ac_id,
+        ward_id,
+        candidate_id
+      } = req.body;
+
+      if (!title || !title.trim()) {
+        return res.status(400).json({ success: false, error: 'Event / milestone title is required.' });
+      }
+      if (!date) {
+        return res.status(400).json({ success: false, error: 'Event date is required.' });
+      }
+
+      // Canonical geography validation
+      const cleanStateId = state_id ? parseInt(state_id, 10) : null;
+      if (cleanStateId) {
+        const sRes = await client.query('SELECT id FROM electoral_states WHERE id = $1', [cleanStateId]);
+        if (sRes.rows.length === 0) {
+          return res.status(400).json({ success: false, error: `Invalid state_id "${cleanStateId}". Must exist in Universal Electoral Data Hub.` });
+        }
+      }
+      const cleanPcId = pc_id ? parseInt(pc_id, 10) : null;
+      if (cleanPcId) {
+        const pcRes = await client.query('SELECT id, state_id FROM electoral_pcs WHERE id = $1', [cleanPcId]);
+        if (pcRes.rows.length === 0) {
+          return res.status(400).json({ success: false, error: `Invalid pc_id "${cleanPcId}". Must exist in Universal Electoral Data Hub.` });
+        }
+        if (cleanStateId && pcRes.rows[0].state_id !== cleanStateId) {
+          return res.status(400).json({ success: false, error: `PC ID ${cleanPcId} does not belong to State ID ${cleanStateId}. Invalid geography relation.` });
+        }
+      }
+      const cleanAcId = ac_id ? parseInt(ac_id, 10) : null;
+      if (cleanAcId) {
+        const acRes = await client.query('SELECT id, state_id FROM electoral_acs WHERE id = $1', [cleanAcId]);
+        if (acRes.rows.length === 0) {
+          return res.status(400).json({ success: false, error: `Invalid ac_id "${cleanAcId}". Must exist in Universal Electoral Data Hub.` });
+        }
+        if (cleanStateId && acRes.rows[0].state_id !== cleanStateId) {
+          return res.status(400).json({ success: false, error: `AC ID ${cleanAcId} does not belong to State ID ${cleanStateId}. Invalid geography relation.` });
+        }
+      }
+
+      const generatedId = `RDM-${Date.now().toString().slice(-4)}${Math.random().toString(36).substring(2, 4).toUpperCase()}`;
+
+      await client.query('BEGIN');
+
+      await client.query(`
+        INSERT INTO campaign_roadmap_events (
+          id, title, category, event_date, event_time, location, speakers,
+          priority, status, phase, description, checklist, is_ec_mandatory,
+          election_id, phase_id, state_id, pc_id, ac_id, ward_id, candidate_id,
+          created_at, updated_at
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+        )
+      `, [
+        generatedId,
+        title.trim(),
+        category || 'filing_deadline',
+        date,
+        time || '10:00',
+        location || '',
+        speakers || '',
+        priority || 'Critical',
+        status || 'Upcoming',
+        phase || 'Phase 1: Legal & Nominations',
+        description || '',
+        JSON.stringify(Array.isArray(checklist) ? checklist : []),
+        !!isEcMandatory,
+        election_id || 'ELEC-2026-UP-AE',
+        phase_id || null,
+        cleanStateId,
+        cleanPcId,
+        cleanAcId,
+        ward_id ? parseInt(ward_id, 10) : null,
+        candidate_id || null
+      ]);
+
+      await client.query('COMMIT');
+
+      // Re-read row after commit to guarantee persistence
+      const reRead = await pool.query(`
+        SELECT 
+          ev.id, ev.title, ev.category, ev.event_date as date, ev.event_time as time,
+          ev.location, ev.speakers, ev.priority, ev.status, ev.phase, ev.description,
+          ev.checklist, ev.is_ec_mandatory as "isEcMandatory", ev.election_id, ev.phase_id,
+          ev.state_id, ev.pc_id, ev.ac_id, ev.ward_id, ev.candidate_id, ev.created_at, ev.updated_at,
+          st.name as state_name, pc.name as pc_name, ac.name as ac_name
+        FROM campaign_roadmap_events ev
+        LEFT JOIN electoral_states st ON ev.state_id = st.id
+        LEFT JOIN electoral_pcs pc ON ev.pc_id = pc.id
+        LEFT JOIN electoral_acs ac ON ev.ac_id = ac.id
+        WHERE ev.id = $1
+      `, [generatedId]);
+
+      await logElectoralAudit({
+        userId: req.user?.id,
+        userEmail: req.user?.email,
+        role: req.user?.role,
+        action: 'CREATE_ROADMAP_EVENT',
+        resource: `campaign_roadmap_events/${generatedId}`,
+        outcome: 'SUCCESS',
+        details: { eventId: generatedId, title: title.trim(), date }
+      });
+
+      res.status(201).json({ success: true, data: reRead.rows[0] });
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      res.status(500).json({ success: false, error: err.message });
+    } finally {
+      client.release();
+    }
+  });
+
+  // PUT update entire Roadmap Event
+  app.put('/api/roadmap/events/:id', requireAuth, async (req, res) => {
+    const client = await pool.connect();
+    try {
+      const { id } = req.params;
+      const {
+        title,
+        category,
+        date,
+        time,
+        location,
+        speakers,
+        priority,
+        status,
+        phase,
+        description,
+        checklist,
+        isEcMandatory,
+        election_id,
+        phase_id,
+        state_id,
+        pc_id,
+        ac_id
+      } = req.body;
+
+      const existing = await client.query('SELECT * FROM campaign_roadmap_events WHERE id = $1', [id]);
+      if (existing.rows.length === 0) {
+        return res.status(404).json({ success: false, error: `Event with ID "${id}" not found.` });
+      }
+
+      await client.query('BEGIN');
+
+      await client.query(`
+        UPDATE campaign_roadmap_events SET
+          title = COALESCE($1, title),
+          category = COALESCE($2, category),
+          event_date = COALESCE($3, event_date),
+          event_time = COALESCE($4, event_time),
+          location = COALESCE($5, location),
+          speakers = COALESCE($6, speakers),
+          priority = COALESCE($7, priority),
+          status = COALESCE($8, status),
+          phase = COALESCE($9, phase),
+          description = COALESCE($10, description),
+          checklist = COALESCE($11, checklist),
+          is_ec_mandatory = COALESCE($12, is_ec_mandatory),
+          election_id = COALESCE($13, election_id),
+          phase_id = COALESCE($14, phase_id),
+          state_id = COALESCE($15, state_id),
+          pc_id = COALESCE($16, pc_id),
+          ac_id = COALESCE($17, ac_id),
+          updated_at = CURRENT_TIMESTAMP
+        WHERE id = $18
+      `, [
+        title ? title.trim() : null,
+        category || null,
+        date || null,
+        time || null,
+        location !== undefined ? location : null,
+        speakers !== undefined ? speakers : null,
+        priority || null,
+        status || null,
+        phase || null,
+        description !== undefined ? description : null,
+        checklist ? JSON.stringify(checklist) : null,
+        isEcMandatory !== undefined ? !!isEcMandatory : null,
+        election_id || null,
+        phase_id || null,
+        state_id ? parseInt(state_id, 10) : null,
+        pc_id ? parseInt(pc_id, 10) : null,
+        ac_id ? parseInt(ac_id, 10) : null,
+        id
+      ]);
+
+      await client.query('COMMIT');
+
+      // Re-read row after commit
+      const reRead = await pool.query(`
+        SELECT 
+          ev.id, ev.title, ev.category, ev.event_date as date, ev.event_time as time,
+          ev.location, ev.speakers, ev.priority, ev.status, ev.phase, ev.description,
+          ev.checklist, ev.is_ec_mandatory as "isEcMandatory", ev.election_id, ev.phase_id,
+          ev.state_id, ev.pc_id, ev.ac_id, ev.ward_id, ev.candidate_id, ev.created_at, ev.updated_at,
+          st.name as state_name, pc.name as pc_name, ac.name as ac_name
+        FROM campaign_roadmap_events ev
+        LEFT JOIN electoral_states st ON ev.state_id = st.id
+        LEFT JOIN electoral_pcs pc ON ev.pc_id = pc.id
+        LEFT JOIN electoral_acs ac ON ev.ac_id = ac.id
+        WHERE ev.id = $1
+      `, [id]);
+
+      await logElectoralAudit({
+        userId: req.user?.id,
+        userEmail: req.user?.email,
+        role: req.user?.role,
+        action: 'UPDATE_ROADMAP_EVENT',
+        resource: `campaign_roadmap_events/${id}`,
+        outcome: 'SUCCESS',
+        details: { eventId: id }
+      });
+
+      res.json({ success: true, data: reRead.rows[0] });
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      res.status(500).json({ success: false, error: err.message });
+    } finally {
+      client.release();
+    }
+  });
+
+  // PATCH drag/drop date update persistence for Roadmap Milestone
+  app.patch('/api/roadmap/events/:id/date', requireAuth, async (req, res) => {
+    const client = await pool.connect();
+    try {
+      const { id } = req.params;
+      const { date, time } = req.body;
+
+      if (!date) {
+        return res.status(400).json({ success: false, error: 'Target date is required for drag/drop reschedule.' });
+      }
+
+      const existing = await client.query('SELECT * FROM campaign_roadmap_events WHERE id = $1', [id]);
+      if (existing.rows.length === 0) {
+        return res.status(404).json({ success: false, error: `Event with ID "${id}" not found.` });
+      }
+
+      await client.query('BEGIN');
+
+      await client.query(`
+        UPDATE campaign_roadmap_events 
+        SET 
+          event_date = $1,
+          event_time = COALESCE($2, event_time),
+          updated_at = CURRENT_TIMESTAMP
+        WHERE id = $3
+      `, [date, time || null, id]);
+
+      await client.query('COMMIT');
+
+      // Re-read row after commit to guarantee persistence
+      const reRead = await pool.query(`
+        SELECT 
+          ev.id, ev.title, ev.category, ev.event_date as date, ev.event_time as time,
+          ev.location, ev.speakers, ev.priority, ev.status, ev.phase, ev.description,
+          ev.checklist, ev.is_ec_mandatory as "isEcMandatory", ev.election_id, ev.phase_id,
+          ev.state_id, ev.pc_id, ev.ac_id, ev.ward_id, ev.candidate_id, ev.created_at, ev.updated_at,
+          st.name as state_name, pc.name as pc_name, ac.name as ac_name
+        FROM campaign_roadmap_events ev
+        LEFT JOIN electoral_states st ON ev.state_id = st.id
+        LEFT JOIN electoral_pcs pc ON ev.pc_id = pc.id
+        LEFT JOIN electoral_acs ac ON ev.ac_id = ac.id
+        WHERE ev.id = $1
+      `, [id]);
+
+      await logElectoralAudit({
+        userId: req.user?.id,
+        userEmail: req.user?.email,
+        role: req.user?.role,
+        action: 'RESCHEDULE_ROADMAP_EVENT',
+        resource: `campaign_roadmap_events/${id}`,
+        outcome: 'SUCCESS',
+        details: { eventId: id, oldDate: existing.rows[0].event_date, newDate: date }
+      });
+
+      res.json({ success: true, data: reRead.rows[0] });
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      res.status(500).json({ success: false, error: err.message });
+    } finally {
+      client.release();
+    }
+  });
+
+  // PATCH toggle milestone status in PostgreSQL
+  app.patch('/api/roadmap/events/:id/status', requireAuth, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const existing = await pool.query('SELECT * FROM campaign_roadmap_events WHERE id = $1', [id]);
+      if (existing.rows.length === 0) {
+        return res.status(404).json({ success: false, error: `Event with ID "${id}" not found.` });
+      }
+
+      const currentStatus = existing.rows[0].status;
+      const nextStatus = currentStatus === 'Completed' ? 'Upcoming' : 'Completed';
+
+      await pool.query(
+        'UPDATE campaign_roadmap_events SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+        [nextStatus, id]
+      );
+
+      const reRead = await pool.query(`
+        SELECT 
+          ev.id, ev.title, ev.category, ev.event_date as date, ev.event_time as time,
+          ev.location, ev.speakers, ev.priority, ev.status, ev.phase, ev.description,
+          ev.checklist, ev.is_ec_mandatory as "isEcMandatory", ev.election_id, ev.phase_id,
+          ev.state_id, ev.pc_id, ev.ac_id, ev.ward_id, ev.candidate_id, ev.created_at, ev.updated_at,
+          st.name as state_name, pc.name as pc_name, ac.name as ac_name
+        FROM campaign_roadmap_events ev
+        LEFT JOIN electoral_states st ON ev.state_id = st.id
+        LEFT JOIN electoral_pcs pc ON ev.pc_id = pc.id
+        LEFT JOIN electoral_acs ac ON ev.ac_id = ac.id
+        WHERE ev.id = $1
+      `, [id]);
+
+      res.json({ success: true, data: reRead.rows[0] });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // DELETE Roadmap Event
+  app.delete('/api/roadmap/events/:id', requireAuth, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const resDel = await pool.query('DELETE FROM campaign_roadmap_events WHERE id = $1 RETURNING id, title', [id]);
+      if (resDel.rows.length === 0) {
+        return res.status(404).json({ success: false, error: `Event with ID "${id}" not found.` });
+      }
+
+      await logElectoralAudit({
+        userId: req.user?.id,
+        userEmail: req.user?.email,
+        role: req.user?.role,
+        action: 'DELETE_ROADMAP_EVENT',
+        resource: `campaign_roadmap_events/${id}`,
+        outcome: 'SUCCESS',
+        details: { eventId: id, title: resDel.rows[0].title }
+      });
+
+      res.json({ success: true, message: `Roadmap milestone "${resDel.rows[0].title}" deleted successfully.` });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
@@ -2878,6 +4502,540 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // =========================================================================
+  // 5B. SAFE MASTER GEOGRAPHY RECONCILIATION & EDIT ENGINE
+  // =========================================================================
+
+  // Read-only pre-import audit of master geography database state
+  app.get('/api/electoral/master-reconciliation/audit', async (req, res) => {
+    try {
+      const auditResult = await auditMasterGeographyDatabase(pool);
+      res.json({ success: true, data: auditResult });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Reconcile uploaded master dataset (supports dryRun=true preview & transactional commit)
+  app.post('/api/electoral/master-reconciliation/reconcile', async (req, res) => {
+    try {
+      const payload = req.body || {};
+      const dryRun = req.query.dryRun !== 'false' && req.body.dryRun !== false;
+      const user = req.user || { id: 'super_admin_api', email: 'admin@eci-campaign-os.gov.in', role: 'super_admin' };
+      const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+
+      const result = await reconcileMasterGeographyDataset(pool, payload, {
+        dryRun,
+        user,
+        ip: actorIp,
+        batchId: req.body.batchId
+      });
+
+      res.json({ success: true, data: result });
+    } catch (err) {
+      res.status(400).json({
+        success: false,
+        error: err.message,
+        status: 'IMPORT_BLOCKED'
+      });
+    }
+  });
+
+  // Master CSV Import Endpoint (supports CSV text or records, dry-run by default, explicit confirmation)
+  app.post('/api/electoral/master-reconciliation/import', async (req, res) => {
+    try {
+      const payload = req.body || {};
+      const dryRun = req.query.dryRun !== 'false' && req.body.dryRun !== false && req.body.confirm !== true;
+      const user = req.user || { id: 'super_admin_api', email: 'admin@eci-campaign-os.gov.in', role: 'super_admin' };
+      const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+
+      const result = await reconcileMasterGeographyDataset(pool, payload, {
+        dryRun,
+        user,
+        ip: actorIp,
+        batchId: req.body.batchId
+      });
+
+      res.json({
+        success: true,
+        dryRun: result.dryRun,
+        insertCount: result.insertCount,
+        updateCount: result.updateCount,
+        deleteCount: 0,
+        conflictCount: result.conflictCount,
+        invalidCount: result.invalidCount,
+        unmappedParentCount: result.unmappedParentCount,
+        crossStateMismatchCount: result.crossStateMismatchCount,
+        alreadyMatchedCount: result.alreadyMatchedCount,
+        protectedTableMutations: 0,
+        records: result.records,
+        summary: result.summary,
+        proposedChanges: result.proposedChanges,
+        postVerification: result.postVerification,
+        data: result
+      });
+    } catch (err) {
+      res.status(400).json({
+        success: false,
+        status: 'IMPORT_BLOCKED',
+        error: err.message
+      });
+    }
+  });
+
+  // Download official CSV or XLSX template derived directly from PostgreSQL schema
+  app.get('/api/electoral/master-reconciliation/templates/:level', (req, res) => {
+    try {
+      const level = req.params.level;
+      const format = String(req.query.format || 'csv').toLowerCase();
+
+      if (format === 'xlsx' || format === 'excel') {
+        const buffer = getXlsxTemplate(level);
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', `attachment; filename="electoral_template_${level}.xlsx"`);
+        res.send(buffer);
+      } else {
+        const template = getCsvTemplate(level);
+        res.setHeader('Content-Type', 'text/csv');
+        res.setHeader('Content-Disposition', `attachment; filename="electoral_template_${level}.csv"`);
+        res.send(template);
+      }
+    } catch (err) {
+      res.status(400).json({ success: false, error: err.message });
+    }
+  });
+
+  // Export PostgreSQL master geography records as CSV or XLSX with canonical geography fields
+  app.get('/api/electoral/master-reconciliation/export/:level', async (req, res) => {
+    try {
+      const level = req.params.level;
+      const format = String(req.query.format || 'csv').toLowerCase();
+      const filters = {
+        stateId: req.query.stateId || req.query.state_id,
+        districtId: req.query.districtId || req.query.district_id,
+        pcId: req.query.pcId || req.query.pc_id,
+        search: req.query.search
+      };
+
+      if (format === 'xlsx' || format === 'excel') {
+        const xlsxBuffer = await exportGeographyXlsx(pool, level, filters);
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', `attachment; filename="electoral_export_${level}_${new Date().toISOString().slice(0, 10)}.xlsx"`);
+        res.send(xlsxBuffer);
+      } else {
+        const csvData = await exportGeographyCsv(pool, level, filters);
+        res.setHeader('Content-Type', 'text/csv');
+        res.setHeader('Content-Disposition', `attachment; filename="electoral_export_${level}_${new Date().toISOString().slice(0, 10)}.csv"`);
+        res.send(csvData);
+      }
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Authoritative Geography Mapping Endpoint (PostgreSQL-backed Single Source of Truth)
+  // Exposes canonical IDs: State (state_id) -> District (district_id) -> PC (pc_id) -> AC (ac_id)
+  app.get(['/api/electoral/master-reconciliation/mapping', '/api/electoral/mapping'], async (req, res) => {
+    try {
+      const mapping = await fetchAuthoritativeGeographyMapping(pool);
+      res.json(mapping);
+    } catch (err) {
+      console.error('Failed to fetch authoritative geography mapping:', err);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Dedicated Pre-Commit Geography Validation Endpoint
+  app.post('/api/electoral/master-reconciliation/validate-geography', async (req, res) => {
+    try {
+      const records = req.body.records || (req.body.record ? [req.body.record] : []);
+      if (!Array.isArray(records)) {
+        return res.status(400).json({ success: false, error: 'records array is required' });
+      }
+
+      const mapping = await fetchAuthoritativeGeographyMapping(pool);
+      const index = buildGeographyIndex(mapping);
+
+      const results = records.map((r, idx) => ({
+        index: idx,
+        record: r,
+        ...resolveAndValidateGeography(r, index)
+      }));
+
+      const validCount = results.filter(r => r.isValid).length;
+      const invalidCount = results.filter(r => !r.isValid && !r.isAmbiguous).length;
+      const ambiguousCount = results.filter(r => r.isAmbiguous).length;
+
+      res.json({
+        success: true,
+        summary: {
+          total: records.length,
+          valid: validCount,
+          invalid: invalidCount,
+          ambiguous: ambiguousCount,
+          allValid: invalidCount === 0 && ambiguousCount === 0
+        },
+        results
+      });
+    } catch (err) {
+      console.error('Failed to validate geography:', err);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // List States
+  app.get('/api/electoral/master-reconciliation/states', async (req, res) => {
+    try {
+      const page = req.query.page ? parseInt(req.query.page, 10) : 1;
+      const limit = req.query.limit ? parseInt(req.query.limit, 10) : 25;
+      const paginate = req.query.paginate !== 'false';
+      const result = await fetchGeographyList(pool, 'states', {
+        search: req.query.search,
+        page,
+        limit,
+        paginate
+      });
+      if (result && result.rows !== undefined) {
+        res.json({
+          success: true,
+          count: result.rows.length,
+          data: result.rows,
+          pagination: result.pagination
+        });
+      } else {
+        res.json({ success: true, count: result.length, data: result });
+      }
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Add State
+  app.post('/api/electoral/master-reconciliation/states', async (req, res) => {
+    try {
+      const user = req.user || { id: 'super_admin_ui', email: 'admin@eci-campaign-os.gov.in', role: 'super_admin' };
+      const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+      const record = await createGeographyRecord(pool, 'states', req.body, user, actorIp);
+      res.json({ success: true, message: 'State created successfully', data: record });
+    } catch (err) {
+      res.status(400).json({ success: false, error: err.message });
+    }
+  });
+
+  // Edit State
+  app.put('/api/electoral/master-reconciliation/states/:id', async (req, res) => {
+    try {
+      const user = req.user || { id: 'super_admin_ui', email: 'admin@eci-campaign-os.gov.in', role: 'super_admin' };
+      const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+      const record = await updateGeographyRecord(pool, 'states', req.params.id, req.body, user, actorIp);
+      res.json({ success: true, message: 'State updated successfully', data: record });
+    } catch (err) {
+      res.status(400).json({ success: false, error: err.message });
+    }
+  });
+
+  // List Districts
+  app.get('/api/electoral/master-reconciliation/districts', async (req, res) => {
+    try {
+      const page = req.query.page ? parseInt(req.query.page, 10) : 1;
+      const limit = req.query.limit ? parseInt(req.query.limit, 10) : 25;
+      const paginate = req.query.paginate !== 'false';
+      const result = await fetchGeographyList(pool, 'districts', {
+        stateId: req.query.stateId || req.query.state_id,
+        search: req.query.search,
+        page,
+        limit,
+        paginate
+      });
+      if (result && result.rows !== undefined) {
+        res.json({
+          success: true,
+          count: result.rows.length,
+          data: result.rows,
+          pagination: result.pagination
+        });
+      } else {
+        res.json({ success: true, count: result.length, data: result });
+      }
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Add District
+  app.post('/api/electoral/master-reconciliation/districts', async (req, res) => {
+    try {
+      const user = req.user || { id: 'super_admin_ui', email: 'admin@eci-campaign-os.gov.in', role: 'super_admin' };
+      const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+      const record = await createGeographyRecord(pool, 'districts', req.body, user, actorIp);
+      res.json({ success: true, message: 'District created successfully', data: record });
+    } catch (err) {
+      res.status(400).json({ success: false, error: err.message });
+    }
+  });
+
+  // Edit District
+  app.put('/api/electoral/master-reconciliation/districts/:id', async (req, res) => {
+    try {
+      const user = req.user || { id: 'super_admin_ui', email: 'admin@eci-campaign-os.gov.in', role: 'super_admin' };
+      const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+      const record = await updateGeographyRecord(pool, 'districts', req.params.id, req.body, user, actorIp);
+      res.json({ success: true, message: 'District updated successfully', data: record });
+    } catch (err) {
+      res.status(400).json({ success: false, error: err.message });
+    }
+  });
+
+  // List PCs
+  app.get('/api/electoral/master-reconciliation/pcs', async (req, res) => {
+    try {
+      const page = req.query.page ? parseInt(req.query.page, 10) : 1;
+      const limit = req.query.limit ? parseInt(req.query.limit, 10) : 25;
+      const paginate = req.query.paginate !== 'false';
+      const result = await fetchGeographyList(pool, 'pcs', {
+        stateId: req.query.stateId || req.query.state_id,
+        search: req.query.search,
+        page,
+        limit,
+        paginate
+      });
+      if (result && result.rows !== undefined) {
+        res.json({
+          success: true,
+          count: result.rows.length,
+          data: result.rows,
+          pagination: result.pagination
+        });
+      } else {
+        res.json({ success: true, count: result.length, data: result });
+      }
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Add PC
+  app.post('/api/electoral/master-reconciliation/pcs', async (req, res) => {
+    try {
+      const user = req.user || { id: 'super_admin_ui', email: 'admin@eci-campaign-os.gov.in', role: 'super_admin' };
+      const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+      const record = await createGeographyRecord(pool, 'pcs', req.body, user, actorIp);
+      res.json({ success: true, message: 'Parliamentary Constituency created successfully', data: record });
+    } catch (err) {
+      res.status(400).json({ success: false, error: err.message });
+    }
+  });
+
+  // Edit PC
+  app.put('/api/electoral/master-reconciliation/pcs/:id', async (req, res) => {
+    try {
+      const user = req.user || { id: 'super_admin_ui', email: 'admin@eci-campaign-os.gov.in', role: 'super_admin' };
+      const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+      const record = await updateGeographyRecord(pool, 'pcs', req.params.id, req.body, user, actorIp);
+      res.json({ success: true, message: 'Parliamentary Constituency updated successfully', data: record });
+    } catch (err) {
+      res.status(400).json({ success: false, error: err.message });
+    }
+  });
+
+  // List ACs
+  app.get('/api/electoral/master-reconciliation/acs', async (req, res) => {
+    try {
+      const page = req.query.page ? parseInt(req.query.page, 10) : 1;
+      const limit = req.query.limit ? parseInt(req.query.limit, 10) : 25;
+      const paginate = req.query.paginate !== 'false';
+      const result = await fetchGeographyList(pool, 'acs', {
+        stateId: req.query.stateId || req.query.state_id,
+        districtId: req.query.districtId || req.query.district_id,
+        pcId: req.query.pcId || req.query.pc_id,
+        search: req.query.search,
+        page,
+        limit,
+        paginate
+      });
+      if (result && result.rows !== undefined) {
+        res.json({
+          success: true,
+          count: result.rows.length,
+          data: result.rows,
+          pagination: result.pagination
+        });
+      } else {
+        res.json({ success: true, count: result.length, data: result });
+      }
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Add AC
+  app.post('/api/electoral/master-reconciliation/acs', async (req, res) => {
+    try {
+      const user = req.user || { id: 'super_admin_ui', email: 'admin@eci-campaign-os.gov.in', role: 'super_admin' };
+      const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+      const record = await createGeographyRecord(pool, 'acs', req.body, user, actorIp);
+      res.json({ success: true, message: 'Assembly Constituency created successfully', data: record });
+    } catch (err) {
+      res.status(400).json({ success: false, error: err.message });
+    }
+  });
+
+  // Edit AC
+  app.put('/api/electoral/master-reconciliation/acs/:id', async (req, res) => {
+    try {
+      const user = req.user || { id: 'super_admin_ui', email: 'admin@eci-campaign-os.gov.in', role: 'super_admin' };
+      const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+      const record = await updateGeographyRecord(pool, 'acs', req.params.id, req.body, user, actorIp);
+      res.json({ success: true, message: 'Assembly Constituency updated successfully', data: record });
+    } catch (err) {
+      res.status(400).json({ success: false, error: err.message });
+    }
+  });
+
+  // Check Dependency Preflight API
+  app.get('/api/electoral/master-reconciliation/check-dependency', async (req, res) => {
+    try {
+      const level = req.query.level;
+      const id = req.query.id;
+      if (!level || !id) {
+        return res.status(400).json({ success: false, error: 'level and id query parameters are required' });
+      }
+      const dep = await checkGeographyVoterDependency(pool, level, id);
+      res.json({ success: true, ...dep });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Delete State
+  app.delete('/api/electoral/master-reconciliation/states/:id', async (req, res) => {
+    try {
+      const user = req.user || { id: 'super_admin_ui', role: 'super_admin' };
+      const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+      const result = await deleteGeographyRecord(pool, 'states', req.params.id, user, actorIp);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ success: false, blocked: err.blocked || false, error: err.message, voterCount: err.voterCount, hierarchy: err.hierarchy, entityName: err.entityName });
+    }
+  });
+
+  // Delete District
+  app.delete('/api/electoral/master-reconciliation/districts/:id', async (req, res) => {
+    try {
+      const user = req.user || { id: 'super_admin_ui', role: 'super_admin' };
+      const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+      const result = await deleteGeographyRecord(pool, 'districts', req.params.id, user, actorIp);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ success: false, blocked: err.blocked || false, error: err.message, voterCount: err.voterCount, hierarchy: err.hierarchy, entityName: err.entityName });
+    }
+  });
+
+  // Delete PC
+  app.delete('/api/electoral/master-reconciliation/pcs/:id', async (req, res) => {
+    try {
+      const user = req.user || { id: 'super_admin_ui', role: 'super_admin' };
+      const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+      const result = await deleteGeographyRecord(pool, 'pcs', req.params.id, user, actorIp);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ success: false, blocked: err.blocked || false, error: err.message, voterCount: err.voterCount, hierarchy: err.hierarchy, entityName: err.entityName });
+    }
+  });
+
+  // Delete AC
+  app.delete('/api/electoral/master-reconciliation/acs/:id', async (req, res) => {
+    try {
+      const user = req.user || { id: 'super_admin_ui', role: 'super_admin' };
+      const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+      const result = await deleteGeographyRecord(pool, 'acs', req.params.id, user, actorIp);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ success: false, blocked: err.blocked || false, error: err.message, voterCount: err.voterCount, hierarchy: err.hierarchy, entityName: err.entityName });
+    }
+  });
+
+  // Delete Ward
+  app.delete('/api/electoral/master-reconciliation/wards/:id', async (req, res) => {
+    try {
+      const user = req.user || { id: 'super_admin_ui', role: 'super_admin' };
+      const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+      const result = await deleteGeographyRecord(pool, 'wards', req.params.id, user, actorIp);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ success: false, blocked: err.blocked || false, error: err.message, voterCount: err.voterCount, hierarchy: err.hierarchy, entityName: err.entityName });
+    }
+  });
+
+  // Delete Booth
+  app.delete('/api/electoral/master-reconciliation/booths/:id', async (req, res) => {
+    try {
+      const user = req.user || { id: 'super_admin_ui', role: 'super_admin' };
+      const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+      const result = await deleteGeographyRecord(pool, 'booths', req.params.id, user, actorIp);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ success: false, blocked: err.blocked || false, error: err.message, voterCount: err.voterCount, hierarchy: err.hierarchy, entityName: err.entityName });
+    }
+  });
+
+  // Generic Level Delete
+  app.delete('/api/electoral/master-reconciliation/:level/:id', async (req, res) => {
+    try {
+      const user = req.user || { id: 'super_admin_ui', role: 'super_admin' };
+      const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+      const result = await deleteGeographyRecord(pool, req.params.level, req.params.id, user, actorIp);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ success: false, blocked: err.blocked || false, error: err.message, voterCount: err.voterCount, hierarchy: err.hierarchy, entityName: err.entityName });
+    }
+  });
+
+  // Bulk Delete
+  app.post('/api/electoral/master-reconciliation/bulk-delete', async (req, res) => {
+    try {
+      const level = req.body.level || req.body.entity;
+      const ids = req.body.ids || req.body.records;
+      const user = req.user || { id: 'super_admin_ui', role: 'super_admin' };
+      const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+      const result = await bulkDeleteGeographyRecords(pool, level, ids, user, actorIp);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({
+        success: false,
+        blocked: err.blocked || false,
+        error: err.message,
+        blockedCount: err.blockedCount,
+        totalVoters: err.totalVoters,
+        blockedDetails: err.blockedDetails
+      });
+    }
+  });
+
+  // Force Delete (Single, Selected, Filtered)
+  app.post('/api/electoral/master-reconciliation/force-delete', async (req, res) => {
+    try {
+      const { level, mode, ids, filters, preflightOnly } = req.body;
+      if (!level || !mode) {
+        return res.status(400).json({ success: false, error: 'level and mode are required' });
+      }
+      const user = req.user || { id: 'super_admin_ui', email: 'admin@eci-campaign-os.gov.in', role: 'super_admin' };
+      const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+
+      const result = await executeForceDeleteGeography(
+        pool,
+        { level, mode, ids, filters, preflightOnly },
+        user,
+        actorIp
+      );
+
+      res.json(result);
+    } catch (err) {
+      console.error('[Force Delete Endpoint Error]:', err.message);
+      res.status(400).json({ success: false, error: err.message });
+    }
+  });
+
+  // =========================================================================
   // 6. UNIVERSAL IMPORT STAGING & BULK SQL INGESTION ENGINE
   // =========================================================================
 
@@ -2895,6 +5053,55 @@ export function registerElectoralRoutes(app, pool) {
       let updatedCount = 0;
       let skippedCount = 0;
       const entityType = String(entity).toLowerCase().trim();
+
+      // 1. Authoritative Geography Pre-Validation against Master Geography (Single Source of Truth)
+      const geoMapping = await fetchAuthoritativeGeographyMapping(pool);
+      const geoIndex = buildGeographyIndex(geoMapping);
+
+      const geographyValidationErrors = [];
+      const preprocessedRecords = [];
+
+      for (let idx = 0; idx < records.length; idx++) {
+        const row = records[idx];
+        const hasGeoFields = Boolean(
+          row.state_id || row.state_name || row.state ||
+          row.district_id || row.district_name || row.district ||
+          row.pc_id || row.pc_name || row.pc || row.parliamentary_constituency || row.constituency_name ||
+          row.ac_id || row.ac_name || row.ac || row.assembly_name || row.ac_code || row.ac_number
+        );
+
+        if (entityType === 'managers' && !hasGeoFields) {
+          preprocessedRecords.push({ row, geo: null });
+          continue;
+        }
+
+        const isAcImport = entityType === 'acs' || entityType === 'assembly_constituencies' || entityType === 'assembly';
+        const geoCheck = resolveAndValidateGeography(row, geoIndex, { isAcImport });
+        if (!geoCheck.isValid) {
+          geographyValidationErrors.push({
+            rowNumber: idx + 1,
+            record: row,
+            error: geoCheck.error,
+            isAmbiguous: geoCheck.isAmbiguous
+          });
+        } else {
+          preprocessedRecords.push({ row, geo: geoCheck.canonical });
+        }
+      }
+
+      if (geographyValidationErrors.length > 0) {
+        if (client) {
+          await client.query('ROLLBACK').catch(() => {});
+          client.release();
+        }
+        return res.status(400).json({
+          success: false,
+          error: `Geography validation failed for ${geographyValidationErrors.length} record(s): ${geographyValidationErrors[0].error}`,
+          totalRecords: records.length,
+          invalidCount: geographyValidationErrors.length,
+          errors: geographyValidationErrors.slice(0, 10)
+        });
+      }
 
       if (pool) {
         try {
@@ -2915,42 +5122,15 @@ export function registerElectoralRoutes(app, pool) {
       };
 
       if (entityType === 'acs' || entityType === 'assembly_constituencies' || entityType === 'assembly') {
-        let defaultStateId = 1;
-        try {
-          const stRes = await executeQuery('SELECT id FROM electoral_states ORDER BY id ASC LIMIT 1');
-          if (Array.isArray(stRes) && stRes.length > 0) defaultStateId = stRes[0].id;
-        } catch (_) {}
-
-        for (const row of records) {
+        for (const item of preprocessedRecords) {
+          const { row, geo } = item;
           try {
-            const acNum = parseInt(row.ac_number || row.acNumber || row.code || row.ac_no || row.id || row.sl_no, 10) || (insertedCount + updatedCount + 1);
-            const acCode = row.ac_code || row.acCode || `AC-${acNum}`;
-            const name = (row.ac_name || row.name || row.assembly_name || row.constituency || `Assembly Constituency ${acNum}`).trim();
-            
-            let stateId = parseInt(row.state_id || row.stateId, 10);
-            if (!stateId && (row.state_name || row.state)) {
-              try {
-                const sRow = await safeQuery('SELECT id FROM electoral_states WHERE name ILIKE $1 OR state_code ILIKE $1 LIMIT 1', [(row.state_name || row.state).trim()]);
-                if (Array.isArray(sRow) && sRow.length > 0) stateId = sRow[0].id;
-              } catch (_) {}
-            }
-            if (!stateId) stateId = defaultStateId;
-
-            let districtId = parseInt(row.district_id || row.districtId, 10) || null;
-            if (!districtId && (row.district_name || row.district)) {
-              try {
-                const dRow = await safeQuery('SELECT id FROM electoral_districts WHERE name ILIKE $1 LIMIT 1', [(row.district_name || row.district).trim()]);
-                if (Array.isArray(dRow) && dRow.length > 0) districtId = dRow[0].id;
-              } catch (_) {}
-            }
-
-            let pcId = parseInt(row.pc_id || row.pcId, 10) || null;
-            if (!pcId && (row.pc_name || row.pc || row.parliamentary_constituency)) {
-              try {
-                const pRow = await safeQuery('SELECT id FROM electoral_pcs WHERE name ILIKE $1 LIMIT 1', [(row.pc_name || row.pc || row.parliamentary_constituency).trim()]);
-                if (Array.isArray(pRow) && pRow.length > 0) pcId = pRow[0].id;
-              } catch (_) {}
-            }
+            const acNum = geo?.ac_number || parseInt(row.ac_number || row.acNumber || row.code || row.ac_no || row.id || row.sl_no, 10) || (insertedCount + updatedCount + 1);
+            const acCode = geo?.ac_code || row.ac_code || row.acCode || `AC-${acNum}`;
+            const name = geo?.ac_name || (row.ac_name || row.name || row.assembly_name || row.constituency || `Assembly Constituency ${acNum}`).trim();
+            const stateId = geo?.state_id || 1;
+            const districtId = geo?.district_id || null;
+            const pcId = geo?.pc_id || null;
 
             const totalElectors = parseInt(row.total_electors || row.totalElectors, 10) || 350000;
             const totalBooths = parseInt(row.total_booths || row.totalBooths, 10) || 350;
@@ -2987,25 +5167,13 @@ export function registerElectoralRoutes(app, pool) {
           }
         }
       } else if (entityType === 'pcs' || entityType === 'parliamentary_constituencies') {
-        let defaultStateId = 1;
-        try {
-          const stRes = await safeQuery('SELECT id FROM electoral_states ORDER BY id ASC LIMIT 1');
-          if (Array.isArray(stRes) && stRes.length > 0) defaultStateId = stRes[0].id;
-        } catch (_) {}
-
-        for (const row of records) {
+        for (const item of preprocessedRecords) {
+          const { row, geo } = item;
           try {
-            const pcNum = parseInt(row.pc_number || row.pcNumber || row.code, 10) || (insertedCount + updatedCount + 1);
-            const pcCode = row.pc_code || row.pcCode || `PC-${pcNum}`;
-            const name = row.pc_name || row.name || `Parliamentary Constituency ${pcNum}`;
-            let stateId = parseInt(row.state_id || row.stateId, 10);
-            if (!stateId && (row.state_name || row.state)) {
-              try {
-                const sRow = await safeQuery('SELECT id FROM electoral_states WHERE name ILIKE $1 OR state_code ILIKE $1 LIMIT 1', [(row.state_name || row.state).trim()]);
-                if (Array.isArray(sRow) && sRow.length > 0) stateId = sRow[0].id;
-              } catch (_) {}
-            }
-            if (!stateId) stateId = defaultStateId;
+            const pcNum = geo?.pc_number || parseInt(row.pc_number || row.pcNumber || row.code, 10) || (insertedCount + updatedCount + 1);
+            const pcCode = geo?.pc_code || row.pc_code || row.pcCode || `PC-${pcNum}`;
+            const name = geo?.pc_name || row.pc_name || row.name || `Parliamentary Constituency ${pcNum}`;
+            const stateId = geo?.state_id || 1;
             const totalElectors = parseInt(row.total_electors || row.totalElectors, 10) || 1800000;
 
             const saveRes = await safeQuery(`
@@ -3031,28 +5199,24 @@ export function registerElectoralRoutes(app, pool) {
           }
         }
       } else if (entityType === 'booths' || entityType === 'polling_booths') {
-        let defaultAcId = 1;
-        try {
-          const acDef = await safeQuery('SELECT id FROM electoral_acs ORDER BY id ASC LIMIT 1');
-          if (Array.isArray(acDef) && acDef.length > 0) defaultAcId = acDef[0].id;
-        } catch (_) {}
-
-        for (const row of records) {
+        for (const item of preprocessedRecords) {
+          const { row, geo } = item;
           try {
             const boothNum = parseInt(row.booth_number || row.boothNumber || row.code, 10) || (insertedCount + updatedCount + 1);
-            const boothCode = row.booth_code || row.boothCode || `BTH-${row.ac_id || defaultAcId}-${boothNum}`;
+            const acId = geo?.ac_id || 1;
+            const districtId = geo?.district_id || null;
+            const boothCode = row.booth_code || row.boothCode || `BTH-${acId}-${boothNum}`;
             const name = row.booth_name || row.name || `Polling Station #${boothNum}`;
             const buildingName = row.building_name || row.buildingName || name || 'Polling Station Building';
             
-            let acId = parseInt(row.ac_id || row.acId, 10);
-            if (!acId && (row.ac_name || row.assembly_name)) {
-              const acClean = String(row.ac_name || row.assembly_name).replace(/\(.*\)/, '').trim();
+            let wardId = parseInt(row.ward_id || row.wardId, 10) || null;
+            if (!wardId && (row.ward_name || row.ward)) {
+              const wardClean = String(row.ward_name || row.ward).trim();
               try {
-                const acLookup = await safeQuery('SELECT id FROM electoral_acs WHERE name ILIKE $1 OR name ILIKE $2 OR ac_code ILIKE $1 LIMIT 1', [acClean, `%${acClean}%`]);
-                if (Array.isArray(acLookup) && acLookup.length > 0) acId = acLookup[0].id;
+                const wardLookup = await safeQuery('SELECT id FROM electoral_wards WHERE ac_id = $1 AND (name ILIKE $2 OR ward_code ILIKE $2) LIMIT 1', [acId, wardClean]);
+                if (Array.isArray(wardLookup) && wardLookup.length > 0) wardId = wardLookup[0].id;
               } catch (_) {}
             }
-            if (!acId) acId = defaultAcId;
 
             const totalVoters = parseInt(row.total_voters || row.totalVoters, 10) || 1000;
             const maleVoters = parseInt(row.male_voters || row.maleVoters, 10) || Math.round(totalVoters * 0.52);
@@ -3065,15 +5229,18 @@ export function registerElectoralRoutes(app, pool) {
             const lng = parseFloat(row.longitude) || null;
 
             const saveRes = await safeQuery(`
-              INSERT INTO electoral_booths (booth_code, booth_number, name, building_name, ac_id, total_voters, male_voters, female_voters, is_sensitive, is_model_booth, blo_name, blo_phone, latitude, longitude)
-              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+              INSERT INTO electoral_booths (booth_code, booth_number, name, building_name, ac_id, ward_id, district_id, total_voters, male_voters, female_voters, is_sensitive, is_model_booth, blo_name, blo_phone, latitude, longitude)
+              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
               ON CONFLICT (booth_code) DO UPDATE 
-              SET name = EXCLUDED.name, building_name = EXCLUDED.building_name, ac_id = EXCLUDED.ac_id, total_voters = EXCLUDED.total_voters,
+              SET name = EXCLUDED.name, building_name = EXCLUDED.building_name, ac_id = EXCLUDED.ac_id,
+                  ward_id = COALESCE(EXCLUDED.ward_id, electoral_booths.ward_id),
+                  district_id = COALESCE(EXCLUDED.district_id, electoral_booths.district_id),
+                  total_voters = EXCLUDED.total_voters,
                   male_voters = EXCLUDED.male_voters, female_voters = EXCLUDED.female_voters, is_sensitive = EXCLUDED.is_sensitive,
                   is_model_booth = EXCLUDED.is_model_booth, blo_name = EXCLUDED.blo_name, blo_phone = EXCLUDED.blo_phone,
                   latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude
               RETURNING id, (xmax = 0) AS is_inserted;
-            `, [boothCode, boothNum, name, buildingName, acId, totalVoters, maleVoters, femaleVoters, isSensitive, isModelBooth, bloName, bloPhone, lat, lng]);
+            `, [boothCode, boothNum, name, buildingName, acId, wardId, districtId, totalVoters, maleVoters, femaleVoters, isSensitive, isModelBooth, bloName, bloPhone, lat, lng]);
 
             if (saveRes && saveRes.length > 0) {
               if (saveRes[0].is_inserted || saveRes[0].is_inserted === 'true' || saveRes[0].is_inserted === true) {
@@ -3202,22 +5369,23 @@ export function registerElectoralRoutes(app, pool) {
         } catch (_) {}
 
         const chunkSize = 50;
-        for (let i = 0; i < records.length; i += chunkSize) {
-          const rawChunk = records.slice(i, i + chunkSize);
+        for (let i = 0; i < preprocessedRecords.length; i += chunkSize) {
+          const rawChunk = preprocessedRecords.slice(i, i + chunkSize);
           
           // Deduplicate by epic_no within chunk to prevent PostgreSQL "ON CONFLICT DO UPDATE command cannot affect row a second time"
           const seenChunkEpics = new Set();
           const chunk = [];
           for (let c = rawChunk.length - 1; c >= 0; c--) {
-            const r = rawChunk[c];
+            const item = rawChunk[c];
+            const r = item.row;
             const e = (r.epic_no || r.epic_No || r.epicNumber || r.epic_number || '').trim().toUpperCase();
             if (e) {
               if (!seenChunkEpics.has(e)) {
                 seenChunkEpics.add(e);
-                chunk.unshift(r);
+                chunk.unshift(item);
               }
             } else {
-              chunk.unshift(r);
+              chunk.unshift(item);
             }
           }
 
@@ -3226,7 +5394,7 @@ export function registerElectoralRoutes(app, pool) {
           let paramIdx = 1;
 
           for (let cIdx = 0; cIdx < chunk.length; cIdx++) {
-            const row = chunk[cIdx];
+            const { row, geo } = chunk[cIdx];
             const idx = i + cIdx;
             const epic = (row.epic_no || row.epic_No || row.epicNumber || row.epic_number || `UP/54/218/${100000 + idx}`).trim();
             const epicCardNo = (row.epic_card_no || `CARD-${epic.slice(-6)}`).trim();
@@ -3237,18 +5405,19 @@ export function registerElectoralRoutes(app, pool) {
             const phone = (row.phone || row.mobile || '').trim();
             const email = (row.email || '').trim().toLowerCase();
             
-            const state = (row.state_name || row.state || 'Uttar Pradesh').trim();
-            const constituencyName = (row.constituency_name || row.pc_name || row.parliamentary_constituency || 'Varanasi').trim();
-            const pcName = (row.parliamentary_constituency || row.pc_name || `${constituencyName} Lok Sabha (PC-77)`).trim();
-            const acName = (row.assembly_name || row.ac_name || `${constituencyName} Cantt Assembly (AC-388)`).trim();
-            const ward = (row.ward_name || row.ward || 'Ward #14 Dashaswamedh').trim();
+            const state = (geo?.state_name || row.state_name || row.state || '').trim();
+            const constituencyId = geo?.ac_id || null;
+            const constituencyName = (geo?.pc_name || row.constituency_name || row.pc_name || '').trim();
+            const pcName = (geo?.pc_name || row.parliamentary_constituency || row.pc_name || '').trim();
+            const acName = (geo?.ac_name || row.assembly_name || row.ac_name || '').trim();
+            const ward = (row.ward_name || row.ward || '').trim();
             const rawBooth = row.booth_number || row.boothNumber || row.assigned_booth || row.booth_id || 1;
             const boothNumMatch = String(rawBooth).match(/\d+/);
             const boothNum = boothNumMatch ? parseInt(boothNumMatch[0], 10) : 1;
-            const boothId = (row.booth_id || row.booth_name || `Booth #${boothNum} - Govt Primary School`).trim();
+            const boothId = (row.booth_id || row.booth_name || (boothNum ? `Booth #${boothNum}` : '')).trim();
             
             const locality = (row.locality || row.address || '').trim();
-            const pincode = (row.pincode || '221001').trim();
+            const pincode = (row.pincode || '').trim();
             const casteTag = (row.caste_community_tag || row.caste || 'General / Resident').trim();
             const statusTag = row.status_tag || row.support_status || row.support_likelihood || 'Undecided';
             const supportLikelihood = row.support_likelihood || (statusTag === 'Supporter' ? 'Strong Supporter' : statusTag);
@@ -3263,7 +5432,7 @@ export function registerElectoralRoutes(app, pool) {
               $${paramIdx+10}, $${paramIdx+11}, $${paramIdx+12}, $${paramIdx+13}, $${paramIdx+14},
               $${paramIdx+15}, $${paramIdx+16}, $${paramIdx+17}, $${paramIdx+18}, $${paramIdx+19},
               $${paramIdx+20}, $${paramIdx+21}::jsonb, $${paramIdx+22}, $${paramIdx+23},
-              CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+              $${paramIdx+24}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
             )`);
 
             queryParams.push(
@@ -3271,9 +5440,9 @@ export function registerElectoralRoutes(app, pool) {
               state, constituencyName, pcName, acName, ward,
               boothId, boothNum, locality, pincode, casteTag,
               statusTag, supportLikelihood, voterStatus,
-              keyInterests, keyDemands, lastContactedDate
+              keyInterests, keyDemands, lastContactedDate, constituencyId
             );
-            paramIdx += 24;
+            paramIdx += 25;
           }
 
           const batchSql = `
@@ -3282,7 +5451,7 @@ export function registerElectoralRoutes(app, pool) {
               state, constituency_name, parliamentary_constituency, assembly_name, ward,
               booth_id, booth_number, locality, pincode, caste_community_tag,
               status_tag, support_likelihood, voter_status,
-              key_interests, key_demands, last_contacted_date, created_at, updated_at
+              key_interests, key_demands, last_contacted_date, constituency_id, created_at, updated_at
             )
             VALUES ${valueTuples.join(', ')}
             ON CONFLICT (epic_no) DO UPDATE SET 
@@ -3293,6 +5462,7 @@ export function registerElectoralRoutes(app, pool) {
               phone = EXCLUDED.phone,
               email = EXCLUDED.email,
               state = EXCLUDED.state,
+              constituency_id = COALESCE(EXCLUDED.constituency_id, voters.constituency_id),
               constituency_name = EXCLUDED.constituency_name,
               parliamentary_constituency = EXCLUDED.parliamentary_constituency,
               assembly_name = EXCLUDED.assembly_name,
@@ -3457,19 +5627,20 @@ export function registerElectoralRoutes(app, pool) {
         } catch (_) {}
 
         const chunkSize = 50;
-        for (let i = 0; i < records.length; i += chunkSize) {
-          const rawChunk = records.slice(i, i + chunkSize);
+        for (let i = 0; i < preprocessedRecords.length; i += chunkSize) {
+          const rawChunk = preprocessedRecords.slice(i, i + chunkSize);
           
           // Deduplicate within chunk by volId/phone
           const seenChunkVolIds = new Set();
           const chunk = [];
           for (let c = rawChunk.length - 1; c >= 0; c--) {
-            const r = rawChunk[c];
+            const item = rawChunk[c];
+            const r = item.row;
             const p = (r.phone || r.mobile || r.contact || '').replace(/[^0-9]/g, '').slice(-10);
             const vId = (r.id || r.volunteer_id || (p ? `VOL-${p}` : `VOL-${i + c + 1}`)).trim();
             if (!seenChunkVolIds.has(vId)) {
               seenChunkVolIds.add(vId);
-              chunk.unshift(r);
+              chunk.unshift(item);
             }
           }
 
@@ -3478,20 +5649,20 @@ export function registerElectoralRoutes(app, pool) {
           let paramIdx = 1;
 
           for (let cIdx = 0; cIdx < chunk.length; cIdx++) {
-            const row = chunk[cIdx];
+            const { row, geo } = chunk[cIdx];
             const idx = i + cIdx;
             const phone = (row.phone || row.mobile || row.contact || row.mobile_number || '').trim();
             const cleanPhoneDigits = phone.replace(/[^0-9]/g, '').slice(-10);
             const volId = (row.id || row.volunteer_id || row.volId || (cleanPhoneDigits ? `VOL-${cleanPhoneDigits}` : `VOL-${Date.now()}-${idx + 1}`)).trim();
             const name = (row.name || row.volunteer_name || row.full_name || row.karyakarta_name || `Volunteer ${idx + 1}`).trim();
             const email = (row.email || row.email_address || `volunteer-${idx + 1}@campaign.org`).toLowerCase().trim();
-            const address = (row.address || row.locality || row.ward_name || row.district_name || 'Varanasi').trim();
+            const address = (row.address || row.locality || geo?.district_name || row.district_name || 'Varanasi').trim();
             const role = (row.role || row.cadre_role || 'volunteer').trim();
             const designation = (row.designation || row.cadre_role || row.role || 'Booth Captain').trim();
-            const region = (row.region || row.ward_name || row.assigned_ward || row.ward || row.district_name || 'Ward #12 - Godowlia').trim();
+            const region = (geo?.ac_name || geo?.district_name || row.region || row.ward_name || 'Constituency Cadre').trim();
             const boothNum = row.booth_number || row.booth_no || row.assigned_booth || 104;
             const assignedBoothId = (row.assigned_booth_id || row.booth_id || (boothNum ? `BTH-${boothNum}` : 'BTH-104')).trim();
-            const assignedBooth = (row.assigned_booth || row.booth_name || (boothNum ? `Booth #${boothNum}` : 'Booth #104 (Godowlia Girls School)')).trim();
+            const assignedBooth = (row.assigned_booth || row.booth_name || (boothNum ? `Booth #${boothNum}` : 'Booth #104')).trim();
             const boothPreference = (row.booth_preference || assignedBooth).trim();
             const skills = JSON.stringify(Array.isArray(row.skills) ? row.skills : ['Door Canvassing', 'Community Outreach', 'Voter Contact']);
             const totalHours = Math.round(parseFloat(row.hours_logged || row.total_hours || row.hours || 0)) || 0;
@@ -3501,13 +5672,15 @@ export function registerElectoralRoutes(app, pool) {
             const status = (row.status || 'Approved').trim();
             const joinedDate = row.joined_at || row.joinedDate || new Date().toISOString().split('T')[0];
             const avatar = row.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`;
+            const constituencyId = geo?.ac_id ? String(geo.ac_id) : null;
+            const constituencyName = geo?.ac_name || null;
 
             valueTuples.push(`(
               $${paramIdx}, $${paramIdx+1}, $${paramIdx+2}, $${paramIdx+3}, $${paramIdx+4},
               $${paramIdx+5}, $${paramIdx+6}, $${paramIdx+7}, $${paramIdx+8}, $${paramIdx+9},
               $${paramIdx+10}, $${paramIdx+11}, $${paramIdx+12}, $${paramIdx+13}, $${paramIdx+14}::jsonb,
               $${paramIdx+15}, $${paramIdx+16}, $${paramIdx+17}, $${paramIdx+18}, $${paramIdx+19},
-              $${paramIdx+20}, $${paramIdx+21}, '[]'::jsonb, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+              $${paramIdx+20}, $${paramIdx+21}, '[]'::jsonb, $${paramIdx+22}, $${paramIdx+23}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
             )`);
 
             queryParams.push(
@@ -3515,9 +5688,9 @@ export function registerElectoralRoutes(app, pool) {
               phone, email, address, role, designation,
               region, assignedBoothId, assignedBooth, boothPreference, skills,
               totalHours, tasksCompleted, tasksTotal, attendanceRate, status,
-              joinedDate, avatar
+              joinedDate, avatar, constituencyId, constituencyName
             );
-            paramIdx += 22;
+            paramIdx += 24;
           }
 
           const batchSql = `
@@ -3526,7 +5699,7 @@ export function registerElectoralRoutes(app, pool) {
               phone, email, address, role, designation,
               region, assigned_booth_id, assigned_booth, booth_preference, skills,
               total_hours, tasks_completed, tasks_total, attendance_rate, status,
-              joined_at, avatar, recent_logs, created_at, updated_at
+              joined_at, avatar, recent_logs, constituency_id, constituency_name, created_at, updated_at
             )
             VALUES ${valueTuples.join(', ')}
             ON CONFLICT (id) DO UPDATE SET
@@ -3547,6 +5720,8 @@ export function registerElectoralRoutes(app, pool) {
               attendance_rate = EXCLUDED.attendance_rate,
               status = EXCLUDED.status,
               avatar = EXCLUDED.avatar,
+              constituency_id = COALESCE(EXCLUDED.constituency_id, volunteers.constituency_id),
+              constituency_name = COALESCE(EXCLUDED.constituency_name, volunteers.constituency_name),
               updated_at = CURRENT_TIMESTAMP
             RETURNING id, (xmax = 0) AS is_inserted;
           `;
@@ -3710,7 +5885,8 @@ export function registerElectoralRoutes(app, pool) {
           console.warn('[BulkImport Candidates] Cache preload notice:', cacheErr.message);
         }
 
-        for (const row of records) {
+        for (const item of preprocessedRecords) {
+          const { row, geo } = item;
           try {
             const candidateName = (row.candidate_name || row.name || row.full_name || 'Nominated Candidate').trim();
             const partyName = (row.party_name || row.party || 'Independent').trim();
@@ -3719,7 +5895,7 @@ export function registerElectoralRoutes(app, pool) {
             const electionType = (row.election_type || row.electionType || 'Vidhan Sabha').trim();
             const electionYear = parseInt(row.election_year || row.electionYear || 2027, 10);
 
-            let stateId = parseInt(row.state_id || row.stateId, 10);
+            let stateId = geo?.state_id || parseInt(row.state_id || row.stateId, 10);
             if (!stateId && (row.state_name || row.state)) {
               const sTerm = (row.state_name || row.state).toLowerCase().trim();
               const matchedState = stateCache.find(s => s.name?.toLowerCase() === sTerm || s.name?.toLowerCase().includes(sTerm));
@@ -3729,7 +5905,7 @@ export function registerElectoralRoutes(app, pool) {
               stateId = stateCache.length > 0 ? stateCache[0].id : 1;
             }
 
-            let pcId = parseInt(row.pc_id || row.pcId, 10) || null;
+            let pcId = geo?.pc_id || parseInt(row.pc_id || row.pcId, 10) || null;
             if (!pcId && (row.pc_name || row.pc || row.district_name || row.district)) {
               const pcTerm = (row.pc_name || row.pc || row.district_name || row.district).toLowerCase().trim();
               const matchedPc = pcCache.find(p => p.name?.toLowerCase() === pcTerm || p.name?.toLowerCase().includes(pcTerm));
@@ -3739,7 +5915,7 @@ export function registerElectoralRoutes(app, pool) {
               pcId = null;
             }
 
-            let acId = parseInt(row.ac_id || row.acId, 10) || null;
+            let acId = geo?.ac_id || parseInt(row.ac_id || row.acId, 10) || null;
             if (!acId && (row.ac_name || row.ac || row.constituency_name)) {
               const acTerm = (row.ac_name || row.ac || row.constituency_name).toLowerCase().trim();
               const matchedAc = acCache.find(a => a.name?.toLowerCase() === acTerm || a.name?.toLowerCase().includes(acTerm));
