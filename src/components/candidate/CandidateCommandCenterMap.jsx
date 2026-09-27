@@ -126,10 +126,14 @@ export const CandidateCommandCenterMap = ({
     }
   }, [isOkhla]);
 
-  // Sync state on candidate switch
+  // Sync state on candidate or volunteers switch
   useEffect(() => {
-    setSimulatedVolunteers(baseVolunteers);
-  }, [baseVolunteers]);
+    if (volunteers && volunteers.length > 0) {
+      setSimulatedVolunteers(volunteers);
+    } else {
+      setSimulatedVolunteers(baseVolunteers);
+    }
+  }, [volunteers, baseVolunteers]);
 
   // Real-time gentle simulation heartbeat
   useEffect(() => {

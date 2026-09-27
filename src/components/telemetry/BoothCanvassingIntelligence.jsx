@@ -1,5 +1,5 @@
 // src/components/telemetry/BoothCanvassingIntelligence.jsx
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Users,
   MapPin,
@@ -49,7 +49,6 @@ import {
   PolarRadiusAxis,
   Radar
 } from 'recharts';
-import { VARANASI_WARDS_TELEMETRY, BOOTH_NODES_TELEMETRY } from '../../services/telemetryService';
 
 const DEMO_PAGES = Array.from({ length: 15 }, (_, i) => ({
   pageNumber: i + 1,
@@ -60,18 +59,25 @@ const DEMO_PAGES = Array.from({ length: 15 }, (_, i) => ({
   status: ['Fully Covered', 'In Progress', 'Scheduled', 'Pending'][i % 4]
 }));
 
-export const BoothCanvassingIntelligence = () => {
-  const [selectedBoothId, setSelectedBoothId] = useState(BOOTH_NODES_TELEMETRY[0]?.id || 'bth-101');
+export const BoothCanvassingIntelligence = ({ allBooths = [] }) => {
+  const [selectedBoothId, setSelectedBoothId] = useState(() => allBooths[0]?.id || '');
   const [canvassMode, setCanvassMode] = useState('ALL'); // 'ALL' | 'PERSUASION' | 'GOTV' | 'FIRST_TIME'
   const [searchQuery, setSearchQuery] = useState('');
   const [filterPriority, setFilterPriority] = useState('ALL');
   const [turnoutSimulationBoost, setTurnoutSimulationBoost] = useState(15); // Percentage canvassing intensity
   const [isExporting, setIsExporting] = useState(false);
 
+  // Sync selected booth when allBooths becomes available
+  useEffect(() => {
+    if (!selectedBoothId && allBooths.length > 0) {
+      setSelectedBoothId(allBooths[0].id);
+    }
+  }, [allBooths, selectedBoothId]);
+
   // Active selected booth
   const currentBooth = useMemo(() => {
-    return BOOTH_NODES_TELEMETRY.find(b => b.id === selectedBoothId) || BOOTH_NODES_TELEMETRY[0];
-  }, [selectedBoothId]);
+    return allBooths.find(b => b.id === selectedBoothId) || allBooths[0] || null;
+  }, [allBooths, selectedBoothId]);
 
   // Turnout Forecasting Calculation
   const turnoutForecast = useMemo(() => {

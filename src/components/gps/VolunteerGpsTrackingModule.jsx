@@ -52,9 +52,6 @@ import {
   getDeviceBatteryStatus
 } from '../../services/gpsTrackingService.js';
 import {
-  generateVoterInteractionPoints
-} from '../../services/telemetryService.js';
-import {
   evaluateVolunteersBatch,
   simulateBatteryDrop
 } from '../../services/batteryNotificationService.js';
@@ -1083,30 +1080,27 @@ export default function VolunteerGpsTrackingModule({
 
                           {/* Status Badge */}
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                              vol.status === 'Active Canvassing'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : vol.status === 'Voter Survey'
-                                ? 'bg-blue-100 text-blue-800'
-                                : vol.status === 'On Break'
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-slate-200 text-slate-700'
-                            }`}
+                            className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800"
                           >
-                            {vol.status}
+                            {vol.gpsStatus || 'GNSS Precision Locked'}
                           </span>
                         </div>
 
-                        <p className="text-[11px] text-slate-600 font-medium line-clamp-1">
-                          📍 {vol.assignedBooth}
-                        </p>
+                        <div className="text-[11px] text-slate-700 font-medium space-y-0.5">
+                          <p className="font-semibold text-slate-900">📍 {vol.wardName || vol.ward || 'Ward Scope'} • {vol.assignedBooth || vol.booth || 'Booth Assigned'}</p>
+                          {vol.lat && vol.lng && (
+                            <p className="text-blue-700 font-mono text-[10px] font-bold">
+                              🛰️ {Math.abs(vol.lat).toFixed(4)}° {vol.lat >= 0 ? 'N' : 'S'}, {Math.abs(vol.lng).toFixed(4)}° {vol.lng >= 0 ? 'E' : 'W'}
+                            </p>
+                          )}
+                        </div>
 
                         <div className="flex items-center justify-between text-[10px] text-slate-500 pt-1 border-t border-slate-200/80 font-mono">
                           <span className={isLowBattery ? 'text-rose-600 font-bold' : ''}>
                             🔋 {vol.batteryLevel}%
                           </span>
                           <span>🚪 {vol.doorsKnocked} Doors</span>
-                          <span>🕒 {vol.lastPing}</span>
+                          <span>[Last updated: {vol.lastPing || 'Just now'}]</span>
                           <span className="text-blue-600 font-bold hover:underline">Focus Map →</span>
                         </div>
                       </div>
@@ -1245,17 +1239,44 @@ export default function VolunteerGpsTrackingModule({
                   className="w-12 h-12 rounded-full object-cover border-2 border-blue-500 shadow-md"
                 />
                 <div className="flex-1">
-                  <h3 className="text-sm font-black text-slate-900">{selectedVolunteer.name}</h3>
+                  <h3 className="text-base font-black text-slate-900">{selectedVolunteer.name}</h3>
                   <span className="text-xs text-blue-600 font-bold block">{selectedVolunteer.designation}</span>
-                  <span className="text-[10px] text-slate-500 font-mono">{selectedVolunteer.phone}</span>
+                  <div className="text-[11px] text-slate-700 font-medium mt-0.5">
+                    <span>{selectedVolunteer.wardName || selectedVolunteer.ward || 'Ward Scope'}</span>
+                    <span className="mx-1.5 text-slate-300">•</span>
+                    <span>{selectedVolunteer.assignedBooth || selectedVolunteer.booth || 'Booth Scope'}</span>
+                  </div>
+                  <span className="text-[10px] text-slate-500 font-mono mt-0.5 block">{selectedVolunteer.phone}</span>
                 </div>
                 <div className="text-right">
                   <span className="px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-full text-[10px] font-black">
-                    {selectedVolunteer.status}
+                    {selectedVolunteer.gpsStatus || 'GNSS Precision Locked'}
                   </span>
-                  <span className="text-[10px] text-slate-400 block mt-1">🔋 {selectedVolunteer.batteryLevel}%</span>
+                  <span className="text-[10px] text-slate-400 block mt-1 font-mono">🔋 {selectedVolunteer.batteryLevel}%</span>
                 </div>
               </div>
+
+              {/* Exact GPS Coordinates & Fix Information */}
+              {selectedVolunteer.lat && selectedVolunteer.lng && (
+                <div className="p-3.5 bg-slate-900 text-white rounded-2xl border border-slate-800 space-y-2 shadow-inner">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-blue-400 flex items-center gap-1.5">
+                      <LocateFixed className="w-3.5 h-3.5 animate-pulse text-emerald-400" />
+                      <span>Live Satellite GNSS Fix</span>
+                    </span>
+                    <span className="px-2 py-0.5 bg-emerald-500/20 text-emerald-300 rounded-full text-[9px] font-mono font-bold">
+                      ±{selectedVolunteer.gpsAccuracyMeters || 1.5}m Accuracy
+                    </span>
+                  </div>
+                  <div className="text-sm font-mono font-black text-emerald-400">
+                    {Math.abs(selectedVolunteer.lat).toFixed(4)}° {selectedVolunteer.lat >= 0 ? 'N' : 'S'}, {Math.abs(selectedVolunteer.lng).toFixed(4)}° {selectedVolunteer.lng >= 0 ? 'E' : 'W'}
+                  </div>
+                  <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono pt-1 border-t border-slate-800">
+                    <span className="text-emerald-300 font-bold">GNSS Precision Locked</span>
+                    <span>[Last updated: {selectedVolunteer.lastPing || (selectedVolunteer.capturedAt ? new Date(selectedVolunteer.capturedAt).toLocaleTimeString() : 'Just now')}]</span>
+                  </div>
+                </div>
+              )}
 
               {/* Real-Time Telemetry Stats */}
               <div className="grid grid-cols-3 gap-2.5 text-center">

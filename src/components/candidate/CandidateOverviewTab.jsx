@@ -13,6 +13,7 @@ import {
   ArrowUpRight
 } from 'lucide-react';
 import { getCampaignPerformanceApi } from '../../services/candidateDashboardService.js';
+import { fetchLiveGpsVolunteers } from '../../services/gpsTrackingService.js';
 
 import { CandidateIdentityHeader } from './CandidateIdentityHeader.jsx';
 import { CommandCenterKpis } from './CommandCenterKpis.jsx';
@@ -51,6 +52,7 @@ export const CandidateOverviewTab = ({
   const [liveKpiData, setLiveKpiData] = useState(null);
   const [isLoadingKpis, setIsLoadingKpis] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState('Just now');
+  const [gpsVolunteers, setGpsVolunteers] = useState([]);
 
   const fetchLiveKpis = useCallback(async () => {
     const candidateId = candidate?.id || candidate?.candidateId;
@@ -70,9 +72,27 @@ export const CandidateOverviewTab = ({
     }
   }, [candidate?.id, candidate?.candidateId]);
 
+  const loadGpsVolunteers = useCallback(async () => {
+    try {
+      const candId = candidate?.id || candidate?.candidateId;
+      const data = await fetchLiveGpsVolunteers({ candidateId: candId });
+      if (Array.isArray(data)) {
+        setGpsVolunteers(data);
+        if (data.length > 0 && !selectedVolunteer) {
+          setSelectedVolunteer(data[0]);
+        }
+      }
+    } catch (err) {
+      console.warn('[CandidateOverview] GPS telemetry fetch note:', err.message);
+    }
+  }, [candidate?.id, candidate?.candidateId, selectedVolunteer]);
+
   useEffect(() => {
     fetchLiveKpis();
-  }, [fetchLiveKpis]);
+    loadGpsVolunteers();
+    const interval = setInterval(loadGpsVolunteers, 5000);
+    return () => clearInterval(interval);
+  }, [fetchLiveKpis, loadGpsVolunteers]);
 
   // Derive metrics safely from live PostgreSQL data
   const volunteers = liveKpiData?.volunteers || {};
@@ -375,7 +395,7 @@ export const CandidateOverviewTab = ({
               <CandidateCommandCenterMap
                 candidate={candidate}
                 constituency={constituency}
-                volunteers={[]}
+                volunteers={gpsVolunteers}
                 selectedVolunteer={selectedVolunteer}
                 onSelectVolunteer={(vol) => setSelectedVolunteer(vol)}
                 onSelectWard={() => onNavigateTab && onNavigateTab('constituency')}
@@ -385,7 +405,7 @@ export const CandidateOverviewTab = ({
             <div className="lg:col-span-4">
               <LiveFieldActivityPanel
                 candidate={candidate}
-                volunteers={[]}
+                volunteers={gpsVolunteers}
                 selectedVolunteer={selectedVolunteer}
                 onSelectVolunteer={(vol) => setSelectedVolunteer(vol)}
               />

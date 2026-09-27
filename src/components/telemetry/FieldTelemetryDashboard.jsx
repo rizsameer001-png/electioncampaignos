@@ -40,19 +40,76 @@ import ComparativeBoothBenchmarkModal from './ComparativeBoothBenchmarkModal';
 import OfflineSyncQueueInspectorModal from './OfflineSyncQueueInspectorModal';
 import GroundVoiceMemoTelemetryModal from './GroundVoiceMemoTelemetryModal';
 import {
-  VARANASI_WARDS_TELEMETRY,
-  BOOTH_NODES_TELEMETRY,
-  INITIAL_VOLUNTEER_GPS_PINGS,
-  generateVoterInteractionPoints,
-  getFieldTelemetryMetrics
+  fetchVotersHierarchy,
+  fetchMapIntelligence,
+  fetchLiveGpsVolunteers,
+  getFieldTelemetryMetrics,
+  exportFieldTelemetryCsv
 } from '../../services/telemetryService';
 
 export default function FieldTelemetryDashboard({ onNavigateToTasks, onNavigateToVoters }) {
   // State for Wards, Booths, Volunteers and Scatter Points
-  const [wards, setWards] = useState(VARANASI_WARDS_TELEMETRY);
-  const [booths, setBooths] = useState(BOOTH_NODES_TELEMETRY);
-  const [volunteers, setVolunteers] = useState(INITIAL_VOLUNTEER_GPS_PINGS);
-  const [interactionPoints, setInteractionPoints] = useState(() => generateVoterInteractionPoints());
+  const [wards, setWards] = useState([]);
+  const [booths, setBooths] = useState([]);
+  const [volunteers, setVolunteers] = useState([]);
+  const [interactionPoints, setInteractionPoints] = useState([]);
+  const [constituencyName, setConstituencyName] = useState('Constituency');
+
+  useEffect(() => {
+    async function loadTelemetry() {
+      try {
+        const [hierarchy, mapData, gpsData] = await Promise.all([
+          fetchVotersHierarchy(),
+          fetchMapIntelligence(),
+          fetchLiveGpsVolunteers()
+        ]);
+
+        if (hierarchy) {
+          if (hierarchy.constituencyName) {
+            setConstituencyName(hierarchy.constituencyName);
+          }
+          if (hierarchy.assemblies) {
+            const flatWards = [];
+            hierarchy.assemblies.forEach(ac => {
+              if (ac.wards) {
+                ac.wards.forEach(w => {
+                  flatWards.push({
+                    id: w.name,
+                    code: w.name,
+                    name: w.name,
+                    category: ac.name,
+                    tier: (w.voterCount || 0) > 1000 ? 'hotspot' : 'moderate',
+                    totalVoters: w.voterCount || 0,
+                    contactedVoters: Math.round((w.voterCount || 0) * 0.5),
+                    coverageRate: 50.0,
+                    supporterCount: Math.round((w.voterCount || 0) * 0.3),
+                    supportRate: 60.0,
+                    activeVolunteers: 5,
+                    doorsKnocked: Math.round((w.voterCount || 0) * 0.2),
+                    callsMade: Math.round((w.voterCount || 0) * 0.2),
+                    engagementScore: 75,
+                    status: 'Active'
+                  });
+                });
+              }
+            });
+            setWards(flatWards);
+          }
+        }
+
+        if (Array.isArray(mapData)) {
+          setBooths(mapData);
+        }
+
+        if (Array.isArray(gpsData)) {
+          setVolunteers(gpsData);
+        }
+      } catch (err) {
+        console.warn('Failed to load telemetry dashboard data:', err);
+      }
+    }
+    loadTelemetry();
+  }, []);
 
   // Extension Modals
   const [showAiDispatchModal, setShowAiDispatchModal] = useState(false);
@@ -82,90 +139,13 @@ export default function FieldTelemetryDashboard({ onNavigateToTasks, onNavigateT
     flowVectors: true
   });
 
-  // Live Simulation Stream Mode
-  const [liveSimulating, setLiveSimulating] = useState(true);
-  const [recentEventsLog, setRecentEventsLog] = useState([
-    {
-      id: 'ev-1',
-      type: 'doorstep',
-      volunteerName: 'Aarav Kumar',
-      wardName: 'Dashaswamedh Ghat',
-      voterName: 'Santosh Mishra',
-      sentiment: 'Supporter',
-      time: 'Just now',
-      notes: 'Confirmed attendance for upcoming ward townhall'
-    },
-    {
-      id: 'ev-2',
-      type: 'phone',
-      volunteerName: 'Priya Sharma',
-      wardName: 'Assi Ghat',
-      voterName: 'Dr. Alok Nath',
-      sentiment: 'Supporter',
-      time: '2 mins ago',
-      notes: 'Endorsed youth skill development agenda'
-    },
-    {
-      id: 'ev-3',
-      type: 'doorstep',
-      volunteerName: 'Amit Mishra',
-      wardName: 'Cantt Station',
-      voterName: 'Virendra Singh',
-      sentiment: 'Undecided',
-      time: '4 mins ago',
-      notes: 'Inquired about water tariff and drainage plan'
-    }
-  ]);
+  const [recentEventsLog, setRecentEventsLog] = useState([]);
 
   // Dispatch Reinforcement Modal
   const [dispatchModalOpen, setDispatchModalOpen] = useState(false);
   const [dispatchTargetWard, setDispatchTargetWard] = useState(null);
   const [dispatchVolunteersCount, setDispatchVolunteersCount] = useState(4);
   const [dispatchSuccessToast, setDispatchSuccessToast] = useState('');
-
-  // Live Simulation Heartbeat: Simulates incoming volunteer pings and voter interactions
-  useEffect(() => {
-    if (!liveSimulating) return;
-
-    const interval = setInterval(() => {
-      // Pick random volunteer to move slightly and log an interaction
-      const randomVolIndex = Math.floor(Math.random() * volunteers.length);
-      const targetVol = volunteers[randomVolIndex];
-
-      const deltaX = (Math.random() - 0.5) * 6;
-      const deltaY = (Math.random() - 0.5) * 6;
-
-      setVolunteers(prev => {
-        const next = [...prev];
-        next[randomVolIndex] = {
-          ...targetVol,
-          x: Math.max(80, Math.min(460, targetVol.x + deltaX)),
-          y: Math.max(40, Math.min(460, targetVol.y + deltaY)),
-          todayInteractions: targetVol.todayInteractions + 1,
-          lastPing: 'Just now'
-        };
-        return next;
-      });
-
-      // Add a live event
-      const sentiments = ['Supporter', 'Supporter', 'Undecided', 'Opposition'];
-      const pickedSentiment = sentiments[Math.floor(Math.random() * sentiments.length)];
-      const newEvent = {
-        id: `ev-${Date.now()}`,
-        type: Math.random() > 0.4 ? 'doorstep' : 'phone',
-        volunteerName: targetVol.volunteerName,
-        wardName: targetVol.wardName,
-        voterName: `Voter #${Math.floor(Math.random() * 8999 + 1000)}`,
-        sentiment: pickedSentiment,
-        time: 'Just now',
-        notes: `Canvassing log recorded in ${targetVol.wardName}`
-      };
-
-      setRecentEventsLog(prev => [newEvent, ...prev.slice(0, 7)]);
-    }, 4500);
-
-    return () => clearInterval(interval);
-  }, [liveSimulating, volunteers]);
 
   // Filtered Wards calculation
   const filteredWards = useMemo(() => {
@@ -175,13 +155,13 @@ export default function FieldTelemetryDashboard({ onNavigateToTasks, onNavigateT
         searchQuery.trim() === '' ||
         w.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
         w.code.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        w.topIssues.some(i => i.toLowerCase().includes(searchQuery.toLowerCase()));
+        (w.topIssues || []).some(i => i.toLowerCase().includes(searchQuery.toLowerCase()));
       return matchTier && matchSearch;
     });
   }, [wards, selectedTierFilter, searchQuery]);
 
   // Overall Telemetry Metrics
-  const metrics = useMemo(() => getFieldTelemetryMetrics(wards), [wards]);
+  const metrics = useMemo(() => getFieldTelemetryMetrics(wards, booths, volunteers), [wards, booths, volunteers]);
 
   // Handle Dispatching Reinforcements to Low-Engagement Areas
   const handleConfirmDispatch = () => {
@@ -215,44 +195,7 @@ export default function FieldTelemetryDashboard({ onNavigateToTasks, onNavigateT
 
   // Export CSV Telemetry Data
   const handleExportTelemetry = () => {
-    const headers = [
-      'Ward Code',
-      'Ward Name',
-      'Tier',
-      'Total Voters',
-      'Contacted Voters',
-      'Coverage %',
-      'Supporters',
-      'Support %',
-      'Active Volunteers',
-      'Doors Knocked',
-      'Calls Made',
-      'Engagement Score'
-    ];
-
-    const rows = wards.map(w => [
-      w.code,
-      w.name,
-      w.category,
-      w.totalVoters,
-      w.contactedVoters,
-      `${w.coverageRate}%`,
-      w.supporterCount,
-      `${w.supportRate}%`,
-      w.activeVolunteers,
-      w.doorsKnocked,
-      w.callsMade,
-      `${w.engagementScore}/100`
-    ]);
-
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `Varanasi_Field_Telemetry_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    exportFieldTelemetryCsv(wards, booths, volunteers);
   };
 
   return (
@@ -284,26 +227,13 @@ export default function FieldTelemetryDashboard({ onNavigateToTasks, onNavigateT
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-1">
-              Real-time visualization of voter interactions, canvassing density, and volunteer movement across Varanasi Parliamentary Constituency.
+              Real-time visualization of voter interactions, canvassing density, and volunteer movement across {constituencyName}.
             </p>
           </div>
         </div>
 
         {/* Global Controls & Actions */}
         <div className="flex items-center flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setLiveSimulating(!liveSimulating)}
-            className={`px-3 py-2 rounded-xl text-xs font-extrabold flex items-center space-x-1.5 transition-all shadow-md cursor-pointer ${
-              liveSimulating
-                ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700'
-            }`}
-          >
-            <Radio className={`w-3.5 h-3.5 ${liveSimulating ? 'animate-spin' : ''}`} />
-            <span>{liveSimulating ? 'Live Feed' : 'Feed Paused'}</span>
-          </button>
-
           {/* AI Ground Dispatch & Rebalancing */}
           <button
             type="button"
@@ -565,7 +495,7 @@ export default function FieldTelemetryDashboard({ onNavigateToTasks, onNavigateT
               setSelectedVolunteer(v);
               setSelectedBooth(null);
             }}
-            liveSimulating={liveSimulating}
+            constituencyName={constituencyName}
           />
 
           {/* Quick Zone Filter Tabs below map */}
@@ -707,7 +637,7 @@ export default function FieldTelemetryDashboard({ onNavigateToTasks, onNavigateT
               <div className="space-y-1.5 text-xs">
                 <span className="font-bold text-slate-700">Key Constituent Topics in this Ward:</span>
                 <div className="flex flex-wrap gap-1.5">
-                  {selectedWard.topIssues.map((issue, idx) => (
+                  {(selectedWard.topIssues || []).map((issue, idx) => (
                     <span key={idx} className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg text-[11px] font-medium">
                       {issue}
                     </span>

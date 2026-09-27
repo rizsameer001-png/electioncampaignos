@@ -71,7 +71,7 @@ export const getFieldCoverageStats = (volunteers = INITIAL_GPS_VOLUNTEERS, wards
  */
 export const fetchLiveGpsVolunteers = async (filters = {}) => {
   try {
-    const token = localStorage.getItem('auth_token') || localStorage.getItem('token');
+    const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token') || '';
     const headers = {};
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;

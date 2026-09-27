@@ -17,13 +17,12 @@ import {
   Layers,
   ChevronRight
 } from 'lucide-react';
-import { VARANASI_WARDS_TELEMETRY } from '../../services/telemetryService';
 import { useToast } from '../../context/ToastContext.jsx';
 
 export const FieldAiDispatchBalancingModal = ({
   isOpen,
   onClose,
-  wards = VARANASI_WARDS_TELEMETRY,
+  wards = [],
   onApplyRebalance
 }) => {
   const { showSuccess, showError } = useToast();

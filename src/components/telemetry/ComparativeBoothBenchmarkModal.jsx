@@ -1,5 +1,5 @@
 // src/components/telemetry/ComparativeBoothBenchmarkModal.jsx
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   GitCompare,
   X,
@@ -24,18 +24,22 @@ import {
   Legend,
   CartesianGrid
 } from 'recharts';
-import { BOOTH_NODES_TELEMETRY } from '../../services/telemetryService';
 
 export const ComparativeBoothBenchmarkModal = ({
   isOpen,
   onClose,
-  allBooths = BOOTH_NODES_TELEMETRY
+  allBooths = []
 }) => {
-  const [selectedBoothIds, setSelectedBoothIds] = useState([
-    allBooths[0]?.id || 'bth-101',
-    allBooths[1]?.id || 'bth-102',
-    allBooths[2]?.id || 'bth-103'
-  ]);
+  const [selectedBoothIds, setSelectedBoothIds] = useState(() => {
+    return allBooths.slice(0, 3).map(b => b.id);
+  });
+
+  // Keep selected booth IDs synced if allBooths changes and selectedBoothIds is empty
+  useEffect(() => {
+    if (selectedBoothIds.length === 0 && allBooths.length > 0) {
+      setSelectedBoothIds(allBooths.slice(0, 3).map(b => b.id));
+    }
+  }, [allBooths, selectedBoothIds.length]);
 
   if (!isOpen) return null;
 

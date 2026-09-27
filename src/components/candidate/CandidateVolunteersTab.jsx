@@ -14,9 +14,11 @@ import {
   Sparkles,
   Layers,
   ShieldCheck,
-  Lock
+  Lock,
+  Navigation
 } from 'lucide-react';
 import { CandidateTeamHierarchy } from './CandidateTeamHierarchy.jsx';
+import VolunteerGpsTrackingModule from '../gps/VolunteerGpsTrackingModule.jsx';
 
 export const CandidateVolunteersTab = ({
   candidate,
@@ -25,7 +27,7 @@ export const CandidateVolunteersTab = ({
   onAssignManager,
   onOpenCreateTask
 }) => {
-  const [activeSubView, setActiveSubView] = useState('hierarchy'); // 'hierarchy', 'boothMatrix'
+  const [activeSubView, setActiveSubView] = useState('hierarchy'); // 'hierarchy', 'boothMatrix', 'gpsTracking'
   const [selectedZone, setSelectedZone] = useState('all');
   const [searchBooth, setSearchBooth] = useState('');
   const [liveVolunteers, setLiveVolunteers] = useState([]);
@@ -85,6 +87,18 @@ export const CandidateVolunteersTab = ({
           >
             <Layers className="w-3.5 h-3.5" />
             <span>Booth Coverage & Zone Matrix</span>
+          </button>
+
+          <button
+            onClick={() => setActiveSubView('gpsTracking')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center space-x-2 ${
+              activeSubView === 'gpsTracking'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <Navigation className="w-3.5 h-3.5 text-blue-500" />
+            <span>Real-Time Volunteer GPS Tracking</span>
           </button>
         </div>
 
@@ -234,6 +248,13 @@ export const CandidateVolunteersTab = ({
               ))}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* View 3: Real-Time Volunteer GPS Tracking */}
+      {activeSubView === 'gpsTracking' && (
+        <div className="pt-2">
+          <VolunteerGpsTrackingModule />
         </div>
       )}
     </div>

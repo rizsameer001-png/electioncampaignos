@@ -25,11 +25,11 @@ export const LiveFieldActivityPanel = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState('All');
 
-  // Stats calculation
-  const totalOnline = volunteers.length > 0 ? 94 : 0;
-  const activeMoving = 37;
-  const activeSurveying = 34;
-  const activeStationed = 23;
+  // Stats calculation from actual volunteer records
+  const totalOnline = volunteers.filter(v => v.isOnline !== false).length;
+  const activeMoving = volunteers.filter(v => (v.speedKmh || 0) > 2).length;
+  const activeSurveying = volunteers.filter(v => (v.status || '').includes('Survey') || (v.actionType || '').includes('Survey')).length;
+  const activeStationed = Math.max(0, totalOnline - activeMoving - activeSurveying);
 
   const filteredVolunteers = volunteers.filter(v => {
     const matchesSearch =
@@ -172,9 +172,9 @@ export const LiveFieldActivityPanel = ({
                     <span className="truncate font-medium">{vol.wardCode}: {vol.wardName}</span>
                   </div>
                   <div className="flex items-center space-x-2 shrink-0">
-                    <span className="font-bold text-blue-600">{vol.doorsKnocked || 42} Knocks</span>
+                    <span className="font-bold text-blue-600">{vol.doorsKnocked || 0} Knocks</span>
                     <span className="text-slate-400">•</span>
-                    <span className="text-emerald-600 font-bold">{vol.batteryLevel || 88}% Batt</span>
+                    <span className="text-emerald-600 font-bold">{vol.batteryLevel || 100}% Batt</span>
                   </div>
                 </div>
 
