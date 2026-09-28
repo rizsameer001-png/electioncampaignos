@@ -189,6 +189,14 @@ export const electoralHubService = {
     return await fetchJson(qStr ? `/api/electoral/acs?${qStr}` : '/api/electoral/acs');
   },
 
+  // Aliases for casing compatibility
+  async getPcs(params = {}) {
+    return this.getPCs(params);
+  },
+  async getAcs(params = {}) {
+    return this.getACs(params);
+  },
+
   // 8. Wards
   async getWards(params = {}) {
     const query = new URLSearchParams();

@@ -60,11 +60,31 @@ export async function generateOppositionApi(payload) {
   return res.json();
 }
 
+function getAuthHeaders() {
+  const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || '';
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  return headers;
+}
+
 export async function getConstituenciesApi(params = {}) {
   const query = new URLSearchParams(params).toString();
-  const res = await fetch(`/api/constituencies?${query}`);
+  const res = await fetch(`/api/constituencies?${query}`, {
+    headers: getAuthHeaders()
+  });
   if (!res.ok) {
     throw new Error('Failed to fetch constituency data');
+  }
+  return res.json();
+}
+
+export async function getConstituencyByIdApi(id) {
+  const res = await fetch(`/api/constituencies/${encodeURIComponent(id)}`, {
+    headers: getAuthHeaders()
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || 'Failed to fetch constituency intelligence details');
   }
   return res.json();
 }
@@ -72,7 +92,7 @@ export async function getConstituenciesApi(params = {}) {
 export async function createConstituencyApi(payload) {
   const res = await fetch('/api/constituencies', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getAuthHeaders(),
     body: JSON.stringify(payload)
   });
   const data = await res.json();
@@ -83,9 +103,9 @@ export async function createConstituencyApi(payload) {
 }
 
 export async function updateConstituencyApi(id, payload) {
-  const res = await fetch(`/api/constituencies/${id}`, {
+  const res = await fetch(`/api/constituencies/${encodeURIComponent(id)}`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getAuthHeaders(),
     body: JSON.stringify(payload)
   });
   const data = await res.json();
@@ -96,8 +116,9 @@ export async function updateConstituencyApi(id, payload) {
 }
 
 export async function deleteConstituencyApi(id) {
-  const res = await fetch(`/api/constituencies/${id}`, {
-    method: 'DELETE'
+  const res = await fetch(`/api/constituencies/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders()
   });
   const data = await res.json();
   if (!res.ok) {
@@ -109,7 +130,7 @@ export async function deleteConstituencyApi(id) {
 export async function bulkDeleteConstituenciesApi(ids) {
   const res = await fetch('/api/constituencies/bulk-delete', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getAuthHeaders(),
     body: JSON.stringify({ ids })
   });
   const data = await res.json();
@@ -122,7 +143,7 @@ export async function bulkDeleteConstituenciesApi(ids) {
 export async function bulkUploadConstituenciesApi(items) {
   const res = await fetch('/api/constituencies/bulk', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getAuthHeaders(),
     body: JSON.stringify({ items })
   });
   const data = await res.json();
@@ -134,7 +155,8 @@ export async function bulkUploadConstituenciesApi(items) {
 
 export async function clearConstituenciesCacheApi() {
   const res = await fetch('/api/constituencies/clear-cache', {
-    method: 'POST'
+    method: 'POST',
+    headers: getAuthHeaders()
   });
   const data = await res.json();
   if (!res.ok) {

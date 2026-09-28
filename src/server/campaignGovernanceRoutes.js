@@ -2834,7 +2834,22 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       sql += ' ORDER BY is_primary DESC, created_at ASC;';
 
       const result = await safeQuery(sql, params);
-      const rows = result.rows || [];
+      let rows = result.rows || [];
+
+      // Deduplicate at API source by primary key ID and logical candidacy signature
+      const seenIds = new Set();
+      const seenSigs = new Set();
+      const deduplicatedRows = [];
+      for (const row of rows) {
+        const idKey = String(row.id);
+        const sigKey = `${row.candidate_id || ''}_${row.election_type || ''}_${row.ac_id || ''}_${row.pc_id || ''}_${row.ward_id || ''}_${(row.title || row.ac_name || '').toLowerCase().trim()}`;
+        if (!seenIds.has(idKey) && !seenSigs.has(sigKey)) {
+          seenIds.add(idKey);
+          seenSigs.add(sigKey);
+          deduplicatedRows.push(row);
+        }
+      }
+      rows = deduplicatedRows;
 
       // If no candidate candidacies, build fallback from candidates / users table dynamically
       if (rows.length === 0) {

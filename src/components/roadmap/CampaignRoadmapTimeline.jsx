@@ -195,12 +195,28 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
     setTimeout(() => setErrorMessage(''), 5500);
   };
 
+  const normalizeArray = (res) => {
+    if (Array.isArray(res)) return res;
+    if (res && typeof res === 'object') {
+      if (Array.isArray(res.data)) return res.data;
+      if (Array.isArray(res.states)) return res.states;
+      if (Array.isArray(res.pcs)) return res.pcs;
+      if (Array.isArray(res.acs)) return res.acs;
+      if (Array.isArray(res.phases)) return res.phases;
+      if (Array.isArray(res.events)) return res.events;
+      if (Array.isArray(res.elections)) return res.elections;
+      if (Array.isArray(res.results)) return res.results;
+      if (Array.isArray(res.items)) return res.items;
+    }
+    return [];
+  };
+
   const loadAllMasterData = async () => {
     setLoading(true);
     try {
       // 1. Fetch Elections
       const elRes = await electoralHubService.getElections();
-      const loadedElections = elRes && elRes.data ? elRes.data : [];
+      const loadedElections = normalizeArray(elRes);
       setElections(loadedElections);
 
       // Default to first active or 2026 election
@@ -210,14 +226,14 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
 
       // 2. Fetch States from Electoral Data Hub
       const stRes = await electoralHubService.getStates();
-      setStates(stRes || []);
+      setStates(normalizeArray(stRes));
 
       // 3. Fetch PCs & ACs for assignment helpers
       const pcsRes = await electoralHubService.getPcs();
-      setPcs(pcsRes || []);
+      setPcs(normalizeArray(pcsRes));
 
       const acsRes = await electoralHubService.getAcs({ limit: 100 });
-      setAcs(acsRes || []);
+      setAcs(normalizeArray(acsRes));
 
       if (targetId) {
         await loadElectionScopedData(targetId);
@@ -234,11 +250,11 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
     try {
       // Load Phases from PostgreSQL
       const phRes = await electoralHubService.getPollingPhases({ electionId });
-      setPhases(phRes && phRes.data ? phRes.data : []);
+      setPhases(normalizeArray(phRes));
 
       // Load Roadmap Events from PostgreSQL
       const evData = await getStoredRoadmapEvents({ electionId });
-      setEvents(evData || []);
+      setEvents(normalizeArray(evData));
 
       // Update Phase Form default election
       setPhaseForm(prev => ({
@@ -1835,9 +1851,13 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
                     onChange={e => setPhaseForm({ ...phaseForm, state_id: e.target.value })}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
                   >
-                    {states.map(s => (
-                      <option key={s.id} value={s.id}>{s.name} ({s.state_code})</option>
-                    ))}
+                    {Array.isArray(states) && states.length > 0 ? (
+                      states.map(s => (
+                        <option key={s.id} value={s.id}>{s.name} ({s.state_code})</option>
+                      ))
+                    ) : (
+                      <option value="">No states loaded from database</option>
+                    )}
                   </select>
                 </div>
               </div>
@@ -1927,7 +1947,7 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
                   >
                     <option value="">National (No Single State)</option>
-                    {states.map(s => (
+                    {Array.isArray(states) && states.map(s => (
                       <option key={s.id} value={s.id}>{s.name} ({s.state_code})</option>
                     ))}
                   </select>

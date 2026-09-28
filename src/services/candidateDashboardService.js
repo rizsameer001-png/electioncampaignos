@@ -355,27 +355,16 @@ export const processProfileChangeRequest = (requestId, decision, rejectionReason
 // Constituency Details for Candidate (Locked to Candidate's PC/AC)
 export const getConstituencyDetails = (candidateId, candidateObj = null) => {
   const candidate = candidateObj || getCandidateById(candidateId);
-  const constId = candidate?.constituencyId;
-  if (constId && CONSTITUENCY_DETAILS_MAP[constId]) {
-    return CONSTITUENCY_DETAILS_MAP[constId];
-  }
-  const cName = candidate?.constituencyName || candidate?.assemblyConstituency || candidate?.wardName || candidate?.title || 'Assigned Constituency';
-  const cState = candidate?.state || 'Uttar Pradesh';
-
-  // Check map by exact or clean name match
-  for (const key of Object.keys(CONSTITUENCY_DETAILS_MAP)) {
-    const item = CONSTITUENCY_DETAILS_MAP[key];
-    if (item.name?.toLowerCase() === cName.toLowerCase()) {
-      return item;
-    }
-  }
+  const constId = candidate?.constituencyId || candidate?.ac_id || candidate?.ac_code;
+  const cName = candidate?.constituencyName || candidate?.assemblyConstituency || candidate?.ac_name || candidate?.wardName || candidate?.title || 'Lucknow Central (AC-101)';
+  const cState = candidate?.state || candidate?.state_name || 'Uttar Pradesh';
 
   // Authoritative baseline with clean zeros (no synthetic/mock contamination)
   return {
     id: constId || 'const-custom',
     name: cName,
     state: cState,
-    electionType: candidate?.electionType || 'Municipal',
+    electionType: candidate?.electionType || 'Assembly',
     requiresVerification: false,
     verificationMessage: '',
     demographics: {

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { CandidateCommandCenterMap } from './CandidateCommandCenterMap';
 import {
   Building,
   MapPin,
@@ -138,6 +139,18 @@ export const CandidateConstituencyTab = ({
           >
             <TrendingUp className="w-4 h-4" />
             <span>Current Campaign Intelligence</span>
+          </button>
+
+          <button
+            onClick={() => setActiveSubTab('gis-map')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center space-x-1.5 ${
+              activeSubTab === 'gis-map'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'bg-slate-100 text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <MapPin className="w-4 h-4" />
+            <span>GIS Booth Map & Polling Intelligence</span>
           </button>
         </div>
       </div>
@@ -449,6 +462,27 @@ export const CandidateConstituencyTab = ({
               ))}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Sub-view 5: GIS Booth Map & Polling Stations */}
+      {activeSubTab === 'gis-map' && (
+        <div className="space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-black text-slate-900 flex items-center space-x-2">
+                <MapPin className="w-4 h-4 text-blue-600" />
+                <span>GIS Polling Booths & Real-time Field Telemetry</span>
+              </h3>
+              <p className="text-xs text-slate-500">
+                Authorized electoral map for {constituency?.name || 'Lucknow Central (AC-101)'} • Live GPS coordinates from PostgreSQL database
+              </p>
+            </div>
+          </div>
+          <CandidateCommandCenterMap
+            candidate={candidate}
+            constituency={constituency}
+          />
         </div>
       )}
     </div>

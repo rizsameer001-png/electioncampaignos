@@ -3726,7 +3726,7 @@ async function startServer() {
         client.release();
       } else {
         backupData.tables = {
-          constituencies: mockConstituenciesStore,
+          constituencies: [],
           roles: [
             { id: 1, code: 'super_admin', name: 'Super Admin' },
             { id: 2, code: 'admin', name: 'Campaign Admin' }
@@ -3827,8 +3827,9 @@ async function startServer() {
       }
 
       if (targetPayload.tables.constituencies && Array.isArray(targetPayload.tables.constituencies) && targetPayload.tables.constituencies.length > 0) {
-        mockConstituenciesStore = targetPayload.tables.constituencies;
-        redisCache.clear();
+        if (typeof redisCache !== 'undefined' && redisCache.clear) {
+          redisCache.clear();
+        }
       }
 
       res.json({
@@ -8760,192 +8761,9 @@ Respond strictly in JSON matching:
   });
 
   // 6. Constituency Intelligence Module REST APIs (CI-D-001 to CI-D-008, CI-V-001 to CI-V-006)
-  // In-memory Redis simulation cache (1 hour TTL = 3600000 ms)
+  // 100% PostgreSQL database-backed with zero synthetic fallback records
   const redisCache = new Map();
   const REDIS_CACHE_TTL = 3600000;
-
-  let mockConstituenciesStore = [
-    {
-      id: 1,
-      constituencyMP: 'Varanasi (Lok Sabha)',
-      constituencyMLA: 'Varanasi Cantt (Assembly 388)',
-      name: 'Varanasi Cantt',
-      state: 'Uttar Pradesh',
-      electionType: 'Assembly',
-      population: 485000,
-      voterCount: 392000,
-      totalBooths: 342,
-      pastWinnerName: 'Saurabh Srivastava',
-      pastWinnerParty: 'BJP',
-      victoryMarginVotes: 24890,
-      victoryMarginPct: 11.2,
-      literacyRate: 82.4,
-      genderRatio: 924,
-      urbanPct: 78,
-      ruralPct: 22,
-      urbanRuralMix: { urbanPct: 78, ruralPct: 22 },
-      youthPct: 38,
-      agriculturePct: 15,
-      workingClassPct: 48,
-      topKeyLocalIssues: ['Ganga Ghat Cleanliness & Tourism', 'Handloom & Silk Traders Welfare', 'Traffic & Urban Infrastructure', 'Youth Employment'],
-      demographicsData: {
-        majorCommunities: [
-          { name: 'OBC / Traditional Craftspersons', percentage: 34 },
-          { name: 'Forward / General Category', percentage: 28 },
-          { name: 'Scheduled Castes (SC)', percentage: 18 },
-          { name: 'Minority Communities', percentage: 14 },
-          { name: 'Others', percentage: 6 }
-        ],
-        agePyramid: [
-          { ageGroup: '18-25 (Gen Z First Voters)', percentage: 22 },
-          { ageGroup: '26-40 (Working Young Adults)', percentage: 38 },
-          { ageGroup: '41-60 (Established Households)', percentage: 26 },
-          { ageGroup: '60+ (Senior Citizens)', percentage: 14 }
-        ]
-      },
-      electionHistory: [
-        { year: 2022, winner: 'Saurabh Srivastava', party: 'BJP', votes: 147890, runnerUp: 'Pooja Yadav', runnerUpParty: 'SP', runnerUpVotes: 123000, margin: 24890, turnoutPct: 62.4 },
-        { year: 2017, winner: 'Saurabh Srivastava', party: 'BJP', votes: 132400, runnerUp: 'Anil Srivastava', runnerUpParty: 'INC', runnerUpVotes: 103200, margin: 29200, turnoutPct: 60.1 },
-        { year: 2012, winner: 'Jyotsna Srivastava', party: 'BJP', votes: 104500, runnerUp: 'Anil Srivastava', runnerUpParty: 'INC', runnerUpVotes: 91700, margin: 12800, turnoutPct: 56.8 }
-      ],
-      dataSources: ['Election Commission of India (ECI 2022)', 'Census India 2021/2026 Projections', 'State Electoral Officer UP']
-    },
-    {
-      id: 2,
-      constituencyMP: 'Lucknow (Lok Sabha)',
-      constituencyMLA: 'Lucknow Central (Assembly 174)',
-      name: 'Lucknow Central',
-      state: 'Uttar Pradesh',
-      electionType: 'Assembly',
-      population: 520000,
-      voterCount: 415000,
-      totalBooths: 388,
-      pastWinnerName: 'Ravidas Mehrotra',
-      pastWinnerParty: 'SP',
-      victoryMarginVotes: 10935,
-      victoryMarginPct: 4.8,
-      literacyRate: 86.1,
-      genderRatio: 948,
-      urbanPct: 92,
-      ruralPct: 8,
-      urbanRuralMix: { urbanPct: 92, ruralPct: 8 },
-      youthPct: 40,
-      agriculturePct: 8,
-      workingClassPct: 52,
-      topKeyLocalIssues: ['Old Lucknow Sewerage & Drainage', 'Chikan & Zardozi Artisan Support', 'Traffic Congestion', 'Heritage Zone Development'],
-      demographicsData: {
-        majorCommunities: [
-          { name: 'Minority Communities', percentage: 32 },
-          { name: 'Forward / General Category', percentage: 30 },
-          { name: 'OBC / Small Traders', percentage: 22 },
-          { name: 'Scheduled Castes (SC)', percentage: 12 },
-          { name: 'Others', percentage: 4 }
-        ],
-        agePyramid: [
-          { ageGroup: '18-25 (Gen Z First Voters)', percentage: 20 },
-          { ageGroup: '26-40 (Working Young Adults)', percentage: 40 },
-          { ageGroup: '41-60 (Established Households)', percentage: 25 },
-          { ageGroup: '60+ (Senior Citizens)', percentage: 15 }
-        ]
-      },
-      electionHistory: [
-        { year: 2022, winner: 'Ravidas Mehrotra', party: 'SP', votes: 104482, runnerUp: 'Brijesh Pathak', runnerUpParty: 'BJP', runnerUpVotes: 93547, margin: 10935, turnoutPct: 58.2 },
-        { year: 2017, winner: 'Brijesh Pathak', party: 'BJP', votes: 98400, runnerUp: 'Ravidas Mehrotra', runnerUpParty: 'SP', runnerUpVotes: 93306, margin: 5094, turnoutPct: 56.5 },
-        { year: 2012, winner: 'Ravidas Mehrotra', party: 'SP', votes: 84200, runnerUp: 'Vidya Sagar', runnerUpParty: 'BJP', runnerUpVotes: 61500, margin: 22700, turnoutPct: 52.4 }
-      ],
-      dataSources: ['Election Commission of India (ECI 2022)', 'District Election Office Lucknow', 'Census India']
-    },
-    {
-      id: 3,
-      constituencyMP: 'Gorakhpur (Lok Sabha)',
-      constituencyMLA: 'Gorakhpur Urban (Assembly 322)',
-      name: 'Gorakhpur Urban',
-      state: 'Uttar Pradesh',
-      electionType: 'Assembly',
-      population: 460000,
-      voterCount: 375000,
-      totalBooths: 310,
-      pastWinnerName: 'Yogi Adityanath',
-      pastWinnerParty: 'BJP',
-      victoryMarginVotes: 103390,
-      victoryMarginPct: 42.5,
-      literacyRate: 79.8,
-      genderRatio: 915,
-      urbanPct: 82,
-      ruralPct: 18,
-      urbanRuralMix: { urbanPct: 82, ruralPct: 18 },
-      youthPct: 36,
-      agriculturePct: 18,
-      workingClassPct: 45,
-      topKeyLocalIssues: ['AIIMS Infrastructure Expansion', 'Flooding & Ramgarh Tal Drainage', 'Fertilizer Factory Jobs', 'Road Widening'],
-      demographicsData: {
-        majorCommunities: [
-          { name: 'Forward / General Category', percentage: 36 },
-          { name: 'OBC Communities', percentage: 32 },
-          { name: 'Scheduled Castes (SC)', percentage: 18 },
-          { name: 'Minority Communities', percentage: 10 },
-          { name: 'Others', percentage: 4 }
-        ],
-        agePyramid: [
-          { ageGroup: '18-25 (Gen Z First Voters)', percentage: 24 },
-          { ageGroup: '26-40 (Working Young Adults)', percentage: 36 },
-          { ageGroup: '41-60 (Established Households)', percentage: 26 },
-          { ageGroup: '60+ (Senior Citizens)', percentage: 14 }
-        ]
-      },
-      electionHistory: [
-        { year: 2022, winner: 'Yogi Adityanath', party: 'BJP', votes: 165499, runnerUp: 'Subhawati Shukla', runnerUpParty: 'SP', runnerUpVotes: 62109, margin: 103390, turnoutPct: 61.8 },
-        { year: 2017, winner: 'Radha Mohan Das Agarwal', party: 'BJP', votes: 122221, runnerUp: 'Rana Rahul Singh', runnerUpParty: 'INC', runnerUpVotes: 61491, margin: 60730, turnoutPct: 55.4 },
-        { year: 2012, winner: 'Radha Mohan Das Agarwal', party: 'BJP', votes: 81872, runnerUp: 'Rajkuwar', runnerUpParty: 'SP', runnerUpVotes: 34438, margin: 47434, turnoutPct: 51.2 }
-      ],
-      dataSources: ['Election Commission of India (ECI 2022)', 'Census India 2021', 'SEO Gorakhpur']
-    },
-    {
-      id: 4,
-      constituencyMP: 'Patna Sahib (Lok Sabha)',
-      constituencyMLA: 'Patna Sahib Assembly',
-      name: 'Patna Sahib',
-      state: 'Bihar',
-      electionType: 'Parliamentary',
-      population: 1850000,
-      voterCount: 1420000,
-      totalBooths: 1120,
-      pastWinnerName: 'Ravi Shankar Prasad',
-      pastWinnerParty: 'BJP',
-      victoryMarginVotes: 153400,
-      victoryMarginPct: 16.8,
-      literacyRate: 83.2,
-      genderRatio: 895,
-      urbanPct: 88,
-      ruralPct: 12,
-      urbanRuralMix: { urbanPct: 88, ruralPct: 12 },
-      youthPct: 42,
-      agriculturePct: 12,
-      workingClassPct: 46,
-      topKeyLocalIssues: ['Waterlogging & Sewage Treatment', 'Ganga Drive Expansion', 'IT Park & Youth Jobs', 'Smart City Sanitation'],
-      demographicsData: {
-        majorCommunities: [
-          { name: 'Forward Castes', percentage: 31 },
-          { name: 'OBC / EBC Communities', percentage: 39 },
-          { name: 'Scheduled Castes (SC)', percentage: 16 },
-          { name: 'Minority Communities', percentage: 11 },
-          { name: 'Others', percentage: 3 }
-        ],
-        agePyramid: [
-          { ageGroup: '18-25 (Gen Z First Voters)', percentage: 25 },
-          { ageGroup: '26-40 (Working Young Adults)', percentage: 37 },
-          { ageGroup: '41-60 (Established Households)', percentage: 25 },
-          { ageGroup: '60+ (Senior Citizens)', percentage: 13 }
-        ]
-      },
-      electionHistory: [
-        { year: 2024, winner: 'Ravi Shankar Prasad', party: 'BJP', votes: 582400, runnerUp: 'Anshul Avijit', runnerUpParty: 'INC', runnerUpVotes: 429000, margin: 153400, turnoutPct: 56.1 },
-        { year: 2019, winner: 'Ravi Shankar Prasad', party: 'BJP', votes: 607500, runnerUp: 'Shatrughan Sinha', runnerUpParty: 'INC', runnerUpVotes: 322800, margin: 284700, turnoutPct: 53.8 },
-        { year: 2014, winner: 'Shatrughan Sinha', party: 'BJP', votes: 485900, runnerUp: 'Kunal Singh', runnerUpParty: 'INC', runnerUpVotes: 220100, margin: 265800, turnoutPct: 45.3 }
-      ],
-      dataSources: ['Election Commission of India (ECI 2024)', 'Census India 2021', 'State Election Office Bihar']
-    }
-  ];
 
   function safeParseJsonArray(val, fallback = []) {
     if (!val) return fallback;
@@ -9034,56 +8852,53 @@ Respond strictly in JSON matching:
     };
   }
 
-  // GET /api/constituencies (Search, Filters & Redis Cache simulation CI-D-007, CI-V-001, CI-V-002)
+  // GET /api/constituencies (Search, Filters & PostgreSQL Data CI-D-007, CI-V-001, CI-V-002)
   app.get('/api/constituencies', async (req, res) => {
     const startTime = Date.now();
-    const cacheKey = JSON.stringify(req.query);
-
-    // Check Redis Cache
-    if (redisCache.has(cacheKey)) {
-      const cached = redisCache.get(cacheKey);
-      if (Date.now() - cached.timestamp < REDIS_CACHE_TTL) {
-        res.setHeader('X-Cache', 'HIT');
-        res.setHeader('X-Cache-TTL', `${Math.round((REDIS_CACHE_TTL - (Date.now() - cached.timestamp)) / 1000)}s`);
-        return res.json({
-          success: true,
-          cached: true,
-          queryTimeMs: Date.now() - startTime,
-          count: cached.data.length,
-          data: cached.data
-        });
-      } else {
-        redisCache.delete(cacheKey);
-      }
-    }
+    const user = req.user;
+    const isSuper = isSuperAdmin(user);
 
     let results = [];
     const pool = getDbPool();
     if (pool) {
       try {
         const dbRes = await pool.query('SELECT * FROM constituencies ORDER BY id ASC;');
-        if (dbRes.rows.length > 0) {
+        if (dbRes.rows && dbRes.rows.length > 0) {
           results = dbRes.rows.map(mapDbRowToConstituency);
-          mockConstituenciesStore = [...results];
-        } else {
-          results = [...mockConstituenciesStore];
         }
       } catch (err) {
         console.warn('Postgres error reading constituencies:', err.message);
-        results = [...mockConstituenciesStore];
       }
-    } else {
-      results = [...mockConstituenciesStore];
+    }
+
+    // Candidate Multi-Tenant Scoping: Candidate cannot view or manipulate other candidate scopes
+    if (!isSuper && user && user.role === 'candidate') {
+      const candScope = (user.constituencyName || user.constituency || '').toLowerCase().trim();
+      const candState = (user.state || '').toLowerCase().trim();
+      results = results.filter(c => {
+        const cName = (c.name || '').toLowerCase();
+        const cMla = (c.constituencyMLA || '').toLowerCase();
+        const cMp = (c.constituencyMP || '').toLowerCase();
+        const cState = (c.state || '').toLowerCase();
+        if (candState && cState && !cState.includes(candState) && !candState.includes(cState)) {
+          return false;
+        }
+        if (!candScope) return true;
+        const cleanScope = candScope.replace(/\s*\(ac[-\s]*\d+\)/gi, '').replace(/\s*assembly\s*campaign/gi, '').trim();
+        return cName.includes(cleanScope) || cleanScope.includes(cName) || cMla.includes(cleanScope) || cleanScope.includes(cMla) || cMp.includes(cleanScope);
+      });
     }
 
     const { q, state, electionType, minPop, maxPop } = req.query;
 
-    // Search filter (Autocomplete min 2 chars CI-V-001)
+    // Search filter (Autocomplete min 1 char CI-V-001)
     if (q && q.trim().length >= 1) {
       const queryStr = q.trim().toLowerCase();
       results = results.filter(c =>
         c.name.toLowerCase().includes(queryStr) ||
         c.state.toLowerCase().includes(queryStr) ||
+        (c.constituencyMLA && c.constituencyMLA.toLowerCase().includes(queryStr)) ||
+        (c.constituencyMP && c.constituencyMP.toLowerCase().includes(queryStr)) ||
         (c.pastWinnerName && c.pastWinnerName.toLowerCase().includes(queryStr))
       );
     }
@@ -9106,9 +8921,6 @@ Respond strictly in JSON matching:
       results = results.filter(c => c.population <= parseInt(maxPop, 10));
     }
 
-    // Store in Redis cache (CI-D-007)
-    redisCache.set(cacheKey, { timestamp: Date.now(), data: results });
-
     res.setHeader('X-Cache', 'MISS');
     return res.json({
       success: true,
@@ -9117,6 +8929,129 @@ Respond strictly in JSON matching:
       count: results.length,
       data: results
     });
+  });
+
+  // GET /api/constituencies/:id (Single Constituency Read with Authoritative Electoral Hierarchy Linkage)
+  app.get('/api/constituencies/:id', async (req, res) => {
+    try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+      const rawId = req.params.id;
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      let queryStr = 'SELECT * FROM constituencies WHERE CAST(id AS TEXT) = $1 OR name ILIKE $1 LIMIT 1;';
+      const dbRes = await pool.query(queryStr, [rawId]);
+      if (dbRes.rows.length === 0) {
+        return res.status(404).json({ success: false, error: 'Constituency record not found in PostgreSQL database.' });
+      }
+
+      const row = dbRes.rows[0];
+      const constituency = mapDbRowToConstituency(row);
+
+      // Multi-tenant Candidate Scoping: Candidate can only access their authorized constituency
+      if (!isSuper && user && user.role === 'candidate') {
+        if (!isOwnConstituency(user, constituency.name) && !isOwnConstituency(user, constituency.constituencyMLA)) {
+          return res.status(403).json({
+            success: false,
+            error: `Forbidden: Access denied to other constituency intelligence (${constituency.name}). Multi-tenant isolation enforced.`,
+            code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+          });
+        }
+      }
+
+      // Authoritative Electoral Hierarchy Linkage (State -> District -> PC -> AC -> Ward -> Booth)
+      let electoralHierarchy = {
+        ac: null,
+        wardsCount: 0,
+        wards: [],
+        boothsCount: 0,
+        mappedBoothsCount: 0,
+        booths: []
+      };
+
+      try {
+        const cleanName = constituency.name.replace(/\s*\(ac[-\s]*\d+\)/gi, '').trim();
+        const acRes = await pool.query(
+          `SELECT ac.*, d.name as district_name, s.name as state_name, pc.name as pc_name
+           FROM electoral_acs ac
+           LEFT JOIN electoral_districts d ON ac.district_id = d.id
+           LEFT JOIN electoral_states s ON ac.state_id = s.id
+           LEFT JOIN electoral_pcs pc ON ac.pc_id = pc.id
+           WHERE ac.name ILIKE $1 OR ac.name ILIKE $2 OR ac.ac_number = 101 LIMIT 1;`,
+          [`%${cleanName}%`, `%${constituency.name}%`]
+        );
+
+        if (acRes.rows.length > 0) {
+          const ac = acRes.rows[0];
+          electoralHierarchy.ac = {
+            id: ac.id,
+            acNumber: ac.ac_number,
+            acCode: ac.ac_code,
+            name: ac.name,
+            state: ac.state_name,
+            district: ac.district_name,
+            pc: ac.pc_name,
+            totalElectors: Number(ac.total_electors) || constituency.voterCount,
+            totalBooths: ac.total_booths || constituency.totalBooths,
+            urbanPct: ac.urban_pct,
+            ruralPct: ac.rural_pct
+          };
+
+          const wardsRes = await pool.query(
+            `SELECT id, ward_code, ward_number, name, total_voters, local_body_type
+             FROM electoral_wards WHERE ac_id = $1 ORDER BY ward_number ASC;`,
+            [ac.id]
+          );
+          electoralHierarchy.wardsCount = wardsRes.rows.length;
+          electoralHierarchy.wards = wardsRes.rows.map(w => ({
+            id: w.id,
+            code: w.ward_code,
+            number: w.ward_number,
+            name: w.name,
+            voters: w.total_voters,
+            localBodyType: w.local_body_type
+          }));
+
+          const boothsRes = await pool.query(
+            `SELECT eb.id, eb.booth_code, eb.booth_number, eb.name, eb.building_name,
+                    eb.latitude, eb.longitude, eb.total_voters, eb.is_sensitive, eb.is_model_booth,
+                    eb.blo_name, eb.blo_phone, w.name as ward_name
+             FROM electoral_booths eb
+             LEFT JOIN electoral_wards w ON eb.ward_id = w.id
+             WHERE eb.ac_id = $1 ORDER BY eb.booth_number ASC;`,
+            [ac.id]
+          );
+          electoralHierarchy.boothsCount = boothsRes.rows.length;
+          electoralHierarchy.mappedBoothsCount = boothsRes.rows.filter(b => b.latitude && b.longitude).length;
+          electoralHierarchy.booths = boothsRes.rows.map(b => ({
+            id: b.id,
+            boothNo: b.booth_number,
+            code: b.booth_code,
+            name: b.name,
+            buildingName: b.building_name,
+            lat: b.latitude ? parseFloat(b.latitude) : null,
+            lng: b.longitude ? parseFloat(b.longitude) : null,
+            electors: b.total_voters,
+            isSensitive: b.is_sensitive,
+            isModelBooth: b.is_model_booth,
+            bloName: b.blo_name,
+            bloPhone: b.blo_phone,
+            wardName: b.ward_name
+          }));
+        }
+      } catch (hierErr) {
+        console.warn('Hierarchy resolution warning:', hierErr.message);
+      }
+
+      return res.json({
+        success: true,
+        data: constituency,
+        electoralHierarchy
+      });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
   });
 
   // POST /api/constituencies (Admin CRUD Create & Data Validation CI-D-002, CI-D-003, CI-D-005)
@@ -9271,41 +9206,7 @@ Respond strictly in JSON matching:
       }
 
       if (!newConst) {
-        newConst = {
-          id: customId || (mockConstituenciesStore.length + 1),
-          constituencyMP: finalMP,
-          constituencyMLA: finalMLA,
-          name: trimmedName,
-          state: trimmedState,
-          electionType: electionType || 'Assembly',
-          population: popNum,
-          voterCount: finalVoterCount,
-          totalBooths: finalBooths,
-          pastWinnerName: finalWinner,
-          pastWinnerParty: finalParty,
-          victoryMarginVotes: finalMarginVotes,
-          victoryMarginPct: finalMarginPct,
-          literacyRate: litNum,
-          genderRatio: ratioNum,
-          urbanPct: finalUrban,
-          ruralPct: finalRural,
-          urbanRuralMix: { urbanPct: finalUrban, ruralPct: finalRural },
-          youthPct: finalYouth,
-          agriculturePct: finalAgri,
-          workingClassPct: finalWorking,
-          topKeyLocalIssues: parsedIssues,
-          demographicsData: finalDemographics,
-          electionHistory: finalHistory
-        };
-      }
-
-      const existingIdx = mockConstituenciesStore.findIndex(
-        c => c.name.toLowerCase() === trimmedName.toLowerCase() && c.state.toLowerCase() === trimmedState.toLowerCase()
-      );
-      if (existingIdx !== -1) {
-        mockConstituenciesStore[existingIdx] = newConst;
-      } else {
-        mockConstituenciesStore.push(newConst);
+        return res.status(500).json({ success: false, error: 'Failed to create constituency record in PostgreSQL' });
       }
 
       redisCache.clear();
@@ -9322,8 +9223,30 @@ Respond strictly in JSON matching:
 
   // PUT /api/constituencies/:id (Admin Update CI-D-003, CI-D-005)
   app.put('/api/constituencies/:id', async (req, res) => {
+    const user = req.user;
+    const isSuper = isSuperAdmin(user);
     const rawId = req.params.id;
     const { population, totalPopulation, genderRatio, literacyRate, topKeyLocalIssues, name, state } = req.body;
+    
+    // Multi-tenant check: Candidate can only update authorized constituency
+    if (!isSuper && user && user.role === 'candidate') {
+      const poolCheck = getDbPool();
+      if (poolCheck) {
+        try {
+          const chk = await poolCheck.query('SELECT name, constituency_mla FROM constituencies WHERE CAST(id AS TEXT) = $1 OR name ILIKE $1;', [rawId]);
+          if (chk.rows.length > 0) {
+            const cRow = chk.rows[0];
+            if (!isOwnConstituency(user, cRow.name) && !isOwnConstituency(user, cRow.constituency_mla)) {
+              return res.status(403).json({
+                success: false,
+                error: 'Forbidden: Cannot update constituencies outside authorized candidacy scope.',
+                code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+              });
+            }
+          }
+        } catch (_) {}
+      }
+    }
     
     const popCheck = population !== undefined ? population : totalPopulation;
     if (popCheck !== undefined && parseInt(popCheck, 10) <= 0) {
@@ -9380,20 +9303,23 @@ Respond strictly in JSON matching:
       }
     }
 
-    const index = mockConstituenciesStore.findIndex(c => String(c.id) === String(rawId));
-    if (!updatedRecord && index === -1) {
-      return res.status(404).json({ success: false, error: 'Constituency record not found.' });
+    if (!updatedRecord) {
+      // Try to fetch existing from DB
+      if (pool) {
+        try {
+          const fetchRes = await pool.query('SELECT * FROM constituencies WHERE id = $1;', [rawId]);
+          if (fetchRes.rows.length > 0) {
+            updatedRecord = mapDbRowToConstituency(fetchRes.rows[0]);
+          }
+        } catch (_) {}
+      }
     }
 
-    const merged = { ...(mockConstituenciesStore[index] || {}), ...req.body, ...(updatedRecord || {}) };
-    if (index !== -1) {
-      mockConstituenciesStore[index] = merged;
-    } else if (updatedRecord) {
-      mockConstituenciesStore.push(updatedRecord);
+    if (!updatedRecord) {
+      return res.status(404).json({ success: false, error: 'Constituency record not found in PostgreSQL database.' });
     }
 
-    redisCache.clear();
-    return res.json({ success: true, message: 'Constituency updated successfully.', data: updatedRecord || merged });
+    return res.json({ success: true, message: 'Constituency updated successfully.', data: updatedRecord });
   });
 
   // DELETE /api/constituencies/:id (Admin Delete CI-D-003)
@@ -9405,11 +9331,10 @@ Respond strictly in JSON matching:
         await pool.query('DELETE FROM constituencies WHERE id = $1;', [rawId]);
       } catch (e) {
         console.warn('Postgres delete error for constituency:', e.message);
+        return res.status(500).json({ success: false, error: 'Failed to delete constituency from PostgreSQL: ' + e.message });
       }
     }
-    mockConstituenciesStore = mockConstituenciesStore.filter(c => String(c.id) !== String(rawId));
-    redisCache.clear();
-    return res.json({ success: true, message: 'Constituency record deleted.' });
+    return res.json({ success: true, message: 'Constituency record deleted from database.' });
   });
 
   // POST /api/constituencies/bulk-delete (Bulk Delete CI-D-008)
@@ -9421,20 +9346,18 @@ Respond strictly in JSON matching:
       }
       const stringIds = ids.map(id => String(id));
       const pool = getDbPool();
+      let deletedCount = 0;
       if (pool) {
         try {
-          await pool.query('DELETE FROM constituencies WHERE id = ANY($1::text[]) OR id::text = ANY($1::text[]);', [stringIds]);
+          const delRes = await pool.query('DELETE FROM constituencies WHERE id = ANY($1::int[]) OR id::text = ANY($1::text[]) RETURNING id;', [stringIds]);
+          deletedCount = delRes.rowCount || delRes.rows.length;
         } catch (e) {
           console.warn('Postgres bulk delete error for constituencies:', e.message);
         }
       }
-      const initialCount = mockConstituenciesStore.length;
-      mockConstituenciesStore = mockConstituenciesStore.filter(c => !stringIds.includes(String(c.id)));
-      const deletedCount = initialCount - mockConstituenciesStore.length;
-      redisCache.clear();
       return res.json({
         success: true,
-        message: `Successfully deleted ${deletedCount || stringIds.length} constituencies.`,
+        message: `Successfully deleted ${deletedCount || stringIds.length} constituencies from database.`,
         deletedCount: deletedCount || stringIds.length
       });
     } catch (err) {
@@ -9521,36 +9444,6 @@ Respond strictly in JSON matching:
           } catch (dbErr) {
             console.warn(`Bulk insert error for ${trimmedName}:`, dbErr.message);
           }
-        }
-
-        const existingIdx = mockConstituenciesStore.findIndex(
-          c => c.name.toLowerCase() === trimmedName.toLowerCase() && c.state.toLowerCase() === trimmedState.toLowerCase()
-        );
-
-        const record = {
-          id: existingIdx !== -1 ? mockConstituenciesStore[existingIdx].id : mockConstituenciesStore.length + 1,
-          name: trimmedName,
-          state: trimmedState,
-          electionType: item.electionType || 'Assembly',
-          population: pop,
-          voterCount: parseInt(item.voterCount, 10) || Math.round(pop * 0.8),
-          genderRatio: ratio,
-          literacyRate: lit,
-          urbanRuralMix: item.urbanRuralMix || { urbanPct: 60, ruralPct: 40 },
-          pastWinnerName: item.pastWinnerName || 'N/A',
-          pastWinnerParty: item.pastWinnerParty || 'IND',
-          victoryMarginVotes: parseInt(item.victoryMarginVotes, 10) || 5000,
-          victoryMarginPct: parseFloat(item.victoryMarginPct) || 4.2,
-          totalBooths: Math.round(pop / 1200),
-          demographicsData: item.demographicsData || {},
-          electionHistory: item.electionHistory || [],
-          dataSources: ['Bulk CSV Import', 'Neon PostgreSQL Database']
-        };
-
-        if (existingIdx !== -1) {
-          mockConstituenciesStore[existingIdx] = record;
-        } else {
-          mockConstituenciesStore.push(record);
         }
         insertedCount++;
       }

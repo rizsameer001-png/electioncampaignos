@@ -129,10 +129,14 @@ export function createAuthMiddleware(pool) {
           }
 
           if (role === 'candidate') {
-            // Authoritative candidates table lookup
+            // Authoritative candidates table lookup with strict identity precedence
+            const targetIdStr = String(userId || candidateId || '');
             const candQuery = await pool.query(
-              `SELECT * FROM candidates WHERE user_id = $1 OR CAST(id AS TEXT) = $1 OR (candidate_code IS NOT NULL AND candidate_code = $1) OR (candidate_name ILIKE $2) LIMIT 1;`,
-              [String(userId || candidateId || ''), candidateName || '']
+              `SELECT * FROM candidates 
+               WHERE user_id = $1 OR CAST(id AS TEXT) = $1 OR candidate_code = $1 OR (candidate_name ILIKE $2)
+               ORDER BY CASE WHEN user_id = $1 OR CAST(id AS TEXT) = $1 THEN 1 ELSE 2 END ASC
+               LIMIT 1;`,
+              [targetIdStr, candidateName || '']
             );
 
             if (candQuery.rows.length > 0) {
@@ -626,6 +630,13 @@ export function isOwnConstituency(user, targetConstituency) {
 
   if (target.length > 2 && userConstName.length > 2) {
     if (userConstName.includes(target) || target.includes(userConstName)) return true;
+  }
+
+  // Normalized matching (stripping campaign/assembly/AC noise)
+  const cleanTarget = target.replace(/\[assembly\]|\[parliamentary\]/gi, '').replace(/\s*\(ac[-\s]*\d+\)/gi, '').replace(/\s*\(pc[-\s]*\d+\)/gi, '').replace(/\s*assembly(\s*campaign)?/gi, '').replace(/\s*parliamentary(\s*campaign)?/gi, '').trim();
+  const cleanUser = userConstName.replace(/\[assembly\]|\[parliamentary\]/gi, '').replace(/\s*\(ac[-\s]*\d+\)/gi, '').replace(/\s*\(pc[-\s]*\d+\)/gi, '').replace(/\s*assembly(\s*campaign)?/gi, '').replace(/\s*parliamentary(\s*campaign)?/gi, '').trim();
+  if (cleanTarget.length > 2 && cleanUser.length > 2 && (cleanUser.includes(cleanTarget) || cleanTarget.includes(cleanUser))) {
+    return true;
   }
 
   // Check if target is a ward or booth matching candidate scope

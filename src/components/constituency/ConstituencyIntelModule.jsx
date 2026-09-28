@@ -55,12 +55,246 @@ import {
   convertConstituencyJsonToCsv
 } from '../../services/constituencyService';
 import { useAuth } from '../../context/AuthContext.jsx';
+import * as d3 from 'd3';
 import VotersManagementModule from '../voters/VotersManagementModule';
+
+function RealConstituencyGisMap({ constituency }) {
+  const svgRef = useRef(null);
+  const zoomBehaviorRef = useRef(null);
+  const [booths, setBooths] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedBooth, setSelectedBooth] = useState(null);
+
+  useEffect(() => {
+    let mounted = true;
+    async function loadBooths() {
+      if (!constituency?.name) return;
+      setLoading(true);
+      const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || '';
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      try {
+        const queryName = constituency.constituencyMLA || constituency.name;
+        const res = await fetch(`/api/voters/map-intelligence?constituency=${encodeURIComponent(queryName)}`, { headers })
+          .then(r => r.ok ? r.json() : { success: false, pollingStations: [] })
+          .catch(() => ({ success: false, pollingStations: [] }));
+
+        if (!mounted) return;
+        const mapped = (res.pollingStations || []).map(b => ({
+          id: b.id || `bth-${b.booth_number}`,
+          boothNo: String(b.booth_number || b.boothNumber || ''),
+          name: b.name || b.booth_name || `Booth #${b.booth_number}`,
+          buildingName: b.building_name || b.buildingName || '',
+          wardName: b.ward_name || b.wardName || 'Ward',
+          electors: Number(b.total_voters || b.totalVoters) || 1000,
+          lat: b.latitude ? parseFloat(b.latitude) : null,
+          lng: b.longitude ? parseFloat(b.longitude) : null,
+          isSensitive: Boolean(b.is_sensitive),
+          isModelBooth: Boolean(b.is_model_booth),
+          bloName: b.blo_name || 'Designated BLO',
+          bloPhone: b.blo_phone || '+91 94150 00000'
+        }));
+        setBooths(mapped);
+      } catch (err) {
+        console.warn('Error fetching GIS booths:', err);
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    }
+    loadBooths();
+    return () => { mounted = false; };
+  }, [constituency?.name, constituency?.constituencyMLA]);
+
+  const width = 640;
+  const height = 360;
+
+  useEffect(() => {
+    if (!svgRef.current) return;
+    const svg = d3.select(svgRef.current);
+    svg.selectAll('*').remove();
+
+    const validBooths = booths.filter(b => b.lat != null && b.lng != null && !isNaN(b.lat) && !isNaN(b.lng));
+
+    const g = svg.append('g').attr('class', 'gis-zoom-root');
+    const zoom = d3.zoom()
+      .scaleExtent([0.8, 5])
+      .on('zoom', (event) => g.attr('transform', event.transform));
+    svg.call(zoom);
+    zoomBehaviorRef.current = zoom;
+
+    // Background
+    g.append('rect')
+      .attr('width', width * 3)
+      .attr('height', height * 3)
+      .attr('x', -width)
+      .attr('y', -height)
+      .attr('fill', '#090d16');
+
+    if (validBooths.length === 0) {
+      g.append('text')
+        .attr('x', width / 2)
+        .attr('y', height / 2 - 10)
+        .attr('text-anchor', 'middle')
+        .attr('fill', '#94a3b8')
+        .attr('font-size', '13px')
+        .attr('font-weight', 'bold')
+        .text('No GIS boundary coordinates or mapped polling stations');
+
+      g.append('text')
+        .attr('x', width / 2)
+        .attr('y', height / 2 + 14)
+        .attr('text-anchor', 'middle')
+        .attr('fill', '#64748b')
+        .attr('font-size', '11px')
+        .text(`Recorded in PostgreSQL for ${constituency?.name || 'this constituency'}`);
+      return;
+    }
+
+    const lngExtent = d3.extent(validBooths, b => b.lng);
+    const latExtent = d3.extent(validBooths, b => b.lat);
+
+    const pad = 40;
+    const xScale = d3.scaleLinear()
+      .domain([lngExtent[0] - 0.005, lngExtent[1] + 0.005])
+      .range([pad, width - pad]);
+    const yScale = d3.scaleLinear()
+      .domain([latExtent[1] + 0.005, latExtent[0] - 0.005])
+      .range([pad, height - pad]);
+
+    // Plot booths
+    validBooths.forEach(b => {
+      const bx = xScale(b.lng);
+      const by = yScale(b.lat);
+
+      const node = g.append('g')
+        .attr('class', 'booth-node cursor-pointer')
+        .attr('transform', `translate(${bx}, ${by})`)
+        .on('click', () => setSelectedBooth(b));
+
+      if (b.isSensitive) {
+        node.append('circle')
+          .attr('r', 11)
+          .attr('fill', 'rgba(239, 68, 68, 0.25)')
+          .attr('stroke', '#ef4444')
+          .attr('stroke-width', 1);
+      }
+
+      node.append('rect')
+        .attr('x', -6)
+        .attr('y', -6)
+        .attr('width', 12)
+        .attr('height', 12)
+        .attr('rx', 3)
+        .attr('fill', b.isSensitive ? '#ef4444' : '#2563eb')
+        .attr('stroke', '#ffffff')
+        .attr('stroke-width', 1.5);
+
+      node.append('text')
+        .attr('x', 0)
+        .attr('y', 3.5)
+        .attr('text-anchor', 'middle')
+        .attr('fill', '#ffffff')
+        .attr('font-size', '7.5px')
+        .attr('font-weight', 'bold')
+        .text(b.boothNo);
+    });
+
+  }, [booths, constituency?.name]);
+
+  return (
+    <div className="relative w-full rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 shadow-md">
+      {/* HUD Header */}
+      <div className="absolute top-3 left-3 right-3 z-10 flex items-center justify-between pointer-events-none">
+        <div className="bg-slate-900/85 backdrop-blur-md px-3 py-1.5 rounded-xl border border-slate-800 text-white text-xs pointer-events-auto flex items-center space-x-2">
+          <MapPin className="w-4 h-4 text-blue-400" />
+          <span className="font-bold">{constituency?.name} GIS Layer</span>
+          <span className="text-[10px] text-slate-400">({booths.length} Polling Stations in PostgreSQL)</span>
+        </div>
+        <div className="flex items-center space-x-1 bg-slate-900/85 backdrop-blur-md p-1 rounded-xl border border-slate-800 pointer-events-auto text-xs text-white">
+          <button
+            onClick={() => {
+              if (svgRef.current && zoomBehaviorRef.current) {
+                d3.select(svgRef.current).transition().duration(250).call(zoomBehaviorRef.current.scaleBy, 1.3);
+              }
+            }}
+            className="p-1 hover:bg-slate-800 rounded cursor-pointer"
+            title="Zoom In"
+          >
+            <ZoomIn className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={() => {
+              if (svgRef.current && zoomBehaviorRef.current) {
+                d3.select(svgRef.current).transition().duration(250).call(zoomBehaviorRef.current.scaleBy, 0.7);
+              }
+            }}
+            className="p-1 hover:bg-slate-800 rounded cursor-pointer"
+            title="Zoom Out"
+          >
+            <ZoomOut className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={() => {
+              if (svgRef.current && zoomBehaviorRef.current) {
+                d3.select(svgRef.current).transition().duration(350).call(zoomBehaviorRef.current.transform, d3.zoomIdentity);
+              }
+            }}
+            className="p-1 hover:bg-slate-800 rounded cursor-pointer"
+            title="Reset"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      <div className="relative w-full h-80">
+        {loading && (
+          <div className="absolute inset-0 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center z-20 text-white text-xs font-bold space-x-2">
+            <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+            <span>Loading PostgreSQL GIS Polling Booths...</span>
+          </div>
+        )}
+        <svg
+          ref={svgRef}
+          className="w-full h-full block"
+          viewBox={`0 0 ${width} ${height}`}
+          preserveAspectRatio="xMidYMid meet"
+        />
+
+        {selectedBooth && (
+          <div className="absolute top-14 left-4 max-w-xs bg-slate-900/95 backdrop-blur-md border border-slate-700 rounded-2xl p-3.5 text-white shadow-xl z-30 space-y-2 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
+              <span className="text-[10px] font-bold uppercase text-blue-400">Polling Station #{selectedBooth.boothNo}</span>
+              <button onClick={() => setSelectedBooth(null)} className="text-slate-400 hover:text-white cursor-pointer">✕</button>
+            </div>
+            <div className="font-bold text-sm">{selectedBooth.name}</div>
+            <div className="text-[11px] text-slate-400">{selectedBooth.buildingName}</div>
+            <div className="grid grid-cols-2 gap-2 text-[10px] bg-slate-800/80 p-2 rounded-xl border border-slate-700">
+              <div>
+                <span className="text-slate-500 block">Ward:</span>
+                <span className="font-bold">{selectedBooth.wardName}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Electors:</span>
+                <span className="font-bold">{selectedBooth.electors.toLocaleString()}</span>
+              </div>
+              <div className="col-span-2">
+                <span className="text-slate-500 block">BLO Contact:</span>
+                <span className="font-bold text-slate-200">{selectedBooth.bloName} ({selectedBooth.bloPhone})</span>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export default function ConstituencyIntelModule() {
   const { role, currentUser, authorizedConstituency, authorizedState, hasPermission } = useAuth();
   const isCandidate = role === 'candidate';
-  const effectiveAuthConstituency = authorizedConstituency || currentUser?.constituencyName || 'Varanasi';
+  const effectiveAuthConstituency = authorizedConstituency || currentUser?.constituencyName || '';
 
   const [constituencies, setConstituencies] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -92,26 +326,26 @@ export default function ConstituencyIntelModule() {
 
   // Initial Form Data State with all 20 required fields
   const [formData, setFormData] = useState({
-    customId: 'CST-001',
-    constituencyMP: 'Varanasi (Lok Sabha)',
-    constituencyMLA: 'Varanasi Cantt (Assembly)',
+    customId: '',
+    constituencyMP: '',
+    constituencyMLA: '',
     name: '',
-    state: 'Uttar Pradesh',
-    population: 485000,
-    voterCount: 392000,
-    totalBooths: 342,
-    pastWinnerName: 'Saurabh Srivastava',
-    pastWinnerParty: 'BJP',
-    victoryMarginVotes: 24890,
-    victoryMarginPct: 11.2,
-    literacyRate: 82.4,
-    genderRatio: 924,
-    urbanPct: 78,
-    ruralPct: 22,
-    youthPct: 38,
-    agriculturePct: 15,
-    workingClassPct: 48,
-    topKeyLocalIssues: 'Ganga Ghat Cleanliness, Handloom Traders Welfare, Youth Employment, Traffic Infrastructure'
+    state: authorizedState || currentUser?.state || 'Uttar Pradesh',
+    population: 0,
+    voterCount: 0,
+    totalBooths: 0,
+    pastWinnerName: '',
+    pastWinnerParty: '',
+    victoryMarginVotes: 0,
+    victoryMarginPct: 0,
+    literacyRate: 75.0,
+    genderRatio: 940,
+    urbanPct: 50,
+    ruralPct: 50,
+    youthPct: 35,
+    agriculturePct: 20,
+    workingClassPct: 45,
+    topKeyLocalIssues: ''
   });
 
   // Admin Master Data Directory Filters & Pagination State
@@ -140,7 +374,7 @@ export default function ConstituencyIntelModule() {
   const [selectedUploadFile, setSelectedUploadFile] = useState(null);
   const [isParsingFile, setIsParsingFile] = useState(false);
   const [fileParsedRecords, setFileParsedRecords] = useState([]);
-  const [bulkCsvText, setBulkCsvText] = useState('name,state,constituencymp,constituencymla,population,voters,booths,winner,party\nVaranasi North,Uttar Pradesh,Varanasi Lok Sabha,Varanasi North MLA,420000,340000,310,Ravindra Jaiswal,BJP\nKalyan West,Maharashtra,Kalyan Lok Sabha,Kalyan West MLA,610000,480000,410,Vishwanath Bhoir,SHS');
+  const [bulkCsvText, setBulkCsvText] = useState('name,state,constituencymp,constituencymla,population,voters,booths,winner,party\nLucknow Central,Uttar Pradesh,Lucknow Lok Sabha,Lucknow Central Assembly,485000,392000,342,Ravidas Mehrotra,SP');
   const [bulkResult, setBulkResult] = useState(null);
 
   // File Select Handler for CSV / XLSX / XLS
@@ -262,7 +496,7 @@ export default function ConstituencyIntelModule() {
       let dataList = res.data || [];
 
       // Enforce candidate scope to authorized constituency only
-      if (isCandidate) {
+      if (isCandidate && effectiveAuthConstituency) {
         const targetAuth = effectiveAuthConstituency.toLowerCase().trim();
         const candidateFiltered = dataList.filter(c => 
           c.name.toLowerCase().includes(targetAuth) || 
@@ -270,7 +504,9 @@ export default function ConstituencyIntelModule() {
           (c.constituencyMP && c.constituencyMP.toLowerCase().includes(targetAuth)) ||
           (c.constituencyMLA && c.constituencyMLA.toLowerCase().includes(targetAuth))
         );
-        dataList = candidateFiltered.length > 0 ? candidateFiltered : dataList.slice(0, 1);
+        if (candidateFiltered.length > 0) {
+          dataList = candidateFiltered;
+        }
       }
 
       setConstituencies(dataList);
@@ -346,8 +582,8 @@ export default function ConstituencyIntelModule() {
     setEditingId(null);
     setFormData({
       customId: `CST-${Math.floor(100 + Math.random() * 900)}`,
-      constituencyMP: 'Varanasi (Lok Sabha)',
-      constituencyMLA: 'Varanasi Cantt (Assembly)',
+      constituencyMP: '',
+      constituencyMLA: '',
       name: '',
       state: 'Uttar Pradesh',
       population: 450000,
@@ -1525,63 +1761,15 @@ export default function ConstituencyIntelModule() {
             </div>
           )}
 
-          {/* TAB 3: Interactive GIS Map Simulation */}
+          {/* TAB 3: Interactive PostgreSQL GIS Map */}
           {activeTab === 'map' && (
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
               <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2 flex items-center justify-between">
                 <span>Boundary & Polling Booth GIS Layer</span>
-                <span className="text-xs font-semibold text-blue-600">{selectedConstituency.totalBooths} Polling Booths Mapped</span>
+                <span className="text-xs font-semibold text-blue-600">{selectedConstituency.totalBooths} Polling Booths Mapped in PostgreSQL</span>
               </h3>
 
-              <div className="relative w-full h-80 bg-slate-900 rounded-2xl overflow-hidden border border-slate-800 p-4 text-white flex flex-col justify-between">
-                <svg className="absolute inset-0 w-full h-full opacity-30" xmlns="http://www.w3.org/2000/svg">
-                  <defs>
-                    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-                      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#3b82f6" strokeWidth="0.5" />
-                    </pattern>
-                  </defs>
-                  <rect width="100%" height="100%" fill="url(#grid)" />
-                  <path d="M 50 100 Q 150 40 280 180 T 550 120 T 800 220" fill="none" stroke="#22c55e" strokeWidth="2" strokeDasharray="5,5" />
-                  <circle cx="180" cy="120" r="40" fill="#3b82f6" fillOpacity="0.2" stroke="#3b82f6" strokeWidth="1.5" />
-                  <circle cx="420" cy="180" r="60" fill="#ef4444" fillOpacity="0.2" stroke="#ef4444" strokeWidth="1.5" />
-                  <circle cx="650" cy="110" r="50" fill="#eab308" fillOpacity="0.2" stroke="#eab308" strokeWidth="1.5" />
-                </svg>
-
-                <div className="relative z-10 flex justify-between items-start">
-                  <div className="bg-slate-800/80 backdrop-blur-md p-3 rounded-xl border border-slate-700 max-w-xs text-xs space-y-1">
-                    <strong className="text-white text-sm block">{selectedConstituency.name} Boundary</strong>
-                    <p className="text-slate-300">MP Segment: {selectedConstituency.constituencyMP || 'N/A'}</p>
-                    <p className="text-slate-300">MLA Segment: {selectedConstituency.constituencyMLA || 'N/A'}</p>
-                    <p className="text-emerald-400 font-semibold">● {selectedConstituency.totalBooths || 0} Booths Layered</p>
-                  </div>
-
-                  <div className="bg-slate-800/80 backdrop-blur-md p-3 rounded-xl border border-slate-700 text-[11px] space-y-1">
-                    <strong className="text-white block font-bold">GIS Heatmap Legend</strong>
-                    <div className="flex items-center space-x-2">
-                      <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block"></span>
-                      <span>Strong Candidate Dominance Zone</span>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                      <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span>
-                      <span>Toss-up / Swing Voters</span>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                      <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>
-                      <span>Opposition Stronghold</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="relative z-10 flex justify-between items-end text-xs">
-                  <div className="bg-slate-800/80 backdrop-blur-md px-3 py-1.5 rounded-lg border border-slate-700 font-semibold">
-                    Scale: 1 : 50,000 | ECI Official Boundary Map Layer
-                  </div>
-                  <button className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg transition-colors flex items-center space-x-1">
-                    <Compass className="w-3.5 h-3.5" />
-                    <span>Open High-Res GIS View</span>
-                  </button>
-                </div>
-              </div>
+              <RealConstituencyGisMap constituency={selectedConstituency} />
             </div>
           )}
 
