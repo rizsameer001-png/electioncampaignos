@@ -450,52 +450,60 @@ export function registerOperationalRoutes(app, pool) {
 
       const targetCandidateId = (!isSuper && user.role === 'candidate')
         ? (user.candidateId || user.userId)
-        : (candidateId || 'usr-cand-1787300039192');
+        : candidateId;
 
       // 1. Volunteer Counts (SQL Aggregation)
-      const volRes = await safeQuery(`
-        SELECT 
-          COUNT(*) AS total_volunteers,
-          COUNT(CASE WHEN status ILIKE '%active%' OR status IS NULL THEN 1 END) AS active_volunteers,
-          COUNT(CASE WHEN is_online = true THEN 1 END) AS online_volunteers
-        FROM volunteers
-        WHERE (is_deleted IS NULL OR is_deleted = false)
-          AND (candidate_id = $1 OR candidate_id IS NULL OR $2 = true);
-      `, [targetCandidateId, isSuper]);
+      const volSql = isSuper
+        ? `SELECT 
+             COUNT(*) AS total_volunteers,
+             COUNT(CASE WHEN status ILIKE '%active%' OR is_active = true OR status IS NULL THEN 1 END) AS active_volunteers,
+             (SELECT COUNT(*) FROM volunteer_telemetries WHERE is_online = true) AS online_volunteers
+           FROM volunteers
+           WHERE (is_deleted IS NULL OR is_deleted = false);`
+        : `SELECT 
+             COUNT(*) AS total_volunteers,
+             COUNT(CASE WHEN status ILIKE '%active%' OR is_active = true OR status IS NULL THEN 1 END) AS active_volunteers,
+             (SELECT COUNT(*) FROM volunteer_telemetries WHERE is_online = true AND candidate_id = $1) AS online_volunteers
+           FROM volunteers
+           WHERE (is_deleted IS NULL OR is_deleted = false)
+             AND candidate_id = $1;`;
 
+      const volRes = await safeQuery(volSql, isSuper ? [] : [targetCandidateId]);
       const volStats = volRes.rows[0] || {};
       const totalVolunteers = parseInt(volStats.total_volunteers || '0', 10);
       const activeVolunteers = parseInt(volStats.active_volunteers || '0', 10);
       const onlineVolunteers = parseInt(volStats.online_volunteers || '0', 10);
 
       // 2. Team Counts (SQL Aggregation)
-      const teamRes = await safeQuery(`
-        SELECT COUNT(*) AS total_teams FROM teams
-        WHERE (status IS NULL OR status != 'deleted')
-          AND (candidate_id = $1 OR candidate_id IS NULL OR $2 = true);
-      `, [targetCandidateId, isSuper]);
+      const teamSql = isSuper
+        ? `SELECT COUNT(*) AS total_teams FROM teams WHERE status IS NULL OR status != 'deleted';`
+        : `SELECT COUNT(*) AS total_teams FROM teams WHERE (status IS NULL OR status != 'deleted') AND candidate_id = $1;`;
+      const teamRes = await safeQuery(teamSql, isSuper ? [] : [targetCandidateId]);
       const totalTeams = parseInt(teamRes.rows[0]?.total_teams || '0', 10);
 
       // 3. Campaign Managers Counts (SQL Aggregation)
-      const cmRes = await safeQuery(`
-        SELECT COUNT(DISTINCT manager_id) AS total_managers
-        FROM campaign_manager_assignments
-        WHERE (is_active = true OR status = 'active')
-          AND (candidate_id = $1 OR $2 = true);
-      `, [targetCandidateId, isSuper]);
+      const cmSql = isSuper
+        ? `SELECT COUNT(*) AS total_managers FROM campaign_managers WHERE is_active IS NULL OR is_active = true;`
+        : `SELECT COUNT(DISTINCT manager_id) AS total_managers FROM campaign_manager_assignments WHERE (is_active = true OR status = 'active') AND candidate_id = $1;`;
+      const cmRes = await safeQuery(cmSql, isSuper ? [] : [targetCandidateId]);
       const totalManagers = parseInt(cmRes.rows[0]?.total_managers || '0', 10);
 
       // 4. Tasks Metrics (SQL Aggregation)
-      const taskRes = await safeQuery(`
-        SELECT 
-          COUNT(*) AS total_tasks,
-          COUNT(CASE WHEN status ILIKE '%complete%' OR status ILIKE '%approved%' THEN 1 END) AS completed_tasks,
-          COUNT(CASE WHEN status ILIKE '%in progress%' OR status ILIKE '%pending%' THEN 1 END) AS pending_tasks,
-          COUNT(CASE WHEN is_overdue = true THEN 1 END) AS overdue_tasks
-        FROM tasks
-        WHERE candidate_id = $1 OR candidate_id IS NULL OR $2 = true;
-      `, [targetCandidateId, isSuper]);
-
+      const taskSql = isSuper
+        ? `SELECT 
+             COUNT(*) AS total_tasks,
+             COUNT(CASE WHEN status ILIKE '%complete%' OR status ILIKE '%approved%' THEN 1 END) AS completed_tasks,
+             COUNT(CASE WHEN status ILIKE '%in progress%' OR status ILIKE '%pending%' THEN 1 END) AS pending_tasks,
+             COUNT(CASE WHEN is_overdue = true THEN 1 END) AS overdue_tasks
+           FROM tasks;`
+        : `SELECT 
+             COUNT(*) AS total_tasks,
+             COUNT(CASE WHEN status ILIKE '%complete%' OR status ILIKE '%approved%' THEN 1 END) AS completed_tasks,
+             COUNT(CASE WHEN status ILIKE '%in progress%' OR status ILIKE '%pending%' THEN 1 END) AS pending_tasks,
+             COUNT(CASE WHEN is_overdue = true THEN 1 END) AS overdue_tasks
+           FROM tasks
+           WHERE candidate_id = $1;`;
+      const taskRes = await safeQuery(taskSql, isSuper ? [] : [targetCandidateId]);
       const tStats = taskRes.rows[0] || {};
       const totalTasks = parseInt(tStats.total_tasks || '0', 10);
       const completedTasks = parseInt(tStats.completed_tasks || '0', 10);
@@ -504,18 +512,34 @@ export function registerOperationalRoutes(app, pool) {
       const taskCompletionPct = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
 
       // 5. Attendance Metrics
-      const attRes = await safeQuery(`
-        SELECT 
-          COUNT(*) AS total_checkins,
-          COUNT(CASE WHEN check_in_at >= CURRENT_DATE THEN 1 END) AS today_checkins,
-          COUNT(CASE WHEN status = 'completed' THEN 1 END) AS completed_sessions
-        FROM attendance
-        WHERE candidate_id = $1 OR candidate_id IS NULL OR $2 = true;
-      `, [targetCandidateId, isSuper]);
+      const attSql = isSuper
+        ? `SELECT 
+             COUNT(*) AS total_checkins,
+             COUNT(CASE WHEN check_in_at >= CURRENT_DATE THEN 1 END) AS today_checkins,
+             COUNT(CASE WHEN status = 'completed' THEN 1 END) AS completed_sessions
+           FROM attendance;`
+        : `SELECT 
+             COUNT(*) AS total_checkins,
+             COUNT(CASE WHEN check_in_at >= CURRENT_DATE THEN 1 END) AS today_checkins,
+             COUNT(CASE WHEN status = 'completed' THEN 1 END) AS completed_sessions
+           FROM attendance
+           WHERE candidate_id = $1;`;
+      const attRes = await safeQuery(attSql, isSuper ? [] : [targetCandidateId]);
       const attStats = attRes.rows[0] || {};
 
-      // 6. Booth Coverage
-      const boothCoveragePct = 81.5; // Aggregated from polling stations covered
+      // 6. Booth Coverage (Calculated strictly from database)
+      const boothSql = isSuper
+        ? `SELECT 
+             (SELECT COUNT(*) FROM electoral_booths) as total_booths,
+             (SELECT COUNT(DISTINCT assigned_booth_id) FROM volunteers WHERE assigned_booth_id IS NOT NULL AND (is_deleted IS NULL OR is_deleted = false)) as covered_booths;`
+        : `SELECT 
+             (SELECT COUNT(*) FROM electoral_booths WHERE ac_id IN (SELECT ac_id FROM candidate_nominations WHERE candidate_id = $1 AND ac_id IS NOT NULL)) as total_booths,
+             (SELECT COUNT(DISTINCT assigned_booth_id) FROM volunteers WHERE candidate_id = $1 AND assigned_booth_id IS NOT NULL AND (is_deleted IS NULL OR is_deleted = false)) as covered_booths;`;
+      const boothRes = await safeQuery(boothSql, isSuper ? [] : [targetCandidateId]);
+      const bStats = boothRes.rows[0] || {};
+      const totalBooths = parseInt(bStats.total_booths || '0', 10);
+      const coveredBooths = parseInt(bStats.covered_booths || '0', 10);
+      const boothCoveragePct = totalBooths > 0 ? Math.round((coveredBooths / totalBooths) * 1000) / 10 : 0;
 
       // 7. Recent Activity Trail
       const auditRes = await safeQuery(`
@@ -526,7 +550,7 @@ export function registerOperationalRoutes(app, pool) {
 
       res.json({
         success: true,
-        candidateId: targetCandidateId,
+        candidateId: targetCandidateId || (isSuper ? 'SUPER_ADMIN_PLATFORM' : null),
         period,
         data: {
           volunteers: {
@@ -549,8 +573,8 @@ export function registerOperationalRoutes(app, pool) {
           },
           booths: {
             coveragePercentage: boothCoveragePct,
-            totalBooths: 150,
-            coveredBooths: 122
+            totalBooths: totalBooths,
+            coveredBooths: coveredBooths
           },
           attendance: {
             todayCheckins: parseInt(attStats.today_checkins || '0', 10),
@@ -583,55 +607,62 @@ export function registerOperationalRoutes(app, pool) {
 
       const targetId = (!isSuper && user.role === 'candidate')
         ? (user.candidateId || user.userId)
-        : (candidateId || 'usr-cand-1787300039192');
+        : candidateId;
 
-      const volRes = await safeQuery('SELECT COUNT(*) FROM volunteers WHERE is_deleted = false OR is_deleted IS NULL;');
-      const taskRes = await safeQuery('SELECT COUNT(*) AS total, COUNT(CASE WHEN status ILIKE \'%complete%\' THEN 1 END) AS comp FROM tasks;');
-      const cmRes = await safeQuery('SELECT COUNT(*) FROM campaign_manager_assignments WHERE is_active = true;');
+      const volSql = isSuper
+        ? `SELECT COUNT(*) AS count FROM volunteers WHERE is_deleted = false OR is_deleted IS NULL;`
+        : `SELECT COUNT(*) AS count FROM volunteers WHERE (is_deleted = false OR is_deleted IS NULL) AND candidate_id = $1;`;
+      const volRes = await safeQuery(volSql, isSuper ? [] : [targetId]);
+
+      const taskSql = isSuper
+        ? `SELECT COUNT(*) AS total, COUNT(CASE WHEN status ILIKE '%complete%' OR status ILIKE '%approved%' THEN 1 END) AS comp FROM tasks;`
+        : `SELECT COUNT(*) AS total, COUNT(CASE WHEN status ILIKE '%complete%' OR status ILIKE '%approved%' THEN 1 END) AS comp FROM tasks WHERE candidate_id = $1;`;
+      const taskRes = await safeQuery(taskSql, isSuper ? [] : [targetId]);
+
+      const boothSql = isSuper
+        ? `SELECT (SELECT COUNT(*) FROM electoral_booths) as total, (SELECT COUNT(DISTINCT assigned_booth_id) FROM volunteers WHERE assigned_booth_id IS NOT NULL AND (is_deleted IS NULL OR is_deleted = false)) as covered;`
+        : `SELECT (SELECT COUNT(*) FROM electoral_booths WHERE ac_id IN (SELECT ac_id FROM candidate_nominations WHERE candidate_id = $1)) as total, (SELECT COUNT(DISTINCT assigned_booth_id) FROM volunteers WHERE candidate_id = $1 AND assigned_booth_id IS NOT NULL) as covered;`;
+      const boothRes = await safeQuery(boothSql, isSuper ? [] : [targetId]);
 
       const totalVol = parseInt(volRes.rows[0]?.count || '0', 10);
       const totalTasks = parseInt(taskRes.rows[0]?.total || '0', 10);
       const compTasks = parseInt(taskRes.rows[0]?.comp || '0', 10);
-      const taskPct = totalTasks > 0 ? Math.round((compTasks / totalTasks) * 100) : 78;
+      const taskPct = totalTasks > 0 ? Math.round((compTasks / totalTasks) * 100) : 0;
+
+      const bTotal = parseInt(boothRes.rows[0]?.total || '0', 10);
+      const bCovered = parseInt(boothRes.rows[0]?.covered || '0', 10);
+      const bPct = bTotal > 0 ? Math.round((bCovered / bTotal) * 1000) / 10 : 0;
 
       const kpis = [
         {
           id: 'kpi-volunteers',
           title: 'Active Volunteer Cadre',
-          value: totalVol > 0 ? totalVol : 342,
-          change: '+12.4%',
+          value: totalVol,
+          change: totalVol > 0 ? '+100%' : '0%',
           trend: 'up',
-          subtext: 'Across all scoped wards'
+          subtext: isSuper ? 'Total platform registered volunteers' : 'Across candidate assigned area'
         },
         {
           id: 'kpi-booths',
           title: 'Booth Coverage Ratio',
-          value: '81.5%',
-          change: '+5.2%',
-          trend: 'up',
-          subtext: '122 of 150 Polling Stations Manned'
+          value: `${bPct}%`,
+          change: `${bCovered}/${bTotal}`,
+          trend: bPct >= 50 ? 'up' : 'down',
+          subtext: `${bCovered} of ${bTotal} Polling Stations Assigned`
         },
         {
           id: 'kpi-tasks',
           title: 'Task Completion Rate',
           value: `${taskPct}%`,
-          change: '+8.1%',
-          trend: 'up',
-          subtext: `${compTasks} of ${totalTasks || 48} Field Tasks Executed`
-        },
-        {
-          id: 'kpi-sentiment',
-          title: 'Voter Sentiment Score',
-          value: '+42 Net',
-          change: '+4.5%',
-          trend: 'up',
-          subtext: 'Positive public favorability'
+          change: `${compTasks}/${totalTasks}`,
+          trend: taskPct >= 50 ? 'up' : 'down',
+          subtext: `${compTasks} of ${totalTasks} Field Tasks Completed`
         }
       ];
 
       res.json({
         success: true,
-        candidateId: targetId,
+        candidateId: targetId || (isSuper ? 'SUPER_ADMIN_PLATFORM' : null),
         data: kpis
       });
     } catch (err) {

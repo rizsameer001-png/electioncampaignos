@@ -14,6 +14,8 @@ import { getConstituenciesApi } from '../../services/api.js';
 import {
   getStoredCandidates,
   getCandidateById,
+  resolvePartyName,
+  resolveConstituencyName,
   updateCandidateDirectFields,
   uploadCandidatePhotoToCloudinary,
   getProfileChangeRequests,
@@ -575,7 +577,7 @@ export const CandidateDashboardRoot = () => {
               </span>
             </div>
             <p className="text-xs text-slate-500 font-medium">
-              {candidate?.party || 'Independent'} • {candidate?.constituencyName}
+              {resolvePartyName(candidate?.party)} • {resolveConstituencyName(candidate?.constituencyName, candidate?.electionType)}
             </p>
           </div>
         </div>

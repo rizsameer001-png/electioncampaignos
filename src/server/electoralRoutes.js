@@ -5076,7 +5076,8 @@ export function registerElectoralRoutes(app, pool) {
         }
 
         const isAcImport = entityType === 'acs' || entityType === 'assembly_constituencies' || entityType === 'assembly';
-        const geoCheck = resolveAndValidateGeography(row, geoIndex, { isAcImport });
+        const isBoothImport = entityType === 'booths' || entityType === 'electoral_booths' || entityType === 'polling_booths' || entityType === 'booth';
+        const geoCheck = resolveAndValidateGeography(row, geoIndex, { isAcImport, isBoothImport });
         if (!geoCheck.isValid) {
           geographyValidationErrors.push({
             rowNumber: idx + 1,

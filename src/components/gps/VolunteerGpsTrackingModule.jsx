@@ -654,33 +654,33 @@ export default function VolunteerGpsTrackingModule({
       {/* ======================================================================== */}
       {/* 1. TOP HEADER & OPERATIONAL STATUS BAR                                   */}
       {/* ======================================================================== */}
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl text-white relative overflow-hidden">
+      <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm text-slate-900 relative overflow-hidden">
         {/* Background ambient lighting */}
-        <div className="absolute -right-16 -top-16 w-80 h-80 bg-blue-600/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute -left-16 -bottom-16 w-80 h-80 bg-emerald-600/10 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute -right-16 -top-16 w-80 h-80 bg-blue-500/5 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute -left-16 -bottom-16 w-80 h-80 bg-emerald-500/5 rounded-full blur-3xl pointer-events-none" />
 
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div>
             <div className="flex flex-wrap items-center gap-2 mb-2">
-              <span className="px-3 py-1 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-full text-xs font-black uppercase tracking-wider flex items-center gap-1.5">
-                <Radio className="w-3.5 h-3.5 animate-pulse text-blue-400" />
+              <span className="px-3 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-full text-xs font-black uppercase tracking-wider flex items-center gap-1.5">
+                <Radio className="w-3.5 h-3.5 animate-pulse text-blue-600" />
                 <span>Live Field Operations Command</span>
               </span>
-              <span className="px-2.5 py-0.5 bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded-full text-[11px] font-bold flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+              <span className="px-2.5 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full text-[11px] font-bold flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
                 <span>Active GPS Satellite Link</span>
               </span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white flex items-center gap-3">
-              <Navigation className="w-8 h-8 text-blue-400" />
+            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 flex items-center gap-3">
+              <Navigation className="w-8 h-8 text-blue-600" />
               <span>Real-Time Volunteer GPS Tracking</span>
             </h1>
-            <p className="text-slate-300 text-xs sm:text-sm mt-1 max-w-2xl font-medium">
+            <p className="text-slate-600 text-xs sm:text-sm mt-1 max-w-2xl font-medium">
               Monitor active volunteers across authorized election constituencies, track live door-to-door routes, identify coverage gaps, and dispatch authorized field reinforcements in real time.
             </p>
             {!isSuper && (
-              <div className="mt-3 px-3 py-1.5 bg-blue-500/10 rounded-xl border border-blue-500/20 text-xs font-bold text-blue-300 flex items-center gap-2 max-w-max">
-                <Compass className="w-3.5 h-3.5 text-blue-400 animate-spin-slow" />
+              <div className="mt-3 px-3 py-1.5 bg-blue-50 rounded-xl border border-blue-200 text-xs font-bold text-blue-700 flex items-center gap-2 max-w-max">
+                <Compass className="w-3.5 h-3.5 text-blue-600 animate-spin-slow" />
                 <span>Authorized Scope Locked: {user?.constituencyName || user?.constituency || "My Assigned Campaign"}</span>
               </div>
             )}
@@ -691,19 +691,19 @@ export default function VolunteerGpsTrackingModule({
             <button
               onClick={loadDatabaseVolunteers}
               disabled={isLoadingDb}
-              className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-2xl text-xs font-bold transition-all shadow-md flex items-center space-x-2 border border-slate-700 disabled:opacity-50"
+              className="px-4 py-2.5 bg-white hover:bg-slate-50 text-slate-700 rounded-2xl text-xs font-bold transition-all shadow-xs flex items-center space-x-2 border border-slate-200 disabled:opacity-50"
               title="Fetch latest volunteer telemetries and breadcrumbs from Neon PostgreSQL"
             >
-              <RefreshCw className={`w-4 h-4 text-emerald-400 ${isLoadingDb ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-4 h-4 text-emerald-600 ${isLoadingDb ? 'animate-spin' : ''}`} />
               <span>{isLoadingDb ? 'Syncing DB...' : 'Neon DB Sync'}</span>
             </button>
 
             <button
               onClick={() => setIsSimulating(!isSimulating)}
-              className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all shadow-md flex items-center space-x-2 border ${
+              className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all shadow-xs flex items-center space-x-2 border ${
                 isSimulating
-                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 hover:bg-amber-500/30'
-                  : 'bg-emerald-600 text-white border-emerald-500 hover:bg-emerald-500'
+                  ? 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
+                  : 'bg-emerald-600 text-white border-emerald-500 hover:bg-emerald-700'
               }`}
             >
               {isSimulating ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
@@ -712,10 +712,10 @@ export default function VolunteerGpsTrackingModule({
 
             <button
               onClick={toggleDeviceGpsBroadcast}
-              className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all shadow-md flex items-center space-x-2 border ${
+              className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all shadow-xs flex items-center space-x-2 border ${
                 deviceGpsActive
                   ? 'bg-purple-600 text-white border-purple-400 shadow-purple-500/30 animate-pulse'
-                  : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
               }`}
             >
               <LocateFixed className="w-4 h-4" />
@@ -724,7 +724,7 @@ export default function VolunteerGpsTrackingModule({
 
             <button
               onClick={handleExportGpsLogs}
-              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-2xl text-xs font-bold transition-all shadow-md flex items-center space-x-2 border border-blue-400"
+              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl text-xs font-bold transition-all shadow-xs flex items-center space-x-2 border border-blue-500"
             >
               <FileSpreadsheet className="w-4 h-4" />
               <span>Export CSV</span>
@@ -734,15 +734,15 @@ export default function VolunteerGpsTrackingModule({
 
         {/* Super Admin - Universal Electoral Geography Scope Filter */}
         {isSuper && (
-          <div className="relative z-10 mt-6 p-4 bg-slate-800/80 rounded-2xl border border-slate-700/60 shadow-lg space-y-3">
+          <div className="relative z-10 mt-6 p-4 bg-slate-50/80 rounded-2xl border border-slate-200 shadow-xs space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-black text-slate-300 uppercase tracking-wider flex items-center gap-2">
-                <Compass className="w-4 h-4 text-blue-400 animate-spin-slow" />
+              <span className="text-xs font-black text-slate-700 uppercase tracking-wider flex items-center gap-2">
+                <Compass className="w-4 h-4 text-blue-600 animate-spin-slow" />
                 <span>Super Admin - Universal Electoral Geography Scope Filter</span>
               </span>
               <button 
                 onClick={() => setSelectedGeo({})}
-                className="text-[10px] bg-slate-700/50 hover:bg-slate-700 text-slate-300 hover:text-white px-2 py-1 rounded-lg transition-colors font-bold"
+                className="text-[10px] bg-white hover:bg-slate-100 text-slate-600 hover:text-slate-900 border border-slate-200 px-2.5 py-1 rounded-lg transition-colors font-bold shadow-xs"
               >
                 Clear Filters
               </button>
@@ -759,47 +759,47 @@ export default function VolunteerGpsTrackingModule({
         )}
 
         {/* Fleet KPI Metric Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-6 border-t border-slate-800/80">
-          <div className="bg-slate-800/60 p-3.5 rounded-2xl border border-slate-700/60">
-            <span className="text-[11px] font-bold text-slate-400 block uppercase tracking-wider">Active Canvassers</span>
-            <div className="text-xl font-black text-white mt-1 flex items-baseline gap-1.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-6 border-t border-slate-100">
+          <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+            <span className="text-[11px] font-bold text-slate-500 block uppercase tracking-wider">Active Canvassers</span>
+            <div className="text-xl font-black text-slate-900 mt-1 flex items-baseline gap-1.5">
               <span>{coverageStats.activeCanvassing}</span>
-              <span className="text-slate-400 text-xs font-semibold">/ {coverageStats.totalVolunteers} Online</span>
+              <span className="text-slate-500 text-xs font-semibold">/ {coverageStats.totalVolunteers} Online</span>
             </div>
-            <span className="text-[10px] text-emerald-400 font-bold mt-0.5 block">🟢 100% Signal Coverage</span>
+            <span className="text-[10px] text-emerald-600 font-bold mt-0.5 block">🟢 100% Signal Coverage</span>
           </div>
 
-          <div className="bg-slate-800/60 p-3.5 rounded-2xl border border-slate-700/60">
-            <span className="text-[11px] font-bold text-slate-400 block uppercase tracking-wider">Field Coverage Rate</span>
-            <div className="text-xl font-black text-emerald-400 mt-1">
+          <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+            <span className="text-[11px] font-bold text-slate-500 block uppercase tracking-wider">Field Coverage Rate</span>
+            <div className="text-xl font-black text-emerald-600 mt-1">
               {coverageStats.overallCoveragePct}%
             </div>
-            <div className="w-full bg-slate-700 h-1.5 rounded-full overflow-hidden mt-1.5">
+            <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden mt-1.5">
               <div
-                className="bg-emerald-400 h-full rounded-full transition-all duration-500"
+                className="bg-emerald-500 h-full rounded-full transition-all duration-500"
                 style={{ width: `${coverageStats.overallCoveragePct}%` }}
               />
             </div>
           </div>
 
-          <div className="bg-slate-800/60 p-3.5 rounded-2xl border border-slate-700/60">
-            <span className="text-[11px] font-bold text-slate-400 block uppercase tracking-wider">Doors Knocked Today</span>
-            <div className="text-xl font-black text-blue-400 mt-1 flex items-baseline gap-1.5">
+          <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+            <span className="text-[11px] font-bold text-slate-500 block uppercase tracking-wider">Doors Knocked Today</span>
+            <div className="text-xl font-black text-blue-600 mt-1 flex items-baseline gap-1.5">
               <span>{coverageStats.totalDoorsKnocked}</span>
-              <span className="text-slate-400 text-xs font-semibold">({coverageStats.totalVotersSurveyed} Surveys)</span>
+              <span className="text-slate-500 text-xs font-semibold">({coverageStats.totalVotersSurveyed} Surveys)</span>
             </div>
-            <span className="text-[10px] text-slate-400 font-medium mt-0.5 block">{coverageStats.totalDistanceKm} km total walked</span>
+            <span className="text-[10px] text-slate-500 font-medium mt-0.5 block">{coverageStats.totalDistanceKm} km total walked</span>
           </div>
 
-          <div className="bg-slate-800/60 p-3.5 rounded-2xl border border-slate-700/60">
-            <span className="text-[11px] font-bold text-slate-400 block uppercase tracking-wider">Urgent Coldspots</span>
-            <div className="text-xl font-black text-rose-400 mt-1 flex items-baseline gap-1.5">
+          <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+            <span className="text-[11px] font-bold text-slate-500 block uppercase tracking-wider">Urgent Coldspots</span>
+            <div className="text-xl font-black text-rose-600 mt-1 flex items-baseline gap-1.5">
               <span>2 Booths</span>
-              <span className="text-rose-300 text-xs font-semibold">Under-covered</span>
+              <span className="text-rose-600 text-xs font-semibold">Under-covered</span>
             </div>
             <button
               onClick={() => setActiveDeckTab('gaps')}
-              className="text-[10px] text-rose-300 hover:text-rose-200 font-bold underline mt-0.5 block"
+              className="text-[10px] text-rose-600 hover:text-rose-700 font-bold underline mt-0.5 block"
             >
               View Gap Analysis →
             </button>
@@ -865,7 +865,7 @@ export default function VolunteerGpsTrackingModule({
               <button
                 onClick={() => setMapTheme('tactical')}
                 className={`px-2.5 py-1 rounded-lg font-bold text-[11px] transition-all ${
-                  mapTheme === 'tactical' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600'
+                  mapTheme === 'tactical' ? 'bg-white text-slate-900 shadow-xs border border-slate-200' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 Tactical Dark
@@ -873,7 +873,7 @@ export default function VolunteerGpsTrackingModule({
               <button
                 onClick={() => setMapTheme('satellite')}
                 className={`px-2.5 py-1 rounded-lg font-bold text-[11px] transition-all ${
-                  mapTheme === 'satellite' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600'
+                  mapTheme === 'satellite' ? 'bg-white text-slate-900 shadow-xs border border-slate-200' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 Satellite
@@ -1258,21 +1258,21 @@ export default function VolunteerGpsTrackingModule({
 
               {/* Exact GPS Coordinates & Fix Information */}
               {selectedVolunteer.lat && selectedVolunteer.lng && (
-                <div className="p-3.5 bg-slate-900 text-white rounded-2xl border border-slate-800 space-y-2 shadow-inner">
+                <div className="p-3.5 bg-slate-50 text-slate-900 rounded-2xl border border-slate-200 space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-blue-400 flex items-center gap-1.5">
-                      <LocateFixed className="w-3.5 h-3.5 animate-pulse text-emerald-400" />
+                    <span className="text-[10px] font-black uppercase tracking-wider text-blue-700 flex items-center gap-1.5">
+                      <LocateFixed className="w-3.5 h-3.5 animate-pulse text-emerald-600" />
                       <span>Live Satellite GNSS Fix</span>
                     </span>
-                    <span className="px-2 py-0.5 bg-emerald-500/20 text-emerald-300 rounded-full text-[9px] font-mono font-bold">
+                    <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full text-[9px] font-mono font-bold">
                       ±{selectedVolunteer.gpsAccuracyMeters || 1.5}m Accuracy
                     </span>
                   </div>
-                  <div className="text-sm font-mono font-black text-emerald-400">
+                  <div className="text-sm font-mono font-black text-slate-900">
                     {Math.abs(selectedVolunteer.lat).toFixed(4)}° {selectedVolunteer.lat >= 0 ? 'N' : 'S'}, {Math.abs(selectedVolunteer.lng).toFixed(4)}° {selectedVolunteer.lng >= 0 ? 'E' : 'W'}
                   </div>
-                  <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono pt-1 border-t border-slate-800">
-                    <span className="text-emerald-300 font-bold">GNSS Precision Locked</span>
+                  <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono pt-1 border-t border-slate-200">
+                    <span className="text-emerald-700 font-bold">GNSS Precision Locked</span>
                     <span>[Last updated: {selectedVolunteer.lastPing || (selectedVolunteer.capturedAt ? new Date(selectedVolunteer.capturedAt).toLocaleTimeString() : 'Just now')}]</span>
                   </div>
                 </div>
@@ -1343,7 +1343,7 @@ export default function VolunteerGpsTrackingModule({
                 <div className="flex items-center gap-2">
                   <a
                     href={`tel:${selectedVolunteer.phone}`}
-                    className="flex-1 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold text-center flex items-center justify-center space-x-1.5 transition-colors"
+                    className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 rounded-xl text-xs font-bold text-center flex items-center justify-center space-x-1.5 transition-colors"
                   >
                     <Phone className="w-3.5 h-3.5" />
                     <span>Call ({selectedVolunteer.phone.split(' ')[1] || selectedVolunteer.phone})</span>
@@ -1368,7 +1368,7 @@ export default function VolunteerGpsTrackingModule({
       {/* 3. LOG DOOR KNOCK & VOTER SENTIMENT MODAL (NEON DB SYNCED)                */}
       {/* ======================================================================== */}
       {canvassModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 space-y-4 animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center space-x-2.5">
@@ -1508,7 +1508,7 @@ export default function VolunteerGpsTrackingModule({
       {/* 4. DISPATCH REINFORCEMENTS MODAL                                         */}
       {/* ======================================================================== */}
       {dispatchModalOpen && dispatchTargetBooth && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 space-y-4 animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center space-x-2.5">

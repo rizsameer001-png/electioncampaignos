@@ -1,6 +1,7 @@
 import React, { useMemo, useState, useRef, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTheme } from '../context/ThemeContext.jsx';
+import { resolvePartyName, resolveConstituencyName } from '../services/candidateDashboardService.js';
 import {
   LayoutDashboard,
   BarChart3,
@@ -452,21 +453,29 @@ export const Sidebar = ({
             <div className="flex items-center space-x-2">
               <div className={`w-2 h-2 rounded-full ${currentTheme.pulseBg} animate-pulse`} />
               <span className={`text-[10px] font-extrabold uppercase tracking-wider ${currentTheme.accentColor}`}>
-                {role === 'volunteer' ? 'FIELD VOLUNTEER' : (role === 'candidate' ? (currentUser?.electionType || 'Lok Sabha (Parliament) Contest') : currentTheme.tagText)}
+                {role === 'volunteer'
+                  ? 'FIELD VOLUNTEER'
+                  : role === 'candidate'
+                  ? (currentUser?.electionType || 'Lok Sabha (Parliament) Contest')
+                  : (role === 'super_admin' || role === 'admin')
+                  ? 'SUPER ADMIN'
+                  : currentTheme.tagText}
               </span>
             </div>
             <p className="text-xs font-black text-slate-900 mt-1 truncate">
-              {currentUser?.name || (role === 'volunteer' ? 'Rahul Kumar' : 'Campaign Lead')}
+              {(role === 'super_admin' || role === 'admin')
+                ? 'Super Admin HQ'
+                : (currentUser?.name || (role === 'volunteer' ? 'Rahul Kumar' : 'Campaign Lead'))}
             </p>
             <p className="text-[11px] text-slate-500 truncate mt-0.5 font-medium">
-              {role === 'volunteer'
+              {(role === 'super_admin' || role === 'admin')
+                ? 'Platform Operational Control'
+                : role === 'volunteer'
                 ? `${currentUser?.designation || 'Booth Field Volunteer & Canvasser'}`
                 : role === 'campaign_manager'
                 ? `Campaign Manager • ${currentUser?.constituencyName || 'Constituency Operations'}`
                 : role === 'candidate'
-                ? `${currentUser?.party && isNaN(currentUser.party) ? currentUser.party : 'Indian National Congress'} • ${currentUser?.constituencyName && isNaN(currentUser.constituencyName) ? currentUser.constituencyName : 'Allahabad'}`
-                : role === 'super_admin'
-                ? 'Indian National Congress • 3'
+                ? `${resolvePartyName(currentUser?.party || currentUser?.party_affiliation)} • ${resolveConstituencyName(currentUser?.constituencyName || currentUser?.constituency, currentUser?.electionType)}`
                 : currentUser?.constituencyName
                 ? `${currentUser.constituencyName} Constituency`
                 : 'Central Operations Command'}

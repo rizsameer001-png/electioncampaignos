@@ -626,55 +626,55 @@ export default function LiveVolunteerGpsMap({
   return (
     <div
       ref={containerRef}
-      className={`relative rounded-3xl overflow-hidden border border-slate-800 shadow-2xl bg-slate-950 flex flex-col ${
+      className={`relative rounded-3xl overflow-hidden border border-slate-200 shadow-md bg-slate-100 flex flex-col ${
         isFullscreen ? 'fixed inset-0 z-50 rounded-none w-screen h-screen' : 'w-full h-[540px]'
       }`}
     >
       {/* Floating Tactical Header Bar */}
       <div className="absolute top-3.5 left-3.5 right-3.5 z-20 flex items-center justify-between pointer-events-none">
-        <div className="flex items-center space-x-2 pointer-events-auto bg-slate-900/90 backdrop-blur-md px-3.5 py-2 rounded-2xl border border-slate-800 shadow-lg">
+        <div className="flex items-center space-x-2 pointer-events-auto bg-white/95 backdrop-blur-md px-3.5 py-2 rounded-2xl border border-slate-200 shadow-md">
           <div className="flex items-center space-x-2">
             <span className="relative flex h-2.5 w-2.5">
               <span className={`animate-ping absolute inline-flex h-full w-full rounded-full ${volunteers.length > 0 ? 'bg-emerald-400' : 'bg-amber-400'} opacity-75`}></span>
               <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${volunteers.length > 0 ? 'bg-emerald-500' : 'bg-amber-500'}`}></span>
             </span>
-            <span className="text-xs font-black tracking-wide text-white flex items-center gap-1.5">
-              <Radio className="w-3.5 h-3.5 text-blue-400" />
+            <span className="text-xs font-black tracking-wide text-slate-900 flex items-center gap-1.5">
+              <Radio className="w-3.5 h-3.5 text-blue-600" />
               <span>LIVE FIELD GPS TELEMETRY</span>
             </span>
           </div>
-          <span className="text-[10px] text-slate-400 font-mono border-l border-slate-700 pl-2">
+          <span className="text-[10px] text-slate-500 font-mono border-l border-slate-200 pl-2">
             {volunteers.length} CANVASSERS ACTIVE
           </span>
         </div>
 
         {/* Floating Zoom & Controls Group */}
-        <div className="flex items-center space-x-1.5 pointer-events-auto bg-slate-900/90 backdrop-blur-md p-1.5 rounded-2xl border border-slate-800 shadow-lg">
+        <div className="flex items-center space-x-1.5 pointer-events-auto bg-white/95 backdrop-blur-md p-1.5 rounded-2xl border border-slate-200 shadow-md">
           <button
             onClick={handleZoomIn}
             title="Zoom In"
-            className="p-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
+            className="p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
           >
             <ZoomIn className="w-4 h-4" />
           </button>
           <button
             onClick={handleZoomOut}
             title="Zoom Out"
-            className="p-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
+            className="p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
           >
             <ZoomOut className="w-4 h-4" />
           </button>
           <button
             onClick={handleResetZoom}
             title="Reset View"
-            className="p-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
+            className="p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
           <button
             onClick={() => setIsFullscreen(!isFullscreen)}
             title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-            className="p-2 rounded-xl text-blue-400 hover:text-white hover:bg-blue-600/30 transition-colors"
+            className="p-2 rounded-xl text-blue-600 hover:text-blue-700 hover:bg-blue-50 transition-colors"
           >
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
@@ -691,27 +691,27 @@ export default function LiveVolunteerGpsMap({
 
       {/* Empty / Loading / Error Overlay State (Truthful Representation) */}
       {isLoading && (
-        <div className="absolute inset-0 z-30 bg-slate-950/80 backdrop-blur-xs flex flex-col items-center justify-center p-6 text-center space-y-3 pointer-events-auto">
-          <Loader2 className="w-8 h-8 text-blue-400 animate-spin" />
-          <p className="text-sm font-bold text-slate-200">Loading authorized electoral geography…</p>
+        <div className="absolute inset-0 z-30 bg-white/90 backdrop-blur-xs flex flex-col items-center justify-center p-6 text-center space-y-3 pointer-events-auto">
+          <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
+          <p className="text-sm font-bold text-slate-900">Loading authorized electoral geography…</p>
           <p className="text-xs text-slate-500">Querying live telemetry nodes from central database</p>
         </div>
       )}
 
       {!isLoading && error && (
-        <div className="absolute inset-0 z-30 bg-slate-950/85 backdrop-blur-xs flex flex-col items-center justify-center p-6 text-center space-y-3 pointer-events-auto">
-          <AlertCircle className="w-9 h-9 text-rose-400" />
-          <p className="text-sm font-bold text-slate-200">Unable to load live field data.</p>
-          <p className="text-xs text-rose-300/80 max-w-sm">{error}</p>
+        <div className="absolute inset-0 z-30 bg-white/90 backdrop-blur-xs flex flex-col items-center justify-center p-6 text-center space-y-3 pointer-events-auto">
+          <AlertCircle className="w-9 h-9 text-rose-500" />
+          <p className="text-sm font-bold text-slate-900">Unable to load live field data.</p>
+          <p className="text-xs text-rose-600 max-w-sm">{error}</p>
         </div>
       )}
 
       {!isLoading && !error && volunteers.length === 0 && (
         <div className="absolute inset-0 z-20 pointer-events-none flex flex-col items-center justify-center p-6 text-center space-y-2.5">
-          <div className="w-12 h-12 rounded-2xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 shadow-inner">
+          <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shadow-inner">
             <Radio className="w-6 h-6 animate-pulse" />
           </div>
-          <p className="text-sm font-bold text-slate-300">No active volunteer GPS data available.</p>
+          <p className="text-sm font-bold text-slate-800">No active volunteer GPS data available.</p>
           <p className="text-xs text-slate-500 max-w-sm">
             Active field volunteers reporting telemetry in {scopeTitle || 'your authorized constituency'} will appear on this tactical map in real time.
           </p>
@@ -721,12 +721,12 @@ export default function LiveVolunteerGpsMap({
       {/* Floating Bottom Legend & Compass Rose */}
       <div className="absolute bottom-3.5 left-3.5 right-3.5 z-20 flex items-end justify-between pointer-events-none">
         {/* Tactical Legend Box */}
-        <div className="pointer-events-auto bg-slate-900/90 backdrop-blur-md p-3 rounded-2xl border border-slate-800 text-[11px] space-y-1.5 shadow-lg max-w-xs">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center justify-between">
+        <div className="pointer-events-auto bg-white/95 backdrop-blur-md p-3 rounded-2xl border border-slate-200 text-[11px] space-y-1.5 shadow-md max-w-xs">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center justify-between">
             <span>Field Coverage Legend</span>
-            <span className="text-emerald-400 font-mono">Zoom: {Math.round(zoomLevel * 100)}%</span>
+            <span className="text-emerald-600 font-mono font-bold">Zoom: {Math.round(zoomLevel * 100)}%</span>
           </div>
-          <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-slate-300 text-[10px]">
+          <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-slate-700 text-[10px]">
             <div className="flex items-center space-x-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
               <span>Active Canvassing</span>
@@ -747,13 +747,13 @@ export default function LiveVolunteerGpsMap({
         </div>
 
         {/* Tactical Dynamic Compass Badge */}
-        <div className="pointer-events-auto bg-slate-900/90 backdrop-blur-md p-2.5 rounded-2xl border border-slate-800 flex items-center space-x-2 text-slate-300 text-xs shadow-lg max-w-xs">
-          <Compass className="w-5 h-5 text-blue-400 shrink-0 animate-spin-slow" />
+        <div className="pointer-events-auto bg-white/95 backdrop-blur-md p-2.5 rounded-2xl border border-slate-200 flex items-center space-x-2 text-slate-700 text-xs shadow-md max-w-xs">
+          <Compass className="w-5 h-5 text-blue-600 shrink-0 animate-spin-slow" />
           <div className="text-[10px] font-mono leading-tight min-w-0">
-            <span className="font-bold text-white block truncate uppercase tracking-wider">
+            <span className="font-bold text-slate-900 block truncate uppercase tracking-wider">
               {scopeTitle || 'Authorized Field Scope'}
             </span>
-            <span className="text-slate-400 block truncate">
+            <span className="text-slate-500 block truncate">
               {formattedCoordinates || (volunteers.length > 0 ? 'Active Field Signal' : 'Awaiting GPS Signal')}
             </span>
           </div>
@@ -763,22 +763,22 @@ export default function LiveVolunteerGpsMap({
       {/* Interactive Tooltip Overlay */}
       {hoveredEntity && (
         <div
-          className="fixed z-50 pointer-events-none bg-slate-900/95 backdrop-blur-md text-white p-3 rounded-xl border border-slate-700 shadow-2xl text-xs max-w-xs space-y-1 transform -translate-x-1/2 -translate-y-full -mt-2 animate-in fade-in zoom-in-95"
+          className="fixed z-50 pointer-events-none bg-white/98 backdrop-blur-md text-slate-900 p-3 rounded-xl border border-slate-200 shadow-2xl text-xs max-w-xs space-y-1 transform -translate-x-1/2 -translate-y-full -mt-2 animate-in fade-in zoom-in-95"
           style={{ left: hoveredEntity.screenX, top: hoveredEntity.screenY }}
         >
           {hoveredEntity.type === 'volunteer' && (
             <div>
-              <div className="flex items-center space-x-2 border-b border-slate-800 pb-1.5 mb-1.5">
-                <div className="w-7 h-7 rounded-full border border-blue-400 bg-blue-900 flex items-center justify-center font-bold text-white text-xs">
+              <div className="flex items-center space-x-2 border-b border-slate-100 pb-1.5 mb-1.5">
+                <div className="w-7 h-7 rounded-full border border-blue-400 bg-blue-100 flex items-center justify-center font-bold text-blue-700 text-xs">
                   {(hoveredEntity.data.name || 'V')[0]}
                 </div>
                 <div>
-                  <h4 className="font-bold text-white leading-tight">{hoveredEntity.data.name}</h4>
-                  <span className="text-[10px] text-blue-400 font-semibold">{hoveredEntity.data.designation || 'Volunteer'}</span>
+                  <h4 className="font-bold text-slate-900 leading-tight">{hoveredEntity.data.name}</h4>
+                  <span className="text-[10px] text-blue-600 font-semibold">{hoveredEntity.data.designation || 'Volunteer'}</span>
                 </div>
               </div>
-              <p className="text-[11px] text-slate-300 font-medium">{hoveredEntity.data.currentTask || hoveredEntity.data.actionType || 'Active Field Canvassing'}</p>
-              <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-800/80 mt-1">
+              <p className="text-[11px] text-slate-600 font-medium">{hoveredEntity.data.currentTask || hoveredEntity.data.actionType || 'Active Field Canvassing'}</p>
+              <div className="flex items-center justify-between text-[10px] text-slate-500 pt-1 border-t border-slate-100 mt-1">
                 <span>🔋 {hoveredEntity.data.batteryLevel}% Battery</span>
                 <span>🚪 {hoveredEntity.data.doorsKnocked} Doors</span>
                 <span>🕒 {hoveredEntity.data.lastPing || 'Recent'}</span>
@@ -788,13 +788,13 @@ export default function LiveVolunteerGpsMap({
 
           {hoveredEntity.type === 'ward' && (
             <div>
-              <div className="flex items-center justify-between border-b border-slate-800 pb-1 mb-1">
-                <span className="font-bold text-white">{hoveredEntity.data.name}</span>
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-blue-300">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-1 mb-1">
+                <span className="font-bold text-slate-900">{hoveredEntity.data.name}</span>
+                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
                   {hoveredEntity.data.code || hoveredEntity.data.id}
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-1 text-[10px] text-slate-300">
+              <div className="grid grid-cols-2 gap-1 text-[10px] text-slate-600">
                 <span>Voters: {hoveredEntity.data.totalVoters?.toLocaleString() || 'N/A'}</span>
                 <span>Coverage: {hoveredEntity.data.coverageRate || 0}%</span>
                 <span>Volunteers: {hoveredEntity.data.activeVolunteers || 0}</span>
@@ -805,11 +805,11 @@ export default function LiveVolunteerGpsMap({
 
           {hoveredEntity.type === 'booth' && (
             <div>
-              <h4 className="font-bold text-white border-b border-slate-800 pb-1 mb-1">
+              <h4 className="font-bold text-slate-900 border-b border-slate-100 pb-1 mb-1">
                 {hoveredEntity.data.name || hoveredEntity.data.boothName}
               </h4>
-              <p className="text-[10px] text-slate-400">{hoveredEntity.data.reason || hoveredEntity.data.criticalReason || 'Standard Polling Booth'}</p>
-              <div className="flex items-center justify-between text-[10px] text-blue-400 pt-1 mt-1 border-t border-slate-800">
+              <p className="text-[10px] text-slate-500">{hoveredEntity.data.reason || hoveredEntity.data.criticalReason || 'Standard Polling Booth'}</p>
+              <div className="flex items-center justify-between text-[10px] text-blue-600 pt-1 mt-1 border-t border-slate-100">
                 <span>Voters: {hoveredEntity.data.registeredVoters || hoveredEntity.data.voterCount || 'N/A'}</span>
                 <span>{hoveredEntity.data.isCritical ? '⚠️ CRITICAL SWING' : '✅ SECURE'}</span>
               </div>

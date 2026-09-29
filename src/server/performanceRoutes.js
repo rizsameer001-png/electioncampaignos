@@ -46,17 +46,19 @@ export function setupPerformanceRoutes(app, pool) {
       }
     }
 
-    const targetCand = (user.role === 'candidate' && !isSuper)
-      ? (user.candidateId || user.id || requestedCandidate)
-      : requestedCandidate;
+    const targetCand = isSuper
+      ? (candidateId || 'all')
+      : (user.candidateId || user.id || candidateId || 'cand-001');
 
-    const aliases = resolveCandidateAliases(
-      targetCand,
-      user.id,
-      user.email,
-      user.name,
-      user.constituency
-    );
+    const aliases = targetCand === 'all'
+      ? []
+      : resolveCandidateAliases(
+          targetCand,
+          user.id,
+          user.email,
+          user.name,
+          user.constituency
+        );
 
     return { candId: targetCand, aliases };
   }
@@ -580,25 +582,32 @@ export function setupPerformanceRoutes(app, pool) {
       const { candId, aliases } = access;
       const { timeRange, zone, dateSql, queryParams, actZClause } = parseTimeAndZone(req, aliases);
 
+      const isAll = candId === 'all';
+      const whereClause = isAll ? 'WHERE 1=1' : 'WHERE candidate_id = ANY($1::text[])';
+      const queryParamsForAct = isAll ? [] : queryParams;
+
       const query = `
         SELECT 
-          id,
-          title,
-          type,
-          status,
-          COALESCE(date, TO_CHAR(COALESCE(created_at, CURRENT_TIMESTAMP), 'YYYY-MM-DD')) as date,
-          COALESCE(time, '10:00 AM') as time,
-          COALESCE(venue, 'Constituency Venue') as venue,
-          COALESCE(actual_turnout, 0) as "actualTurnout",
-          COALESCE(expected_turnout, 100) as "expectedTurnout",
-          COALESCE(permits_approved, true) as "permitsApproved"
-        FROM candidate_activities
-        WHERE candidate_id = ANY($1::text[])
-        ${dateSql}
-        ${actZClause}
-        ORDER BY created_at DESC;
+          a.id,
+          a.candidate_id,
+          a.title,
+          a.type,
+          a.status,
+          COALESCE(a.date, TO_CHAR(COALESCE(a.created_at, CURRENT_TIMESTAMP), 'YYYY-MM-DD')) as date,
+          COALESCE(a.time, '10:00 AM') as time,
+          COALESCE(a.venue, 'Constituency Venue') as venue,
+          COALESCE(a.actual_turnout, 0) as "actualTurnout",
+          COALESCE(a.expected_turnout, 100) as "expectedTurnout",
+          COALESCE(a.permits_approved, true) as "permitsApproved",
+          c.candidate_name,
+          c.party_name,
+          c.constituency_name
+        FROM candidate_activities a
+        LEFT JOIN candidates c ON (c.id = a.candidate_id OR c.user_id = a.candidate_id)
+        ${whereClause}
+        ORDER BY a.created_at DESC;
       `;
-      const dbRes = await safeQuery(query, queryParams);
+      const dbRes = await safeQuery(query, queryParamsForAct);
       return res.json({
         success: true,
         candidateId: candId,

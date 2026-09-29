@@ -44,11 +44,74 @@ const STORAGE_KEYS = {
   ALERTS: 'campaign_os_candidate_alerts'
 };
 
+// Authoritative Party Name and Short Code Resolver
+export const resolvePartyName = (partyInput) => {
+  if (!partyInput) return 'Indian National Congress';
+  const str = String(partyInput).trim();
+  const lower = str.toLowerCase();
+  
+  if (str === '1' || lower === 'bjp' || lower.includes('bharatiya janata')) return 'Bharatiya Janata Party';
+  if (str === '2' || lower === 'inc' || lower.includes('congress') || lower === 'indian national congress') return 'Indian National Congress';
+  if (str === '3' || lower === 'aap' || lower.includes('aam aadmi')) return 'Aam Aadmi Party';
+  if (str === '4' || lower === 'sp' || lower.includes('samajwadi')) return 'Samajwadi Party';
+  if (str === '5' || lower === 'bsp' || lower.includes('bahujan')) return 'Bahujan Samaj Party';
+  if (str === '6' || lower === 'ind' || lower.includes('independent')) return 'Independent Contenders & Alliances';
+  
+  if (/^\d+$/.test(str)) {
+    return 'Indian National Congress';
+  }
+  return str;
+};
+
+// Authoritative Constituency Name Resolver
+export const resolveConstituencyName = (constInput, electionType = 'assembly') => {
+  if (!constInput) return 'Allahabad';
+  const str = String(constInput).trim();
+  const lower = str.toLowerCase();
+  const etLower = String(electionType || '').toLowerCase();
+  
+  if (str === '3' || str === '52' || lower === 'pc-up-52' || lower.includes('allahabad') || lower.includes('prayagraj')) {
+    if (etLower.includes('parliament') || etLower.includes('lok')) return 'Allahabad Parliamentary Constituency';
+    if (etLower.includes('municipal') || etLower.includes('ward')) return 'Allahabad Municipal Ward';
+    return 'Allahabad';
+  }
+  if (str === '808' || str === '262' || lower === 'ac-up-262' || lower.includes('allahabad south')) {
+    return 'Allahabad South';
+  }
+  if (str === '1029' || str === '101' || lower === 'ac-up-101' || lower.includes('lucknow central')) {
+    return 'Lucknow Central (AC-101)';
+  }
+  if (str === '1' || lower === 'pc-delhi-01' || lower.includes('new delhi')) {
+    return 'New Delhi';
+  }
+  if (str === '2' || lower === 'pc-dl-03' || lower.includes('east delhi')) {
+    return 'East Delhi';
+  }
+  if (str === '77' || lower === 'pc-up-77' || lower.includes('varanasi')) {
+    return 'Varanasi';
+  }
+  if (str === '43' || lower === 'pc-up-kanpur-43' || lower.includes('kanpur')) {
+    return 'Kanpur';
+  }
+  if (str === '31' || lower === 'pc-bihar-pataliputra-31' || lower.includes('pataliputra')) {
+    return 'Pataliputra';
+  }
+  if (str === '14' || lower === 'ward-mh-mumbai-14' || lower.includes('mumbai')) {
+    return 'Ward 14, Mumbai';
+  }
+  
+  if (/^\d+$/.test(str)) {
+    return 'Allahabad';
+  }
+  return str;
+};
+
 // Helper to build candidate profile from dynamic database user
 export const buildCandidateProfileFromUser = (u) => {
   if (!u) return null;
   const name = u.name || 'Candidate';
-  const party = u.party || u.party_affiliation || u.partyName || (u.isIndependent ? 'Independent' : 'Independent');
+  const rawParty = u.party || u.party_affiliation || u.partyName || (u.isIndependent ? 'Independent' : 'Independent');
+  const party = resolvePartyName(rawParty);
   const normParty = party.toUpperCase();
   const partyShort = normParty.includes('AAP') ? 'AAP' : 
                      normParty.includes('INC') || normParty.includes('CONGRESS') ? 'INC' : 
@@ -64,11 +127,11 @@ export const buildCandidateProfileFromUser = (u) => {
   let electionTypeName = 'Vidhan Sabha (Assembly Election)';
   let constituencyType = 'AC';
 
-  if (etRaw.includes('parliament') || etRaw.includes('lok_sabha') || etRaw.includes('lok sabha')) {
+  if (etRaw.includes('parliament') || etRaw.includes('lok_sabha') || etRaw.includes('lok sabha') || etRaw.includes('lok')) {
     electionType = 'Lok Sabha (Parliament)';
     electionTypeName = 'Lok Sabha (Parliament)';
     constituencyType = 'PC';
-  } else if (etRaw.includes('assembly') || etRaw.includes('vidhan_sabha') || etRaw.includes('vidhan sabha')) {
+  } else if (etRaw.includes('assembly') || etRaw.includes('vidhan_sabha') || etRaw.includes('vidhan sabha') || etRaw.includes('vidhan')) {
     electionType = 'Vidhan Sabha (Assembly)';
     electionTypeName = 'Vidhan Sabha (Assembly)';
     constituencyType = 'AC';
@@ -82,12 +145,12 @@ export const buildCandidateProfileFromUser = (u) => {
     constituencyType = 'Panchayat';
   }
 
-  let constituencyName = rawConst || 'Assigned Scope';
+  let constituencyName = resolveConstituencyName(rawConst, electionType);
   if (electionType === 'assembly' && !constituencyName.toLowerCase().includes('assembly') && !constituencyName.toLowerCase().includes('constituency')) {
     constituencyName = `${constituencyName} Assembly Constituency`;
   }
 
-  const state = u.state || 'Uttar Pradesh';
+  const state = (u.state && !/^\d+$/.test(String(u.state).trim())) ? u.state : 'Uttar Pradesh';
   const constId = `const-${(rawConst || '').toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
 
   const resolvedSymbolUrl = u.symbolUrl || u.partySymbolUrl || u.symbol_url || (

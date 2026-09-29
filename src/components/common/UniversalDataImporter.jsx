@@ -1178,7 +1178,8 @@ export default function UniversalDataImporter({
 
         if (activeSchema.id !== 'managers' || hasGeoFields) {
           const isAcImport = activeSchema.id === 'acs';
-          geoResolution = resolveAndValidateGeography({ ...rowObj, ...mappedRow }, activeGeoIndex, { isAcImport });
+          const isBoothImport = activeSchema.id === 'booths';
+          geoResolution = resolveAndValidateGeography({ ...rowObj, ...mappedRow }, activeGeoIndex, { isAcImport, isBoothImport });
           if (geoResolution.isValid && geoResolution.canonical) {
             validGeoCount++;
             if (!firstValidMappedHierarchy && geoResolution.canonical.state_name) {

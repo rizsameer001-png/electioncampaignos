@@ -2265,6 +2265,7 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
   }
 
   const isAcImport = Boolean(options.isAcImport);
+  const isBoothImport = Boolean(options.isBoothImport);
   const index = indexOrMapping.statesById ? indexOrMapping : buildGeographyIndex(indexOrMapping);
 
   // Extract raw input geography
@@ -2285,6 +2286,15 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
   const rawAcCode = record.ac_code ? String(record.ac_code).trim() : null;
   const rawAcNumber = record.ac_number != null && record.ac_number !== '' ? parseInt(record.ac_number, 10) : null;
   const rawAcName = (record.ac_name || record.ac || record.assembly_name || record.assembly || '').trim();
+
+  const rawWardId = record.ward_id ? parseInt(record.ward_id, 10) : null;
+  const rawWardName = (record.ward_name || record.ward || '').trim();
+  const rawWardCode = record.ward_code ? String(record.ward_code).trim() : null;
+
+  const rawBoothId = record.booth_id ? parseInt(record.booth_id, 10) : null;
+  const rawBoothCode = record.booth_code ? String(record.booth_code).trim() : null;
+  const rawBoothNumber = record.booth_number != null && record.booth_number !== '' ? parseInt(record.booth_number, 10) : null;
+  const rawBoothName = (record.booth_name || record.booth || '').trim();
 
   // 1. Resolve State
   let resolvedState = null;
@@ -2380,15 +2390,39 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
   } else if (rawDistrictName) {
     const normDName = normalizeName(rawDistrictName).toLowerCase();
     const cleanDName = cleanComparableName(rawDistrictName);
-    const d = districtsInState.find(x => {
+
+    // Stage 1: Exact normalized or cleaned match
+    let d = districtsInState.find(x => {
       const xNorm = normalizeName(x.name).toLowerCase();
       const xClean = cleanComparableName(x.name);
-      return xNorm === normDName || xClean === cleanDName || xNorm.includes(cleanDName) || cleanDName.includes(xNorm);
+      return xNorm === normDName || (cleanDName && xClean === cleanDName);
     });
+
+    // Stage 2: Fallback matching only when NO exact match exists
+    if (!d && cleanDName) {
+      const candidates = districtsInState.filter(x => {
+        const xNorm = normalizeName(x.name).toLowerCase();
+        const xClean = cleanComparableName(x.name);
+        return xNorm.includes(cleanDName) || cleanDName.includes(xNorm) ||
+               (xClean && cleanDName && (xClean.includes(cleanDName) || cleanDName.includes(xClean)));
+      });
+
+      if (candidates.length === 1) {
+        d = candidates[0];
+      } else if (candidates.length > 1) {
+        return {
+          isValid: false,
+          isAmbiguous: true,
+          error: `Ambiguous geography: Multiple districts match "${rawDistrictName}" in State "${resolvedState.name}"`,
+          canonical: null
+        };
+      }
+    }
+
     if (d) {
       resolvedDistrict = d;
     } else {
-      const otherMatches = index.districtsByName.get(normDName) || index.districtsByName.get(cleanDName) || [];
+      const otherMatches = index.districtsByName.get(normDName) || (cleanDName ? index.districtsByName.get(cleanDName) : null) || [];
       if (otherMatches.length > 0) {
         const actualState = index.statesById.get(otherMatches[0].state_id);
         return { isValid: false, isAmbiguous: false, error: `Wrong State + District mismatch: District "${rawDistrictName}" belongs to State "${actualState?.name || otherMatches[0].state_id}", not "${resolvedState.name}"`, canonical: null };
@@ -2432,15 +2466,41 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
       return { isValid: false, isAmbiguous: false, error: `Unknown geography: PC Number ${rawPcNumber} not found in State "${resolvedState.name}"`, canonical: null };
     }
   } else if (rawPcName) {
+    const normPName = normalizeName(rawPcName).toLowerCase();
     const cleanPc = cleanComparableName(rawPcName);
-    const p = pcsInState.find(x => {
+
+    // Stage 1: Exact normalized or cleaned match
+    let p = pcsInState.find(x => {
+      const xNorm = normalizeName(x.name).toLowerCase();
       const xClean = cleanComparableName(x.name);
-      return xClean === cleanPc || xClean.includes(cleanPc) || cleanPc.includes(xClean);
+      return xNorm === normPName || (cleanPc && xClean === cleanPc);
     });
+
+    // Stage 2: Fallback matching only when NO exact match exists
+    if (!p && cleanPc) {
+      const candidates = pcsInState.filter(x => {
+        const xNorm = normalizeName(x.name).toLowerCase();
+        const xClean = cleanComparableName(x.name);
+        return xNorm.includes(cleanPc) || cleanPc.includes(xNorm) ||
+               (xClean && cleanPc && (xClean.includes(cleanPc) || cleanPc.includes(xClean)));
+      });
+
+      if (candidates.length === 1) {
+        p = candidates[0];
+      } else if (candidates.length > 1) {
+        return {
+          isValid: false,
+          isAmbiguous: true,
+          error: `Ambiguous geography: Multiple PCs match "${rawPcName}" in State "${resolvedState.name}"`,
+          canonical: null
+        };
+      }
+    }
+
     if (p) {
       resolvedPc = p;
     } else {
-      const otherMatches = index.pcsByName.get(cleanPc) || [];
+      const otherMatches = index.pcsByName.get(cleanPc) || (normPName ? index.pcsByName.get(normPName) : null) || [];
       if (otherMatches.length > 0) {
         const actualState = index.statesById.get(otherMatches[0].state_id);
         return { isValid: false, isAmbiguous: false, error: `Wrong State + PC mismatch: PC "${rawPcName}" belongs to State "${actualState?.name || otherMatches[0].state_id}", not "${resolvedState.name}"`, canonical: null };
@@ -2646,6 +2706,20 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
         }
       } else if (rawBoothNumber != null) {
         const matchingBooths = index.booths.filter(b => b.booth_number === rawBoothNumber);
+        if (resolvedAc) {
+          const acBooth = matchingBooths.find(b => b.ac_id === resolvedAc.id);
+          if (acBooth) resolvedBooth = acBooth;
+        } else if (matchingBooths.length === 1) {
+          resolvedBooth = matchingBooths[0];
+        }
+      } else if (rawBoothName) {
+        const normB = normalizeName(rawBoothName).toLowerCase();
+        const cleanB = cleanComparableName(rawBoothName);
+        const matchingBooths = index.booths.filter(b => {
+          const bNorm = normalizeName(b.name).toLowerCase();
+          const bClean = cleanComparableName(b.name);
+          return bNorm === normB || bClean === cleanB || bNorm.includes(cleanB) || cleanB.includes(bNorm);
+        });
         if (resolvedAc) {
           const acBooth = matchingBooths.find(b => b.ac_id === resolvedAc.id);
           if (acBooth) resolvedBooth = acBooth;

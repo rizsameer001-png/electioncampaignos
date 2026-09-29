@@ -1330,6 +1330,208 @@ export function registerCampaignGovernanceRoutes(app, pool) {
   });
 
   // ==========================================================================
+  // PLATFORM-WIDE CAMPAIGN OPERATIONS (SuperAdmin HQ)
+  // ==========================================================================
+
+  // GET /api/campaign-operations
+  // Returns multi-candidate hierarchy: candidates -> candidate_candidacies -> campaigns -> campaign_programs -> campaign_activities
+  app.get('/api/campaign-operations', requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+      const reqCandId = req.query.candidateId || req.query.candidate_id || 'all';
+
+      // Multi-tenant check for non-SuperAdmin
+      let targetCandidateId = reqCandId;
+      if (!isSuper) {
+        const myCandId = user.candidateId || user.id || user.userId;
+        if (reqCandId !== 'all' && !isOwnCandidate(user, reqCandId)) {
+          return res.status(403).json({
+            success: false,
+            error: `Forbidden: Cannot access campaign operations for candidate (${reqCandId}).`,
+            code: 'FORBIDDEN_CANDIDATE_ACCESS'
+          });
+        }
+        targetCandidateId = myCandId;
+      }
+
+      // 1. Fetch Candidates List
+      let candSql = `
+        SELECT 
+          id,
+          user_id,
+          candidate_name,
+          party_id,
+          party_name,
+          election_type,
+          state,
+          constituency_name,
+          profile_status,
+          created_at
+        FROM candidates
+        WHERE (profile_status IS NULL OR profile_status != 'deleted')
+      `;
+      const candParams = [];
+      if (targetCandidateId !== 'all') {
+        candSql += ` AND (id = $1 OR user_id = $1 OR candidate_code = $1)`;
+        candParams.push(targetCandidateId);
+      }
+      candSql += ` ORDER BY created_at ASC;`;
+
+      const candRes = await safeQuery(candSql, candParams);
+      let candidatesList = candRes.rows || [];
+
+      if (candidatesList.length === 0) {
+        let profSql = `SELECT id, user_id, name as candidate_name, party as party_name, election_type, state, constituency_name, profile_status, created_at FROM candidate_profiles`;
+        const profParams = [];
+        if (targetCandidateId !== 'all') {
+          profSql += ` WHERE id = $1 OR user_id = $1`;
+          profParams.push(targetCandidateId);
+        }
+        profSql += ` ORDER BY created_at ASC;`;
+        const profRes = await safeQuery(profSql, profParams);
+        candidatesList = profRes.rows || [];
+      }
+
+      // Format party and constituency names cleanly
+      candidatesList = candidatesList.map(c => ({
+        ...c,
+        party_name: resolvePartyName(c.party_name || c.party_id),
+        constituency_name: resolveConstituencyName(c.constituency_name)
+      }));
+
+      // 2. Fetch Candidacies
+      let candCql = `SELECT * FROM candidate_candidacies WHERE 1=1`;
+      const candCParams = [];
+      if (targetCandidateId !== 'all') {
+        candCql += ` AND (candidate_id = $1 OR LOWER(candidate_name) = (SELECT LOWER(candidate_name) FROM candidates WHERE id = $1 OR user_id = $1 LIMIT 1))`;
+        candCParams.push(targetCandidateId);
+      }
+      candCql += ` ORDER BY is_primary DESC, created_at ASC;`;
+      const candCRes = await safeQuery(candCql, candCParams);
+      const candidaciesList = (candCRes.rows || []).map(cd => ({
+        ...cd,
+        party_name: resolvePartyName(cd.party_name),
+        ac_name: resolveConstituencyName(cd.ac_name),
+        pc_name: resolveConstituencyName(cd.pc_name)
+      }));
+
+      // 3. Fetch Campaigns
+      let cmpSql = `SELECT * FROM campaigns WHERE (campaign_status IS NULL OR campaign_status != 'deleted')`;
+      const cmpParams = [];
+      if (targetCandidateId !== 'all') {
+        cmpSql += ` AND (candidate_id = $1 OR LOWER(candidate_name) = (SELECT LOWER(candidate_name) FROM candidates WHERE id = $1 OR user_id = $1 LIMIT 1))`;
+        cmpParams.push(targetCandidateId);
+      }
+      cmpSql += ` ORDER BY created_at DESC;`;
+      const cmpRes = await safeQuery(cmpSql, cmpParams);
+      const campaignsList = (cmpRes.rows || []).map(cmp => ({
+        ...cmp,
+        party_name: resolvePartyName(cmp.party_name),
+        constituency_name: resolveConstituencyName(cmp.constituency_name)
+      }));
+
+      // 4. Fetch Candidate Activities
+      let actSql = `
+        SELECT 
+          a.id,
+          a.candidate_id,
+          a.title,
+          a.activity_type,
+          a.scheduled_time,
+          a.expected_turnout,
+          a.actual_turnout,
+          a.status,
+          a.location,
+          a.notes,
+          a.created_at,
+          c.candidate_name,
+          c.party_name,
+          c.constituency_name
+        FROM candidate_activities a
+        LEFT JOIN candidates c ON (c.id = a.candidate_id OR c.user_id = a.candidate_id)
+        WHERE 1=1
+      `;
+      const actParams = [];
+      if (targetCandidateId !== 'all') {
+        actSql += ` AND a.candidate_id = $1`;
+        actParams.push(targetCandidateId);
+      }
+      actSql += ` ORDER BY a.scheduled_time ASC, a.created_at DESC;`;
+      const actRes = await safeQuery(actSql, actParams);
+      const activitiesList = (actRes.rows || []).map(act => ({
+        ...act,
+        party_name: resolvePartyName(act.party_name),
+        constituency_name: resolveConstituencyName(act.constituency_name)
+      }));
+
+      // 5. Fetch Tasks / Operational Programs
+      let taskSql = `
+        SELECT 
+          t.id,
+          t.title,
+          t.description,
+          t.assigned_to,
+          t.assigned_role,
+          t.priority,
+          t.status,
+          t.due_date,
+          t.candidate_id,
+          t.campaign_id,
+          t.operational_scope,
+          t.created_at,
+          c.candidate_name,
+          c.party_name,
+          c.constituency_name
+        FROM tasks t
+        LEFT JOIN candidates c ON (c.id = t.candidate_id OR c.user_id = t.candidate_id)
+        WHERE 1=1
+      `;
+      const taskParams = [];
+      if (targetCandidateId !== 'all') {
+        taskSql += ` AND t.candidate_id = $1`;
+        taskParams.push(targetCandidateId);
+      }
+      taskSql += ` ORDER BY t.created_at DESC;`;
+      const taskRes = await safeQuery(taskSql, taskParams);
+      const tasksList = (taskRes.rows || []).map(tk => ({
+        ...tk,
+        party_name: resolvePartyName(tk.party_name),
+        constituency_name: resolveConstituencyName(tk.constituency_name)
+      }));
+
+      // 6. Fetch Manager Assignments
+      let mgrSql = `SELECT * FROM campaign_manager_assignments WHERE (is_active = true OR is_active IS NULL OR status = 'active')`;
+      const mgrParams = [];
+      if (targetCandidateId !== 'all') {
+        mgrSql += ` AND candidate_id = $1`;
+        mgrParams.push(targetCandidateId);
+      }
+      mgrSql += ` ORDER BY created_at DESC;`;
+      const mgrRes = await safeQuery(mgrSql, mgrParams);
+      const managerAssignmentsList = (mgrRes.rows || []).map(m => ({
+        ...m,
+        candidate_party: resolvePartyName(m.candidate_party),
+        constituency_name: resolveConstituencyName(m.constituency_name)
+      }));
+
+      res.json({
+        success: true,
+        scope: isSuper ? (targetCandidateId === 'all' ? 'platform_wide' : 'candidate_filtered') : 'candidate_scoped',
+        selectedCandidateId: targetCandidateId,
+        candidates: candidatesList,
+        candidacies: candidaciesList,
+        campaigns: campaignsList,
+        activities: activitiesList,
+        tasks: tasksList,
+        managerAssignments: managerAssignmentsList
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // ==========================================================================
   // CAMPAIGNS CRUD
   // ==========================================================================
 

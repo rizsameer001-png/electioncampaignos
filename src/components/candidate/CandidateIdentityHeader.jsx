@@ -1,4 +1,5 @@
 import React from 'react';
+import { resolvePartyName, resolveConstituencyName } from '../../services/candidateDashboardService.js';
 import {
   ShieldCheck,
   CheckCircle2,
@@ -104,11 +105,11 @@ export const CandidateIdentityHeader = ({
     const isMunicipal = etLower.includes('municipal') || etLower.includes('ward') || etLower.includes('mc');
     const isPanchayat = etLower.includes('panchayat') || etLower.includes('zilla') || etLower.includes('gram');
 
-    const cleanState = candidate.state && isNaN(candidate.state) ? candidate.state : 'Uttar Pradesh';
-    const cleanConst = candidate.constituencyName && isNaN(candidate.constituencyName) ? candidate.constituencyName : 'Prayagraj';
+    const cleanState = (candidate.state && isNaN(candidate.state) && !/^\d+$/.test(String(candidate.state).trim())) ? candidate.state : 'Uttar Pradesh';
+    const cleanConst = resolveConstituencyName(candidate.parliamentaryConstituency || candidate.constituencyName || candidate.assemblyConstituency, candidate.electionType);
 
     if (isLokSabha) {
-      return `${cleanState} • ${candidate.parliamentaryConstituency || cleanConst}`;
+      return `${cleanState} • ${resolveConstituencyName(candidate.parliamentaryConstituency || cleanConst, 'parliamentary')}`;
     }
     if (isMunicipal) {
       return `${cleanState} • ${candidate.municipalBody || 'Municipal Corp.'} • ${candidate.ward || cleanConst}`;
@@ -116,7 +117,7 @@ export const CandidateIdentityHeader = ({
     if (isPanchayat) {
       return `${cleanState} • ${candidate.district || ''} • ${candidate.zillaParishadWard || candidate.gramPanchayat || cleanConst}`;
     }
-    return `${cleanState} • ${candidate.assemblyConstituency || cleanConst}`;
+    return `${cleanState} • ${resolveConstituencyName(candidate.assemblyConstituency || cleanConst, 'assembly')}`;
   };
 
   return (
@@ -186,7 +187,7 @@ export const CandidateIdentityHeader = ({
                 </span>
                 <span className="text-slate-300">•</span>
                 <span className="inline-flex items-center font-bold text-amber-700 bg-amber-50/80 px-1.5 py-0.5 rounded border border-amber-200/60">
-                  {candidate.party && isNaN(candidate.party) ? candidate.party : (candidate.partyShort && isNaN(candidate.partyShort) ? candidate.partyShort : 'Indian National Congress')}
+                  {resolvePartyName(candidate.party || candidate.partyShort)}
                 </span>
 
                 {(candidate.symbolUrl || candidate.partySymbolUrl || candidate.symbolName || candidate.symbol) && (
