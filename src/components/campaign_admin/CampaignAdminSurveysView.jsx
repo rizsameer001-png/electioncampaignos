@@ -33,7 +33,7 @@ export const CampaignAdminSurveysView = ({ campaign }) => {
           </div>
           <h2 className="text-xl sm:text-2xl font-black text-slate-900 mt-1">Voter Surveys & Feedback</h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Real-time voter feedback collected door-to-door across all 180 booths.
+            Real-time voter feedback collected door-to-door across all {campaign.constituency?.totalBooths || 180} booths.
           </p>
         </div>
 
@@ -41,7 +41,7 @@ export const CampaignAdminSurveysView = ({ campaign }) => {
           <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 text-center">
             <div className="text-slate-500 font-bold">Total Target</div>
             <div className="text-2xl font-black text-slate-900 mt-1">{metrics?.surveysTarget?.toLocaleString()}</div>
-            <div className="text-[10px] text-slate-400 mt-0.5">Households across Okhla</div>
+            <div className="text-[10px] text-slate-400 mt-0.5">Households across {campaign.constituency?.name || 'Constituency'}</div>
           </div>
           <div className="p-3.5 bg-emerald-50/70 rounded-xl border border-emerald-200 text-center">
             <div className="text-emerald-800 font-bold">Completed Surveys</div>

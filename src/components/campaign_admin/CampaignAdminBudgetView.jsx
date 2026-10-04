@@ -37,13 +37,13 @@ export const CampaignAdminBudgetView = ({ campaign }) => {
             </div>
             <h2 className="text-xl sm:text-2xl font-black text-slate-900 mt-1">Campaign Budget & Expenses</h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Statutory ceiling ₹50,00,000 • Current expenditure ₹36,00,000 (72% utilized).
+              Statutory ceiling ₹{Number(budgetTotal || 0).toLocaleString('en-IN')} • Current expenditure ₹{Number(budgetSpent || 0).toLocaleString('en-IN')} ({percent}% utilized).
             </p>
           </div>
 
           <div className="flex items-center space-x-2">
             <span className="px-3 py-1.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs font-black">
-              ⚠ 72% Cap Reached
+              ⚠ {percent}% Cap Reached
             </span>
           </div>
         </div>
@@ -52,7 +52,7 @@ export const CampaignAdminBudgetView = ({ campaign }) => {
         <div className="space-y-2 pt-2 border-t border-slate-100">
           <div className="flex justify-between text-xs font-bold">
             <span className="text-slate-700">Total Statutory Utilization</span>
-            <span className="text-slate-900 font-black">₹36,00,000 of ₹50,00,000 ({percent}%)</span>
+            <span className="text-slate-900 font-black">₹{Number(budgetSpent || 0).toLocaleString('en-IN')} of ₹{Number(budgetTotal || 0).toLocaleString('en-IN')} ({percent}%)</span>
           </div>
           <div className="w-full bg-slate-100 rounded-full h-3 overflow-hidden border border-slate-200">
             <div

@@ -297,9 +297,9 @@ export const FEATURE_PERMISSIONS = {
   'campaign_manager': ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer', 'public'],
   'campaign-manager-hub': ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer', 'public'],
   'campaign_manager_os': ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer', 'public'],
-  'campaign-admin': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-  'campaign_admin': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-  'campaign_admin_dashboard': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+  'campaign-admin': ['super_admin', 'admin', 'candidate'],
+  'campaign_admin': ['super_admin', 'admin', 'candidate'],
+  'campaign_admin_dashboard': ['super_admin', 'admin', 'candidate'],
   // Campaign Manager Granular Permissions
   cm_view_team: ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer', 'public'],
   cm_assign_tasks: ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer', 'public'],
@@ -449,8 +449,10 @@ export function checkPermission({ role = 'public', requiredView, requiredFeature
         if (featureToCheck) {
           const normKey = featureToCheck.toLowerCase();
           let canonicalId = null;
-          if (['campaign_manager', 'campaign-manager', 'campaign_manager_access', 'campaign-manager-hub', 'campaign_manager_os', 'campaign-admin', 'campaign_admin', 'campaign_admin_dashboard'].includes(normKey)) {
+          if (['campaign_manager', 'campaign-manager', 'campaign_manager_access', 'campaign-manager-hub', 'campaign_manager_os'].includes(normKey)) {
             canonicalId = 'campaign_manager_access';
+          } else if (['campaign_admin', 'campaign-admin', 'campaign_admin_dashboard'].includes(normKey)) {
+            canonicalId = 'campaign_admin_dashboard';
           } else if (['booth_map_intel', 'booth-map-intel', 'constituency-intel', 'constituency_intel', 'constituencies', 'booth-mapping', 'booth_mapping', 'booth-intel', 'booths', 'constituency'].includes(normKey)) {
             canonicalId = 'booth_map_intel';
           } else if (['field_telemetry', 'field-telemetry', 'telemetry', 'field-map'].includes(normKey)) {

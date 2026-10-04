@@ -1149,7 +1149,11 @@ function MainApp() {
       case 'campaign-admin':
       case 'campaign_admin':
       case 'campaign-admin-dashboard':
-        return <CampaignAdminRoot onNavigateGlobal={(view) => setActiveView(view)} />;
+        return (
+          <PermissionGuard module="campaign_admin_dashboard" allowedRoles={['super_admin', 'admin', 'candidate']}>
+            <CampaignAdminRoot onNavigateGlobal={(view) => setActiveView(view)} />
+          </PermissionGuard>
+        );
       case 'electoral-data-hub':
       case 'electoral_data_hub':
       case 'national-electoral-hub':

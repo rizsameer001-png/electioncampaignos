@@ -100,6 +100,24 @@ export const RESTRICTED_MODULE_POLICIES = {
     prohibitedRoles: ['volunteer', 'public'],
     prohibitMessage: 'Central field telemetry is reserved for Campaign Admin & Super Admin.'
   },
+  campaign_admin_dashboard: {
+    label: 'Campaign Admin Dashboard',
+    description: 'Day-to-day campaign operations command console: today tasks, real-time alerts, team telemetry, and issue escalation.',
+    allowedRoles: ['super_admin', 'admin', 'candidate'],
+    readRoles: ['super_admin', 'admin', 'candidate'],
+    writeRoles: ['super_admin', 'admin'],
+    prohibitedRoles: ['campaign_manager', 'volunteer', 'public'],
+    prohibitMessage: 'Campaign Managers and Volunteers are strictly prohibited from accessing the Campaign Admin Dashboard. Please use the Campaign Manager Hub.'
+  },
+  campaign_admin: {
+    label: 'Campaign Admin Dashboard',
+    description: 'Day-to-day campaign operations command console: today tasks, real-time alerts, team telemetry, and issue escalation.',
+    allowedRoles: ['super_admin', 'admin', 'candidate'],
+    readRoles: ['super_admin', 'admin', 'candidate'],
+    writeRoles: ['super_admin', 'admin'],
+    prohibitedRoles: ['campaign_manager', 'volunteer', 'public'],
+    prohibitMessage: 'Campaign Managers and Volunteers are strictly prohibited from accessing the Campaign Admin Dashboard. Please use the Campaign Manager Hub.'
+  },
 
   // Modules with Enforced Read-Only for Candidates & Campaign Managers
   voters: {

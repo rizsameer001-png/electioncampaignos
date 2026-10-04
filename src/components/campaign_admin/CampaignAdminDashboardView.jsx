@@ -226,11 +226,11 @@ export const CampaignAdminDashboardView = ({
           <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-2 text-xs">
             <div className="bg-slate-50 p-2.5 rounded-xl">
               <div className="text-slate-500 text-[11px]">Primary Target</div>
-              <div className="font-bold text-slate-800 mt-0.5">180 Booths Mobilized</div>
+              <div className="font-bold text-slate-800 mt-0.5">{metrics?.totalBooths || 180} Booths Mobilized</div>
             </div>
             <div className="bg-slate-50 p-2.5 rounded-xl">
               <div className="text-slate-500 text-[11px]">Voter Reach</div>
-              <div className="font-bold text-slate-800 mt-0.5">1,08,000 Voters Contacted</div>
+              <div className="font-bold text-slate-800 mt-0.5">{(constituency?.targetVotes || 108000).toLocaleString('en-IN')} Target Voters</div>
             </div>
           </div>
         </div>
@@ -297,7 +297,7 @@ export const CampaignAdminDashboardView = ({
               onClick={() => onNavigateTab('booths')}
               className="text-xs text-blue-600 hover:text-blue-800 font-bold flex items-center space-x-1 cursor-pointer"
             >
-              <span>View All 180</span>
+              <span>View All {metrics?.totalBooths || 180}</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -424,7 +424,7 @@ export const CampaignAdminDashboardView = ({
               onClick={() => onNavigateTab('programs')}
               className="text-xs text-blue-600 hover:text-blue-800 font-bold flex items-center space-x-1 cursor-pointer"
             >
-              <span>View All 23</span>
+              <span>View All {metrics?.programsTotal || 23}</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>

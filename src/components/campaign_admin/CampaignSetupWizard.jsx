@@ -25,20 +25,20 @@ import { CAMPAIGN_SETUP_WIZARD_STEPS } from '../../data/campaignAdminData.js';
 export const CampaignSetupWizard = ({ campaign, onUpdateCampaign, onNavigateTab }) => {
   const [activeStepId, setActiveStepId] = useState(9); // Default to first incomplete step (e.g., Step 9 Programs / Step 10 Communication)
   const [formData, setFormData] = useState({
-    campaignName: campaign.campaignName || '2026 Assembly Election',
+    campaignName: campaign.campaignName || 'Assembly Campaign',
     electionYear: campaign.electionYear || '2026',
     electionType: campaign.electionType || 'Vidhan Sabha (Assembly Election)',
-    candidateName: campaign.candidate?.name || 'Aftab Ahmad',
-    candidateParty: campaign.candidate?.party || 'Janata Democratic Alliance',
-    constituencyName: campaign.constituency?.name || 'Okhla',
+    candidateName: campaign.candidate?.name || 'Campaign Candidate',
+    candidateParty: campaign.candidate?.party || 'Aam Aadmi Party',
+    constituencyName: campaign.constituency?.name || 'Constituency',
     totalBooths: campaign.constituency?.totalBooths || 180,
-    registeredVoters: campaign.constituency?.registeredVoters || 278500,
-    targetVotes: campaign.constituency?.targetVotes || 145000,
-    volunteersCount: campaign.metrics?.volunteersCount || 324,
-    budgetTotal: campaign.metrics?.budgetTotal || 5000000,
+    registeredVoters: campaign.constituency?.registeredVoters || 240000,
+    targetVotes: campaign.constituency?.targetVotes || 120000,
+    volunteersCount: campaign.metrics?.volunteersCount || 103,
+    budgetTotal: campaign.metrics?.budgetTotal || 1500000,
     whatsappChannelActive: true,
     smsGatewayConfigured: false,
-    selectedManagerZone: 'South Zone'
+    selectedManagerZone: 'Central Zone'
   });
 
   const [savedSuccess, setSavedSuccess] = useState(false);

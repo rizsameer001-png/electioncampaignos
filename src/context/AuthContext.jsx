@@ -463,8 +463,8 @@ export const AuthProvider = ({ children }) => {
     { id: 'cms_management', label: 'Public Pages CMS & Inquiries', category: 'Core Administration', roles: { super_admin: 'full', admin: 'full', candidate: 'none', volunteer: 'none' } },
     { id: 'grievance_management', label: 'Citizen Grievances & Redressal', category: 'Core Administration', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
     { id: 'own_campaign_dashboard', label: 'Candidate Command Center', category: 'Campaign & AI Operations', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
-    { id: 'campaign_admin_dashboard', label: 'Campaign Admin Dashboard', category: 'Campaign & AI Operations', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
-    { id: 'campaign_manager_access', label: 'Campaign Manager Hub', category: 'Campaign & AI Operations', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
+    { id: 'campaign_admin_dashboard', label: 'Campaign Admin Dashboard', category: 'Campaign & AI Operations', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none', campaign_manager: 'none' } },
+    { id: 'campaign_manager_access', label: 'Campaign Manager Hub', category: 'Campaign & AI Operations', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full', campaign_manager: 'full' } },
     { id: 'campaign_planner', label: 'AI Campaign Planner', category: 'Campaign & AI Operations', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
     { id: 'readiness', label: 'Readiness Score Engine', category: 'Campaign & AI Operations', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
     { id: 'ai_tools_access', label: 'AI Tools Hub (AIH)', category: 'Campaign & AI Operations', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
@@ -564,8 +564,10 @@ export const AuthProvider = ({ children }) => {
     // Strict Canonical ID mapping matching DEFAULT_PERMISSIONS and DEFAULT_ACCESS_MATRIX
     let canonicalMatrixId = null;
 
-    if (['campaign_manager', 'campaign-manager', 'campaign_manager_access', 'campaign-manager-hub', 'campaign_manager_os', 'campaign-admin', 'campaign_admin', 'campaign_admin_dashboard'].includes(normalizedKey)) {
+    if (['campaign_manager', 'campaign-manager', 'campaign_manager_access', 'campaign-manager-hub', 'campaign_manager_os'].includes(normalizedKey)) {
       canonicalMatrixId = 'campaign_manager_access';
+    } else if (['campaign_admin', 'campaign-admin', 'campaign_admin_dashboard'].includes(normalizedKey)) {
+      canonicalMatrixId = 'campaign_admin_dashboard';
     }
     // Booth Map & GIS Intel (Constituency & Polling Booth GIS)
     else if (['booth_map_intel', 'booth-map-intel', 'constituency-intel', 'constituency_intel', 'constituencies', 'booth-mapping', 'booth_mapping', 'booth-intel', 'booths', 'constituency'].includes(normalizedKey)) {

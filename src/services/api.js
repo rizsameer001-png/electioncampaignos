@@ -654,6 +654,32 @@ export async function reactivateCandidateApi(candidateId) {
   return data;
 }
 
+export async function getCampaignAdminDataApi(candidateId) {
+  const url = candidateId ? `/api/campaign-admin/data?candidateId=${encodeURIComponent(candidateId)}` : '/api/campaign-admin/data';
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || 'Failed to fetch authoritative Campaign Admin Dashboard data');
+  }
+  return data;
+}
+
+export async function updateCampaignAdminDataApi(payload) {
+  const res = await fetch('/api/campaign-admin/update', {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || 'Failed to update campaign data');
+  }
+  return data;
+}
+
 
 
 

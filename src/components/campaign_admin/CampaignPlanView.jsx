@@ -30,7 +30,7 @@ export const CampaignPlanView = ({ campaign, onAddObjective, onUpdateObjective }
     current: '',
     currentNum: 0,
     unit: 'Units',
-    owner: 'Rahul Kumar (Campaign Manager)',
+    owner: campaign.manager?.name ? `${campaign.manager.name} (${campaign.manager.role || 'Campaign Manager'})` : 'Campaign Manager',
     deadline: '30 September 2026',
     notes: ''
   });

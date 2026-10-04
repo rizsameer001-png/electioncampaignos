@@ -100,14 +100,14 @@ const DEFAULT_PERMISSIONS = [
     category: 'Campaign & AI Operations',
     feature: 'Campaign Admin Dashboard',
     description: 'Day-to-day campaign operations command console: today tasks, real-time alerts, team telemetry, and issue escalation.',
-    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none', campaign_manager: 'none' }
   },
   {
     id: 'campaign_manager_access',
     category: 'Campaign & AI Operations',
     feature: 'Campaign Manager Hub',
     description: 'Campaign Manager command OS, team hierarchy management, territory task reviews, and field operation tracking.',
-    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' }
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full', campaign_manager: 'full' }
   },
   {
     id: 'campaign_planner',

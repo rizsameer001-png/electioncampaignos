@@ -26,12 +26,12 @@ export const CampaignAdminTasksView = ({ campaign, onAddTask, onUpdateTask }) =>
   const [newTask, setNewTask] = useState({
     title: '',
     task: '',
-    assignedTo: 'Rahul Kumar (Campaign Manager)',
+    assignedTo: campaign.manager?.name ? `${campaign.manager.name} (${campaign.manager.role || 'Campaign Manager'})` : 'Campaign Manager',
     assignedRole: 'Campaign Manager',
     priority: 'High',
     priorityCode: 'high',
     deadline: '28 August 2026',
-    location: 'Ward 4 (Zakir Nagar)',
+    location: campaign.constituency?.name || 'Constituency',
     description: '',
     status: 'Pending',
     statusCode: 'pending'
