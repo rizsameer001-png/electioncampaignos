@@ -38,6 +38,7 @@ import { CampaignManagerPerformanceView } from './CampaignManagerPerformanceView
 import { CampaignManagerProfileView } from './CampaignManagerProfileView.jsx';
 import { CandidateAssignmentModal } from './CandidateAssignmentModal.jsx';
 import { AccessControlInspectorModal } from './AccessControlInspectorModal.jsx';
+import UserElectionCountdown from '../roadmap/UserElectionCountdown.jsx';
 
 export const CampaignManagerHub = () => {
   const { currentUser, role } = useAuth();
@@ -265,6 +266,9 @@ export const CampaignManagerHub = () => {
         onUpdateManagerPhoto={handleUpdateManagerPhoto}
         allManagers={allManagers}
       />
+
+      {/* User-scoped active election countdown */}
+      <UserElectionCountdown />
 
       {/* Scoped Metrics Grid */}
       <CampaignManagerMetrics activeAssignment={activeAssignment} />

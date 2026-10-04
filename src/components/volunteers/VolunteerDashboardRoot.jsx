@@ -51,6 +51,7 @@ import { VolunteerStartSurveyModal } from './VolunteerStartSurveyModal.jsx';
 import { VolunteerCandidateInfoModal } from './VolunteerCandidateInfoModal.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { getVolunteerDashboardDataApi } from '../../services/api.js';
+import UserElectionCountdown from '../roadmap/UserElectionCountdown.jsx';
 
 export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
   const { currentUser } = useAuth();
@@ -275,7 +276,10 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
       </div>
 
       {/* 3. MAIN CONTENT CONTAINER */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 w-full grow">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 w-full grow space-y-6">
+        {/* User-scoped active election countdown */}
+        <UserElectionCountdown />
+
         {activeTab === 'overview' && (
           <VolunteerOverviewTab
             profile={profile}

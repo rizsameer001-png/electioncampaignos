@@ -11,6 +11,7 @@
  */
 
 import { requireAuth } from './authMiddleware.js';
+import { buildSingleManualPdf, buildAllManualsPdf } from './pdfManualGenerator.js';
 
 // Canonical initial operational guides matching the user specifications
 export const CANONICAL_MANUAL_SECTIONS = [
@@ -509,58 +510,283 @@ export const CANONICAL_MANUAL_SECTIONS = [
     id: 'campaign-admin-operations',
     slug: 'campaign-admin-operations-guide',
     category: 'Campaign Administration',
-    title: 'Campaign Admin Hub & CRM Settings',
-    short_description: 'Operational guide for Campaign Admins. Manage Grievances, Contacts, CRM interactions, and Newsletter Subscribers.',
+    title: 'Campaign Admin — Operational User Manual',
+    short_description: 'Complete operational user manual for internally provisioned Campaign Administrators. Master campaign administration, candidate coordination, Campaign Manager supervision, boundary compliance, and escalation protocols.',
     roles: ['admin', 'super_admin', 'candidate'],
     order_index: 25,
     is_published: true,
     image_url: 'https://images.unsplash.com/photo-1552664730-d307ca884978?auto=format&fit=crop&w=1200&q=80',
     related_modules: [
+      { id: 'campaign-admin', label: 'Campaign Admin Dashboard' },
+      { id: 'crm', label: 'CRM & Candidate Approvals' },
       { id: 'grievances', label: 'Grievance Management' },
-      { id: 'messages', label: 'Contact Messages' },
-      { id: 'crm', label: 'CRM & Administration' }
+      { id: 'messages', label: 'Contact Messages & Outreach' },
+      { id: 'financial-dashboard', label: 'Campaign Financial Ledger' }
     ],
     tips: [
-      'Respond to citizen grievances within 24 hours to maintain high public satisfaction.',
-      'Regularly review Contact Messages to identify potential campaign volunteers or high-value donors.'
+      'Campaign Admin is an internally provisioned administrative role managed exclusively by Super Admin HQ.',
+      'Review daily grievance resolution progress and citizen contact messages every morning at 8:30 AM.',
+      'Maintain close coordination with Candidate Command and Campaign Managers without exceeding assigned campaign boundaries.',
+      'Ensure all expense vouchers and financial records comply strictly with statutory campaign expenditure limits.'
     ],
     important_notes: [
-      'Any changes to the CRM configuration apply immediately across the campaign.',
-      'Newsletter subscribers must be managed in compliance with data privacy regulations.'
+      'Campaign Admin is an application-defined administrative role and NOT a statutory/legal Election Agent.',
+      'Campaign Admins are provisioned exclusively by Super Admin HQ. Candidates and Campaign Managers CANNOT create, promote, or assign Campaign Admin accounts.',
+      'Campaign Admins cannot create or promote other Campaign Admins or Super Admins.',
+      'Campaign Admin authority is strictly scoped to the assigned campaign/constituency and does NOT confer platform-wide Super Admin privileges.'
     ],
     warnings: [
-      'Do not delete grievance records; always resolve and close them to maintain a proper audit trail.',
-      'Handle sensitive constituent contact information with care.'
+      'Do NOT attempt to access or modify campaigns, voter databases, or candidate records outside your assigned constituency scope.',
+      'Do NOT share administrative security credentials or OTP tokens with field personnel or unverified third parties.',
+      'Do NOT attempt to modify platform-wide system settings, global database schemas, or platform user management reserved for Super Admin.'
     ],
     steps: [
       {
         stepNumber: 1,
-        title: 'Manage Citizen Grievances',
-        action: 'Navigate to the Grievance Management portal.',
-        detail: 'Review incoming complaints regarding local civic issues, assign them to team members, and track resolution status.',
+        title: '1. Role Overview & Purpose',
+        action: 'Understand the core mandate and structural boundaries of the Campaign Admin role.',
+        detail: 'Campaign Admin is an application-defined internal administrative role established to handle non-platform campaign administration, organizational coordination, CRM oversight, and administrative reporting for an assigned campaign.',
         subSteps: [
-          'Filter grievances by ward, priority, or category.',
-          'Change status to "In Progress" once field verification begins.'
-        ]
+          'Campaign Admin supports campaign administration and organizational oversight within its authorized scope.',
+          'Campaign Admin is NOT a statutory or legal Election Agent under electoral law; it is a platform operational role.',
+          'Campaign Admin provides administrative support to the Candidate (campaign principal) and collaborates with Campaign Managers (field execution leads).'
+        ],
+        tips: ['Keep administrative functions distinct from field execution tasks handled by Campaign Managers.']
       },
       {
         stepNumber: 2,
-        title: 'Review Contact Inquiries',
-        action: 'Open the Contact Messages tab.',
-        detail: 'Read direct messages sent by constituents through the public campaign portal.',
+        title: '2. Provisioning & Authority Model',
+        action: 'Review the hierarchical provisioning rules governing Campaign Admin access.',
+        detail: 'Campaign Admin accounts are created, assigned, managed, and controlled exclusively by Super Admin HQ in accordance with platform governance requirements.',
         subSteps: [
-          'Identify messages requiring the Candidate\'s direct attention.',
-          'Draft and dispatch official campaign responses.'
-        ]
+          'Super Admin HQ alone possesses the authority to create, assign, suspend, or manage Campaign Admin accounts.',
+          'Candidates CANNOT create, promote, or provision Campaign Admin accounts.',
+          'Campaign Managers CANNOT create, promote, or provision Campaign Admin accounts.',
+          'Campaign Admins CANNOT create, promote, or assign other Campaign Admin accounts or Super Admin accounts.'
+        ],
+        warnings: ['Campaign Admin credentials cannot be self-provisioned or transferred between campaigns.']
       },
       {
         stepNumber: 3,
-        title: 'Oversee CRM & Volunteer Lead Generation',
-        action: 'Access the main CRM dashboard.',
-        detail: 'Manage incoming supporter registrations, track engagement levels, and verify volunteer sign-ups.',
+        title: '3. Authentication, Login & Access Credentials',
+        action: 'Authenticate securely using Super-Admin-issued credentials.',
+        detail: 'Access the system through the official authentication modal using your verified email/username, password, and multi-factor authentication (if enabled).',
         subSteps: [
-          'Approve pending volunteer applications.',
-          'Assign verified volunteers to specific Ward Managers.'
+          'Navigate to the Login portal and select System Staff / Admin sign-in.',
+          'Enter your Super-Admin-provisioned email and secure password.',
+          'Upon successful authentication, the system validates your active JWT token and routes you to the Campaign Admin Dashboard.'
+        ]
+      },
+      {
+        stepNumber: 4,
+        title: '4. Campaign Scope & Territory Assignment',
+        action: 'Verify your assigned campaign, candidate, and geographical boundaries.',
+        detail: 'Every Campaign Admin account is bound to a specific candidate, campaign ID, and electoral constituency (Parliamentary or Assembly segment).',
+        subSteps: [
+          'Inspect the active scope banner on the Campaign Admin Dashboard header.',
+          'Confirm that the assigned candidate name, constituency, and election type match your official authorization.',
+          'Verify that multi-tenant isolation restricts all data views exclusively to your authorized campaign territory.'
+        ]
+      },
+      {
+        stepNumber: 5,
+        title: '5. Campaign Administration Responsibilities',
+        action: 'Execute daily administrative, organizational, and coordination workflows.',
+        detail: 'Fulfill primary administrative duties including campaign schedule management, CRM contact oversight, grievance monitoring, and administrative record-keeping.',
+        subSteps: [
+          'Maintain campaign organizational structure, departmental contacts, and administrative directories.',
+          'Oversee administrative documentation, statutory filings preparation, and official correspondence.',
+          'Track campaign milestones, administrative deadlines, and internal progress reports.'
+        ]
+      },
+      {
+        stepNumber: 6,
+        title: '6. Candidate & Campaign Principal Coordination',
+        action: 'Maintain continuous strategic alignment with the Candidate.',
+        detail: 'Act as the administrative liaison to the Candidate, providing summary reports, schedule briefings, and administrative alerts.',
+        subSteps: [
+          'Provide daily morning briefings on administrative pending items, media inquiries, and civic grievances.',
+          'Submit administrative documentation for Candidate review and signature where required.',
+          'Ensure candidate schedule preferences and campaign priorities are reflected in central planning.'
+        ]
+      },
+      {
+        stepNumber: 7,
+        title: '7. Campaign Manager & Field Coordination',
+        action: 'Coordinate with Campaign Managers for seamless operational execution.',
+        detail: 'Work alongside Campaign Managers (the candidate’s primary field execution delegates) to support logistics, team onboarding, and task oversight within authorized limits.',
+        subSteps: [
+          'Provide Campaign Managers with administrative support, volunteer list verification, and campaign collateral.',
+          'Receive field progress updates and grievance escalations from Campaign Managers for administrative resolution.',
+          'Maintain clear role separation: Campaign Managers handle field/booth execution while Campaign Admins handle internal administration.'
+        ]
+      },
+      {
+        stepNumber: 8,
+        title: '8. Team & Volunteer Administration (Where Authorized)',
+        action: 'Administer team directories and volunteer sign-ups within scope.',
+        detail: 'Review incoming supporter registrations, process volunteer applications, and maintain authorized team rosters.',
+        subSteps: [
+          'Verify applicant contact details and credentials in the CRM onboarding queue.',
+          'Approve or assign verified volunteers to Campaign Managers or sector coordinators.',
+          'Maintain up-to-date volunteer directories with emergency contacts and assigned zones.'
+        ]
+      },
+      {
+        stepNumber: 9,
+        title: '9. Task & Operational Oversight (Where Authorized)',
+        action: 'Monitor administrative tasks and operational deliverables.',
+        detail: 'Oversee administrative task assignments, track completion statuses, and ensure timely resolution of campaign operational bottlenecks.',
+        subSteps: [
+          'Create and assign administrative tasks to campaign staff.',
+          'Review task progress, verify completion proofs, and update status indicators.',
+          'Identify overdue administrative items and issue automated reminder alerts.'
+        ]
+      },
+      {
+        stepNumber: 10,
+        title: '10. Geography & Booth Administration (Where Authorized)',
+        action: 'Review geographical hierarchy and polling station administration.',
+        detail: 'Inspect assigned electoral geography (State → District → PC → AC → Ward → Booth) and verify administrative coverage.',
+        subSteps: [
+          'Access the Electoral Data Hub and Booth Map to verify polling station locations.',
+          'Ensure every assigned booth has designated administrative contact records.',
+          'Monitor geographical coverage metrics across wards and sectors.'
+        ]
+      },
+      {
+        stepNumber: 11,
+        title: '11. Voter Data, Surveys & Civic Grievance Management',
+        action: 'Oversee citizen communications, survey data, and civic grievances.',
+        detail: 'Process citizen inquiries from the public portal, track voter survey responses, and manage civic grievance resolution workflows.',
+        subSteps: [
+          'Filter citizen grievances by ward, category, and urgency level.',
+          'Assign grievances to local team leads or municipal liaisons for resolution.',
+          'Review incoming public contact messages and draft official responses.'
+        ]
+      },
+      {
+        stepNumber: 12,
+        title: '12. Campaign Reporting & Performance Monitoring',
+        action: 'Generate administrative reports and monitor campaign health metrics.',
+        detail: 'Utilize central dashboards and analytics to produce comprehensive campaign progress reports for the Candidate and Super Admin.',
+        subSteps: [
+          'Export administrative summary reports in PDF or CSV formats.',
+          'Track key operational indicators: voter contact rates, volunteer activity, grievance resolution speed.',
+          'Review daily telemetry logs to ensure smooth campaign operations.'
+        ]
+      },
+      {
+        stepNumber: 13,
+        title: '13. Notifications, Alerts & War Room Communications',
+        action: 'Manage campaign alert feeds and real-time broadcasts.',
+        detail: 'Receive and broadcast operational notifications, emergency alerts, and schedule changes across the campaign network.',
+        subSteps: [
+          'Monitor war-room alert feeds for high-priority operational notices.',
+          'Dispatch broadcast announcements to campaign staff regarding urgent meetings or event updates.',
+          'Review battery and GPS telemetry warnings from active field personnel.'
+        ]
+      },
+      {
+        stepNumber: 14,
+        title: '14. Data Access & Multi-Tenant Isolation Boundaries',
+        action: 'Operate strictly within authorized data access boundaries.',
+        detail: 'The platform enforces rigid multi-tenant data insulation. Campaign Admins are strictly restricted to data belonging to their assigned campaign.',
+        subSteps: [
+          'All database queries are automatically scoped to your assigned candidate/constituency ID.',
+          'Attempts to access rival candidate records or external campaigns trigger security audit flags and HTTP 403 Forbidden errors.',
+          'Respect constituent privacy and handle personal contact data in compliance with security guidelines.'
+        ]
+      },
+      {
+        stepNumber: 15,
+        title: '15. Financial Authority Boundaries',
+        action: 'Understand implemented financial authority rules and expenditure limits.',
+        detail: 'Campaign Admin possesses authorized financial oversight and expense auditing within their assigned campaign scope as permitted by the system API. Campaign Managers and field workers remain strictly barred by server authorization middleware (`enforceFinancialAuthority`) from accessing campaign expenditure ledgers.',
+        subSteps: [
+          'Access the Campaign Financial Dashboard to review allocated budgets and expenditure ledgers where authorized.',
+          'Verify that logged expenses match statutory ECI limits and official bank vouchers.',
+          'Campaign Managers and ground volunteers are automatically blocked by server authorization middleware (`enforceFinancialAuthority`) from accessing financial endpoints.'
+        ],
+        important_notes: ['Financial authority is restricted to authorized roles (Super Admin, Candidate, Campaign Admin). Field staff cannot access financial ledgers.']
+      },
+      {
+        stepNumber: 16,
+        title: '16. Platform Administration Boundaries',
+        action: 'Recognize boundaries between Campaign Administration and Super Admin HQ.',
+        detail: 'Campaign Admin is a campaign-level administrative role and does NOT possess platform-wide Super Admin authority.',
+        subSteps: [
+          'Campaign Admin CANNOT modify platform-wide system settings, global database schemas, or system branding.',
+          'Campaign Admin CANNOT manage or alter user accounts outside their assigned campaign scope.',
+          'Campaign Admin CANNOT perform global database backup/restore or edit master platform permission matrices.'
+        ]
+      },
+      {
+        stepNumber: 17,
+        title: '17. Security, Audit Trails & Compliance',
+        action: 'Maintain security compliance and review audit logs.',
+        detail: 'All administrative actions performed by Campaign Admin are logged permanently in the PostgreSQL `permissions_audit_logs` table.',
+        subSteps: [
+          'Review your personal activity history in the Security & Audit tab.',
+          'Ensure all administrative changes (role assignments, status updates) have documented justifications.',
+          'Report any suspicious login attempts or unauthorized access notices to Super Admin HQ immediately.'
+        ]
+      },
+      {
+        stepNumber: 18,
+        title: '18. Explicit Prohibitions (What Campaign Admin CANNOT Do)',
+        action: 'Review explicit system restrictions and prohibited actions.',
+        detail: 'To preserve platform security and legal compliance, the following actions are strictly prohibited and technically blocked by the backend:',
+        subSteps: [
+          'CANNOT create, promote, or assign other Campaign Admin or Super Admin accounts.',
+          'CANNOT access, view, or modify data belonging to another candidate or campaign.',
+          'CANNOT claim or execute statutory Election Agent legal status.',
+          'CANNOT alter platform-wide system configuration or master database tables.',
+          'CANNOT delegate financial signing authority to unauthorized field workers.'
+        ]
+      },
+      {
+        stepNumber: 19,
+        title: '19. Common Administrative Workflows',
+        action: 'Follow standardized procedures for routine administrative tasks.',
+        detail: 'Execute standard workflows: Daily Morning Campaign Briefing, Grievance Intake & Assignment, Volunteer Approval, and Evening Progress Reporting.',
+        subSteps: [
+          'Workflow A (Grievance Resolution): Receive Grievance → Filter Ward → Assign Coordinator → Track Status → Mark Resolved.',
+          'Workflow B (Contact Inquiry Handling): Review Portal Message → Triage Urgency → Draft Official Reply → Archive Message.',
+          'Workflow C (Daily Reporting): Gather Team Metrics → Compile Summary → Submit Briefing to Candidate.'
+        ]
+      },
+      {
+        stepNumber: 20,
+        title: '20. Troubleshooting & Access-Denied Guidance',
+        action: 'Resolve common access notices and system error messages.',
+        detail: 'Understand error codes and resolution steps when encountering access boundaries or network glitches.',
+        subSteps: [
+          'HTTP 403 (FORBIDDEN_CANDIDATE_ACCESS): You attempted to view data outside your assigned candidate scope. Return to your assigned dashboard.',
+          'HTTP 401 (UNAUTHORIZED): Session expired. Re-authenticate through the sign-in modal to refresh your JWT token.',
+          'Data Sync Issues: Click "Live Auto-Sync" or refresh your browser to fetch latest PostgreSQL records.'
+        ]
+      },
+      {
+        stepNumber: 21,
+        title: '21. Escalation Path to Super Admin HQ',
+        action: 'Escalate critical technical, security, or scope issues to Super Admin HQ.',
+        detail: 'When encountering issues beyond Campaign Admin authority, utilize the official escalation protocol.',
+        subSteps: [
+          'Identify escalation triggers: Scope re-assignment needed, system bug, candidate candidacy change, security incident.',
+          'Submit an official support request through the System Settings / Support channel or contact Super Admin HQ directly.',
+          'Provide exact details: User ID, Error Code, Action attempted, and Timestamp.'
+        ]
+      },
+      {
+        stepNumber: 22,
+        title: '22. Security Best Practices',
+        action: 'Adhere to platform security discipline for administrative accounts.',
+        detail: 'Protect campaign data integrity by following strict credential hygiene and operational security standards.',
+        subSteps: [
+          'Use strong, unique passwords containing uppercase, lowercase, numbers, and symbols.',
+          'Log out of administrative sessions when leaving unattended devices.',
+          'Never share JWT bearer tokens or session cookies across unencrypted messaging channels.'
         ]
       }
     ]
@@ -777,59 +1003,53 @@ export function registerUserManualRoutes(app, db) {
         CREATE INDEX IF NOT EXISTS idx_user_manual_published ON user_manual_sections (is_published);
       `);
 
-      // Check if sections already exist
-      const existing = await safeQuery(`SELECT COUNT(*)::int AS count FROM user_manual_sections`);
-      const count = existing.rows?.[0]?.count || 0;
-
-      if (count === 0) {
-        console.log('📘 [UserManual DB] Seeding canonical operational workflow sections...');
-        for (const item of CANONICAL_MANUAL_SECTIONS) {
-          await safeQuery(`
-            INSERT INTO user_manual_sections (
-              id, slug, category, title, short_description,
-              roles, steps, tips, important_notes, warnings,
-              image_url, related_modules, order_index, is_published,
-              created_by, updated_by
-            ) VALUES (
-              $1, $2, $3, $4, $5,
-              $6, $7, $8, $9, $10,
-              $11, $12, $13, $14,
-              'system_seed', 'system_seed'
-            ) ON CONFLICT (id) DO UPDATE SET
-              title = EXCLUDED.title,
-              category = EXCLUDED.category,
-              short_description = EXCLUDED.short_description,
-              roles = EXCLUDED.roles,
-              steps = EXCLUDED.steps,
-              tips = EXCLUDED.tips,
-              important_notes = EXCLUDED.important_notes,
-              warnings = EXCLUDED.warnings,
-              image_url = EXCLUDED.image_url,
-              related_modules = EXCLUDED.related_modules,
-              order_index = EXCLUDED.order_index,
-              is_published = EXCLUDED.is_published,
-              updated_at = CURRENT_TIMESTAMP
-          `, [
-            item.id,
-            item.slug,
-            item.category,
-            item.title,
-            item.short_description,
-            JSON.stringify(item.roles),
-            JSON.stringify(item.steps),
-            JSON.stringify(item.tips),
-            JSON.stringify(item.important_notes),
-            JSON.stringify(item.warnings),
-            item.image_url,
-            JSON.stringify(item.related_modules),
-            item.order_index,
-            item.is_published
-          ]);
-        }
-        console.log(`✅ [UserManual DB] Successfully initialized ${CANONICAL_MANUAL_SECTIONS.length} operational manual sections.`);
-      } else {
-        console.log(`ℹ️ [UserManual DB] user_manual_sections already contains ${count} records. Ready.`);
+      // Ensure canonical sections exist and are updated in user_manual_sections
+      console.log('📘 [UserManual DB] Syncing canonical operational workflow sections...');
+      for (const item of CANONICAL_MANUAL_SECTIONS) {
+        await safeQuery(`
+          INSERT INTO user_manual_sections (
+            id, slug, category, title, short_description,
+            roles, steps, tips, important_notes, warnings,
+            image_url, related_modules, order_index, is_published,
+            created_by, updated_by
+          ) VALUES (
+            $1, $2, $3, $4, $5,
+            $6, $7, $8, $9, $10,
+            $11, $12, $13, $14,
+            'system_seed', 'system_seed'
+          ) ON CONFLICT (id) DO UPDATE SET
+            title = EXCLUDED.title,
+            slug = EXCLUDED.slug,
+            category = EXCLUDED.category,
+            short_description = EXCLUDED.short_description,
+            roles = EXCLUDED.roles,
+            steps = EXCLUDED.steps,
+            tips = EXCLUDED.tips,
+            important_notes = EXCLUDED.important_notes,
+            warnings = EXCLUDED.warnings,
+            image_url = EXCLUDED.image_url,
+            related_modules = EXCLUDED.related_modules,
+            order_index = EXCLUDED.order_index,
+            is_published = EXCLUDED.is_published,
+            updated_at = CURRENT_TIMESTAMP
+        `, [
+          item.id,
+          item.slug,
+          item.category,
+          item.title,
+          item.short_description,
+          JSON.stringify(item.roles),
+          JSON.stringify(item.steps),
+          JSON.stringify(item.tips),
+          JSON.stringify(item.important_notes),
+          JSON.stringify(item.warnings),
+          item.image_url,
+          JSON.stringify(item.related_modules),
+          item.order_index,
+          item.is_published
+        ]);
       }
+      console.log(`✅ [UserManual DB] Successfully initialized and synced ${CANONICAL_MANUAL_SECTIONS.length} operational manual sections.`);
     } catch (err) {
       console.error('❌ [UserManual DB] Initialization error:', err.message);
     }
@@ -954,6 +1174,105 @@ export function registerUserManualRoutes(app, db) {
       res.json({ success: true, section: result.rows[0], source: 'database' });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // GET /api/manual/sections/export/pdf - Export All Accessible Manuals as PDF
+  // --------------------------------------------------------------------------
+  app.get(['/api/manual/sections/export/pdf', '/api/user-manuals/export/pdf'], requireAuth, async (req, res) => {
+    try {
+      const { role } = req.query;
+      const userRole = req.user?.role || 'public';
+      const isSuperAdmin = userRole === 'super_admin';
+
+      const targetRole = (role && isSuperAdmin) ? role : userRole;
+
+      let sections = [];
+      let query = `SELECT * FROM user_manual_sections WHERE 1=1`;
+      const params = [];
+
+      if (!isSuperAdmin) {
+        query += ` AND is_published = true`;
+      }
+
+      if (targetRole && targetRole !== 'all' && !isSuperAdmin) {
+        params.push(targetRole.toLowerCase());
+        query += ` AND (roles ? $${params.length} OR roles ? 'all' OR roles @> jsonb_build_array($${params.length}::text))`;
+      } else if (role && role !== 'all') {
+        params.push(role.toLowerCase());
+        query += ` AND (roles ? $${params.length} OR roles ? 'all' OR roles @> jsonb_build_array($${params.length}::text))`;
+      }
+
+      query += ` ORDER BY order_index ASC, created_at ASC`;
+
+      try {
+        const result = await safeQuery(query, params);
+        sections = result.rows || [];
+      } catch (dbErr) {
+        console.warn('[UserManual PDF Export] DB query failed, using in-memory fallback:', dbErr.message);
+        sections = [...CANONICAL_MANUAL_SECTIONS];
+        if (!isSuperAdmin) {
+          sections = sections.filter(s => s.is_published && (s.roles.includes('all') || s.roles.includes(userRole)));
+        }
+      }
+
+      if (sections.length === 0) {
+        return res.status(404).json({ success: false, error: 'No accessible user manual sections found for PDF export.' });
+      }
+
+      buildAllManualsPdf(sections, targetRole, res);
+    } catch (err) {
+      console.error('[UserManual PDF Export API] Error:', err);
+      if (!res.headersSent) {
+        res.status(500).json({ success: false, error: 'Failed to generate combined PDF: ' + err.message });
+      }
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // GET /api/manual/sections/:id/pdf - Export Single Manual as PDF
+  // --------------------------------------------------------------------------
+  app.get(['/api/manual/sections/:id/pdf', '/api/user-manuals/:id/pdf'], requireAuth, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const userRole = req.user?.role || 'public';
+      const isSuperAdmin = userRole === 'super_admin';
+
+      let section = null;
+      const result = await safeQuery(`
+        SELECT * FROM user_manual_sections WHERE id = $1 OR slug = $1 LIMIT 1
+      `, [id]);
+
+      if (result.rows && result.rows.length > 0) {
+        section = result.rows[0];
+      } else {
+        section = CANONICAL_MANUAL_SECTIONS.find(s => s.id === id || s.slug === id);
+      }
+
+      if (!section) {
+        return res.status(404).json({ success: false, error: 'User manual section not found' });
+      }
+
+      if (!isSuperAdmin && section.is_published === false) {
+        return res.status(403).json({ success: false, error: 'Forbidden: Section is an unpublished draft.' });
+      }
+
+      const sectionRoles = Array.isArray(section.roles) ? section.roles : [];
+      const hasAccess = isSuperAdmin ||
+        sectionRoles.includes('all') ||
+        sectionRoles.includes(userRole.toLowerCase());
+
+      if (!hasAccess) {
+        return res.status(403).json({ success: false, error: 'Forbidden: Your role does not have access to export this manual section.' });
+      }
+
+      buildSingleManualPdf(section, res);
+    } catch (err) {
+      console.error('[UserManual PDF API] Error generating PDF:', err);
+      if (!res.headersSent) {
+        res.status(500).json({ success: false, error: 'Failed to generate PDF: ' + err.message });
+      }
     }
   });
 

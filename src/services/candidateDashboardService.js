@@ -252,6 +252,13 @@ export const getStoredCandidates = () => {
 };
 
 export const getCandidateById = (candidateId, currentUser = null) => {
+  const isSuper = currentUser && (
+    currentUser.role === 'super_admin' || 
+    currentUser.role === 'admin' || 
+    currentUser.role === 'superadmin' || 
+    currentUser.isSuperAdmin
+  );
+
   // If currentUser is passed and is a candidate, return the dynamic candidate profile
   if (currentUser && currentUser.role === 'candidate') {
     if (!candidateId || candidateId === currentUser.id || candidateId === currentUser.email || candidateId === 'self' || candidateId === currentUser.assignedCandidateId) {
@@ -261,7 +268,7 @@ export const getCandidateById = (candidateId, currentUser = null) => {
 
   // Check stored candidates
   const candidates = getStoredCandidates();
-  if (candidateId) {
+  if (candidateId && candidateId !== 'all') {
     const match = candidates.find((c) => c.id === candidateId || c.userId === candidateId || c.contact?.email?.toLowerCase() === String(candidateId).toLowerCase());
     if (match) return match;
   }
@@ -271,7 +278,8 @@ export const getCandidateById = (candidateId, currentUser = null) => {
     return buildCandidateProfileFromUser(currentUser);
   }
 
-  return candidates[0];
+  // For SuperAdmin or when no matching candidate exists, never fallback to candidates[0]
+  return null;
 };
 
 // Update Candidate Profile (Direct allowed fields)

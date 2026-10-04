@@ -107,6 +107,8 @@ export const InteractiveUserManual = ({
   const [isFullScreen, setIsFullScreen] = useState(false);
   const [readingSize, setReadingSize] = useState('standard'); // 'compact', 'standard', 'spacious'
   const [copiedNotification, setCopiedNotification] = useState(false);
+  const [isPdfExporting, setIsPdfExporting] = useState(false);
+  const [pdfExportError, setPdfExportError] = useState(null);
 
   // Super Admin CMS Modal State
   const [isEditorOpen, setIsEditorOpen] = useState(false);
@@ -181,6 +183,36 @@ export const InteractiveUserManual = ({
     navigator.clipboard?.writeText(textToCopy);
     setCopiedNotification(true);
     setTimeout(() => setCopiedNotification(false), 2500);
+  };
+
+  // PDF Export Handlers
+  const handleExportSinglePdf = async (section) => {
+    if (!section || !section.id) return;
+    setIsPdfExporting(true);
+    setPdfExportError(null);
+    try {
+      await manualService.downloadSectionPdf(section.id, section.title);
+    } catch (err) {
+      console.error('[InteractiveUserManual] Single PDF Export Error:', err);
+      setPdfExportError(err.message || 'Failed to export PDF');
+      setTimeout(() => setPdfExportError(null), 4000);
+    } finally {
+      setIsPdfExporting(false);
+    }
+  };
+
+  const handleExportAllPdf = async () => {
+    setIsPdfExporting(true);
+    setPdfExportError(null);
+    try {
+      await manualService.downloadAllSectionsPdf(selectedRole);
+    } catch (err) {
+      console.error('[InteractiveUserManual] All PDFs Export Error:', err);
+      setPdfExportError(err.message || 'Failed to export combined PDF');
+      setTimeout(() => setPdfExportError(null), 4000);
+    } finally {
+      setIsPdfExporting(false);
+    }
   };
 
   // Full Screen Toggle Handler
@@ -517,6 +549,18 @@ export const InteractiveUserManual = ({
                 Spacious
               </button>
             </div>
+
+            {/* Export All Manuals PDF */}
+            <button
+              type="button"
+              onClick={handleExportAllPdf}
+              disabled={isPdfExporting || sections.length === 0}
+              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl flex items-center space-x-1.5 transition-colors shadow-xs disabled:opacity-50 cursor-pointer"
+              title="Export all accessible manuals as one PDF"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>{isPdfExporting ? 'Exporting...' : 'Export All PDF'}</span>
+            </button>
 
             {/* Print Manual */}
             <button
@@ -909,8 +953,19 @@ export const InteractiveUserManual = ({
                     </h2>
                   </div>
 
-                  {/* Actions: Copy checklist, Super Admin Edit */}
+                  {/* Actions: Export PDF, Copy checklist, Super Admin Edit */}
                   <div className="flex items-center space-x-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleExportSinglePdf(activeSection)}
+                      disabled={isPdfExporting}
+                      className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl flex items-center space-x-1.5 transition-colors shadow-xs disabled:opacity-50 cursor-pointer"
+                      title="Export this manual section as a PDF"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>{isPdfExporting ? 'Exporting...' : 'Export PDF'}</span>
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => handleCopyChecklist(activeSection)}

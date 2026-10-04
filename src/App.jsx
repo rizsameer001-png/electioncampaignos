@@ -12,6 +12,7 @@ import { Navbar } from './components/layout/Navbar.jsx';
 import { Sidebar } from './components/layout/Sidebar.jsx';
 import { AuthModal } from './components/auth/AuthModal.jsx';
 import { CandidateDashboard } from './components/dashboard/CandidateDashboard.jsx';
+import { LiveCommandCenter } from './components/dashboard/LiveCommandCenter.jsx';
 import { CentralDashboard } from './components/dashboard/CentralDashboard.jsx';
 import { AiCampaignPlanner } from './components/planner/AiCampaignPlanner.jsx';
 import { AiToolsHub } from './components/ai/AiToolsHub.jsx';
@@ -46,6 +47,7 @@ import { ElectoralDataHub } from './components/electoral/ElectoralDataHub.jsx';
 import { PartyLifecycleBoard } from './components/electoral/PartyLifecycleBoard.jsx';
 import { ElectoralImportCenter } from './components/electoral/ElectoralImportCenter.jsx';
 import { CandidateManagementView } from './components/candidate/CandidateManagementView.jsx';
+import PublicCitizenBoothFinder from './components/voters/PublicCitizenBoothFinder.jsx';
 import { PermissionGuard } from './components/auth/PermissionGuard.jsx';
 import {
   INITIAL_CONSTITUENCIES,
@@ -1106,7 +1108,16 @@ function MainApp() {
           />
         );
       case 'dashboard':
-        return role === 'volunteer' ? <VolunteerDashboardRoot initialTab="overview" /> : <CandidateDashboard setActiveView={setActiveView} />;
+        if (role === 'volunteer') {
+          return <VolunteerDashboardRoot initialTab="overview" />;
+        }
+        if (role === 'super_admin' || role === 'admin' || role === 'superadmin') {
+          return <LiveCommandCenter setActiveView={setActiveView} />;
+        }
+        if (role === 'candidate') {
+          return <CandidateDashboard setActiveView={setActiveView} />;
+        }
+        return <LiveCommandCenter setActiveView={setActiveView} />;
       case 'campaign-kpis':
       case 'kpis':
       case 'central-kpi-dashboard':
@@ -1244,6 +1255,12 @@ function MainApp() {
         return <ConstituencyIntelView />;
       case 'system-settings':
         return <SystemSettings />;
+      case 'public-citizen-booth-finder':
+      case 'polling-booth-locator':
+      case 'citizen-booth-search':
+      case 'citizen-booth-locator':
+      case 'booth-locator':
+        return <PublicCitizenBoothFinder />;
       case 'public-services':
         return <PublicServicesView />;
       case 'volunteers':
@@ -1296,7 +1313,16 @@ function MainApp() {
       case 'settings':
         return <SettingsView />;
       default:
-        return <CandidateDashboard setActiveView={setActiveView} />;
+        if (role === 'volunteer') {
+          return <VolunteerDashboardRoot initialTab="overview" />;
+        }
+        if (role === 'super_admin' || role === 'admin' || role === 'superadmin') {
+          return <LiveCommandCenter setActiveView={setActiveView} />;
+        }
+        if (role === 'candidate') {
+          return <CandidateDashboard setActiveView={setActiveView} />;
+        }
+        return <LiveCommandCenter setActiveView={setActiveView} />;
     }
   };
 

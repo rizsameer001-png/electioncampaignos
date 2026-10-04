@@ -19,8 +19,8 @@ import {
 } from 'lucide-react';
 import { resolvePartyName, resolveConstituencyName } from '../../services/candidateDashboardService.js';
 
-export const CampaignOperationsModule = ({ isSuper = true, currentUserId = null }) => {
-  const [selectedCandidateId, setSelectedCandidateId] = useState('all');
+export const CampaignOperationsModule = ({ isSuper = true, isCampaignAdmin = false, currentUserId = null, assignedCandidateId = null }) => {
+  const [selectedCandidateId, setSelectedCandidateId] = useState(assignedCandidateId || 'all');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState('campaigns'); // 'campaigns', 'programs', 'activities', 'managers'
   
@@ -42,7 +42,8 @@ export const CampaignOperationsModule = ({ isSuper = true, currentUserId = null 
     setError(null);
     try {
       const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || '';
-      const queryParam = candId ? `?candidateId=${encodeURIComponent(candId)}` : '?candidateId=all';
+      const effectiveCandId = candId || assignedCandidateId || 'all';
+      const queryParam = effectiveCandId && effectiveCandId !== 'all' ? `?candidateId=${encodeURIComponent(effectiveCandId)}` : '?candidateId=all';
       const res = await fetch(`/api/campaign-operations${queryParam}`, {
         headers: {
           'Authorization': `Bearer ${token}`,
@@ -75,7 +76,7 @@ export const CampaignOperationsModule = ({ isSuper = true, currentUserId = null 
 
   useEffect(() => {
     fetchData(selectedCandidateId);
-  }, [selectedCandidateId]);
+  }, [selectedCandidateId, assignedCandidateId]);
 
   // Combine candidates and candidacies into clean display structures
   const candidatesMap = useMemo(() => {
@@ -160,7 +161,7 @@ export const CampaignOperationsModule = ({ isSuper = true, currentUserId = null 
 
         {/* Scope Selector Dropdowns */}
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          {isSuper && (
+          {(isSuper || isCampaignAdmin || candidateOptions.length > 1) && candidateOptions.length > 0 && (
             <div className="flex items-center space-x-1 bg-slate-50 p-1.5 rounded-xl border border-slate-200">
               <Users className="w-4 h-4 text-slate-500 ml-1" />
               <select
@@ -168,7 +169,7 @@ export const CampaignOperationsModule = ({ isSuper = true, currentUserId = null 
                 onChange={(e) => setSelectedCandidateId(e.target.value)}
                 className="bg-transparent font-bold text-slate-800 focus:outline-hidden pr-2 cursor-pointer"
               >
-                <option value="all">🌐 All Authorized Candidates ({candidateOptions.length})</option>
+                <option value="all">{isSuper ? '🌐 All Candidates' : '🌐 All Authorized Candidates'} ({candidateOptions.length})</option>
                 {candidateOptions.map(c => (
                   <option key={c.id} value={c.id}>
                     👤 {c.name} ({c.party})

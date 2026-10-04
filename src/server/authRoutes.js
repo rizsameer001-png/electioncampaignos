@@ -429,6 +429,14 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
           code: 'ACCOUNT_SUSPENDED'
         });
       }
+      if (rawUserStatus === 'suspended_by_candidate') {
+        console.warn(`[AUTH DIAGNOSTIC: ACCOUNT_INACTIVE] Login rejected: Campaign access suspended for email "${cleanEmail}" (id: ${user.id}, role: "${user.role}")`);
+        return res.status(200).json({
+          success: false,
+          error: 'Campaign access is suspended because the associated Candidate account is suspended.',
+          code: 'CAMPAIGN_ACCESS_SUSPENDED'
+        });
+      }
       if (isPendingStatus) {
         console.warn(`[AUTH DIAGNOSTIC: ACCOUNT_INACTIVE] Login rejected: Status is pending for email "${cleanEmail}" (id: ${user.id}, role: "${user.role}")`);
         return res.status(200).json({
@@ -450,13 +458,22 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       if (user.role === 'candidate') {
         try {
           const candCheck = await pool.query(
-            `SELECT approval_status, profile_status FROM candidates WHERE user_id = $1 OR candidate_code = $1 OR user_id = $2 OR candidate_code = $2 OR LOWER(candidate_name) = LOWER($3) LIMIT 1;`,
-            [user.user_code || String(user.id), String(user.id), user.name]
+            `SELECT approval_status, profile_status FROM candidates WHERE user_id = $1 OR candidate_code = $1 OR user_id = $2 OR candidate_code = $2 OR CAST(id AS TEXT) = $1 LIMIT 1;`,
+            [user.user_code || String(user.id), String(user.id)]
           );
           if (candCheck.rows && candCheck.rows.length > 0) {
             const candRec = candCheck.rows[0];
             const candAppStatus = (candRec.approval_status || '').toLowerCase().trim();
             const candProfStatus = (candRec.profile_status || '').toLowerCase().trim();
+
+            if (candAppStatus === 'suspended' || candProfStatus === 'suspended') {
+              console.warn(`[AUTH DIAGNOSTIC: ACCOUNT_INACTIVE] Candidate table status is suspended for email "${cleanEmail}"`);
+              return res.status(200).json({
+                success: false,
+                error: 'Account suspended or restricted by platform administrator.',
+                code: 'ACCOUNT_SUSPENDED'
+              });
+            }
 
             if (candAppStatus === 'rejected' || candProfStatus === 'rejected') {
               console.warn(`[AUTH DIAGNOSTIC: ACCOUNT_INACTIVE] Candidate table status is rejected for email "${cleanEmail}"`);
@@ -486,6 +503,59 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
             }
           }
         } catch (_) {}
+      }
+
+      // Check candidate suspension for non-superadmin team members (Campaign Manager, Volunteer, Booth Worker, Admin)
+      if (user.role !== 'super_admin' && user.role !== 'candidate') {
+        try {
+          let assignedCandidateId = user.assigned_candidate_id;
+          if (!assignedCandidateId) {
+            // Check campaign_managers / volunteers / scoped_team_members
+            const cmCheck = await pool.query(
+              `SELECT candidate_id FROM campaign_managers WHERE email = $1 OR id = $2 UNION 
+               SELECT candidate_id FROM campaign_manager_assignments WHERE manager_id = $2 OR manager_id IN (SELECT id FROM campaign_managers WHERE email = $1) UNION
+               SELECT candidate_id FROM volunteers WHERE email = $1 OR user_id = $2 UNION
+               SELECT candidate_id FROM scoped_team_members WHERE email = $1 OR member_id = $2
+               LIMIT 1;`,
+              [cleanEmail, user.user_code || String(user.id)]
+            );
+            if (cmCheck.rows.length > 0 && cmCheck.rows[0].candidate_id) {
+              assignedCandidateId = cmCheck.rows[0].candidate_id;
+            }
+          }
+
+          if (assignedCandidateId) {
+            const candSuspCheck = await pool.query(
+              `SELECT c.approval_status, c.profile_status, u.status as user_status
+               FROM candidates c
+               FULL OUTER JOIN users u ON (u.user_code = c.id OR u.user_code = c.candidate_code OR CAST(u.id AS TEXT) = c.user_id)
+               WHERE c.id = $1 OR c.user_id = $1 OR c.candidate_code = $1 OR CAST(u.id AS TEXT) = $1 OR u.user_code = $1
+               LIMIT 1;`,
+              [assignedCandidateId]
+            );
+
+            if (candSuspCheck.rows.length > 0) {
+              const cRow = candSuspCheck.rows[0];
+              const isCandSuspended = 
+                cRow.user_status === 'suspended' || 
+                cRow.user_status === 'suspended_by_candidate' ||
+                cRow.user_status === 'banned' ||
+                cRow.approval_status === 'suspended' || 
+                cRow.profile_status === 'suspended';
+
+              if (isCandSuspended) {
+                console.warn(`[AUTH DIAGNOSTIC: ACCOUNT_INACTIVE] Login rejected: Associated candidate (${assignedCandidateId}) is suspended for user "${cleanEmail}" (role: "${user.role}")`);
+                return res.status(200).json({
+                  success: false,
+                  error: 'Campaign access is suspended because the associated Candidate account is suspended.',
+                  code: 'CAMPAIGN_ACCESS_SUSPENDED'
+                });
+              }
+            }
+          }
+        } catch (teamCandErr) {
+          console.warn('[Auth Login] Team member candidate suspension check note:', teamCandErr.message);
+        }
       }
 
       // 3. Verify Password using bcrypt / PBKDF2 secure comparison

@@ -35,396 +35,8 @@ import {
   X
 } from 'lucide-react';
 
-// Comprehensive Electoral Districts Dataset for the Region
-export const ELECTORAL_DISTRICTS_DATA = [
-  {
-    id: 'dist-1',
-    code: 'AC-388',
-    name: 'Varanasi North',
-    type: 'Urban Core',
-    areaSqKm: 34.5,
-    totalVoters: 412500,
-    registeredElectors: 398200,
-    voterDensityPerSqKm: 11956, // High density
-    densityTier: 'Very High',
-    turnoutLikelihood: 68.4,
-    pastMargin: '+12.4% (Lead)',
-    totalBooths: 385,
-    keyDemographics: {
-      youthPct: 41,
-      workingClassPct: 46,
-      seniorPct: 13,
-      dominantGroup: 'Weavers, Traders & Students'
-    },
-    topCivicIssues: ['Handloom Power Subsidy', 'Sewerage & Cleanliness', 'Youth Employment', 'Market Traffic'],
-    campaignActivity: {
-      activityScore: 92, // 0 - 100
-      doorstepCanvasses: 24800,
-      ralliesHeld: 14,
-      volunteerHours: 3420,
-      activeVolunteers: 68,
-      pamphletsDistributed: 78000,
-      phoneCallsCompleted: 45200,
-      lawnSignsPlaced: 1240,
-      boothCoveragePct: 88.5,
-      lastEventDate: 'Today (Dashashwamedh Sabha)'
-    },
-    geoPolygon: [
-      [240, 110], [330, 95], [370, 150], [340, 220], [250, 200], [210, 150]
-    ],
-    centroid: [290, 150],
-    subZones: [
-      { name: 'Chowk & Viswanath Corridor', density: 14200, activity: 95 },
-      { name: 'Nadesar & Cantt North', density: 10800, activity: 88 },
-      { name: 'Jaitpura & Weaver Nagar', density: 13500, activity: 94 },
-      { name: 'Pandeypur Hub', density: 9800, activity: 82 }
-    ]
-  },
-  {
-    id: 'dist-2',
-    code: 'AC-390',
-    name: 'Varanasi South',
-    type: 'Heritage & Waterfront',
-    areaSqKm: 28.2,
-    totalVoters: 365000,
-    registeredElectors: 351400,
-    voterDensityPerSqKm: 12943, // Highest urban density
-    densityTier: 'Very High',
-    turnoutLikelihood: 71.2,
-    pastMargin: '+5.8% (Battleground)',
-    totalBooths: 342,
-    keyDemographics: {
-      youthPct: 37,
-      workingClassPct: 51,
-      seniorPct: 12,
-      dominantGroup: 'Artisans, Pilgrimage Traders & Waterfront Communities'
-    },
-    topCivicIssues: ['Ghat Restoration & Pollution', 'Heritage Zone Tax Ease', 'Safe Drinking Water', 'Pothole Repairs'],
-    campaignActivity: {
-      activityScore: 95,
-      doorstepCanvasses: 28400,
-      ralliesHeld: 18,
-      volunteerHours: 4150,
-      activeVolunteers: 82,
-      pamphletsDistributed: 92000,
-      phoneCallsCompleted: 51200,
-      lawnSignsPlaced: 1680,
-      boothCoveragePct: 92.4,
-      lastEventDate: 'Yesterday (Ghat Corner Meet)'
-    },
-    geoPolygon: [
-      [250, 200], [340, 220], [360, 290], [310, 340], [230, 310], [210, 250]
-    ],
-    centroid: [280, 270],
-    subZones: [
-      { name: 'Dashashwamedh & Godowlia', density: 15400, activity: 98 },
-      { name: 'Madanpura Weavers', density: 14800, activity: 96 },
-      { name: 'Assi Ghat Reach', density: 11900, activity: 92 },
-      { name: 'Kedar Ghat Waterfront', density: 11200, activity: 90 }
-    ]
-  },
-  {
-    id: 'dist-3',
-    code: 'AC-387',
-    name: 'Varanasi Cantt',
-    type: 'Urban & Institutional',
-    areaSqKm: 52.8,
-    totalVoters: 448000,
-    registeredElectors: 432000,
-    voterDensityPerSqKm: 8484, // High-Medium
-    densityTier: 'High',
-    turnoutLikelihood: 64.8,
-    pastMargin: '+18.2% (Stronghold)',
-    totalBooths: 410,
-    keyDemographics: {
-      youthPct: 44,
-      workingClassPct: 42,
-      seniorPct: 14,
-      dominantGroup: 'Service Class, University Students & Defence Families'
-    },
-    topCivicIssues: ['BHU Trauma Center Expansion', 'Flyover Congestion', 'Drainage Waterlogging', 'Broadband & Tech Hub'],
-    campaignActivity: {
-      activityScore: 78,
-      doorstepCanvasses: 19400,
-      ralliesHeld: 11,
-      volunteerHours: 2750,
-      activeVolunteers: 54,
-      pamphletsDistributed: 64000,
-      phoneCallsCompleted: 38900,
-      lawnSignsPlaced: 950,
-      boothCoveragePct: 76.2,
-      lastEventDate: '2 days ago (Campus Dialogue)'
-    },
-    geoPolygon: [
-      [140, 190], [230, 210], [250, 300], [210, 370], [130, 330], [110, 240]
-    ],
-    centroid: [180, 270],
-    subZones: [
-      { name: 'BHU University Campus', density: 7800, activity: 84 },
-      { name: 'Cantt Railway Station Colony', density: 10400, activity: 80 },
-      { name: 'Lanka Chowk Commercial', density: 9200, activity: 82 },
-      { name: 'Sunderpur Residential', density: 7200, activity: 70 }
-    ]
-  },
-  {
-    id: 'dist-4',
-    code: 'AC-391',
-    name: 'Rohaniya',
-    type: 'Semi-Urban & Transport Hub',
-    areaSqKm: 88.6,
-    totalVoters: 395000,
-    registeredElectors: 378000,
-    voterDensityPerSqKm: 4458, // Medium
-    densityTier: 'Medium',
-    turnoutLikelihood: 73.5,
-    pastMargin: '+3.1% (High Swing)',
-    totalBooths: 360,
-    keyDemographics: {
-      youthPct: 40,
-      workingClassPct: 52,
-      seniorPct: 8,
-      dominantGroup: 'Agrarian, Transporters & Industrial Labor'
-    },
-    topCivicIssues: ['Highway Ring Road Service Lanes', 'Mandi Pricing Reforms', 'Canal Water Supply', 'Rural Electric Supply'],
-    campaignActivity: {
-      activityScore: 84,
-      doorstepCanvasses: 21200,
-      ralliesHeld: 15,
-      volunteerHours: 3100,
-      activeVolunteers: 62,
-      pamphletsDistributed: 71000,
-      phoneCallsCompleted: 42000,
-      lawnSignsPlaced: 1120,
-      boothCoveragePct: 81.0,
-      lastEventDate: '3 days ago (Kisan Sabha)'
-    },
-    geoPolygon: [
-      [110, 330], [210, 370], [220, 460], [140, 500], [60, 450], [50, 380]
-    ],
-    centroid: [140, 420],
-    subZones: [
-      { name: 'Rohaniya Mandi Complex', density: 5600, activity: 88 },
-      { name: 'Mohansarai Transport Hub', density: 4900, activity: 85 },
-      { name: 'Kandwa Agrarian Cluster', density: 3800, activity: 79 },
-      { name: 'Gangapur Nagar Panchayat', density: 4200, activity: 82 }
-    ]
-  },
-  {
-    id: 'dist-5',
-    code: 'AC-392',
-    name: 'Sevapuri',
-    type: 'Rural & Agricultural',
-    areaSqKm: 142.4,
-    totalVoters: 342000,
-    registeredElectors: 326000,
-    voterDensityPerSqKm: 2401, // Low-Medium
-    densityTier: 'Low',
-    turnoutLikelihood: 76.8,
-    pastMargin: '-2.4% (Opponent Lean / Opportunity)',
-    totalBooths: 315,
-    keyDemographics: {
-      youthPct: 35,
-      workingClassPct: 56,
-      seniorPct: 9,
-      dominantGroup: 'Farmers, Dairy Cooperatives & Rural Artisans'
-    },
-    topCivicIssues: ['Solar Pump Subsidies', 'Fertilizer Warehouse Access', 'Primary Health Center Staffing', 'Paved Village Roads'],
-    campaignActivity: {
-      activityScore: 64, // Under-canvassed opportunity!
-      doorstepCanvasses: 13500,
-      ralliesHeld: 8,
-      volunteerHours: 1920,
-      activeVolunteers: 38,
-      pamphletsDistributed: 42000,
-      phoneCallsCompleted: 24500,
-      lawnSignsPlaced: 580,
-      boothCoveragePct: 58.4,
-      lastEventDate: '5 days ago (Village Chaupal)'
-    },
-    geoPolygon: [
-      [30, 220], [120, 240], [130, 330], [50, 380], [10, 310]
-    ],
-    centroid: [70, 290],
-    subZones: [
-      { name: 'Kapsethi Bazar', density: 3200, activity: 72 },
-      { name: 'Rameshwar Temple Belt', density: 2400, activity: 62 },
-      { name: 'Gosaipur Gram', density: 2100, activity: 59 },
-      { name: 'Tikari Rural Junction', density: 1900, activity: 60 }
-    ]
-  },
-  {
-    id: 'dist-6',
-    code: 'AC-385',
-    name: 'Pindra',
-    type: 'Rural & Airport Corridor',
-    areaSqKm: 168.0,
-    totalVoters: 372000,
-    registeredElectors: 358000,
-    voterDensityPerSqKm: 2214, // Low
-    densityTier: 'Low',
-    turnoutLikelihood: 74.2,
-    pastMargin: '+4.5% (Toss-up)',
-    totalBooths: 340,
-    keyDemographics: {
-      youthPct: 39,
-      workingClassPct: 52,
-      seniorPct: 9,
-      dominantGroup: 'Agricultural Landholders & Airport Support Workers'
-    },
-    topCivicIssues: ['Lal Bahadur Shastri Airport Expansion Jobs', 'Cold Storage Setup', 'Rural Schools', 'Electric Grid Reliability'],
-    campaignActivity: {
-      activityScore: 71,
-      doorstepCanvasses: 16200,
-      ralliesHeld: 10,
-      volunteerHours: 2340,
-      activeVolunteers: 44,
-      pamphletsDistributed: 52000,
-      phoneCallsCompleted: 31000,
-      lawnSignsPlaced: 710,
-      boothCoveragePct: 67.2,
-      lastEventDate: '4 days ago (Kisan Motorcade)'
-    },
-    geoPolygon: [
-      [70, 70], [170, 50], [230, 110], [150, 180], [50, 140]
-    ],
-    centroid: [130, 110],
-    subZones: [
-      { name: 'Babatpur Airport Environs', density: 3100, activity: 78 },
-      { name: 'Pindra Tahsil Sadar', density: 2800, activity: 74 },
-      { name: 'Sindhora Rural Bazar', density: 2100, activity: 66 },
-      { name: 'Phulpur North', density: 1800, activity: 65 }
-    ]
-  },
-  {
-    id: 'dist-7',
-    code: 'AC-386',
-    name: 'Shivpur',
-    type: 'Outer Urban & Industrial',
-    areaSqKm: 62.4,
-    totalVoters: 388000,
-    registeredElectors: 372000,
-    voterDensityPerSqKm: 6217, // Medium-High
-    densityTier: 'High',
-    turnoutLikelihood: 69.1,
-    pastMargin: '+8.9% (Lean Lead)',
-    totalBooths: 355,
-    keyDemographics: {
-      youthPct: 43,
-      workingClassPct: 47,
-      seniorPct: 10,
-      dominantGroup: 'Small Scale Industry, Trade & Transport'
-    },
-    topCivicIssues: ['Industrial Waste & Drainage', 'Truck Terminal Congestion', 'Micro-Credit Loans', 'Clean Piped Gas'],
-    campaignActivity: {
-      activityScore: 86,
-      doorstepCanvasses: 22600,
-      ralliesHeld: 13,
-      volunteerHours: 3250,
-      activeVolunteers: 58,
-      pamphletsDistributed: 74000,
-      phoneCallsCompleted: 44000,
-      lawnSignsPlaced: 1190,
-      boothCoveragePct: 83.5,
-      lastEventDate: '2 days ago (Industrial Ward Meet)'
-    },
-    geoPolygon: [
-      [170, 50], [280, 40], [330, 95], [240, 110], [150, 180]
-    ],
-    centroid: [230, 90],
-    subZones: [
-      { name: 'Shivpur Industrial Area', density: 7800, activity: 89 },
-      { name: 'Tarna Commercial Corridor', density: 6400, activity: 86 },
-      { name: 'Pisaur Residential Ext.', density: 5600, activity: 82 },
-      { name: 'Hukulganj Enclave', density: 6900, activity: 87 }
-    ]
-  },
-  {
-    id: 'dist-8',
-    code: 'AC-384',
-    name: 'Ajgara (SC)',
-    type: 'Rural Reserved Segment',
-    areaSqKm: 154.0,
-    totalVoters: 358000,
-    registeredElectors: 342000,
-    voterDensityPerSqKm: 2324, // Low
-    densityTier: 'Low',
-    turnoutLikelihood: 75.0,
-    pastMargin: '+1.8% (Key Battleground)',
-    totalBooths: 330,
-    keyDemographics: {
-      youthPct: 38,
-      workingClassPct: 54,
-      seniorPct: 8,
-      dominantGroup: 'SC/ST Communities, Artisans & Farm Labor'
-    },
-    topCivicIssues: ['SC Community Welfare Hostels', 'Irrigation Tube-well Power', 'Skill Centers for Women', 'Legal Aid & Entitlements'],
-    campaignActivity: {
-      activityScore: 82,
-      doorstepCanvasses: 19800,
-      ralliesHeld: 14,
-      volunteerHours: 2980,
-      activeVolunteers: 52,
-      pamphletsDistributed: 68000,
-      phoneCallsCompleted: 39500,
-      lawnSignsPlaced: 920,
-      boothCoveragePct: 78.4,
-      lastEventDate: 'Yesterday (Social Justice Rally)'
-    },
-    geoPolygon: [
-      [280, 40], [390, 30], [420, 100], [370, 150], [330, 95]
-    ],
-    centroid: [350, 80],
-    subZones: [
-      { name: 'Ajgara Block Sadar', density: 2900, activity: 85 },
-      { name: 'Cholapur Market Center', density: 3400, activity: 86 },
-      { name: 'Muradganj Craft Cluster', density: 2600, activity: 80 },
-      { name: 'Dharohar Gram', density: 1800, activity: 76 }
-    ]
-  },
-  {
-    id: 'dist-9',
-    code: 'AC-393',
-    name: 'Ramnagar & Mughalsarai Edge',
-    type: 'Riverfront & Fort Belt',
-    areaSqKm: 48.0,
-    totalVoters: 285000,
-    registeredElectors: 271000,
-    voterDensityPerSqKm: 5937, // Medium-High
-    densityTier: 'Medium',
-    turnoutLikelihood: 70.8,
-    pastMargin: '+6.2% (Moderate Lead)',
-    totalBooths: 265,
-    keyDemographics: {
-      youthPct: 40,
-      workingClassPct: 49,
-      seniorPct: 11,
-      dominantGroup: 'Heritage Tourism, Railway Workers & Milkmen'
-    },
-    topCivicIssues: ['Pontoon Bridge Permanent Replacement', 'Ramnagar Fort Tourism Infrastructure', 'Railway Employee Housing', 'Lassi & Sweet Artisans Support'],
-    campaignActivity: {
-      activityScore: 75,
-      doorstepCanvasses: 15800,
-      ralliesHeld: 9,
-      volunteerHours: 2210,
-      activeVolunteers: 42,
-      pamphletsDistributed: 48000,
-      phoneCallsCompleted: 29400,
-      lawnSignsPlaced: 690,
-      boothCoveragePct: 72.8,
-      lastEventDate: '3 days ago (Fort Gate Sabha)'
-    },
-    geoPolygon: [
-      [340, 220], [430, 200], [460, 290], [390, 360], [360, 290]
-    ],
-    centroid: [400, 270],
-    subZones: [
-      { name: 'Ramnagar Fort Sadar', density: 7200, activity: 80 },
-      { name: 'Parao Transport Chowk', density: 6800, activity: 76 },
-      { name: 'Samne Ghat Bridge Base', density: 5400, activity: 74 },
-      { name: 'Tengra Mor Industrial', density: 4400, activity: 70 }
-    ]
-  }
-];
+// Comprehensive Electoral Districts Dataset (Loaded Authoritatively from PostgreSQL)
+export const ELECTORAL_DISTRICTS_DATA = [];
 
 // Activity matrix metric definitions
 export const MATRIX_METRICS = [
@@ -441,39 +53,71 @@ export const MATRIX_METRICS = [
 export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigateToVolunteers }) {
   const { role, currentUser, authorizedConstituency, isCandidateRestricted } = useAuth();
   const isCandidate = role === 'candidate' || isCandidateRestricted;
-  const candidateScopeConstituency = authorizedConstituency || currentUser?.constituencyName || 'Varanasi North';
-
-  const defaultDist = useMemo(() => {
-    if (isCandidate) {
-      const match = ELECTORAL_DISTRICTS_DATA.find(d => 
-        d.name.toLowerCase().includes(candidateScopeConstituency.toLowerCase()) || 
-        candidateScopeConstituency.toLowerCase().includes(d.name.toLowerCase())
-      );
-      if (match) return match;
-    }
-    return ELECTORAL_DISTRICTS_DATA[0];
-  }, [isCandidate, candidateScopeConstituency]);
+  const candidateScopeConstituency = authorizedConstituency || currentUser?.constituencyName || '';
 
   const svgRef = useRef(null);
   const containerRef = useRef(null);
   const tooltipRef = useRef(null);
 
   // View & Mode State
+  const [districtsData, setDistrictsData] = useState([]);
   const [viewMode, setViewMode] = useState('geo'); // 'geo' | 'matrix' | 'gap' | 'ranking'
   const [colorPalette, setColorPalette] = useState('viridis'); // 'viridis' | 'turbo' | 'ylorrd' | 'plasma' | 'emerald_amber'
   const [activeMetric, setActiveMetric] = useState('combined'); // 'combined' | 'density' | 'activity' | 'coverage' | 'swing'
   const [districtFilter, setDistrictFilter] = useState('all'); // 'all' | 'urban' | 'rural' | 'battleground'
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedDistrict, setSelectedDistrict] = useState(defaultDist);
+  const [selectedDistrict, setSelectedDistrict] = useState(null);
   const [zoomScale, setZoomScale] = useState(1);
   const [showGridOverlay, setShowGridOverlay] = useState(true);
-  const [isSimulatingLivePings, setIsSimulatingLivePings] = useState(true);
   const [livePings, setLivePings] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState(null);
   const [toastMessage, setToastMessage] = useState(null);
+
+  // Fetch Authoritative PostgreSQL Heatmap Aggregates & Persisted Activity
+  useEffect(() => {
+    async function loadHeatmapData() {
+      setIsLoading(true);
+      try {
+        const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token');
+        const res = await fetch('/api/electoral/districts-heatmap', {
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'x-user-role': role || 'super_admin'
+          }
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}: Failed to fetch heatmap aggregates`);
+        const json = await res.json();
+        if (json.success && Array.isArray(json.districts)) {
+          setDistrictsData(json.districts);
+          if (json.districts.length > 0) {
+            if (isCandidate && candidateScopeConstituency) {
+              const match = json.districts.find(d =>
+                d.name.toLowerCase().includes(candidateScopeConstituency.toLowerCase()) ||
+                candidateScopeConstituency.toLowerCase().includes(d.name.toLowerCase())
+              );
+              setSelectedDistrict(match || json.districts[0]);
+            } else {
+              setSelectedDistrict(json.districts[0]);
+            }
+          }
+        }
+        if (Array.isArray(json.livePings)) {
+          setLivePings(json.livePings);
+        }
+      } catch (err) {
+        console.error('[Electoral Heatmap Load Error]', err);
+        setErrorMessage(err.message);
+      } finally {
+        setIsLoading(false);
+      }
+    }
+    loadHeatmapData();
+  }, [role, isCandidate, candidateScopeConstituency]);
 
   // Filtered districts list
   const filteredDistricts = useMemo(() => {
-    return ELECTORAL_DISTRICTS_DATA.filter(dist => {
+    return districtsData.filter(dist => {
       const matchSearch = dist.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           dist.code.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           dist.type.toLowerCase().includes(searchQuery.toLowerCase());
@@ -484,28 +128,10 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
       if (districtFilter === 'battleground') return dist.pastMargin.includes('Battleground') || dist.pastMargin.includes('Swing') || dist.pastMargin.includes('Opportunity');
       return true;
     });
-  }, [searchQuery, districtFilter]);
+  }, [districtsData, searchQuery, districtFilter]);
 
-  // Generate continuous simulation pings
-  useEffect(() => {
-    if (!isSimulatingLivePings) return;
-    const interval = setInterval(() => {
-      const randomDist = ELECTORAL_DISTRICTS_DATA[Math.floor(Math.random() * ELECTORAL_DISTRICTS_DATA.length)];
-      const jitterX = (Math.random() - 0.5) * 30;
-      const jitterY = (Math.random() - 0.5) * 30;
-      const newPing = {
-        id: `ping-${Date.now()}`,
-        districtId: randomDist.id,
-        districtName: randomDist.name,
-        x: randomDist.centroid[0] + jitterX,
-        y: randomDist.centroid[1] + jitterY,
-        type: Math.random() > 0.4 ? 'Doorstep Canvass' : Math.random() > 0.5 ? 'Phone Log' : 'Lawn Sign Placed',
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-      };
-      setLivePings(prev => [newPing, ...prev.slice(0, 15)]);
-    }, 2800);
-    return () => clearInterval(interval);
-  }, [isSimulatingLivePings]);
+  // Authoritative live activity feed comes directly from PostgreSQL API
+
 
   // Color interpolators based on palette
   const getColorScale = (val, min = 0, max = 100) => {
@@ -674,6 +300,10 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
             tooltipRef.current.style.opacity = 1;
             tooltipRef.current.style.left = `${event.pageX + 14}px`;
             tooltipRef.current.style.top = `${event.pageY - 28}px`;
+            const formatTooltipVal = (v, suffix = '') => {
+              if (v === null || v === undefined || v === 'Unavailable' || v === 'UNAVAILABLE') return 'Unavailable';
+              return `${v}${suffix}`;
+            };
             tooltipRef.current.innerHTML = `
               <div class="p-2.5 bg-slate-900 text-white rounded-xl shadow-xl text-xs space-y-1 max-w-xs border border-slate-700">
                 <div class="flex items-center justify-between gap-2 border-b border-slate-700 pb-1">
@@ -681,12 +311,12 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
                   <span class="text-[10px] bg-slate-800 px-1.5 py-0.5 rounded font-mono">${dist.code}</span>
                 </div>
                 <div class="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] pt-1">
-                  <div>Voter Density: <strong class="text-emerald-400">${dist.voterDensityPerSqKm.toLocaleString()}/km²</strong></div>
-                  <div>Electors: <strong>${dist.registeredElectors.toLocaleString()}</strong></div>
-                  <div>Activity Score: <strong class="text-blue-400">${dist.campaignActivity.activityScore}/100</strong></div>
-                  <div>Booth Coverage: <strong>${dist.campaignActivity.boothCoveragePct}%</strong></div>
-                  <div>Doors Knocked: <strong>${dist.campaignActivity.doorstepCanvasses.toLocaleString()}</strong></div>
-                  <div>Volunteers: <strong class="text-purple-300">${dist.campaignActivity.activeVolunteers} on ground</strong></div>
+                  <div>Voter Density: <strong class="text-emerald-400">${formatTooltipVal(dist.voterDensityPerSqKm, '/km²')}</strong></div>
+                  <div>Electors: <strong>${formatTooltipVal(dist.registeredElectors)}</strong></div>
+                  <div>Activity Index: <strong class="text-blue-400">${formatTooltipVal(dist.campaignActivity.activityScore, '/100')}</strong></div>
+                  <div>Booth Coverage: <strong>${formatTooltipVal(dist.campaignActivity.boothCoveragePct, '%')}</strong></div>
+                  <div>Doors Knocked: <strong>${formatTooltipVal(dist.campaignActivity.doorstepCanvasses)}</strong></div>
+                  <div>Volunteers: <strong class="text-purple-300">${formatTooltipVal(dist.campaignActivity.activeVolunteers, ' on ground')}</strong></div>
                 </div>
                 <div class="text-[10px] text-slate-400 italic pt-1">Click district polygon to inspect detailed telemetry</div>
               </div>
@@ -800,10 +430,16 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
     }
   };
 
-  // Quick Action Dispatch
+  // Quick Action Dispatch (Invokes Authorized Workflows / Navigation)
   const handleQuickDeploy = (actionType) => {
-    setToastMessage(`⚡ Success: ${actionType} triggered for ${selectedDistrict.name}! Volunteer coordinators notified.`);
-    setTimeout(() => setToastMessage(null), 4000);
+    if (actionType.includes('Volunteer') && typeof onNavigateToVolunteers === 'function') {
+      onNavigateToVolunteers();
+    } else if (typeof onNavigateToTasks === 'function') {
+      onNavigateToTasks();
+    } else {
+      setToastMessage(`⚡ Authoritative Action: ${actionType} selected for ${selectedDistrict?.name || 'Constituency'}.`);
+      setTimeout(() => setToastMessage(null), 4000);
+    }
   };
 
   return (
@@ -824,14 +460,18 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
                 <Flame className="w-5 h-5" />
               </span>
               <h1 className="text-xl font-bold text-slate-900">
-                Electoral District Heatmap Engine (D3.js)
+                Electoral District Heatmap
               </h1>
               <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 text-[11px] font-bold rounded-full border border-emerald-200">
-                Live D3 Visualizer
+                Live Authorized Data
               </span>
             </div>
             <p className="text-xs text-slate-500">
-              Interactive geospatial heatmap visualizing voter population density and ground campaign activity across assembly segments
+              {role === 'super_admin' && 'Platform-wide Electoral Analytics'}
+              {role === 'admin' && 'Authorized Electoral Operations'}
+              {role === 'candidate' && 'My Constituency Electoral Analytics'}
+              {role === 'campaign_manager' && 'Campaign Field Operations'}
+              {!['super_admin', 'admin', 'candidate', 'campaign_manager'].includes(role) && 'Authorized Electoral Operations'}
             </p>
           </div>
 
@@ -840,19 +480,19 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
             <div className="px-3 py-1.5 bg-slate-50 rounded-xl border border-slate-200 text-xs">
               <span className="text-slate-500">Total Electorate:</span>{' '}
               <strong className="text-slate-900">
-                {ELECTORAL_DISTRICTS_DATA.reduce((acc, d) => acc + d.registeredElectors, 0).toLocaleString()}
+                {districtsData.length > 0 ? districtsData.reduce((acc, d) => acc + (d.registeredElectors || 0), 0).toLocaleString() : 'Unavailable'}
               </strong>
             </div>
             <div className="px-3 py-1.5 bg-blue-50 rounded-xl border border-blue-200 text-xs">
               <span className="text-blue-600 font-medium">Active Volunteers:</span>{' '}
               <strong className="text-blue-900">
-                {ELECTORAL_DISTRICTS_DATA.reduce((acc, d) => acc + d.campaignActivity.activeVolunteers, 0)}
+                {districtsData.length > 0 ? districtsData.reduce((acc, d) => acc + (d.campaignActivity?.activeVolunteers || 0), 0) : 'Unavailable'}
               </strong>
             </div>
             <div className="px-3 py-1.5 bg-emerald-50 rounded-xl border border-emerald-200 text-xs">
               <span className="text-emerald-700 font-medium">Avg Booth Coverage:</span>{' '}
               <strong className="text-emerald-900">
-                {ELECTORAL_DISTRICTS_DATA?.length > 0 ? Math.round(ELECTORAL_DISTRICTS_DATA.reduce((acc, d) => acc + (d.campaignActivity?.boothCoveragePct || 0), 0) / ELECTORAL_DISTRICTS_DATA.length) : 0}%
+                {districtsData?.length > 0 ? `${Math.round(districtsData.reduce((acc, d) => acc + (d.campaignActivity?.boothCoveragePct || 0), 0) / districtsData.length)}%` : 'Unavailable'}
               </strong>
             </div>
           </div>
@@ -944,15 +584,10 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
                 className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:ring-2 focus:ring-blue-500 outline-hidden"
               />
             </div>
-            <button
-              onClick={() => setIsSimulatingLivePings(!isSimulatingLivePings)}
-              title="Toggle Live Canvass Stream"
-              className={`p-2 rounded-xl border text-xs font-bold transition-all ${
-                isSimulatingLivePings ? 'bg-emerald-50 text-emerald-700 border-emerald-300' : 'bg-slate-50 text-slate-500 border-slate-200'
-              }`}
-            >
-              <Radio className={`w-4 h-4 ${isSimulatingLivePings ? 'animate-pulse text-emerald-600' : ''}`} />
-            </button>
+            <div className="flex items-center space-x-1 px-3 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold">
+              <Radio className="w-3.5 h-3.5 animate-pulse text-emerald-600" />
+              <span>Live DB Feed</span>
+            </div>
           </div>
         </div>
       </div>
@@ -1033,7 +668,7 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
                 />
 
                 {/* Live Stream Ticker in Corner */}
-                {isSimulatingLivePings && livePings.length > 0 && (
+                {livePings.length > 0 && (
                   <div className="absolute bottom-3 left-3 bg-slate-900/90 backdrop-blur-xs border border-slate-700/80 p-2 rounded-xl text-[11px] text-slate-200 max-w-xs space-y-1 shadow-lg">
                     <div className="flex items-center space-x-1.5 text-emerald-400 font-bold text-[10px]">
                       <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
@@ -1274,41 +909,53 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
                 <div className="p-3 bg-blue-50/70 border border-blue-100 rounded-xl space-y-0.5">
                   <span className="text-[10px] font-bold text-blue-600 uppercase">Voter Density</span>
                   <div className="text-base font-extrabold text-blue-900">
-                    {selectedDistrict.voterDensityPerSqKm.toLocaleString()}
-                    <span className="text-[10px] font-normal text-blue-700">/km²</span>
+                    {selectedDistrict.voterDensityPerSqKm !== null && selectedDistrict.voterDensityPerSqKm !== undefined ? (
+                      <>
+                        {selectedDistrict.voterDensityPerSqKm.toLocaleString()}
+                        <span className="text-[10px] font-normal text-blue-700">/km²</span>
+                      </>
+                    ) : 'Unavailable'}
                   </div>
-                  <span className="text-[10px] text-blue-600 block">{selectedDistrict.densityTier} Concentration</span>
+                  <span className="text-[10px] text-blue-600 block">{selectedDistrict.voterDensityPerSqKm ? `${selectedDistrict.densityTier} Concentration` : 'Unavailable'}</span>
                 </div>
 
                 <div className="p-3 bg-emerald-50/70 border border-emerald-100 rounded-xl space-y-0.5">
                   <span className="text-[10px] font-bold text-emerald-600 uppercase">Campaign Activity</span>
                   <div className="text-base font-extrabold text-emerald-900">
-                    {selectedDistrict.campaignActivity.activityScore}
-                    <span className="text-[10px] font-normal text-emerald-700">/100</span>
+                    {selectedDistrict.campaignActivity.activityScore !== null && selectedDistrict.campaignActivity.activityScore !== undefined ? (
+                      <>
+                        {selectedDistrict.campaignActivity.activityScore}
+                        <span className="text-[10px] font-normal text-emerald-700">/100</span>
+                      </>
+                    ) : 'Unavailable'}
                   </div>
                   <span className="text-[10px] text-emerald-600 block">
-                    {selectedDistrict.campaignActivity.boothCoveragePct}% Booth Coverage
+                    {selectedDistrict.campaignActivity.boothCoveragePct !== null && selectedDistrict.campaignActivity.boothCoveragePct !== undefined ? `${selectedDistrict.campaignActivity.boothCoveragePct}% Booth Coverage` : 'Unavailable'}
                   </span>
                 </div>
 
                 <div className="p-3 bg-purple-50/70 border border-purple-100 rounded-xl space-y-0.5">
                   <span className="text-[10px] font-bold text-purple-600 uppercase">Electors</span>
                   <div className="text-base font-extrabold text-purple-900">
-                    {selectedDistrict?.registeredElectors ? (Number(selectedDistrict.registeredElectors) / 1000).toFixed(1) : '0'}k
+                    {selectedDistrict?.registeredElectors ? `${(Number(selectedDistrict.registeredElectors) / 1000).toFixed(1)}k` : 'Unavailable'}
                   </div>
                   <span className="text-[10px] text-purple-600 block">
-                    {selectedDistrict?.turnoutLikelihood || 0}% Turnout Rate
+                    {selectedDistrict?.turnoutLikelihood ? `${selectedDistrict.turnoutLikelihood}% Turnout Rate` : 'Unavailable'}
                   </span>
                 </div>
 
                 <div className="p-3 bg-amber-50/70 border border-amber-100 rounded-xl space-y-0.5">
                   <span className="text-[10px] font-bold text-amber-600 uppercase">Ground Force</span>
                   <div className="text-base font-extrabold text-amber-900">
-                    {selectedDistrict.campaignActivity.activeVolunteers}
-                    <span className="text-[10px] font-normal text-amber-700"> Active</span>
+                    {selectedDistrict.campaignActivity.activeVolunteers !== null && selectedDistrict.campaignActivity.activeVolunteers !== undefined ? (
+                      <>
+                        {selectedDistrict.campaignActivity.activeVolunteers}
+                        <span className="text-[10px] font-normal text-amber-700"> Active</span>
+                      </>
+                    ) : 'Unavailable'}
                   </div>
                   <span className="text-[10px] text-amber-600 block">
-                    {selectedDistrict.campaignActivity.volunteerHours} Total Hours
+                    {selectedDistrict.campaignActivity.volunteerHours !== null && selectedDistrict.campaignActivity.volunteerHours !== undefined ? `${selectedDistrict.campaignActivity.volunteerHours} Total Hours` : 'Unavailable'}
                   </span>
                 </div>
               </div>
@@ -1319,23 +966,33 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
                 <div className="space-y-1.5 bg-slate-50 p-3 rounded-xl border border-slate-200 text-[11px]">
                   <div className="flex justify-between">
                     <span className="text-slate-600">Doorstep Canvasses:</span>
-                    <strong className="text-slate-900">{selectedDistrict.campaignActivity.doorstepCanvasses.toLocaleString()}</strong>
+                    <strong className="text-slate-900">
+                      {selectedDistrict.campaignActivity.doorstepCanvasses !== null && selectedDistrict.campaignActivity.doorstepCanvasses !== undefined ? selectedDistrict.campaignActivity.doorstepCanvasses.toLocaleString() : 'Unavailable'}
+                    </strong>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-600">Rallies & Townhalls:</span>
-                    <strong className="text-slate-900">{selectedDistrict.campaignActivity.ralliesHeld} events</strong>
+                    <strong className="text-slate-900">
+                      {selectedDistrict.campaignActivity.ralliesHeld !== null && selectedDistrict.campaignActivity.ralliesHeld !== undefined ? `${selectedDistrict.campaignActivity.ralliesHeld} events` : 'Unavailable'}
+                    </strong>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-600">Flyers / Manifestos:</span>
-                    <strong className="text-slate-900">{selectedDistrict.campaignActivity.pamphletsDistributed.toLocaleString()}</strong>
+                    <strong className="text-slate-900">
+                      {selectedDistrict.campaignActivity.pamphletsDistributed !== null && selectedDistrict.campaignActivity.pamphletsDistributed !== undefined ? selectedDistrict.campaignActivity.pamphletsDistributed.toLocaleString() : 'Unavailable'}
+                    </strong>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-600">Phone Outreach Completed:</span>
-                    <strong className="text-slate-900">{selectedDistrict.campaignActivity.phoneCallsCompleted.toLocaleString()}</strong>
+                    <strong className="text-slate-900">
+                      {selectedDistrict.campaignActivity.phoneCallsCompleted !== null && selectedDistrict.campaignActivity.phoneCallsCompleted !== undefined ? selectedDistrict.campaignActivity.phoneCallsCompleted.toLocaleString() : 'Unavailable'}
+                    </strong>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-600">Lawn Signs & Hoardings:</span>
-                    <strong className="text-slate-900">{selectedDistrict.campaignActivity.lawnSignsPlaced}</strong>
+                    <strong className="text-slate-900">
+                      {selectedDistrict.campaignActivity.lawnSignsPlaced !== null && selectedDistrict.campaignActivity.lawnSignsPlaced !== undefined ? selectedDistrict.campaignActivity.lawnSignsPlaced : 'Unavailable'}
+                    </strong>
                   </div>
                 </div>
               </div>

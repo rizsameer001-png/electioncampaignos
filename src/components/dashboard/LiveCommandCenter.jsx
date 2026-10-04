@@ -64,19 +64,20 @@ import { CampaignOperationsModule } from './CampaignOperationsModule.jsx';
 export const LiveCommandCenter = ({ setActiveView }) => {
   const { currentUser, role, authorizedConstituency, authorizedState, isCandidateRestricted } = useAuth();
   const userRole = (role || currentUser?.role || '').toLowerCase().trim();
-  const isSuper = userRole === 'super_admin' || userRole === 'admin' || userRole === 'superadmin';
-  const isCandidate = (userRole === 'candidate' || isCandidateRestricted) && !isSuper;
+  const isSuper = userRole === 'super_admin' || userRole === 'superadmin';
+  const isCampaignAdmin = userRole === 'admin' || userRole === 'party_admin' || userRole === 'party';
+  const isCandidate = (userRole === 'candidate' || isCandidateRestricted) && !isSuper && !isCampaignAdmin;
 
   // Active navigation tab within Live Command Center
   const [activeSubTab, setActiveSubTab] = useState('campaign_operations'); // 'campaign_operations', 'operations', 'geography', 'health', 'activities'
 
   // Header branding info
   const [candidateIdentity, setCandidateIdentity] = useState({
-    name: isSuper ? 'Super Admin HQ' : (currentUser?.name || 'Candidate Command Deck'),
-    electionType: isSuper ? 'Platform Operational Control' : 'Assembly / Parliamentary Contest',
-    party: isSuper ? 'All Active Campaigns' : 'Party / Independent',
-    geography: isSuper ? 'India (National Scope)' : 'Constituency',
-    contestCount: 'All'
+    name: isSuper ? 'Super Admin HQ' : isCampaignAdmin ? (currentUser?.name || 'Campaign Admin') : (currentUser?.name || 'Candidate Command Deck'),
+    electionType: isSuper ? 'Platform Operational Control' : isCampaignAdmin ? 'Campaign Operations Management' : 'Assembly / Parliamentary Contest',
+    party: isSuper ? 'All Active Campaigns' : (currentUser?.party || 'Authorized Campaign'),
+    geography: isSuper ? 'India (National Scope)' : (currentUser?.constituencyName || 'Constituency Scope'),
+    contestCount: isSuper ? 'All' : '1'
   });
 
   // Dynamic Metrics loaded from DB Summary & Electoral APIs
@@ -217,8 +218,19 @@ export const LiveCommandCenter = ({ setActiveView }) => {
       }
 
       try {
-        const candId = currentUser?.id || currentUser?.candidateId || currentUser?.user_code || '';
-        if (!candId) return;
+        const candId = currentUser?.assigned_candidate_id || currentUser?.assignedCandidateId || currentUser?.candidateId || currentUser?.id || currentUser?.user_code || '';
+        if (!candId) {
+          if (isCampaignAdmin) {
+            setCandidateIdentity({
+              name: currentUser?.name || 'Campaign Admin',
+              electionType: 'Campaign Operations Management',
+              party: currentUser?.party || 'Authorized Campaign',
+              geography: currentUser?.constituencyName || 'Constituency Scope',
+              contestCount: 1
+            });
+          }
+          return;
+        }
         const candidacies = await fetchCandidateCandidaciesApi(candId);
         if (Array.isArray(candidacies) && candidacies.length > 0) {
           const primary = candidacies.find(c => c.is_primary) || candidacies[0];
@@ -232,11 +244,19 @@ export const LiveCommandCenter = ({ setActiveView }) => {
           let geoName = rawGeo.replace(/ Parliamentary Constituency| Assembly Constituency| Segment| Campaign| Election \d+/gi, '').trim();
 
           setCandidateIdentity({
-            name: primary.candidate_name || currentUser?.name || 'Candidate Campaign',
-            electionType: formatType,
-            party: primary.party_name || 'Independent / Registered Party',
-            geography: geoName || 'Constituency',
+            name: isCampaignAdmin ? (currentUser?.name || 'Campaign Admin') : (primary.candidate_name || currentUser?.name || 'Candidate Campaign'),
+            electionType: isCampaignAdmin ? 'Campaign Operations Management' : formatType,
+            party: primary.party_name || currentUser?.party || 'Authorized Campaign',
+            geography: geoName || currentUser?.constituencyName || 'Constituency',
             contestCount: candidacies.length
+          });
+        } else if (isCampaignAdmin) {
+          setCandidateIdentity({
+            name: currentUser?.name || 'Campaign Admin',
+            electionType: 'Campaign Operations Management',
+            party: currentUser?.party || 'Authorized Campaign',
+            geography: currentUser?.constituencyName || 'Constituency Scope',
+            contestCount: 1
           });
         }
       } catch (err) {
@@ -244,7 +264,7 @@ export const LiveCommandCenter = ({ setActiveView }) => {
       }
     }
     loadIdentity();
-  }, [currentUser, isSuper, userRole]);
+  }, [currentUser, isSuper, isCampaignAdmin, userRole]);
 
   // Load Geographic Explorer States initially
   useEffect(() => {
@@ -264,24 +284,29 @@ export const LiveCommandCenter = ({ setActiveView }) => {
   // Fetch PostgreSQL booth reports & real-time metrics
   const loadDatabaseMetrics = async () => {
     try {
+      const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || '';
+      const authHeaders = token ? { 'Authorization': `Bearer ${token}` } : {};
+      const targetCandId = !isSuper ? (currentUser?.assigned_candidate_id || currentUser?.assignedCandidateId || currentUser?.candidateId) : null;
+      const candParam = targetCandId ? `?candidateId=${encodeURIComponent(targetCandId)}` : '';
+
       // 1. Fetch Booth Reports
-      const reportsRes = await fetch('/api/booths/reports').then(r => r.json()).catch(() => ({}));
+      const reportsRes = await fetch('/api/booths/reports', { headers: authHeaders }).then(r => r.json()).catch(() => ({}));
       if (reportsRes.success && Array.isArray(reportsRes.reports)) {
         setBoothReportsList(reportsRes.reports);
       }
 
       // 2. Fetch Live Summary metrics from database
-      const summaryRes = await fetch('/api/dashboard/summary').then(r => r.json()).catch(() => ({}));
+      const summaryRes = await fetch(`/api/dashboard/summary${candParam}`, { headers: authHeaders }).then(r => r.json()).catch(() => ({}));
       const lccMetricsRes = await electoralHubService.getLiveMetricsDashboard().catch(() => ({}));
 
       // 3. System Health Check
-      const healthRes = await fetch('/api/system/health').then(r => r.json()).catch(() => ({}));
+      const healthRes = await fetch('/api/system/health', { headers: authHeaders }).then(r => r.json()).catch(() => ({}));
       if (healthRes && healthRes.service) {
         setSystemHealth(healthRes);
       }
 
       // 4. Live activities/audit log feed
-      const activityRes = await fetch('/api/dashboard/activity?limit=15').then(r => r.json()).catch(() => ({}));
+      const activityRes = await fetch('/api/dashboard/activity?limit=15', { headers: authHeaders }).then(r => r.json()).catch(() => ({}));
       if (activityRes && activityRes.success && Array.isArray(activityRes.data)) {
         setActivitiesFeed(activityRes.data);
       }
@@ -295,15 +320,17 @@ export const LiveCommandCenter = ({ setActiveView }) => {
 
         setMetrics(prev => ({
           ...prev,
-          totalVolunteers: s.volunteers?.total || prev.totalVolunteers,
-          activeVolunteers24h: s.volunteers?.active || prev.activeVolunteers24h,
-          onlineVolunteers: s.volunteers?.online || prev.onlineVolunteers,
+          totalVolunteers: s.volunteers?.total !== undefined ? s.volunteers.total : prev.totalVolunteers,
+          activeVolunteers24h: s.volunteers?.active !== undefined ? s.volunteers.active : prev.activeVolunteers24h,
+          onlineVolunteers: s.volunteers?.online !== undefined ? s.volunteers.online : prev.onlineVolunteers,
           totalBooths: totalB,
           checkedInBooths: covB,
           boothCoveragePct: covPct,
-          totalTasks: s.tasks?.total || prev.totalTasks,
-          completedTasks: s.tasks?.completed || prev.completedTasks,
-          pendingTasks: s.tasks?.pending || prev.pendingTasks,
+          totalBudget: s.financial?.totalBudget || prev.totalBudget,
+          spentBudget: s.financial?.spentBudget || prev.spentBudget,
+          totalTasks: s.tasks?.total !== undefined ? s.tasks.total : prev.totalTasks,
+          completedTasks: s.tasks?.completed !== undefined ? s.tasks.completed : prev.completedTasks,
+          pendingTasks: s.tasks?.pending !== undefined ? s.tasks.pending : prev.pendingTasks,
           surveyResponsesCount: lccMetricsRes?.summary?.sampleVotersCount || prev.surveyResponsesCount
         }));
       }
@@ -643,10 +670,10 @@ export const LiveCommandCenter = ({ setActiveView }) => {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-xl font-black text-slate-900">
-                  {isSuper ? 'Super Admin HQ' : candidateIdentity.name}
+                  {isSuper ? 'Super Admin HQ' : isCampaignAdmin ? (currentUser?.name || 'Campaign Admin') : candidateIdentity.name}
                 </h1>
                 <span className="px-2.5 py-0.5 bg-purple-50 text-purple-900 border border-purple-200 rounded-md text-[10px] font-black uppercase tracking-wider">
-                  {isSuper ? 'Platform Operational Control' : candidateIdentity.electionType}
+                  {isSuper ? 'Platform Operational Control' : isCampaignAdmin ? 'Campaign Operations Management' : candidateIdentity.electionType}
                 </span>
                 {!isSuper && candidateIdentity.party && (
                   <span className="px-2.5 py-0.5 bg-blue-50 text-blue-800 border border-blue-200 rounded-md text-[10px] font-extrabold">
@@ -662,6 +689,8 @@ export const LiveCommandCenter = ({ setActiveView }) => {
               <p className="text-xs text-slate-500 mt-1">
                 {isSuper
                   ? 'Super Admin Central HQ Portal • Authoritative Campaign Operations & Platform-wide Live Logs'
+                  : isCampaignAdmin
+                  ? 'Campaign Admin Operations Portal • Authorized Campaign Command & Ground Operations'
                   : `Real-Time Ground Command & Telemetry for ${candidateIdentity.geography}`}
               </p>
             </div>
@@ -746,7 +775,12 @@ export const LiveCommandCenter = ({ setActiveView }) => {
 
       {/* TAB 0: PLATFORM-WIDE CAMPAIGN OPERATIONS */}
       {activeSubTab === 'campaign_operations' && (
-        <CampaignOperationsModule isSuper={isSuper} currentUserId={currentUser?.id} />
+        <CampaignOperationsModule
+          isSuper={isSuper}
+          isCampaignAdmin={isCampaignAdmin}
+          currentUserId={currentUser?.id}
+          assignedCandidateId={currentUser?.assigned_candidate_id || currentUser?.assignedCandidateId || currentUser?.candidateId}
+        />
       )}
 
       {/* TAB 1: OPERATIONS DASHBOARD DECK */}

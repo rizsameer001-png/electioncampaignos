@@ -36,11 +36,20 @@ import {
   Trash2,
   Copy,
   Inbox,
-  Info
+  Info,
+  Ban,
+  RotateCcw
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { sendEmailNotificationApi, bulkImportCandidatesApi, resendCandidateApprovalEmailApi, updateCandidateSymbolApi } from '../../services/api.js';
+import {
+  sendEmailNotificationApi,
+  bulkImportCandidatesApi,
+  resendCandidateApprovalEmailApi,
+  updateCandidateSymbolApi,
+  suspendCandidateApi,
+  reactivateCandidateApi
+} from '../../services/api.js';
 import SymbolUploadPicker from '../common/SymbolUploadPicker.jsx';
 import { DEFAULT_INDEPENDENT_SYMBOL } from '../../data/eciSymbols.js';
 
@@ -56,7 +65,7 @@ export function CandidateApprovalsQueue({ onNavigateUserMgmt }) {
   const [selectedState, setSelectedState] = useState('all');
   const [selectedParty, setSelectedParty] = useState('all');
   const [selectedElectionType, setSelectedElectionType] = useState('all');
-  const [activeTab, setActiveTab] = useState('pending'); // 'pending' | 'approved' | 'rejected'
+  const [activeTab, setActiveTab] = useState('pending'); // 'pending' | 'approved' | 'suspended' | 'rejected'
   const [processingId, setProcessingId] = useState(null);
   const [resendingId, setResendingId] = useState(null);
   const [alternateEmail, setAlternateEmail] = useState('');
@@ -64,6 +73,11 @@ export function CandidateApprovalsQueue({ onNavigateUserMgmt }) {
   const [inspectCandidate, setInspectCandidate] = useState(null);
   const [showRejectModal, setShowRejectModal] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [showSuspendModal, setShowSuspendModal] = useState(null);
+  const [suspendReason, setSuspendReason] = useState('');
+  const [suspendingLoading, setSuspendingLoading] = useState(false);
+  const [showReinstateModal, setShowReinstateModal] = useState(null);
+  const [reinstatingLoading, setReinstatingLoading] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
   const [emailPreviewModal, setEmailPreviewModal] = useState(null);
   const [localLeadsList, setLocalLeadsList] = useState([]);
@@ -228,15 +242,18 @@ export function CandidateApprovalsQueue({ onNavigateUserMgmt }) {
 
   const candidates = Array.from(mergedCandidatesMap.values());
 
-  const pendingCandidates = candidates.filter((u) => u.status === 'pending_approval');
-  const approvedCandidates = candidates.filter((u) => u.status === 'active');
-  const rejectedCandidates = candidates.filter((u) => u.status === 'rejected' || u.status === 'suspended');
+  const pendingCandidates = candidates.filter((u) => u.status === 'pending_approval' || u.status === 'pending');
+  const approvedCandidates = candidates.filter((u) => u.status === 'active' || u.status === 'approved');
+  const suspendedCandidates = candidates.filter((u) => u.status === 'suspended' || u.status === 'suspended_by_candidate');
+  const rejectedCandidates = candidates.filter((u) => u.status === 'rejected');
 
   // Filter list based on current active tab and search/filter inputs
   const currentList = (activeTab === 'pending'
     ? pendingCandidates
     : activeTab === 'approved'
     ? approvedCandidates
+    : activeTab === 'suspended'
+    ? suspendedCandidates
     : rejectedCandidates
   ).filter((cand) => {
     const q = searchQuery.toLowerCase();
@@ -259,6 +276,53 @@ export function CandidateApprovalsQueue({ onNavigateUserMgmt }) {
   const uniqueStates = Array.from(new Set(candidates.map((c) => c.state).filter(Boolean)));
   const uniqueParties = Array.from(new Set(candidates.map((c) => c.party).filter(Boolean)));
   const uniqueElectionTypes = Array.from(new Set(candidates.map((c) => c.electionType).filter(Boolean)));
+
+  const handleConfirmSuspend = async () => {
+    if (!showSuspendModal) return;
+    const cleanReason = suspendReason.trim();
+    if (!cleanReason) {
+      showToast('Please enter a suspension reason before confirming.', 'error');
+      return;
+    }
+
+    const cand = showSuspendModal;
+    const targetId = cand.user_code || cand.candidate_code || cand.id || cand.email;
+    setSuspendingLoading(true);
+
+    try {
+      const res = await suspendCandidateApi(targetId, cleanReason);
+      updateUserStatus(cand.id, 'suspended');
+      showToast(`Candidate "${cand.name}" and campaign operations have been suspended.`);
+      setShowSuspendModal(null);
+      setInspectCandidate(null);
+      setSuspendReason('');
+      loadStoredLeads();
+    } catch (err) {
+      showToast(`Failed to suspend candidate: ${err.message}`, 'error');
+    } finally {
+      setSuspendingLoading(false);
+    }
+  };
+
+  const handleConfirmReinstate = async () => {
+    if (!showReinstateModal) return;
+    const cand = showReinstateModal;
+    const targetId = cand.user_code || cand.candidate_code || cand.id || cand.email;
+    setReinstatingLoading(true);
+
+    try {
+      const res = await reactivateCandidateApi(targetId);
+      updateUserStatus(cand.id, 'active');
+      showToast(`Candidate "${cand.name}" and campaign team have been reinstated successfully.`);
+      setShowReinstateModal(null);
+      setInspectCandidate(null);
+      loadStoredLeads();
+    } catch (err) {
+      showToast(`Failed to reinstate candidate: ${err.message}`, 'error');
+    } finally {
+      setReinstatingLoading(false);
+    }
+  };
 
   const handleApprove = async (cand) => {
     setProcessingId(cand.id);
@@ -582,7 +646,7 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
       </div>
 
       {/* Overview Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Pending Card */}
         <div
           onClick={() => setActiveTab('pending')}
@@ -595,7 +659,7 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
           <div className="flex justify-between items-start">
             <div className="space-y-1">
               <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                Pending SuperAdmin Approval
+                Pending Approval
               </span>
               <p className="text-3xl font-black text-amber-600">{pendingCandidates.length}</p>
             </div>
@@ -620,7 +684,7 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
           <div className="flex justify-between items-start">
             <div className="space-y-1">
               <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                Active & Verified Candidates
+                Active & Verified
               </span>
               <p className="text-3xl font-black text-emerald-600">{approvedCandidates.length}</p>
             </div>
@@ -629,11 +693,36 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
             </div>
           </div>
           <p className="text-[11px] text-slate-500 mt-2 font-medium">
-            Full war room access granted. Official approval email dispatched.
+            Full war room access granted. Operations active.
           </p>
         </div>
 
-        {/* Rejected / Suspended Card */}
+        {/* Suspended Card */}
+        <div
+          onClick={() => setActiveTab('suspended')}
+          className={`p-5 rounded-2xl border transition-all cursor-pointer ${
+            activeTab === 'suspended'
+              ? 'bg-amber-100/80 border-amber-400 ring-2 ring-amber-500 shadow-xs'
+              : 'bg-white border-slate-200 hover:border-amber-300'
+          }`}
+        >
+          <div className="flex justify-between items-start">
+            <div className="space-y-1">
+              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                Suspended Candidates
+              </span>
+              <p className="text-3xl font-black text-amber-700">{suspendedCandidates.length}</p>
+            </div>
+            <div className="p-2.5 bg-amber-100 text-amber-800 rounded-xl">
+              <Ban className="w-5 h-5" />
+            </div>
+          </div>
+          <p className="text-[11px] text-slate-500 mt-2 font-medium">
+            Operations and team member logins blocked by SuperAdmin cascade.
+          </p>
+        </div>
+
+        {/* Rejected Card */}
         <div
           onClick={() => setActiveTab('rejected')}
           className={`p-5 rounded-2xl border transition-all cursor-pointer ${
@@ -645,7 +734,7 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
           <div className="flex justify-between items-start">
             <div className="space-y-1">
               <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                Rejected / Suspended
+                Rejected / Inactive
               </span>
               <p className="text-3xl font-black text-rose-600">{rejectedCandidates.length}</p>
             </div>
@@ -654,7 +743,7 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
             </div>
           </div>
           <p className="text-[11px] text-slate-500 mt-2 font-medium">
-            Candidate accounts with restricted or rejected credentials.
+            Candidate accounts with rejected onboarding registration.
           </p>
         </div>
       </div>
@@ -752,6 +841,20 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
             </button>
 
             <button
+              onClick={() => setActiveTab('suspended')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${
+                activeTab === 'suspended'
+                  ? 'bg-amber-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-200/60'
+              }`}
+            >
+              <span>Suspended</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${activeTab === 'suspended' ? 'bg-amber-800 text-white' : 'bg-slate-200 text-slate-700'}`}>
+                {suspendedCandidates.length}
+              </span>
+            </button>
+
+            <button
               onClick={() => setActiveTab('rejected')}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${
                 activeTab === 'rejected'
@@ -832,19 +935,24 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
                 ? 'No Pending Candidate Approvals'
                 : activeTab === 'approved'
                 ? 'No Approved Candidates Found'
+                : activeTab === 'suspended'
+                ? 'No Suspended Candidates Found'
                 : 'No Rejected Candidates'}
             </h3>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
               {activeTab === 'pending'
                 ? 'All candidate signups have been reviewed and verified by SuperAdmin. New submissions will appear here automatically.'
+                : activeTab === 'suspended'
+                ? 'No candidates are currently suspended under administrative governance.'
                 : 'Try adjusting your search query or state/party filters.'}
             </p>
           </div>
         ) : (
           <div className="divide-y divide-slate-100">
             {currentList.map((cand) => {
-              const isPending = cand.status === 'pending_approval';
-              const isApproved = cand.status === 'active';
+              const isPending = cand.status === 'pending_approval' || cand.status === 'pending';
+              const isApproved = cand.status === 'active' || cand.status === 'approved';
+              const isSuspended = cand.status === 'suspended' || cand.status === 'suspended_by_candidate';
               const isProcessing = processingId === cand.id;
               const isSelected = selectedCandidateIds.includes(cand.id);
 
@@ -856,6 +964,8 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
                       ? 'bg-indigo-50/50'
                       : isPending
                       ? 'bg-amber-50/20 hover:bg-amber-50/40'
+                      : isSuspended
+                      ? 'bg-amber-50/10 hover:bg-amber-50/30'
                       : 'hover:bg-slate-50/80'
                   }`}
                 >
@@ -896,6 +1006,12 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
                           <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-extrabold rounded-full flex items-center space-x-1">
                             <CheckCircle2 className="w-3 h-3 text-emerald-600" />
                             <span>Active & Verified</span>
+                          </span>
+                        )}
+                        {isSuspended && (
+                          <span className="px-2.5 py-0.5 bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold rounded-full flex items-center space-x-1">
+                            <Ban className="w-3 h-3 text-amber-700" />
+                            <span>Suspended by SuperAdmin</span>
                           </span>
                         )}
                         {cand.status === 'rejected' && (
@@ -968,7 +1084,7 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
                   </div>
 
                   {/* Right: Action Buttons */}
-                  <div className="flex items-center space-x-2 shrink-0 w-full lg:w-auto justify-end pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100">
+                  <div className="flex items-center space-x-2 shrink-0 w-full lg:w-auto justify-end pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100 flex-wrap gap-y-2">
                     <button
                       onClick={() => openInspectModal(cand)}
                       className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-colors flex items-center space-x-1 cursor-pointer"
@@ -1046,6 +1162,34 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
                           <Eye className="w-3.5 h-3.5 text-slate-500" />
                           <span>View Clearance</span>
                         </button>
+                        {isSuperAdmin && (
+                          <button
+                            onClick={() => {
+                              setShowSuspendModal(cand);
+                              setSuspendReason('');
+                            }}
+                            className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold text-xs rounded-xl transition-colors flex items-center space-x-1 cursor-pointer"
+                            title="Suspend Candidate and lock campaign portal & team operations"
+                          >
+                            <Ban className="w-3.5 h-3.5 text-amber-700" />
+                            <span>Suspend</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {isSuspended && (
+                      <div className="flex items-center space-x-2">
+                        {isSuperAdmin && (
+                          <button
+                            onClick={() => setShowReinstateModal(cand)}
+                            className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center space-x-1.5 cursor-pointer"
+                            title="Reinstate Candidate and restore campaign access"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Reinstate</span>
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1362,7 +1506,7 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
               >
                 Close
               </button>
-              {inspectCandidate.status === 'pending_approval' && (
+              {(inspectCandidate.status === 'pending_approval' || inspectCandidate.status === 'pending') && (
                 <>
                   <button
                     onClick={() => {
@@ -1385,6 +1529,150 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
                   </button>
                 </>
               )}
+              {isSuperAdmin && (inspectCandidate.status === 'active' || inspectCandidate.status === 'approved') && (
+                <button
+                  onClick={() => {
+                    setShowSuspendModal(inspectCandidate);
+                    setSuspendReason('');
+                  }}
+                  className="px-4 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold text-xs rounded-xl transition-colors flex items-center space-x-1 cursor-pointer"
+                >
+                  <Ban className="w-4 h-4 text-amber-700" />
+                  <span>Suspend Candidate</span>
+                </button>
+              )}
+              {isSuperAdmin && (inspectCandidate.status === 'suspended' || inspectCandidate.status === 'suspended_by_candidate') && (
+                <button
+                  onClick={() => {
+                    setShowReinstateModal(inspectCandidate);
+                  }}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center space-x-1.5 cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>Reinstate Candidate</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Suspend Candidate Modal */}
+      {showSuspendModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+              <div className="flex items-center space-x-2 text-amber-700 font-bold">
+                <Ban className="w-5 h-5 text-amber-600" />
+                <span>Suspend Candidate & Campaign</span>
+              </div>
+              <button
+                onClick={() => {
+                  setShowSuspendModal(null);
+                  setSuspendReason('');
+                }}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-2xl text-amber-900 space-y-1">
+                <p className="font-bold text-amber-950">Governance Cascade Notice:</p>
+                <p className="text-[11px] leading-relaxed">
+                  Suspending <strong>{showSuspendModal.name}</strong> will revoke active session tokens, block portal logins, and lock campaign operations for all associated Campaign Managers, Volunteers, and Booth Workers.
+                </p>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Suspension Reason (Required & Audited):
+                </label>
+                <textarea
+                  value={suspendReason}
+                  onChange={(e) => setSuspendReason(e.target.value)}
+                  placeholder="e.g. Electoral code violation, administrative investigation, compliance audit..."
+                  rows={3}
+                  className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:ring-2 focus:ring-amber-500 focus:outline-hidden font-medium"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end space-x-2 pt-2 border-t border-slate-100">
+              <button
+                onClick={() => {
+                  setShowSuspendModal(null);
+                  setSuspendReason('');
+                }}
+                disabled={suspendingLoading}
+                className="px-4 py-2 bg-slate-100 text-slate-700 font-bold text-xs rounded-xl hover:bg-slate-200 cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirmSuspend}
+                disabled={suspendingLoading || !suspendReason.trim()}
+                className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl shadow-xs flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {suspendingLoading ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Ban className="w-3.5 h-3.5" />
+                )}
+                <span>Confirm Suspension</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reinstate Candidate Modal */}
+      {showReinstateModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+              <div className="flex items-center space-x-2 text-emerald-700 font-bold">
+                <RotateCcw className="w-5 h-5 text-emerald-600" />
+                <span>Reinstate Candidate</span>
+              </div>
+              <button
+                onClick={() => setShowReinstateModal(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-900 space-y-1">
+                <p className="font-bold text-emerald-950">Restore Campaign Operations:</p>
+                <p className="text-[11px] leading-relaxed">
+                  Reinstating <strong>{showReinstateModal.name}</strong> will restore candidate portal access, re-enable campaign team workflows, and unlock authorized campaign APIs.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex justify-end space-x-2 pt-2 border-t border-slate-100">
+              <button
+                onClick={() => setShowReinstateModal(null)}
+                disabled={reinstatingLoading}
+                className="px-4 py-2 bg-slate-100 text-slate-700 font-bold text-xs rounded-xl hover:bg-slate-200 cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirmReinstate}
+                disabled={reinstatingLoading}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {reinstatingLoading ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                )}
+                <span>Confirm Reinstatement</span>
+              </button>
             </div>
           </div>
         </div>

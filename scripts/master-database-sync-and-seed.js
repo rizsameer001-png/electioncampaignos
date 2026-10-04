@@ -1012,6 +1012,11 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
       ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS kyc_status VARCHAR(50) DEFAULT 'verified';
       ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT true;
       ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS candidate_id VARCHAR(100);
+      ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS role VARCHAR(100) DEFAULT 'volunteer';
+      ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS designation VARCHAR(150);
+      ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS region VARCHAR(150);
+      ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS tasks_completed INTEGER DEFAULT 0;
+      ALTER TABLE volunteers ADD COLUMN IF NOT EXISTS attendance_rate INTEGER DEFAULT 0;
 
       CREATE TABLE IF NOT EXISTS projects (
         id SERIAL PRIMARY KEY,
@@ -1373,6 +1378,22 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
       ALTER TABLE campaign_manager_assignments ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'active';
       ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT true;
       ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS candidate_id VARCHAR(100);
+      ALTER TABLE scoped_team_members ALTER COLUMN candidate_id DROP NOT NULL;
+      ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS assignment_id VARCHAR(100);
+      ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS manager_id VARCHAR(100);
+      ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS tasks_completed INTEGER DEFAULT 0;
+      ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS booths_count INTEGER DEFAULT 0;
+      ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS assigned_area VARCHAR(255);
+      ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS campaign_id VARCHAR(255);
+      ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS designation VARCHAR(255);
+      ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS scope_level VARCHAR(100);
+      ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS assigned_ward VARCHAR(255);
+      ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS assigned_booths JSONB DEFAULT '[]'::jsonb;
+      ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS wards_count INTEGER DEFAULT 0;
+      ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS permissions JSONB DEFAULT '[]'::jsonb;
+      ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS metrics JSONB DEFAULT '{}'::jsonb;
+      ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS assigned_by JSONB DEFAULT '{}'::jsonb;
+      ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
 
       CREATE TABLE IF NOT EXISTS scoped_tasks (
         id VARCHAR(100) PRIMARY KEY,
@@ -2122,11 +2143,11 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
         )
         ON CONFLICT (id) DO NOTHING;
 
-        INSERT INTO scoped_team_members (id, assignment_id, manager_id, name, role, phone, email, assigned_area, booths_count, status, tasks_completed)
+        INSERT INTO scoped_team_members (id, candidate_id, assignment_id, manager_id, name, role, phone, email, assigned_area, booths_count, status, tasks_completed)
         VALUES
-        ('tm-01', 'asg-ls-01', 'cm-rahul-kumar', 'Aarav Kumar', 'Ward Operations Lead', '+91 98111 00001', 'aarav.k@volunteers.in', 'Ward 141 (Kasturba Nagar)', 12, 'active', 28),
-        ('tm-02', 'asg-ls-01', 'cm-rahul-kumar', 'Meera Joshi', 'Booth Network Director', '+91 98111 00002', 'meera.j@volunteers.in', 'Ward 142 (Aliganj)', 11, 'active', 32),
-        ('tm-03', 'asg-ac-01', 'cm-priya-sharma', 'Rajesh Patel', 'Voter Outreach Incharge', '+91 98222 00001', 'rajesh.p@volunteers.in', 'Ward 12 (Nadesar)', 8, 'active', 45)
+        ('tm-01', 'cand-001', 'asg-ls-01', 'cm-rahul-kumar', 'Aarav Kumar', 'Ward Operations Lead', '+91 98111 00001', 'aarav.k@volunteers.in', 'Ward 141 (Kasturba Nagar)', 12, 'active', 28),
+        ('tm-02', 'cand-001', 'asg-ls-01', 'cm-rahul-kumar', 'Meera Joshi', 'Booth Network Director', '+91 98111 00002', 'meera.j@volunteers.in', 'Ward 142 (Aliganj)', 11, 'active', 32),
+        ('tm-03', 'cand-002', 'asg-ac-01', 'cm-priya-sharma', 'Rajesh Patel', 'Voter Outreach Incharge', '+91 98222 00001', 'rajesh.p@volunteers.in', 'Ward 12 (Nadesar)', 8, 'active', 45)
         ON CONFLICT (id) DO NOTHING;
 
         INSERT INTO scoped_tasks (id, assignment_id, manager_id, title, description, assigned_to, assigned_role, priority, status, progress_pct, total_doors, completed_doors, target_booths)
@@ -2275,41 +2296,52 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
         CREATE INDEX IF NOT EXISTS idx_user_manual_published ON user_manual_sections (is_published);
       `);
 
-      const manualCheck = await client.query(`SELECT COUNT(*)::int AS count FROM user_manual_sections`);
-      if ((manualCheck.rows?.[0]?.count || 0) === 0) {
-        const { CANONICAL_MANUAL_SECTIONS } = await import('../src/server/userManualRoutes.js');
-        for (const item of CANONICAL_MANUAL_SECTIONS) {
-          await client.query(`
-            INSERT INTO user_manual_sections (
-              id, slug, category, title, short_description,
-              roles, steps, tips, important_notes, warnings,
-              image_url, related_modules, order_index, is_published,
-              created_by, updated_by
-            ) VALUES (
-              $1, $2, $3, $4, $5,
-              $6, $7, $8, $9, $10,
-              $11, $12, $13, $14,
-              'system_seed', 'system_seed'
-            ) ON CONFLICT (id) DO NOTHING
-          `, [
-            item.id,
-            item.slug,
-            item.category,
-            item.title,
-            item.short_description,
-            JSON.stringify(item.roles),
-            JSON.stringify(item.steps),
-            JSON.stringify(item.tips),
-            JSON.stringify(item.important_notes),
-            JSON.stringify(item.warnings),
-            item.image_url,
-            JSON.stringify(item.related_modules),
-            item.order_index,
-            item.is_published
-          ]);
-        }
-        console.log('✅ [DB SYNC] Initialized user_manual_sections with canonical operational guides.');
+      const { CANONICAL_MANUAL_SECTIONS } = await import('../src/server/userManualRoutes.js');
+      for (const item of CANONICAL_MANUAL_SECTIONS) {
+        await client.query(`
+          INSERT INTO user_manual_sections (
+            id, slug, category, title, short_description,
+            roles, steps, tips, important_notes, warnings,
+            image_url, related_modules, order_index, is_published,
+            created_by, updated_by
+          ) VALUES (
+            $1, $2, $3, $4, $5,
+            $6, $7, $8, $9, $10,
+            $11, $12, $13, $14,
+            'system_seed', 'system_seed'
+          ) ON CONFLICT (id) DO UPDATE SET
+            title = EXCLUDED.title,
+            slug = EXCLUDED.slug,
+            category = EXCLUDED.category,
+            short_description = EXCLUDED.short_description,
+            roles = EXCLUDED.roles,
+            steps = EXCLUDED.steps,
+            tips = EXCLUDED.tips,
+            important_notes = EXCLUDED.important_notes,
+            warnings = EXCLUDED.warnings,
+            image_url = EXCLUDED.image_url,
+            related_modules = EXCLUDED.related_modules,
+            order_index = EXCLUDED.order_index,
+            is_published = EXCLUDED.is_published,
+            updated_at = CURRENT_TIMESTAMP
+        `, [
+          item.id,
+          item.slug,
+          item.category,
+          item.title,
+          item.short_description,
+          JSON.stringify(item.roles),
+          JSON.stringify(item.steps),
+          JSON.stringify(item.tips),
+          JSON.stringify(item.important_notes),
+          JSON.stringify(item.warnings),
+          item.image_url,
+          JSON.stringify(item.related_modules),
+          item.order_index,
+          item.is_published
+        ]);
       }
+      console.log('✅ [DB SYNC] Initialized and synced user_manual_sections with canonical operational guides.');
     } catch (manualErr) {
       console.warn('⚠️ [DB SYNC] User manual sync note:', manualErr.message);
     }

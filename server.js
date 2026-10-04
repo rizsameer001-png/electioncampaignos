@@ -40,6 +40,7 @@ import { registerUserManualRoutes } from './src/server/userManualRoutes.js';
 import { registerVolunteerDashboardRoutes } from './src/server/volunteerDashboardRoutes.js';
 import { syncAuthoritativeVolunteer } from './src/server/volunteerHierarchyAuthority.js';
 import { BackgroundJobManager } from './src/server/backgroundJobs.js';
+import { suspendCandidateCascade, reactivateCandidateCascade } from './src/server/candidateSuspensionService.js';
 
 // Hybrid Safe __dirname & __filename resolution (supports both ESM and CJS bundling via esbuild --format=cjs)
 const getModuleDirname = (importMetaUrl) => {
@@ -71,7 +72,8 @@ async function startServer() {
   const app = express();
   const PORT = 3000;
 
-  app.use(express.json({ limit: '10mb' }));
+  app.use(express.json({ limit: '100mb' }));
+  app.use(express.urlencoded({ limit: '100mb', extended: true }));
 
   // In-memory dispatch audit logs for Candidate Registration & Approval notifications
   const serverEmailLogs = [
@@ -9552,6 +9554,29 @@ Respond strictly in JSON matching:
   app.post('/api/users', async (req, res) => {
     try {
       const { id, name, email, phone, role, status, constituency, state, assignedCandidateId, assignedCandidateName, aiTokensUsed, loginHistory } = req.body;
+      const userRole = role || 'admin';
+      const caller = req.user;
+
+      if (!caller || caller.role === 'public') {
+        return res.status(401).json({
+          success: false,
+          error: 'Unauthorized: Authentication required to manage user accounts.',
+          code: 'AUTH_REQUIRED'
+        });
+      }
+
+      // Original Requirement: Campaign Admin is an internal administrative role managed by Super Admin.
+      // Super Admin may create/manage Campaign Admin. Candidate/Campaign Manager cannot create Campaign Admin.
+      if (userRole === 'admin' || userRole === 'super_admin') {
+        if (!isSuperAdmin(caller)) {
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Only Super Admin HQ can create or assign Campaign Admin (admin) or Super Admin roles.',
+            code: 'SUPERADMIN_REQUIRED_FOR_ADMIN_ROLE'
+          });
+        }
+      }
+
       if (!name || !email) {
         return res.status(400).json({ success: false, error: 'Name and email are required.' });
       }
@@ -9587,7 +9612,6 @@ Respond strictly in JSON matching:
       const userPassword = (req.body.password || req.body.pwd || 'Password@123').trim();
       const passwordHash = bcrypt.hashSync(userPassword, 10);
       const userCode = id || `usr_${role === 'candidate' ? 'cand_' : 'adm_'}${Date.now()}`;
-      const userRole = role || 'admin';
       const userStatus = status || (userRole === 'candidate' ? 'pending_approval' : 'active');
       const userPhone = cleanPhone;
       const userConstituency = constituency || 'System Wide';
@@ -9826,6 +9850,26 @@ Respond strictly in JSON matching:
     try {
       const targetId = req.params.id;
       const { name, email, phone, role, status, constituency, state, assignedCandidateId, assignedCandidateName, aiTokensUsed } = req.body;
+      const caller = req.user;
+
+      if (!caller || caller.role === 'public') {
+        return res.status(401).json({
+          success: false,
+          error: 'Unauthorized: Authentication required to update user accounts.',
+          code: 'AUTH_REQUIRED'
+        });
+      }
+
+      // Original Requirement: Only SuperAdmin can promote or assign admin/super_admin roles
+      if (role && (role === 'admin' || role === 'super_admin')) {
+        if (!isSuperAdmin(caller)) {
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Only Super Admin HQ can promote or assign Campaign Admin or Super Admin roles.',
+            code: 'SUPERADMIN_REQUIRED_FOR_ADMIN_ROLE'
+          });
+        }
+      }
       const party = req.body.party || req.body.party_name || req.body.partyName || req.body.party_affiliation;
       const symbolName = req.body.symbolName || req.body.symbol_name || req.body.symbol || req.body.independentSymbolName;
       const symbolUrl = req.body.symbolUrl || req.body.symbol_url || req.body.symbolLogo || req.body.independentSymbolLogo;
@@ -9926,44 +9970,61 @@ Respond strictly in JSON matching:
         }
         const saved = dbRes.rows[0];
 
-        // If user is candidate, synchronize status with candidates table
+        // If user is candidate, synchronize status with candidates table and execute cascade if needed
         if (saved.role === 'candidate') {
           try {
-            const isApproved = saved.status === 'active' || saved.status === 'approved';
-            const isRejected = saved.status === 'rejected';
-            const candApprovalStatus = isApproved ? 'approved' : (isRejected ? 'rejected' : 'pending');
-            const candProfileStatus = isApproved ? 'active' : (isRejected ? 'rejected' : 'pending_approval');
-
-            await pool.query(
-              `UPDATE candidates 
-               SET approval_status = $1, profile_status = $2,
-                   party_name = COALESCE($5, party_name),
-                   symbol_name = COALESCE($6, symbol_name),
-                   symbol_url = COALESCE($7, symbol_url),
-                   is_independent = COALESCE($8, is_independent),
-                   updated_at = CURRENT_TIMESTAMP 
-               WHERE user_id = $3 OR candidate_code = $3 OR id = $3 OR LOWER(candidate_name) = LOWER($4);`,
-              [
-                candApprovalStatus, candProfileStatus, saved.user_code || String(saved.id), saved.name,
-                saved.party_affiliation, saved.symbol_name, saved.symbol_url, saved.is_independent
-              ]
-            );
-
-            await pool.query(
-              `UPDATE candidate_profiles 
-               SET party = COALESCE($3, party),
-                   symbol_name = COALESCE($4, symbol_name),
-                   symbol_url = COALESCE($5, symbol_url),
-                   party_symbol_url = COALESCE($5, party_symbol_url),
-                   is_independent = COALESCE($6, is_independent),
-                   updated_at = CURRENT_TIMESTAMP 
-               WHERE user_id = $1 OR id = $1 OR id = $2;`,
-              [
+            if (status === 'suspended') {
+              await suspendCandidateCascade(
+                pool,
                 saved.user_code || String(saved.id),
-                `cand-${saved.user_code || saved.id}`,
-                saved.party_affiliation, saved.symbol_name, saved.symbol_url, saved.is_independent
-              ]
-            );
+                caller.email || caller.name || 'super_admin',
+                req.body.reason || 'Suspended by SuperAdmin HQ',
+                req.ip || req.headers['x-forwarded-for'] || '127.0.0.1'
+              );
+            } else if (status === 'active' || status === 'approved') {
+              await reactivateCandidateCascade(
+                pool,
+                saved.user_code || String(saved.id),
+                caller.email || caller.name || 'super_admin',
+                req.ip || req.headers['x-forwarded-for'] || '127.0.0.1'
+              );
+            } else {
+              const isApproved = saved.status === 'active' || saved.status === 'approved';
+              const isRejected = saved.status === 'rejected';
+              const candApprovalStatus = isApproved ? 'approved' : (isRejected ? 'rejected' : 'pending');
+              const candProfileStatus = isApproved ? 'active' : (isRejected ? 'rejected' : 'pending_approval');
+
+              await pool.query(
+                `UPDATE candidates 
+                 SET approval_status = $1, profile_status = $2,
+                     party_name = COALESCE($5, party_name),
+                     symbol_name = COALESCE($6, symbol_name),
+                     symbol_url = COALESCE($7, symbol_url),
+                     is_independent = COALESCE($8, is_independent),
+                     updated_at = CURRENT_TIMESTAMP 
+                 WHERE user_id = $3 OR candidate_code = $3 OR id = $3 OR LOWER(candidate_name) = LOWER($4);`,
+                [
+                  candApprovalStatus, candProfileStatus, saved.user_code || String(saved.id), saved.name,
+                  saved.party_affiliation, saved.symbol_name, saved.symbol_url, saved.is_independent
+                ]
+              );
+
+              await pool.query(
+                `UPDATE candidate_profiles 
+                 SET party = COALESCE($3, party),
+                     symbol_name = COALESCE($4, symbol_name),
+                     symbol_url = COALESCE($5, symbol_url),
+                     party_symbol_url = COALESCE($5, party_symbol_url),
+                     is_independent = COALESCE($6, is_independent),
+                     updated_at = CURRENT_TIMESTAMP 
+                 WHERE user_id = $1 OR id = $1 OR id = $2;`,
+                [
+                  saved.user_code || String(saved.id),
+                  `cand-${saved.user_code || saved.id}`,
+                  saved.party_affiliation, saved.symbol_name, saved.symbol_url, saved.is_independent
+                ]
+              );
+            }
           } catch (cSyncErr) {
             console.warn('Candidate sync update warning in PUT /api/users:', cSyncErr.message);
           }
@@ -10082,6 +10143,80 @@ Respond strictly in JSON matching:
   app.post('/api/candidates/:id/symbol', handleUpdateCandidateSymbol);
   app.post('/api/diagnostics/update-candidate-symbol', handleUpdateCandidateSymbol);
 
+  // POST /api/candidates/:id/suspend - SuperAdmin explicitly suspend candidate & cascade to team
+  app.post('/api/candidates/:id/suspend', requireAuth, async (req, res) => {
+    try {
+      if (!isSuperAdmin(req.user)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Only Super Administrator can suspend Candidate campaigns.',
+          code: 'SUPERADMIN_REQUIRED'
+        });
+      }
+
+      const candidateId = req.params.id;
+      const { reason } = req.body || {};
+      const pool = getDbPool();
+      if (!pool) {
+        return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+      }
+
+      const result = await suspendCandidateCascade(
+        pool,
+        candidateId,
+        req.user.email || req.user.name || 'super_admin',
+        reason || 'Suspended by SuperAdmin HQ',
+        req.ip || req.headers['x-forwarded-for'] || '127.0.0.1'
+      );
+
+      res.json({
+        success: true,
+        message: result.message,
+        candidate: result.candidate,
+        affectedCounts: result.affectedCounts
+      });
+    } catch (err) {
+      console.error('[API Candidate Suspend] Error:', err);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/candidates/:id/reactivate - SuperAdmin explicitly reactivate candidate & cascade to team
+  app.post('/api/candidates/:id/reactivate', requireAuth, async (req, res) => {
+    try {
+      if (!isSuperAdmin(req.user)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Only Super Administrator can reactivate Candidate campaigns.',
+          code: 'SUPERADMIN_REQUIRED'
+        });
+      }
+
+      const candidateId = req.params.id;
+      const pool = getDbPool();
+      if (!pool) {
+        return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+      }
+
+      const result = await reactivateCandidateCascade(
+        pool,
+        candidateId,
+        req.user.email || req.user.name || 'super_admin',
+        req.ip || req.headers['x-forwarded-for'] || '127.0.0.1'
+      );
+
+      res.json({
+        success: true,
+        message: result.message,
+        candidate: result.candidate,
+        restoredCounts: result.restoredCounts
+      });
+    } catch (err) {
+      console.error('[API Candidate Reactivate] Error:', err);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   // DELETE /api/users/scale - Clear scale benchmark records
   app.delete('/api/users/scale', async (req, res) => {
     try {
@@ -10099,6 +10234,15 @@ Respond strictly in JSON matching:
   // DELETE /api/users/:id - Delete a user
   app.delete('/api/users/:id', async (req, res) => {
     try {
+      const caller = req.user;
+      if (!caller || !isSuperAdmin(caller)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Only Super Admin HQ can delete user accounts from the central directory.',
+          code: 'SUPERADMIN_REQUIRED'
+        });
+      }
+
       const targetId = req.params.id;
       const pool = getDbPool();
       if (pool) {
@@ -10114,9 +10258,27 @@ Respond strictly in JSON matching:
   // POST /api/users/bulk - Bulk import users in chunked queries
   app.post('/api/users/bulk', async (req, res) => {
     try {
+      const caller = req.user;
+      if (!caller || caller.role === 'public') {
+        return res.status(401).json({
+          success: false,
+          error: 'Unauthorized: Authentication required for bulk user import.',
+          code: 'AUTH_REQUIRED'
+        });
+      }
+
       const { items } = req.body;
       if (!items || !Array.isArray(items) || items.length === 0) {
         return res.status(400).json({ success: false, error: 'Invalid or empty bulk items payload' });
+      }
+
+      const hasAdminOrSuper = items.some(item => item && (item.role === 'admin' || item.role === 'super_admin'));
+      if (hasAdminOrSuper && !isSuperAdmin(caller)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Only Super Admin HQ can bulk create or import Campaign Admin or Super Admin accounts.',
+          code: 'SUPERADMIN_REQUIRED_FOR_ADMIN_ROLE'
+        });
       }
 
       const pool = getDbPool();

@@ -132,6 +132,7 @@ async function migrateOperationalSchema() {
       ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS wards_count INTEGER DEFAULT 0;
       ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS permissions JSONB DEFAULT '[]'::jsonb;
       ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS metrics JSONB DEFAULT '{}'::jsonb;
+      ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS tasks_completed INTEGER DEFAULT 0;
       ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS assigned_by JSONB DEFAULT '{}'::jsonb;
       ALTER TABLE scoped_team_members ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
 

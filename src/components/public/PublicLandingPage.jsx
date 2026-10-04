@@ -14,6 +14,7 @@ import { AdvisersSection } from './AdvisersSection.jsx';
 import { MediaPartnersSection } from './MediaPartnersSection.jsx';
 import { TestimonialsSection } from './TestimonialsSection.jsx';
 import { fetchVotersPaginated } from '../../services/voterService.js';
+import VoterSlipModal from '../voters/VoterSlipModal.jsx';
 import {
   getStoredBlogs,
   fetchBlogsApi,
@@ -474,6 +475,7 @@ export const PublicLandingPage = ({
   const [assemblyFilter, setAssemblyFilter] = useState('All');
   const [isSearchingBooth, setIsSearchingBooth] = useState(false);
   const [searchResult, setSearchResult] = useState(null);
+  const [selectedSlipVoter, setSelectedSlipVoter] = useState(null);
   const [issueSubmitted, setIssueSubmitted] = useState(false);
   const [isSubmittingGrievance, setIsSubmittingGrievance] = useState(false);
   const [submittedReceipt, setSubmittedReceipt] = useState(null);
@@ -492,6 +494,8 @@ export const PublicLandingPage = ({
     severity: 'Medium'
   });
 
+  const [dynamicAssemblies, setDynamicAssemblies] = useState(['All']);
+
   useEffect(() => {
     const syncSetting = () => {
       const saved = localStorage.getItem('campaign_os_allow_booth_search');
@@ -508,14 +512,26 @@ export const PublicLandingPage = ({
       })
       .catch(() => {});
 
+    // Fetch dynamic Assembly options from PostgreSQL
+    fetch('/api/electoral/citizen-booth-locator/filters')
+      .then((res) => res.json())
+      .then((json) => {
+        if (json.success && json.data && json.data.assemblies) {
+          setDynamicAssemblies(json.data.assemblies);
+        }
+      })
+      .catch(() => {});
+
     window.addEventListener('campaign_os_settings_updated', syncSetting);
     return () => window.removeEventListener('campaign_os_settings_updated', syncSetting);
   }, []);
 
   const handleVoterSearch = async (e) => {
     e.preventDefault();
-    const query = (epicNoQuery.trim() || voterQuery.trim());
-    if (!query) {
+    const cleanName = voterQuery.trim();
+    const cleanEpic = epicNoQuery.trim();
+
+    if (!cleanName && !cleanEpic) {
       alert('Please enter either Voter Name or EPIC Card No. to search.');
       return;
     }
@@ -523,30 +539,39 @@ export const PublicLandingPage = ({
     setIsSearchingBooth(true);
 
     try {
-      const paginated = await fetchVotersPaginated({
-        search: query,
-        limit: 10,
-        assembly: assemblyFilter !== 'All' ? assemblyFilter : ''
-      });
+      const params = new URLSearchParams();
+      if (cleanName) params.append('name', cleanName);
+      if (cleanEpic) params.append('epic', cleanEpic);
+      if (assemblyFilter !== 'All') params.append('assembly', assemblyFilter);
 
-      const matches = paginated?.voters || [];
-
-      if (matches.length > 0) {
-        setSearchResult({
-          found: true,
-          matches: matches.map(m => ({
-            name: m.name || 'Elector',
-            epicNo: m.epic_No || m.epic_card_no || m.id || '',
-            boothNo: m.booth_name || (m.booth_number ? `Booth #${m.booth_number}` : m.booth_id || 'Assigned Polling Station'),
-            constituency: m.assembly_name || m.ac_name || m.pc_name || m.constituency_name || '',
-            ward: m.ward_name || m.ward || '',
-            serialNo: m.id ? String(m.id).replace('VTR-', '') : '',
-            status: m.voter_status || m.status_tag || 'Active Registered Elector',
-            pollingStationAddress: m.locality || m.booth_name || 'Designated Polling Station',
-            googleMapsUrl: m.locality ? `https://maps.google.com/?q=${encodeURIComponent(m.locality)}` : '',
-            genderAge: `${m.gender || 'Elector'}${m.age ? ` • Age ${m.age}` : ''}`
-          }))
-        });
+      const res = await fetch(`/api/electoral/citizen-booth-locator?${params.toString()}`);
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success && json.data && json.data.matches && json.data.matches.length > 0) {
+          setSearchResult({
+            found: true,
+            matches: json.data.matches.map(m => ({
+              voterId: m.voter.id,
+              name: m.voter.name,
+              epicNo: m.voter.epicNo,
+              boothNo: m.booth.name,
+              constituency: `${m.ac.name} (${m.pc.name})`,
+              ward: m.ward.name,
+              serialNo: m.voter.id,
+              status: 'Active Registered Elector',
+              pollingStationAddress: m.booth.buildingName || m.voter.address,
+              googleMapsUrl: `https://maps.google.com/?q=${encodeURIComponent(`${m.booth.buildingName}, ${m.ac.name}`)}`,
+              genderAge: `${m.voter.gender || 'Elector'}${m.voter.age ? ` • Age ${m.voter.age}` : ''}`,
+              hierarchyPath: m.hierarchyPath,
+              resolvedChain: m.resolvedChain
+            }))
+          });
+        } else {
+          setSearchResult({
+            found: false,
+            searchQuery: voterQuery || epicNoQuery
+          });
+        }
       } else {
         setSearchResult({
           found: false,
@@ -1874,10 +1899,11 @@ export const PublicLandingPage = ({
                           onChange={(e) => setAssemblyFilter(e.target.value)}
                           className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:ring-2 focus:ring-emerald-500 outline-hidden"
                         >
-                          <option value="All">All Constituencies (Varanasi / State)</option>
-                          <option value="Varanasi Cantt Assembly 388">Varanasi Cantt Assembly 388</option>
-                          <option value="Varanasi South Assembly 389">Varanasi South Assembly 389</option>
-                          <option value="Varanasi North Assembly 387">Varanasi North Assembly 387</option>
+                          {dynamicAssemblies.map((acOpt, idx) => (
+                            <option key={idx} value={acOpt}>
+                              {acOpt === 'All' ? 'All Assembly Constituencies (Universal Scope)' : acOpt}
+                            </option>
+                          ))}
                         </select>
                       </div>
 
@@ -1906,9 +1932,24 @@ export const PublicLandingPage = ({
                                   <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                                   <span>ECI Elector Record</span>
                                 </span>
-                                <span className="px-2 py-0.5 bg-emerald-200 text-emerald-900 rounded font-mono font-black text-[10px]">
-                                  {resItem.epicNo}
-                                </span>
+                                <div className="flex items-center space-x-2">
+                                  <span className="px-2 py-0.5 bg-emerald-200 text-emerald-900 rounded font-mono font-black text-[10px]">
+                                    {resItem.epicNo}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedSlipVoter({
+                                        voterId: resItem.voterId || resItem.serialNo,
+                                        epicNo: resItem.epicNo
+                                      });
+                                    }}
+                                    className="px-2.5 py-1 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold rounded text-[10px] flex items-center space-x-1 cursor-pointer"
+                                  >
+                                    <Download className="w-3 h-3 text-emerald-300" />
+                                    <span>Get Voter Slip</span>
+                                  </button>
+                                </div>
                               </div>
 
                               <div className="grid grid-cols-2 gap-2 text-[11px]">
@@ -1917,6 +1958,13 @@ export const PublicLandingPage = ({
                                 <div><span className="text-slate-500 block">Constituency:</span> <strong className="text-slate-900 font-bold">{resItem.constituency}</strong></div>
                                 <div><span className="text-slate-500 block">Ward & Serial No:</span> <strong className="text-slate-900 font-bold">{resItem.ward} (#Serial {resItem.serialNo})</strong></div>
                               </div>
+
+                              {resItem.hierarchyPath && (
+                                <div className="p-2 bg-emerald-100/60 rounded-xl border border-emerald-200 text-[10px] text-emerald-950 font-medium">
+                                  <span className="font-extrabold block text-[9px] uppercase tracking-wider text-emerald-900">Resolved Electoral Hierarchy (Voter → India):</span>
+                                  <span className="font-mono text-emerald-900 font-bold mt-0.5 block">{resItem.hierarchyPath}</span>
+                                </div>
+                              )}
 
                               <div className="p-2.5 bg-white rounded-xl border border-emerald-200 space-y-1">
                                 <span className="text-emerald-900 font-extrabold flex items-center space-x-1 text-[11px]">
@@ -1940,12 +1988,15 @@ export const PublicLandingPage = ({
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    alert(`Downloading ECI Digital Voter Slip for ${resItem.name} (EPIC: ${resItem.epicNo})`);
+                                    setSelectedSlipVoter({
+                                      voterId: resItem.voterId || resItem.serialNo,
+                                      epicNo: resItem.epicNo
+                                    });
                                   }}
                                   className="px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg text-[11px] flex items-center justify-center space-x-1 cursor-pointer"
                                 >
-                                  <Download className="w-3 h-3" />
-                                  <span>Voter Slip</span>
+                                  <Download className="w-3 h-3 text-emerald-400" />
+                                  <span>Get Voter Slip</span>
                                 </button>
                               </div>
                             </div>
@@ -3010,6 +3061,15 @@ export const PublicLandingPage = ({
 
           </div>
         </div>
+      )}
+
+      {/* Voter Slip Modal */}
+      {selectedSlipVoter && (
+        <VoterSlipModal
+          voterId={selectedSlipVoter.voterId}
+          epicNo={selectedSlipVoter.epicNo}
+          onClose={() => setSelectedSlipVoter(null)}
+        />
       )}
 
     </div>

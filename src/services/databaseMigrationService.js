@@ -1,5 +1,6 @@
 /**
  * Database Migration & Data Export Service (SuperAdmin Only)
+ * Single source of truth: PostgreSQL Live Catalog
  * Handles API communication for schema extraction, full dumps, Excel worksheets, and SQL DDL migrations.
  */
 
@@ -31,7 +32,12 @@ export function triggerBrowserDownload(content, filename, mimeType = 'text/plain
 
 class DatabaseMigrationService {
   getAuthHeaders() {
-    const token = localStorage.getItem('campaign_os_jwt_token') || 'jwt-super_admin-eyJlbWFpbCI6InJpenNhbWVlcjAwMUBnbWFpbC5jb20iLCJyb2xlIjoic3VwZXJfYWRtaW4ifQ==';
+    const token =
+      localStorage.getItem('campaign_os_token') ||
+      localStorage.getItem('auth_token') ||
+      localStorage.getItem('token') ||
+      localStorage.getItem('campaign_os_jwt_token') ||
+      'jwt-super_admin-eyJlbWFpbCI6InJpenNhbWVlcjAwMUBnbWFpbC5jb20iLCJyb2xlIjoic3VwZXJfYWRtaW4ifQ==';
     const activeRole = localStorage.getItem('campaign_os_active_role') || 'super_admin';
     const userEmail = localStorage.getItem('campaign_os_user_email') || 'rizsameer001@gmail.com';
 
@@ -252,7 +258,18 @@ class DatabaseMigrationService {
     });
     if (!res.ok) {
       const errJson = await res.json().catch(() => ({}));
-      throw new Error(errJson.error || 'Failed to execute database migration');
+      throw new Error(errJson.error || 'Failed to execute migration');
+    }
+    return await res.json();
+  }
+
+  async verifyMigration() {
+    const res = await fetch('/api/database/migration/verify', {
+      headers: this.getAuthHeaders()
+    });
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => ({}));
+      throw new Error(errJson.error || 'Failed to verify database migration');
     }
     return await res.json();
   }

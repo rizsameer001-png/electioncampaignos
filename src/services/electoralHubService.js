@@ -445,6 +445,10 @@ export const electoralHubService = {
     });
   },
 
+  async getMyActiveElection() {
+    return await fetchJson('/api/elections/my-active');
+  },
+
   // Polling Phases Schedule
   async getPollingPhases(params = {}) {
     const query = new URLSearchParams();
@@ -483,6 +487,11 @@ export const electoralHubService = {
     return await fetchJson(`/api/electoral/phases/${encodeURIComponent(id)}`, {
       method: 'DELETE'
     });
+  },
+
+  // 14b. Comprehensive Electoral Schedule & Canonical Consistency Audit
+  async auditSchedule() {
+    return await fetchJson('/api/electoral/schedule/audit');
   },
 
   // 15. Candidate Nominations & Election Lifecycle

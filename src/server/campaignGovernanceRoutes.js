@@ -11,11 +11,12 @@
  */
 
 import { Router } from 'express';
-import { requireAuth, isSuperAdmin, isOwnCandidate, isOwnConstituency, isOwnCampaign, isCandidateCampaign } from './authMiddleware.js';
+import { requireAuth, isSuperAdmin, isOwnCandidate, isOwnConstituency, isOwnCampaign, isCandidateCampaign, logSecurityAudit } from './authMiddleware.js';
 import { realtimeHub, EVENT_TYPES } from './realtimeHub.js';
 import { deriveServerTierAndRole, lookupDesignation, fetchDesignationsFromDb, CANONICAL_DESIGNATIONS, initializeDesignationsTable } from './cadreDesignationMaster.js';
 import { auditVolunteerBatchImport } from './database_monitor.js';
 import { syncAuthoritativeVolunteer } from './volunteerHierarchyAuthority.js';
+import { suspendCandidateCascade, reactivateCandidateCascade } from './candidateSuspensionService.js';
 
 export function registerCampaignGovernanceRoutes(app, pool) {
   initializeDesignationsTable(pool).catch(console.warn);
@@ -621,6 +622,19 @@ export function registerCampaignGovernanceRoutes(app, pool) {
   // POST /api/campaign-managers
   app.post('/api/campaign-managers', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+      const isCand = user.role === 'candidate';
+      const isAdmin = user.role === 'admin' || user.role === 'party_admin';
+
+      if (!isSuper && !isCand && !isAdmin) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Only Super Admin, Candidate, or authorized Campaign Admin can create Campaign Managers.',
+          code: 'FORBIDDEN_CREATE_CM'
+        });
+      }
+
       const { id, name, email, phone, avatar, primaryDesignation, status } = req.body;
       const managerId = id || `cm-${Date.now()}`;
       await safeQuery(
@@ -1329,6 +1343,35 @@ export function registerCampaignGovernanceRoutes(app, pool) {
     }
   });
 
+  // Authoritative party & constituency resolution helpers
+  function resolvePartyName(partyInput) {
+    if (!partyInput) return 'Indian National Congress';
+    const str = String(partyInput).trim();
+    const lower = str.toLowerCase();
+    if (str === '1' || lower === 'bjp' || lower.includes('bharatiya janata')) return 'Bharatiya Janata Party';
+    if (str === '2' || lower === 'inc' || lower.includes('congress') || lower === 'indian national congress') return 'Indian National Congress';
+    if (str === '3' || lower === 'aap' || lower.includes('aam aadmi')) return 'Aam Aadmi Party';
+    if (str === '4' || lower === 'sp' || lower.includes('samajwadi')) return 'Samajwadi Party';
+    if (str === '5' || lower === 'bsp' || lower.includes('bahujan')) return 'Bahujan Samaj Party';
+    if (str === '6' || lower === 'ind' || lower.includes('independent')) return 'Independent Contenders & Alliances';
+    return str;
+  }
+
+  function resolveConstituencyName(constInput) {
+    if (!constInput) return 'National Scope';
+    const str = String(constInput).trim();
+    const lower = str.toLowerCase();
+    if (str === '3' || str === '52' || lower === 'pc-up-52' || lower.includes('allahabad') || lower.includes('prayagraj')) return 'Allahabad';
+    if (str === '808' || str === '262' || lower === 'ac-up-262' || lower.includes('allahabad south')) return 'Allahabad South';
+    if (str === '1029' || str === '101' || lower === 'ac-up-101' || lower.includes('lucknow central')) return 'Lucknow Central (AC-101)';
+    if (str === '1' || lower === 'pc-delhi-01' || lower.includes('new delhi')) return 'New Delhi';
+    if (str === '2' || lower === 'pc-dl-03' || lower.includes('east delhi')) return 'East Delhi';
+    if (str === '77' || lower === 'pc-up-77' || lower.includes('varanasi')) return 'Varanasi';
+    if (str === '43' || lower === 'pc-up-kanpur-43' || lower.includes('kanpur')) return 'Kanpur';
+    if (str === '31' || lower === 'pc-bihar-pataliputra-31' || lower.includes('pataliputra')) return 'Pataliputra';
+    return str;
+  }
+
   // ==========================================================================
   // PLATFORM-WIDE CAMPAIGN OPERATIONS (SuperAdmin HQ)
   // ==========================================================================
@@ -1344,7 +1387,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       // Multi-tenant check for non-SuperAdmin
       let targetCandidateId = reqCandId;
       if (!isSuper) {
-        const myCandId = user.candidateId || user.id || user.userId;
+        const myCandId = user.assignedCandidateId || user.candidateId || (user.role === 'candidate' ? (user.candidateId || user.userId) : null);
         if (reqCandId !== 'all' && !isOwnCandidate(user, reqCandId)) {
           return res.status(403).json({
             success: false,
@@ -1352,10 +1395,16 @@ export function registerCampaignGovernanceRoutes(app, pool) {
             code: 'FORBIDDEN_CANDIDATE_ACCESS'
           });
         }
-        targetCandidateId = myCandId;
+        if (reqCandId !== 'all') {
+          targetCandidateId = reqCandId;
+        } else if (myCandId) {
+          targetCandidateId = myCandId;
+        } else {
+          targetCandidateId = 'all';
+        }
       }
 
-      // 1. Fetch Candidates List
+      // 1. Fetch Candidates List from PostgreSQL
       let candSql = `
         SELECT 
           id,
@@ -1400,38 +1449,63 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         constituency_name: resolveConstituencyName(c.constituency_name)
       }));
 
-      // 2. Fetch Candidacies
-      let candCql = `SELECT * FROM candidate_candidacies WHERE 1=1`;
-      const candCParams = [];
-      if (targetCandidateId !== 'all') {
-        candCql += ` AND (candidate_id = $1 OR LOWER(candidate_name) = (SELECT LOWER(candidate_name) FROM candidates WHERE id = $1 OR user_id = $1 LIMIT 1))`;
-        candCParams.push(targetCandidateId);
+      // 2. Fetch Candidacies (safely checking if candidate_candidacies table exists)
+      let candidaciesList = [];
+      const ccCheck = await safeQuery("SELECT to_regclass('public.candidate_candidacies') as tbl;");
+      if (ccCheck.rows && ccCheck.rows[0] && ccCheck.rows[0].tbl) {
+        let candCql = `SELECT * FROM candidate_candidacies WHERE 1=1`;
+        const candCParams = [];
+        if (targetCandidateId !== 'all') {
+          candCql += ` AND (candidate_id = $1 OR candidate_id = (SELECT id FROM candidates WHERE id = $1 OR user_id = $1 OR candidate_code = $1 LIMIT 1))`;
+          candCParams.push(targetCandidateId);
+        }
+        candCql += ` ORDER BY is_primary DESC, created_at ASC;`;
+        const candCRes = await safeQuery(candCql, candCParams);
+        candidaciesList = (candCRes.rows || []).map(cd => ({
+          ...cd,
+          party_name: resolvePartyName(cd.party_name),
+          ac_name: resolveConstituencyName(cd.ac_name),
+          pc_name: resolveConstituencyName(cd.pc_name)
+        }));
       }
-      candCql += ` ORDER BY is_primary DESC, created_at ASC;`;
-      const candCRes = await safeQuery(candCql, candCParams);
-      const candidaciesList = (candCRes.rows || []).map(cd => ({
-        ...cd,
-        party_name: resolvePartyName(cd.party_name),
-        ac_name: resolveConstituencyName(cd.ac_name),
-        pc_name: resolveConstituencyName(cd.pc_name)
-      }));
 
-      // 3. Fetch Campaigns
+      // 3. Fetch Campaigns from PostgreSQL
       let cmpSql = `SELECT * FROM campaigns WHERE (campaign_status IS NULL OR campaign_status != 'deleted')`;
       const cmpParams = [];
       if (targetCandidateId !== 'all') {
-        cmpSql += ` AND (candidate_id = $1 OR LOWER(candidate_name) = (SELECT LOWER(candidate_name) FROM candidates WHERE id = $1 OR user_id = $1 LIMIT 1))`;
+        cmpSql += ` AND (candidate_id = $1 OR candidate_id = (SELECT id FROM candidates WHERE id = $1 OR user_id = $1 OR candidate_code = $1 LIMIT 1) OR campaign_code = (SELECT campaign_id FROM candidates WHERE id = $1 OR user_id = $1 OR candidate_code = $1 LIMIT 1))`;
         cmpParams.push(targetCandidateId);
       }
       cmpSql += ` ORDER BY created_at DESC;`;
       const cmpRes = await safeQuery(cmpSql, cmpParams);
-      const campaignsList = (cmpRes.rows || []).map(cmp => ({
+      let campaignsList = (cmpRes.rows || []).map(cmp => ({
         ...cmp,
         party_name: resolvePartyName(cmp.party_name),
         constituency_name: resolveConstituencyName(cmp.constituency_name)
       }));
 
-      // 4. Fetch Candidate Activities
+      // If campaigns table does not yet have a record for the active candidacy, synthesize from authoritative candidacies
+      if (campaignsList.length === 0 && candidaciesList.length > 0) {
+        campaignsList = candidaciesList.map(cd => ({
+          id: cd.id,
+          campaign_code: `camp-${cd.candidate_id}`,
+          candidate_id: cd.candidate_id,
+          candidate_name: cd.candidate_name,
+          title: cd.title || `[${(cd.election_type || 'ELECTION').toUpperCase()}] ${cd.ac_name || cd.pc_name || 'Constituency'} Campaign`,
+          campaign_name: cd.title || `[${(cd.election_type || 'ELECTION').toUpperCase()}] ${cd.ac_name || cd.pc_name || 'Constituency'} Campaign`,
+          party_name: resolvePartyName(cd.party_name),
+          constituency_name: resolveConstituencyName(cd.ac_name || cd.pc_name),
+          state_name: cd.state || 'Uttar Pradesh',
+          election_year: 2026,
+          target_voters: 150000,
+          budget: 1500000,
+          budget_allocated: 1500000,
+          status: cd.status || 'active',
+          campaign_status: cd.status || 'active'
+        }));
+      }
+
+      // 4. Fetch Candidate Activities from PostgreSQL
       let actSql = `
         SELECT 
           a.id,
@@ -1454,7 +1528,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       `;
       const actParams = [];
       if (targetCandidateId !== 'all') {
-        actSql += ` AND a.candidate_id = $1`;
+        actSql += ` AND (a.candidate_id = $1 OR c.id = $1 OR c.user_id = $1)`;
         actParams.push(targetCandidateId);
       }
       actSql += ` ORDER BY a.scheduled_time ASC, a.created_at DESC;`;
@@ -1465,20 +1539,18 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         constituency_name: resolveConstituencyName(act.constituency_name)
       }));
 
-      // 5. Fetch Tasks / Operational Programs
+      // 5. Fetch Tasks / Operational Programs from PostgreSQL
       let taskSql = `
         SELECT 
           t.id,
           t.title,
           t.description,
           t.assigned_to,
-          t.assigned_role,
           t.priority,
           t.status,
           t.due_date,
           t.candidate_id,
           t.campaign_id,
-          t.operational_scope,
           t.created_at,
           c.candidate_name,
           c.party_name,
@@ -1489,22 +1561,59 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       `;
       const taskParams = [];
       if (targetCandidateId !== 'all') {
-        taskSql += ` AND t.candidate_id = $1`;
+        taskSql += ` AND (t.candidate_id = $1 OR c.id = $1 OR c.user_id = $1)`;
         taskParams.push(targetCandidateId);
       }
       taskSql += ` ORDER BY t.created_at DESC;`;
       const taskRes = await safeQuery(taskSql, taskParams);
-      const tasksList = (taskRes.rows || []).map(tk => ({
+      let tasksList = (taskRes.rows || []).map(tk => ({
         ...tk,
         party_name: resolvePartyName(tk.party_name),
         constituency_name: resolveConstituencyName(tk.constituency_name)
       }));
 
-      // 6. Fetch Manager Assignments
+      // If tasks table has no rows, check candidate_tasks table
+      if (tasksList.length === 0) {
+        let ctSql = `
+          SELECT 
+            ct.id,
+            ct.title,
+            ct.description,
+            ct.assigned_to,
+            ct.priority,
+            ct.status,
+            ct.due_date,
+            ct.candidate_id,
+            NULL as campaign_id,
+            ct.created_at,
+            c.candidate_name,
+            c.party_name,
+            c.constituency_name
+          FROM candidate_tasks ct
+          LEFT JOIN candidates c ON (c.id = ct.candidate_id OR c.user_id = ct.candidate_id)
+          WHERE 1=1
+        `;
+        const ctParams = [];
+        if (targetCandidateId !== 'all') {
+          ctSql += ` AND (ct.candidate_id = $1 OR c.id = $1 OR c.user_id = $1)`;
+          ctParams.push(targetCandidateId);
+        }
+        ctSql += ` ORDER BY ct.created_at DESC;`;
+        const ctRes = await safeQuery(ctSql, ctParams);
+        if (ctRes.rows && ctRes.rows.length > 0) {
+          tasksList = ctRes.rows.map(tk => ({
+            ...tk,
+            party_name: resolvePartyName(tk.party_name),
+            constituency_name: resolveConstituencyName(tk.constituency_name)
+          }));
+        }
+      }
+
+      // 6. Fetch Manager Assignments from PostgreSQL
       let mgrSql = `SELECT * FROM campaign_manager_assignments WHERE (is_active = true OR is_active IS NULL OR status = 'active')`;
       const mgrParams = [];
       if (targetCandidateId !== 'all') {
-        mgrSql += ` AND candidate_id = $1`;
+        mgrSql += ` AND (candidate_id = $1 OR candidate_id = (SELECT id FROM candidates WHERE id = $1 OR user_id = $1 OR candidate_code = $1 LIMIT 1))`;
         mgrParams.push(targetCandidateId);
       }
       mgrSql += ` ORDER BY created_at DESC;`;
@@ -1527,6 +1636,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         managerAssignments: managerAssignmentsList
       });
     } catch (err) {
+      console.error('[Campaign Operations Error]', err);
       res.status(500).json({ success: false, error: err.message });
     }
   });
@@ -1565,17 +1675,28 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       if (!isSuper && user.role === 'candidate') {
         const candId = user.candidateId || user.userId;
         const campId = user.campaignId || '';
-        const constName = user.constituencyName || '';
-        params.push(candId, campId, constName);
-        sql += ` AND (candidate_id = $1 OR campaign_code = $2 OR LOWER(constituency_name) = LOWER($3))`;
+        params.push(candId, campId);
+        sql += ` AND (candidate_id = $1 OR campaign_code = $2 OR CAST(id AS TEXT) = $2)`;
+      } else if (!isSuper && (user.role === 'admin' || user.role === 'party_admin')) {
+        const candId = user.assignedCandidateId || user.candidateId;
+        const campId = user.campaignId || '';
+        if (candId || campId) {
+          params.push(candId || '', campId || '');
+          sql += ` AND (candidate_id = $1 OR campaign_code = $2 OR CAST(id AS TEXT) = $2)`;
+        }
       } else if (!isSuper && user.role === 'campaign_manager') {
-        const asgRes = await safeQuery('SELECT campaign_id FROM campaign_manager_assignments WHERE manager_id = $1 AND (is_active = true OR status = \'active\');', [user.userId || user.id]);
+        const myCandId = user.candidateId;
+        const asgRes = await safeQuery('SELECT campaign_id, candidate_id FROM campaign_manager_assignments WHERE (manager_id = $1 OR CAST(manager_id AS TEXT) = $2) AND (is_active = true OR status = \'active\');', [user.userId || user.id, user.userCode || user.userId || user.id]);
         const campIds = asgRes.rows.map(r => r.campaign_id).filter(Boolean);
-        if (campIds.length === 0) {
+        const assignedCandIds = asgRes.rows.map(r => r.candidate_id).filter(Boolean);
+        if (myCandId && !assignedCandIds.includes(myCandId)) assignedCandIds.push(myCandId);
+        if (user.campaignId && !campIds.includes(user.campaignId)) campIds.push(user.campaignId);
+
+        if (campIds.length === 0 && assignedCandIds.length === 0) {
           return res.json({ success: true, count: 0, data: [] });
         }
-        sql += ` AND (campaign_code = ANY($1) OR CAST(id AS TEXT) = ANY($1))`;
-        params.push(campIds);
+        sql += ` AND (candidate_id = ANY($1) OR campaign_code = ANY($2) OR CAST(id AS TEXT) = ANY($2))`;
+        params.push(assignedCandIds, campIds);
       }
 
       sql += ' ORDER BY created_at DESC;';
@@ -2913,7 +3034,15 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         }
       }
 
-      const { name, slogan, biography, contact, profilePhotoUrl } = req.body;
+      const { name, slogan, biography, contact, profilePhotoUrl, status } = req.body;
+      if (status && isSuper) {
+        if (status === 'suspended') {
+          await suspendCandidateCascade(pool, id, user.email || 'super_admin', req.body.reason || 'Suspended by SuperAdmin HQ', req.ip || '127.0.0.1');
+        } else if (status === 'active' || status === 'approved') {
+          await reactivateCandidateCascade(pool, id, user.email || 'super_admin', req.ip || '127.0.0.1');
+        }
+      }
+
       await safeQuery(
         `UPDATE candidate_profiles
          SET name = COALESCE($1, name),
@@ -3901,22 +4030,68 @@ export function registerCampaignGovernanceRoutes(app, pool) {
   });
 
   // ==========================================================================
-  // 5. EXPENSES & ECI COMPLIANCE
+  // 5. EXPENSES & ECI COMPLIANCE (Financial Authority Guarded)
   // ==========================================================================
 
+  // Helper to enforce financial authority boundary
+  const enforceFinancialAuthority = (req, res) => {
+    const user = req.user;
+    if (!user || user.role === 'public') {
+      res.status(401).json({ success: false, error: 'Unauthorized: Authentication required to access financial data.', code: 'AUTH_REQUIRED' });
+      return null;
+    }
+    const isSuper = isSuperAdmin(user);
+    const isCand = user.role === 'candidate';
+    const isAdmin = user.role === 'admin' || user.role === 'party_admin';
+
+    // Campaign Manager, Volunteers, and other roles are strictly blocked from financial data
+    if (!isSuper && !isCand && !isAdmin) {
+      logSecurityAudit(pool, {
+        userId: user.userId || user.id,
+        userEmail: user.email,
+        role: user.role,
+        action: 'FINANCIAL_ACCESS_DENIED',
+        resource: req.originalUrl || req.url,
+        outcome: 'BLOCKED',
+        details: { userRole: user.role, error: 'Campaign Manager and field staff cannot access financial ledgers.' },
+        ip: req.ip || req.connection?.remoteAddress
+      });
+      res.status(403).json({
+        success: false,
+        error: 'Forbidden: Financial authority required. Campaign Managers and field operational staff are restricted from campaign expenditure ledgers.',
+        code: 'FINANCIAL_AUTHORITY_REQUIRED'
+      });
+      return null;
+    }
+
+    const targetCandId = isSuper ? null : (isAdmin ? (user.assignedCandidateId || user.candidateId) : (user.candidateId || user.userId));
+    return { isSuper, targetCandId };
+  };
+
   // GET /api/expenses
-  app.get('/api/expenses', async (req, res) => {
+  app.get('/api/expenses', requireAuth, async (req, res) => {
     try {
+      const authContext = enforceFinancialAuthority(req, res);
+      if (!authContext) return;
+      const { isSuper, targetCandId } = authContext;
+
       const { categoryId, candidateId } = req.query;
       let sql = 'SELECT * FROM expenses WHERE 1=1';
       const params = [];
+
+      // Multi-tenant candidate scoping
+      const effectiveCandidateId = targetCandId || candidateId;
+      if (effectiveCandidateId) {
+        if (!isSuper && candidateId && !isOwnCandidate(req.user, candidateId)) {
+          return res.status(403).json({ success: false, error: 'Forbidden: Cannot access expenses for another candidate.', code: 'FORBIDDEN_CANDIDATE_ACCESS' });
+        }
+        params.push(effectiveCandidateId);
+        sql += ` AND (candidate_id = $${params.length} OR candidate_id = (SELECT id FROM candidates WHERE id = $${params.length} OR user_id = $${params.length} LIMIT 1))`;
+      }
+
       if (categoryId) {
         params.push(categoryId);
         sql += ` AND category_id = $${params.length}`;
-      }
-      if (candidateId) {
-        params.push(candidateId);
-        sql += ` AND candidate_id = $${params.length}`;
       }
       sql += ' ORDER BY expense_date DESC;';
 
@@ -3935,9 +4110,19 @@ export function registerCampaignGovernanceRoutes(app, pool) {
   });
 
   // POST /api/expenses
-  app.post('/api/expenses', async (req, res) => {
+  app.post('/api/expenses', requireAuth, async (req, res) => {
     try {
+      const authContext = enforceFinancialAuthority(req, res);
+      if (!authContext) return;
+      const { isSuper, targetCandId } = authContext;
+
       const { id, categoryId, categoryName, amount, vendorName, vendorPan, invoiceNumber, invoiceUrl, description, paymentMode, isEciVerified, candidateId, expenseDate } = req.body;
+      const effectiveCandidateId = targetCandId || candidateId;
+
+      if (!isSuper && candidateId && !isOwnCandidate(req.user, candidateId)) {
+        return res.status(403).json({ success: false, error: 'Forbidden: Cannot record expenses for another candidate.', code: 'FORBIDDEN_CANDIDATE_ACCESS' });
+      }
+
       const expenseId = id || `exp-${Date.now()}`;
 
       await safeQuery(
@@ -3948,7 +4133,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           expenseId, categoryId || null, categoryName || 'General Campaign Expense',
           parseFloat(amount) || 0, vendorName || '', vendorPan || '', invoiceNumber || '',
           invoiceUrl || '', description || '', paymentMode || 'Bank Transfer',
-          isEciVerified !== undefined ? isEciVerified : true, candidateId || null,
+          isEciVerified !== undefined ? isEciVerified : true, effectiveCandidateId || null,
           expenseDate ? new Date(expenseDate) : new Date()
         ]
       );
@@ -3965,8 +4150,11 @@ export function registerCampaignGovernanceRoutes(app, pool) {
   });
 
   // GET /api/expenses/categories
-  app.get('/api/expenses/categories', async (req, res) => {
+  app.get('/api/expenses/categories', requireAuth, async (req, res) => {
     try {
+      const authContext = enforceFinancialAuthority(req, res);
+      if (!authContext) return;
+
       const result = await safeQuery('SELECT * FROM expense_categories ORDER BY ceiling_amount DESC;');
       res.json({ success: true, count: result.rows.length, data: result.rows });
     } catch (err) {
@@ -3975,10 +4163,29 @@ export function registerCampaignGovernanceRoutes(app, pool) {
   });
 
   // GET /api/expenses/summary
-  app.get('/api/expenses/summary', async (req, res) => {
+  app.get('/api/expenses/summary', requireAuth, async (req, res) => {
     try {
-      const totalExp = await safeQuery('SELECT COALESCE(SUM(amount), 0) as total_spent, COUNT(*) as total_count FROM expenses;');
-      const catSummary = await safeQuery('SELECT category_name, COALESCE(SUM(amount), 0) as category_spent FROM expenses GROUP BY category_name;');
+      const authContext = enforceFinancialAuthority(req, res);
+      if (!authContext) return;
+      const { isSuper, targetCandId } = authContext;
+
+      let expSql = 'SELECT COALESCE(SUM(amount), 0) as total_spent, COUNT(*) as total_count FROM expenses WHERE 1=1';
+      let catSql = 'SELECT category_name, COALESCE(SUM(amount), 0) as category_spent FROM expenses WHERE 1=1';
+      const params = [];
+
+      const candidateParam = req.query.candidateId || targetCandId;
+      if (candidateParam) {
+        if (!isSuper && !isOwnCandidate(req.user, candidateParam)) {
+          return res.status(403).json({ success: false, error: 'Forbidden: Cannot access expenses summary for another candidate.', code: 'FORBIDDEN_CANDIDATE_ACCESS' });
+        }
+        params.push(candidateParam);
+        expSql += ` AND (candidate_id = $1 OR candidate_id = (SELECT id FROM candidates WHERE id = $1 OR user_id = $1 LIMIT 1))`;
+        catSql += ` AND (candidate_id = $1 OR candidate_id = (SELECT id FROM candidates WHERE id = $1 OR user_id = $1 LIMIT 1))`;
+      }
+      catSql += ' GROUP BY category_name;';
+
+      const totalExp = await safeQuery(expSql, params);
+      const catSummary = await safeQuery(catSql, params);
       const ceilingRes = await safeQuery('SELECT COALESCE(SUM(ceiling_amount), 4000000) as total_ceiling FROM expense_categories;');
 
       const spent = parseFloat(totalExp.rows[0]?.total_spent || 0);
@@ -4814,6 +5021,14 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         return res.status(400).json({ success: false, error: 'Name and Email are required.' });
       }
 
+      if ((role === 'admin' || role === 'super_admin') && !isSuper) {
+        return res.status(403).json({
+          success: false,
+          error: 'Unauthorized: Only Super Admin HQ can provision or assign Campaign Admin accounts.',
+          code: 'CANNOT_INVITE_ADMIN'
+        });
+      }
+
       if (role === 'campaign_manager' && !isSuper && !isCand) {
         return res.status(403).json({
           success: false,
@@ -4984,6 +5199,16 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       }
 
       const cleanName = name.trim();
+
+      // Check role authorization for Campaign Admin / Super Admin
+      if ((reqRole === 'admin' || reqRole === 'super_admin') && !isSuper) {
+        console.warn(`[DEBUG AUTH ERROR] Non-superadmin attempting to add Campaign Admin`);
+        return res.status(403).json({
+          success: false,
+          error: 'Unauthorized: Only Super Admin HQ can directly add Campaign Admin accounts.',
+          code: 'CANNOT_ADD_ADMIN'
+        });
+      }
 
       // Check tier & role authorization if adding a Campaign Manager
       if (reqRole === 'campaign_manager' && !isSuper && !isCand) {

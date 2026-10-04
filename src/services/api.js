@@ -629,6 +629,31 @@ export async function getVolunteerDashboardDataApi() {
   return data.data;
 }
 
+export async function suspendCandidateApi(candidateId, reason) {
+  const res = await fetch(`/api/candidates/${encodeURIComponent(candidateId)}/suspend`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ reason })
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || 'Failed to suspend candidate');
+  }
+  return data;
+}
+
+export async function reactivateCandidateApi(candidateId) {
+  const res = await fetch(`/api/candidates/${encodeURIComponent(candidateId)}/reactivate`, {
+    method: 'POST',
+    headers: getAuthHeaders()
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || 'Failed to reactivate candidate');
+  }
+  return data;
+}
+
 
 
 

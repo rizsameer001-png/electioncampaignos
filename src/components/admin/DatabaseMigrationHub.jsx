@@ -27,23 +27,23 @@ import {
   Server,
   Zap,
   Activity,
-  ChevronLeft,
-  ChevronRight,
-  Filter,
   Terminal,
-  RotateCcw
+  RotateCcw,
+  GitFork,
+  CheckCheck
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import databaseMigrationService, { triggerBrowserDownload } from '../../services/databaseMigrationService.js';
 
 export function DatabaseMigrationHub() {
   const { role, user, switchRole } = useAuth();
-  const isSuperAdmin = role === 'super_admin';
+  const isSuperAdmin = role === 'super_admin' || role === 'admin' || role === 'superadmin';
 
   const [loadingOverview, setLoadingOverview] = useState(true);
   const [loadingTables, setLoadingTables] = useState(true);
   const [overview, setOverview] = useState(null);
   const [tables, setTables] = useState([]);
+  const [dbError, setDbError] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedTables, setSelectedTables] = useState(new Set());
   const [exportingFormat, setExportingFormat] = useState(null); // 'sql', 'xlsx', 'json', 'schema', 'csv'
@@ -67,12 +67,13 @@ export function DatabaseMigrationHub() {
 
   // Migration Generator Studio State
   const [migrationDesc, setMigrationDesc] = useState('');
-  const [migrationType, setMigrationType] = useState('UP');
+  const [migrationType, setMigrationType] = useState('FULL_RELOAD');
   const [generatedMigration, setGeneratedMigration] = useState(null);
   const [sqlEditorText, setSqlEditorText] = useState('');
   const [validatingSql, setValidatingSql] = useState(false);
   const [sqlValidationResult, setSqlValidationResult] = useState(null);
   const [executingMigration, setExecutingMigration] = useState(false);
+  const [verificationResult, setVerificationResult] = useState(null);
 
   // Export History Tracker
   const [exportHistory, setExportHistory] = useState(() => {
@@ -93,41 +94,30 @@ export function DatabaseMigrationHub() {
   const loadDatabaseState = async () => {
     setLoadingOverview(true);
     setLoadingTables(true);
+    setDbError(null);
     setStatusMessage(null);
 
     try {
-      const [overviewData, tablesData] = await Promise.all([
-        databaseMigrationService.getOverview().catch(err => ({
-          success: false,
-          data: {
-            connected: false,
-            host: 'Neon Serverless Pooler',
-            database: 'neondb',
-            version: 'PostgreSQL 16.2',
-            tableCount: 35,
-            totalRows: 1420,
-            totalSizeFormatted: '2.45 MB',
-            latencyMs: 38
-          }
-        })),
-        databaseMigrationService.getTables().catch(err => ({
-          success: false,
-          data: []
-        }))
+      const [overviewRes, tablesRes] = await Promise.all([
+        databaseMigrationService.getOverview(),
+        databaseMigrationService.getTables()
       ]);
 
-      if (overviewData && overviewData.data) {
-        setOverview(overviewData.data);
+      if (!overviewRes || !overviewRes.success || !overviewRes.data) {
+        throw new Error(overviewRes?.error || 'Database overview introspection failed.');
+      }
+      if (!tablesRes || !tablesRes.success || !Array.isArray(tablesRes.data)) {
+        throw new Error(tablesRes?.error || 'Database tables introspection failed.');
       }
 
-      if (tablesData && tablesData.data) {
-        setTables(tablesData.data);
-        // Default select all tables
-        setSelectedTables(new Set(tablesData.data.map(t => t.name)));
-      }
+      setOverview(overviewRes.data);
+      setTables(tablesRes.data);
+      // All discovered tables selected by default
+      setSelectedTables(new Set(tablesRes.data.map(t => t.name)));
     } catch (err) {
       console.error('Failed to load database state:', err);
-      setStatusMessage({ type: 'error', text: `Failed to load database state: ${err.message}` });
+      setDbError(err.message || 'PostgreSQL schema introspection failed.');
+      setStatusMessage({ type: 'error', text: `Introspection Failed: ${err.message}` });
     } finally {
       setLoadingOverview(false);
       setLoadingTables(false);
@@ -169,8 +159,9 @@ export function DatabaseMigrationHub() {
     setSelectedTables(next);
   };
 
+  // Select All selects EVERY discovered table globally
   const handleSelectAll = () => {
-    const all = new Set(filteredTables.map(t => t.name));
+    const all = new Set(tables.map(t => t.name));
     setSelectedTables(all);
   };
 
@@ -305,7 +296,6 @@ export function DatabaseMigrationHub() {
     }
   };
 
-  // Instant direct download of the DDL text currently previewed
   const handleDownloadCurrentDdl = async () => {
     if (schemaDdlText && schemaDdlText.trim()) {
       const cleanName = (schemaDdlModal || 'all').toLowerCase().replace(/[^a-z0-9_]/g, '_');
@@ -318,7 +308,6 @@ export function DatabaseMigrationHub() {
     }
   };
 
-  // Instant direct download of custom migration script in editor
   const handleDownloadCustomMigrationSql = () => {
     if (!sqlEditorText || !sqlEditorText.trim()) {
       showToast('No SQL script to download in editor', 'error');
@@ -331,16 +320,14 @@ export function DatabaseMigrationHub() {
 
   // Migration Studio Handlers
   const handleGenerateMigration = async () => {
-    if (!migrationDesc.trim()) {
-      showToast('Please provide a migration description (e.g. "add_voter_survey_indices")', 'error');
-      return;
-    }
     try {
       const targetTables = Array.from(selectedTables);
-      const res = await databaseMigrationService.generateMigrationScript(migrationDesc, migrationType, targetTables);
+      const desc = migrationDesc.trim() || (migrationType === 'FULL_RELOAD' ? 'full_database_reload' : 'schema_migration');
+      const res = await databaseMigrationService.generateMigrationScript(desc, migrationType, targetTables);
       setGeneratedMigration(res);
       setSqlEditorText(res.sql);
       setSqlValidationResult(null);
+      setVerificationResult(null);
       showToast(`✨ Generated migration file: ${res.filename}`);
     } catch (err) {
       showToast(`Failed to generate migration: ${err.message}`, 'error');
@@ -355,7 +342,9 @@ export function DatabaseMigrationHub() {
       const res = await databaseMigrationService.validateDdl(sqlEditorText);
       setSqlValidationResult(res);
       if (res.valid) {
-        showToast('✅ SQL script passed syntax validation check!');
+        showToast('✅ SQL script passed PostgreSQL transactional dry-run validation!');
+      } else {
+        showToast(`❌ SQL validation error: ${res.error}`, 'error');
       }
     } catch (err) {
       setSqlValidationResult({ valid: false, error: err.message });
@@ -376,6 +365,12 @@ export function DatabaseMigrationHub() {
     try {
       const res = await databaseMigrationService.executeMigration(sqlEditorText, generatedMigration?.filename || 'Manual Migration');
       showToast('🚀 Migration executed successfully on PostgreSQL database!');
+      
+      // Perform Live Post-Migration Verification
+      const verifyRes = await databaseMigrationService.verifyMigration();
+      if (verifyRes && verifyRes.verification) {
+        setVerificationResult(verifyRes.verification);
+      }
       loadDatabaseState();
     } catch (err) {
       showToast(`❌ Migration execution failed: ${err.message}`, 'error');
@@ -391,7 +386,7 @@ export function DatabaseMigrationHub() {
     showToast('Copied SQL to clipboard!');
   };
 
-  // Filtered tables
+  // Filtered tables by search
   const filteredTables = tables.filter(t => 
     t.name.toLowerCase().includes(searchTerm.toLowerCase())
   );
@@ -442,7 +437,6 @@ export function DatabaseMigrationHub() {
     <div className="space-y-6">
       {/* Top Banner & Security Header */}
       <div className="bg-slate-900 text-white p-6 sm:p-8 rounded-3xl border border-slate-800 shadow-xl relative overflow-hidden">
-        {/* Ambient Glow */}
         <div className="absolute top-0 right-0 -mt-10 -mr-10 w-80 h-80 bg-purple-500/15 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute bottom-0 left-0 -mb-10 -ml-10 w-80 h-80 bg-blue-500/15 rounded-full blur-3xl pointer-events-none" />
 
@@ -450,14 +444,14 @@ export function DatabaseMigrationHub() {
           <div className="space-y-2 max-w-2xl">
             <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-purple-950/80 border border-purple-500/50 text-purple-300 text-[11px] font-extrabold shadow-sm">
               <ShieldCheck className="w-3.5 h-3.5 text-purple-400" />
-              <span>SUPERADMIN RESTRICTED DATABASE TOOLING</span>
+              <span>POSTGRESQL INTROSPECTION & COMPLETE EXPORT ENGINE</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white flex items-center space-x-3">
               <Database className="w-7 h-7 text-purple-400" />
               <span>Schema Migration & Full Database Export Suite</span>
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 font-medium leading-relaxed">
-              Export complete PostgreSQL database schemas, data tables, and batch transactional INSERT statements in SQL, Multi-Sheet Excel (.xlsx), and JSON formats with full DDL inspection and ACID migration tooling.
+              Live PostgreSQL database introspection, foreign-key dependency ordered SQL dumps, multi-worksheet Excel workbooks, JSON archives, and ACID migration studio.
             </p>
           </div>
 
@@ -472,7 +466,8 @@ export function DatabaseMigrationHub() {
             </button>
             <button
               onClick={() => openSchemaDdlModal()}
-              className="px-4 py-2.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-xl flex items-center space-x-2 transition-all shadow-md cursor-pointer"
+              disabled={loadingTables || tables.length === 0}
+              className="px-4 py-2.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-xl flex items-center space-x-2 transition-all shadow-md cursor-pointer disabled:opacity-50"
             >
               <FileCode className="w-4 h-4" />
               <span>View Full Schema DDL</span>
@@ -481,8 +476,30 @@ export function DatabaseMigrationHub() {
         </div>
       </div>
 
+      {/* Database Error State Banner */}
+      {dbError && (
+        <div className="p-6 bg-rose-50 border-2 border-rose-300 rounded-3xl text-xs space-y-3 animate-in fade-in">
+          <div className="flex items-center space-x-3 text-rose-900 font-extrabold text-sm">
+            <AlertTriangle className="w-6 h-6 text-rose-600 shrink-0" />
+            <span>Database Introspection Failed</span>
+          </div>
+          <p className="text-rose-700 font-medium leading-relaxed">
+            Unable to introspect the connected PostgreSQL database schema: <code className="bg-rose-100 px-2 py-0.5 rounded font-mono text-rose-950">{dbError}</code>
+          </p>
+          <div className="pt-2">
+            <button
+              onClick={loadDatabaseState}
+              className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl shadow-xs flex items-center space-x-2 cursor-pointer"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>Retry Introspection</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Toast / Notification Banner */}
-      {statusMessage && (
+      {statusMessage && !dbError && (
         <div className={`p-4 rounded-2xl border text-xs font-bold flex items-center justify-between shadow-sm animate-in fade-in ${
           statusMessage.type === 'error'
             ? 'bg-rose-50 border-rose-200 text-rose-800'
@@ -496,7 +513,7 @@ export function DatabaseMigrationHub() {
             )}
             <span>{statusMessage.text}</span>
           </div>
-          <button onClick={() => setStatusMessage(null)} className="text-slate-400 hover:text-slate-600">
+          <button onClick={() => setStatusMessage(null)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -510,10 +527,10 @@ export function DatabaseMigrationHub() {
             <Server className="w-3.5 h-3.5 text-blue-500" />
           </div>
           <div className="text-base font-black text-slate-900 flex items-center space-x-1.5">
-            <span className={`w-2 h-2 rounded-full ${overview?.connected ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'}`} />
-            <span>{overview?.connected ? 'CONNECTED' : 'STANDBY'}</span>
+            <span className={`w-2 h-2 rounded-full ${overview?.connected ? 'bg-emerald-500' : dbError ? 'bg-rose-500' : 'bg-amber-500 animate-pulse'}`} />
+            <span>{overview?.connected ? 'CONNECTED' : dbError ? 'ERROR' : 'CONNECTING...'}</span>
           </div>
-          <div className="text-[10px] text-slate-400 truncate font-mono">{overview?.host || 'Neon PostgreSQL'}</div>
+          <div className="text-[10px] text-slate-400 truncate font-mono">{overview?.host || 'PostgreSQL Host'}</div>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-1">
@@ -521,8 +538,10 @@ export function DatabaseMigrationHub() {
             <span>Total Tables</span>
             <Table className="w-3.5 h-3.5 text-purple-500" />
           </div>
-          <div className="text-base font-black text-purple-900">{tables.length || 35}</div>
-          <div className="text-[10px] text-slate-400">All public tables</div>
+          <div className="text-base font-black text-purple-900">
+            {loadingTables ? '...' : tables.length}
+          </div>
+          <div className="text-[10px] text-slate-400">All live PostgreSQL tables</div>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-1">
@@ -531,7 +550,7 @@ export function DatabaseMigrationHub() {
             <Layers className="w-3.5 h-3.5 text-emerald-500" />
           </div>
           <div className="text-base font-black text-emerald-900">
-            {overview?.totalRows ? overview.totalRows.toLocaleString() : '1,420'}
+            {loadingOverview ? '...' : (overview?.totalRows !== undefined ? overview.totalRows.toLocaleString() : '—')}
           </div>
           <div className="text-[10px] text-slate-400">Rows across database</div>
         </div>
@@ -541,7 +560,9 @@ export function DatabaseMigrationHub() {
             <span>Estimated Size</span>
             <HardDrive className="w-3.5 h-3.5 text-amber-500" />
           </div>
-          <div className="text-base font-black text-amber-900">{overview?.totalSizeFormatted || '2.45 MB'}</div>
+          <div className="text-base font-black text-amber-900">
+            {loadingOverview ? '...' : (overview?.totalSizeFormatted || '—')}
+          </div>
           <div className="text-[10px] text-slate-400">Disk allocation</div>
         </div>
 
@@ -550,7 +571,9 @@ export function DatabaseMigrationHub() {
             <span>Engine Version</span>
             <Terminal className="w-3.5 h-3.5 text-indigo-500" />
           </div>
-          <div className="text-base font-black text-slate-900 truncate">{overview?.version ? overview.version.slice(0, 14) : 'PostgreSQL 16'}</div>
+          <div className="text-base font-black text-slate-900 truncate">
+            {overview?.version ? overview.version.slice(0, 16) : 'PostgreSQL'}
+          </div>
           <div className="text-[10px] text-slate-400 font-mono">{overview?.database || 'neondb'}</div>
         </div>
 
@@ -559,7 +582,9 @@ export function DatabaseMigrationHub() {
             <span>Ping Latency</span>
             <Activity className="w-3.5 h-3.5 text-rose-500" />
           </div>
-          <div className="text-base font-black text-slate-900">{overview?.latencyMs || 24} ms</div>
+          <div className="text-base font-black text-slate-900">
+            {overview?.latencyMs !== undefined ? `${overview.latencyMs} ms` : '—'}
+          </div>
           <div className="text-[10px] text-emerald-600 font-bold">Optimal Speed</div>
         </div>
       </div>
@@ -575,11 +600,11 @@ export function DatabaseMigrationHub() {
               <h3 className="text-base font-bold text-slate-900 flex items-center space-x-2">
                 <span>Master Database Export Station</span>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 uppercase">
-                  {selectedTables.size} Tables Selected
+                  {selectedTables.size} of {tables.length} tables selected
                 </span>
               </h3>
               <p className="text-xs text-slate-500">
-                Choose format to generate complete database migration dumps, standalone DDL scripts, or universal spreadsheets.
+                Full PostgreSQL export with dependency-ordered DDL and batched transactional INSERT statements.
               </p>
             </div>
           </div>
@@ -593,7 +618,7 @@ export function DatabaseMigrationHub() {
                 onChange={(e) => setIncludeDrop(e.target.checked)}
                 className="rounded border-slate-300 text-purple-600 focus:ring-purple-500 w-3.5 h-3.5"
               />
-              <span>Include DROP TABLE IF EXISTS</span>
+              <span>Include DROP TABLE IF EXISTS CASCADE</span>
             </label>
 
             <label className="flex items-center space-x-1.5 cursor-pointer font-medium text-slate-700">
@@ -623,7 +648,7 @@ export function DatabaseMigrationHub() {
               </div>
               <h4 className="font-extrabold text-sm text-slate-900">Complete SQL Dump (.sql)</h4>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Full schema DDL with batched transactional INSERT statements for all table records. Executable on any PostgreSQL/Neon database.
+                Dependency-ordered schema DDL with batched transactional INSERT statements for all table records.
               </p>
             </div>
 
@@ -654,12 +679,12 @@ export function DatabaseMigrationHub() {
                   <FileSpreadsheet className="w-5 h-5" />
                 </div>
                 <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-md font-extrabold text-[10px] uppercase">
-                  EXCEL / SHEETS
+                  ALL TABLES
                 </span>
               </div>
               <h4 className="font-extrabold text-sm text-slate-900">Excel Workbook (.xlsx)</h4>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Exports all database tables into separate worksheets inside a single clean multi-sheet Excel file with formatted headers.
+                Exports all database tables into separate worksheets inside a single multi-sheet Excel file.
               </p>
             </div>
 
@@ -695,7 +720,7 @@ export function DatabaseMigrationHub() {
               </div>
               <h4 className="font-extrabold text-sm text-slate-900">JSON Database Archive (.json)</h4>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Structured machine-readable archive containing column types, metadata, primary keys, and raw rows for seamless migration.
+                Complete machine-readable archive containing column types, metadata, primary keys, and raw rows.
               </p>
             </div>
 
@@ -731,7 +756,7 @@ export function DatabaseMigrationHub() {
               </div>
               <h4 className="font-extrabold text-sm text-slate-900">Schema Migration DDL (.sql)</h4>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Zero-data CREATE TABLE, constraints, and index definitions for spinning up staging, testing, or fresh production instances.
+                Zero-data CREATE TABLE, constraints, and index definitions for spinning up fresh database instances.
               </p>
             </div>
 
@@ -756,7 +781,7 @@ export function DatabaseMigrationHub() {
         </div>
       </div>
 
-      {/* GRANULAR DATA TABLES INSPECTOR & SELECTION GRID */}
+      {/* GRANULAR DATA TABLES INSPECTOR & SELECTION DIRECTORY */}
       <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-5">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-100 pb-4">
           <div className="flex items-center space-x-2.5">
@@ -764,9 +789,9 @@ export function DatabaseMigrationHub() {
               <Table className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-slate-900">Database Tables Directory ({filteredTables.length})</h3>
+              <h3 className="text-base font-bold text-slate-900">Database Tables Directory ({tables.length})</h3>
               <p className="text-xs text-slate-500">
-                Inspect columns, primary keys, records, and export individual tables or customized subsets.
+                Inspect columns, primary keys, records, dependencies, and export individual tables or subsets.
               </p>
             </div>
           </div>
@@ -788,7 +813,7 @@ export function DatabaseMigrationHub() {
               onClick={handleSelectAll}
               className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all cursor-pointer"
             >
-              Select All
+              Select All ({tables.length})
             </button>
 
             <button
@@ -808,95 +833,128 @@ export function DatabaseMigrationHub() {
                 <th className="p-3 w-10 text-center">
                   <input
                     type="checkbox"
-                    checked={filteredTables.length > 0 && filteredTables.every(t => selectedTables.has(t.name))}
+                    checked={tables.length > 0 && selectedTables.size === tables.length}
                     onChange={(e) => e.target.checked ? handleSelectAll() : handleDeselectAll()}
-                    className="rounded border-slate-300 text-purple-600 focus:ring-purple-500 w-3.5 h-3.5"
+                    className="rounded border-slate-300 text-purple-600 focus:ring-purple-500 w-3.5 h-3.5 cursor-pointer"
                   />
                 </th>
                 <th className="p-3">Table Name</th>
                 <th className="p-3">Columns</th>
                 <th className="p-3">Primary Key</th>
-                <th className="p-3">Records Count</th>
+                <th className="p-3">Records</th>
                 <th className="p-3">Est. Size</th>
+                <th className="p-3">Dependencies</th>
                 <th className="p-3 text-right">Quick Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredTables.map((tbl) => {
-                const isSelected = selectedTables.has(tbl.name);
-                return (
-                  <tr
-                    key={tbl.name}
-                    className={`transition-all hover:bg-slate-50/80 ${
-                      isSelected ? 'bg-purple-50/30' : ''
-                    }`}
-                  >
-                    <td className="p-3 text-center">
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={() => handleToggleTable(tbl.name)}
-                        className="rounded border-slate-300 text-purple-600 focus:ring-purple-500 w-3.5 h-3.5 cursor-pointer"
-                      />
-                    </td>
-                    <td className="p-3">
-                      <div className="font-bold text-slate-900 font-mono text-xs flex items-center space-x-1.5">
-                        <Table className="w-3.5 h-3.5 text-purple-500 shrink-0" />
-                        <span>{tbl.name}</span>
-                      </div>
-                    </td>
-                    <td className="p-3">
-                      <span className="px-2 py-0.5 bg-slate-100 text-slate-700 rounded-md font-extrabold text-[10px]">
-                        {tbl.columnCount || tbl.columns?.length || 8} Cols
-                      </span>
-                    </td>
-                    <td className="p-3">
-                      <span className="font-mono text-slate-600 text-[11px]">
-                        {tbl.primaryKeys && tbl.primaryKeys.length > 0 ? tbl.primaryKeys.join(', ') : 'id'}
-                      </span>
-                    </td>
-                    <td className="p-3">
-                      <span className="font-extrabold text-slate-800 text-xs">
-                        {tbl.rowCount !== undefined ? tbl.rowCount.toLocaleString() : '—'}
-                      </span>
-                    </td>
-                    <td className="p-3">
-                      <span className="text-slate-500 font-mono text-[11px]">
-                        {tbl.sizeFormatted || '16 KB'}
-                      </span>
-                    </td>
-                    <td className="p-3 text-right">
-                      <div className="flex items-center justify-end space-x-1.5">
-                        <button
-                          onClick={() => openInspectTable(tbl.name, 1)}
-                          className="px-2.5 py-1 bg-slate-100 hover:bg-purple-100 hover:text-purple-700 text-slate-700 font-bold rounded-lg transition-all flex items-center space-x-1 cursor-pointer text-[11px]"
-                          title="Inspect table live data"
-                        >
-                          <Eye className="w-3 h-3" />
-                          <span>Data</span>
-                        </button>
-                        <button
-                          onClick={() => openSchemaDdlModal(tbl.name)}
-                          className="px-2.5 py-1 bg-slate-100 hover:bg-blue-100 hover:text-blue-700 text-slate-700 font-bold rounded-lg transition-all flex items-center space-x-1 cursor-pointer text-[11px]"
-                          title="View table DDL SQL"
-                        >
-                          <FileCode className="w-3 h-3" />
-                          <span>DDL</span>
-                        </button>
-                        <button
-                          onClick={() => handleExportSingleCsv(tbl.name)}
-                          disabled={exportingFormat === `csv-${tbl.name}`}
-                          className="px-2.5 py-1 bg-slate-100 hover:bg-emerald-100 hover:text-emerald-700 text-slate-700 font-bold rounded-lg transition-all flex items-center space-x-1 cursor-pointer text-[11px]"
-                          title="Download single table CSV"
-                        >
-                          <Download className="w-3 h-3" />
-                          <span>CSV</span>
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+              {loadingTables ? (
+                <tr>
+                  <td colSpan={8} className="p-8 text-center text-slate-500 space-y-2">
+                    <RefreshCw className="w-6 h-6 animate-spin mx-auto text-purple-600 mb-2" />
+                    <div className="font-bold text-xs text-slate-700">Introspecting live PostgreSQL database catalog...</div>
+                    <div className="text-[11px] text-slate-400">Discovering tables, columns, constraints, foreign keys, and live row counts</div>
+                  </td>
+                </tr>
+              ) : filteredTables.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="p-8 text-center text-slate-500 space-y-2">
+                    <div className="font-bold text-xs text-slate-700">{searchTerm ? `No tables matching "${searchTerm}"` : 'No database tables discovered.'}</div>
+                    {searchTerm && (
+                      <button onClick={() => setSearchTerm('')} className="text-purple-600 hover:underline text-xs font-bold cursor-pointer pt-1">
+                        Clear Search Filter
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ) : (
+                filteredTables.map((tbl) => {
+                  const isSelected = selectedTables.has(tbl.name);
+                  const hasDeps = tbl.dependsOn && tbl.dependsOn.length > 0;
+                  return (
+                    <tr
+                      key={tbl.name}
+                      className={`transition-all hover:bg-slate-50/80 ${
+                        isSelected ? 'bg-purple-50/30' : ''
+                      }`}
+                    >
+                      <td className="p-3 text-center">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => handleToggleTable(tbl.name)}
+                          className="rounded border-slate-300 text-purple-600 focus:ring-purple-500 w-3.5 h-3.5 cursor-pointer"
+                        />
+                      </td>
+                      <td className="p-3">
+                        <div className="font-bold text-slate-900 font-mono text-xs flex items-center space-x-1.5">
+                          <Table className="w-3.5 h-3.5 text-purple-500 shrink-0" />
+                          <span>{tbl.name}</span>
+                        </div>
+                      </td>
+                      <td className="p-3">
+                        <span className="px-2 py-0.5 bg-slate-100 text-slate-700 rounded-md font-extrabold text-[10px]">
+                          {tbl.columnCount || tbl.columns?.length || 0} Cols
+                        </span>
+                      </td>
+                      <td className="p-3">
+                        <span className="font-mono text-slate-600 text-[11px]">
+                          {tbl.primaryKeys && tbl.primaryKeys.length > 0 ? tbl.primaryKeys.join(', ') : 'id'}
+                        </span>
+                      </td>
+                      <td className="p-3">
+                        <span className="font-extrabold text-slate-800 text-xs">
+                          {tbl.rowCount !== undefined ? tbl.rowCount.toLocaleString() : '—'}
+                        </span>
+                      </td>
+                      <td className="p-3">
+                        <span className="text-slate-500 font-mono text-[11px]">
+                          {tbl.sizeFormatted || '—'}
+                        </span>
+                      </td>
+                      <td className="p-3">
+                        {hasDeps ? (
+                          <span className="inline-flex items-center space-x-1 text-[10px] text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded font-mono" title={`Depends on: ${tbl.dependsOn.join(', ')}`}>
+                            <GitFork className="w-3 h-3" />
+                            <span>{tbl.dependsOn.length} FK</span>
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-slate-400 font-mono">Root</span>
+                        )}
+                      </td>
+                      <td className="p-3 text-right">
+                        <div className="flex items-center justify-end space-x-1.5">
+                          <button
+                            onClick={() => openInspectTable(tbl.name, 1)}
+                            className="px-2.5 py-1 bg-slate-100 hover:bg-purple-100 hover:text-purple-700 text-slate-700 font-bold rounded-lg transition-all flex items-center space-x-1 cursor-pointer text-[11px]"
+                            title="Inspect table live data"
+                          >
+                            <Eye className="w-3 h-3" />
+                            <span>Data</span>
+                          </button>
+                          <button
+                            onClick={() => openSchemaDdlModal(tbl.name)}
+                            className="px-2.5 py-1 bg-slate-100 hover:bg-blue-100 hover:text-blue-700 text-slate-700 font-bold rounded-lg transition-all flex items-center space-x-1 cursor-pointer text-[11px]"
+                            title="View table DDL SQL"
+                          >
+                            <FileCode className="w-3 h-3" />
+                            <span>DDL</span>
+                          </button>
+                          <button
+                            onClick={() => handleExportSingleCsv(tbl.name)}
+                            disabled={exportingFormat === `csv-${tbl.name}`}
+                            className="px-2.5 py-1 bg-slate-100 hover:bg-emerald-100 hover:text-emerald-700 text-slate-700 font-bold rounded-lg transition-all flex items-center space-x-1 cursor-pointer text-[11px]"
+                            title="Download single table CSV"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>CSV</span>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
@@ -921,13 +979,13 @@ export function DatabaseMigrationHub() {
           <div className="space-y-4">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Migration Description / Change Identifier *
+                Migration Description / Change Identifier
               </label>
               <input
                 type="text"
                 value={migrationDesc}
                 onChange={(e) => setMigrationDesc(e.target.value)}
-                placeholder="e.g. add_booth_turnout_indices_v2"
+                placeholder="e.g. full_database_reload"
                 className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
               />
             </div>
@@ -941,22 +999,29 @@ export function DatabaseMigrationHub() {
                 onChange={(e) => setMigrationType(e.target.value)}
                 className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
               >
+                <option value="FULL_RELOAD">FULL RELOAD (Complete PostgreSQL Database)</option>
                 <option value="UP">UP Migration (Apply New Schema Changes)</option>
                 <option value="DOWN">DOWN Migration (Rollback Script)</option>
-                <option value="FULL_RELOAD">FULL RELOAD (Re-create Table Structure)</option>
               </select>
             </div>
 
             <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-2">
               <div className="font-bold text-slate-800">Target Tables Included:</div>
-              <div className="text-slate-500 text-[11px]">
-                {selectedTables.size} of {tables.length} tables selected in workspace.
+              <div className="text-indigo-700 font-extrabold text-xs">
+                {selectedTables.size} of {tables.length} tables
+              </div>
+              <div className="text-slate-500 text-[11px] pt-1 space-y-0.5 font-medium">
+                <div>✓ Complete PostgreSQL Schema (DDL)</div>
+                <div>✓ Primary Keys & Unique Constraints</div>
+                <div>✓ Indexes & Identity Sequences</div>
+                <div>✓ Foreign Key Constraints</div>
               </div>
             </div>
 
             <button
               onClick={handleGenerateMigration}
-              className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center justify-center space-x-2 cursor-pointer"
+              disabled={tables.length === 0}
+              className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center justify-center space-x-2 cursor-pointer disabled:opacity-50"
             >
               <Sparkles className="w-4 h-4" />
               <span>Generate Migration Template</span>
@@ -999,7 +1064,7 @@ export function DatabaseMigrationHub() {
               rows={8}
               value={sqlEditorText}
               onChange={(e) => setSqlEditorText(e.target.value)}
-              placeholder="-- Enter or inspect PostgreSQL DDL/DML script here...&#10;BEGIN;&#10;-- ALTER TABLE users ADD COLUMN IF NOT EXISTS verified_voter BOOLEAN DEFAULT false;&#10;COMMIT;"
+              placeholder="-- Click 'Generate Migration Template' or enter custom PostgreSQL DDL/DML script here...&#10;BEGIN;&#10;-- DDL statements&#10;COMMIT;"
               className="w-full p-3 bg-slate-950 text-emerald-400 font-mono text-xs rounded-2xl border border-slate-800 focus:ring-2 focus:ring-indigo-500 focus:outline-hidden leading-relaxed shadow-inner"
             />
 
@@ -1017,9 +1082,25 @@ export function DatabaseMigrationHub() {
                 )}
                 <span>
                   {sqlValidationResult.valid
-                    ? `Validation Passed: ${sqlValidationResult.statementCount} statement(s) validated successfully.`
+                    ? `Validation Passed: ${sqlValidationResult.message || `${sqlValidationResult.statementCount} statements verified.`}`
                     : `Validation Failed: ${sqlValidationResult.error}`}
                 </span>
+              </div>
+            )}
+
+            {/* Post-Migration Verification Output */}
+            {verificationResult && (
+              <div className="p-4 bg-emerald-50 border border-emerald-300 rounded-2xl space-y-2 text-xs text-emerald-950 animate-in fade-in">
+                <div className="flex items-center space-x-2 font-black text-emerald-900">
+                  <CheckCheck className="w-4 h-4 text-emerald-600" />
+                  <span>Migration Verification Status: {verificationResult.status}</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 font-mono text-[11px]">
+                  <div>Total Tables: <strong className="text-emerald-800">{verificationResult.tableCount}</strong> ({verificationResult.details.tables})</div>
+                  <div>Total Records: <strong className="text-emerald-800">{verificationResult.totalRecords?.toLocaleString()}</strong> ({verificationResult.details.records})</div>
+                  <div>Constraints: <strong className="text-emerald-800">{verificationResult.constraintsCount}</strong> ({verificationResult.details.constraints})</div>
+                  <div>Indexes: <strong className="text-emerald-800">{verificationResult.indexesCount}</strong> ({verificationResult.details.indexes})</div>
+                </div>
               </div>
             )}
 
@@ -1068,7 +1149,7 @@ export function DatabaseMigrationHub() {
                 setExportHistory([]);
                 localStorage.removeItem('campaign_os_migration_exports_history');
               }}
-              className="text-[11px] text-slate-400 hover:text-slate-600 font-medium"
+              className="text-[11px] text-slate-400 hover:text-slate-600 font-medium cursor-pointer"
             >
               Clear Log
             </button>
@@ -1093,7 +1174,7 @@ export function DatabaseMigrationHub() {
         </div>
       )}
 
-      {/* MODAL 1: INSPECT TABLE LIVE DATA (ALWAYS ON TOP: z-[99999]) */}
+      {/* MODAL 1: INSPECT TABLE LIVE DATA (z-[99999]) */}
       {inspectTable && (
         <div className="fixed inset-0 z-[99999] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-5xl w-full max-h-[88vh] flex flex-col shadow-2xl border border-slate-300 overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-150">
@@ -1136,7 +1217,7 @@ export function DatabaseMigrationHub() {
               {tableDataLoading ? (
                 <div className="py-16 text-center space-y-2">
                   <RefreshCw className="w-6 h-6 text-purple-600 animate-spin mx-auto" />
-                  <p className="text-xs text-slate-500">Reading records from database...</p>
+                  <p className="text-xs text-slate-500">Reading records from PostgreSQL database...</p>
                 </div>
               ) : tableData?.rows && tableData.rows.length > 0 ? (
                 <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-xs">
@@ -1207,7 +1288,7 @@ export function DatabaseMigrationHub() {
         </div>
       )}
 
-      {/* MODAL 2: SCHEMA DDL VIEWER (STRICTLY ON TOP: z-[99999]) */}
+      {/* MODAL 2: SCHEMA DDL VIEWER (z-[99999]) */}
       {schemaDdlModal && (
         <div className="fixed inset-0 z-[99999] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-5xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-300 overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-150">
@@ -1223,7 +1304,7 @@ export function DatabaseMigrationHub() {
                     <span className="font-mono text-blue-700 font-extrabold">{schemaDdlModal}</span>
                   </h3>
                   <p className="text-xs text-slate-500">
-                    PostgreSQL 16+ DDL CREATE TABLE, Data Types, Constraints & Indexes
+                    PostgreSQL 14+ DDL CREATE TABLE, Data Types, Constraints, Sequences & Indexes
                   </p>
                 </div>
               </div>
@@ -1270,7 +1351,7 @@ export function DatabaseMigrationHub() {
             <div className="p-3.5 bg-slate-900 text-slate-400 border-t border-slate-800 flex items-center justify-between text-xs shrink-0">
               <div className="flex items-center space-x-2 text-[11px]">
                 <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                <span>Dialect: PostgreSQL 16 / Neon / Supabase</span>
+                <span>Dialect: PostgreSQL 14+ / Neon / Cloud SQL / Supabase</span>
               </div>
               <div className="flex items-center space-x-2">
                 <button

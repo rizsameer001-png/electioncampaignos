@@ -33,7 +33,8 @@ import {
   MessageSquare,
   Mail,
   Footprints,
-  BookOpen
+  BookOpen,
+  Compass
 } from 'lucide-react';
 
 // Master list of all navigable items with metadata, icon, category, and permission requirements
@@ -229,6 +230,14 @@ const NAVIGATION_REGISTRY = [
 
 
   // Administration & Security Governance
+  {
+    id: 'polling-booth-locator',
+    label: 'Public Booth Locator',
+    icon: Compass,
+    category: 'Administration & Governance',
+    perm: 'polling_booth_locator',
+    badge: 'Citizen'
+  },
   {
     id: 'citizen-grievances',
     label: 'Citizen Grievances',
@@ -457,19 +466,25 @@ export const Sidebar = ({
                   ? 'FIELD VOLUNTEER'
                   : role === 'candidate'
                   ? (currentUser?.electionType || 'Lok Sabha (Parliament) Contest')
-                  : (role === 'super_admin' || role === 'admin')
+                  : (role === 'super_admin' || role === 'superadmin')
                   ? 'SUPER ADMIN'
+                  : (role === 'admin' || role === 'party_admin')
+                  ? 'CAMPAIGN ADMIN'
                   : currentTheme.tagText}
               </span>
             </div>
             <p className="text-xs font-black text-slate-900 mt-1 truncate">
-              {(role === 'super_admin' || role === 'admin')
+              {(role === 'super_admin' || role === 'superadmin')
                 ? 'Super Admin HQ'
+                : (role === 'admin' || role === 'party_admin')
+                ? (currentUser?.name || 'Campaign Admin')
                 : (currentUser?.name || (role === 'volunteer' ? 'Rahul Kumar' : 'Campaign Lead'))}
             </p>
             <p className="text-[11px] text-slate-500 truncate mt-0.5 font-medium">
-              {(role === 'super_admin' || role === 'admin')
+              {(role === 'super_admin' || role === 'superadmin')
                 ? 'Platform Operational Control'
+                : (role === 'admin' || role === 'party_admin')
+                ? `Campaign Operations • ${currentUser?.constituencyName || currentUser?.assignedCandidateName || 'Authorized Campaign Scope'}`
                 : role === 'volunteer'
                 ? `${currentUser?.designation || 'Booth Field Volunteer & Canvasser'}`
                 : role === 'campaign_manager'

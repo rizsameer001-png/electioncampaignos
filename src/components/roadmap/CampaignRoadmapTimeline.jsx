@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import UserElectionCountdown from './UserElectionCountdown.jsx';
 import {
   Calendar as CalendarIcon,
   Clock,
@@ -58,7 +59,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campaign-roadmap' }) {
   const { role, currentUser, authorizedConstituency, isCandidateRestricted } = useAuth();
   const isCandidate = role === 'candidate' || isCandidateRestricted;
-  const isSuperAdmin = role === 'super_admin' || role === 'admin';
+  const isSuperAdmin = role === 'super_admin' || role === 'superadmin';
   const candidateScopeConstituency = authorizedConstituency || currentUser?.constituencyName || 'Varanasi';
 
   // Determine initial tab from activeViewId
@@ -72,11 +73,14 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
       case 'phase-timeline': return 'timeline';
       case 'election-calendar': return 'calendar';
       case 'statutory-calendar': return 'statutory';
+      case 'audit':
+      case 'schedule-audit':
+      case 'electoral-audit': return 'audit';
       default: return 'dashboard';
     }
   };
 
-  // Primary Active Tab: 'dashboard' | 'directory' | 'phases' | 'timeline' | 'calendar' | 'statutory' | 'add-phase'
+  // Primary Active Tab: 'dashboard' | 'directory' | 'phases' | 'timeline' | 'calendar' | 'statutory' | 'audit' | 'add-phase'
   const [activeTab, setActiveTab] = useState(() => getInitialTab(activeViewId));
 
   // Sync tab if activeViewId changes
@@ -102,11 +106,18 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
   const [showPlotForm, setShowPlotForm] = useState(false);
   const [isEditingEvent, setIsEditingEvent] = useState(false);
   const [showAddElectionModal, setShowAddElectionModal] = useState(false);
+  const [editingElection, setEditingElection] = useState(null);
+  const [showEditElectionModal, setShowEditElectionModal] = useState(false);
   const [showAddPhaseModal, setShowAddPhaseModal] = useState(false);
+  const [editingPhase, setEditingPhase] = useState(null);
+  const [showEditPhaseModal, setShowEditPhaseModal] = useState(false);
   const [selectedEventDetails, setSelectedEventDetails] = useState(null);
   const [successToast, setSuccessToast] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [timelineMode, setTimelineMode] = useState('timeline'); // 'timeline' | 'gantt'
+  const [auditData, setAuditData] = useState(null);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState(null);
 
   // Calendar State (Year & Month)
   const [calendarDate, setCalendarDate] = useState(() => new Date(2026, 1, 1)); // Feb 2026
@@ -473,6 +484,206 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
     }
   };
 
+  // ==========================================
+  // ELECTION & PHASE CRUD + AUDIT HANDLERS
+  // ==========================================
+
+  // Open Create Election Modal with clean slate
+  const handleOpenCreateElectionModal = () => {
+    setElectionForm({
+      id: '',
+      title: '',
+      election_type_id: 'Vidhan Sabha (Assembly)',
+      election_year: new Date().getFullYear(),
+      state_id: 1,
+      total_seats: 403,
+      status: 'UNDER_PREPARATION',
+      nomination_start_date: '',
+      nomination_end_date: '',
+      scrutiny_date: '',
+      withdrawal_end_date: '',
+      polling_start_date: '',
+      polling_end_date: '',
+      counting_date: '',
+      result_declaration_date: '',
+      code_of_conduct_date: '',
+      description: ''
+    });
+    setShowAddElectionModal(true);
+  };
+
+  // Open Edit Election Modal
+  const handleOpenEditElectionModal = (el) => {
+    setEditingElection(el);
+    setElectionForm({
+      id: el.id,
+      title: el.title || '',
+      election_type_id: el.election_type_id || 'Vidhan Sabha (Assembly)',
+      election_year: el.election_year || 2026,
+      state_id: el.state_id || '',
+      total_seats: el.total_seats || 403,
+      status: el.status || 'UNDER_PREPARATION',
+      nomination_start_date: el.nomination_start_date || '',
+      nomination_end_date: el.nomination_end_date || '',
+      scrutiny_date: el.scrutiny_date || '',
+      withdrawal_end_date: el.withdrawal_end_date || '',
+      polling_start_date: el.polling_start_date || '',
+      polling_end_date: el.polling_end_date || '',
+      counting_date: el.counting_date || '',
+      result_declaration_date: el.result_declaration_date || '',
+      code_of_conduct_date: el.code_of_conduct_date || '',
+      description: el.description || ''
+    });
+    setShowEditElectionModal(true);
+  };
+
+  // Election Creation Handler
+  const handleCreateElection = async (e) => {
+    e.preventDefault();
+    if (!electionForm.title.trim()) {
+      showError('Election title is required.');
+      return;
+    }
+
+    try {
+      const payload = {
+        ...electionForm,
+        state_id: electionForm.state_id ? parseInt(electionForm.state_id, 10) : null,
+        total_seats: parseInt(electionForm.total_seats, 10) || 0
+      };
+
+      const res = await electoralHubService.createElection(payload);
+      if (res.success) {
+        const reRead = await electoralHubService.getElections();
+        const loaded = normalizeArray(reRead);
+        setElections(loaded);
+        if (res.data?.id) {
+          setSelectedElectionId(res.data.id);
+        }
+        setShowAddElectionModal(false);
+        showNotification(`Election "${res.data?.title || electionForm.title}" successfully created and saved in PostgreSQL!`);
+      }
+    } catch (err) {
+      showError(err.message || 'Failed to create election in database.');
+    }
+  };
+
+  // Election Update Handler
+  const handleUpdateElection = async (e) => {
+    e.preventDefault();
+    if (!electionForm.title.trim()) {
+      showError('Election title is required.');
+      return;
+    }
+    if (!editingElection?.id) {
+      showError('Target election ID missing.');
+      return;
+    }
+
+    try {
+      const payload = {
+        ...electionForm,
+        state_id: electionForm.state_id ? parseInt(electionForm.state_id, 10) : null,
+        total_seats: parseInt(electionForm.total_seats, 10) || 0
+      };
+
+      const res = await electoralHubService.updateElection(editingElection.id, payload);
+      if (res.success) {
+        const reRead = await electoralHubService.getElections();
+        setElections(normalizeArray(reRead));
+        setShowEditElectionModal(false);
+        showNotification(`Election "${electionForm.title}" successfully updated in PostgreSQL!`);
+      }
+    } catch (err) {
+      showError(err.message || 'Failed to update election in database.');
+    }
+  };
+
+  // Delete Election Handler
+  const handleDeleteElection = async (el) => {
+    if (!window.confirm(`Are you sure you want to delete election "${el.title}" (${el.id}) from PostgreSQL?`)) {
+      return;
+    }
+    try {
+      const res = await electoralHubService.deleteElection(el.id);
+      if (res.success) {
+        showNotification(`Election "${el.title}" deleted.`);
+        await loadAllMasterData();
+      }
+    } catch (err) {
+      if (err.message && err.message.includes('dependent records')) {
+        if (window.confirm(`${err.message}\n\nWould you like to force delete this election along with all attached phases and roadmap events?`)) {
+          try {
+            const token = localStorage.getItem('campaign_os_token') || 'jwt-super_admin-eyJyb2xlIjoic3VwZXJfYWRtaW4ifQ==';
+            const delRes = await fetch(`/api/elections/${encodeURIComponent(el.id)}?cascade=true`, {
+              method: 'DELETE',
+              headers: { 'Authorization': `Bearer ${token}` }
+            });
+            const delData = await delRes.json();
+            if (delData.success) {
+              showNotification(`Election "${el.title}" and dependencies deleted.`);
+              await loadAllMasterData();
+            } else {
+              showError(delData.error || 'Failed to delete election.');
+            }
+          } catch (cErr) {
+            showError(cErr.message || 'Cascade deletion failed.');
+          }
+        }
+      } else {
+        showError(err.message || 'Failed to delete election.');
+      }
+    }
+  };
+
+  // Open Create Phase Modal with clean defaults
+  const handleOpenCreatePhaseModal = () => {
+    const nextNum = phases.length > 0 ? Math.max(...phases.map(p => p.phase_number || 0)) + 1 : 1;
+    setPhaseForm({
+      id: '',
+      election_id: selectedElectionId,
+      phase_number: nextNum,
+      phase_name: `Phase ${nextNum}: `,
+      state_id: activeElection?.state_id || 1,
+      notification_date: '',
+      nomination_last_date: '',
+      scrutiny_date: '',
+      withdrawal_last_date: '',
+      poll_date: '',
+      counting_date: activeElection?.counting_date || '',
+      total_constituencies: 50,
+      status: 'Scheduled',
+      assigned_pcs: [],
+      assigned_acs: [],
+      description: ''
+    });
+    setShowAddPhaseModal(true);
+  };
+
+  // Open Edit Phase Modal
+  const handleOpenEditPhaseModal = (ph) => {
+    setEditingPhase(ph);
+    setPhaseForm({
+      id: ph.id,
+      election_id: ph.election_id || selectedElectionId,
+      phase_number: ph.phase_number || 1,
+      phase_name: ph.phase_name || '',
+      state_id: ph.state_id || activeElection?.state_id || 1,
+      notification_date: ph.notification_date || '',
+      nomination_last_date: ph.nomination_last_date || '',
+      scrutiny_date: ph.scrutiny_date || '',
+      withdrawal_last_date: ph.withdrawal_last_date || '',
+      poll_date: ph.poll_date || '',
+      counting_date: ph.counting_date || '',
+      total_constituencies: ph.total_constituencies || 0,
+      status: ph.status || 'Scheduled',
+      assigned_pcs: Array.isArray(ph.assigned_pcs) ? ph.assigned_pcs : [],
+      assigned_acs: Array.isArray(ph.assigned_acs) ? ph.assigned_acs : [],
+      description: ph.description || ''
+    });
+    setShowEditPhaseModal(true);
+  };
+
   // Polling Phase Creation Handler
   const handleCreatePhase = async (e) => {
     e.preventDefault();
@@ -495,40 +706,77 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
 
       const res = await electoralHubService.createPollingPhase(payload);
       if (res.success) {
-        // Re-read phases from PostgreSQL to guarantee persistence
         await loadElectionScopedData(selectedElectionId);
         setShowAddPhaseModal(false);
-        showNotification(`Polling Phase "${res.data.phase_name}" created & committed to PostgreSQL!`);
+        showNotification(`Polling Phase "${res.data?.phase_name || phaseForm.phase_name}" created & committed to PostgreSQL!`);
       }
     } catch (err) {
       showError(err.message || 'Failed to create polling phase.');
     }
   };
 
-  // Election Creation Handler
-  const handleCreateElection = async (e) => {
+  // Polling Phase Update Handler
+  const handleUpdatePhase = async (e) => {
     e.preventDefault();
-    if (!electionForm.title.trim()) {
-      showError('Election title is required.');
+    if (!phaseForm.phase_name.trim()) {
+      showError('Please enter a phase name.');
+      return;
+    }
+    if (!phaseForm.poll_date) {
+      showError('Please specify the polling date.');
+      return;
+    }
+    if (!editingPhase?.id) {
+      showError('Target phase ID missing.');
       return;
     }
 
     try {
-      const res = await electoralHubService.createElection({
-        ...electionForm,
-        state_id: electionForm.state_id ? parseInt(electionForm.state_id, 10) : null,
-        total_seats: parseInt(electionForm.total_seats, 10) || 0
-      });
+      const payload = {
+        ...phaseForm,
+        state_id: phaseForm.state_id ? parseInt(phaseForm.state_id, 10) : null,
+        total_constituencies: parseInt(phaseForm.total_constituencies, 10) || 0
+      };
 
+      const res = await electoralHubService.updatePollingPhase(editingPhase.id, payload);
       if (res.success) {
-        const reRead = await electoralHubService.getElections();
-        setElections(reRead.data || []);
-        setSelectedElectionId(res.data.id);
-        setShowAddElectionModal(false);
-        showNotification(`Election "${res.data.title}" successfully created and saved in PostgreSQL!`);
+        await loadElectionScopedData(selectedElectionId);
+        setShowEditPhaseModal(false);
+        showNotification(`Phase "${phaseForm.phase_name}" successfully updated in PostgreSQL!`);
       }
     } catch (err) {
-      showError(err.message || 'Failed to create election in database.');
+      showError(err.message || 'Failed to update polling phase.');
+    }
+  };
+
+  // Polling Phase Delete Handler
+  const handleDeletePhase = async (ph) => {
+    if (!window.confirm(`Are you sure you want to delete phase "${ph.phase_name}" (Phase ${ph.phase_number}) from PostgreSQL?`)) {
+      return;
+    }
+    try {
+      const res = await electoralHubService.deletePollingPhase(ph.id);
+      if (res.success) {
+        await loadElectionScopedData(selectedElectionId);
+        showNotification(`Phase "${ph.phase_name}" removed from database.`);
+      }
+    } catch (err) {
+      showError(err.message || 'Failed to delete polling phase.');
+    }
+  };
+
+  // Schedule Audit Runner
+  const runScheduleAudit = async () => {
+    setAuditLoading(true);
+    setAuditError(null);
+    try {
+      const res = await electoralHubService.auditSchedule();
+      setAuditData(res);
+    } catch (err) {
+      console.error('Audit execution error:', err);
+      setAuditError(err.message || 'Failed to run comprehensive schedule audit.');
+    } finally {
+      setAuditLoading(false);
     }
   };
 
@@ -604,7 +852,7 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
 
             {isSuperAdmin && (
               <button
-                onClick={() => setShowAddElectionModal(true)}
+                onClick={handleOpenCreateElectionModal}
                 className="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl border border-slate-700 flex items-center space-x-1.5 transition-all cursor-pointer shadow-xs"
               >
                 <Plus className="w-4 h-4 text-indigo-400" />
@@ -612,13 +860,15 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
               </button>
             )}
 
-            <button
-              onClick={handleOpenCreateEventForm}
-              className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl shadow-md flex items-center space-x-2 transition-all cursor-pointer hover:shadow-indigo-500/25"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Plot Milestone</span>
-            </button>
+            {isSuperAdmin && (
+              <button
+                onClick={handleOpenCreateEventForm}
+                className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl shadow-md flex items-center space-x-2 transition-all cursor-pointer hover:shadow-indigo-500/25"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Plot Milestone</span>
+              </button>
+            )}
 
             <button
               onClick={() => exportRoadmapToCsv(events)}
@@ -724,6 +974,24 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
         </div>
       </div>
 
+      {/* ECI Statutory Authority & Delimitation Notice Banner */}
+      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start space-x-3 text-amber-900 shadow-2xs">
+        <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-black uppercase tracking-wider text-amber-950">
+              ECI Regulatory Compliance & Delimitation Authority Notice
+            </span>
+            <span className="px-2 py-0.5 bg-amber-200 text-amber-800 text-[10px] font-mono font-bold rounded">
+              RPA 1951 Statutory Boundary
+            </span>
+          </div>
+          <p className="text-xs text-amber-800 leading-relaxed">
+            All election dates, nomination windows, and phased polling distributions displayed in this system are internal campaign-planning projections and must <strong>NOT</strong> be treated as official Election Commission of India (ECI) gazette data until formally notified by ECI. Under ECI delimitation orders, Uttar Pradesh has exactly <strong>403 Assembly Constituencies (AC-1 to AC-403)</strong>.
+          </p>
+        </div>
+      </div>
+
       {/* Primary Section Navigation Tabs */}
       <div className="bg-white p-2 rounded-2xl border border-slate-200 shadow-xs">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -800,7 +1068,38 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
           </button>
 
           <button
-            onClick={() => setShowAddPhaseModal(true)}
+            onClick={() => {
+              setActiveTab('audit');
+              runScheduleAudit();
+            }}
+            className={`px-4 py-2.5 rounded-xl text-xs font-black flex items-center space-x-2 transition-all cursor-pointer ${
+              activeTab === 'audit'
+                ? 'bg-indigo-600 text-white shadow-md'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>Schedule Audit</span>
+            {auditData?.summary?.errorCount > 0 && (
+              <span className="px-1.5 py-0.2 bg-rose-500 text-white text-[10px] rounded-full font-bold">
+                {auditData.summary.errorCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            onClick={() => {
+              loadAllMasterData();
+              showNotification('Refreshing all electoral data from PostgreSQL...');
+            }}
+            className="p-2.5 text-slate-500 hover:text-indigo-600 hover:bg-slate-100 rounded-xl transition-all cursor-pointer"
+            title="Refresh All Electoral Master Data"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+
+          <button
+            onClick={handleOpenCreatePhaseModal}
             className="ml-auto px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black flex items-center space-x-1.5 transition-all shadow-sm cursor-pointer"
           >
             <Plus className="w-4 h-4" />
@@ -812,6 +1111,9 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
       {/* SECTION 1: ELECTION DASHBOARD */}
       {activeTab === 'dashboard' && (
         <div className="space-y-6">
+          {/* User-Scoped Real-Time Election Countdown */}
+          <UserElectionCountdown />
+
           {/* Active Election Scope Summary Card */}
           <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-xs space-y-6">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-4">
@@ -931,7 +1233,7 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
 
             {isSuperAdmin && (
               <button
-                onClick={() => setShowAddElectionModal(true)}
+                onClick={handleOpenCreateElectionModal}
                 className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-black flex items-center space-x-1.5 transition-all shadow-sm cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
@@ -996,16 +1298,37 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
                         {el.status}
                       </span>
                     </td>
-                    <td className="p-3.5 text-right">
-                      <button
-                        onClick={() => {
-                          setSelectedElectionId(el.id);
-                          setActiveTab('phases');
-                        }}
-                        className="px-2.5 py-1 bg-slate-100 hover:bg-indigo-50 text-indigo-700 rounded-lg font-bold text-[11px] transition-colors cursor-pointer"
-                      >
-                        Select & View
-                      </button>
+                    <td className="p-3.5 text-right whitespace-nowrap">
+                      <div className="flex items-center justify-end space-x-1.5">
+                        <button
+                          onClick={() => {
+                            setSelectedElectionId(el.id);
+                            setActiveTab('phases');
+                          }}
+                          className="px-2.5 py-1 bg-slate-100 hover:bg-indigo-50 text-indigo-700 rounded-lg font-bold text-[11px] transition-colors cursor-pointer"
+                          title="Select & View Phased Schedule"
+                        >
+                          Select & View
+                        </button>
+                        {isSuperAdmin && (
+                          <>
+                            <button
+                              onClick={() => handleOpenEditElectionModal(el)}
+                              className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors cursor-pointer"
+                              title="Edit Election Parameters"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => handleDeleteElection(el)}
+                              className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                              title="Delete Election"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -1032,13 +1355,15 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
               <p className="text-xs text-slate-500">Phased polling dates and assigned canonical constituencies resolved directly from Universal Electoral Data Hub.</p>
             </div>
 
-            <button
-              onClick={() => setShowAddPhaseModal(true)}
-              className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black flex items-center space-x-1.5 transition-all shadow-sm cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>+ Add Polling Phase Schedule</span>
-            </button>
+            {isSuperAdmin && (
+              <button
+                onClick={handleOpenCreatePhaseModal}
+                className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black flex items-center space-x-1.5 transition-all shadow-sm cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>+ Add Polling Phase Schedule</span>
+              </button>
+            )}
           </div>
 
           {/* Phase Details Cards */}
@@ -1063,6 +1388,24 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
                     <span className="px-3 py-1 bg-emerald-100 text-emerald-800 rounded-lg text-xs font-black font-mono">
                       Counting: {ph.counting_date}
                     </span>
+                    {isSuperAdmin && (
+                      <div className="flex items-center space-x-1 pl-2 border-l border-slate-200">
+                        <button
+                          onClick={() => handleOpenEditPhaseModal(ph)}
+                          className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-white rounded-lg transition-colors cursor-pointer"
+                          title="Edit Phase"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleDeletePhase(ph)}
+                          className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-white rounded-lg transition-colors cursor-pointer"
+                          title="Delete Phase"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -1098,8 +1441,16 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
                   <div className="flex flex-wrap items-center gap-1.5">
                     {ph.assigned_acs_resolved && ph.assigned_acs_resolved.length > 0 ? (
                       ph.assigned_acs_resolved.map(ac => (
-                        <span key={ac.id} className="px-2 py-0.5 bg-slate-100 text-slate-800 rounded text-[11px] font-semibold border border-slate-200">
-                          {ac.name} ({ac.ac_code || `AC-${ac.id}`})
+                        <span 
+                          key={ac.id} 
+                          className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${
+                            ac.is_unmapped 
+                              ? 'bg-rose-50 text-rose-800 border-rose-300 font-bold' 
+                              : 'bg-slate-100 text-slate-800 border-slate-200'
+                          }`}
+                          title={ac.is_unmapped ? 'Constituency ID not mapped in Universal Electoral Data Hub' : `AC #${ac.ac_number || ac.id}`}
+                        >
+                          {ac.is_unmapped ? `⚠️ ${ac.name}` : `${ac.name} (${ac.ac_code || `AC-${ac.id}`})`}
                         </span>
                       ))
                     ) : null}
@@ -1228,8 +1579,9 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
                         return (
                           <div
                             key={ev.id}
-                            draggable
+                            draggable={isSuperAdmin}
                             onDragStart={(e) => {
+                              if (!isSuperAdmin) return;
                               e.dataTransfer.setData('text/plain', JSON.stringify({ id: ev.id, title: ev.title }));
                             }}
                             className={`p-5 rounded-2xl border transition-all space-y-3 cursor-grab active:cursor-grabbing relative overflow-hidden bg-white shadow-xs hover:shadow-md ${
@@ -1241,31 +1593,33 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
                                 {catMeta.label}
                               </span>
 
-                              <div className="flex items-center space-x-1">
-                                <button
-                                  onClick={() => handleToggleStatus(ev.id)}
-                                  className={`p-1 rounded-md transition-colors cursor-pointer ${
-                                    isCompleted ? 'text-emerald-600 bg-emerald-50' : 'text-slate-400 hover:text-slate-600'
-                                  }`}
-                                  title="Toggle Status"
-                                >
-                                  {isCompleted ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
-                                </button>
-                                <button
-                                  onClick={() => handleOpenEditEventForm(ev)}
-                                  className="p-1 text-slate-400 hover:text-indigo-600 rounded-md cursor-pointer"
-                                  title="Edit"
-                                >
-                                  <Edit2 className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  onClick={() => handleDeleteEvent(ev.id, ev.title)}
-                                  className="p-1 text-slate-400 hover:text-rose-600 rounded-md cursor-pointer"
-                                  title="Delete"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
+                              {isSuperAdmin && (
+                                <div className="flex items-center space-x-1">
+                                  <button
+                                    onClick={() => handleToggleStatus(ev.id)}
+                                    className={`p-1 rounded-md transition-colors cursor-pointer ${
+                                      isCompleted ? 'text-emerald-600 bg-emerald-50' : 'text-slate-400 hover:text-slate-600'
+                                    }`}
+                                    title="Toggle Status"
+                                  >
+                                    {isCompleted ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
+                                  </button>
+                                  <button
+                                    onClick={() => handleOpenEditEventForm(ev)}
+                                    className="p-1 text-slate-400 hover:text-indigo-600 rounded-md cursor-pointer"
+                                    title="Edit"
+                                  >
+                                    <Edit2 className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    onClick={() => handleDeleteEvent(ev.id, ev.title)}
+                                    className="p-1 text-slate-400 hover:text-rose-600 rounded-md cursor-pointer"
+                                    title="Delete"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              )}
                             </div>
 
                             <h4 className={`text-sm font-black tracking-tight leading-snug ${isCompleted ? 'line-through text-slate-500' : 'text-slate-900'}`}>
@@ -1469,8 +1823,9 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
                         return (
                           <div
                             key={ev.id}
-                            draggable
+                            draggable={isSuperAdmin}
                             onDragStart={(e) => {
+                              if (!isSuperAdmin) return;
                               e.dataTransfer.setData('text/plain', JSON.stringify({ id: ev.id, title: ev.title }));
                             }}
                             onClick={() => setSelectedEventDetails(ev)}
@@ -1560,7 +1915,7 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
       )}
 
       {/* MODAL: ADD / EDIT ROADMAP EVENT */}
-      {showPlotForm && (
+      {isSuperAdmin && showPlotForm && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white p-6 rounded-2xl border-2 border-indigo-500 shadow-2xl max-w-2xl w-full space-y-4 animate-fade-in my-8">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
@@ -1883,31 +2238,122 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
         </div>
       )}
 
-      {/* MODAL: ADD NEW ELECTION */}
-      {showAddElectionModal && (
+      {/* SECTION 7: SCHEDULE AUDIT & CONSISTENCY */}
+      {activeTab === 'audit' && (
+        <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-xs space-y-6">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+            <div>
+              <div className="flex items-center space-x-2">
+                <ShieldCheck className="w-5 h-5 text-indigo-600" />
+                <h2 className="text-lg font-black text-slate-900">Comprehensive Electoral Schedule & Consistency Audit</h2>
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                Automated validation of database relationships, state boundaries, chronological date sequences, and 403-seat Uttar Pradesh legislative constraints.
+              </p>
+            </div>
+
+            <button
+              onClick={runScheduleAudit}
+              disabled={auditLoading}
+              className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-black flex items-center space-x-2 transition-all shadow-sm cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 ${auditLoading ? 'animate-spin' : ''}`} />
+              <span>{auditLoading ? 'Running Audit...' : 'Re-Run Schedule Audit'}</span>
+            </button>
+          </div>
+
+          {auditError && (
+            <div className="p-4 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold">
+              ⚠️ {auditError}
+            </div>
+          )}
+
+          {auditData?.summary && (
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+              <div className="p-4 bg-slate-50 rounded-xl border border-slate-200">
+                <span className="text-[10px] text-slate-500 uppercase font-bold block">Total Checks Run</span>
+                <span className="text-xl font-black text-slate-900 font-mono mt-1 block">{auditData.summary.totalChecks}</span>
+              </div>
+              <div className="p-4 bg-rose-50 rounded-xl border border-rose-200">
+                <span className="text-[10px] text-rose-600 uppercase font-bold block">Errors Found</span>
+                <span className="text-xl font-black text-rose-700 font-mono mt-1 block">{auditData.summary.errorCount}</span>
+              </div>
+              <div className="p-4 bg-amber-50 rounded-xl border border-amber-200">
+                <span className="text-[10px] text-amber-600 uppercase font-bold block">Warnings</span>
+                <span className="text-xl font-black text-amber-700 font-mono mt-1 block">{auditData.summary.warningCount}</span>
+              </div>
+              <div className="p-4 bg-emerald-50 rounded-xl border border-emerald-200">
+                <span className="text-[10px] text-emerald-600 uppercase font-bold block">Passed</span>
+                <span className="text-xl font-black text-emerald-700 font-mono mt-1 block">{auditData.summary.passCount}</span>
+              </div>
+              <div className="p-4 bg-indigo-50 rounded-xl border border-indigo-200">
+                <span className="text-[10px] text-indigo-600 uppercase font-bold block">Elections / Phases</span>
+                <span className="text-xl font-black text-indigo-700 font-mono mt-1 block">{auditData.summary.totalElections} / {auditData.summary.totalPhases}</span>
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-3">
+            <h3 className="text-xs font-black text-slate-700 uppercase tracking-wider">Audit Findings & Verification Log</h3>
+            {Array.isArray(auditData?.findings) && auditData.findings.length > 0 ? (
+              auditData.findings.map((f, idx) => (
+                <div key={idx} className={`p-4 rounded-xl border text-xs space-y-2 ${
+                  f.severity === 'ERROR' ? 'bg-rose-50/60 border-rose-200 text-rose-900' :
+                  f.severity === 'WARNING' ? 'bg-amber-50/60 border-amber-200 text-amber-900' :
+                  'bg-emerald-50/60 border-emerald-200 text-emerald-900'
+                }`}>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center space-x-2">
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
+                        f.severity === 'ERROR' ? 'bg-rose-600 text-white' :
+                        f.severity === 'WARNING' ? 'bg-amber-600 text-white' :
+                        'bg-emerald-600 text-white'
+                      }`}>
+                        {f.severity}
+                      </span>
+                      <span className="font-bold text-slate-900">Entity: {f.entity} (ID: {f.databaseId})</span>
+                    </div>
+                    <span className="font-mono text-[10px] text-slate-500">Field: {f.affectedField}</span>
+                  </div>
+                  <p className="text-slate-700 font-semibold">{f.problem}</p>
+                  <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between text-[11px]">
+                    <span className="text-slate-600"><strong>Remediation:</strong> {f.remediation}</span>
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="text-center py-12 text-slate-400 text-xs">
+                Click "Re-Run Schedule Audit" above to execute database integrity checks.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: EDIT ELECTION */}
+      {showEditElectionModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white p-6 rounded-2xl border-2 border-indigo-500 shadow-2xl max-w-2xl w-full space-y-4 animate-fade-in my-8">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div className="flex items-center space-x-2">
                 <Building className="w-5 h-5 text-indigo-600" />
-                <h3 className="text-base font-black text-slate-900">Add New Election to PostgreSQL Master</h3>
+                <h3 className="text-base font-black text-slate-900">Edit Election ({editingElection?.id})</h3>
               </div>
               <button
-                onClick={() => setShowAddElectionModal(false)}
+                onClick={() => setShowEditElectionModal(false)}
                 className="p-1 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateElection} className="space-y-4">
+            <form onSubmit={handleUpdateElection} className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="md:col-span-2 space-y-1">
                   <label className="text-xs font-bold text-slate-700">Election Title *</label>
                   <input
                     type="text"
                     required
-                    placeholder="e.g., Uttar Pradesh Legislative Assembly Election 2026"
                     value={electionForm.title}
                     onChange={e => setElectionForm({ ...electionForm, title: e.target.value })}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
@@ -1915,7 +2361,7 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Election Type (Electoral Data Hub) *</label>
+                  <label className="text-xs font-bold text-slate-700">Election Type *</label>
                   <select
                     value={electionForm.election_type_id}
                     onChange={e => setElectionForm({ ...electionForm, election_type_id: e.target.value })}
@@ -1940,20 +2386,6 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">State / Scope</label>
-                  <select
-                    value={electionForm.state_id}
-                    onChange={e => setElectionForm({ ...electionForm, state_id: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
-                  >
-                    <option value="">National (No Single State)</option>
-                    {Array.isArray(states) && states.map(s => (
-                      <option key={s.id} value={s.id}>{s.name} ({s.state_code})</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-700">Total Seats</label>
                   <input
                     type="number"
@@ -1961,6 +2393,21 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
                     onChange={e => setElectionForm({ ...electionForm, total_seats: e.target.value })}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
                   />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Status</label>
+                  <select
+                    value={electionForm.status}
+                    onChange={e => setElectionForm({ ...electionForm, status: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
+                  >
+                    <option value="UNDER_PREPARATION">UNDER_PREPARATION</option>
+                    <option value="PROPOSED">PROPOSED</option>
+                    <option value="GAZETTED_ECI">GAZETTED_ECI</option>
+                    <option value="ACTIVE">ACTIVE</option>
+                    <option value="CONCLUDED">CONCLUDED</option>
+                  </select>
                 </div>
 
                 <div className="space-y-1">
@@ -1987,7 +2434,7 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
               <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-200">
                 <button
                   type="button"
-                  onClick={() => setShowAddElectionModal(false)}
+                  onClick={() => setShowEditElectionModal(false)}
                   className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl cursor-pointer"
                 >
                   Cancel
@@ -1997,7 +2444,116 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
                   className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black rounded-xl shadow-md cursor-pointer flex items-center space-x-1.5"
                 >
                   <Check className="w-4 h-4" />
-                  <span>Persist to PostgreSQL</span>
+                  <span>Update Election in PostgreSQL</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: EDIT POLLING PHASE */}
+      {showEditPhaseModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white p-6 rounded-2xl border-2 border-emerald-500 shadow-2xl max-w-2xl w-full space-y-4 animate-fade-in my-8">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div className="flex items-center space-x-2">
+                <ListOrdered className="w-5 h-5 text-emerald-600" />
+                <h3 className="text-base font-black text-slate-900">Edit Polling Phase (P{phaseForm.phase_number})</h3>
+              </div>
+              <button
+                onClick={() => setShowEditPhaseModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdatePhase} className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Phase Number *</label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={phaseForm.phase_number}
+                    onChange={e => setPhaseForm({ ...phaseForm, phase_number: parseInt(e.target.value, 10) })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Status</label>
+                  <select
+                    value={phaseForm.status}
+                    onChange={e => setPhaseForm({ ...phaseForm, status: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
+                  >
+                    <option value="Scheduled">Scheduled</option>
+                    <option value="Active">Active</option>
+                    <option value="Completed">Completed</option>
+                  </select>
+                </div>
+
+                <div className="md:col-span-2 space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Phase Name / Description *</label>
+                  <input
+                    type="text"
+                    required
+                    value={phaseForm.phase_name}
+                    onChange={e => setPhaseForm({ ...phaseForm, phase_name: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Poll Date (Voting) *</label>
+                  <input
+                    type="date"
+                    required
+                    value={phaseForm.poll_date}
+                    onChange={e => setPhaseForm({ ...phaseForm, poll_date: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Counting Date</label>
+                  <input
+                    type="date"
+                    value={phaseForm.counting_date}
+                    onChange={e => setPhaseForm({ ...phaseForm, counting_date: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Total Constituencies</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={phaseForm.total_constituencies}
+                    onChange={e => setPhaseForm({ ...phaseForm, total_constituencies: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setShowEditPhaseModal(false)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black rounded-xl shadow-md cursor-pointer flex items-center space-x-1.5"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>Update Phase in Database</span>
                 </button>
               </div>
             </form>

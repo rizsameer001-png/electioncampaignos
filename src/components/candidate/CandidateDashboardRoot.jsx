@@ -60,6 +60,7 @@ import { CandidateCampaignReviewTab } from './CandidateCampaignReviewTab.jsx';
 import { CandidateNotificationsModal } from './CandidateNotificationsModal.jsx';
 import { CreateCandidateTaskModal } from './CreateCandidateTaskModal.jsx';
 import { CentralDashboard } from '../dashboard/CentralDashboard.jsx';
+import UserElectionCountdown from '../roadmap/UserElectionCountdown.jsx';
 
 import { useAuth } from '../../context/AuthContext.jsx';
 import {
@@ -617,6 +618,9 @@ export const CandidateDashboardRoot = () => {
           )}
         </div>
       </div>
+
+      {/* User-scoped active election countdown */}
+      <UserElectionCountdown />
 
 
       {/* Primary Sub-Navigation Bar */}
