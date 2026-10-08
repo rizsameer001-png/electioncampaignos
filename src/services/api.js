@@ -500,10 +500,19 @@ export async function loginApi({ email, password, requestedRole }) {
 
   if (!res.ok) {
     if (res.status === 403) {
-      if (text && (text.includes('rejected') || text.includes('REJECTED'))) {
+      if (text && (text.includes('deleted') || text.includes('DELETED') || text.includes('CANDIDATE_ACCOUNT_DELETED'))) {
+        throw new Error('This candidate account has been deleted by SuperAdmin HQ. Login and campaign access are disabled.');
+      }
+      if (text && (text.includes('suspended') || text.includes('SUSPENDED') || text.includes('ACCOUNT_SUSPENDED') || text.includes('CAMPAIGN_ACCESS_SUSPENDED'))) {
+        throw new Error('Account suspended or restricted by platform administrator.');
+      }
+      if (text && (text.includes('rejected') || text.includes('REJECTED') || text.includes('CANDIDATE_REJECTED'))) {
         throw new Error('Your candidate registration was rejected by SuperAdmin HQ. Login access is disabled. Please contact the platform administrator.');
       }
-      throw new Error('Candidate Approval Pending — Your registration is pending Super Admin approval. You will receive an email after approval.');
+      if (text && (text.includes('pending') || text.includes('PENDING') || text.includes('CANDIDATE_APPROVAL_PENDING') || text.includes('CANDIDATE_APPROVAL_REQUIRED'))) {
+        throw new Error('Candidate Approval Pending — Your registration is pending Super Admin approval. You will receive an email after approval.');
+      }
+      throw new Error(data?.error || 'Access forbidden. Please contact the platform administrator.');
     }
     throw new Error(`Authentication server error (${res.status}). Please verify server status.`);
   }
@@ -654,6 +663,19 @@ export async function reactivateCandidateApi(candidateId) {
   return data;
 }
 
+export async function deleteCandidateApi(candidateId, reason) {
+  const res = await fetch(`/api/candidates/${encodeURIComponent(candidateId)}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ reason: reason || 'SuperAdmin administrative deletion' })
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || 'Failed to delete candidate');
+  }
+  return data;
+}
+
 export async function getCampaignAdminDataApi(candidateId) {
   const url = candidateId ? `/api/campaign-admin/data?candidateId=${encodeURIComponent(candidateId)}` : '/api/campaign-admin/data';
   const res = await fetch(url, {
@@ -679,6 +701,8 @@ export async function updateCampaignAdminDataApi(payload) {
   }
   return data;
 }
+
+
 
 
 

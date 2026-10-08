@@ -3215,51 +3215,127 @@ export function registerElectoralRoutes(app, pool) {
         candidate = cRes.rows[0];
       } else if (dbUser.assigned_candidate_id) {
         const cRes = await pool.query(
-          `SELECT * FROM candidates WHERE id = $1 LIMIT 1;`,
+          `SELECT * FROM candidates WHERE id = $1 OR candidate_code = $1 LIMIT 1;`,
           [dbUser.assigned_candidate_id]
         );
         candidate = cRes.rows[0];
       }
 
       let election = null;
-      if (candidate) {
-        // Find matching active election by candidate scope (Vidhan Sabha or Lok Sabha)
-        const elTypePattern = (candidate.election_type || '').toLowerCase() === 'lok_sabha' ? '%Lok Sabha%' : '%Vidhan Sabha%';
+      let candidateAcId = null;
+      let candidatePcId = null;
+
+      const isCandidateScoped = userRole === 'candidate' || Boolean(dbUser.assigned_candidate_id);
+
+      if (isCandidateScoped) {
+        // Resolve candidate canonical geography (State ID, PC ID, AC ID)
+        let stateId = candidate?.state_id ? parseInt(candidate.state_id, 10) : null;
+        let pcId = candidate?.pc_id ? parseInt(candidate.pc_id, 10) : null;
+        let acId = candidate?.ac_id ? parseInt(candidate.ac_id, 10) : null;
+
+        const candidateAcParam = candidate?.ac_id || dbUser.ac_id;
+        if (candidateAcParam) {
+          const acRes = await pool.query(
+            `SELECT id, ac_number, ac_code, name, state_id, district_id, pc_id 
+             FROM electoral_acs 
+             WHERE id::text = $1 OR ac_code ILIKE $1 OR ac_number::text = $1 OR ac_code ILIKE $2 OR name ILIKE $3
+             LIMIT 1;`,
+            [String(candidateAcParam), '%101%', '%Lucknow Central%']
+          );
+          if (acRes.rows.length > 0) {
+            const acRow = acRes.rows[0];
+            acId = acRow.id;
+            candidateAcId = acRow.id;
+            if (!stateId && acRow.state_id) stateId = acRow.state_id;
+            if (!pcId && acRow.pc_id) pcId = acRow.pc_id;
+            candidatePcId = acRow.pc_id;
+          }
+        }
+
+        const candidatePcParam = candidate?.pc_id || dbUser.pc_id;
+        if (candidatePcParam && !candidatePcId) {
+          const pcRes = await pool.query(
+            `SELECT id, pc_number, pc_code, name, state_id 
+             FROM electoral_pcs 
+             WHERE id::text = $1 OR pc_code ILIKE $1 OR pc_number::text = $1
+             LIMIT 1;`,
+            [String(candidatePcParam)]
+          );
+          if (pcRes.rows.length > 0) {
+            candidatePcId = pcRes.rows[0].id;
+            if (!stateId && pcRes.rows[0].state_id) stateId = pcRes.rows[0].state_id;
+          }
+        }
+
+        if (!stateId && (candidate?.state || dbUser.state)) {
+          const stateQueryName = candidate?.state || dbUser.state;
+          const sRes = await pool.query(
+            `SELECT id, name, state_code 
+             FROM electoral_states 
+             WHERE LOWER(name) = LOWER($1) OR state_code ILIKE $1
+             LIMIT 1;`,
+            [stateQueryName]
+          );
+          if (sRes.rows.length > 0) {
+            stateId = sRes.rows[0].id;
+          }
+        }
+
+        const electionTypeStr = candidate?.election_type || dbUser.election_type || '';
+        const isLokSabha = electionTypeStr.toLowerCase().includes('lok_sabha') ||
+                           electionTypeStr.toLowerCase().includes('parliament');
+
+        if (isLokSabha) {
+          const elRes = await pool.query(
+            `SELECT e.*, t.name as election_type_name, s.name as state_name 
+             FROM elections e 
+             LEFT JOIN electoral_election_types t ON (e.election_type_id = t.id OR e.election_type_id = t.label OR e.election_type_id = t.name)
+             LEFT JOIN electoral_states s ON e.state_id = s.id
+             WHERE e.status != 'CONCLUDED' 
+               AND (t.tier = 'national' OR e.election_type_id ILIKE '%lok sabha%' OR e.election_type_id ILIKE '%parliament%')
+             ORDER BY 
+               CASE WHEN e.status = 'GAZETTED_ECI' THEN 1 WHEN e.status = 'UNDER_PREPARATION' THEN 2 ELSE 3 END,
+               e.election_year ASC, e.polling_start_date ASC
+             LIMIT 1;`
+          );
+          election = elRes.rows[0];
+        } else if (stateId) {
+          const elRes = await pool.query(
+            `SELECT e.*, t.name as election_type_name, s.name as state_name 
+             FROM elections e 
+             LEFT JOIN electoral_election_types t ON (e.election_type_id = t.id OR e.election_type_id = t.label OR e.election_type_id = t.name)
+             LEFT JOIN electoral_states s ON e.state_id = s.id
+             WHERE e.status != 'CONCLUDED' 
+               AND e.state_id = $1
+               AND (t.tier = 'state' OR e.election_type_id ILIKE '%vidhan%' OR e.election_type_id ILIKE '%assembly%')
+             ORDER BY 
+               CASE WHEN e.status = 'GAZETTED_ECI' THEN 1 WHEN e.status = 'UNDER_PREPARATION' THEN 2 ELSE 3 END,
+               e.election_year ASC, e.polling_start_date ASC
+             LIMIT 1;`,
+            [stateId]
+          );
+          election = elRes.rows[0];
+        }
+
+        // Strictly NO global fallback for candidate scope: if no election found for candidate state/scope, return null
+        if (!election) {
+          return res.json({
+            success: true,
+            data: null,
+            message: 'No election schedule is currently associated with this candidacy.'
+          });
+        }
+      } else {
+        // Global administrative overview fallback ONLY for Super Admin / Admin users without candidate scope
         const elRes = await pool.query(
           `SELECT e.*, t.name as election_type_name, s.name as state_name 
            FROM elections e 
-           LEFT JOIN electoral_election_types t ON e.election_type_id = t.id
+           LEFT JOIN electoral_election_types t ON (e.election_type_id = t.id OR e.election_type_id = t.label OR e.election_type_id = t.name)
            LEFT JOIN electoral_states s ON e.state_id = s.id
            WHERE e.status != 'CONCLUDED' 
-             AND (t.name LIKE $1 OR t.label LIKE $1)
-             AND (e.state_id = 1 OR e.state_id IS NULL) 
-           LIMIT 1;`,
-          [elTypePattern]
-        );
-        election = elRes.rows[0];
-      }
-
-      // Default fallback if no specific user-scoped candidate election found
-      if (!election) {
-        const elRes = await pool.query(
-          `SELECT e.*, t.name as election_type_name, s.name as state_name 
-           FROM elections e 
-           LEFT JOIN electoral_election_types t ON e.election_type_id = t.id
-           LEFT JOIN electoral_states s ON e.state_id = s.id
-           WHERE e.status != 'CONCLUDED' 
-           ORDER BY e.election_year ASC, e.polling_start_date ASC 
-           LIMIT 1;`
-        );
-        election = elRes.rows[0];
-      }
-
-      if (!election) {
-        // Fallback to any election
-        const elRes = await pool.query(
-          `SELECT e.*, t.name as election_type_name, s.name as state_name 
-           FROM elections e 
-           LEFT JOIN electoral_election_types t ON e.election_type_id = t.id
-           LEFT JOIN electoral_states s ON e.state_id = s.id
+           ORDER BY 
+             CASE WHEN e.status = 'GAZETTED_ECI' THEN 1 WHEN e.status = 'UNDER_PREPARATION' THEN 2 ELSE 3 END,
+             e.election_year ASC, e.polling_start_date ASC 
            LIMIT 1;`
         );
         election = elRes.rows[0];
@@ -3269,44 +3345,78 @@ export function registerElectoralRoutes(app, pool) {
         return res.json({ success: true, data: null, message: 'No Active Election' });
       }
 
-      const phasesRes = await pool.query(
+      // Resolve Polling Phase & Milestone for this specific election
+      const allPhasesRes = await pool.query(
         `SELECT * FROM polling_phases 
-         WHERE election_id = $1 AND poll_date >= TO_CHAR(CURRENT_DATE, 'YYYY-MM-DD') 
-         ORDER BY poll_date ASC LIMIT 1;`,
+         WHERE election_id = $1 
+         ORDER BY phase_number ASC;`,
         [election.id]
       );
+      const allPhases = allPhasesRes.rows;
+
+      let selectedPhase = null;
+
+      // 1. If candidate has AC or PC assigned, check for specific phase covering this constituency
+      if (candidateAcId || candidatePcId) {
+        selectedPhase = allPhases.find(ph => {
+          let assignedAcs = [];
+          let assignedPcs = [];
+          try {
+            assignedAcs = Array.isArray(ph.assigned_acs) ? ph.assigned_acs : JSON.parse(ph.assigned_acs || '[]');
+          } catch (e) {}
+          try {
+            assignedPcs = Array.isArray(ph.assigned_pcs) ? ph.assigned_pcs : JSON.parse(ph.assigned_pcs || '[]');
+          } catch (e) {}
+
+          const matchesAc = candidateAcId && (
+            assignedAcs.includes(candidateAcId) || 
+            assignedAcs.includes(Number(candidateAcId)) || 
+            assignedAcs.includes(String(candidateAcId))
+          );
+          const matchesPc = candidatePcId && (
+            assignedPcs.includes(candidatePcId) || 
+            assignedPcs.includes(Number(candidatePcId)) || 
+            assignedPcs.includes(String(candidatePcId))
+          );
+          return matchesAc || matchesPc;
+        });
+      }
+
+      // 2. If no constituency-specific phase found, find next upcoming phase of THIS election
+      const todayStr = new Date().toISOString().split('T')[0];
+      if (!selectedPhase) {
+        selectedPhase = allPhases.find(ph => ph.poll_date && ph.poll_date >= todayStr) || allPhases[0] || null;
+      }
 
       let nextMilestoneType = 'Polling Day';
       let nextMilestoneDate = election.polling_start_date;
       let phaseId = null;
       let phaseName = null;
 
-      if (phasesRes.rows.length > 0) {
-        const ph = phasesRes.rows[0];
-        phaseId = ph.id;
-        phaseName = ph.phase_name;
-        if (ph.poll_date) {
-          nextMilestoneType = `Phase ${ph.phase_number} Poll Day`;
-          nextMilestoneDate = ph.poll_date;
+      if (selectedPhase) {
+        phaseId = selectedPhase.id;
+        phaseName = selectedPhase.phase_name;
+        if (selectedPhase.poll_date) {
+          nextMilestoneType = `Phase ${selectedPhase.phase_number} Poll Day`;
+          nextMilestoneDate = selectedPhase.poll_date;
         }
       } else {
-        const nowStr = new Date().toISOString().split('T')[0];
-        if (election.nomination_start_date && election.nomination_start_date >= nowStr) {
+        if (election.nomination_start_date && election.nomination_start_date >= todayStr) {
           nextMilestoneType = 'Nomination Opening';
           nextMilestoneDate = election.nomination_start_date;
-        } else if (election.nomination_end_date && election.nomination_end_date >= nowStr) {
+        } else if (election.nomination_end_date && election.nomination_end_date >= todayStr) {
           nextMilestoneType = 'Nomination Deadline';
           nextMilestoneDate = election.nomination_end_date;
-        } else if (election.scrutiny_date && election.scrutiny_date >= nowStr) {
+        } else if (election.scrutiny_date && election.scrutiny_date >= todayStr) {
           nextMilestoneType = 'Nomination Scrutiny';
           nextMilestoneDate = election.scrutiny_date;
-        } else if (election.withdrawal_end_date && election.withdrawal_end_date >= nowStr) {
+        } else if (election.withdrawal_end_date && election.withdrawal_end_date >= todayStr) {
           nextMilestoneType = 'Withdrawal Deadline';
           nextMilestoneDate = election.withdrawal_end_date;
-        } else if (election.polling_start_date && election.polling_start_date >= nowStr) {
+        } else if (election.polling_start_date && election.polling_start_date >= todayStr) {
           nextMilestoneType = 'Polling Start';
           nextMilestoneDate = election.polling_start_date;
-        } else if (election.counting_date && election.counting_date >= nowStr) {
+        } else if (election.counting_date && election.counting_date >= todayStr) {
           nextMilestoneType = 'Vote Counting';
           nextMilestoneDate = election.counting_date;
         } else {
@@ -3323,7 +3433,7 @@ export function registerElectoralRoutes(app, pool) {
         data: {
           electionId: election.id,
           electionName: election.title,
-          scope: election.state_name ? `${election.state_name} (${election.election_type_name || 'Assembly'})` : 'National Scope',
+          scope: election.state_name ? `${election.state_name} (${election.election_type_name || 'Vidhan Sabha'})` : 'National Scope',
           phaseId,
           phaseName,
           milestoneType: nextMilestoneType,

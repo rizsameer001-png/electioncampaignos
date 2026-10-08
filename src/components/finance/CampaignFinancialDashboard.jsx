@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { campaignFinanceService } from '../../services/campaignFinanceService.js';
 import {
   DollarSign,
   TrendingUp,
@@ -54,234 +55,17 @@ import {
   ComposedChart
 } from 'recharts';
 
-// Election Cycle Progression Dataset: Budget vs Cumulative Actual Spend across Campaign Weeks
-export const ELECTION_CYCLE_PROGRESSION = [
-  {
-    week: 'Week 1: Launch',
-    phase: 'Nomination & War Room Setup',
-    allocatedBudget: 750000,
-    cumulativeBudget: 750000,
-    actualSpend: 620000,
-    cumulativeActual: 620000,
-    projectedTrajectory: 620000,
-    eciStatutoryLimit: 4000000, // ₹40 Lakhs statutory limit
-    burnRateDaily: 88571,
-    votersReached: 45000
-  },
-  {
-    week: 'Week 2: Digital Ads',
-    phase: 'Media Blitz & Signage',
-    allocatedBudget: 1100000,
-    cumulativeBudget: 1850000,
-    actualSpend: 1040000,
-    cumulativeActual: 1660000,
-    projectedTrajectory: 1680000,
-    eciStatutoryLimit: 4000000,
-    burnRateDaily: 148571,
-    votersReached: 180000
-  },
-  {
-    week: 'Week 3: Ground Surge',
-    phase: 'Door-to-Door & Kits',
-    allocatedBudget: 1350000,
-    cumulativeBudget: 3200000,
-    actualSpend: 1280000,
-    cumulativeActual: 2940000,
-    projectedTrajectory: 2950000,
-    eciStatutoryLimit: 4000000,
-    burnRateDaily: 182857,
-    votersReached: 390000
-  },
-  {
-    week: 'Week 4: Mega Rallies',
-    phase: 'Sabhas & Star Rallies (Current)',
-    allocatedBudget: 1150000,
-    cumulativeBudget: 4350000,
-    actualSpend: 820000,
-    cumulativeActual: 3760000, // Current active point
-    projectedTrajectory: 3900000,
-    eciStatutoryLimit: 4000000,
-    burnRateDaily: 117142,
-    votersReached: 620000
-  },
-  {
-    week: 'Week 5: Polling GOTV',
-    phase: 'Polling Day Booth Logistics',
-    allocatedBudget: 650000,
-    cumulativeBudget: 5000000,
-    actualSpend: 0, // Projected
-    cumulativeActual: null,
-    projectedTrajectory: 4520000,
-    eciStatutoryLimit: 4000000,
-    burnRateDaily: 92857,
-    votersReached: 850000
-  }
-];
-
-// Category Allocation vs Spend Dataset
-export const CATEGORY_FINANCIALS = [
-  {
-    category: 'Marketing & Digital Ads',
-    allocated: 1500000,
-    spent: 1280000,
-    committed: 120000,
-    color: '#3b82f6',
-    icon: Megaphone,
-    efficiencyRating: 'High ROI (₹3.2 / voter contact)'
-  },
-  {
-    category: 'Public Sabhas & Mega Rallies',
-    allocated: 1200000,
-    spent: 980000,
-    committed: 150000,
-    color: '#8b5cf6',
-    icon: PartyPopper,
-    efficiencyRating: 'Peak Visibility'
-  },
-  {
-    category: 'Fleet Logistics & Travel',
-    allocated: 800000,
-    spent: 765000,
-    committed: 30000,
-    color: '#f59e0b',
-    icon: Car,
-    efficiencyRating: 'High Burn (95.6% used)'
-  },
-  {
-    category: 'War Room IT & Call Center',
-    allocated: 700000,
-    spent: 425000,
-    committed: 50000,
-    color: '#10b981',
-    icon: Briefcase,
-    efficiencyRating: 'Cost Optimized'
-  },
-  {
-    category: 'Volunteer Kits & Uniforms',
-    allocated: 500000,
-    spent: 235000,
-    committed: 65000,
-    color: '#ec4899',
-    icon: Users,
-    efficiencyRating: 'On Schedule'
-  },
-  {
-    category: 'ECI Legal & Audit Compliance',
-    allocated: 300000,
-    spent: 75000,
-    committed: 25000,
-    color: '#6366f1',
-    icon: Shield,
-    efficiencyRating: 'Full Audit Trail'
-  }
-];
-
-// District-Level Expenditure & Efficiency (Cost Per Voter Contact)
-export const DISTRICT_FINANCIALS = [
-  { district: 'Varanasi North', allocated: 950000, spent: 820000, votersReached: 185000, cpvc: 4.43, score: 92 },
-  { district: 'Varanasi South', allocated: 900000, spent: 890000, votersReached: 195000, cpvc: 4.56, score: 95 },
-  { district: 'Varanasi Cantt', allocated: 750000, spent: 540000, votersReached: 140000, cpvc: 3.85, score: 85 },
-  { district: 'Rohaniya', allocated: 700000, spent: 510000, votersReached: 120000, cpvc: 4.25, score: 82 },
-  { district: 'Sevapuri', allocated: 600000, spent: 340000, votersReached: 85000, cpvc: 4.00, score: 68 },
-  { district: 'Pindra', allocated: 550000, spent: 360000, votersReached: 92000, cpvc: 3.91, score: 74 },
-  { district: 'Shivpur', allocated: 550000, spent: 300000, votersReached: 88000, cpvc: 3.40, score: 80 }
-];
-
-// Initial Transaction Ledger
-export const INITIAL_LEDGER_ITEMS = [
-  {
-    id: 'tx-101',
-    title: 'Assi Ghat Grand Rally Stage & Mega LED Display',
-    category: 'Public Sabhas & Mega Rallies',
-    cycleWeek: 'Week 4: Mega Rallies',
-    district: 'Varanasi South',
-    amount: 320000,
-    vendor: 'Varanasi Stage & Sound Works',
-    date: '2026-08-12',
-    status: 'Paid',
-    method: 'Bank Transfer (NEFT)',
-    invoiceNo: 'INV-2026-8812',
-    eciVerified: true
-  },
-  {
-    id: 'tx-102',
-    title: 'Meta & YouTube Targeted Video Campaign (Phase 2)',
-    category: 'Marketing & Digital Ads',
-    cycleWeek: 'Week 4: Mega Rallies',
-    district: 'Constituency-wide',
-    amount: 450000,
-    vendor: 'Digital Kashi Media Agency',
-    date: '2026-08-11',
-    status: 'Paid',
-    method: 'UPI (GPay)',
-    invoiceNo: 'INV-DKM-902',
-    eciVerified: true
-  },
-  {
-    id: 'tx-103',
-    title: '5x SUV Fleet Monthly Rental & Fuel Allowance',
-    category: 'Fleet Logistics & Travel',
-    cycleWeek: 'Week 3: Ground Surge',
-    district: 'Constituency-wide',
-    amount: 210000,
-    vendor: 'Kashi Fleet Logistics',
-    date: '2026-08-09',
-    status: 'Paid',
-    method: 'Cheque',
-    invoiceNo: 'INV-KFL-401',
-    eciVerified: true
-  },
-  {
-    id: 'tx-104',
-    title: 'War Room High-Speed Fiber Internet & Tele-Calling Setup',
-    category: 'War Room IT & Call Center',
-    cycleWeek: 'Week 1: Launch',
-    district: 'Varanasi Cantt',
-    amount: 145000,
-    vendor: 'Airtel Enterprise & Tech Solutions',
-    date: '2026-08-04',
-    status: 'Paid',
-    method: 'Bank Transfer (NEFT)',
-    invoiceNo: 'INV-AIR-3301',
-    eciVerified: true
-  },
-  {
-    id: 'tx-105',
-    title: '15,000 Campaign Caps, Badges & Sash Sets for Workers',
-    category: 'Volunteer Kits & Uniforms',
-    cycleWeek: 'Week 2: Digital Ads',
-    district: 'Varanasi North',
-    amount: 180000,
-    vendor: 'Godowlia Textile Printers',
-    date: '2026-08-06',
-    status: 'Paid',
-    method: 'Bank Transfer (NEFT)',
-    invoiceNo: 'INV-GTP-1082',
-    eciVerified: true
-  },
-  {
-    id: 'tx-106',
-    title: 'Nomination Form & High Court Legal Advisory Audit',
-    category: 'ECI Legal & Audit Compliance',
-    cycleWeek: 'Week 1: Launch',
-    district: 'Varanasi Cantt',
-    amount: 75000,
-    vendor: 'Adv. S. N. Mishra & Associates',
-    date: '2026-08-02',
-    status: 'Paid',
-    method: 'Cheque',
-    invoiceNo: 'INV-LEG-004',
-    eciVerified: true
-  }
-];
-
 export default function CampaignFinancialDashboard() {
   // Financial State
-  const [totalBudget, setTotalBudget] = useState(5000000); // ₹50 Lakhs default allocation
-  const [eciCeiling, setEciCeiling] = useState(4000000); // ₹40 Lakhs statutory limit
-  const [cycleData, setCycleData] = useState(ELECTION_CYCLE_PROGRESSION);
-  const [categories, setCategories] = useState(CATEGORY_FINANCIALS);
-  const [ledger, setLedger] = useState(INITIAL_LEDGER_ITEMS);
+  const [financeSummary, setFinanceSummary] = useState(null);
+  const [totalBudget, setTotalBudget] = useState(0);
+  const [eciCeiling, setEciCeiling] = useState(0);
+  const [cycleData, setCycleData] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [districts, setDistricts] = useState([]);
+  const [ledger, setLedger] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   // Filters & Tabs
   const [activeTab, setActiveTab] = useState('progression'); // 'progression' | 'categories' | 'districts' | 'ledger' | 'simulator'
@@ -294,9 +78,9 @@ export default function CampaignFinancialDashboard() {
   // New Expense Form State
   const [newExpense, setNewExpense] = useState({
     title: '',
-    category: 'Marketing & Digital Ads',
-    cycleWeek: 'Week 4: Mega Rallies',
-    district: 'Varanasi North',
+    category: 'General',
+    cycleWeek: 'General Expenditure',
+    district: 'General',
     amount: '',
     vendor: '',
     date: new Date().toISOString().split('T')[0],
@@ -309,6 +93,73 @@ export default function CampaignFinancialDashboard() {
   const [simMarketingBoost, setSimMarketingBoost] = useState(0); // in percent
   const [simRalliesBoost, setSimRalliesBoost] = useState(0);
   const [simTravelBoost, setSimTravelBoost] = useState(0);
+
+  const loadData = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const summaryRes = await campaignFinanceService.getSummary();
+      if (summaryRes.success) {
+        setFinanceSummary(summaryRes);
+        setTotalBudget(summaryRes.reconciliation?.totalBudgetAllocated || 0);
+        setEciCeiling(summaryRes.eciCompliance?.statutoryLimit || 0);
+        setCycleData(summaryRes.cycleProgression || []);
+
+        const mappedCats = (summaryRes.expenditure?.categories || []).map((c, i) => ({
+          category: c.name,
+          allocated: c.allocated,
+          spent: c.spent,
+          committed: 0,
+          color: ['#3b82f6', '#8b5cf6', '#f59e0b', '#10b981', '#ec4899', '#6366f1'][i % 6] || '#3b82f6',
+          icon: Megaphone,
+          efficiencyRating: c.alertStatus
+        }));
+        setCategories(mappedCats);
+      }
+
+      const expRes = await campaignFinanceService.getExpenses();
+      if (expRes.success) {
+        const mappedLedger = (expRes.data || []).map(e => ({
+          id: e.id,
+          title: e.description || e.category_name || 'Expense Item',
+          category: e.category_name || 'General',
+          cycleWeek: e.expense_date ? `Week of ${e.expense_date.split('T')[0]}` : 'Unscheduled',
+          district: 'Constituency Scope',
+          amount: parseFloat(e.amount) || 0,
+          vendor: e.vendor_name || 'Vendor',
+          date: e.expense_date ? e.expense_date.split('T')[0] : 'N/A',
+          status: e.status || 'Paid',
+          method: e.payment_mode || 'Bank Transfer',
+          invoiceNo: e.invoice_number || 'N/A',
+          eciVerified: Boolean(e.is_eci_verified)
+        }));
+        setLedger(mappedLedger);
+      }
+
+      const geoRes = await campaignFinanceService.getGeographyFinancials();
+      if (geoRes.success) {
+        const acs = geoRes.assemblyConstituencies || [];
+        const mappedDistricts = acs.map(ac => ({
+          district: `${ac.ac_number ? ac.ac_number + ' - ' : ''}${ac.ac_name}`,
+          allocated: totalBudget > 0 ? Math.round(totalBudget / Math.max(1, acs.length)) : 0,
+          spent: parseFloat(ac.total_spend) || 0,
+          votersReached: ac.voter_contacts || 0,
+          cpvc: ac.cpvc || 'N/A',
+          score: 0
+        }));
+        setDistricts(mappedDistricts);
+      }
+    } catch (err) {
+      console.error('Error loading financial dashboard:', err);
+      setError(err.message || 'Unable to load campaign financial dashboard.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
 
   // Computed Financial Metrics
   const totalSpent = useMemo(() => {
@@ -819,7 +670,7 @@ export default function CampaignFinancialDashboard() {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-7 h-80 w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={DISTRICT_FINANCIALS}>
+                  <BarChart data={districts}>
                     <XAxis dataKey="district" tick={{ fontSize: 10, fill: '#475569' }} />
                     <YAxis tick={{ fontSize: 10, fill: '#475569' }} tickFormatter={(v) => `₹${(v / 100000).toFixed(0)}L`} />
                     <Tooltip
@@ -835,7 +686,7 @@ export default function CampaignFinancialDashboard() {
 
               <div className="lg:col-span-5 h-80 w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <RadarChart data={DISTRICT_FINANCIALS}>
+                  <RadarChart data={districts}>
                     <PolarGrid stroke="#e2e8f0" />
                     <PolarAngleAxis dataKey="district" tick={{ fontSize: 9, fill: '#475569' }} />
                     <PolarRadiusAxis angle={30} domain={[0, 100]} />
@@ -851,7 +702,7 @@ export default function CampaignFinancialDashboard() {
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50">
-                    <th className="p-2.5 font-bold text-slate-700">District</th>
+                    <th className="p-2.5 font-bold text-slate-700">District / AC</th>
                     <th className="p-2.5 font-bold text-slate-700 text-right">Allocated</th>
                     <th className="p-2.5 font-bold text-slate-700 text-right">Actual Spend</th>
                     <th className="p-2.5 font-bold text-slate-700 text-right">Voters Reached</th>
@@ -860,20 +711,30 @@ export default function CampaignFinancialDashboard() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {DISTRICT_FINANCIALS.map((d, i) => (
-                    <tr key={i} className="hover:bg-slate-50">
-                      <td className="p-2.5 font-bold text-slate-900">{d.district}</td>
-                      <td className="p-2.5 text-right font-mono text-slate-600">₹{(d.allocated / 100000).toFixed(2)}L</td>
-                      <td className="p-2.5 text-right font-mono font-bold text-blue-700">₹{(d.spent / 100000).toFixed(2)}L</td>
-                      <td className="p-2.5 text-right font-mono text-slate-700">{d.votersReached.toLocaleString()}</td>
-                      <td className="p-2.5 text-right font-mono font-bold text-emerald-700">₹{d.cpvc.toFixed(2)} / voter</td>
-                      <td className="p-2.5 text-center">
-                        <span className="px-2 py-0.5 bg-purple-50 text-purple-700 font-bold rounded text-[10px]">
-                          {d.score}/100 Index
-                        </span>
+                  {districts.length === 0 ? (
+                    <tr>
+                      <td colSpan="6" className="p-4 text-center text-slate-500 font-medium italic">
+                        No geographic expense breakdown recorded for this candidate/campaign yet.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    districts.map((d, i) => (
+                      <tr key={i} className="hover:bg-slate-50">
+                        <td className="p-2.5 font-bold text-slate-900">{d.district}</td>
+                        <td className="p-2.5 text-right font-mono text-slate-600">₹{(d.allocated / 100000).toFixed(2)}L</td>
+                        <td className="p-2.5 text-right font-mono font-bold text-blue-700">₹{(d.spent / 100000).toFixed(2)}L</td>
+                        <td className="p-2.5 text-right font-mono text-slate-700">{(d.votersReached || 0).toLocaleString()}</td>
+                        <td className="p-2.5 text-right font-mono font-bold text-emerald-700">
+                          {typeof d.cpvc === 'number' ? `₹${d.cpvc.toFixed(2)} / voter` : (d.cpvc ? `${d.cpvc}` : 'N/A')}
+                        </td>
+                        <td className="p-2.5 text-center">
+                          <span className="px-2 py-0.5 bg-purple-50 text-purple-700 font-bold rounded text-[10px]">
+                            {d.score || 0}/100 Index
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>

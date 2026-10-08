@@ -75,7 +75,13 @@ import {
   SlidersHorizontal,
   CheckCircle as CheckCircleIcon,
   ToggleLeft as ToggleOffIcon,
-  ToggleRight as ToggleOnIcon
+  ToggleRight as ToggleOnIcon,
+  Facebook,
+  Instagram,
+  Twitter,
+  Youtube,
+  Linkedin,
+  Calendar
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { AccessControlMatrix } from './AccessControlMatrix.jsx';
@@ -398,6 +404,51 @@ export function SystemSettings() {
   const [contactEmail, setContactEmail] = useState(platformBranding?.email || 'contact@aielection.in');
   const [supportPhone, setSupportPhone] = useState(platformBranding?.phone || '+91 (800) 246-8800');
   const [contactAddress, setContactAddress] = useState(platformBranding?.address || '12th Floor, Express Towers, Nariman Point, Mumbai - 400021, India');
+  const [showTopbar, setShowTopbar] = useState(platformBranding?.showTopbar !== false);
+  const [showPhone, setShowPhone] = useState(platformBranding?.showPhone !== false);
+  const [showEmail, setShowEmail] = useState(platformBranding?.showEmail !== false);
+  const [showElectionCalendar, setShowElectionCalendar] = useState(platformBranding?.showElectionCalendar !== false);
+
+  // Social Links & Visibility State
+  const [facebookUrl, setFacebookUrl] = useState(platformBranding?.socialLinks?.facebook || 'https://facebook.com');
+  const [instagramUrl, setInstagramUrl] = useState(platformBranding?.socialLinks?.instagram || 'https://instagram.com');
+  const [twitterUrl, setTwitterUrl] = useState(platformBranding?.socialLinks?.twitter || platformBranding?.socialLinks?.x || 'https://x.com');
+  const [youtubeUrl, setYoutubeUrl] = useState(platformBranding?.socialLinks?.youtube || 'https://youtube.com');
+  const [linkedinUrl, setLinkedinUrl] = useState(platformBranding?.socialLinks?.linkedin || 'https://linkedin.com');
+
+  const [showFacebook, setShowFacebook] = useState(platformBranding?.showFacebook !== false);
+  const [showInstagram, setShowInstagram] = useState(platformBranding?.showInstagram !== false);
+  const [showTwitter, setShowTwitter] = useState(platformBranding?.showTwitter !== false);
+  const [showYoutube, setShowYoutube] = useState(platformBranding?.showYoutube !== false);
+  const [showLinkedin, setShowLinkedin] = useState(platformBranding?.showLinkedin !== false);
+  const [urlValidationErrors, setUrlValidationErrors] = useState({});
+
+  useEffect(() => {
+    if (platformBranding) {
+      if (platformBranding.email) setContactEmail(platformBranding.email);
+      if (platformBranding.phone) setSupportPhone(platformBranding.phone);
+      if (platformBranding.address) setContactAddress(platformBranding.address);
+      if (platformBranding.showTopbar !== undefined) setShowTopbar(platformBranding.showTopbar !== false);
+      if (platformBranding.showPhone !== undefined) setShowPhone(platformBranding.showPhone !== false);
+      if (platformBranding.showEmail !== undefined) setShowEmail(platformBranding.showEmail !== false);
+      if (platformBranding.socialLinks) {
+        if (platformBranding.socialLinks.facebook !== undefined) setFacebookUrl(platformBranding.socialLinks.facebook);
+        if (platformBranding.socialLinks.instagram !== undefined) setInstagramUrl(platformBranding.socialLinks.instagram);
+        if (platformBranding.socialLinks.twitter !== undefined || platformBranding.socialLinks.x !== undefined) {
+          setTwitterUrl(platformBranding.socialLinks.twitter || platformBranding.socialLinks.x || '');
+        }
+        if (platformBranding.socialLinks.youtube !== undefined) setYoutubeUrl(platformBranding.socialLinks.youtube);
+        if (platformBranding.socialLinks.linkedin !== undefined) setLinkedinUrl(platformBranding.socialLinks.linkedin);
+      }
+      if (platformBranding.showFacebook !== undefined) setShowFacebook(platformBranding.showFacebook !== false);
+      if (platformBranding.showInstagram !== undefined) setShowInstagram(platformBranding.showInstagram !== false);
+      if (platformBranding.showTwitter !== undefined) setShowTwitter(platformBranding.showTwitter !== false);
+      if (platformBranding.showYoutube !== undefined) setShowYoutube(platformBranding.showYoutube !== false);
+      if (platformBranding.showLinkedin !== undefined) setShowLinkedin(platformBranding.showLinkedin !== false);
+      if (platformBranding.showElectionCalendar !== undefined) setShowElectionCalendar(platformBranding.showElectionCalendar !== false);
+    }
+  }, [platformBranding]);
+
   const [allowPublicBoothSearch, setAllowPublicBoothSearch] = useState(() => {
     const saved = localStorage.getItem('campaign_os_allow_booth_search');
     return saved !== null ? saved === 'true' : true;
@@ -518,10 +569,85 @@ export function SystemSettings() {
   const [testSmsMessage, setTestSmsMessage] = useState('AI Election OS Test Alert: Campaign SMS Gateway integration verified successfully.');
   const [smsTestResult, setSmsTestResult] = useState(null);
 
-  // Payment Gateway & UPI Config State
-  const [paymentGateway, setPaymentGateway] = useState('razorpay'); // 'razorpay' | 'cashfree' | 'stripe' | 'phonepe' | 'upi_direct'
+  // Payment Gateway & Multi-Provider Config State
+  const [activeProvider, setActiveProvider] = useState('Razorpay');
+  const [selectedProvider, setSelectedProvider] = useState('Razorpay');
+  const [settingActiveProvider, setSettingActiveProvider] = useState(false);
+  const [providersData, setProvidersData] = useState({
+    'Razorpay': { configured: false, active: true },
+    'Cashfree': { configured: false, active: false },
+    'Stripe': { configured: false, active: false },
+    'PhonePe': { configured: false, active: false },
+    'Direct UPI': { configured: false, active: false }
+  });
+  const [providerForms, setProviderForms] = useState({
+    'Razorpay': {
+      keyId: '',
+      keySecret: '',
+      webhookSecret: '',
+      merchantName: 'AI Election OS - Campaign Fund',
+      testMode: true
+    },
+    'Cashfree': {
+      clientId: '',
+      clientSecret: '',
+      environment: 'sandbox',
+      webhookSecret: '',
+      merchantName: 'AI Election OS - Cashfree Collection',
+      testMode: true
+    },
+    'Stripe': {
+      publishableKey: '',
+      secretKey: '',
+      webhookSecret: '',
+      merchantName: 'AI Election OS - Stripe Fund',
+      testMode: true
+    },
+    'PhonePe': {
+      merchantId: '',
+      saltKey: '',
+      saltIndex: 1,
+      environment: 'sandbox',
+      hostUrl: 'https://api-preprod.phonepe.com/apis/pg-sandbox',
+      merchantName: 'AI Election OS - PhonePe Intent',
+      testMode: true
+    },
+    'Direct UPI': {
+      upiVpa: 'campaign.donation@upi',
+      upiPayeeName: 'Jan Swaraj Election Fund',
+      upiHandle: 'axis_bank',
+      dynamicQrEnabled: true,
+      merchantName: 'Campaign Election Fund'
+    }
+  });
+  const [showSecrets, setShowSecrets] = useState({
+    'Razorpay': false,
+    'Cashfree': false,
+    'Stripe': false,
+    'PhonePe': false
+  });
+
+  const updateProviderField = (provider, field, value) => {
+    setProviderForms(prev => ({
+      ...prev,
+      [provider]: {
+        ...(prev[provider] || {}),
+        [field]: value
+      }
+    }));
+  };
+
+  const isSecretVisible = (key) => Boolean(showSecrets[key]);
+  const toggleSecret = (key) => {
+    setShowSecrets(prev => ({
+      ...prev,
+      [key]: !prev[key]
+    }));
+  };
+
+  const [paymentGateway, setPaymentGateway] = useState('razorpay'); // legacy compatibility
   const [gatewayKeyId, setGatewayKeyId] = useState('rzp_live_983204982309');
-  const [gatewayKeySecret, setGatewayKeySecret] = useState('secret_983204982309');
+  const [gatewayKeySecret, setGatewayKeySecret] = useState('');
   const [showGatewaySecret, setShowGatewaySecret] = useState(false);
   const [merchantName, setMerchantName] = useState('AI Election OS - Campaign Fund');
   const [merchantVpa, setMerchantVpa] = useState('campaign.donation@upi');
@@ -658,25 +784,115 @@ export function SystemSettings() {
   // Fetch Payment Gateway & UPI Configuration
   const fetchPaymentConfig = async () => {
     try {
-      const res = await fetch('/api/payments/config');
+      const token = localStorage.getItem('auth_token') || localStorage.getItem('token');
+      const res = await fetch('/api/payments/config', {
+        headers: {
+          ...(token ? { 'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}` } : {})
+        }
+      });
       const data = await res.json();
-      if (data.success && data.config) {
-        const c = data.config;
-        if (c.paymentGateway) setPaymentGateway(c.paymentGateway);
-        if (c.gatewayKeyId) setGatewayKeyId(c.gatewayKeyId);
-        if (c.gatewayKeySecret) setGatewayKeySecret(c.gatewayKeySecret);
-        if (c.merchantName) setMerchantName(c.merchantName);
-        if (c.merchantVpa) setMerchantVpa(c.merchantVpa);
-        if (c.upiProvider) setUpiProvider(c.upiProvider);
-        if (c.upiMerchantName) setUpiMerchantName(c.upiMerchantName);
-        if (typeof c.isTestMode === 'boolean') setIsTestMode(c.isTestMode);
-        if (typeof c.enablePublicFundraising === 'boolean') setEnablePublicFundraising(c.enablePublicFundraising);
-        if (c.requirePanAbove) setRequirePanAbove(c.requirePanAbove);
-        if (typeof c.enableDynamicQr === 'boolean') setEnableDynamicQr(c.enableDynamicQr);
-        if (Array.isArray(c.presetAmounts)) setPresetAmountsInput(c.presetAmounts.join(', '));
+      if (data.success) {
+        if (data.activeProvider) {
+          setActiveProvider(data.activeProvider);
+        }
+        if (data.providers) {
+          setProvidersData(data.providers);
+          setProviderForms(prev => {
+            const next = { ...prev };
+            for (const [pKey, pVal] of Object.entries(data.providers)) {
+              if (pKey === 'Razorpay') {
+                next['Razorpay'] = {
+                  keyId: pVal.keyId || '',
+                  keySecret: pVal.keySecretMasked || (pVal.keySecretConfigured ? '••••••••••••' : ''),
+                  webhookSecret: pVal.webhookSecretMasked || (pVal.webhookSecretConfigured ? '••••••••••••' : ''),
+                  merchantName: pVal.merchantName || 'AI Election OS - Campaign Fund',
+                  testMode: typeof pVal.testMode === 'boolean' ? pVal.testMode : true
+                };
+              } else if (pKey === 'Cashfree') {
+                next['Cashfree'] = {
+                  clientId: pVal.clientId || pVal.keyId || '',
+                  clientSecret: pVal.clientSecretMasked || (pVal.clientSecretConfigured ? '••••••••••••' : ''),
+                  environment: pVal.environment || 'sandbox',
+                  webhookSecret: pVal.webhookSecretMasked || (pVal.webhookSecretConfigured ? '••••••••••••' : ''),
+                  merchantName: pVal.merchantName || 'AI Election OS - Cashfree Collection',
+                  testMode: typeof pVal.testMode === 'boolean' ? pVal.testMode : true
+                };
+              } else if (pKey === 'Stripe') {
+                next['Stripe'] = {
+                  publishableKey: pVal.publishableKey || pVal.keyId || '',
+                  secretKey: pVal.secretKeyMasked || (pVal.secretKeyConfigured ? '••••••••••••' : ''),
+                  webhookSecret: pVal.webhookSecretMasked || (pVal.webhookSecretConfigured ? '••••••••••••' : ''),
+                  merchantName: pVal.merchantName || 'AI Election OS - Stripe Fund',
+                  testMode: typeof pVal.testMode === 'boolean' ? pVal.testMode : true
+                };
+              } else if (pKey === 'PhonePe') {
+                next['PhonePe'] = {
+                  merchantId: pVal.merchantId || pVal.keyId || '',
+                  saltKey: pVal.saltKeyMasked || (pVal.saltKeyConfigured ? '••••••••••••' : ''),
+                  saltIndex: pVal.saltIndex || 1,
+                  environment: pVal.environment || 'sandbox',
+                  hostUrl: pVal.hostUrl || 'https://api-preprod.phonepe.com/apis/pg-sandbox',
+                  merchantName: pVal.merchantName || 'AI Election OS - PhonePe Intent',
+                  testMode: typeof pVal.testMode === 'boolean' ? pVal.testMode : true
+                };
+              } else if (pKey === 'Direct UPI') {
+                next['Direct UPI'] = {
+                  upiVpa: pVal.upiVpa || 'campaign.donation@upi',
+                  upiPayeeName: pVal.upiPayeeName || 'Jan Swaraj Election Fund',
+                  upiHandle: pVal.upiHandle || 'axis_bank',
+                  dynamicQrEnabled: pVal.dynamicQrEnabled !== undefined ? pVal.dynamicQrEnabled : true,
+                  merchantName: pVal.merchantName || 'Campaign Election Fund'
+                };
+              }
+            }
+            return next;
+          });
+        }
+        if (data.config) {
+          const c = data.config;
+          if (c.paymentGateway) setPaymentGateway(c.paymentGateway);
+          if (c.gatewayKeyId) setGatewayKeyId(c.gatewayKeyId);
+          setGatewayKeySecret(c.gatewayKeySecretMasked || (c.gatewayKeySecretConfigured ? '••••••••••••' : ''));
+          if (c.merchantName) setMerchantName(c.merchantName);
+          if (c.merchantVpa) setMerchantVpa(c.merchantVpa);
+          if (c.upiProvider) setUpiProvider(c.upiProvider);
+          if (c.upiMerchantName) setUpiMerchantName(c.upiMerchantName);
+          if (typeof c.isTestMode === 'boolean') setIsTestMode(c.isTestMode);
+          if (typeof c.enablePublicFundraising === 'boolean') setEnablePublicFundraising(c.enablePublicFundraising);
+          if (c.requirePanAbove) setRequirePanAbove(c.requirePanAbove);
+          if (typeof c.enableDynamicQr === 'boolean') setEnableDynamicQr(c.enableDynamicQr);
+          if (Array.isArray(c.presetAmounts)) setPresetAmountsInput(c.presetAmounts.join(', '));
+        }
       }
     } catch (e) {
       console.warn('Failed to fetch payments config:', e);
+    }
+  };
+
+  const handleSetActiveProvider = async (providerName) => {
+    setSettingActiveProvider(true);
+    try {
+      const token = localStorage.getItem('auth_token') || localStorage.getItem('token');
+      const res = await fetch('/api/payments/active-provider', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ provider: providerName })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setActiveProvider(providerName);
+        showToast(`✅ Active Payment Gateway set to '${providerName}'!`);
+        fetchPaymentConfig();
+      } else {
+        showToast(`❌ Failed to set active provider: ${data.error}`);
+      }
+    } catch (err) {
+      showToast(`❌ Error setting active provider: ${err.message}`);
+    } finally {
+      setSettingActiveProvider(false);
     }
   };
 
@@ -684,33 +900,34 @@ export function SystemSettings() {
     if (e) e.preventDefault();
     setSavingPayments(true);
     try {
+      const token = localStorage.getItem('auth_token') || localStorage.getItem('token');
+      const currentForm = providerForms[selectedProvider] || {};
       const payload = {
-        paymentGateway,
-        gatewayKeyId,
-        gatewayKeySecret,
-        merchantName,
-        merchantVpa,
-        upiProvider,
-        upiMerchantName,
-        isTestMode,
+        provider: selectedProvider,
+        ...currentForm,
+        merchantVpa: currentForm.upiVpa || merchantVpa,
+        upiMerchantName: currentForm.upiPayeeName || upiMerchantName,
+        upiHandle: currentForm.upiHandle || upiProvider,
         enablePublicFundraising,
         requirePanAbove: Number(requirePanAbove),
-        enableDynamicQr,
+        enableDynamicQr: currentForm.dynamicQrEnabled !== undefined ? currentForm.dynamicQrEnabled : enableDynamicQr,
         presetAmounts: presetAmountsInput.split(',').map(s => Number(s.trim())).filter(Boolean)
       };
 
       const res = await fetch('/api/payments/save', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}` } : {})
+        },
         body: JSON.stringify(payload)
       });
       const data = await res.json();
       if (data.success) {
-        localStorage.setItem('campaign_os_payment_settings', JSON.stringify(payload));
-        window.dispatchEvent(new CustomEvent('campaign_os_payments_updated'));
-        showToast('✅ Payment Gateway & UPI settings saved successfully!');
+        showToast(`✅ ${selectedProvider} configuration saved successfully!`);
+        fetchPaymentConfig();
       } else {
-        showToast(`❌ Failed to save payment settings: ${data.message}`);
+        showToast(`❌ Failed to save payment settings: ${data.message || data.error}`);
       }
     } catch (err) {
       showToast(`❌ Error saving payment settings: ${err.message}`);
@@ -723,15 +940,26 @@ export function SystemSettings() {
     setTestingPaymentGateway(true);
     setPaymentTestResult(null);
     try {
+      const token = localStorage.getItem('auth_token') || localStorage.getItem('token');
+      const currentForm = providerForms[selectedProvider] || {};
       const res = await fetch('/api/payments/test', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ paymentGateway, merchantVpa, gatewayKeyId })
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          paymentGateway: selectedProvider,
+          merchantVpa: currentForm.upiVpa || merchantVpa,
+          gatewayKeyId: currentForm.keyId || currentForm.clientId || currentForm.publishableKey || currentForm.merchantId || gatewayKeyId
+        })
       });
       const data = await res.json();
       setPaymentTestResult(data);
       if (data.success) {
         showToast(`⚡ ${data.message}`);
+      } else {
+        showToast(`❌ ${data.error || 'Test failed'}`);
       }
     } catch (err) {
       setPaymentTestResult({ success: false, message: err.message });
@@ -1224,8 +1452,36 @@ export function SystemSettings() {
     reader.readAsText(file);
   };
 
+  const isValidUrl = (urlStr) => {
+    if (!urlStr || typeof urlStr !== 'string' || urlStr.trim() === '') return true;
+    const trimmed = urlStr.trim();
+    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) return false;
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch (_) {
+      return false;
+    }
+  };
+
   const handleSaveGeneral = (e) => {
     if (e?.preventDefault) e.preventDefault();
+
+    // Validate URLs
+    const errors = {};
+    if (facebookUrl && !isValidUrl(facebookUrl)) errors.facebook = 'Must be a valid URL starting with http:// or https://';
+    if (instagramUrl && !isValidUrl(instagramUrl)) errors.instagram = 'Must be a valid URL starting with http:// or https://';
+    if (twitterUrl && !isValidUrl(twitterUrl)) errors.twitter = 'Must be a valid URL starting with http:// or https://';
+    if (youtubeUrl && !isValidUrl(youtubeUrl)) errors.youtube = 'Must be a valid URL starting with http:// or https://';
+    if (linkedinUrl && !isValidUrl(linkedinUrl)) errors.linkedin = 'Must be a valid URL starting with http:// or https://';
+
+    if (Object.keys(errors).length > 0) {
+      setUrlValidationErrors(errors);
+      alert('Please fix invalid social media URLs before saving.');
+      return;
+    }
+    setUrlValidationErrors({});
+
     const updatedBranding = {
       brandName: platformName,
       tagline: brandingTagline,
@@ -1242,7 +1498,23 @@ export function SystemSettings() {
       primaryColor: brandingPrimaryColor,
       email: contactEmail,
       phone: supportPhone,
-      address: contactAddress
+      address: contactAddress,
+      showTopbar: showTopbar,
+      showPhone: showPhone,
+      showEmail: showEmail,
+      socialLinks: {
+        facebook: facebookUrl,
+        instagram: instagramUrl,
+        twitter: twitterUrl,
+        youtube: youtubeUrl,
+        linkedin: linkedinUrl
+      },
+      showFacebook: showFacebook,
+      showInstagram: showInstagram,
+      showTwitter: showTwitter,
+      showYoutube: showYoutube,
+      showLinkedin: showLinkedin,
+      showElectionCalendar: showElectionCalendar
     };
     if (updatePlatformBranding) {
       updatePlatformBranding(updatedBranding);
@@ -1990,15 +2262,26 @@ export function SystemSettings() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Brand Text Details */}
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
-              <h4 className="font-extrabold text-xs text-slate-900 border-b border-slate-100 pb-2.5 flex items-center space-x-2">
-                <Globe className="w-4 h-4 text-blue-600" />
-                <span>Brand Identity & Contact Metadata</span>
-              </h4>
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                <h4 className="font-extrabold text-xs text-slate-900 flex items-center space-x-2">
+                  <Globe className="w-4 h-4 text-blue-600" />
+                  <span>Brand Identity & Contact Metadata</span>
+                </h4>
+                <label className="flex items-center space-x-1.5 text-[11px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-lg border border-indigo-200 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={showTopbar}
+                    onChange={(e) => setShowTopbar(e.target.checked)}
+                    className="w-3.5 h-3.5 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500 cursor-pointer"
+                  />
+                  <span>Show Topbar on Landing Home</span>
+                </label>
+              </div>
 
               <div className="space-y-3">
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="font-bold text-slate-700">Platform Brand Name *</label>
+                    <label className="font-bold text-slate-700 text-xs">Platform Brand Name *</label>
                     <label className="flex items-center space-x-1.5 text-[11px] text-blue-700 font-semibold cursor-pointer select-none">
                       <input
                         type="checkbox"
@@ -2020,7 +2303,7 @@ export function SystemSettings() {
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="font-bold text-slate-700">Brand Tagline / Subtitle</label>
+                    <label className="font-bold text-slate-700 text-xs">Brand Tagline / Subtitle</label>
                     <label className="flex items-center space-x-1.5 text-[11px] text-blue-700 font-semibold cursor-pointer select-none">
                       <input
                         type="checkbox"
@@ -2042,7 +2325,21 @@ export function SystemSettings() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">Official Support Email</label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="font-bold text-slate-700 text-xs flex items-center gap-1">
+                        <Mail className="w-3.5 h-3.5 text-slate-400" />
+                        <span>Official Support Email</span>
+                      </label>
+                      <label className="flex items-center space-x-1 text-[11px] text-slate-600 font-medium cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={showEmail}
+                          onChange={(e) => setShowEmail(e.target.checked)}
+                          className="w-3 h-3 text-blue-600 rounded border-slate-300 focus:ring-blue-500 cursor-pointer"
+                        />
+                        <span>Topbar</span>
+                      </label>
+                    </div>
                     <input
                       type="email"
                       value={contactEmail}
@@ -2053,7 +2350,21 @@ export function SystemSettings() {
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">Helpline Phone / Contact No</label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="font-bold text-slate-700 text-xs flex items-center gap-1">
+                        <Phone className="w-3.5 h-3.5 text-slate-400" />
+                        <span>Helpline / Contact No</span>
+                      </label>
+                      <label className="flex items-center space-x-1 text-[11px] text-slate-600 font-medium cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={showPhone}
+                          onChange={(e) => setShowPhone(e.target.checked)}
+                          className="w-3 h-3 text-blue-600 rounded border-slate-300 focus:ring-blue-500 cursor-pointer"
+                        />
+                        <span>Topbar</span>
+                      </label>
+                    </div>
                     <input
                       type="text"
                       value={supportPhone}
@@ -2065,7 +2376,7 @@ export function SystemSettings() {
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Headquarters / Postal Address</label>
+                  <label className="block font-bold text-slate-700 mb-1 text-xs">Headquarters / Postal Address</label>
                   <input
                     type="text"
                     value={contactAddress}
@@ -2073,6 +2384,165 @@ export function SystemSettings() {
                     placeholder="12th Floor, Express Towers, Nariman Point, Mumbai - 400021, India"
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
                   />
+                </div>
+
+                {/* Public Election Calendar Navigation Visibility (Super Admin Only) */}
+                <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-xl flex items-center justify-between">
+                  <div className="space-y-0.5 pr-2">
+                    <label className="text-xs font-bold text-slate-800 flex items-center space-x-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-blue-600" />
+                      <span>Show Election Calendar on Home Page</span>
+                    </label>
+                    <p className="text-[11px] text-slate-500">
+                      Displays the interactive Election Calendar navigation button in the public landing header and More menu.
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={showElectionCalendar}
+                    onChange={(e) => setShowElectionCalendar(e.target.checked)}
+                    className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500 cursor-pointer shrink-0"
+                  />
+                </div>
+
+                {/* Social Media Links & Topbar Visibility */}
+                <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <label className="font-extrabold text-xs text-slate-800 flex items-center space-x-1.5">
+                      <Globe className="w-3.5 h-3.5 text-purple-600" />
+                      <span>Official Social Media Channels (Landing Page Topbar)</span>
+                    </label>
+                  </div>
+
+                  {/* Facebook */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1 text-[11px]">
+                      <span className="font-bold text-slate-700 flex items-center gap-1.5">
+                        <Facebook className="w-3 h-3 text-blue-600" />
+                        <span>Facebook URL</span>
+                      </span>
+                      <label className="flex items-center space-x-1 text-slate-600 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={showFacebook}
+                          onChange={(e) => setShowFacebook(e.target.checked)}
+                          className="w-3 h-3 text-blue-600 rounded"
+                        />
+                        <span>Enable</span>
+                      </label>
+                    </div>
+                    <input
+                      type="url"
+                      value={facebookUrl}
+                      onChange={(e) => setFacebookUrl(e.target.value)}
+                      placeholder="https://facebook.com/your-campaign"
+                      className={`w-full p-2 bg-slate-50 border rounded-xl text-xs ${urlValidationErrors.facebook ? 'border-rose-400 bg-rose-50' : 'border-slate-200'}`}
+                    />
+                  </div>
+
+                  {/* Instagram */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1 text-[11px]">
+                      <span className="font-bold text-slate-700 flex items-center gap-1.5">
+                        <Instagram className="w-3 h-3 text-pink-600" />
+                        <span>Instagram URL</span>
+                      </span>
+                      <label className="flex items-center space-x-1 text-slate-600 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={showInstagram}
+                          onChange={(e) => setShowInstagram(e.target.checked)}
+                          className="w-3 h-3 text-pink-600 rounded"
+                        />
+                        <span>Enable</span>
+                      </label>
+                    </div>
+                    <input
+                      type="url"
+                      value={instagramUrl}
+                      onChange={(e) => setInstagramUrl(e.target.value)}
+                      placeholder="https://instagram.com/your-campaign"
+                      className={`w-full p-2 bg-slate-50 border rounded-xl text-xs ${urlValidationErrors.instagram ? 'border-rose-400 bg-rose-50' : 'border-slate-200'}`}
+                    />
+                  </div>
+
+                  {/* Twitter / X */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1 text-[11px]">
+                      <span className="font-bold text-slate-700 flex items-center gap-1.5">
+                        <Twitter className="w-3 h-3 text-sky-600" />
+                        <span>X / Twitter URL</span>
+                      </span>
+                      <label className="flex items-center space-x-1 text-slate-600 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={showTwitter}
+                          onChange={(e) => setShowTwitter(e.target.checked)}
+                          className="w-3 h-3 text-sky-600 rounded"
+                        />
+                        <span>Enable</span>
+                      </label>
+                    </div>
+                    <input
+                      type="url"
+                      value={twitterUrl}
+                      onChange={(e) => setTwitterUrl(e.target.value)}
+                      placeholder="https://x.com/your-campaign"
+                      className={`w-full p-2 bg-slate-50 border rounded-xl text-xs ${urlValidationErrors.twitter ? 'border-rose-400 bg-rose-50' : 'border-slate-200'}`}
+                    />
+                  </div>
+
+                  {/* YouTube */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1 text-[11px]">
+                      <span className="font-bold text-slate-700 flex items-center gap-1.5">
+                        <Youtube className="w-3 h-3 text-red-600" />
+                        <span>YouTube URL</span>
+                      </span>
+                      <label className="flex items-center space-x-1 text-slate-600 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={showYoutube}
+                          onChange={(e) => setShowYoutube(e.target.checked)}
+                          className="w-3 h-3 text-red-600 rounded"
+                        />
+                        <span>Enable</span>
+                      </label>
+                    </div>
+                    <input
+                      type="url"
+                      value={youtubeUrl}
+                      onChange={(e) => setYoutubeUrl(e.target.value)}
+                      placeholder="https://youtube.com/@your-channel"
+                      className={`w-full p-2 bg-slate-50 border rounded-xl text-xs ${urlValidationErrors.youtube ? 'border-rose-400 bg-rose-50' : 'border-slate-200'}`}
+                    />
+                  </div>
+
+                  {/* LinkedIn */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1 text-[11px]">
+                      <span className="font-bold text-slate-700 flex items-center gap-1.5">
+                        <Linkedin className="w-3 h-3 text-blue-700" />
+                        <span>LinkedIn URL</span>
+                      </span>
+                      <label className="flex items-center space-x-1 text-slate-600 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={showLinkedin}
+                          onChange={(e) => setShowLinkedin(e.target.checked)}
+                          className="w-3 h-3 text-blue-700 rounded"
+                        />
+                        <span>Enable</span>
+                      </label>
+                    </div>
+                    <input
+                      type="url"
+                      value={linkedinUrl}
+                      onChange={(e) => setLinkedinUrl(e.target.value)}
+                      placeholder="https://linkedin.com/company/your-campaign"
+                      className={`w-full p-2 bg-slate-50 border rounded-xl text-xs ${urlValidationErrors.linkedin ? 'border-rose-400 bg-rose-50' : 'border-slate-200'}`}
+                    />
+                  </div>
                 </div>
               </div>
             </div>
@@ -3015,94 +3485,570 @@ export function SystemSettings() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Payment Gateway Credentials Card */}
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-5">
-              <div className="flex items-center space-x-2 border-b border-slate-100 pb-3">
-                <CreditCard className="w-5 h-5 text-blue-600" />
-                <h4 className="text-sm font-bold text-slate-900">1. Online Payment Gateway Provider</h4>
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div className="flex items-center space-x-2">
+                  <CreditCard className="w-5 h-5 text-blue-600" />
+                  <h4 className="text-sm font-bold text-slate-900">1. Online Payment Gateway Provider</h4>
+                </div>
+                <div className="flex items-center space-x-1.5">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Active:</span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-100 text-blue-800">
+                    {activeProvider}
+                  </span>
+                </div>
               </div>
 
               <div className="space-y-4">
+                {/* Provider Selector */}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     Select Active Payment Gateway
                   </label>
                   <select
-                    value={paymentGateway}
-                    onChange={(e) => setPaymentGateway(e.target.value)}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                    value={selectedProvider}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSelectedProvider(val);
+                      setPaymentGateway(val === 'Direct UPI' ? 'upi_direct' : val.toLowerCase());
+                    }}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all cursor-pointer"
                   >
-                    <option value="razorpay">Razorpay Gateway (Cards, NetBanking, UPI, Wallets - Recommended)</option>
-                    <option value="cashfree">Cashfree Payments (Instant Settlement & UPI Auto-collect)</option>
-                    <option value="stripe">Stripe Gateway (International & Domestic Credit/Debit Cards)</option>
-                    <option value="phonepe">PhonePe Payment Gateway (Direct Merchant Intent)</option>
-                    <option value="upi_direct">Direct UPI QR Code & VPA Transfer Only (Zero Gateway Fee)</option>
+                    <option value="Razorpay">Razorpay Gateway (Cards, NetBanking, UPI, Wallets — Recommended)</option>
+                    <option value="Cashfree">Cashfree Payments (Instant Settlement & UPI Auto-collect)</option>
+                    <option value="Stripe">Stripe Gateway (International & Domestic Credit/Debit Cards)</option>
+                    <option value="PhonePe">PhonePe Payment Gateway (Direct Merchant Intent)</option>
+                    <option value="Direct UPI">Direct UPI QR Code & VPA Transfer Only (Zero Gateway Fee)</option>
                   </select>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      API Key ID / Merchant ID
-                    </label>
-                    <input
-                      type="text"
-                      value={gatewayKeyId}
-                      onChange={(e) => setGatewayKeyId(e.target.value)}
-                      placeholder="rzp_live_xxxxxxxxxxxx"
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
-                    />
+                {/* Active Status & Switch Banner */}
+                {activeProvider === selectedProvider ? (
+                  <div className="flex items-center justify-between p-3 bg-emerald-50 rounded-xl border border-emerald-200">
+                    <div className="flex items-center space-x-2 text-xs font-bold text-emerald-800">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>Active Gateway: Live transactions route through {selectedProvider}</span>
+                    </div>
+                    <span className="px-2 py-0.5 bg-emerald-200 text-emerald-900 rounded font-extrabold text-[10px] uppercase tracking-wider">
+                      ACTIVE LIVE
+                    </span>
                   </div>
+                ) : (
+                  <div className="flex items-center justify-between p-3 bg-amber-50 rounded-xl border border-amber-200">
+                    <div className="text-xs text-amber-900">
+                      <span className="font-bold">Standby Provider:</span> Live transactions currently route to <strong className="font-extrabold">{activeProvider}</strong>.
+                    </div>
+                    <button
+                      type="button"
+                      disabled={settingActiveProvider}
+                      onClick={() => handleSetActiveProvider(selectedProvider)}
+                      className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition-all shadow-xs flex items-center space-x-1 cursor-pointer shrink-0"
+                    >
+                      {settingActiveProvider ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Zap className="w-3 h-3" />}
+                      <span>Set as Active Gateway</span>
+                    </button>
+                  </div>
+                )}
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      API Secret Key
-                    </label>
-                    <div className="relative">
-                      <input
-                        type={showGatewaySecret ? 'text' : 'password'}
-                        value={gatewayKeySecret}
-                        onChange={(e) => setGatewayKeySecret(e.target.value)}
-                        placeholder="••••••••••••••••"
-                        className="w-full p-2.5 pr-9 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
-                      />
+                {/* Provider-Specific Form Fields */}
+
+                {/* 1. RAZORPAY */}
+                {selectedProvider === 'Razorpay' && (
+                  <div className="space-y-4 pt-1 animate-in fade-in duration-200">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          API Key ID / Merchant ID
+                        </label>
+                        <input
+                          type="text"
+                          value={providerForms['Razorpay']?.keyId || ''}
+                          onChange={(e) => updateProviderField('Razorpay', 'keyId', e.target.value)}
+                          placeholder="rzp_live_xxxxxxxxxxxx"
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          API Secret Key
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={isSecretVisible('Razorpay_secret') ? 'text' : 'password'}
+                            value={providerForms['Razorpay']?.keySecret || ''}
+                            onChange={(e) => updateProviderField('Razorpay', 'keySecret', e.target.value)}
+                            placeholder="••••••••••••••••"
+                            className="w-full p-2.5 pr-9 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => toggleSecret('Razorpay_secret')}
+                            className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                          >
+                            {isSecretVisible('Razorpay_secret') ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Webhook Secret Key <span className="text-[10px] text-slate-400 font-normal">(Optional)</span>
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={isSecretVisible('Razorpay_webhook') ? 'text' : 'password'}
+                            value={providerForms['Razorpay']?.webhookSecret || ''}
+                            onChange={(e) => updateProviderField('Razorpay', 'webhookSecret', e.target.value)}
+                            placeholder="whsec_xxxxxxxxxxxx"
+                            className="w-full p-2.5 pr-9 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => toggleSecret('Razorpay_webhook')}
+                            className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                          >
+                            {isSecretVisible('Razorpay_webhook') ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Platform Merchant Display Name
+                        </label>
+                        <input
+                          type="text"
+                          value={providerForms['Razorpay']?.merchantName || ''}
+                          onChange={(e) => updateProviderField('Razorpay', 'merchantName', e.target.value)}
+                          placeholder="e.g. Jan Swaraj Election Campaign Fund"
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
+                      <div>
+                        <div className="font-bold text-slate-800 text-xs">Gateway Sandbox Test Mode</div>
+                        <div className="text-[11px] text-slate-500">Enable test transactions with mock UPI/Cards without real bank debit</div>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => setShowGatewaySecret(!showGatewaySecret)}
-                        className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+                        onClick={() => updateProviderField('Razorpay', 'testMode', !providerForms['Razorpay']?.testMode)}
+                        className={`px-3 py-1 font-bold rounded-lg transition-all cursor-pointer text-xs ${
+                          providerForms['Razorpay']?.testMode ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-slate-200 text-slate-600'
+                        }`}
                       >
-                        {showGatewaySecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        {providerForms['Razorpay']?.testMode ? 'SANDBOX TEST' : 'LIVE PRODUCTION'}
                       </button>
                     </div>
                   </div>
-                </div>
+                )}
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Platform Merchant Display Name
-                  </label>
-                  <input
-                    type="text"
-                    value={merchantName}
-                    onChange={(e) => setMerchantName(e.target.value)}
-                    placeholder="e.g. Jan Swaraj Election Campaign Fund"
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
-                  />
-                </div>
+                {/* 2. CASHFREE */}
+                {selectedProvider === 'Cashfree' && (
+                  <div className="space-y-4 pt-1 animate-in fade-in duration-200">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Cashfree App ID / Client ID
+                        </label>
+                        <input
+                          type="text"
+                          value={providerForms['Cashfree']?.clientId || ''}
+                          onChange={(e) => updateProviderField('Cashfree', 'clientId', e.target.value)}
+                          placeholder="CF_APP_xxxxxxxxxxxx"
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 transition-all"
+                        />
+                      </div>
 
-                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-                  <div>
-                    <div className="font-bold text-slate-800 text-xs">Gateway Sandbox Test Mode</div>
-                    <div className="text-[11px] text-slate-500">Enable test transactions without real bank debit</div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Cashfree Secret Key / Client Secret
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={isSecretVisible('Cashfree_secret') ? 'text' : 'password'}
+                            value={providerForms['Cashfree']?.clientSecret || ''}
+                            onChange={(e) => updateProviderField('Cashfree', 'clientSecret', e.target.value)}
+                            placeholder="••••••••••••••••"
+                            className="w-full p-2.5 pr-9 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 transition-all"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => toggleSecret('Cashfree_secret')}
+                            className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                          >
+                            {isSecretVisible('Cashfree_secret') ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Webhook Secret Key <span className="text-[10px] text-slate-400 font-normal">(Optional)</span>
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={isSecretVisible('Cashfree_webhook') ? 'text' : 'password'}
+                            value={providerForms['Cashfree']?.webhookSecret || ''}
+                            onChange={(e) => updateProviderField('Cashfree', 'webhookSecret', e.target.value)}
+                            placeholder="whsec_xxxxxxxxxxxx"
+                            className="w-full p-2.5 pr-9 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 transition-all"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => toggleSecret('Cashfree_webhook')}
+                            className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                          >
+                            {isSecretVisible('Cashfree_webhook') ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Cashfree Merchant Name
+                        </label>
+                        <input
+                          type="text"
+                          value={providerForms['Cashfree']?.merchantName || ''}
+                          onChange={(e) => updateProviderField('Cashfree', 'merchantName', e.target.value)}
+                          placeholder="e.g. AI Election OS - Cashfree Collection"
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 transition-all"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Gateway Environment
+                        </label>
+                        <select
+                          value={providerForms['Cashfree']?.environment || 'sandbox'}
+                          onChange={(e) => {
+                            const env = e.target.value;
+                            updateProviderField('Cashfree', 'environment', env);
+                            updateProviderField('Cashfree', 'testMode', env === 'sandbox');
+                          }}
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 transition-all"
+                        >
+                          <option value="sandbox">Sandbox Test Environment</option>
+                          <option value="production">Production Live Environment</option>
+                        </select>
+                      </div>
+
+                      <div className="flex items-end">
+                        <div className="w-full p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
+                          <span className="text-xs font-bold text-slate-700">Mode:</span>
+                          <span className={`px-2.5 py-1 text-xs font-bold rounded-lg ${
+                            providerForms['Cashfree']?.environment === 'production' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                          }`}>
+                            {providerForms['Cashfree']?.environment === 'production' ? 'LIVE PRODUCTION' : 'SANDBOX TEST'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsTestMode(!isTestMode)}
-                    className={`px-3 py-1 font-bold rounded-lg transition-all ${
-                      isTestMode ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-slate-200 text-slate-600'
-                    }`}
-                  >
-                    {isTestMode ? 'SANDBOX TEST' : 'LIVE PRODUCTION'}
-                  </button>
-                </div>
+                )}
+
+                {/* 3. STRIPE */}
+                {selectedProvider === 'Stripe' && (
+                  <div className="space-y-4 pt-1 animate-in fade-in duration-200">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Stripe Publishable Key
+                        </label>
+                        <input
+                          type="text"
+                          value={providerForms['Stripe']?.publishableKey || ''}
+                          onChange={(e) => updateProviderField('Stripe', 'publishableKey', e.target.value)}
+                          placeholder="pk_live_xxxxxxxxxxxx / pk_test_..."
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Stripe Secret Key
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={isSecretVisible('Stripe_secret') ? 'text' : 'password'}
+                            value={providerForms['Stripe']?.secretKey || ''}
+                            onChange={(e) => updateProviderField('Stripe', 'secretKey', e.target.value)}
+                            placeholder="sk_live_xxxxxxxxxxxx / sk_test_..."
+                            className="w-full p-2.5 pr-9 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => toggleSecret('Stripe_secret')}
+                            className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                          >
+                            {isSecretVisible('Stripe_secret') ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Webhook Signing Secret <span className="text-[10px] text-slate-400 font-normal">(Optional)</span>
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={isSecretVisible('Stripe_webhook') ? 'text' : 'password'}
+                            value={providerForms['Stripe']?.webhookSecret || ''}
+                            onChange={(e) => updateProviderField('Stripe', 'webhookSecret', e.target.value)}
+                            placeholder="whsec_xxxxxxxxxxxx"
+                            className="w-full p-2.5 pr-9 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => toggleSecret('Stripe_webhook')}
+                            className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                          >
+                            {isSecretVisible('Stripe_webhook') ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Statement Descriptor / Merchant Name
+                        </label>
+                        <input
+                          type="text"
+                          value={providerForms['Stripe']?.merchantName || ''}
+                          onChange={(e) => updateProviderField('Stripe', 'merchantName', e.target.value)}
+                          placeholder="e.g. AI Election OS - Stripe Fund"
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
+                      <div>
+                        <div className="font-bold text-slate-800 text-xs">Stripe Test Mode</div>
+                        <div className="text-[11px] text-slate-500">Process test cards with Stripe sandbox environment</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => updateProviderField('Stripe', 'testMode', !providerForms['Stripe']?.testMode)}
+                        className={`px-3 py-1 font-bold rounded-lg transition-all cursor-pointer text-xs ${
+                          providerForms['Stripe']?.testMode ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {providerForms['Stripe']?.testMode ? 'TEST MODE' : 'LIVE PRODUCTION'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* 4. PHONEPE */}
+                {selectedProvider === 'PhonePe' && (
+                  <div className="space-y-4 pt-1 animate-in fade-in duration-200">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          PhonePe Merchant ID (MID)
+                        </label>
+                        <input
+                          type="text"
+                          value={providerForms['PhonePe']?.merchantId || ''}
+                          onChange={(e) => updateProviderField('PhonePe', 'merchantId', e.target.value)}
+                          placeholder="e.g. MERCHANTUAT / PGTESTPAYUAT"
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          PhonePe Salt Key / API Secret
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={isSecretVisible('PhonePe_secret') ? 'text' : 'password'}
+                            value={providerForms['PhonePe']?.saltKey || ''}
+                            onChange={(e) => updateProviderField('PhonePe', 'saltKey', e.target.value)}
+                            placeholder="••••••••••••••••"
+                            className="w-full p-2.5 pr-9 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => toggleSecret('PhonePe_secret')}
+                            className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                          >
+                            {isSecretVisible('PhonePe_secret') ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Salt Key Index <span className="text-[10px] text-slate-400 font-normal">(Default: 1)</span>
+                        </label>
+                        <input
+                          type="number"
+                          value={providerForms['PhonePe']?.saltIndex ?? 1}
+                          onChange={(e) => updateProviderField('PhonePe', 'saltIndex', Number(e.target.value) || 1)}
+                          placeholder="1"
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Gateway Environment
+                        </label>
+                        <select
+                          value={providerForms['PhonePe']?.environment || 'sandbox'}
+                          onChange={(e) => {
+                            const env = e.target.value;
+                            updateProviderField('PhonePe', 'environment', env);
+                            updateProviderField('PhonePe', 'testMode', env === 'sandbox');
+                            if (env === 'sandbox') {
+                              updateProviderField('PhonePe', 'hostUrl', 'https://api-preprod.phonepe.com/apis/pg-sandbox');
+                            } else {
+                              updateProviderField('PhonePe', 'hostUrl', 'https://api.phonepe.com/apis/hermes');
+                            }
+                          }}
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all"
+                        >
+                          <option value="sandbox">UAT Sandbox (api-preprod.phonepe.com)</option>
+                          <option value="production">Production Live (api.phonepe.com)</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Host Endpoint URL
+                      </label>
+                      <input
+                        type="text"
+                        value={providerForms['PhonePe']?.hostUrl || ''}
+                        onChange={(e) => updateProviderField('PhonePe', 'hostUrl', e.target.value)}
+                        placeholder="https://api-preprod.phonepe.com/apis/pg-sandbox"
+                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Platform Merchant Display Name
+                      </label>
+                      <input
+                        type="text"
+                        value={providerForms['PhonePe']?.merchantName || ''}
+                        onChange={(e) => updateProviderField('PhonePe', 'merchantName', e.target.value)}
+                        placeholder="e.g. AI Election OS - PhonePe Intent"
+                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* 5. DIRECT UPI */}
+                {selectedProvider === 'Direct UPI' && (
+                  <div className="space-y-4 pt-1 animate-in fade-in duration-200">
+                    <div className="p-3 bg-emerald-50/80 rounded-xl border border-emerald-200 text-xs space-y-1">
+                      <div className="font-bold text-emerald-900 flex items-center space-x-1.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                        <span>Zero Gateway Fee — 0% Platform Commission</span>
+                      </div>
+                      <p className="text-[11px] text-emerald-800">
+                        Direct Account-to-Account UPI transfer via NPCI protocol. Completely bypasses intermediate payment aggregators with zero transaction fees and real-time bank settlement.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Primary Campaign UPI VPA (Handle)
+                        </label>
+                        <input
+                          type="text"
+                          value={providerForms['Direct UPI']?.upiVpa || merchantVpa || ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            updateProviderField('Direct UPI', 'upiVpa', val);
+                            setMerchantVpa(val);
+                          }}
+                          placeholder="campaign.donation@okaxis"
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold font-mono text-emerald-800 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          UPI Merchant / Beneficiary Name
+                        </label>
+                        <input
+                          type="text"
+                          value={providerForms['Direct UPI']?.upiPayeeName || upiMerchantName || ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            updateProviderField('Direct UPI', 'upiPayeeName', val);
+                            setUpiMerchantName(val);
+                          }}
+                          placeholder="e.g. Jan Swaraj Election Fund"
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Banking Partner / UPI Handle Provider
+                        </label>
+                        <select
+                          value={providerForms['Direct UPI']?.upiHandle || upiProvider || 'axis_bank'}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            updateProviderField('Direct UPI', 'upiHandle', val);
+                            setUpiProvider(val);
+                          }}
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all"
+                        >
+                          <option value="axis_bank">Axis Bank (@okaxis / @axisbank)</option>
+                          <option value="icici_bank">ICICI Bank (@okicici / @icici)</option>
+                          <option value="sbi_upi">State Bank of India (@oksbi / @sbi)</option>
+                          <option value="phonepe_biz">PhonePe Business (@ybl / @ibl)</option>
+                          <option value="paytm_biz">Paytm Payments Bank (@paytm)</option>
+                        </select>
+                      </div>
+
+                      <div className="flex items-end">
+                        <div className="w-full p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
+                          <span className="text-xs font-bold text-slate-700">Dynamic QR:</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextVal = !(providerForms['Direct UPI']?.dynamicQrEnabled !== false);
+                              updateProviderField('Direct UPI', 'dynamicQrEnabled', nextVal);
+                              setEnableDynamicQr(nextVal);
+                            }}
+                            className={`px-3 py-1 font-bold rounded-lg transition-all text-xs cursor-pointer ${
+                              (providerForms['Direct UPI']?.dynamicQrEnabled !== false) ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600'
+                            }`}
+                          >
+                            {(providerForms['Direct UPI']?.dynamicQrEnabled !== false) ? 'ENABLED' : 'DISABLED'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 

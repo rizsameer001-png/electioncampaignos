@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { campaignFinanceService } from '../../services/campaignFinanceService.js';
 import {
   DollarSign,
   PieChart as PieIcon,
@@ -213,9 +214,11 @@ const INITIAL_EXPENSES = [
 
 export function CampaignBudgetModule({ compact = false }) {
   // Budget & Categories State
-  const [totalBudget, setTotalBudget] = useState(5000000); // ₹50 Lakhs (5,000,000) default budget
-  const [categories, setCategories] = useState(INITIAL_CATEGORIES);
-  const [expenses, setExpenses] = useState(INITIAL_EXPENSES);
+  const [totalBudget, setTotalBudget] = useState(0);
+  const [categories, setCategories] = useState([]);
+  const [expenses, setExpenses] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   // Alert Thresholds Configuration
   const [warningThreshold, setWarningThreshold] = useState(80); // 80%
@@ -239,7 +242,7 @@ export function CampaignBudgetModule({ compact = false }) {
   // New Expense Form State
   const [newExpense, setNewExpense] = useState({
     title: '',
-    category: 'Marketing',
+    category: '',
     amount: '',
     vendor: '',
     date: new Date().toISOString().split('T')[0],
@@ -263,6 +266,52 @@ export function CampaignBudgetModule({ compact = false }) {
     description: '',
     allocated: ''
   });
+
+  const loadData = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const summaryRes = await campaignFinanceService.getSummary();
+      if (summaryRes.success) {
+        setTotalBudget(summaryRes.reconciliation?.totalBudgetAllocated || 0);
+        const mappedCats = (summaryRes.expenditure?.categories || []).map((c, i) => ({
+          id: c.id,
+          name: c.name,
+          description: c.description,
+          allocated: c.allocated,
+          spent: c.spent,
+          color: Object.values(CATEGORY_META)[i % 6]?.color || '#3b82f6'
+        }));
+        setCategories(mappedCats);
+      }
+
+      const expRes = await campaignFinanceService.getExpenses();
+      if (expRes.success) {
+        const mappedExp = (expRes.data || []).map(e => ({
+          id: e.id,
+          title: e.description || e.category_name || 'Expense',
+          category: e.category_name || 'General',
+          amount: parseFloat(e.amount) || 0,
+          vendor: e.vendor_name || 'Vendor',
+          date: e.expense_date ? e.expense_date.split('T')[0] : '2026-10-01',
+          status: e.status || 'Paid',
+          method: e.payment_mode || 'Bank Transfer',
+          invoiceNo: e.invoice_number || 'N/A',
+          notes: e.description || ''
+        }));
+        setExpenses(mappedExp);
+      }
+    } catch (err) {
+      console.error('Error loading campaign budget:', err);
+      setError(err.message || 'Failed to load campaign expenses.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
 
   // Helper Currency Formatter
   const formatInr = (val) => {
@@ -346,50 +395,52 @@ export function CampaignBudgetModule({ compact = false }) {
   }
 
   // Handle Add New Expense
-  const handleAddExpense = (e) => {
+  const handleAddExpense = async (e) => {
     e.preventDefault();
     if (!newExpense.title || !newExpense.amount || Number(newExpense.amount) <= 0) {
       triggerToast('⚠️ Please enter a valid expense title and amount!', 'warning');
       return;
     }
 
-    const created = {
-      id: `exp-${Date.now()}`,
-      title: newExpense.title,
-      category: newExpense.category,
-      amount: Number(newExpense.amount),
-      vendor: newExpense.vendor || 'Direct Vendor',
-      date: newExpense.date || new Date().toISOString().split('T')[0],
-      status: newExpense.status,
-      method: newExpense.method,
-      invoiceNo: newExpense.invoiceNo || `INV-${Math.floor(1000 + Math.random() * 9000)}`,
-      notes: newExpense.notes || 'Recorded via Campaign OS'
-    };
+    const targetCat = categoryBreakdown.find(c => c.name.toLowerCase() === (newExpense.category || '').toLowerCase());
 
-    const targetCat = categoryBreakdown.find(c => c.name.toLowerCase() === newExpense.category.toLowerCase());
-    const newCatSpent = (targetCat ? targetCat.spent : 0) + created.amount;
-    const newCatPct = targetCat && targetCat.allocated > 0 ? (newCatSpent / targetCat.allocated) * 100 : 0;
+    try {
+      const res = await campaignFinanceService.recordExpense({
+        description: newExpense.title,
+        categoryId: targetCat?.id || null,
+        categoryName: newExpense.category || 'General Campaign Expense',
+        amount: Number(newExpense.amount),
+        vendorName: newExpense.vendor || 'Direct Vendor',
+        invoiceNumber: newExpense.invoiceNo,
+        paymentMode: newExpense.method || 'Bank Transfer',
+        expenseDate: newExpense.date || new Date().toISOString().split('T')[0]
+      });
 
-    setExpenses([created, ...expenses]);
-    setNewExpense({
-      title: '',
-      category: newExpense.category,
-      amount: '',
-      vendor: '',
-      date: new Date().toISOString().split('T')[0],
-      status: 'Paid',
-      method: 'Bank Transfer (NEFT)',
-      invoiceNo: '',
-      notes: ''
-    });
+      if (res.success) {
+        if (res.preFlightAlert === 'CRITICAL' || res.preFlightAlert === 'OVER_BUDGET') {
+          triggerToast(`🚨 PRE-FLIGHT ALERT: ${newExpense.category} reaches ${res.preFlightAlert} status!`, 'critical');
+        } else if (res.preFlightAlert === 'WARNING') {
+          triggerToast(`⚠️ PRE-FLIGHT WARNING: ${newExpense.category} exceeds 80% threshold!`, 'warning');
+        } else {
+          triggerToast(`✅ Recorded expense: ${formatInr(newExpense.amount)} under ${newExpense.category}`, 'success');
+        }
 
-    // Check if threshold breached
-    if (newCatPct >= criticalThreshold) {
-      triggerToast(`🚨 ALERT: ${created.category} reached ${Math.round(newCatPct)}% (Critical 95%+ Overburn!)`, 'critical');
-    } else if (newCatPct >= warningThreshold) {
-      triggerToast(`⚠️ WARNING: ${created.category} reached ${Math.round(newCatPct)}% (Exceeded 80% Budget Cap!)`, 'warning');
-    } else {
-      triggerToast(`✅ Recorded expense: ${formatInr(created.amount)} under ${created.category}`, 'success');
+        setNewExpense({
+          title: '',
+          category: newExpense.category,
+          amount: '',
+          vendor: '',
+          date: new Date().toISOString().split('T')[0],
+          status: 'Paid',
+          method: 'Bank Transfer (NEFT)',
+          invoiceNo: '',
+          notes: ''
+        });
+
+        loadData();
+      }
+    } catch (err) {
+      triggerToast(`❌ Failed to record expense: ${err.message}`, 'critical');
     }
   };
 
@@ -425,7 +476,7 @@ export function CampaignBudgetModule({ compact = false }) {
   };
 
   // Handle Quick Fund Reallocation
-  const handleReallocateFunds = (e) => {
+  const handleReallocateFunds = async (e) => {
     e.preventDefault();
     const { fromCatId, toCatId, amount } = reallocateState;
     const transferAmount = Number(amount);
@@ -437,6 +488,23 @@ export function CampaignBudgetModule({ compact = false }) {
     if (fromCatId === toCatId) {
       triggerToast('⚠️ Donor and Receiver categories must be different', 'warning');
       return;
+    }
+
+    try {
+      const res = await campaignFinanceService.reallocateBudget({
+        sourceCategoryId: fromCatId,
+        destinationCategoryId: toCatId,
+        amount: transferAmount,
+        reason: 'Budget Reallocation via Campaign OS'
+      });
+
+      if (res.success) {
+        triggerToast(`✨ ${res.message}`, 'success');
+        setShowReallocateModal(false);
+        loadData();
+      }
+    } catch (err) {
+      triggerToast(`⚠️ Reallocation Error: ${err.message}`, 'warning');
     }
 
     const fromCat = categories.find(c => c.id === fromCatId);

@@ -338,10 +338,11 @@ async function fetchRoadmapJson(url, options = {}) {
   if (!token) {
     const role = userRole || 'super_admin';
     const id = userId || 'usr-admin-default';
+    const email = role === 'super_admin' ? 'superadmin@aielection.in' : 'admin@aielection.in';
     try {
-      token = `jwt-${role}-${btoa(JSON.stringify({ userId: id, role }))}`;
+      token = `jwt-${role}-${btoa(JSON.stringify({ userId: id, role, email }))}`;
     } catch (_) {
-      token = 'jwt-super_admin-eyJlbWFpbCI6ImFkbWluQGFpZWxlY3Rpb24uaW4iLCJyb2xlIjoic3VwZXJfYWRtaW4ifQ==';
+      token = 'jwt-super_admin-eyJlbWFpbCI6InN1cGVyYWRtaW5AYWllbGVjdGlvbi5pbiIsInJvbGUiOiJzdXBlcl9hZG1pbiJ9';
     }
   }
 

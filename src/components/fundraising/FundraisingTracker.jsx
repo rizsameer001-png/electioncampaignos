@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { CampaignBudgetModule } from '../budget/CampaignBudgetModule.jsx';
 import CampaignFinancialDashboard from '../finance/CampaignFinancialDashboard.jsx';
+import { campaignFinanceService } from '../../services/campaignFinanceService.js';
 import {
   DollarSign,
   TrendingUp,
@@ -22,93 +23,16 @@ import {
   ShieldCheck,
   Zap,
   Receipt,
-  Layers
+  Layers,
+  AlertCircle
 } from 'lucide-react';
-
-const INITIAL_DONATIONS = [
-  {
-    id: 'don-001',
-    donorName: 'Godowlia Traders Association',
-    amount: 150000,
-    category: 'Major Patron',
-    paymentMethod: 'Bank Transfer (NEFT)',
-    ward: 'Ward #12 - Godowlia',
-    date: '2026-08-04T14:20:00Z',
-    status: 'Verified',
-    note: 'Support for handloom weaver insurance promise'
-  },
-  {
-    id: 'don-002',
-    donorName: 'Rameshwar Prasad Yadav',
-    amount: 5000,
-    category: 'Mid-Tier Community',
-    paymentMethod: 'UPI (PhonePe)',
-    ward: 'Ward #8 - Lanka Chowk',
-    date: '2026-08-04T10:15:00Z',
-    status: 'Verified',
-    note: 'For youth skill development centers'
-  },
-  {
-    id: 'don-003',
-    donorName: 'Kashi Handloom Workers Collective',
-    amount: 45000,
-    category: 'Major Patron',
-    paymentMethod: 'Cheque',
-    ward: 'Ward #14 - Madanpura',
-    date: '2026-08-03T18:45:00Z',
-    status: 'Verified',
-    note: 'Artisan welfare pledge'
-  },
-  {
-    id: 'don-004',
-    donorName: 'Ananya Youth Volunteer Brigade',
-    amount: 12500,
-    category: 'Mid-Tier Community',
-    paymentMethod: 'UPI (GPay)',
-    ward: 'Ward #5 - Assi Ghat',
-    date: '2026-08-03T11:30:00Z',
-    status: 'Verified',
-    note: 'Crowdfunded by college students'
-  },
-  {
-    id: 'don-005',
-    donorName: 'Dr. S. K. Mukherjee',
-    amount: 25000,
-    category: 'Major Patron',
-    paymentMethod: 'Net Banking',
-    ward: 'Ward #2 - BHU Campus',
-    date: '2026-08-02T16:10:00Z',
-    status: 'Verified',
-    note: 'Healthcare & hospital cleanliness campaign'
-  },
-  {
-    id: 'don-006',
-    donorName: 'Sunita Devi',
-    amount: 1100,
-    category: 'Grassroots Supporter',
-    paymentMethod: 'UPI (Paytm)',
-    ward: 'Ward #18 - Dashashwamedh',
-    date: '2026-08-02T09:00:00Z',
-    status: 'Verified',
-    note: 'Jai Hind! Best wishes for victory'
-  },
-  {
-    id: 'don-007',
-    donorName: 'Varanasi Auto Drivers Union',
-    amount: 21000,
-    category: 'Mid-Tier Community',
-    paymentMethod: 'Cash (Collected at Sabha)',
-    ward: 'Ward #10 - Cantt Station',
-    date: '2026-08-01T20:00:00Z',
-    status: 'Verified',
-    note: 'Traffic regulation & stand welfare'
-  }
-];
 
 export const FundraisingTracker = ({ compact = false }) => {
   const [activeFinanceTab, setActiveFinanceTab] = useState('donations'); // 'donations' or 'budget'
-  const [goalAmount, setGoalAmount] = useState(2500000); // ₹25,000,000 INR campaign target
-  const [donations, setDonations] = useState(INITIAL_DONATIONS);
+  const [financeSummary, setFinanceSummary] = useState(null);
+  const [donations, setDonations] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showTopForm, setShowTopForm] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -120,19 +44,55 @@ export const FundraisingTracker = ({ compact = false }) => {
     donorName: '',
     amount: '',
     category: 'Grassroots Supporter',
-    paymentMethod: 'UPI (GPay/PhonePe)',
-    ward: 'Ward #12 - Godowlia',
+    paymentMethod: 'UPI',
+    wardName: '',
     note: ''
   });
 
-  // Calculate telemetry aggregations
-  const totalRaised = donations.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
-  const percentage = (goalAmount || 0) > 0 ? Math.min(100, Number(((totalRaised / goalAmount) * 100).toFixed(1))) : 0;
-  const remaining = Math.max(0, (goalAmount || 0) - totalRaised);
-  const totalDonors = donations.length + 1420; // 1420 baseline previous backers
-  const avgDonation = donations.length > 0 ? Math.round(totalRaised / donations.length) : 0;
+  const loadData = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const summaryRes = await campaignFinanceService.getSummary();
+      if (summaryRes.success) {
+        setFinanceSummary(summaryRes);
+      }
 
-  // Milestones
+      const donRes = await campaignFinanceService.getContributions();
+      if (donRes.success) {
+        const mapped = (donRes.data || []).map(d => ({
+          id: d.id,
+          donorName: d.donor_name || 'Anonymous',
+          amount: parseFloat(d.amount) || 0,
+          category: d.category || 'Grassroots Supporter',
+          paymentMethod: d.payment_method || 'UPI',
+          ward: d.ward_name || (d.ward_id ? `Ward #${d.ward_id}` : 'General Scope'),
+          date: d.created_at || d.transaction_date,
+          status: d.status || 'Verified',
+          note: d.note || ''
+        }));
+        setDonations(mapped);
+      }
+    } catch (err) {
+      console.error('Error loading fundraising data:', err);
+      setError(err.message || 'Unable to load campaign financial data.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const totalRaised = financeSummary?.fundraising?.totalRaised ?? donations.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
+  const goalAmount = financeSummary?.fundraising?.fundraisingGoal || 0;
+  const percentage = goalAmount > 0 ? Math.min(100, Number(((totalRaised / goalAmount) * 100).toFixed(1))) : 0;
+  const remaining = Math.max(0, goalAmount - totalRaised);
+  const totalDonors = financeSummary?.fundraising?.uniqueDonorsCount ?? donations.length;
+  const avgDonation = financeSummary?.fundraising?.avgContribution ?? (donations.length > 0 ? Math.round(totalRaised / donations.length) : 0);
+
+  // Milestones dynamically calculated
   const milestones = [
     { percent: 25, title: 'Seed Operations', target: goalAmount * 0.25, status: percentage >= 25 ? 'Reached' : 'Upcoming' },
     { percent: 50, title: 'Ground Rally & Van Blitz', target: goalAmount * 0.5, status: percentage >= 50 ? 'Reached' : 'Upcoming' },
@@ -140,35 +100,37 @@ export const FundraisingTracker = ({ compact = false }) => {
     { percent: 100, title: 'GOTV Victory Mobilization', target: goalAmount, status: percentage >= 100 ? 'Reached' : 'Upcoming' }
   ];
 
-  const handleAddDonation = (e) => {
+  const handleAddDonation = async (e) => {
     e.preventDefault();
     if (!newDonor.donorName || !newDonor.amount || Number(newDonor.amount) <= 0) return;
 
-    const addedItem = {
-      id: `don-${Date.now()}`,
-      donorName: newDonor.donorName,
-      amount: Number(newDonor.amount),
-      category: newDonor.category,
-      paymentMethod: newDonor.paymentMethod,
-      ward: newDonor.ward,
-      date: new Date().toISOString(),
-      status: 'Verified',
-      note: newDonor.note || 'Contribution logged via Campaign OS'
-    };
+    try {
+      const res = await campaignFinanceService.recordContribution({
+        donorName: newDonor.donorName,
+        amount: Number(newDonor.amount),
+        category: newDonor.category,
+        paymentMethod: newDonor.paymentMethod,
+        wardName: newDonor.wardName,
+        note: newDonor.note
+      });
 
-    setDonations([addedItem, ...donations]);
-    setNewDonor({
-      donorName: '',
-      amount: '',
-      category: 'Grassroots Supporter',
-      paymentMethod: 'UPI (GPay/PhonePe)',
-      ward: 'Ward #12 - Godowlia',
-      note: ''
-    });
-    setShowAddModal(false);
-
-    setToastMessage(`🎉 Contribution of ₹${Number(addedItem.amount).toLocaleString()} successfully recorded!`);
-    setTimeout(() => setToastMessage(''), 4000);
+      if (res.success) {
+        setToastMessage(`🎉 Contribution of ₹${Number(newDonor.amount).toLocaleString('en-IN')} successfully recorded!`);
+        setNewDonor({
+          donorName: '',
+          amount: '',
+          category: 'Grassroots Supporter',
+          paymentMethod: 'UPI',
+          wardName: '',
+          note: ''
+        });
+        setShowAddModal(false);
+        loadData();
+        setTimeout(() => setToastMessage(''), 4000);
+      }
+    } catch (err) {
+      alert('Error recording contribution: ' + err.message);
+    }
   };
 
   const filteredDonations = donations.filter((d) => {

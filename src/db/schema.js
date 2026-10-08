@@ -346,3 +346,4 @@ export const candidateCandidacies = pgTable('candidate_candidacies', {
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 });
 
+

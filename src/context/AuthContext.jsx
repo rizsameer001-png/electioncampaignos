@@ -239,6 +239,9 @@ export const AuthProvider = ({ children }) => {
       phone: '+91 (800) 246-8800',
       email: 'contact@aielection.in',
       address: '12th Floor, Express Towers, Nariman Point, Mumbai - 400021, India',
+      showTopbar: true,
+      showPhone: true,
+      showEmail: true,
       heroBadge: '⚡ NEXT-GEN ELECTION CAMPAIGN ENGINE 2026',
       heroHeadline: 'Win Elections with Real-Time Data Intelligence & AI War Room',
       heroSubheadline: 'Empower your constituency campaign with booth-level AI analytics, automated voter sentiment tracking, targeted outreach, speech generation in 12 regional languages, and GPS volunteer management.',
@@ -247,11 +250,17 @@ export const AuthProvider = ({ children }) => {
       heroBannerImage: 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?auto=format&fit=crop&w=2000&q=80',
       bannerImage: 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?auto=format&fit=crop&w=2000&q=80',
       socialLinks: {
-        twitter: 'https://twitter.com',
         facebook: 'https://facebook.com',
+        instagram: 'https://instagram.com',
+        twitter: 'https://x.com',
         youtube: 'https://youtube.com',
         linkedin: 'https://linkedin.com'
-      }
+      },
+      showFacebook: true,
+      showInstagram: true,
+      showTwitter: true,
+      showYoutube: true,
+      showLinkedin: true
     };
     if (saved) {
       try {
@@ -1429,6 +1438,7 @@ export const AuthProvider = ({ children }) => {
         isCandidateRestricted,
         canAccessConstituency,
         canAccessCampaign,
+        refreshUsers,
         validateContactAndUniqueness: (params) => validateContactAndUniqueness({ ...params, userPool: allUsers }),
         checkEmailUniqueness: (email, excludeUserId) => checkEmailUniqueness(email, allUsers, excludeUserId),
         checkMobileUniqueness: (phone, excludeUserId) => checkMobileUniqueness(phone, allUsers, excludeUserId),

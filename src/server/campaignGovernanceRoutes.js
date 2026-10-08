@@ -3667,20 +3667,110 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       const user = req.user;
       const isSuper = isSuperAdmin(user);
 
-      if (!isSuper && user.role === 'candidate') {
-        if (!isOwnCandidate(user, id)) {
+      // SuperAdmin-only governance check
+      if (!isSuper) {
+        if (user.role === 'candidate') {
           return res.status(403).json({
             success: false,
             error: 'Forbidden: Cannot delete other candidates profiles',
             code: 'FORBIDDEN_CANDIDATE_ACCESS'
           });
         }
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Candidate deletion is strictly restricted to SuperAdmin HQ.',
+          code: 'FORBIDDEN_SUPERADMIN_ACCESS'
+        });
       }
 
-      await safeQuery('UPDATE candidates SET profile_status = \'deleted\', updated_at = CURRENT_TIMESTAMP WHERE id::text = $1 OR user_id::text = $1 OR candidate_code = $1;', [id]);
-      await safeQuery('DELETE FROM candidate_profiles WHERE id = $1 OR user_id = $1;', [id]);
+      // Resolve candidate in PostgreSQL
+      let candRes = await safeQuery(
+        `SELECT id, user_id, candidate_code, candidate_name, party_name, constituency_name, profile_status 
+         FROM candidates 
+         WHERE id::text = $1 OR user_id::text = $1 OR candidate_code = $1 
+         LIMIT 1;`,
+        [id]
+      );
+      let candRow = candRes.rows[0];
 
-      res.json({ success: true, message: 'Candidate profile deleted successfully' });
+      if (!candRow) {
+        const profRes = await safeQuery(
+          `SELECT id, user_id, name as candidate_name, party as party_name, constituency_name 
+           FROM candidate_profiles 
+           WHERE id = $1 OR user_id = $1 
+           LIMIT 1;`,
+          [id]
+        );
+        candRow = profRes.rows[0];
+      }
+
+      if (!candRow) {
+        const uRes = await safeQuery(
+          `SELECT id, user_code, name as candidate_name, party_affiliation as party_name, constituency_name, email, role, status 
+           FROM users 
+           WHERE (user_code = $1 OR CAST(id AS TEXT) = $1 OR LOWER(email) = LOWER($1)) AND role = 'candidate' 
+           LIMIT 1;`,
+          [id]
+        );
+        candRow = uRes.rows[0];
+      }
+
+      if (!candRow) {
+        return res.status(404).json({ success: false, error: `Candidate (${id}) not found.` });
+      }
+
+      const candId = candRow.id || candRow.candidate_code || id;
+      const candName = candRow.candidate_name || 'Candidate';
+      const reason = req.body?.reason || req.query?.reason || 'SuperAdmin administrative deletion';
+
+      // 1. Soft-delete in candidates table (preserves historical audit & campaign records)
+      await safeQuery(
+        `UPDATE candidates 
+         SET profile_status = 'deleted', approval_status = 'rejected', updated_at = CURRENT_TIMESTAMP 
+         WHERE id::text = $1 OR user_id::text = $1 OR candidate_code = $1 OR id::text = $2 OR user_id::text = $2;`,
+        [id, String(candId)]
+      );
+
+      // 2. Remove from active candidate_profiles
+      await safeQuery(
+        `DELETE FROM candidate_profiles WHERE id = $1 OR user_id = $1 OR id = $2 OR user_id = $2;`,
+        [id, String(candId)]
+      );
+
+      // 3. Mark candidate user status as inactive in users table
+      await safeQuery(
+        `UPDATE users 
+         SET status = 'inactive', updated_at = CURRENT_TIMESTAMP 
+         WHERE (user_code = $1 OR CAST(id AS TEXT) = $1 OR LOWER(email) = LOWER($1) OR user_code = $2 OR CAST(id AS TEXT) = $2)
+           AND role = 'candidate';`,
+        [id, String(candId)]
+      );
+
+      // 4. Authoritative audit log
+      logSecurityAudit(pool, {
+        userId: user.userId || user.id,
+        userEmail: user.email,
+        role: user.role,
+        action: 'CANDIDATE_DELETED',
+        resource: `/api/candidates/${id}`,
+        outcome: 'SUCCESS',
+        details: {
+          candidateId: candId,
+          candidateName: candName,
+          party: candRow.party_name,
+          constituency: candRow.constituency_name,
+          reason,
+          policy: 'SOFT_DELETE_PRESERVE_HISTORICAL_AUDIT'
+        },
+        ip: req.ip
+      });
+
+      res.json({
+        success: true,
+        message: `Candidate "${candName}" has been safely archived and deleted from the active registry. Historical records remain preserved for audit compliance.`,
+        id: candId,
+        candidateName: candName
+      });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }

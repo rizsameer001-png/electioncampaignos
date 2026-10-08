@@ -191,7 +191,9 @@ export function createAuthMiddleware(pool) {
               pcId = dbCand.pc_id || pcId;
               acId = dbCand.ac_id || acId;
               wardId = dbCand.ward_id || wardId;
-              if (dbCand.approval_status) {
+              if (dbCand.profile_status === 'deleted') {
+                userStatus = 'deleted';
+              } else if (dbCand.approval_status) {
                 userStatus = dbCand.approval_status;
               }
             } else {
@@ -425,6 +427,20 @@ export function requireAuth(req, res, next) {
       error: code === 'AUTH_INVALID' ? 'Unauthorized: Invalid or expired JWT token' : 'Unauthorized: Authentication required to access this resource',
       code: code
     });
+  }
+  if (req.user.role === 'candidate') {
+    const isDeleted = (
+      req.user.status === 'deleted' ||
+      req.user.profileStatus === 'deleted' ||
+      (req.user.status === 'inactive' && (req.user.profileStatus === 'deleted' || req.user.approvalStatus === 'rejected'))
+    );
+    if (isDeleted) {
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden: This candidate account has been deleted by SuperAdmin HQ. Login and campaign access are disabled.',
+        code: 'CANDIDATE_ACCOUNT_DELETED'
+      });
+    }
   }
   if (req.user.role !== 'super_admin') {
     if (req.user.status === 'suspended' || req.user.status === 'banned') {

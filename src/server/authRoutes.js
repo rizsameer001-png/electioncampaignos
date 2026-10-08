@@ -394,7 +394,33 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         }, pool);
       }
 
+      // Authoritatively fetch candidate record from candidates table for candidate status evaluation
+      let candRecord = null;
+      let candAppStatus = '';
+      let candProfStatus = '';
+      if (user.role === 'candidate') {
+        try {
+          const candCheck = await pool.query(
+            `SELECT id, candidate_code, user_id, approval_status, profile_status FROM candidates 
+             WHERE user_id = $1 OR candidate_code = $1 OR user_id = $2 OR candidate_code = $2 OR CAST(id AS TEXT) = $1 OR CAST(id AS TEXT) = $2
+             LIMIT 1;`,
+            [user.user_code || String(user.id), String(user.id)]
+          );
+          if (candCheck.rows && candCheck.rows.length > 0) {
+            candRecord = candCheck.rows[0];
+            candAppStatus = (candRecord.approval_status || '').toLowerCase().trim();
+            candProfStatus = (candRecord.profile_status || '').toLowerCase().trim();
+          }
+        } catch (_) {}
+      }
+
       // 2. Enforce Account Status checks - Mandatory SuperAdmin approval for Candidates
+      // Authoritative State Machine Precedence:
+      // 1. DELETED
+      // 2. SUSPENDED
+      // 3. REJECTED
+      // 4. PENDING
+      // 5. APPROVED + ACTIVE
       const rawUserStatus = (user.status || '').toLowerCase().trim();
       const isPendingStatus = (
         rawUserStatus === 'pending_approval' ||
@@ -405,23 +431,31 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
 
       const PENDING_CANDIDATE_MSG = 'Candidate Approval Pending — Your registration is pending Super Admin approval. You will receive an email after approval.';
 
-      if (user.role === 'candidate' && isPendingStatus) {
-        console.warn(`[AUTH DIAGNOSTIC: ACCOUNT_INACTIVE] Login rejected: Candidate approval pending for email "${cleanEmail}" (id: ${user.id})`);
-        return res.status(200).json({
+      // Precedence 1: DELETED
+      const isCandidateDeleted = user.role === 'candidate' && (
+        candProfStatus === 'deleted' ||
+        rawUserStatus === 'deleted' ||
+        (rawUserStatus === 'inactive' && (candProfStatus === 'deleted' || candAppStatus === 'rejected' || !candRecord))
+      );
+
+      if (isCandidateDeleted) {
+        console.warn(`[AUTH DIAGNOSTIC: CANDIDATE_ACCOUNT_DELETED] Login rejected: Candidate account is deleted for email "${cleanEmail}" (id: ${user.id})`);
+        return res.status(403).json({
           success: false,
-          error: PENDING_CANDIDATE_MSG,
-          code: 'CANDIDATE_APPROVAL_PENDING'
+          error: 'This candidate account has been deleted by SuperAdmin HQ. Login and campaign access are disabled.',
+          code: 'CANDIDATE_ACCOUNT_DELETED'
         });
       }
-      if (rawUserStatus === 'rejected') {
-        console.warn(`[AUTH DIAGNOSTIC: ACCOUNT_INACTIVE] Login rejected: Registration rejected for email "${cleanEmail}" (id: ${user.id}, role: "${user.role}")`);
-        return res.status(200).json({
-          success: false,
-          error: 'Your candidate registration was rejected by SuperAdmin HQ. Login access is disabled. Please contact the platform administrator.',
-          code: 'CANDIDATE_REJECTED'
-        });
-      }
-      if (rawUserStatus === 'suspended' || rawUserStatus === 'banned') {
+
+      // Precedence 2: SUSPENDED
+      const isCandidateSuspended = user.role === 'candidate' && (
+        candProfStatus === 'suspended' ||
+        candAppStatus === 'suspended' ||
+        rawUserStatus === 'suspended' ||
+        rawUserStatus === 'banned'
+      );
+
+      if (isCandidateSuspended || rawUserStatus === 'suspended' || rawUserStatus === 'banned') {
         console.warn(`[AUTH DIAGNOSTIC: ACCOUNT_INACTIVE] Login rejected: Account suspended for email "${cleanEmail}" (id: ${user.id}, role: "${user.role}")`);
         return res.status(200).json({
           success: false,
@@ -429,6 +463,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
           code: 'ACCOUNT_SUSPENDED'
         });
       }
+
       if (rawUserStatus === 'suspended_by_candidate') {
         console.warn(`[AUTH DIAGNOSTIC: ACCOUNT_INACTIVE] Login rejected: Campaign access suspended for email "${cleanEmail}" (id: ${user.id}, role: "${user.role}")`);
         return res.status(200).json({
@@ -437,73 +472,48 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
           code: 'CAMPAIGN_ACCESS_SUSPENDED'
         });
       }
-      if (isPendingStatus) {
-        console.warn(`[AUTH DIAGNOSTIC: ACCOUNT_INACTIVE] Login rejected: Status is pending for email "${cleanEmail}" (id: ${user.id}, role: "${user.role}")`);
+
+      // Precedence 3: REJECTED
+      const isCandidateRejected = user.role === 'candidate' && (
+        candProfStatus === 'rejected' ||
+        candAppStatus === 'rejected' ||
+        rawUserStatus === 'rejected'
+      );
+
+      if (isCandidateRejected || rawUserStatus === 'rejected') {
+        console.warn(`[AUTH DIAGNOSTIC: ACCOUNT_INACTIVE] Login rejected: Registration rejected for email "${cleanEmail}" (id: ${user.id}, role: "${user.role}")`);
+        return res.status(200).json({
+          success: false,
+          error: 'Your candidate registration was rejected by SuperAdmin HQ. Login access is disabled. Please contact the platform administrator.',
+          code: 'CANDIDATE_REJECTED'
+        });
+      }
+
+      // Precedence 4: PENDING
+      const isCandidatePending = user.role === 'candidate' && (
+        isPendingStatus ||
+        candAppStatus === 'pending' ||
+        candAppStatus === 'pending_approval' ||
+        candAppStatus === 'pending_verification' ||
+        candAppStatus.includes('pending') ||
+        candProfStatus === 'pending_approval' ||
+        candProfStatus === 'pending_verification' ||
+        candProfStatus.includes('pending') ||
+        (candAppStatus !== 'approved' && candProfStatus !== 'active') ||
+        (rawUserStatus !== 'active' && rawUserStatus !== 'approved')
+      );
+
+      if (isCandidatePending || isPendingStatus) {
+        console.warn(`[AUTH DIAGNOSTIC: ACCOUNT_INACTIVE] Login rejected: Candidate approval pending for email "${cleanEmail}" (id: ${user.id})`);
         return res.status(200).json({
           success: false,
           error: PENDING_CANDIDATE_MSG,
           code: 'CANDIDATE_APPROVAL_PENDING'
         });
       }
-      if (user.role === 'candidate' && rawUserStatus !== 'active' && rawUserStatus !== 'approved') {
-        console.warn(`[AUTH DIAGNOSTIC: ACCOUNT_INACTIVE] Login rejected: Candidate status "${rawUserStatus}" is not active/approved for email "${cleanEmail}"`);
-        return res.status(200).json({
-          success: false,
-          error: PENDING_CANDIDATE_MSG,
-          code: 'CANDIDATE_APPROVAL_PENDING'
-        });
-      }
 
-      // Check candidates table approval_status if candidate
-      if (user.role === 'candidate') {
-        try {
-          const candCheck = await pool.query(
-            `SELECT approval_status, profile_status FROM candidates WHERE user_id = $1 OR candidate_code = $1 OR user_id = $2 OR candidate_code = $2 OR CAST(id AS TEXT) = $1 LIMIT 1;`,
-            [user.user_code || String(user.id), String(user.id)]
-          );
-          if (candCheck.rows && candCheck.rows.length > 0) {
-            const candRec = candCheck.rows[0];
-            const candAppStatus = (candRec.approval_status || '').toLowerCase().trim();
-            const candProfStatus = (candRec.profile_status || '').toLowerCase().trim();
-
-            if (candAppStatus === 'suspended' || candProfStatus === 'suspended') {
-              console.warn(`[AUTH DIAGNOSTIC: ACCOUNT_INACTIVE] Candidate table status is suspended for email "${cleanEmail}"`);
-              return res.status(200).json({
-                success: false,
-                error: 'Account suspended or restricted by platform administrator.',
-                code: 'ACCOUNT_SUSPENDED'
-              });
-            }
-
-            if (candAppStatus === 'rejected' || candProfStatus === 'rejected') {
-              console.warn(`[AUTH DIAGNOSTIC: ACCOUNT_INACTIVE] Candidate table status is rejected for email "${cleanEmail}"`);
-              return res.status(200).json({
-                success: false,
-                error: 'Your candidate registration was rejected by SuperAdmin HQ. Login access is disabled.',
-                code: 'CANDIDATE_REJECTED'
-              });
-            }
-
-            if (
-              candAppStatus === 'pending' ||
-              candAppStatus === 'pending_approval' ||
-              candAppStatus === 'pending_verification' ||
-              candAppStatus.includes('pending') ||
-              candProfStatus === 'pending_approval' ||
-              candProfStatus === 'pending_verification' ||
-              candProfStatus.includes('pending') ||
-              (candAppStatus !== 'approved' && candProfStatus !== 'active')
-            ) {
-              console.warn(`[AUTH DIAGNOSTIC: ACCOUNT_INACTIVE] Candidate approval pending in candidates table for email "${cleanEmail}"`);
-              return res.status(200).json({
-                success: false,
-                error: PENDING_CANDIDATE_MSG,
-                code: 'CANDIDATE_APPROVAL_PENDING'
-              });
-            }
-          }
-        } catch (_) {}
-      }
+      // Precedence 5: APPROVED + ACTIVE
+      // Continues to team candidate suspension check, password verification, and session creation
 
       // Check candidate suspension for non-superadmin team members (Campaign Manager, Volunteer, Booth Worker, Admin)
       if (user.role !== 'super_admin' && user.role !== 'candidate') {
@@ -768,6 +778,14 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         success: false,
         error: 'Not authenticated or session expired.',
         code: 'UNAUTHORIZED'
+      });
+    }
+
+    if (user.role === 'candidate' && (user.status === 'deleted' || user.profileStatus === 'deleted' || user.profile_status === 'deleted' || (user.status === 'inactive' && (user.profileStatus === 'deleted' || user.profile_status === 'deleted' || user.approvalStatus === 'rejected' || user.approval_status === 'rejected')))) {
+      return res.status(403).json({
+        success: false,
+        error: 'This candidate account has been deleted by SuperAdmin HQ. Login and campaign access are disabled.',
+        code: 'CANDIDATE_ACCOUNT_DELETED'
       });
     }
 

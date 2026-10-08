@@ -2022,13 +2022,38 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
                   <label className="text-xs font-bold text-slate-700">Canonical Parliamentary Constituency (PC)</label>
                   <select
                     value={form.pc_id}
-                    onChange={e => setForm({ ...form, pc_id: e.target.value })}
+                    onChange={e => {
+                      const newPcId = e.target.value;
+                      // Clear ac_id if it does not belong to new PC
+                      const belongs = acs.some(a => String(a.id) === String(form.ac_id) && String(a.pc_id) === String(newPcId));
+                      setForm({
+                        ...form,
+                        pc_id: newPcId,
+                        ac_id: belongs ? form.ac_id : ''
+                      });
+                    }}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
                   >
-                    <option value="">Select PC...</option>
+                    <option value="">Select PC (Optional)...</option>
                     {pcs.map(pc => (
                       <option key={pc.id} value={pc.id}>{pc.name} ({pc.pc_code})</option>
                     ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Canonical Assembly Constituency (AC)</label>
+                  <select
+                    value={form.ac_id}
+                    onChange={e => setForm({ ...form, ac_id: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
+                  >
+                    <option value="">Select Assembly Constituency...</option>
+                    {acs
+                      .filter(ac => !form.pc_id || String(ac.pc_id) === String(form.pc_id))
+                      .map(ac => (
+                        <option key={ac.id} value={ac.id}>{ac.name} ({ac.ac_code})</option>
+                      ))}
                   </select>
                 </div>
 
@@ -2215,6 +2240,35 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
                     )}
                   </select>
                 </div>
+
+                <div className="md:col-span-2 space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Assign Canonical Parliamentary Constituencies (PCs)</label>
+                  <div className="flex flex-wrap gap-2 max-h-32 overflow-y-auto p-2 bg-slate-50 border border-slate-200 rounded-xl">
+                    {pcs
+                      .filter(pc => !phaseForm.state_id || String(pc.state_id) === String(phaseForm.state_id))
+                      .map(pc => {
+                        const isAssigned = Array.isArray(phaseForm.assigned_pcs) && phaseForm.assigned_pcs.includes(pc.id);
+                        return (
+                          <button
+                            key={pc.id}
+                            type="button"
+                            onClick={() => {
+                              const cur = Array.isArray(phaseForm.assigned_pcs) ? [...phaseForm.assigned_pcs] : [];
+                              const next = isAssigned ? cur.filter(x => x !== pc.id) : [...cur, pc.id];
+                              setPhaseForm({ ...phaseForm, assigned_pcs: next });
+                            }}
+                            className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer transition-all ${
+                              isAssigned
+                                ? 'bg-emerald-600 text-white shadow-xs'
+                                : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            {isAssigned ? '✓ ' : '+ '}{pc.name} ({pc.pc_code})
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
               </div>
 
               <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-200">
@@ -2326,6 +2380,163 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
                 Click "Re-Run Schedule Audit" above to execute database integrity checks.
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: ADD ELECTION */}
+      {showAddElectionModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white p-6 rounded-2xl border-2 border-indigo-500 shadow-2xl max-w-2xl w-full space-y-4 animate-fade-in my-8">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div className="flex items-center space-x-2">
+                <Building className="w-5 h-5 text-indigo-600" />
+                <h3 className="text-base font-black text-slate-900">Create & Configure New Election Master</h3>
+              </div>
+              <button
+                onClick={() => setShowAddElectionModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateElection} className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="md:col-span-2 space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Election Title *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Uttar Pradesh Legislative Assembly General Election 2027"
+                    value={electionForm.title}
+                    onChange={e => setElectionForm({ ...electionForm, title: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Election Type *</label>
+                  <select
+                    value={electionForm.election_type_id}
+                    onChange={e => setElectionForm({ ...electionForm, election_type_id: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
+                  >
+                    <option value="Vidhan Sabha (Assembly)">Vidhan Sabha (Assembly)</option>
+                    <option value="Lok Sabha (Parliament)">Lok Sabha (Parliament)</option>
+                    <option value="Municipal / Ward">Municipal / Ward</option>
+                    <option value="Panchayat / Zilla Parishad">Panchayat / Zilla Parishad</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Year *</label>
+                  <input
+                    type="number"
+                    required
+                    value={electionForm.election_year}
+                    onChange={e => setElectionForm({ ...electionForm, election_year: parseInt(e.target.value, 10) })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Canonical State (Electoral Hub)</label>
+                  <select
+                    value={electionForm.state_id}
+                    onChange={e => setElectionForm({ ...electionForm, state_id: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
+                  >
+                    {states.map(s => (
+                      <option key={s.id} value={s.id}>{s.name} ({s.state_code})</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Total Seats</label>
+                  <input
+                    type="number"
+                    value={electionForm.total_seats}
+                    onChange={e => setElectionForm({ ...electionForm, total_seats: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Status</label>
+                  <select
+                    value={electionForm.status}
+                    onChange={e => setElectionForm({ ...electionForm, status: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
+                  >
+                    <option value="UNDER_PREPARATION">UNDER_PREPARATION</option>
+                    <option value="PROPOSED">PROPOSED</option>
+                    <option value="GAZETTED_ECI">GAZETTED_ECI</option>
+                    <option value="ACTIVE">ACTIVE</option>
+                    <option value="CONCLUDED">CONCLUDED</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Polling Start Date</label>
+                  <input
+                    type="date"
+                    value={electionForm.polling_start_date}
+                    onChange={e => setElectionForm({ ...electionForm, polling_start_date: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Counting Date</label>
+                  <input
+                    type="date"
+                    value={electionForm.counting_date}
+                    onChange={e => setElectionForm({ ...electionForm, counting_date: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Result Declaration Date</label>
+                  <input
+                    type="date"
+                    value={electionForm.result_declaration_date}
+                    onChange={e => setElectionForm({ ...electionForm, result_declaration_date: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
+                  />
+                </div>
+
+                <div className="md:col-span-2 space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Description / Statutory Notes</label>
+                  <textarea
+                    rows={2}
+                    placeholder="Statutory delimitation notes, gazette notification details..."
+                    value={electionForm.description}
+                    onChange={e => setElectionForm({ ...electionForm, description: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setShowAddElectionModal(false)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black rounded-xl shadow-md cursor-pointer flex items-center space-x-1.5"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>Create Election in Database</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -2537,6 +2748,35 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
                     onChange={e => setPhaseForm({ ...phaseForm, total_constituencies: e.target.value })}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
                   />
+                </div>
+
+                <div className="md:col-span-2 space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Assign Canonical Parliamentary Constituencies (PCs)</label>
+                  <div className="flex flex-wrap gap-2 max-h-32 overflow-y-auto p-2 bg-slate-50 border border-slate-200 rounded-xl">
+                    {pcs
+                      .filter(pc => !phaseForm.state_id || String(pc.state_id) === String(phaseForm.state_id))
+                      .map(pc => {
+                        const isAssigned = Array.isArray(phaseForm.assigned_pcs) && phaseForm.assigned_pcs.includes(pc.id);
+                        return (
+                          <button
+                            key={pc.id}
+                            type="button"
+                            onClick={() => {
+                              const cur = Array.isArray(phaseForm.assigned_pcs) ? [...phaseForm.assigned_pcs] : [];
+                              const next = isAssigned ? cur.filter(x => x !== pc.id) : [...cur, pc.id];
+                              setPhaseForm({ ...phaseForm, assigned_pcs: next });
+                            }}
+                            className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer transition-all ${
+                              isAssigned
+                                ? 'bg-emerald-600 text-white shadow-xs'
+                                : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            {isAssigned ? '✓ ' : '+ '}{pc.name} ({pc.pc_code})
+                          </button>
+                        );
+                      })}
+                  </div>
                 </div>
               </div>
 

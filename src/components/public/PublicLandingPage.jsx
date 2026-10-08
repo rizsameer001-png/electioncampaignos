@@ -13,6 +13,8 @@ import { ElectionReadinessCalculator } from './ElectionReadinessCalculator.jsx';
 import { AdvisersSection } from './AdvisersSection.jsx';
 import { MediaPartnersSection } from './MediaPartnersSection.jsx';
 import { TestimonialsSection } from './TestimonialsSection.jsx';
+import { SiteContactTopbar } from './SiteContactTopbar.jsx';
+import { PublicElectionCalendar } from './PublicElectionCalendar.jsx';
 import { fetchVotersPaginated } from '../../services/voterService.js';
 import VoterSlipModal from '../voters/VoterSlipModal.jsx';
 import {
@@ -738,6 +740,12 @@ export const PublicLandingPage = ({
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans relative bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:24px_24px]">
       
+      {/* SuperAdmin-Controlled Contact & Social Media Topbar from Brand Identity & Contact Metadata */}
+      <SiteContactTopbar
+        branding={platformBranding}
+        onOpenElectionCalendar={() => setActiveTab('election-calendar')}
+      />
+
       {/* ======================================================================== */}
       {/* PUBLIC HEADER NAVIGATION BAR WITH SAFFRON & BLUE ACCENTS                   */}
       {/* ======================================================================== */}
@@ -825,7 +833,7 @@ export const PublicLandingPage = ({
                   type="button"
                   onClick={() => setIsMoreDropdownOpen(!isMoreDropdownOpen)}
                   className={`px-2.5 xl:px-3 py-1.5 rounded-lg text-xs xl:text-sm font-bold tracking-tight whitespace-nowrap transition-colors cursor-pointer flex items-center space-x-1.5 ${
-                    ['citizen', 'blog', 'contact', 'policies', 'faq'].includes(activeTab)
+                    ['citizen', 'blog', 'contact', 'policies', 'faq', 'election-calendar', 'calendar'].includes(activeTab)
                       ? 'bg-blue-600 text-white shadow-xs'
                       : 'text-slate-900 hover:text-blue-600 hover:bg-slate-100'
                   }`}
@@ -837,6 +845,24 @@ export const PublicLandingPage = ({
 
                 {isMoreDropdownOpen && (
                   <div className="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-slate-200 py-1.5 z-50 animate-in fade-in zoom-in-95">
+                    {/* 0. Election Calendar */}
+                    {platformBranding?.showElectionCalendar !== false && (
+                      <button
+                        onClick={() => {
+                          setActiveTab('election-calendar');
+                          setIsMoreDropdownOpen(false);
+                        }}
+                        className={`w-full text-left px-4 py-2.5 text-xs xl:text-sm font-bold flex items-center space-x-2.5 transition-colors cursor-pointer ${
+                          activeTab === 'election-calendar'
+                            ? 'bg-blue-50 text-blue-700'
+                            : 'text-slate-700 hover:bg-slate-50 hover:text-blue-600'
+                        }`}
+                      >
+                        <Calendar className="w-4 h-4 text-blue-600" />
+                        <span>Election Calendar</span>
+                      </button>
+                    )}
+
                     {/* 1. Citizen Portal - Public */}
                     <button
                       onClick={() => {
@@ -1013,8 +1039,28 @@ export const PublicLandingPage = ({
               Pricing
             </button>
 
+            {/* Mobile Election Calendar Entry */}
+            {platformBranding?.showElectionCalendar !== false && (
+              <button
+                onClick={() => { setActiveTab('election-calendar'); setIsNavMobileOpen(false); }}
+                className={`w-full min-h-[44px] text-left px-3 py-2.5 rounded-lg text-sm font-bold tracking-tight transition-colors flex items-center space-x-2 ${activeTab === 'election-calendar' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
+              >
+                <Calendar className="w-4 h-4 text-blue-600" />
+                <span>Election Calendar</span>
+              </button>
+            )}
+
             <div className="pt-2 mt-1 border-t border-slate-100">
               <span className="px-3 text-[10px] font-black uppercase tracking-wider text-slate-400 block mb-1">More Resources</span>
+              {platformBranding?.showElectionCalendar !== false && (
+                <button
+                  onClick={() => { setActiveTab('election-calendar'); setIsNavMobileOpen(false); }}
+                  className={`w-full min-h-[44px] text-left px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-colors flex items-center space-x-2 ${activeTab === 'election-calendar' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
+                >
+                  <Calendar className="w-4 h-4 text-blue-600" />
+                  <span>Election Calendar</span>
+                </button>
+              )}
               <button
                 onClick={() => { setActiveTab('citizen'); setIsNavMobileOpen(false); }}
                 className={`w-full text-left px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-colors flex items-center justify-between ${activeTab === 'citizen' ? 'bg-emerald-600 text-white' : 'text-emerald-950 hover:bg-emerald-50'}`}
@@ -1111,7 +1157,7 @@ export const PublicLandingPage = ({
                   <p className="text-xs text-slate-300">Test our election engines directly in your browser.</p>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <button
                     onClick={() => setActiveTab('readiness')}
                     className="p-5 bg-white/10 hover:bg-white/15 border border-white/20 rounded-2xl text-left space-y-2 transition-all cursor-pointer"
@@ -1132,6 +1178,17 @@ export const PublicLandingPage = ({
                       <Sparkles className="w-5 h-5" />
                     </div>
                     <p className="text-xs text-slate-300">Generate a 4-week victory roadmap and budget allocation.</p>
+                  </button>
+
+                  <button
+                    onClick={() => setActiveTab('election-calendar')}
+                    className="p-5 bg-white/10 hover:bg-white/15 border border-white/20 rounded-2xl text-left space-y-2 transition-all cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between text-blue-400 font-bold text-sm">
+                      <span>Election Calendar</span>
+                      <Calendar className="w-5 h-5" />
+                    </div>
+                    <p className="text-xs text-slate-300">Explore authoritative polling phases & statutory timeline.</p>
                   </button>
                 </div>
               </div>
@@ -2540,6 +2597,15 @@ export const PublicLandingPage = ({
                 </div>
               ))}
             </div>
+          </div>
+        )}
+
+        {/* ------------------------------------------------------------------------ */}
+        {/* PUBLIC ELECTION CALENDAR & ROADMAP ROUTE                                 */}
+        {/* ------------------------------------------------------------------------ */}
+        {(activeTab === 'election-calendar' || activeTab === 'calendar') && (
+          <div className="animate-in fade-in duration-300">
+            <PublicElectionCalendar onNavigateHome={() => setActiveTab('home')} />
           </div>
         )}
 

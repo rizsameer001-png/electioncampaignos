@@ -12,17 +12,8 @@ import {
   checkPermission
 } from '../config/permissions.js';
 import {
-  ShieldAlert,
-  UserCheck,
   CheckCircle,
-  AlertCircle,
-  Sparkles,
-  RefreshCw,
-  LogOut,
-  ChevronRight,
-  Shield,
-  Key,
-  BookOpen
+  AlertCircle
 } from 'lucide-react';
 
 export const AuthContainer = ({ children, activeView, setActiveView }) => {
@@ -41,7 +32,6 @@ export const AuthContainer = ({ children, activeView, setActiveView }) => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
   const [redirectNotice, setRedirectNotice] = useState(null);
-  const [sessionTime, setSessionTime] = useState(new Date().toLocaleTimeString());
 
   // Password reset via secure email link
   const [resetTokenFromUrl, setResetTokenFromUrl] = useState('');
@@ -79,14 +69,6 @@ export const AuthContainer = ({ children, activeView, setActiveView }) => {
     handleCloseResetModal();
     openAuthModal(targetRole === 'candidate' ? 'candidate-signin' : 'system');
   };
-
-  // Update clock ticker
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setSessionTime(new Date().toLocaleTimeString());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   const VIEW_PERMISSION_MAP = {
     'campaign-manager': 'campaign_manager_access',
@@ -241,118 +223,8 @@ export const AuthContainer = ({ children, activeView, setActiveView }) => {
     setTimeout(() => setRedirectNotice(null), 5000);
   };
 
-  const handleLogout = () => {
-    logout();
-    setActiveView('public-landing');
-    setRedirectNotice({
-      message: 'Session ended successfully. Signed out of portal and cleared session.',
-      type: 'info'
-    });
-    setTimeout(() => setRedirectNotice(null), 4000);
-  };
-
-  const getRoleBadgeStyle = () => {
-    switch (role) {
-      case 'super_admin':
-        return {
-          bg: 'bg-purple-100 text-purple-800 border-purple-300',
-          label: 'Super Admin HQ',
-          icon: Shield
-        };
-      case 'admin':
-        return {
-          bg: 'bg-blue-100 text-blue-800 border-blue-300',
-          label: 'Campaign Admin',
-          icon: UserCheck
-        };
-      case 'candidate':
-        return {
-          bg: 'bg-emerald-100 text-emerald-800 border-emerald-300',
-          label: 'Candidate / Nominee',
-          icon: Sparkles
-        };
-      case 'volunteer':
-        return {
-          bg: 'bg-amber-100 text-amber-800 border-amber-300',
-          label: 'Ground Volunteer',
-          icon: Key
-        };
-      case 'public':
-      default:
-        return {
-          bg: 'bg-slate-100 text-slate-700 border-slate-300',
-          label: 'Public Visitor',
-          icon: ShieldAlert
-        };
-    }
-  };
-
-  const badgeStyle = getRoleBadgeStyle();
-  const BadgeIcon = badgeStyle.icon;
-
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col font-sans text-slate-900 antialiased">
-      {/* Top Session & Role Bar */}
-      <div className="bg-slate-900 text-slate-200 text-xs py-1.5 px-4 flex flex-wrap items-center justify-between border-b border-slate-800 z-50">
-        <div className="flex items-center space-x-3">
-          <span className="flex items-center space-x-1.5 text-slate-400 font-mono text-[11px]">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span>Session Active: {sessionTime}</span>
-          </span>
-          <span className="text-slate-600">|</span>
-          <div className={`inline-flex items-center space-x-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeStyle.bg}`}>
-            <BadgeIcon className="w-3 h-3" />
-            <span>{badgeStyle.label}</span>
-          </div>
-          {currentUser && (
-            <span className="hidden sm:inline-block text-slate-300 font-medium">
-              Signed in as: <strong className="text-white">{currentUser.name}</strong> ({currentUser.email})
-            </span>
-          )}
-        </div>
-
-        {/* Demo Quick Role Switcher */}
-        <div className="flex items-center space-x-2 mt-1 sm:mt-0">
-          <span className="text-[10px] text-slate-400 font-semibold hidden md:inline">Quick Role Switcher:</span>
-          <select
-            value={role}
-            onChange={(e) => {
-              const newRole = e.target.value;
-              switchRole(newRole);
-              if (newRole === 'public') {
-                setActiveView('public-landing');
-              } else {
-                setActiveView(DEFAULT_ROLE_VIEWS[newRole] || 'dashboard');
-              }
-            }}
-            className="bg-slate-800 text-slate-200 border border-slate-700 rounded-md px-2 py-0.5 text-[11px] font-semibold focus:outline-none focus:ring-1 focus:ring-blue-500"
-          >
-            <option value="public">🌐 Public Visitor</option>
-            <option value="candidate">🎯 Candidate</option>
-            <option value="admin">💼 Campaign Admin</option>
-            <option value="volunteer">🚩 Volunteer Worker</option>
-            <option value="super_admin">👑 Super Admin</option>
-          </select>
-
-          {!currentUser ? (
-            <button
-              onClick={() => openAuthModal('candidate-signin')}
-              className="px-2.5 py-0.5 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-md text-[11px] transition-colors"
-            >
-              Sign In
-            </button>
-          ) : (
-            <button
-              onClick={handleLogout}
-              className="p-1 text-slate-400 hover:text-red-400 rounded-md transition-colors"
-              title="Logout Session"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-      </div>
-
       {/* Redirect Notification Banner */}
       {redirectNotice && (
         <div

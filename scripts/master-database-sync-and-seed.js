@@ -523,6 +523,7 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
         id SERIAL PRIMARY KEY,
         provider VARCHAR(100) NOT NULL,
         key_id VARCHAR(255),
+        key_secret VARCHAR(255),
         merchant_name VARCHAR(255),
         currency VARCHAR(10) DEFAULT 'INR',
         is_live BOOLEAN DEFAULT false,
@@ -533,6 +534,55 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
+      ALTER TABLE payment_gateways ADD COLUMN IF NOT EXISTS key_secret VARCHAR(255);
+      ALTER TABLE payment_gateways ADD COLUMN IF NOT EXISTS config_metadata JSONB DEFAULT '{}'::jsonb;
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint WHERE conname = 'uq_payment_gateways_provider'
+        ) THEN
+          ALTER TABLE payment_gateways ADD CONSTRAINT uq_payment_gateways_provider UNIQUE (provider);
+        END IF;
+      END $$;
+
+      CREATE TABLE IF NOT EXISTS payment_transactions (
+        id SERIAL PRIMARY KEY,
+        candidate_id VARCHAR(100),
+        campaign_id VARCHAR(100),
+        donor_name VARCHAR(255),
+        donor_email VARCHAR(255),
+        donor_phone VARCHAR(50),
+        provider VARCHAR(50) DEFAULT 'RAZORPAY',
+        provider_order_id VARCHAR(255),
+        provider_payment_id VARCHAR(255),
+        amount NUMERIC(12, 2) NOT NULL,
+        currency VARCHAR(10) DEFAULT 'INR',
+        status VARCHAR(50) DEFAULT 'INITIATED',
+        reconciliation_status VARCHAR(50) DEFAULT 'UNRECONCILED',
+        webhook_event_id VARCHAR(255),
+        metadata JSONB DEFAULT '{}'::jsonb,
+        created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        paid_at TIMESTAMP WITHOUT TIME ZONE
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_payment_transactions_provider_payment_id 
+      ON payment_transactions(provider, provider_payment_id) 
+      WHERE provider_payment_id IS NOT NULL AND provider_payment_id != '';
+      CREATE INDEX IF NOT EXISTS idx_payment_transactions_candidate_id ON payment_transactions(candidate_id);
+      CREATE INDEX IF NOT EXISTS idx_payment_transactions_status ON payment_transactions(status);
+
+      CREATE TABLE IF NOT EXISTS candidate_payment_profiles (
+        id SERIAL PRIMARY KEY,
+        candidate_id VARCHAR(100) NOT NULL UNIQUE,
+        provider VARCHAR(50) DEFAULT 'RAZORPAY',
+        is_active BOOLEAN DEFAULT true,
+        upi_vpa VARCHAR(255),
+        payee_name VARCHAR(255),
+        metadata JSONB DEFAULT '{}'::jsonb,
+        created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_candidate_payment_profiles_candidate_id ON candidate_payment_profiles(candidate_id);
 
       CREATE TABLE IF NOT EXISTS donations (
         id SERIAL PRIMARY KEY,

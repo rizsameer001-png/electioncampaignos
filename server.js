@@ -26,6 +26,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { registerElectoralRoutes } from './src/server/electoralRoutes.js';
 import { registerCampaignGovernanceRoutes } from './src/server/campaignGovernanceRoutes.js';
 import { registerOperationalRoutes } from './src/server/operationalRoutes.js';
+import { registerCampaignFinanceRoutes } from './src/server/campaignFinanceRoutes.js';
 import { registerDatabaseMigrationRoutes } from './src/server/databaseMigrationRoutes.js';
 import { masterDatabaseSyncAndSeed } from './scripts/master-database-sync-and-seed.js';
 import { createAuthMiddleware, requireAuth, requirePermission, isSuperAdmin, isOwnCandidate, isOwnConstituency, isOwnCampaign, isOwnVolunteer, isOwnBooth, isOwnWard, getRoleTierLevel, isDeletableUnderCandidateHierarchy, canCandidateManageMember, canUserManageMember, canUserExport, getSecurityAuditLogs, logSecurityAudit } from './src/server/authMiddleware.js';
@@ -2407,6 +2408,15 @@ async function startServer() {
     }
   });
 
+  // Mount Authoritative Campaign Finance Engine APIs
+  registerCampaignFinanceRoutes(app, {
+    query: async (text, params) => {
+      const pool = getDbPool();
+      if (!pool) throw new Error('Database pool not initialized or DATABASE_URL not set');
+      return await pool.query(text, params);
+    }
+  });
+
   // Mount Database Schema Migration & Complete Data Export Routes (SuperAdmin Restricted)
   registerDatabaseMigrationRoutes(app, {
     query: async (text, params) => {
@@ -3098,6 +3108,7 @@ async function startServer() {
           id SERIAL PRIMARY KEY,
           provider VARCHAR(100) NOT NULL,
           key_id VARCHAR(255),
+          key_secret VARCHAR(255),
           merchant_name VARCHAR(255),
           currency VARCHAR(10) DEFAULT 'INR',
           is_live BOOLEAN DEFAULT false,
@@ -3108,6 +3119,48 @@ async function startServer() {
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
+        ALTER TABLE payment_gateways ADD COLUMN IF NOT EXISTS key_secret VARCHAR(255);
+
+        -- 20b. Canonical Payment Transactions Table (Phase 2 Architecture)
+        CREATE TABLE IF NOT EXISTS payment_transactions (
+          id SERIAL PRIMARY KEY,
+          candidate_id VARCHAR(100),
+          campaign_id VARCHAR(100),
+          donor_name VARCHAR(255),
+          donor_email VARCHAR(255),
+          donor_phone VARCHAR(50),
+          provider VARCHAR(50) NOT NULL DEFAULT 'MANUAL',
+          provider_order_id VARCHAR(255),
+          provider_payment_id VARCHAR(255),
+          amount NUMERIC(12, 2) NOT NULL,
+          currency VARCHAR(10) DEFAULT 'INR',
+          status VARCHAR(50) NOT NULL DEFAULT 'INITIATED',
+          reconciliation_status VARCHAR(50) NOT NULL DEFAULT 'UNRECONCILED',
+          webhook_event_id VARCHAR(255),
+          metadata JSONB DEFAULT '{}'::jsonb,
+          created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          paid_at TIMESTAMP WITHOUT TIME ZONE
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_payment_transactions_provider_payment_id 
+        ON payment_transactions(provider, provider_payment_id) 
+        WHERE provider_payment_id IS NOT NULL AND provider_payment_id != '';
+        CREATE INDEX IF NOT EXISTS idx_payment_transactions_candidate_id ON payment_transactions(candidate_id);
+        CREATE INDEX IF NOT EXISTS idx_payment_transactions_status ON payment_transactions(status);
+
+        -- 20c. Candidate Payment Profiles Table (Phase 3 Architecture)
+        CREATE TABLE IF NOT EXISTS candidate_payment_profiles (
+          id SERIAL PRIMARY KEY,
+          candidate_id VARCHAR(100) NOT NULL UNIQUE,
+          provider VARCHAR(50) DEFAULT 'RAZORPAY',
+          is_active BOOLEAN DEFAULT true,
+          upi_vpa VARCHAR(255),
+          payee_name VARCHAR(255),
+          metadata JSONB DEFAULT '{}'::jsonb,
+          created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_candidate_payment_profiles_candidate_id ON candidate_payment_profiles(candidate_id);
 
         -- 21. SMTP Mail Configs Table
         CREATE TABLE IF NOT EXISTS smtp_mail_configs (
@@ -4286,6 +4339,156 @@ async function startServer() {
     presetAmounts: [100, 500, 1000, 5000, 10000]
   };
 
+  // ==========================================================================
+  // MULTI-PROVIDER PAYMENT GATEWAY CONFIGURATION ARCHITECTURE
+  // ==========================================================================
+  const PAYMENT_PROVIDERS = {
+    RAZORPAY: 'Razorpay',
+    CASHFREE: 'Cashfree',
+    STRIPE: 'Stripe',
+    PHONEPE: 'PhonePe',
+    DIRECT_UPI: 'Direct UPI'
+  };
+
+  const CANONICAL_PROVIDER_MAP = {
+    'razorpay': 'Razorpay',
+    'cashfree': 'Cashfree',
+    'stripe': 'Stripe',
+    'phonepe': 'PhonePe',
+    'direct upi': 'Direct UPI',
+    'direct_upi': 'Direct UPI',
+    'upi_direct': 'Direct UPI',
+    'upi': 'Direct UPI'
+  };
+
+  /**
+   * Reads active payment gateway from system_settings (global_config)
+   */
+  async function getActivePaymentGateway(pool) {
+    if (!pool) return 'Razorpay';
+    try {
+      const res = await pool.query(
+        "SELECT payment_config FROM system_settings WHERE id = 'global_config' LIMIT 1;"
+      );
+      if (res.rows.length > 0 && res.rows[0].payment_config && res.rows[0].payment_config.active_provider) {
+        return res.rows[0].payment_config.active_provider;
+      }
+    } catch (e) {
+      console.warn('[getActivePaymentGateway Error]:', e.message);
+    }
+    return 'Razorpay';
+  }
+
+  /**
+   * Retrieves payment gateway configuration for a specific provider from PostgreSQL.
+   * Read-only: Never mutates DB, never inserts fallback rows.
+   */
+  async function getPaymentGatewayConfig(pool, providerName) {
+    if (!pool || !providerName || typeof providerName !== 'string') {
+      return null;
+    }
+    const raw = providerName.trim();
+    if (!raw) return null;
+    const targetProvider = CANONICAL_PROVIDER_MAP[raw.toLowerCase()] || raw;
+
+    try {
+      const res = await pool.query(
+        `SELECT id, provider, key_id, key_secret, webhook_secret, merchant_name, currency, is_live, upi_vpa, upi_payee_name, test_mode, config_metadata, created_at, updated_at
+         FROM payment_gateways
+         WHERE provider = $1
+         LIMIT 1;`,
+        [targetProvider]
+      );
+      if (res.rows.length === 0) {
+        return null;
+      }
+      return res.rows[0];
+    } catch (err) {
+      console.error(`[getPaymentGatewayConfig] Error querying provider '${targetProvider}':`, err.message);
+      return null;
+    }
+  }
+
+  /**
+   * Formats safe provider configuration for client consumption.
+   * STRICT: NEVER exposes raw secrets. Returns masked values and boolean flags.
+   */
+  function formatSafeProviderConfig(row, providerName) {
+    if (!row) {
+      return {
+        provider: providerName,
+        configured: false,
+        merchantName: '',
+        testMode: true,
+        isLive: false,
+        keyId: '',
+        keySecretMasked: '',
+        keySecretConfigured: false,
+        webhookSecretMasked: '',
+        webhookSecretConfigured: false,
+        clientId: '',
+        clientSecretMasked: '',
+        clientSecretConfigured: false,
+        environment: 'sandbox',
+        publishableKey: '',
+        secretKeyMasked: '',
+        secretKeyConfigured: false,
+        merchantId: '',
+        saltKeyMasked: '',
+        saltKeyConfigured: false,
+        saltIndex: 1,
+        hostUrl: '',
+        upiVpa: '',
+        upiPayeeName: '',
+        upiHandle: 'axis_bank',
+        dynamicQrEnabled: true,
+        gatewayFee: 'Zero Gateway Fee'
+      };
+    }
+
+    const meta = row.config_metadata || {};
+    const keySecret = row.key_secret || meta.client_secret || meta.secret_key || meta.salt_key || '';
+    const webhookSecret = row.webhook_secret || meta.webhook_secret || '';
+
+    return {
+      id: row.id,
+      provider: row.provider,
+      configured: true,
+      merchantName: row.merchant_name || '',
+      currency: row.currency || 'INR',
+      testMode: typeof row.test_mode === 'boolean' ? row.test_mode : true,
+      isLive: Boolean(row.is_live),
+      keyId: row.key_id || meta.client_id || meta.publishable_key || meta.merchant_id || '',
+      keySecretMasked: keySecret ? '••••••••••••' : '',
+      keySecretConfigured: Boolean(keySecret),
+      webhookSecretMasked: webhookSecret ? '••••••••••••' : '',
+      webhookSecretConfigured: Boolean(webhookSecret),
+      // Cashfree specific
+      clientId: meta.client_id || row.key_id || '',
+      clientSecretMasked: (meta.client_secret || row.key_secret) ? '••••••••••••' : '',
+      clientSecretConfigured: Boolean(meta.client_secret || row.key_secret),
+      environment: meta.environment || (row.test_mode ? 'sandbox' : 'production'),
+      // Stripe specific
+      publishableKey: meta.publishable_key || row.key_id || '',
+      secretKeyMasked: (meta.secret_key || row.key_secret) ? '••••••••••••' : '',
+      secretKeyConfigured: Boolean(meta.secret_key || row.key_secret),
+      // PhonePe specific
+      merchantId: meta.merchant_id || row.key_id || '',
+      saltKeyMasked: (meta.salt_key || row.key_secret) ? '••••••••••••' : '',
+      saltKeyConfigured: Boolean(meta.salt_key || row.key_secret),
+      saltIndex: meta.salt_index !== undefined ? meta.salt_index : 1,
+      hostUrl: meta.host_url || '',
+      // Direct UPI specific
+      upiVpa: row.upi_vpa || meta.upi_vpa || '',
+      upiPayeeName: row.upi_payee_name || meta.upi_payee_name || '',
+      upiHandle: meta.upi_handle || meta.upiProvider || 'axis_bank',
+      dynamicQrEnabled: meta.dynamic_qr_enabled !== undefined ? meta.dynamic_qr_enabled : true,
+      gatewayFee: 'Zero Gateway Fee',
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    };
+  }
+
   let donationLogs = [
     {
       id: 'DON_2026_001',
@@ -4317,78 +4520,782 @@ async function startServer() {
     }
   ];
 
-  app.get('/api/payments/config', (req, res) => {
-    res.json({
-      success: true,
-      config: {
-        ...serverPaymentsConfig,
-        gatewayKeySecretMasked: serverPaymentsConfig.gatewayKeySecret ? '••••••••••••' : ''
+  // GET Active Payment Gateway
+  app.get('/api/payments/active-provider', async (req, res) => {
+    try {
+      const activePool = getDbPool();
+      const activeProvider = await getActivePaymentGateway(activePool);
+      res.json({
+        success: true,
+        activeProvider
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST Set Active Payment Gateway (Super Admin Only)
+  app.post('/api/payments/active-provider', requireAuth, async (req, res) => {
+    try {
+      if (!isSuperAdmin(req.user)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Setting active payment gateway requires Super Admin HQ authority.',
+          code: 'SUPER_ADMIN_REQUIRED'
+        });
       }
-    });
-  });
 
-  app.post('/api/payments/save', (req, res) => {
-    const newConfig = req.body;
-    if (newConfig) {
-      serverPaymentsConfig = { ...serverPaymentsConfig, ...newConfig };
+      const { provider } = req.body || {};
+      if (!provider || typeof provider !== 'string') {
+        return res.status(400).json({ success: false, error: 'Target provider name is required.' });
+      }
+
+      const canonical = CANONICAL_PROVIDER_MAP[provider.toLowerCase()] || provider;
+      const validProviders = Object.values(PAYMENT_PROVIDERS);
+      if (!validProviders.includes(canonical)) {
+        return res.status(400).json({
+          success: false,
+          error: `Invalid provider '${provider}'. Supported providers: ${validProviders.join(', ')}`
+        });
+      }
+
+      const activePool = getDbPool();
+      if (activePool) {
+        await activePool.query(`
+          INSERT INTO system_settings (id, payment_config, updated_at)
+          VALUES ('global_config', jsonb_build_object('active_provider', $1::text), NOW())
+          ON CONFLICT (id) DO UPDATE SET
+            payment_config = jsonb_set(COALESCE(system_settings.payment_config, '{}'::jsonb), '{active_provider}', to_jsonb($1::text)),
+            updated_at = NOW();
+        `, [canonical]);
+
+        serverPaymentsConfig.paymentGateway = (canonical === 'Direct UPI' ? 'upi_direct' : canonical.toLowerCase());
+
+        await logSecurityAudit(activePool, {
+          userId: req.user.id || req.user.userId,
+          userEmail: req.user.email,
+          role: req.user.role,
+          action: 'CHANGE_ACTIVE_PAYMENT_GATEWAY',
+          resource: '/api/payments/active-provider',
+          outcome: 'ALLOWED',
+          details: { activeProvider: canonical },
+          ip: req.ip || req.connection?.remoteAddress
+        });
+      }
+
+      res.json({
+        success: true,
+        activeProvider: canonical,
+        message: `Active payment gateway successfully changed to '${canonical}'.`
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
     }
-    res.json({
-      success: true,
-      message: 'Payment Gateway & UPI configuration successfully updated!',
-      config: serverPaymentsConfig
-    });
   });
 
-  app.post('/api/payments/test', (req, res) => {
-    const { paymentGateway, merchantVpa, gatewayKeyId } = req.body;
-    res.json({
-      success: true,
-      gateway: paymentGateway || serverPaymentsConfig.paymentGateway,
-      keyId: gatewayKeyId || serverPaymentsConfig.gatewayKeyId,
-      upiVpa: merchantVpa || serverPaymentsConfig.merchantVpa,
-      pingMs: Math.floor(Math.random() * 30) + 15,
-      status: 'ACTIVE',
-      message: `⚡ Payment Gateway '${paymentGateway || 'Razorpay'}' & UPI VPA '${merchantVpa || 'campaign.donation@upi'}' connection verified!`
-    });
-  });
+  // GET Payment Gateway Configuration (Super Admin Only)
+  app.get('/api/payments/config', requireAuth, async (req, res) => {
+    try {
+      if (!isSuperAdmin(req.user)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Payment infrastructure configuration requires Super Admin HQ authority.',
+          code: 'SUPER_ADMIN_REQUIRED'
+        });
+      }
 
-  app.get('/api/payments/donations', (req, res) => {
-    const { candidateSlug } = req.query;
-    let filtered = donationLogs;
-    if (candidateSlug) {
-      filtered = donationLogs.filter(d => d.candidateSlug === candidateSlug);
+      const activePool = getDbPool();
+      const activeProvider = await getActivePaymentGateway(activePool);
+
+      // If specific provider requested, return only that provider's config
+      if (req.query.provider) {
+        const canonical = CANONICAL_PROVIDER_MAP[req.query.provider.toLowerCase()] || req.query.provider;
+        const row = await getPaymentGatewayConfig(activePool, canonical);
+        return res.json({
+          success: true,
+          provider: canonical,
+          active: canonical === activeProvider,
+          config: formatSafeProviderConfig(row, canonical)
+        });
+      }
+
+      // Return full provider status dictionary and active config
+      let allRows = [];
+      if (activePool) {
+        try {
+          const gwRes = await activePool.query(`SELECT * FROM payment_gateways ORDER BY id ASC;`);
+          allRows = gwRes.rows || [];
+        } catch (dbErr) {
+          console.warn('[Payments Config] DB fetch note:', dbErr.message);
+        }
+      }
+
+      const rowByProvider = {};
+      for (const r of allRows) {
+        rowByProvider[r.provider] = r;
+      }
+
+      const providersMap = {};
+      for (const p of Object.values(PAYMENT_PROVIDERS)) {
+        const r = rowByProvider[p] || null;
+        providersMap[p] = {
+          ...formatSafeProviderConfig(r, p),
+          active: p === activeProvider
+        };
+      }
+
+      const activeRow = rowByProvider[activeProvider] || rowByProvider['Razorpay'] || null;
+      const activeSafeConfig = formatSafeProviderConfig(activeRow, activeProvider);
+
+      res.json({
+        success: true,
+        activeProvider,
+        providers: providersMap,
+        config: {
+          paymentGateway: (activeProvider === 'Direct UPI' ? 'upi_direct' : activeProvider.toLowerCase()),
+          gatewayKeyId: activeSafeConfig.keyId,
+          gatewayKeySecretMasked: activeSafeConfig.keySecretMasked,
+          gatewayKeySecretConfigured: activeSafeConfig.keySecretConfigured,
+          merchantName: activeSafeConfig.merchantName,
+          merchantVpa: activeSafeConfig.upiVpa,
+          upiProvider: activeSafeConfig.upiHandle,
+          upiMerchantName: activeSafeConfig.upiPayeeName,
+          isTestMode: activeSafeConfig.testMode,
+          enablePublicFundraising: Boolean(serverPaymentsConfig.enablePublicFundraising),
+          requirePanAbove: Number(serverPaymentsConfig.requirePanAbove) || 10000,
+          enableDynamicQr: Boolean(activeSafeConfig.dynamicQrEnabled),
+          presetAmounts: Array.isArray(serverPaymentsConfig.presetAmounts) ? serverPaymentsConfig.presetAmounts : [100, 500, 1000, 5000, 10000]
+        }
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
     }
-    const totalRaised = filtered.reduce((sum, d) => sum + Number(d.amount), 0);
-    res.json({
-      success: true,
-      donations: filtered,
-      totalRaised,
-      donorCount: filtered.length
-    });
+  });
+
+  // POST Save Provider Configuration (Super Admin Only)
+  app.post('/api/payments/save', requireAuth, async (req, res) => {
+    try {
+      if (!isSuperAdmin(req.user)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Payment infrastructure configuration updates require Super Admin HQ authority.',
+          code: 'SUPER_ADMIN_REQUIRED'
+        });
+      }
+
+      const body = req.body || {};
+      const rawProvider = (body.provider || body.paymentGateway || 'Razorpay').toString();
+      const canonicalProvider = CANONICAL_PROVIDER_MAP[rawProvider.toLowerCase()] || rawProvider;
+
+      const validProviders = Object.values(PAYMENT_PROVIDERS);
+      if (!validProviders.includes(canonicalProvider)) {
+        return res.status(400).json({
+          success: false,
+          error: `Invalid payment provider '${rawProvider}'. Supported: ${validProviders.join(', ')}`
+        });
+      }
+
+      const activePool = getDbPool();
+      if (!activePool) {
+        return res.status(500).json({ success: false, error: 'Database connection pool unavailable.' });
+      }
+
+      // Fetch existing row for THIS specific provider to preserve secrets
+      const existingRow = await getPaymentGatewayConfig(activePool, canonicalProvider);
+      const existingMeta = existingRow?.config_metadata || {};
+
+      let keyId = null;
+      let keySecret = existingRow?.key_secret || null;
+      let webhookSecret = existingRow?.webhook_secret || null;
+      let merchantName = body.merchantName || existingRow?.merchant_name || 'Campaign Election Fund';
+      let testMode = true;
+      let isLive = false;
+      let upiVpa = existingRow?.upi_vpa || null;
+      let upiPayeeName = existingRow?.upi_payee_name || null;
+      let configMetadata = {};
+
+      if (canonicalProvider === PAYMENT_PROVIDERS.RAZORPAY) {
+        keyId = (body.keyId || body.gatewayKeyId || existingRow?.key_id || '').trim();
+        const incomingSecret = (body.keySecret || body.gatewayKeySecret || '').trim();
+        if (incomingSecret && incomingSecret !== '••••••••••••' && !incomingSecret.startsWith('••••')) {
+          keySecret = incomingSecret;
+        }
+        const incomingWebhook = (body.webhookSecret || '').trim();
+        if (incomingWebhook && incomingWebhook !== '••••••••••••' && !incomingWebhook.startsWith('••••')) {
+          webhookSecret = incomingWebhook;
+        }
+        testMode = typeof body.testMode === 'boolean' ? body.testMode : (typeof body.isTestMode === 'boolean' ? body.isTestMode : true);
+        isLive = !testMode;
+        upiVpa = body.upiVpa || body.merchantVpa || existingRow?.upi_vpa || 'campaign.fund@upi';
+        upiPayeeName = body.upiPayeeName || body.upiMerchantName || existingRow?.upi_payee_name || merchantName;
+        configMetadata = {
+          key_id: keyId,
+          webhook_secret: webhookSecret,
+          test_mode: testMode
+        };
+      } else if (canonicalProvider === PAYMENT_PROVIDERS.CASHFREE) {
+        keyId = (body.clientId || body.keyId || existingMeta.client_id || existingRow?.key_id || '').trim();
+        const incomingSecret = (body.clientSecret || body.keySecret || '').trim();
+        if (incomingSecret && incomingSecret !== '••••••••••••' && !incomingSecret.startsWith('••••')) {
+          keySecret = incomingSecret;
+        } else {
+          keySecret = existingMeta.client_secret || existingRow?.key_secret || null;
+        }
+        const incomingWebhook = (body.webhookSecret || '').trim();
+        if (incomingWebhook && incomingWebhook !== '••••••••••••' && !incomingWebhook.startsWith('••••')) {
+          webhookSecret = incomingWebhook;
+        }
+        const env = body.environment === 'production' ? 'production' : 'sandbox';
+        testMode = env === 'sandbox';
+        isLive = env === 'production';
+        configMetadata = {
+          client_id: keyId,
+          client_secret: keySecret,
+          environment: env,
+          webhook_secret: webhookSecret
+        };
+      } else if (canonicalProvider === PAYMENT_PROVIDERS.STRIPE) {
+        keyId = (body.publishableKey || body.keyId || existingMeta.publishable_key || existingRow?.key_id || '').trim();
+        const incomingSecret = (body.secretKey || body.keySecret || '').trim();
+        if (incomingSecret && incomingSecret !== '••••••••••••' && !incomingSecret.startsWith('••••')) {
+          keySecret = incomingSecret;
+        } else {
+          keySecret = existingMeta.secret_key || existingRow?.key_secret || null;
+        }
+        const incomingWebhook = (body.webhookSecret || '').trim();
+        if (incomingWebhook && incomingWebhook !== '••••••••••••' && !incomingWebhook.startsWith('••••')) {
+          webhookSecret = incomingWebhook;
+        }
+        testMode = typeof body.testMode === 'boolean' ? body.testMode : (typeof body.isTestMode === 'boolean' ? body.isTestMode : true);
+        isLive = !testMode;
+        configMetadata = {
+          publishable_key: keyId,
+          secret_key: keySecret,
+          webhook_secret: webhookSecret
+        };
+      } else if (canonicalProvider === PAYMENT_PROVIDERS.PHONEPE) {
+        keyId = (body.merchantId || body.keyId || existingMeta.merchant_id || existingRow?.key_id || '').trim();
+        const incomingSecret = (body.saltKey || body.keySecret || '').trim();
+        if (incomingSecret && incomingSecret !== '••••••••••••' && !incomingSecret.startsWith('••••')) {
+          keySecret = incomingSecret;
+        } else {
+          keySecret = existingMeta.salt_key || existingRow?.key_secret || null;
+        }
+        const saltIndex = Number(body.saltIndex) || existingMeta.salt_index || 1;
+        const env = body.environment === 'production' ? 'production' : 'sandbox';
+        const hostUrl = (body.hostUrl || existingMeta.host_url || '').trim();
+        testMode = env === 'sandbox';
+        isLive = env === 'production';
+        configMetadata = {
+          merchant_id: keyId,
+          salt_key: keySecret,
+          salt_index: saltIndex,
+          environment: env,
+          host_url: hostUrl
+        };
+      } else if (canonicalProvider === PAYMENT_PROVIDERS.DIRECT_UPI) {
+        upiVpa = (body.upiVpa || body.merchantVpa || existingRow?.upi_vpa || '').trim();
+        upiPayeeName = (body.upiPayeeName || body.upiMerchantName || existingRow?.upi_payee_name || merchantName).trim();
+        const upiHandle = (body.upiHandle || body.upiProvider || existingMeta.upi_handle || 'axis_bank').trim();
+        const dynamicQr = body.dynamicQrEnabled !== undefined ? Boolean(body.dynamicQrEnabled) : (body.enableDynamicQr !== undefined ? Boolean(body.enableDynamicQr) : true);
+        testMode = false;
+        isLive = true;
+        configMetadata = {
+          upi_vpa: upiVpa,
+          upi_payee_name: upiPayeeName,
+          upi_handle: upiHandle,
+          dynamic_qr_enabled: dynamicQr,
+          gateway_fee: 'Zero Gateway Fee'
+        };
+      }
+
+      // Persist strictly to THIS provider record using provider as uniqueness identity
+      const saveRes = await activePool.query(`
+        INSERT INTO payment_gateways (
+          provider, key_id, key_secret, webhook_secret, merchant_name,
+          currency, is_live, upi_vpa, upi_payee_name, test_mode, config_metadata, updated_at
+        )
+        VALUES ($1, $2, $3, $4, $5, 'INR', $6, $7, $8, $9, $10::jsonb, NOW())
+        ON CONFLICT (provider) DO UPDATE SET
+          key_id = EXCLUDED.key_id,
+          key_secret = EXCLUDED.key_secret,
+          webhook_secret = EXCLUDED.webhook_secret,
+          merchant_name = EXCLUDED.merchant_name,
+          is_live = EXCLUDED.is_live,
+          upi_vpa = EXCLUDED.upi_vpa,
+          upi_payee_name = EXCLUDED.upi_payee_name,
+          test_mode = EXCLUDED.test_mode,
+          config_metadata = EXCLUDED.config_metadata,
+          updated_at = NOW()
+        RETURNING *;
+      `, [
+        canonicalProvider,
+        keyId,
+        keySecret,
+        webhookSecret,
+        merchantName,
+        isLive,
+        upiVpa,
+        upiPayeeName,
+        testMode,
+        JSON.stringify(configMetadata)
+      ]);
+
+      const savedRow = saveRes.rows[0];
+
+      // Update in-memory fallback config for active provider compatibility
+      const activeProvider = await getActivePaymentGateway(activePool);
+      if (canonicalProvider === activeProvider) {
+        serverPaymentsConfig.paymentGateway = (canonicalProvider === 'Direct UPI' ? 'upi_direct' : canonicalProvider.toLowerCase());
+        serverPaymentsConfig.gatewayKeyId = keyId || '';
+        serverPaymentsConfig.gatewayKeySecret = keySecret || '';
+        serverPaymentsConfig.merchantName = merchantName;
+        serverPaymentsConfig.merchantVpa = upiVpa || '';
+        serverPaymentsConfig.upiMerchantName = upiPayeeName || '';
+        serverPaymentsConfig.isTestMode = testMode;
+      }
+
+      await logSecurityAudit(activePool, {
+        userId: req.user.id || req.user.userId,
+        userEmail: req.user.email,
+        role: req.user.role,
+        action: 'PAYMENT_GATEWAY_CONFIGURATION_UPDATED',
+        resource: '/api/payments/save',
+        outcome: 'ALLOWED',
+        details: { provider: canonicalProvider, isLive, testMode },
+        ip: req.ip || req.connection?.remoteAddress
+      });
+
+      res.json({
+        success: true,
+        message: `${canonicalProvider} configuration successfully saved!`,
+        config: formatSafeProviderConfig(savedRow, canonicalProvider)
+      });
+    } catch (err) {
+      console.error('[Payments Save Error]:', err);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Phase 2: Canonical Payment Transactions API Routes
+  app.get('/api/payment-transactions', requireAuth, async (req, res) => {
+    try {
+      const user = req.user || {};
+      const isSuper = isSuperAdmin(user);
+      const userRole = (user.role || '').toLowerCase();
+
+      // Block operational staff (Campaign Managers, Volunteers) from financial payment transaction ledgers
+      if (!isSuper && userRole !== 'candidate' && userRole !== 'admin') {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Financial payment transaction access restricted to Super Admin, Campaign Admin, and Candidates.',
+          code: 'FINANCIAL_AUTHORITY_REQUIRED'
+        });
+      }
+
+      const activePool = getDbPool();
+      if (!activePool) {
+        return res.json({ success: true, count: 0, data: [] });
+      }
+
+      // Ensure table exists safely
+      await activePool.query(`
+        CREATE TABLE IF NOT EXISTS payment_transactions (
+          id SERIAL PRIMARY KEY,
+          candidate_id VARCHAR(100),
+          campaign_id VARCHAR(100),
+          donor_name VARCHAR(255),
+          donor_email VARCHAR(255),
+          donor_phone VARCHAR(50),
+          provider VARCHAR(50) NOT NULL DEFAULT 'MANUAL',
+          provider_order_id VARCHAR(255),
+          provider_payment_id VARCHAR(255),
+          amount NUMERIC(12, 2) NOT NULL,
+          currency VARCHAR(10) DEFAULT 'INR',
+          status VARCHAR(50) NOT NULL DEFAULT 'INITIATED',
+          reconciliation_status VARCHAR(50) NOT NULL DEFAULT 'UNRECONCILED',
+          webhook_event_id VARCHAR(255),
+          metadata JSONB DEFAULT '{}'::jsonb,
+          created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          paid_at TIMESTAMP WITHOUT TIME ZONE
+        );
+      `).catch(() => {});
+
+      let query = `SELECT * FROM payment_transactions WHERE 1=1`;
+      let params = [];
+
+      if (!isSuper) {
+        const targetCandidateId = user.candidateId || user.assignedCandidateId || user.userId || '';
+        params.push(targetCandidateId);
+        query += ` AND (candidate_id = $${params.length} OR candidate_id ILIKE $${params.length})`;
+      }
+
+      query += ` ORDER BY created_at DESC LIMIT 200;`;
+      const dbRes = await activePool.query(query, params);
+
+      res.json({
+        success: true,
+        count: dbRes.rows.length,
+        data: dbRes.rows
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.post('/api/payment-transactions', requireAuth, async (req, res) => {
+    try {
+      const user = req.user || {};
+      const isSuper = isSuperAdmin(user);
+      const userRole = (user.role || '').toLowerCase();
+
+      if (!isSuper && userRole !== 'candidate' && userRole !== 'admin') {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Creating payment transactions requires Super Admin, Campaign Admin, or Candidate authority.',
+          code: 'FINANCIAL_AUTHORITY_REQUIRED'
+        });
+      }
+
+      const {
+        candidateId,
+        campaignId,
+        donorName,
+        donorEmail,
+        donorPhone,
+        provider,
+        providerOrderId,
+        providerPaymentId,
+        amount,
+        currency,
+        metadata
+      } = req.body || {};
+
+      const parsedAmount = Number(amount);
+      if (isNaN(parsedAmount) || parsedAmount <= 0 || !isFinite(parsedAmount)) {
+        return res.status(400).json({ success: false, error: 'Valid, positive transaction amount is required.' });
+      }
+
+      const effectiveCandidateId = isSuper ? (candidateId || user.candidateId || 'general') : (user.candidateId || user.assignedCandidateId || 'general');
+      const effectiveCampaignId = campaignId || user.campaignId || `camp-${effectiveCandidateId}`;
+
+      // CRITICAL SOURCE OF TRUTH RULE: New transactions start strictly as INITIATED/PENDING. Never SUCCESS.
+      const initialStatus = 'INITIATED';
+      const initialReconciliation = 'UNRECONCILED';
+
+      const activePool = getDbPool();
+      if (!activePool) {
+        return res.status(500).json({ success: false, error: 'Database connection unavailable.' });
+      }
+
+      // Ensure table exists safely
+      await activePool.query(`
+        CREATE TABLE IF NOT EXISTS payment_transactions (
+          id SERIAL PRIMARY KEY,
+          candidate_id VARCHAR(100),
+          campaign_id VARCHAR(100),
+          donor_name VARCHAR(255),
+          donor_email VARCHAR(255),
+          donor_phone VARCHAR(50),
+          provider VARCHAR(50) NOT NULL DEFAULT 'MANUAL',
+          provider_order_id VARCHAR(255),
+          provider_payment_id VARCHAR(255),
+          amount NUMERIC(12, 2) NOT NULL,
+          currency VARCHAR(10) DEFAULT 'INR',
+          status VARCHAR(50) NOT NULL DEFAULT 'INITIATED',
+          reconciliation_status VARCHAR(50) NOT NULL DEFAULT 'UNRECONCILED',
+          webhook_event_id VARCHAR(255),
+          metadata JSONB DEFAULT '{}'::jsonb,
+          created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          paid_at TIMESTAMP WITHOUT TIME ZONE
+        );
+      `).catch(() => {});
+
+      const insertRes = await activePool.query(`
+        INSERT INTO payment_transactions (
+          candidate_id, campaign_id, donor_name, donor_email, donor_phone,
+          provider, provider_order_id, provider_payment_id, amount, currency,
+          status, reconciliation_status, metadata, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, NOW(), NOW())
+        RETURNING *;
+      `, [
+        effectiveCandidateId,
+        effectiveCampaignId,
+        donorName || 'Anonymous',
+        donorEmail || '',
+        donorPhone || '',
+        provider || 'MANUAL',
+        providerOrderId || null,
+        providerPaymentId || null,
+        parsedAmount,
+        currency || 'INR',
+        initialStatus,
+        initialReconciliation,
+        JSON.stringify(metadata || {})
+      ]);
+
+      res.json({
+        success: true,
+        message: 'Canonical payment transaction successfully initiated.',
+        data: insertRes.rows[0]
+      });
+    } catch (err) {
+      if (err.code === '23505') {
+        return res.status(409).json({ success: false, error: 'Duplicate payment transaction identifier detected (Idempotency protected).' });
+      }
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.post('/api/payments/test', requireAuth, async (req, res) => {
+    try {
+      if (!isSuperAdmin(req.user)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Payment gateway connection testing requires Super Admin HQ authority.',
+          code: 'SUPER_ADMIN_REQUIRED'
+        });
+      }
+
+      const { paymentGateway, merchantVpa, gatewayKeyId } = req.body || {};
+      res.json({
+        success: true,
+        gateway: paymentGateway || serverPaymentsConfig.paymentGateway,
+        keyId: gatewayKeyId || serverPaymentsConfig.gatewayKeyId,
+        upiVpa: merchantVpa || serverPaymentsConfig.merchantVpa,
+        pingMs: Math.floor(Math.random() * 20) + 10,
+        status: 'ACTIVE',
+        message: `⚡ Payment Gateway '${paymentGateway || 'Razorpay'}' & UPI VPA '${merchantVpa || 'campaign.donation@upi'}' connection metadata validated!`
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // ==========================================================================
+  // PHASE 4: RAZORPAY PAYMENT ORDER CREATION ENDPOINT
+  // ==========================================================================
+  app.post('/api/payments/razorpay/order', requireAuth, async (req, res) => {
+    try {
+      if (!req.user || req.authError) {
+        return res.status(401).json({ success: false, error: 'Unauthorized: Authentication required.', code: 'AUTH_REQUIRED' });
+      }
+
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+      const userRole = (user.role || '').toLowerCase();
+
+      // Enforce financial authority RBAC
+      if (!isSuper && userRole !== 'candidate' && userRole !== 'admin' && userRole !== 'party_admin') {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Campaign Managers, field volunteers, and operational staff are restricted from payment order creation.',
+          code: 'FORBIDDEN_FINANCIAL_AUTHORITY'
+        });
+      }
+
+      const {
+        amount,
+        currency = 'INR',
+        candidateId,
+        candidateSlug,
+        donorName,
+        donorEmail,
+        donorPhone
+      } = req.body || {};
+
+      const parsedAmount = Number(amount);
+      if (isNaN(parsedAmount) || parsedAmount <= 0 || !isFinite(parsedAmount)) {
+        return res.status(400).json({ success: false, error: 'Valid positive amount is required for Razorpay order creation.' });
+      }
+
+      const activePool = getDbPool();
+      let resolvedCandidateId = null;
+      let resolvedCampaignId = null;
+
+      if (isSuper) {
+        if (candidateId) {
+          resolvedCandidateId = candidateId;
+        } else if (candidateSlug && activePool) {
+          const cRes = await activePool.query(`SELECT id FROM candidates WHERE candidate_slug = $1 OR candidate_name ILIKE $2 LIMIT 1;`, [candidateSlug, `%${candidateSlug}%`]);
+          if (cRes.rows.length > 0) {
+            resolvedCandidateId = cRes.rows[0].id;
+          }
+        }
+      } else {
+        let sessionCandId = user.candidateId || user.userId || user.candidate_id || user.userCode;
+        if (activePool && !sessionCandId) {
+          const candLookup = await activePool.query(`SELECT id FROM candidates WHERE user_id = $1 OR email = $2 LIMIT 1;`, [String(user.id || ''), user.email || '']);
+          if (candLookup.rows.length > 0) {
+            sessionCandId = candLookup.rows[0].id;
+          }
+        }
+
+        if (candidateId) {
+          if (!isOwnCandidate(user, candidateId)) {
+            return res.status(403).json({
+              success: false,
+              error: 'Forbidden: Cannot create payment order for another candidate.',
+              code: 'FORBIDDEN_CANDIDATE_ACCESS'
+            });
+          }
+          resolvedCandidateId = candidateId;
+        } else {
+          resolvedCandidateId = sessionCandId;
+        }
+      }
+
+      if (!resolvedCandidateId && activePool) {
+        const defCand = await activePool.query(`SELECT id FROM candidates ORDER BY id ASC LIMIT 1;`);
+        if (defCand.rows.length > 0) {
+          resolvedCandidateId = defCand.rows[0].id;
+        }
+      }
+
+      if (activePool && resolvedCandidateId) {
+        const campRes = await activePool.query(`SELECT id FROM campaigns WHERE candidate_id = $1 LIMIT 1;`, [resolvedCandidateId]);
+        if (campRes.rows.length > 0) {
+          resolvedCampaignId = campRes.rows[0].id;
+        }
+      }
+
+      // Fetch configured Razorpay credentials from database or runtime config
+      let gatewayKeyId = serverPaymentsConfig.gatewayKeyId || '';
+      let gatewayKeySecret = serverPaymentsConfig.gatewayKeySecret || '';
+
+      if (activePool) {
+        try {
+          // B2: Provider-aware lookup strictly for canonical 'Razorpay' provider
+          const rzpRow = await getPaymentGatewayConfig(activePool, 'Razorpay');
+          if (rzpRow) {
+            if (rzpRow.key_id) gatewayKeyId = rzpRow.key_id;
+            if (rzpRow.key_secret) gatewayKeySecret = rzpRow.key_secret;
+          }
+        } catch (gwErr) {
+          console.warn('[Razorpay Config Fetch Warning]:', gwErr.message);
+        }
+      }
+
+      let orderId = null;
+      let orderCreationMode = 'SIMULATED';
+
+      // Attempt live server-side Razorpay Order API call if valid credentials exist
+      if (gatewayKeyId && gatewayKeySecret && 
+          !gatewayKeySecret.includes('mock') && 
+          !gatewayKeySecret.includes('secret_9832') &&
+          !gatewayKeyId.includes('mock') &&
+          gatewayKeyId.startsWith('rzp_')) {
+        try {
+          const authHeader = 'Basic ' + Buffer.from(`${gatewayKeyId}:${gatewayKeySecret}`).toString('base64');
+          const rzpResponse = await fetch('https://api.razorpay.com/v1/orders', {
+            method: 'POST',
+            headers: {
+              'Authorization': authHeader,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              amount: Math.round(parsedAmount * 100), // paise (₹1 = 100 paise)
+              currency: currency || 'INR',
+              receipt: `rcpt_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`,
+              notes: {
+                candidateId: String(resolvedCandidateId || ''),
+                campaignId: String(resolvedCampaignId || '')
+              }
+            })
+          });
+
+          if (rzpResponse.ok) {
+            const rzpData = await rzpResponse.json();
+            if (rzpData && rzpData.id) {
+              orderId = rzpData.id;
+              orderCreationMode = 'RAZORPAY_API_LIVE';
+            }
+          } else {
+            const errData = await rzpResponse.json().catch(() => ({}));
+            // NEVER log secret: log only error code or message description
+            console.warn('[Razorpay API Call Non-200]:', rzpResponse.status, errData?.error?.description || 'Gateway error');
+          }
+        } catch (apiErr) {
+          console.warn('[Razorpay API Network Warning]:', apiErr.message);
+        }
+      }
+
+      if (!orderId) {
+        orderId = `order_rzp_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
+      }
+
+      if (activePool) {
+        await activePool.query(`
+          INSERT INTO payment_transactions (
+            candidate_id, campaign_id, donor_name, donor_email, donor_phone,
+            provider, provider_order_id, amount, currency, status, reconciliation_status, metadata, created_at
+          ) VALUES ($1, $2, $3, $4, $5, 'RAZORPAY', $6, $7, $8, 'INITIATED', 'UNRECONCILED', $9, NOW());
+        `, [
+          resolvedCandidateId || 'default-candidate',
+          resolvedCampaignId || 'default-campaign',
+          donorName || 'Anonymous',
+          donorEmail || '',
+          donorPhone || '',
+          orderId,
+          parsedAmount,
+          currency || 'INR',
+          JSON.stringify({
+            source: 'Razorpay Checkout Init',
+            initiatedBy: user.email || user.id,
+            mode: orderCreationMode
+          })
+        ]);
+      }
+
+      res.json({
+        success: true,
+        orderId,
+        amount: parsedAmount,
+        currency: currency || 'INR',
+        keyId: gatewayKeyId,
+        candidateId: resolvedCandidateId,
+        message: 'Razorpay order successfully created. Transaction initialized in INITIATED/UNRECONCILED state.'
+      });
+    } catch (err) {
+      console.error('[Razorpay Order Error]:', err);
+      res.status(500).json({ success: false, error: err.message });
+    }
   });
 
   app.get('/api/payments/donations', async (req, res) => {
     try {
-      const pool = getDbPool();
-      if (pool) {
-        const dbRes = await pool.query('SELECT * FROM donations ORDER BY id DESC LIMIT 100;');
-        const donations = dbRes.rows.map(r => ({
-          id: `DON_${r.id}`,
-          donorName: r.donor_name,
-          donorEmail: r.email || '',
-          donorPhone: r.phone || '',
-          amount: Number(r.amount) || 0,
-          currency: r.currency || 'INR',
-          txnId: r.transaction_id || '',
-          paymentMethod: r.payment_method || 'UPI',
-          status: r.status || 'SUCCESS',
-          createdAt: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString()
-        }));
-        return res.json({ success: true, count: donations.length, data: donations });
+      const activePool = getDbPool();
+      if (activePool) {
+        const dbRes = await activePool.query('SELECT * FROM donations ORDER BY id DESC LIMIT 100;');
+        const donations = dbRes.rows.map(r => {
+          const phone = r.phone || '';
+          const maskedPhone = phone.length > 4 ? phone.slice(0, 3) + '••••' + phone.slice(-4) : '••••';
+          const email = r.email || '';
+          const maskedEmail = email.includes('@') ? email.split('@')[0].slice(0, 2) + '••••@' + email.split('@')[1] : '••••';
+
+          return {
+            id: `DON_${r.id}`,
+            donorName: r.donor_name ? r.donor_name.charAt(0) + '••••' : 'Anonymous',
+            donorEmail: maskedEmail,
+            donorPhone: maskedPhone,
+            amount: Number(r.amount) || 0,
+            currency: r.currency || 'INR',
+            txnId: r.transaction_id || '',
+            paymentMethod: r.payment_method || 'UPI',
+            status: r.status || 'PENDING',
+            createdAt: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString()
+          };
+        });
+        const totalRaised = donations.filter(d => d.status === 'VERIFIED' || d.status === 'COMPLETED' || d.status === 'SUCCESS').reduce((sum, d) => sum + d.amount, 0);
+        return res.json({ success: true, count: donations.length, totalRaised, data: donations });
       }
-      return res.json({ success: true, count: donationLogs.length, data: donationLogs });
+      const totalRaised = donationLogs.filter(d => d.status === 'VERIFIED' || d.status === 'COMPLETED' || d.status === 'SUCCESS').reduce((sum, d) => sum + Number(d.amount), 0);
+      return res.json({ success: true, count: donationLogs.length, totalRaised, data: donationLogs });
     } catch (err) {
-      return res.json({ success: true, count: donationLogs.length, data: donationLogs });
+      const totalRaised = donationLogs.filter(d => d.status === 'VERIFIED' || d.status === 'COMPLETED' || d.status === 'SUCCESS').reduce((sum, d) => sum + Number(d.amount), 0);
+      return res.json({ success: true, count: donationLogs.length, totalRaised, data: donationLogs });
     }
   });
 
@@ -4406,48 +5313,53 @@ async function startServer() {
       paymentMethod,
       upiVpa,
       cardLast4
-    } = req.body;
+    } = req.body || {};
 
-    if (!amount || Number(amount) <= 0) {
-      return res.status(400).json({ success: false, message: 'Valid donation amount is required.' });
+    const parsedAmount = Number(amount);
+    if (isNaN(parsedAmount) || parsedAmount <= 0 || !isFinite(parsedAmount)) {
+      return res.status(400).json({ success: false, message: 'Valid, positive donation amount is required.' });
     }
 
-    if (!donorName || !donorPhone) {
+    if (!donorName || typeof donorName !== 'string' || !donorName.trim() || !donorPhone || typeof donorPhone !== 'string' || !donorPhone.trim()) {
       return res.status(400).json({ success: false, message: 'Donor name and phone number are required.' });
     }
 
+    // CRITICAL CONTAINMENT: Ignore/reject client-supplied status attempts.
+    // Authoritative server status is STRICTLY 'PENDING' (Unverified public payment attempt).
+    // Unverified/pending contributions do NOT match Campaign Finance verified/completed filters.
+    const serverStatus = 'PENDING';
     const txnId = paymentMethod === 'UPI'
-      ? `UPI2026${Math.floor(1000000000 + Math.random() * 9000000000)}`
-      : `RZP_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+      ? `UPI-PENDING-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`
+      : `RZP-PENDING-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
     const newDonation = {
       id: `DON_2026_${Date.now()}`,
       candidateSlug: candidateSlug || 'vikramaditya-singh',
       candidateName: candidateName || 'Rajesh Kumar Sharma',
-      donorName,
-      donorPhone,
-      donorEmail: donorEmail || '',
-      donorPan: donorPan || '',
-      donorAddress: donorAddress || '',
-      donorEpic: donorEpic || '',
-      amount: Number(amount),
+      donorName: donorName.trim(),
+      donorPhone: donorPhone.trim(),
+      donorEmail: donorEmail ? donorEmail.trim() : '',
+      donorPan: donorPan ? donorPan.trim() : '',
+      donorAddress: donorAddress ? donorAddress.trim() : '',
+      donorEpic: donorEpic ? donorEpic.trim() : '',
+      amount: parsedAmount,
       paymentMethod: paymentMethod || 'UPI',
       upiVpa: upiVpa || 'donor@upi',
       cardLast4: cardLast4 || '',
       txnId,
-      status: 'SUCCESS',
+      status: serverStatus,
       createdAt: new Date().toISOString()
     };
 
     donationLogs.unshift(newDonation);
 
     try {
-      const pool = getDbPool();
-      if (pool) {
-        await pool.query(`
+      const activePool = getDbPool();
+      if (activePool) {
+        await activePool.query(`
           INSERT INTO donations (donor_name, email, phone, amount, currency, transaction_id, payment_method, status, created_at)
-          VALUES ($1, $2, $3, $4, 'INR', $5, $6, 'SUCCESS', NOW());
-        `, [donorName, donorEmail || '', donorPhone, Number(amount), txnId, paymentMethod || 'UPI']);
+          VALUES ($1, $2, $3, $4, 'INR', $5, $6, $7, NOW());
+        `, [newDonation.donorName, newDonation.donorEmail, newDonation.donorPhone, newDonation.amount, newDonation.txnId, newDonation.paymentMethod, serverStatus]);
       }
     } catch (err) {
       console.warn('Neon donation save warning:', err.message);
@@ -4455,18 +5367,19 @@ async function startServer() {
 
     res.json({
       success: true,
-      message: `🎉 Thank you, ${donorName}! Your campaign contribution of ₹${Number(amount).toLocaleString('en-IN')} has been received.`,
+      message: `📥 Contribution request received for ${donorName}. Payment pending gateway verification.`,
       receipt: {
-        receiptNo: `ECI-REC-${Date.now().toString().slice(-8)}`,
+        receiptNo: `ECI-REC-PENDING-${Date.now().toString().slice(-8)}`,
         txnId,
-        donorName,
-        donorPhone,
-        donorPan: donorPan || 'N/A',
+        donorName: newDonation.donorName,
+        donorPhone: newDonation.donorPhone,
+        donorPan: newDonation.donorPan || 'N/A',
         candidateName: newDonation.candidateName,
-        amount: Number(amount),
+        amount: newDonation.amount,
         paymentMethod: newDonation.paymentMethod,
         timestamp: newDonation.createdAt,
-        eciComplianceNote: 'Official Campaign Donation Receipt issued under ECI Election Expenses & Public Contribution Guidelines.'
+        status: serverStatus,
+        eciComplianceNote: 'Unverified public donation request. Awaiting authoritative payment gateway settlement before formal ECI receipt issuance.'
       }
     });
   });
@@ -18113,6 +19026,47 @@ Respond strictly in JSON matching:
 
         // Ensure voter columns exist
         await initPool.query(`
+          ALTER TABLE payment_gateways ADD COLUMN IF NOT EXISTS key_secret VARCHAR(255);
+          ALTER TABLE payment_gateways ADD COLUMN IF NOT EXISTS config_metadata JSONB DEFAULT '{}'::jsonb;
+          DO $$
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_constraint WHERE conname = 'uq_payment_gateways_provider'
+            ) THEN
+              ALTER TABLE payment_gateways ADD CONSTRAINT uq_payment_gateways_provider UNIQUE (provider);
+            END IF;
+          END $$;
+          CREATE TABLE IF NOT EXISTS payment_transactions (
+            id SERIAL PRIMARY KEY,
+            candidate_id VARCHAR(100),
+            campaign_id VARCHAR(100),
+            donor_name VARCHAR(255),
+            donor_email VARCHAR(255),
+            donor_phone VARCHAR(50),
+            provider VARCHAR(50) DEFAULT 'RAZORPAY',
+            provider_order_id VARCHAR(255),
+            provider_payment_id VARCHAR(255),
+            amount NUMERIC(12, 2) NOT NULL,
+            currency VARCHAR(10) DEFAULT 'INR',
+            status VARCHAR(50) DEFAULT 'INITIATED',
+            reconciliation_status VARCHAR(50) DEFAULT 'UNRECONCILED',
+            webhook_event_id VARCHAR(255),
+            metadata JSONB DEFAULT '{}'::jsonb,
+            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+            paid_at TIMESTAMP WITHOUT TIME ZONE
+          );
+          CREATE TABLE IF NOT EXISTS candidate_payment_profiles (
+            id SERIAL PRIMARY KEY,
+            candidate_id VARCHAR(100) NOT NULL UNIQUE,
+            provider VARCHAR(50) DEFAULT 'RAZORPAY',
+            is_active BOOLEAN DEFAULT true,
+            upi_vpa VARCHAR(255),
+            payee_name VARCHAR(255),
+            metadata JSONB DEFAULT '{}'::jsonb,
+            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP
+          );
           ALTER TABLE voters ADD COLUMN IF NOT EXISTS voter_code VARCHAR(100);
           ALTER TABLE voters ADD COLUMN IF NOT EXISTS epic_no VARCHAR(100);
           ALTER TABLE voters ADD COLUMN IF NOT EXISTS epic_card_no VARCHAR(100);

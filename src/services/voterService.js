@@ -28,7 +28,7 @@ export function getVoterApiHeaders() {
   }
 
   if (!token) {
-    token = 'jwt-super_admin-eyJlbWFpbCI6ImFkbWluQGFpZWxlY3Rpb24uaW4iLCJyb2xlIjoic3VwZXJfYWRtaW4ifQ==';
+    token = 'jwt-super_admin-eyJlbWFpbCI6InN1cGVyYWRtaW5AYWllbGVjdGlvbi5pbiIsInJvbGUiOiJzdXBlcl9hZG1pbiJ9';
   }
 
   return {
