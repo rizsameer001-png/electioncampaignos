@@ -13406,13 +13406,31 @@ Respond strictly in JSON matching:
           }
         } else if (user.role === 'volunteer' || user.role === 'survey') {
           const uId = String(user.userId || user.dbId || '');
+          const uIdNum = typeof user.dbId === 'number' ? user.dbId : (parseInt(user.dbId, 10) || null);
+          const uCode = user.userId || '';
+          const uEmail = (user.email || '').trim().toLowerCase();
+
+          let vId = '';
+          try {
+            const vLookup = await pool.query(
+              `SELECT id FROM volunteers WHERE LOWER(email) = $1 OR user_id = $2 OR CAST(id AS TEXT) = $2 LIMIT 1;`,
+              [uEmail, uId]
+            );
+            if (vLookup.rows[0]) vId = String(vLookup.rows[0].id);
+          } catch (_) {}
+
+          params.push(uIdNum);
           params.push(uId);
-          if (user.assignedBooth) {
-            params.push(`%${user.assignedBooth}%`);
-            sql += ` AND (volunteer_id = $${params.length - 1} OR assigned_to_id = $${params.length - 1} OR assigned_to ILIKE $${params.length - 1} OR assigned_booth ILIKE $${params.length})`;
-          } else {
-            sql += ` AND (volunteer_id = $${params.length} OR assigned_to_id = $${params.length} OR assigned_to ILIKE $${params.length})`;
-          }
+          params.push(uCode);
+          params.push(vId);
+          params.push(uEmail);
+          sql += ` AND (
+            ($${params.length - 4}::integer IS NOT NULL AND assigned_user_id = $${params.length - 4}::integer)
+            OR ($${params.length - 3} <> '' AND (volunteer_id = $${params.length - 3} OR assigned_to_id = $${params.length - 3}))
+            OR ($${params.length - 2} <> '' AND (volunteer_id = $${params.length - 2} OR assigned_to_id = $${params.length - 2}))
+            OR ($${params.length - 1} <> '' AND (volunteer_id = $${params.length - 1} OR assigned_to_id = $${params.length - 1}))
+            OR ($${params.length} <> '' AND assigned_to IS NOT NULL AND LOWER(TRIM(assigned_to)) = $${params.length})
+          )`;
         }
       }
 
@@ -13472,10 +13490,10 @@ Respond strictly in JSON matching:
         supervisor: r.supervisor || '',
         briefingNotes: r.briefing_notes || '',
         volunteerNotes: r.volunteer_notes || '',
-        voterFeedbackTags: typeof r.voter_feedback_tags === 'string' ? JSON.parse(r.voter_feedback_tags || '[]') : (r.voter_feedback_tags || []),
-        proofPhotos: typeof r.proof_photos === 'string' ? JSON.parse(r.proof_photos || '[]') : (r.proof_photos || typeof r.photos === 'string' ? JSON.parse(r.photos || '[]') : (r.photos || [])),
-        photos: typeof r.photos === 'string' ? JSON.parse(r.photos || '[]') : (r.photos || []),
-        history: typeof r.history === 'string' ? JSON.parse(r.history || '[]') : (r.history || []),
+        voterFeedbackTags: (() => { try { return typeof r.voter_feedback_tags === 'string' ? JSON.parse(r.voter_feedback_tags) : (r.voter_feedback_tags || []); } catch (_) { return []; } })(),
+        proofPhotos: (() => { try { return typeof r.proof_photos === 'string' ? JSON.parse(r.proof_photos) : (r.proof_photos || []); } catch (_) { return []; } })(),
+        photos: (() => { try { return typeof r.photos === 'string' ? JSON.parse(r.photos) : (r.photos || []); } catch (_) { return []; } })(),
+        history: (() => { try { return typeof r.history === 'string' ? JSON.parse(r.history) : (r.history || []); } catch (_) { return []; } })(),
         completionNotes: r.completion_notes || '',
         isOverdue: r.is_overdue || false,
         createdAt: r.created_at,
@@ -14056,10 +14074,26 @@ Respond strictly in JSON matching:
 
         if (user.role === 'volunteer' || user.role === 'survey') {
           const uId = String(user.userId || user.dbId || '');
+          const uIdNum = typeof user.dbId === 'number' ? user.dbId : (parseInt(user.dbId, 10) || null);
+          const uCode = user.userId || '';
+          const uEmail = (user.email || '').toLowerCase().trim();
+          const taskAssignedTo = (existingTask.assigned_to || '').toLowerCase().trim();
+
+          let vId = '';
+          try {
+            const vLookup = await pool.query(
+              `SELECT id FROM volunteers WHERE LOWER(email) = $1 OR user_id = $2 OR CAST(id AS TEXT) = $2 LIMIT 1;`,
+              [uEmail, uId]
+            );
+            if (vLookup.rows[0]) vId = String(vLookup.rows[0].id);
+          } catch (_) {}
+
           const isAssigned = (
-            String(existingTask.volunteer_id) === uId ||
-            String(existingTask.assigned_to_id) === uId ||
-            (existingTask.assigned_to && user.name && existingTask.assigned_to.toLowerCase() === user.name.toLowerCase())
+            (uIdNum !== null && existingTask.assigned_user_id === uIdNum) ||
+            (uId !== '' && (String(existingTask.volunteer_id) === uId || String(existingTask.assigned_to_id) === uId || String(existingTask.assigned_user_id) === uId)) ||
+            (uCode !== '' && (String(existingTask.volunteer_id) === uCode || String(existingTask.assigned_to_id) === uCode)) ||
+            (vId !== '' && (String(existingTask.volunteer_id) === vId || String(existingTask.assigned_to_id) === vId)) ||
+            (uEmail !== '' && taskAssignedTo === uEmail)
           );
           if (!isAssigned) {
             return res.status(403).json({
@@ -17966,7 +18000,7 @@ Respond strictly in JSON matching:
         const opposition = parseInt(tRow.opposition_count || '0', 10) + parseInt(cRow.log_opposition || '0', 10);
         const totalSentiment = supporters + undecided + opposition;
 
-        const positivePercentage = totalSentiment > 0 ? Math.round((supporters / totalSentiment) * 100) : 75;
+        const positivePercentage = totalSentiment > 0 ? Math.round((supporters / totalSentiment) * 100) : 0;
 
         return res.json({
           success: true,
@@ -18012,29 +18046,29 @@ Respond strictly in JSON matching:
         });
       }
 
-      // Memory Fallback
+      // Empty State (Real Data Only - Zero Simulation)
       return res.json({
         success: true,
         timestamp: new Date().toISOString(),
         metrics: {
-          totalDistanceKm: 42.8,
-          totalDistanceFormatted: '42.8 km',
-          totalDoorsKnocked: 435,
-          doorsKnockedFormatted: '435',
-          totalSurveyCounts: 312,
-          surveyCountsFormatted: '312',
-          totalPamphlets: 780,
-          totalVolunteers: 6,
-          onlineVolunteers: 5,
-          offlineVolunteers: 1,
-          onlinePercentage: 83,
-          averageBatteryPercentage: 74,
+          totalDistanceKm: 0,
+          totalDistanceFormatted: '0 km',
+          totalDoorsKnocked: 0,
+          doorsKnockedFormatted: '0',
+          totalSurveyCounts: 0,
+          surveyCountsFormatted: '0',
+          totalPamphlets: 0,
+          totalVolunteers: 0,
+          onlineVolunteers: 0,
+          offlineVolunteers: 0,
+          onlinePercentage: 0,
+          averageBatteryPercentage: 0,
           lowBatteryAlerts: 0,
           sentimentSummary: {
-            supporters: 210,
-            undecided: 72,
-            opposition: 30,
-            positivePercentage: 67
+            supporters: 0,
+            undecided: 0,
+            opposition: 0,
+            positivePercentage: 0
           },
           topCanvassers: []
         }
@@ -18091,8 +18125,8 @@ Respond strictly in JSON matching:
     }
   });
 
-  // POST /api/gps/ping - Real-Time volunteer phone telemetry ping
-  app.post(['/api/gps/ping', '/api/gps/telemetry/ping'], async (req, res) => {
+  // POST /api/gps/telemetry/ping - Real-Time volunteer phone telemetry ping
+  app.post('/api/gps/telemetry/ping', requireAuth, async (req, res) => {
     try {
       const {
         volunteerId = 'vol-101',
@@ -18117,6 +18151,22 @@ Respond strictly in JSON matching:
 
       const pool = getDbPool();
       if (pool && lat && lng) {
+        // Resolve ward and booth from canonical volunteer assignment, without hardcoded fallback
+        let assignedWard = null;
+        let assignedBoothId = null;
+        let assignedBooth = null;
+        try {
+          const vLookup = await pool.query(
+            `SELECT ward, assigned_booth, assigned_booth_id FROM volunteers WHERE id = $1 OR user_id = $1 LIMIT 1;`,
+            [volunteerId]
+          );
+          if (vLookup.rows[0]) {
+            assignedWard = vLookup.rows[0].ward || null;
+            assignedBoothId = vLookup.rows[0].assigned_booth_id || null;
+            assignedBooth = vLookup.rows[0].assigned_booth || null;
+          }
+        } catch (_) {}
+
         // Upsert volunteer telemetry in PostgreSQL DB
         await pool.query(`
           INSERT INTO volunteer_telemetries (
@@ -18129,7 +18179,7 @@ Respond strictly in JSON matching:
             $1, $2, $3, $4, $5, $6, $7, $8,
             $9, $10, $11, $12, $13,
             $14, true, $15, $16, $17,
-            $18, $19, 'Ward Central', 'BTH-101', 'Booth #101',
+            $18, $19, $20, $21, $22,
             NOW(), NOW()
           )
           ON CONFLICT (id) DO UPDATE SET
@@ -18149,27 +18199,33 @@ Respond strictly in JSON matching:
             voters_surveyed = COALESCE(EXCLUDED.voters_surveyed, volunteer_telemetries.voters_surveyed),
             action_type = COALESCE(EXCLUDED.action_type, volunteer_telemetries.action_type),
             device_model = COALESCE(EXCLUDED.device_model, volunteer_telemetries.device_model),
+            ward_name = COALESCE(EXCLUDED.ward_name, volunteer_telemetries.ward_name),
+            assigned_booth_id = COALESCE(EXCLUDED.assigned_booth_id, volunteer_telemetries.assigned_booth_id),
+            assigned_booth = COALESCE(EXCLUDED.assigned_booth, volunteer_telemetries.assigned_booth),
             last_ping_at = NOW();
         `, [
           `vol-gps-${volunteerId}`,
           volunteerId,
-          name || 'Volunteer Canvasser',
-          phone || '+91 98765 43210',
+          name || null,
+          phone || null,
           lat,
           lng,
-          mapX || 300,
-          mapY || 250,
-          batteryLevel !== undefined ? batteryLevel : 80,
+          mapX || null,
+          mapY || null,
+          batteryLevel !== undefined ? batteryLevel : null,
           isCharging || false,
-          accuracy || 4.0,
-          speedKmh || 0.0,
-          heading || 0.0,
+          accuracy || null,
+          speedKmh || null,
+          heading || null,
           status || 'Active Canvassing',
           todayDistanceKm || 0.0,
           doorsKnocked || 0,
           votersSurveyed || 0,
           actionType || 'Door-to-Door Canvass',
-          deviceModel || 'Mobile Web GPS'
+          deviceModel || 'Mobile Web GPS',
+          assignedWard,
+          assignedBoothId,
+          assignedBooth
         ]);
 
         // Insert breadcrumb point
@@ -18222,19 +18278,20 @@ Respond strictly in JSON matching:
 
       let volunteerInfo = {
         volunteerId,
-        volunteerName: 'Volunteer Canvasser',
-        designation: 'Booth Captain',
-        assignedBooth: 'Booth #104 (Godowlia Girls School)',
-        wardName: 'Ward #12 - Godowlia',
-        doorsKnocked: 38,
-        votersSurveyed: 31,
-        batteryLevel: 78
+        volunteerName: null,
+        phone: null,
+        designation: null,
+        assignedBooth: null,
+        wardName: null,
+        doorsKnocked: 0,
+        votersSurveyed: 0,
+        batteryLevel: null
       };
 
       let rawLogs = [];
 
       if (pool) {
-        // Query volunteer info from telemetry or user table
+        // Query volunteer info from telemetry or volunteers table
         const volRes = await pool.query(`
           SELECT * FROM volunteer_telemetries WHERE volunteer_id = $1 LIMIT 1;
         `, [volunteerId]);
@@ -18252,24 +18309,36 @@ Respond strictly in JSON matching:
 
           volunteerInfo = {
             volunteerId: row.volunteer_id,
-            volunteerName: row.name,
-            phone: row.phone,
-            designation: row.action_type || 'Ground Canvasser',
-            assignedBooth: row.assigned_booth || 'Booth #104 (Godowlia Girls School)',
-            wardName: row.ward_name || 'Ward #12 - Godowlia',
-            doorsKnocked: row.doors_knocked || 38,
-            votersSurveyed: row.voters_surveyed || 31,
-            batteryLevel: row.battery_level || 78
+            volunteerName: row.name || null,
+            phone: row.phone || null,
+            designation: row.action_type || null,
+            assignedBooth: row.assigned_booth || null,
+            wardName: row.ward_name || null,
+            doorsKnocked: row.doors_knocked || 0,
+            votersSurveyed: row.voters_surveyed || 0,
+            batteryLevel: row.battery_level !== undefined ? row.battery_level : null
           };
-        } else if (!isSuper && user.role === 'candidate') {
-          const memVol = serverMemoryVolunteers.find(v => v.id === volunteerId || v.userId === volunteerId);
-          if (memVol && !isOwnVolunteer(user, memVol)) {
-            return res.status(403).json({
-              success: false,
-              error: `Forbidden: Access denied to volunteer ${volunteerId} GPS telemetry. Multi-tenant isolation enforced.`,
-              code: 'FORBIDDEN_CANDIDATE_ACCESS'
-            });
-          }
+        } else {
+          // Check volunteers table for genuine assignments
+          try {
+            const vLookup = await pool.query(`
+              SELECT id, user_id, name, phone, designation, ward, assigned_booth FROM volunteers WHERE id = $1 OR user_id = $1 LIMIT 1;
+            `, [volunteerId]);
+            if (vLookup.rows[0]) {
+              const vRow = vLookup.rows[0];
+              volunteerInfo = {
+                volunteerId: vRow.id || volunteerId,
+                volunteerName: vRow.name || null,
+                phone: vRow.phone || null,
+                designation: vRow.designation || null,
+                assignedBooth: vRow.assigned_booth || null,
+                wardName: vRow.ward || null,
+                doorsKnocked: 0,
+                votersSurveyed: 0,
+                batteryLevel: null
+              };
+            }
+          } catch (_) {}
         }
 
         // Query today's GPS breadcrumb tracking history logs
@@ -18285,11 +18354,11 @@ Respond strictly in JSON matching:
             stepNumber: idx + 1,
             latitude: parseFloat(b.latitude),
             longitude: parseFloat(b.longitude),
-            mapX: b.map_x || 300,
-            mapY: b.map_y || 250,
-            speedKmh: parseFloat(b.speed_kmh || 3.5),
-            batteryPercentage: parseInt(b.battery_level || 80, 10),
-            accuracyMeters: parseFloat(b.gps_accuracy || 3.8),
+            mapX: b.map_x || null,
+            mapY: b.map_y || null,
+            speedKmh: b.speed_kmh ? parseFloat(b.speed_kmh) : null,
+            batteryPercentage: b.battery_level !== undefined && b.battery_level !== null ? parseInt(b.battery_level, 10) : null,
+            accuracyMeters: b.gps_accuracy ? parseFloat(b.gps_accuracy) : null,
             activityTitle: b.label || 'GPS Waypoint Ping',
             recordedAt: b.timestamp,
             timestampStr: b.timestamp ? new Date(b.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recent'
@@ -18297,38 +18366,8 @@ Respond strictly in JSON matching:
         }
       }
 
-      // If DB has fewer than 2 logs today, synthesize realistic shift progression based on volunteer
-      if (rawLogs.length < 2) {
-        const baseLat = 25.3105;
-        const baseLng = 82.9865;
-        const offsets = [
-          { time: '08:30 AM', min: 0, dLat: -0.0035, dLng: -0.0040, speed: 3.8, bat: 95, act: 'Morning Canvassing Briefing & Check-in' },
-          { time: '09:15 AM', min: 45, dLat: -0.0028, dLng: -0.0028, speed: 4.2, bat: 92, act: 'Ward #12 Sector A Residential Canvass' },
-          { time: '10:00 AM', min: 90, dLat: -0.0020, dLng: -0.0018, speed: 3.6, bat: 89, act: 'Market Chowk Pamphlet Distribution' },
-          { time: '10:45 AM', min: 135, dLat: -0.0012, dLng: -0.0010, speed: 4.5, bat: 86, act: 'Voter List Verification at Booth 104' },
-          { time: '11:30 AM', min: 180, dLat: -0.0005, dLng: -0.0002, speed: 4.0, bat: 83, act: 'Gali Doorstep Verification Drive' },
-          { time: '12:15 PM', min: 225, dLat: 0.0004, dLng: 0.0008, speed: 1.5, bat: 80, act: 'Tea Break & Voter Dialogue' },
-          { time: '01:00 PM', min: 270, dLat: 0.0012, dLng: 0.0016, speed: 4.1, bat: 77, act: 'Senior Citizen Voter Support Outreach' },
-          { time: '01:45 PM', min: 315, dLat: 0.0020, dLng: 0.0024, speed: 3.8, bat: 75, act: 'Final Perimeter Ward Door-to-Door Sync' },
-          { time: 'Just now', min: 340, dLat: 0.0000, dLng: 0.0000, speed: 3.4, bat: 74, act: 'Live GPS Broadcast Telemetry Ping' }
-        ];
-
-        rawLogs = offsets.map((o, idx) => ({
-          id: `sim-log-${volunteerId}-${idx + 1}`,
-          stepNumber: idx + 1,
-          latitude: Number((baseLat + o.dLat).toFixed(6)),
-          longitude: Number((baseLng + o.dLng).toFixed(6)),
-          speedKmh: o.speed,
-          batteryPercentage: o.bat,
-          accuracyMeters: 3.6,
-          activityTitle: o.act,
-          timestampStr: o.time,
-          timeOffsetMinutes: o.min,
-          recordedAt: new Date(Date.now() - (340 - o.min) * 60000).toISOString()
-        }));
-      }
-
-      // Calculate sequential distances using Haversine
+      // Real logs only - No synthesized or simulated GPS coordinates
+      // Calculate sequential distances using Haversine from authoritative breadcrumbs
       let cumulativeKm = 0;
       const logsWithDistance = [];
 
@@ -18340,7 +18379,6 @@ Respond strictly in JSON matching:
         if (i > 0) {
           const prev = rawLogs[i - 1];
           legDistanceKm = calcHaversineKm(prev.latitude, prev.longitude, current.latitude, current.longitude);
-          if (legDistanceKm === 0) legDistanceKm = 0.38; // Default realistic step if static
           legDistanceMeters = Math.round(legDistanceKm * 1000);
           cumulativeKm += legDistanceKm;
         }
@@ -18354,35 +18392,45 @@ Respond strictly in JSON matching:
         });
       }
 
-      const totalDistanceKm = Number(cumulativeKm.toFixed(2)) || 5.84;
+      const totalDistanceKm = Number(cumulativeKm.toFixed(2));
       const totalDistanceMeters = Math.round(totalDistanceKm * 1000);
-      const estimatedSteps = Math.round(totalDistanceKm * 1350);
-      const estimatedCalories = Math.round(totalDistanceKm * 65);
-      const startBattery = logsWithDistance[0]?.batteryPercentage || 95;
-      const currentBattery = logsWithDistance[logsWithDistance.length - 1]?.batteryPercentage || 74;
+      const startBattery = logsWithDistance[0]?.batteryPercentage ?? null;
+      const currentBattery = logsWithDistance[logsWithDistance.length - 1]?.batteryPercentage ?? null;
+      const hasLogs = logsWithDistance.length > 0;
+
+      // Real speed calculations from recorded observations only
+      let averageSpeedKmh = null;
+      let maxSpeedKmh = null;
+      if (rawLogs.length > 0) {
+        const speeds = rawLogs.map(l => l.speedKmh).filter(s => typeof s === 'number' && !isNaN(s) && s > 0);
+        if (speeds.length > 0) {
+          maxSpeedKmh = Number(Math.max(...speeds).toFixed(1));
+          averageSpeedKmh = Number((speeds.reduce((a, b) => a + b, 0) / speeds.length).toFixed(1));
+        }
+      }
 
       const summaryPayload = {
         ...volunteerInfo,
         totalDistanceKm,
         totalDistanceMeters,
         totalDistanceMiles: Number((totalDistanceKm * 0.621371).toFixed(2)),
-        targetKm: 5.0,
-        targetAchievedPct: Math.min(200, Math.round((totalDistanceKm / 5.0) * 100)),
-        estimatedSteps,
-        estimatedCaloriesBurned: estimatedCalories,
-        startTimeStr: logsWithDistance[0]?.timestampStr || '08:30 AM',
-        endTimeStr: logsWithDistance[logsWithDistance.length - 1]?.timestampStr || 'Just now',
-        shiftDuration: '5h 40m',
-        shiftDurationMinutes: 340,
-        averageSpeedKmh: 3.8,
-        maxSpeedKmh: 5.2,
+        targetKm: null,
+        targetAchievedPct: null,
+        estimatedSteps: null,
+        estimatedCaloriesBurned: null,
+        startTimeStr: hasLogs ? (logsWithDistance[0]?.timestampStr || 'Shift start') : null,
+        endTimeStr: hasLogs ? (logsWithDistance[logsWithDistance.length - 1]?.timestampStr || 'Latest') : null,
+        shiftDuration: hasLogs ? `${Math.floor((logsWithDistance.length * 15) / 60)}h ${(logsWithDistance.length * 15) % 60}m` : '0h 0m',
+        shiftDurationMinutes: hasLogs ? logsWithDistance.length * 15 : 0,
+        averageSpeedKmh,
+        maxSpeedKmh,
         startBattery,
         currentBattery,
-        batteryDrainedPct: Math.max(0, startBattery - currentBattery),
-        doorsKnocked: volunteerInfo.doorsKnocked || 46,
-        votersSurveyed: volunteerInfo.votersSurveyed || 38,
-        doorsPerKm: Number(((volunteerInfo.doorsKnocked || 46) / totalDistanceKm).toFixed(1)),
-        surveysPerKm: Number(((volunteerInfo.votersSurveyed || 38) / totalDistanceKm).toFixed(1)),
+        batteryDrainedPct: startBattery !== null && currentBattery !== null ? Math.max(0, startBattery - currentBattery) : null,
+        doorsKnocked: volunteerInfo.doorsKnocked || 0,
+        votersSurveyed: volunteerInfo.votersSurveyed || 0,
+        doorsPerKm: totalDistanceKm > 0 ? Number(((volunteerInfo.doorsKnocked || 0) / totalDistanceKm).toFixed(1)) : 0,
+        surveysPerKm: totalDistanceKm > 0 ? Number(((volunteerInfo.votersSurveyed || 0) / totalDistanceKm).toFixed(1)) : 0,
         totalPingsRecorded: logsWithDistance.length,
         logs: logsWithDistance
       };

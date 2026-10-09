@@ -3073,9 +3073,10 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
               <div>
                 <label className="block font-bold text-slate-800 mb-1">Adviser Photo (Cloudinary / Direct URL)</label>
                 <CloudinaryImageUploader
-                  currentImageUrl={adviserFormData.photoUrl}
-                  onImageUploaded={(url) => setAdviserFormData({ ...adviserFormData, photoUrl: url })}
-                  presetFolder="advisers"
+                  value={adviserFormData.photoUrl}
+                  onChange={(url) => setAdviserFormData({ ...adviserFormData, photoUrl: url })}
+                  folder="election_os/advisers"
+                  label="Adviser Photo (Cloudinary / Direct URL)"
                 />
               </div>
 

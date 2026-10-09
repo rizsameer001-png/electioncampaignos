@@ -433,10 +433,11 @@ export const FEATURE_PERMISSIONS = {
  * Utility to check if a role is permitted for a specific view or feature
  */
 export function checkPermission({ role = 'public', requiredView, requiredFeature, allowedRoles }) {
-  if (role === 'super_admin') return true;
+  const normRole = (role || 'public').toLowerCase();
+  if (normRole === 'super_admin') return true;
 
   if (allowedRoles && Array.isArray(allowedRoles) && allowedRoles.length > 0) {
-    if (!allowedRoles.includes(role)) return false;
+    if (!allowedRoles.includes(normRole)) return false;
   }
 
   // Check dynamic access matrix from localStorage if configured
@@ -484,9 +485,9 @@ export function checkPermission({ role = 'public', requiredView, requiredFeature
           } else if (['task_management', 'tasks'].includes(normKey)) {
             canonicalId = 'task_management';
           } else if (['dashboard', 'main-dashboard', 'home'].includes(normKey)) {
-            canonicalId = role === 'volunteer' ? 'task_management' : 'own_campaign_dashboard';
+            canonicalId = normRole === 'volunteer' ? 'task_management' : 'own_campaign_dashboard';
           } else if (['user_manual', 'user-manual', 'manual', 'guide', 'documentation', 'user_manual_access'].includes(normKey)) {
-            if (role === 'public') return false;
+            if (normRole === 'public') return false;
             canonicalId = 'user_manual';
           }
 
@@ -496,8 +497,8 @@ export function checkPermission({ role = 'public', requiredView, requiredFeature
 
           for (const key of keys) {
             const item = parsed.find((i) => i.id === key);
-            if (item && item.roles && item.roles[role] !== undefined) {
-              const perm = item.roles[role];
+            if (item && item.roles && item.roles[normRole] !== undefined) {
+              const perm = item.roles[normRole];
               return perm === 'full' || perm === 'own';
             }
           }
@@ -508,11 +509,11 @@ export function checkPermission({ role = 'public', requiredView, requiredFeature
 
   if (requiredFeature) {
     const permittedRoles = FEATURE_PERMISSIONS[requiredFeature] || [];
-    return permittedRoles.includes(role);
+    return permittedRoles.includes(normRole);
   }
 
   if (requiredView) {
-    const permittedViews = ROLE_PERMISSIONS[role] || ROLE_PERMISSIONS.public;
+    const permittedViews = ROLE_PERMISSIONS[normRole] || ROLE_PERMISSIONS.public;
     return permittedViews.includes(requiredView);
   }
 

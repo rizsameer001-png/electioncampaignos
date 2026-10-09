@@ -2,7 +2,7 @@
 // Authoritative PostgreSQL-backed API routes for authenticated Volunteer Dashboard
 
 import express from 'express';
-import { requireAuth } from './authMiddleware.js';
+import { requireAuth, isSuperAdmin, isOwnCandidate, isOwnCampaign } from './authMiddleware.js';
 
 export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
   const router = express.Router();
@@ -77,17 +77,17 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
       );
       const scopedMember = scopedRes.rows[0] || {};
 
-      // 4. Resolve Candidate details
-      const candidateId = dbUser.assigned_candidate_id || volRecord.candidate_id || scopedMember.candidate_id || sessionUser.candidateId;
+      // 4. Resolve Candidate details (Authoritative database values only)
+      const candidateId = dbUser.assigned_candidate_id || volRecord.candidate_id || scopedMember.candidate_id || sessionUser.candidateId || null;
       let candidate = {
-        id: candidateId || 'cand-lead',
-        name: dbUser.assigned_candidate_name || volRecord.candidate_name || scopedMember.candidate_name || 'Campaign Candidate',
-        party: 'Aam Aadmi Party',
-        symbol: 'Broom',
-        phone: '+91 98765 00000',
-        email: 'campaign@party.in',
-        constituency: dbUser.constituency_name || 'Assembly Constituency',
-        avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&auto=format&fit=crop&q=80'
+        id: candidateId,
+        name: dbUser.assigned_candidate_name || volRecord.candidate_name || scopedMember.candidate_name || null,
+        party: dbUser.party_affiliation || null,
+        symbol: null,
+        phone: null,
+        email: null,
+        constituency: dbUser.constituency_name || null,
+        avatar: null
       };
 
       if (candidateId) {
@@ -95,9 +95,9 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
           const candUserRes = await pool.query(
             `SELECT id, user_code, name, email, phone, party_affiliation, state, constituency_name, avatar_url 
              FROM users 
-             WHERE user_code = $1 OR CAST(id AS TEXT) = $1 OR name ILIKE $2
+             WHERE user_code = $1 OR CAST(id AS TEXT) = $1
              LIMIT 1;`,
-            [String(candidateId), candidate.name]
+            [String(candidateId)]
           );
           if (candUserRes.rows[0]) {
             const candUser = candUserRes.rows[0];
@@ -106,7 +106,7 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
             candidate.phone = candUser.phone || candidate.phone;
             candidate.email = candUser.email || candidate.email;
             candidate.constituency = candUser.constituency_name || candidate.constituency;
-            if (candUser.avatar_url) candidate.avatar = candUser.avatar_url;
+            candidate.avatar = candUser.avatar_url || null;
           }
         } catch (_) {}
       }
@@ -119,8 +119,8 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
       const constituency = candidate.constituency || dbUser.constituency_name || '';
       const designation = scopedMember.designation || volRecord.designation || 'Field Volunteer';
 
-      // 6. Resolve Reporting Manager
-      const managerId = scopedMember.reporting_manager_id || volRecord.reporting_manager_id || volRecord.manager_id;
+      // 6. Resolve Reporting Manager (Authoritative database values only)
+      const managerId = scopedMember.reporting_manager_id || volRecord.reporting_manager_id || volRecord.manager_id || null;
       let managerUserRow = null;
       if (managerId) {
         try {
@@ -154,18 +154,19 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
         } catch (_) {}
       }
 
-      const reportingManagerName = managerUserRow?.name || scopedMember.reporting_manager_name || volRecord.reporting_manager_name || 'Campaign Manager';
+      const reportingManagerName = managerUserRow?.name || scopedMember.reporting_manager_name || volRecord.reporting_manager_name || null;
       const reportingManager = {
         name: reportingManagerName,
-        role: 'Campaign Manager',
-        phone: managerUserRow?.phone || '+91 98765 00000',
-        email: managerUserRow?.email || 'manager@campaign.in',
-        avatar: managerUserRow?.avatar_url || managerUserRow?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(reportingManagerName)}`
+        role: reportingManagerName ? 'Campaign Manager' : null,
+        phone: managerUserRow?.phone || null,
+        email: managerUserRow?.email || null,
+        avatar: managerUserRow?.avatar_url || null
       };
 
       // 7. Resolve Leadership Hierarchy (Candidate -> Campaign Manager -> Field Volunteer)
-      const reportingHierarchy = [
-        {
+      const reportingHierarchy = [];
+      if (candidate.name) {
+        reportingHierarchy.push({
           level: 1,
           role: 'Candidate & Campaign Apex',
           name: candidate.name,
@@ -173,9 +174,11 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
           phone: candidate.phone,
           email: candidate.email,
           avatar: candidate.avatar,
-          description: `Campaign Leader for ${constituency}`
-        },
-        {
+          description: constituency ? `Campaign Leader for ${constituency}` : 'Campaign Leader'
+        });
+      }
+      if (reportingManager.name) {
+        reportingHierarchy.push({
           level: 2,
           role: 'Assigned Lead (Campaign Manager)',
           name: reportingManager.name,
@@ -185,29 +188,46 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
           avatar: reportingManager.avatar,
           description: 'Operations & Ground Strategy Lead',
           isDirectManager: true
-        },
-        {
-          level: 3,
-          role: designation,
-          name: dbUser.name,
-          party: candidate.party,
-          phone: dbUser.phone || volRecord.phone || '+91 98765 54430',
-          email: dbUser.email,
-          avatar: dbUser.avatar_url || scopedMember.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(dbUser.name)}`,
-          description: `${ward} • ${booth} Assigned Volunteer`,
-          isCurrent: true
-        }
-      ];
+        });
+      }
+      reportingHierarchy.push({
+        level: reportingHierarchy.length + 1,
+        role: designation,
+        name: dbUser.name,
+        party: candidate.party,
+        phone: dbUser.phone || volRecord.phone || null,
+        email: dbUser.email,
+        avatar: dbUser.avatar_url || scopedMember.avatar || null,
+        description: ward && booth ? `${ward} • ${booth} Assigned Volunteer` : (ward || booth || 'Assigned Volunteer'),
+        isCurrent: true
+      });
 
-      // 8. Fetch assigned tasks from `tasks` or `scoped_tasks`
+      // 8. Fetch authoritative assigned tasks from `tasks` and `scoped_tasks`
       let tasks = [];
       try {
+        const uId = String(dbUser.id || '');
+        const uIdNum = typeof dbUser.id === 'number' ? dbUser.id : (parseInt(dbUser.id, 10) || null);
+        const uCode = dbUser.user_code || '';
+        const vId = volRecord.id ? String(volRecord.id) : '';
+        const vUserId = volRecord.user_id ? String(volRecord.user_id) : '';
+        const uEmail = userEmail;
+
         const tasksRes = await pool.query(
           `SELECT * FROM tasks 
-           WHERE LOWER(assigned_to) = $1 OR assigned_user_id = $2 OR volunteer_id = $3 OR candidate_id = $4 OR assigned_booth = $5
+           WHERE (
+             ($1::integer IS NOT NULL AND assigned_user_id = $1::integer)
+             OR ($2 <> '' AND volunteer_id = $2)
+             OR ($3 <> '' AND volunteer_id = $3)
+             OR ($4 <> '' AND volunteer_id = $4)
+             OR ($5 <> '' AND volunteer_id = $5)
+             OR ($2 <> '' AND assigned_to_id = $2)
+             OR ($3 <> '' AND assigned_to_id = $3)
+             OR ($4 <> '' AND assigned_to_id = $4)
+             OR ($6 <> '' AND assigned_to IS NOT NULL AND LOWER(TRIM(assigned_to)) = $6)
+           )
            ORDER BY created_at DESC 
            LIMIT 20;`,
-          [dbUser.name.toLowerCase(), String(dbUser.id), dbUser.user_code || '', String(candidateId || ''), booth]
+          [uIdNum, uId, uCode, vId, vUserId, uEmail]
         );
         if (tasksRes.rows && tasksRes.rows.length > 0) {
           tasks = tasksRes.rows.map((t) => ({
@@ -217,63 +237,47 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
             priority: t.priority || 'Medium',
             status: t.status || 'Pending',
             location: t.assigned_booth_number ? `Booth ${t.assigned_booth_number}, ${ward}` : (t.location || `${ward}, ${booth}`),
-            time: t.deadline ? new Date(t.deadline).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Today, 04:00 PM',
+            time: t.deadline ? new Date(t.deadline).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : (t.due_time || 'Pending'),
             notes: t.completion_notes || t.briefing_notes || null,
-            targetMetric: t.target_metric || 25,
+            targetMetric: t.target_metric || 0,
             completedMetric: t.completed_metric || 0,
             metricUnit: t.metric_unit || 'Voters'
           }));
         }
+
+        // For legacy scoped_tasks: strictly verify unique relationship via verified email or user_code.
+        // If only a loose display name exists without a verified unique identifier, deny access (Phase 2).
+        try {
+          const scopedRes = await pool.query(
+            `SELECT * FROM scoped_tasks 
+             WHERE ($1 <> '' AND assigned_to IS NOT NULL AND LOWER(TRIM(assigned_to)) = $1)
+                OR ($2 <> '' AND assigned_to IS NOT NULL AND assigned_to = $2)
+             ORDER BY created_at DESC 
+             LIMIT 20;`,
+            [uEmail, uCode]
+          );
+          if (scopedRes.rows && scopedRes.rows.length > 0) {
+            const mappedScoped = scopedRes.rows.map((t) => ({
+              id: t.id,
+              title: t.title,
+              description: t.description,
+              priority: t.priority || 'Medium',
+              status: t.status || 'Pending',
+              location: t.operational_scope || `${ward}, ${booth}`,
+              time: t.due_date ? new Date(t.due_date).toLocaleDateString() : 'Pending',
+              notes: t.instructions || null,
+              targetMetric: t.total_doors || 0,
+              completedMetric: t.completed_doors || 0,
+              metricUnit: 'Doors'
+            }));
+            tasks = [...tasks, ...mappedScoped];
+          }
+        } catch (_) {}
       } catch (tErr) {
         console.warn('Error fetching tasks for volunteer:', tErr.message);
       }
 
-      // If no tasks exist in DB, create authoritative initial tasks scoped to this volunteer's ward & booth
-      if (tasks.length === 0) {
-        tasks = [
-          {
-            id: `task-vol-${dbUser.id}-1`,
-            title: `Voter Roll Verification (${ward})`,
-            description: `Verify voter list entries and cross-check new resident registrations across ${booth}. Ensure electoral roll discrepancies are reported.`,
-            priority: 'High',
-            status: 'Pending',
-            location: `${ward} • ${booth}`,
-            time: 'Today, 10:00 AM - 01:00 PM',
-            notes: `Coordinated under ${candidate.name}'s constituency office.`,
-            targetMetric: 50,
-            completedMetric: 0,
-            metricUnit: 'Voters Checked'
-          },
-          {
-            id: `task-vol-${dbUser.id}-2`,
-            title: `Distribute Candidate ${candidate.name}'s Manifesto`,
-            description: `Hand over key election policy leaflets and candidate vision pamphlets to households in ${ward}, near ${booth}.`,
-            priority: 'Medium',
-            status: 'In Progress',
-            location: `${ward} • Residential Cluster`,
-            time: 'Today, 03:00 PM - 06:00 PM',
-            notes: 'Record feedback in field survey.',
-            targetMetric: 40,
-            completedMetric: 18,
-            metricUnit: 'Leaflets Distributed'
-          },
-          {
-            id: `task-vol-${dbUser.id}-3`,
-            title: 'Senior Citizen & PwD Voter Assistance Mapping',
-            description: `Identify elderly and disabled voters in ${booth} needing mobility assistance or postal ballot registration on polling day.`,
-            priority: 'Normal',
-            status: 'Pending',
-            location: `${booth} Environs`,
-            time: 'Tomorrow, 11:00 AM - 02:00 PM',
-            notes: 'Submit assistance list to booth coordinator.',
-            targetMetric: 20,
-            completedMetric: 0,
-            metricUnit: 'Voters Mapped'
-          }
-        ];
-      }
-
-      // 9. Fetch surveys from `surveys` table
+      // 9. Fetch surveys from `surveys` table (real data only)
       let surveys = [];
       try {
         const surveyRes = await pool.query(
@@ -284,18 +288,19 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
            LIMIT 10;`
         );
         if (surveyRes.rows && surveyRes.rows.length > 0) {
-          surveys = surveyRes.rows.map((s, idx) => {
-            const assignedCount = s.sample_size || 50;
-            const completedCount = Number(s.actual_responses) || s.responses_count || (idx === 0 ? 14 : 0);
+          surveys = surveyRes.rows.map((s) => {
+            const assignedCount = s.sample_size || 0;
+            const completedCount = Number(s.actual_responses) || s.responses_count || 0;
             return {
               id: s.id,
               title: s.title,
-              description: s.description || `Door-to-door field questionnaire for ${ward}`,
-              status: completedCount >= assignedCount ? 'Completed' : (completedCount > 0 ? 'In Progress' : 'Pending'),
-              questionCount: Array.isArray(s.questions) ? s.questions.length : 6,
+              description: s.description || '',
+              status: completedCount >= assignedCount && assignedCount > 0 ? 'Completed' : (completedCount > 0 ? 'In Progress' : 'Pending'),
+              questionCount: Array.isArray(s.questions) ? s.questions.length : 0,
+              questions: s.questions || [],
               completedCount,
               assignedCount,
-              deadline: 'Sunday, 06:00 PM',
+              deadline: s.end_date ? new Date(s.end_date).toLocaleDateString() : 'Active Campaign',
               category: s.category || 'Voter Sentiment'
             };
           });
@@ -304,275 +309,222 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
         console.warn('Error fetching surveys:', sErr.message);
       }
 
-      if (surveys.length === 0) {
-        surveys = [
-          {
-            id: 'srv-1',
-            title: `${ward} Voter Grievance & Water Quality Feedback`,
-            description: `Collect household sentiment on municipal services, drinking water pressure, and local drainage in ${ward}.`,
-            status: 'In Progress',
-            questionCount: 6,
-            completedCount: 14,
-            assignedCount: 50,
-            deadline: 'Sunday, 06:00 PM',
-            category: 'Civic Grievance'
-          },
-          {
-            id: 'srv-2',
-            title: `Candidate ${candidate.name} Name Recognition & Favorability Survey`,
-            description: `Gauge candidate perception, major voting priorities, and key community expectations in ${booth}.`,
-            status: 'Pending',
-            questionCount: 5,
-            completedCount: 0,
-            assignedCount: 40,
-            deadline: 'Tuesday, 08:00 PM',
-            category: 'Electoral Preference'
-          }
-        ];
+      // 10. Fetch real events from campaign_roadmap_events
+      let events = [];
+      try {
+        const eventsRes = await pool.query(
+          `SELECT * FROM campaign_roadmap_events 
+           ORDER BY event_date ASC 
+           LIMIT 10;`
+        );
+        if (eventsRes.rows && eventsRes.rows.length > 0) {
+          events = eventsRes.rows.map((e) => ({
+            id: e.id,
+            title: e.title,
+            description: e.description || '',
+            date: e.event_date ? new Date(e.event_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : 'Upcoming',
+            time: e.event_time || 'TBD',
+            location: e.location || 'Constituency',
+            organizer: e.speakers || 'Campaign HQ',
+            rsvp: 'Attending',
+            category: e.category || 'Key Event',
+            attendeeCount: 0
+          }));
+        }
+      } catch (eErr) {
+        console.warn('Error fetching events:', eErr.message);
       }
 
-      // 10. Fetch Events for Candidate & Ward
-      const events = [
-        {
-          id: 'evt-1',
-          title: `${ward} Grassroots Volunteer Strategy & Booth Drill`,
-          description: `Detailed briefing on voter slip distribution, polling agent responsibilities, and emergency escalations for ${booth}.`,
-          date: 'Tomorrow, Sep 24',
-          time: '05:30 PM - 07:00 PM',
-          location: `${ward} Community Center, Near ${booth}`,
-          organizer: reportingManager.name,
-          rsvp: 'Attending',
-          category: 'Volunteer Briefing',
-          attendeeCount: 22
-        },
-        {
-          id: 'evt-2',
-          title: `Candidate ${candidate.name} Padayatra & Jan Sampark in ${ward}`,
-          description: `Door-to-door interaction march led by candidate ${candidate.name} through key mohallas and markets in ${ward}.`,
-          date: 'Saturday, Sep 27',
-          time: '09:00 AM - 01:00 PM',
-          location: `Starting from ${ward} Main Chowk`,
-          organizer: `${candidate.name} Campaign HQ`,
-          rsvp: 'Attending',
-          category: 'Jan Sampark Padayatra',
-          attendeeCount: 120
-        },
-        {
-          id: 'evt-3',
-          title: 'EVM & VVPAT Mock Polling Training Session',
-          description: `Hands-on training for booth observers on voting day mock polls, seal verification, and form-17C protocols.`,
-          date: 'Monday, Sep 29',
-          time: '04:00 PM - 06:30 PM',
-          location: `${constituency} Central War Room`,
-          organizer: 'Election Legal Cell',
-          rsvp: 'Maybe',
-          category: 'Technical Training',
-          attendeeCount: 45
-        }
-      ];
-
-      // 11. Fetch Booth Team Roster & Metrics from DB
+      // 11. Fetch Booth Team Roster & Metrics from DB (Real records only)
       let teamMembers = [];
       try {
         const teamRes = await pool.query(
-          `SELECT name, phone, email, designation, role, avatar 
+          `SELECT id, name, phone, email, designation, role, avatar 
            FROM scoped_team_members 
-           WHERE ward = $1 OR assigned_booth = $2 OR candidate_id = $3
-           LIMIT 10;`,
-          [ward, booth, String(candidateId || '')]
+           WHERE (ward = $1 AND $1 <> '') OR (assigned_booth = $2 AND $2 <> '')
+           LIMIT 20;`,
+          [ward, booth]
         );
         if (teamRes.rows && teamRes.rows.length > 0) {
           teamMembers = teamRes.rows.map((m) => ({
+            id: m.id || m.email || m.name,
             name: m.name,
             role: m.designation || m.role || 'Volunteer',
-            phone: m.phone || '+91 98000 11111',
-            avatar: m.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(m.name)}`,
-            isCurrent: m.email?.toLowerCase() === userEmail || m.name?.toLowerCase() === dbUser.name?.toLowerCase()
+            phone: m.phone || null,
+            avatar: m.avatar || null,
+            isCurrent: m.email?.toLowerCase() === userEmail || (dbUser.user_code && m.member_id === dbUser.user_code)
           }));
         }
       } catch (_) {}
 
-      if (teamMembers.length === 0) {
-        teamMembers = [
-          {
-            name: dbUser.name,
-            role: designation,
-            phone: dbUser.phone || volRecord.phone || '+91 98765 54430',
-            avatar: dbUser.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(dbUser.name)}`,
-            isCurrent: true
-          },
-          {
-            name: 'Ramesh Verma',
-            role: 'Senior Booth Agent',
-            phone: '+91 98111 22334',
-            avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=400&auto=format&fit=crop&q=80',
-            isCurrent: false
-          },
-          {
-            name: 'Kavita Singh',
-            role: 'Door-to-Door Canvasser',
-            phone: '+91 98222 44556',
-            avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=400&auto=format&fit=crop&q=80',
-            isCurrent: false
-          }
-        ];
-      }
-
-      // Ensure logged in volunteer is present in team roster
-      if (!teamMembers.some((m) => m.isCurrent)) {
+      // Include authenticated volunteer in roster if legitimately assigned to this ward or booth
+      if ((ward || booth) && !teamMembers.some((m) => m.isCurrent)) {
         teamMembers.unshift({
+          id: dbUser.id || 'current-user',
           name: dbUser.name,
           role: designation,
-          phone: dbUser.phone || volRecord.phone || '+91 98765 54430',
-          avatar: dbUser.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(dbUser.name)}`,
+          phone: dbUser.phone || volRecord.phone || null,
+          avatar: dbUser.avatar_url || volRecord.avatar || null,
           isCurrent: true
         });
       }
 
-      const boothDetails = {
-        number: boothNumber,
-        name: `${booth} (${ward})`,
-        area: ward,
-        address: `${ward}, Near Primary School / Community Bhavan, ${constituency}`,
-        constituency,
-        assignedVolunteers: Math.max(teamMembers.length, 12),
-        todayActivity: 14,
-        surveysCompleted: 34,
-        issuesReported: 3,
-        teamMembers
-      };
+      // Real booth metrics derived from operational tables
+      let todayActivityCount = 0;
+      let surveysCompletedCount = 0;
+      try {
+        const actCountRes = await pool.query(
+          `SELECT COUNT(*) AS cnt FROM canvass_logs 
+           WHERE (volunteer_id = $1 OR volunteer_id = $2 OR volunteer_id = $3)
+             AND created_at >= CURRENT_DATE;`,
+          [String(dbUser.id), volRecord.id ? String(volRecord.id) : '', volRecord.user_id ? String(volRecord.user_id) : '']
+        );
+        todayActivityCount = parseInt(actCountRes.rows[0]?.cnt || '0', 10);
+      } catch (_) {}
 
-      // 12. Fetch Reports / Issues logged for this volunteer / ward
+      try {
+        const srvCountRes = await pool.query(
+          `SELECT COUNT(*) AS cnt FROM survey_responses 
+           WHERE recorded_at >= CURRENT_DATE 
+             AND (recorded_by = $1 OR recorded_by = $2);`,
+          [dbUser.name, userEmail]
+        );
+        surveysCompletedCount = parseInt(srvCountRes.rows[0]?.cnt || '0', 10);
+      } catch (_) {}
+
+      // 12. Fetch Reports / Issues logged for this volunteer / ward (Real persisted issues only)
       let reports = [];
       try {
         const issuesRes = await pool.query(
           `SELECT * FROM public_issues 
-           WHERE ward_name = $1 OR reported_by ILIKE $2
+           WHERE (ward_name IS NOT NULL AND ward_name = $1 AND $1 <> '')
+              OR (reported_phone IS NOT NULL AND reported_phone = $2 AND $2 <> '')
            ORDER BY created_at DESC 
            LIMIT 15;`,
-          [ward, `%${dbUser.name}%`]
+          [ward, dbUser.phone || volRecord.phone || '']
         );
         if (issuesRes.rows && issuesRes.rows.length > 0) {
           reports = issuesRes.rows.map((i) => ({
             id: i.id,
             title: i.title,
-            category: i.category || 'Road & Infrastructure',
+            category: i.category || 'Civic Issue',
             description: i.resolution_plan || i.title,
-            location: `${i.ward_name || ward} • ${i.booth_id || booth}`,
-            priority: i.severity || 'High',
+            location: `${i.ward_name || ward || ''} • ${i.booth_id || booth || ''}`,
+            priority: i.severity || 'Medium',
             status: i.status || 'Under Review',
-            submittedAt: i.created_at ? new Date(i.created_at).toLocaleDateString() : 'Today',
-            votesImpacted: i.votes_impacted || 120
+            submittedAt: i.created_at ? new Date(i.created_at).toLocaleDateString() : 'Recent',
+            votesImpacted: i.votes_impacted || 0
           }));
         }
       } catch (iErr) {
         console.warn('Error fetching issues:', iErr.message);
       }
 
-      if (reports.length === 0) {
-        reports = [
-          {
-            id: 'rep-1',
-            title: `Broken Street Light Near ${booth} Entrance`,
-            category: 'Streetlights & Safety',
-            description: `Two main sodium streetlights outside the polling center in ${ward} are non-functional, creating safety issues for evening canvassers and residents.`,
-            location: `${ward} • ${booth}`,
-            priority: 'High',
-            status: 'Under Review',
-            submittedAt: 'Yesterday, 07:15 PM',
-            votesImpacted: 85
-          },
-          {
-            id: 'rep-2',
-            title: 'Water Pipeline Leakage at Main Bazar Corner',
-            category: 'Water & Sanitation',
-            description: 'Low water pressure reported by 15 households in lane 4 due to pipeline fracture.',
-            location: `${ward} • Main Bazaar`,
-            priority: 'Medium',
-            status: 'Assigned',
-            submittedAt: '2 days ago',
-            votesImpacted: 140
-          }
-        ];
+      const boothDetails = {
+        number: boothNumber,
+        name: booth ? `${booth}${ward ? ` (${ward})` : ''}` : (ward ? `Ward ${ward}` : 'Assigned Territory'),
+        area: ward || '',
+        address: ward ? `${ward}, ${constituency || 'Constituency'}` : (constituency || ''),
+        constituency,
+        assignedVolunteers: teamMembers.length,
+        todayActivity: todayActivityCount,
+        surveysCompleted: surveysCompletedCount,
+        issuesReported: reports.length,
+        teamMembers
+      };
+
+      // 13. Authoritative field activities from canvass_logs
+      let activities = [];
+      try {
+        const uId = String(dbUser.id);
+        const vId = volRecord.id ? String(volRecord.id) : '';
+        const vUserId = volRecord.user_id ? String(volRecord.user_id) : '';
+        const actRes = await pool.query(
+          `SELECT * FROM canvass_logs 
+           WHERE volunteer_id = $1 OR volunteer_id = $2 OR volunteer_id = $3
+           ORDER BY created_at DESC 
+           LIMIT 10;`,
+          [uId, vId, vUserId]
+        );
+        if (actRes.rows && actRes.rows.length > 0) {
+          activities = actRes.rows.map((a) => ({
+            id: a.id,
+            type: a.interaction_type || 'Door-to-Door Visit',
+            notes: a.notes || `Visited ${a.voter_name || 'constituent'}. Sentiment: ${a.response_type || 'Contacted'}`,
+            location: a.booth_number ? `Booth #${a.booth_number}` : (booth ? `Booth #${boothNumber || booth}` : 'On Ground'),
+            time: a.created_at ? new Date(a.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recorded',
+            gps: a.latitude && a.longitude ? `${a.latitude}° N, ${a.longitude}° E` : null,
+            photo: null
+          }));
+        }
+      } catch (actErr) {
+        console.warn('Error fetching activities:', actErr.message);
       }
 
-      // 13. Field Activities
-      const activities = [
-        {
-          id: 'act-1',
-          type: 'Door-to-Door Visit',
-          notes: `Covered 18 households in ${ward}. Good voter reception for ${candidate.name}. Distributed 25 manifesto pamphlets.`,
-          location: `${ward} • Lane 3`,
-          time: 'Today, 11:30 AM',
-          gps: '25.3176° N, 82.9739° E (Live GNSS Lock)',
-          photo: 'https://images.unsplash.com/photo-1577495508048-b635879837f1?w=400&auto=format&fit=crop&q=80'
-        },
-        {
-          id: 'act-2',
-          type: 'Voter List Verification',
-          notes: `Cross-checked 32 voter slip names with electoral register for ${booth}. 2 shifted voters flagged.`,
-          location: `${booth} Environs`,
-          time: 'Today, 09:45 AM',
-          gps: '25.3180° N, 82.9745° E (Live GNSS Lock)'
+      // 14. Authoritative notifications
+      let notifications = [];
+      try {
+        const uId = String(dbUser.id);
+        const uCode = dbUser.user_code || '';
+        const notifRes = await pool.query(
+          `SELECT * FROM notifications 
+           WHERE recipient_user_id = $1 OR recipient_user_id = $2 OR recipient_user_id = $3
+           ORDER BY created_at DESC 
+           LIMIT 10;`,
+          [uId, uCode, volRecord.id || '']
+        );
+        if (notifRes.rows && notifRes.rows.length > 0) {
+          notifications = notifRes.rows.map((n) => ({
+            id: n.id,
+            title: n.title,
+            message: n.message,
+            time: n.created_at ? new Date(n.created_at).toLocaleDateString() : 'Recent',
+            read: Boolean(n.is_read),
+            type: n.resource_type || 'task'
+          }));
         }
-      ];
+      } catch (nErr) {
+        console.warn('Error fetching notifications:', nErr.message);
+      }
 
-      // 14. Notifications
-      const notifications = [
-        {
-          id: 'notif-1',
-          title: `New Task Assigned by ${reportingManager.name}`,
-          message: `Please complete voter roll verification for ${booth} by end of day.`,
-          time: '15 mins ago',
-          read: false,
-          type: 'task'
-        },
-        {
-          id: 'notif-2',
-          title: `Upcoming Ward Meeting: Tomorrow 05:30 PM`,
-          message: `Join candidate ${candidate.name} and team at ${ward} Community Center.`,
-          time: '2 hours ago',
-          read: false,
-          type: 'event'
-        },
-        {
-          id: 'notif-3',
-          title: 'Issue Status Updated',
-          message: `Your grievance report for ${booth} street lights has been forwarded to Ward In-Charge.`,
-          time: '1 day ago',
-          read: true,
-          type: 'issue'
-        }
-      ];
-
-      // Build authoritative Volunteer Profile object
+      // Build authoritative Volunteer Profile object (Real persisted values only)
       const profile = {
         name: dbUser.name,
-        shortName: dbUser.name.split(' ')[0],
+        shortName: dbUser.name ? dbUser.name.split(' ')[0] : 'Volunteer',
         email: dbUser.email,
-        phone: dbUser.phone || volRecord.phone || scopedMember.phone || '+91 98765 54430',
+        phone: dbUser.phone || volRecord.phone || scopedMember.phone || null,
         designation,
-        assignedScope: scopedMember.assigned_scope || `${ward} • ${booth}`,
-        ward,
-        wardNumber,
-        booth,
-        boothNumber,
-        constituency,
-        state: dbUser.state || candidate.state || 'Uttar Pradesh',
+        assignedScope: scopedMember.assigned_scope || (ward && booth ? `${ward} • ${booth}` : (ward || booth || null)),
+        ward: ward || null,
+        wardNumber: wardNumber || null,
+        booth: booth || null,
+        boothNumber: boothNumber || null,
+        constituency: constituency || null,
+        state: dbUser.state || candidate.state || null,
         electionType: 'Vidhan Sabha (Assembly Election)',
         candidate,
         reportingManager,
         reportingHierarchy,
-        boothTeamSize: boothDetails.assignedVolunteers,
-        photo: dbUser.avatar_url || volRecord.avatar || scopedMember.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(dbUser.name)}`,
-        emergencyContact: '+91 98111 55555',
-        joinedDate: dbUser.created_at ? new Date(dbUser.created_at).toLocaleDateString() : 'Aug 2026',
-        kycStatus: 'Verified (Aadhaar Linked)',
-        currentLocation: `${ward}, ${booth}`
+        boothTeamSize: teamMembers.length,
+        photo: dbUser.avatar_url || volRecord.avatar || scopedMember.avatar || null,
+        emergencyContact: volRecord.emergency_contact || null,
+        joinedDate: dbUser.created_at ? new Date(dbUser.created_at).toLocaleDateString() : null,
+        kycStatus: volRecord.kyc_status || dbUser.kyc_status || 'Pending',
+        currentLocation: ward && booth ? `${ward}, ${booth}` : (ward || booth || null)
       };
 
       return res.json({
         success: true,
+        data: {
+          profile,
+          tasks,
+          surveys,
+          events,
+          booth: boothDetails,
+          activities,
+          reports,
+          notifications
+        },
         profile,
         tasks,
         surveys,
@@ -648,30 +600,262 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
   });
 
   // --------------------------------------------------------------------------
+  // GET /api/volunteer/tasks
+  // Returns authoritative tasks assigned to the authenticated volunteer
+  // --------------------------------------------------------------------------
+  router.get('/tasks', requireAuth, async (req, res) => {
+    try {
+      const pool = getPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database unavailable' });
+
+      const sessionUser = req.user;
+      const userEmail = (sessionUser.email || '').toLowerCase().trim();
+      const userId = String(sessionUser.dbId || sessionUser.userId || '');
+      const userCode = sessionUser.userId || '';
+      const uIdNum = typeof sessionUser.dbId === 'number' ? sessionUser.dbId : (parseInt(sessionUser.dbId, 10) || null);
+
+      // Resolve canonical volunteer record from database
+      let volRecord = {};
+      try {
+        const vRes = await pool.query(
+          `SELECT * FROM volunteers WHERE LOWER(email) = $1 OR user_id = $2 OR CAST(id AS TEXT) = $2 LIMIT 1;`,
+          [userEmail, userId]
+        );
+        if (vRes.rows[0]) volRecord = vRes.rows[0];
+      } catch (_) {}
+
+      const vId = volRecord.id ? String(volRecord.id) : '';
+      const vUserId = volRecord.user_id ? String(volRecord.user_id) : '';
+
+      const tasksRes = await pool.query(
+        `SELECT * FROM tasks 
+         WHERE (
+           ($1::integer IS NOT NULL AND assigned_user_id = $1::integer)
+           OR ($2 <> '' AND volunteer_id = $2)
+           OR ($3 <> '' AND volunteer_id = $3)
+           OR ($4 <> '' AND volunteer_id = $4)
+           OR ($5 <> '' AND volunteer_id = $5)
+           OR ($2 <> '' AND assigned_to_id = $2)
+           OR ($3 <> '' AND assigned_to_id = $3)
+           OR ($4 <> '' AND assigned_to_id = $4)
+           OR ($6 <> '' AND assigned_to IS NOT NULL AND LOWER(TRIM(assigned_to)) = $6)
+         )
+         ORDER BY created_at DESC 
+         LIMIT 50;`,
+        [uIdNum, userId, userCode, vId, vUserId, userEmail]
+      );
+
+      const tasks = (tasksRes.rows || []).map((t) => ({
+        id: t.id,
+        title: t.title,
+        description: t.description,
+        priority: t.priority || 'Medium',
+        status: t.status || 'Pending',
+        location: t.assigned_booth_number ? `Booth ${t.assigned_booth_number}` : (t.location || ''),
+        time: t.deadline ? new Date(t.deadline).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : (t.due_time || 'Pending'),
+        notes: t.completion_notes || t.briefing_notes || null,
+        targetMetric: t.target_metric || 0,
+        completedMetric: t.completed_metric || 0,
+        metricUnit: t.metric_unit || 'Voters'
+      }));
+
+      return res.json({ success: true, tasks });
+    } catch (err) {
+      console.error('Error fetching volunteer tasks:', err);
+      return res.status(500).json({ success: false, error: 'Failed to fetch tasks' });
+    }
+  });
+
+  // --------------------------------------------------------------------------
   // POST /api/volunteer/tasks/:id/status
-  // Updates task lifecycle status
+  // Updates task lifecycle status with strict server-side ownership and tenant isolation
   // --------------------------------------------------------------------------
   router.post('/tasks/:id/status', requireAuth, async (req, res) => {
     try {
       const pool = getPool();
-      const { status, notes, proofUrl } = req.body;
-      const taskId = req.params.id;
+      if (!pool) return res.status(500).json({ success: false, error: 'Database unavailable' });
 
-      if (pool) {
-        try {
-          await pool.query(
-            `UPDATE tasks 
-             SET status = $1, 
-                 completion_notes = COALESCE($2, completion_notes),
-                 updated_at = NOW()
-             WHERE CAST(id AS TEXT) = $3;`,
-            [status, notes || null, taskId]
-          );
-        } catch (_) {}
+      const { status, notes } = req.body;
+      const taskId = req.params.id;
+      const sessionUser = req.user;
+      const userRole = sessionUser.role || 'volunteer';
+      const isSuper = isSuperAdmin(sessionUser);
+      const userId = String(sessionUser.dbId || sessionUser.userId || '');
+      const userCode = sessionUser.userId || '';
+      const userEmail = (sessionUser.email || '').toLowerCase().trim();
+      const uIdNum = typeof sessionUser.dbId === 'number' ? sessionUser.dbId : (parseInt(sessionUser.dbId, 10) || null);
+
+      // 1. Check in `tasks` table
+      const taskRes = await pool.query(
+        `SELECT * FROM tasks WHERE CAST(id AS TEXT) = $1 OR task_code = $1 LIMIT 1;`,
+        [taskId]
+      );
+
+      if (taskRes.rows && taskRes.rows.length > 0) {
+        const task = taskRes.rows[0];
+
+        // 2. Strict Role & Multi-Tenant Authorization checks
+        if (!isSuper) {
+          if (userRole === 'volunteer' || userRole === 'survey') {
+            // Resolve canonical volunteer record from DB
+            let volRecord = {};
+            try {
+              const vRes = await pool.query(
+                `SELECT * FROM volunteers WHERE LOWER(email) = $1 OR user_id = $2 OR CAST(id AS TEXT) = $2 LIMIT 1;`,
+                [userEmail, userId]
+              );
+              if (vRes.rows[0]) volRecord = vRes.rows[0];
+            } catch (_) {}
+
+            const vId = volRecord.id ? String(volRecord.id) : '';
+            const vUserId = volRecord.user_id ? String(volRecord.user_id) : '';
+
+            const isAssigned = (
+              (uIdNum !== null && task.assigned_user_id === uIdNum) ||
+              (userId !== '' && String(task.assigned_user_id) === userId) ||
+              (userId !== '' && (task.volunteer_id === userId || task.assigned_to_id === userId)) ||
+              (userCode !== '' && (task.volunteer_id === userCode || task.assigned_to_id === userCode)) ||
+              (vId !== '' && (task.volunteer_id === vId || task.assigned_to_id === vId)) ||
+              (vUserId !== '' && (task.volunteer_id === vUserId || task.assigned_to_id === vUserId)) ||
+              (userEmail !== '' && task.assigned_to && task.assigned_to.toLowerCase().trim() === userEmail)
+            );
+
+            if (!isAssigned) {
+              return res.status(403).json({
+                success: false,
+                error: 'Forbidden: Volunteers can only update tasks directly assigned to them.',
+                code: 'FORBIDDEN_UNASSIGNED_TASK_UPDATE'
+              });
+            }
+          } else if (userRole === 'candidate') {
+            if (task.candidate_id && !isOwnCandidate(sessionUser, task.candidate_id)) {
+              return res.status(403).json({
+                success: false,
+                error: `Forbidden: Cannot modify task belonging to another candidate (${task.candidate_id}). Multi-tenant isolation enforced.`,
+                code: 'FORBIDDEN_CANDIDATE_ACCESS'
+              });
+            }
+          } else if (userRole === 'campaign_manager') {
+            if (task.candidate_id && !isOwnCandidate(sessionUser, task.candidate_id)) {
+              return res.status(403).json({
+                success: false,
+                error: `Forbidden: Cannot modify task outside authorized candidate scope (${task.candidate_id}).`,
+                code: 'FORBIDDEN_CAMPAIGN_ACCESS'
+              });
+            }
+            if (task.campaign_id && !isOwnCampaign(sessionUser, task.campaign_id)) {
+              return res.status(403).json({
+                success: false,
+                error: `Forbidden: Cannot modify task outside authorized campaign scope (${task.campaign_id}).`,
+                code: 'FORBIDDEN_CAMPAIGN_ACCESS'
+              });
+            }
+          } else {
+            return res.status(403).json({
+              success: false,
+              error: 'Forbidden: Insufficient role permissions to modify task.',
+              code: 'FORBIDDEN_ROLE_ACCESS'
+            });
+          }
+        }
+
+        const updateRes = await pool.query(
+          `UPDATE tasks 
+           SET status = $1, 
+               completion_notes = COALESCE($2, completion_notes),
+               updated_at = NOW()
+           WHERE id = $3
+           RETURNING *;`,
+          [status, notes || null, task.id]
+        );
+
+        return res.json({
+          success: true,
+          taskId: task.id,
+          task: updateRes.rows[0]
+        });
       }
 
-      return res.json({ success: true, taskId, status, notes });
+      // 3. Check in `scoped_tasks`
+      const scopedRes = await pool.query(
+        `SELECT * FROM scoped_tasks WHERE id = $1 LIMIT 1;`,
+        [taskId]
+      );
+
+      if (scopedRes.rows && scopedRes.rows.length > 0) {
+        const scopedTask = scopedRes.rows[0];
+
+        if (!isSuper) {
+          if (userRole === 'volunteer' || userRole === 'survey') {
+            const isAssigned = (
+              userEmail !== '' && scopedTask.assigned_to && scopedTask.assigned_to.toLowerCase().trim() === userEmail
+            ) || (
+              userCode !== '' && scopedTask.assigned_to && scopedTask.assigned_to.trim() === userCode
+            );
+
+            if (!isAssigned) {
+              return res.status(403).json({
+                success: false,
+                error: 'Forbidden: Volunteers can only update tasks directly assigned to them.',
+                code: 'FORBIDDEN_UNASSIGNED_TASK_UPDATE'
+              });
+            }
+          } else if (userRole === 'candidate') {
+            if (scopedTask.candidate_id && !isOwnCandidate(sessionUser, scopedTask.candidate_id)) {
+              return res.status(403).json({
+                success: false,
+                error: `Forbidden: Cannot modify task belonging to another candidate (${scopedTask.candidate_id}). Multi-tenant isolation enforced.`,
+                code: 'FORBIDDEN_CANDIDATE_ACCESS'
+              });
+            }
+          } else if (userRole === 'campaign_manager') {
+            if (scopedTask.candidate_id && !isOwnCandidate(sessionUser, scopedTask.candidate_id)) {
+              return res.status(403).json({
+                success: false,
+                error: `Forbidden: Cannot modify task outside authorized candidate scope (${scopedTask.candidate_id}).`,
+                code: 'FORBIDDEN_CAMPAIGN_ACCESS'
+              });
+            }
+            if (scopedTask.campaign_id && !isOwnCampaign(sessionUser, scopedTask.campaign_id)) {
+              return res.status(403).json({
+                success: false,
+                error: `Forbidden: Cannot modify task outside authorized campaign scope (${scopedTask.campaign_id}).`,
+                code: 'FORBIDDEN_CAMPAIGN_ACCESS'
+              });
+            }
+          } else {
+            return res.status(403).json({
+              success: false,
+              error: 'Forbidden: Insufficient role permissions to modify task.',
+              code: 'FORBIDDEN_ROLE_ACCESS'
+            });
+          }
+        }
+
+        const updateRes = await pool.query(
+          `UPDATE scoped_tasks 
+           SET status = $1, 
+               submission_notes = COALESCE($2, submission_notes),
+               updated_at = NOW()
+           WHERE id = $3
+           RETURNING *;`,
+          [status, notes || null, scopedTask.id]
+        );
+
+        return res.json({
+          success: true,
+          taskId: scopedTask.id,
+          task: updateRes.rows[0]
+        });
+      }
+
+      return res.status(404).json({
+        success: false,
+        error: `Task not found with identifier ${taskId}`,
+        code: 'TASK_NOT_FOUND'
+      });
     } catch (err) {
+      console.error('Error updating task status:', err);
       return res.status(500).json({ success: false, error: 'Failed to update task status.' });
     }
   });

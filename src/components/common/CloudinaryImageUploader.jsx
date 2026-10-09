@@ -18,8 +18,11 @@ import { uploadToCloudinary, getOptimizedCloudinaryUrl, getCloudinaryConfig } fr
 
 export function CloudinaryImageUploader({
   value,
+  currentImageUrl,
   onChange,
-  folder = 'election_os/media',
+  onImageUploaded,
+  folder,
+  presetFolder,
   aspectRatio = 'banner', // 'banner' (16:9 or 3:1), 'logo' (square or horizontal), 'square'
   label = 'Upload Image via Cloudinary',
   helpText = 'Supports PNG, JPG, WEBP, SVG (Max 10MB). Uploads to Cloudinary CDN.',
@@ -27,6 +30,10 @@ export function CloudinaryImageUploader({
   disabled = false,
   className = ''
 }) {
+  const activeValue = value !== undefined ? value : currentImageUrl;
+  const activeOnChange = onChange || onImageUploaded || (() => {});
+  const activeFolder = folder || (presetFolder ? `election_os/${presetFolder}` : 'election_os/media');
+
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadError, setUploadError] = useState(null);
@@ -58,12 +65,12 @@ export function CloudinaryImageUploader({
         setUploadProgress(prev => (prev < 85 ? prev + 15 : prev));
       }, 200);
 
-      const result = await uploadToCloudinary(file, { folder });
+      const result = await uploadToCloudinary(file, { folder: activeFolder });
       clearInterval(progressInterval);
       setUploadProgress(100);
 
       if (result.success && result.url) {
-        onChange(result.url, result);
+        activeOnChange(result.url, result);
       } else {
         throw new Error(result.error || 'Failed to obtain secure image URL');
       }
@@ -96,21 +103,21 @@ export function CloudinaryImageUploader({
   const handleUrlSubmit = (e) => {
     e.preventDefault();
     if (urlInputValue.trim()) {
-      onChange(urlInputValue.trim(), { isDirectUrl: true });
+      activeOnChange(urlInputValue.trim(), { isDirectUrl: true });
       setShowUrlInput(false);
       setUrlInputValue('');
     }
   };
 
   const handleCopyUrl = () => {
-    if (value) {
-      navigator.clipboard.writeText(value);
+    if (activeValue) {
+      navigator.clipboard.writeText(activeValue);
       setCopiedUrl(true);
       setTimeout(() => setCopiedUrl(false), 2000);
     }
   };
 
-  const isCloudinaryUrl = value && (value.includes('cloudinary.com') || value.includes('res.cloudinary.com'));
+  const isCloudinaryUrl = activeValue && (activeValue.includes('cloudinary.com') || activeValue.includes('res.cloudinary.com'));
 
   return (
     <div className={`space-y-2.5 ${className}`}>
@@ -131,10 +138,10 @@ export function CloudinaryImageUploader({
             <span>{showUrlInput ? 'Hide URL' : 'Paste Direct URL'}</span>
           </button>
           
-          {value && (
+          {activeValue && (
             <button
               type="button"
-              onClick={() => onChange('', null)}
+              onClick={() => activeOnChange('', null)}
               className="text-rose-600 hover:text-rose-800 font-semibold flex items-center space-x-1 hover:underline cursor-pointer"
             >
               <X className="w-3 h-3" />
@@ -164,7 +171,7 @@ export function CloudinaryImageUploader({
       )}
 
       {/* Main Image Uploader Container */}
-      {!value ? (
+      {!activeValue ? (
         <div
           onDrop={handleDrop}
           onDragOver={handleDragOver}
@@ -222,7 +229,7 @@ export function CloudinaryImageUploader({
         <div className="relative bg-white border border-slate-200 rounded-2xl p-3 shadow-xs space-y-3">
           <div className="relative rounded-xl overflow-hidden bg-slate-900/90 border border-slate-200 max-h-56 flex items-center justify-center group">
             <img
-              src={value}
+              src={activeValue}
               alt="Uploaded Asset"
               className={`w-full object-contain max-h-52 rounded-lg transition-transform duration-300 ${
                 aspectRatio === 'logo' ? 'max-h-28 p-2' : 'max-h-52'
@@ -255,7 +262,7 @@ export function CloudinaryImageUploader({
                 <span>Replace</span>
               </button>
               <a
-                href={value}
+                href={activeValue}
                 target="_blank"
                 rel="noreferrer"
                 className="p-1.5 bg-white/90 text-slate-800 hover:text-slate-950 rounded-lg shadow-md hover:bg-white transition-colors"
@@ -286,7 +293,7 @@ export function CloudinaryImageUploader({
           {/* Quick URL and Actions Strip */}
           <div className="flex items-center justify-between text-[11px] pt-1">
             <div className="truncate max-w-[280px] sm:max-w-md font-mono text-slate-500 bg-slate-50 px-2 py-1 rounded-md border border-slate-200">
-              {value}
+              {activeValue}
             </div>
             <div className="flex items-center space-x-2 shrink-0">
               <button

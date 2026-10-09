@@ -193,7 +193,7 @@ export const VolunteerHeader = ({
                 <div className="space-y-1 text-xs">
                   <button
                     onClick={() => {
-                      onNavigateTab('profile');
+                      onNavigateTab?.('profile');
                       setIsProfileMenuOpen(false);
                     }}
                     className="w-full text-left p-2 hover:bg-slate-50 rounded-lg text-slate-700 flex items-center space-x-2 font-medium"
@@ -204,7 +204,7 @@ export const VolunteerHeader = ({
 
                   <button
                     onClick={() => {
-                      onNavigateTab('booth');
+                      onNavigateTab?.('booth');
                       setIsProfileMenuOpen(false);
                     }}
                     className="w-full text-left p-2 hover:bg-slate-50 rounded-lg text-slate-700 flex items-center space-x-2 font-medium"

@@ -67,8 +67,8 @@ export const VolunteerTasksTab = ({
       {/* Tasks Grid */}
       {filteredTasks.length === 0 ? (
         <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center space-y-2 text-slate-500 text-xs">
-          <p className="font-bold text-slate-700 text-sm">No tasks assigned to your booth/ward at this time</p>
-          <p>Action items will automatically appear here when published by your campaign coordinator or lead.</p>
+          <p className="font-bold text-slate-700 text-sm">No tasks currently assigned to you</p>
+          <p>Action items will automatically appear here when assigned directly to you by your campaign coordinator or lead.</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

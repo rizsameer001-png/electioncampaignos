@@ -57,7 +57,14 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
   const { currentUser } = useAuth();
 
   // Navigation State (Strict 8 items)
-  const [activeTab, setActiveTab] = useState(initialTab);
+  const [activeTab, setActiveTab] = useState(() => {
+    const savedTab = sessionStorage.getItem('volunteer_active_tab');
+    if (savedTab) {
+      sessionStorage.removeItem('volunteer_active_tab');
+      return savedTab;
+    }
+    return initialTab;
+  });
 
   useEffect(() => {
     if (initialTab) {
@@ -121,15 +128,28 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
     setProfile(updated);
   };
 
-  const handleUpdateTaskStatus = (taskId, status, extra) => {
-    const updated = updateTaskStatus(taskId, status, extra);
-    setTasks(updated);
+  const handleUpdateTaskStatus = async (taskId, status, extra) => {
+    try {
+      await updateTaskStatus(taskId, status, extra);
+      setTasks((prev) => (Array.isArray(prev) ? prev.map((t) => (t.id === taskId ? { ...t, status, ...(extra || {}) } : t)) : []));
+    } catch (err) {
+      console.error('Failed to update task status:', err);
+    }
   };
 
-  const handleSubmitSurvey = (surveyId, responseData) => {
-    const res = submitSurveyResponse(surveyId, responseData);
-    setSurveys(res.surveys);
-    setBooth(res.booth);
+  const handleSubmitSurvey = async (surveyId, responseData) => {
+    try {
+      const res = await submitSurveyResponse(surveyId, responseData);
+      if (res && res.success) {
+        await loadDashboardData();
+        return { success: true };
+      } else {
+        throw new Error(res?.error || 'Failed to submit survey');
+      }
+    } catch (err) {
+      console.error('Failed to submit survey:', err);
+      throw err;
+    }
   };
 
   const handleRecordActivity = (activityData) => {

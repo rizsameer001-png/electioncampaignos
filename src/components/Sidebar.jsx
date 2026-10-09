@@ -409,7 +409,12 @@ export const Sidebar = ({
   };
 
   const handleNavClick = (viewId) => {
-    setActiveView(viewId);
+    if (viewId === 'volunteer-booth' && (role || '').toLowerCase() === 'volunteer') {
+      sessionStorage.setItem('volunteer_active_tab', 'booth');
+      setActiveView('volunteer-dashboard');
+    } else {
+      setActiveView(viewId);
+    }
     if (closeMobileMenu) closeMobileMenu();
   };
 

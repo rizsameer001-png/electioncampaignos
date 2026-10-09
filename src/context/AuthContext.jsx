@@ -363,7 +363,7 @@ export const AuthProvider = ({ children }) => {
     } catch (_) {}
   }, [currentUser]);
 
-  const role = currentUser ? currentUser.role : 'public';
+  const role = currentUser && currentUser.role ? currentUser.role.toLowerCase() : 'public';
 
   const [auditLogs, setAuditLogs] = useState(() => {
     const saved = localStorage.getItem('campaign_os_audit_logs');

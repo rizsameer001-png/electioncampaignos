@@ -1127,25 +1127,26 @@ function MainApp() {
       case 'volunteer_dashboard':
         return <VolunteerDashboardRoot initialTab="overview" />;
       case 'volunteer-tasks':
-        return role === 'volunteer' ? <VolunteerDashboardRoot initialTab="tasks" /> : <CampaignTaskManagementModule />;
+        return ((role || '').toLowerCase() === 'volunteer') ? <VolunteerDashboardRoot initialTab="tasks" /> : <CampaignTaskManagementModule />;
       case 'volunteer-surveys':
       case 'surveys':
-        return role === 'volunteer' ? <VolunteerDashboardRoot initialTab="surveys" /> : <CandidateDashboard setActiveView={setActiveView} />;
+        return ((role || '').toLowerCase() === 'volunteer') ? <VolunteerDashboardRoot initialTab="surveys" /> : <CandidateDashboard setActiveView={setActiveView} />;
       case 'volunteer-events':
       case 'events':
-        return role === 'volunteer' ? <VolunteerDashboardRoot initialTab="events" /> : <CandidateDashboard setActiveView={setActiveView} />;
+        return ((role || '').toLowerCase() === 'volunteer') ? <VolunteerDashboardRoot initialTab="events" /> : <CandidateDashboard setActiveView={setActiveView} />;
       case 'volunteer-booth':
       case 'my-booth':
-        return role === 'volunteer' ? <VolunteerDashboardRoot initialTab="booth" /> : <ConstituencyIntelView />;
+      case 'booth':
+        return ((role || '').toLowerCase() === 'volunteer') ? <VolunteerDashboardRoot initialTab="booth" /> : <ConstituencyIntelView />;
       case 'volunteer-activity':
       case 'field-activity':
-        return role === 'volunteer' ? <VolunteerDashboardRoot initialTab="activity" /> : <FieldTelemetryDashboard />;
+        return ((role || '').toLowerCase() === 'volunteer') ? <VolunteerDashboardRoot initialTab="activity" /> : <FieldTelemetryDashboard />;
       case 'volunteer-reports':
       case 'reports':
-        return role === 'volunteer' ? <VolunteerDashboardRoot initialTab="reports" /> : <AnalyticsView />;
+        return ((role || '').toLowerCase() === 'volunteer') ? <VolunteerDashboardRoot initialTab="reports" /> : <AnalyticsView />;
       case 'volunteer-profile':
       case 'profile':
-        return role === 'volunteer' ? <VolunteerDashboardRoot initialTab="profile" /> : <SettingsView />;
+        return ((role || '').toLowerCase() === 'volunteer') ? <VolunteerDashboardRoot initialTab="profile" /> : <SettingsView />;
       case 'campaign-admin':
       case 'campaign_admin':
       case 'campaign-admin-dashboard':

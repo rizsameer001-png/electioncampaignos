@@ -137,20 +137,21 @@ export const AuthContainer = ({ children, activeView, setActiveView }) => {
 
   // Check if a view is allowed based on static role views and dynamic access matrix
   const isViewPermitted = (viewId) => {
-    if (role === 'super_admin') return true;
+    const normRole = (role || 'public').toLowerCase();
+    if (normRole === 'super_admin') return true;
     if (viewId === 'dashboard') return true;
     if (viewId === 'user-manual' || viewId === 'manual' || viewId === 'guide' || viewId === 'documentation') {
       return isUserManualAllowed;
     }
-    if (viewId === 'public-landing' && role === 'public') return true;
+    if (viewId === 'public-landing' && normRole === 'public') return true;
 
-    const allowed = ROLE_PERMISSIONS[role] || ROLE_PERMISSIONS.public;
+    const allowed = ROLE_PERMISSIONS[normRole] || ROLE_PERMISSIONS.public;
     if (!allowed.includes(viewId)) return false;
 
     // Specific mapped permission
     const permResolver = VIEW_PERMISSION_MAP[viewId];
     if (permResolver) {
-      const requiredPerm = typeof permResolver === 'function' ? permResolver(role) : permResolver;
+      const requiredPerm = typeof permResolver === 'function' ? permResolver(normRole) : permResolver;
       if (requiredPerm) {
         return hasPermission(requiredPerm);
       }
@@ -168,7 +169,7 @@ export const AuthContainer = ({ children, activeView, setActiveView }) => {
     if (currentUser && currentUser.role && currentUser.role !== 'public') {
       const storedView = sessionStorage.getItem('campaign_os_active_view');
       if (!storedView || storedView === 'public-landing') {
-        const target = DEFAULT_ROLE_VIEWS[currentUser.role] || 'dashboard';
+        const target = DEFAULT_ROLE_VIEWS[(currentUser.role || '').toLowerCase()] || 'dashboard';
         setActiveView(target);
       }
     }

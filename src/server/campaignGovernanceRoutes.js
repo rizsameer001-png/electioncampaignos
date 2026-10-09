@@ -2784,12 +2784,20 @@ export function registerCampaignGovernanceRoutes(app, pool) {
   // 2. SCOPED TEAMS & TASKS (CANDIDATE TASK COMMAND & REVIEW CENTER)
   // ==========================================================================
 
-  // GET /api/campaign-managers/scoped-tasks, /api/candidate/tasks, and /api/tasks
-  app.get(['/api/campaign-managers/scoped-tasks', '/api/candidate/tasks', '/api/tasks'], requireAuth, async (req, res) => {
+  // GET /api/campaign-managers/scoped-tasks and /api/candidate/tasks
+  app.get(['/api/campaign-managers/scoped-tasks', '/api/candidate/tasks'], requireAuth, async (req, res) => {
     try {
       const { assignmentId, managerId, candidateId, campaignId, status, priority } = req.query;
       const user = req.user;
       const isSuper = isSuperAdmin(user);
+
+      if (user.role === 'volunteer') {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Volunteers cannot access managerial scoped tasks overview.',
+          code: 'FORBIDDEN_VOLUNTEER_ACCESS'
+        });
+      }
 
       // Multi-tenant check
       if (!isSuper && user.role === 'candidate') {
