@@ -243,6 +243,62 @@ async function runMigrationAndSeed() {
     `);
     console.log('✅ Created/Verified import_batches table');
 
+    // J. Elections Master, Polling Phases & Campaign Roadmap Events
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS elections (
+        id VARCHAR(100) PRIMARY KEY,
+        title VARCHAR(255) NOT NULL,
+        election_type_id VARCHAR(100),
+        election_year INTEGER NOT NULL,
+        state_id INTEGER REFERENCES electoral_states(id) ON DELETE SET NULL,
+        total_seats INTEGER DEFAULT 0,
+        status VARCHAR(50) DEFAULT 'UNDER_PREPARATION',
+        nomination_start_date DATE,
+        nomination_end_date DATE,
+        scrutiny_date DATE,
+        withdrawal_end_date DATE,
+        polling_start_date DATE,
+        polling_end_date DATE,
+        counting_date DATE,
+        result_declaration_date DATE,
+        code_of_conduct_date DATE,
+        description TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS polling_phases (
+        id SERIAL PRIMARY KEY,
+        election_id VARCHAR(100) REFERENCES elections(id) ON DELETE CASCADE,
+        phase_number INTEGER NOT NULL,
+        phase_name VARCHAR(150),
+        poll_date DATE,
+        state_id INTEGER REFERENCES electoral_states(id) ON DELETE SET NULL,
+        assigned_acs JSONB DEFAULT '[]'::jsonb,
+        assigned_pcs JSONB DEFAULT '[]'::jsonb,
+        total_booths INTEGER DEFAULT 0,
+        total_voters BIGINT DEFAULT 0,
+        status VARCHAR(50) DEFAULT 'SCHEDULED',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS campaign_roadmap_events (
+        id SERIAL PRIMARY KEY,
+        election_id VARCHAR(100) REFERENCES elections(id) ON DELETE CASCADE,
+        title VARCHAR(255) NOT NULL,
+        event_type VARCHAR(100) DEFAULT 'Milestone',
+        event_date DATE,
+        event_time TIME,
+        state_id INTEGER REFERENCES electoral_states(id) ON DELETE SET NULL,
+        pc_id INTEGER REFERENCES electoral_pcs(id) ON DELETE SET NULL,
+        ac_id INTEGER REFERENCES electoral_acs(id) ON DELETE SET NULL,
+        description TEXT,
+        status VARCHAR(50) DEFAULT 'UPCOMING',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+      );
+    `);
+    console.log('✅ Created/Verified elections, polling_phases, and campaign_roadmap_events tables');
+
     // =========================================================================
     // 3. SEED MASTER ELECTORAL DATA (National, States, PCs, ACs, Wards, Booths)
     // =========================================================================

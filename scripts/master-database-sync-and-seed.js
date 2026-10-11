@@ -829,6 +829,25 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
 
+      CREATE TABLE IF NOT EXISTS cms_services (
+        id VARCHAR(100) PRIMARY KEY,
+        category VARCHAR(100) DEFAULT 'strategy',
+        category_label VARCHAR(150) DEFAULT 'Campaign Strategy',
+        title VARCHAR(500) NOT NULL,
+        slug VARCHAR(500) UNIQUE NOT NULL,
+        icon_name VARCHAR(100) DEFAULT 'BarChart3',
+        description TEXT,
+        detailed_description TEXT,
+        pricing VARCHAR(255) DEFAULT '₹ 1,00,000 / Campaign',
+        features JSONB DEFAULT '[]'::jsonb,
+        image_url TEXT,
+        display_order INTEGER DEFAULT 1,
+        is_published BOOLEAN DEFAULT true,
+        cta_text VARCHAR(100) DEFAULT 'Request Service',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
       CREATE TABLE IF NOT EXISTS contact_messages (
         id VARCHAR(100) PRIMARY KEY,
         name VARCHAR(255) NOT NULL,
@@ -1363,6 +1382,58 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
         approved_by INTEGER,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
         completed_at TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS elections (
+        id VARCHAR(100) PRIMARY KEY,
+        title VARCHAR(255) NOT NULL,
+        election_type_id VARCHAR(100),
+        election_year INTEGER NOT NULL,
+        state_id INTEGER REFERENCES electoral_states(id) ON DELETE SET NULL,
+        total_seats INTEGER DEFAULT 0,
+        status VARCHAR(50) DEFAULT 'UNDER_PREPARATION',
+        nomination_start_date DATE,
+        nomination_end_date DATE,
+        scrutiny_date DATE,
+        withdrawal_end_date DATE,
+        polling_start_date DATE,
+        polling_end_date DATE,
+        counting_date DATE,
+        result_declaration_date DATE,
+        code_of_conduct_date DATE,
+        description TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS polling_phases (
+        id SERIAL PRIMARY KEY,
+        election_id VARCHAR(100) REFERENCES elections(id) ON DELETE CASCADE,
+        phase_number INTEGER NOT NULL,
+        phase_name VARCHAR(150),
+        poll_date DATE,
+        state_id INTEGER REFERENCES electoral_states(id) ON DELETE SET NULL,
+        assigned_acs JSONB DEFAULT '[]'::jsonb,
+        assigned_pcs JSONB DEFAULT '[]'::jsonb,
+        total_booths INTEGER DEFAULT 0,
+        total_voters BIGINT DEFAULT 0,
+        status VARCHAR(50) DEFAULT 'SCHEDULED',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS campaign_roadmap_events (
+        id SERIAL PRIMARY KEY,
+        election_id VARCHAR(100) REFERENCES elections(id) ON DELETE CASCADE,
+        title VARCHAR(255) NOT NULL,
+        event_type VARCHAR(100) DEFAULT 'Milestone',
+        event_date DATE,
+        event_time TIME,
+        state_id INTEGER REFERENCES electoral_states(id) ON DELETE SET NULL,
+        pc_id INTEGER REFERENCES electoral_pcs(id) ON DELETE SET NULL,
+        ac_id INTEGER REFERENCES electoral_acs(id) ON DELETE SET NULL,
+        description TEXT,
+        status VARCHAR(50) DEFAULT 'UPCOMING',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
       );
     `);
 
@@ -2017,6 +2088,65 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
           ('story-2', 'seq-municipal', 'Municipal', 'Independent Candidate', 'Gorakhpur Urban Municipal Ward 14', 'Used citizen grievance tracking and hyper-local sanitation issue campaigns to defeat 2-term incumbent candidate.', '62,000', '48,500', 'Won by 3,840 Margin (First Time Victory)', 2, true),
           ('story-3', 'seq-lok-sabha', 'Lok Sabha', 'National Coalition', 'Lucknow Parliamentary Constituency 2024', 'Executed multi-channel digital canvassing and real-time war room telemetry across 2,100 booths to secure decisive victory.', '1,950,000', '1,420,000', 'Won by 142,500 Margin (+18% Turnout)', 3, true),
           ('story-4', 'seq-panchayat', 'Panchayat', 'Jan Shakti Front', 'Lucknow Central Ward 22 Panchayat', 'Offline volunteer sync ensured zero voter drop-offs despite poor network connectivity in outer rural wards.', '18,500', '15,200', 'Won by 1,240 Margin', 4, true)
+        ON CONFLICT DO NOTHING;
+      `);
+    }
+
+    // 11c. Seed CMS Services if empty
+    const serviceCount = await client.query('SELECT COUNT(*) FROM cms_services;');
+    if (parseInt(serviceCount.rows[0].count, 10) === 0) {
+      console.log('🌱 Seeding CMS Services table...');
+      await client.query(`
+        INSERT INTO cms_services (id, category, category_label, title, slug, icon_name, description, detailed_description, pricing, features, image_url, display_order, is_published, cta_text)
+        VALUES
+        (
+          'srv-1',
+          'strategy',
+          'Campaign Strategy',
+          'Booth-Level Micro-Targeting & Swing Analysis',
+          'booth-level-micro-targeting',
+          'BarChart3',
+          'Granular demographic segmentation and swing voter identification across every polling booth in your constituency.',
+          'Comprehensive data modeling combining past election results, caste/community demographics, literacy rates, and economic indicators to pinpoint swing booths where targeted outreach can secure victory.',
+          '₹ 1,50,000 / Campaign',
+          '["Booth-by-booth victory margins", "Demographic profiling", "Swing voter identification", "Real-time coverage tracking"]'::jsonb,
+          'https://images.unsplash.com/photo-1551836022-d5d88e9218df?auto=format&fit=crop&w=600&q=80',
+          1,
+          true,
+          'Request Strategy'
+        ),
+        (
+          'srv-2',
+          'digital',
+          'Digital War Room',
+          'Real-Time War Room & Volunteer Telemetry',
+          'real-time-war-room',
+          'Radio',
+          'Centralized command center for live volunteer GPS tracking, task assignment, and daily mobilization updates.',
+          'Coordinate thousands of grassroots volunteers with real-time check-ins, geotagged attendance, emergency alert dispatch, and automated daily progress reports for campaign leadership.',
+          '₹ 1,00,000 / Campaign',
+          '["Live GPS volunteer tracking", "Task assignment & verification", "Emergency dispatch alerts", "Daily mobilization telemetry"]'::jsonb,
+          'https://images.unsplash.com/photo-1531403009284-440f080d1e12?auto=format&fit=crop&w=600&q=80',
+          2,
+          true,
+          'Deploy War Room'
+        ),
+        (
+          'srv-3',
+          'ai',
+          'AI Intelligence',
+          'AI Rally Speech & Sentiment Generator',
+          'ai-rally-speech-generator',
+          'Sparkles',
+          'Instantly generate culturally resonant rally speeches, manifestos, and social media talking points in local languages.',
+          'Powered by advanced AI models fine-tuned on regional political rhetoric, draft compelling speeches tailored to specific constituency issues, caste dynamics, and local grievances within seconds.',
+          '₹ 75,000 / Campaign',
+          '["Multi-lingual speech generation", "Local issue synthesis", "Social media talking points", "Manifesto drafting assistant"]'::jsonb,
+          'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=600&q=80',
+          3,
+          true,
+          'Generate Speeches'
+        )
         ON CONFLICT DO NOTHING;
       `);
     }
