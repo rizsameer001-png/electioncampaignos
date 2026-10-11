@@ -13163,19 +13163,23 @@ Respond strictly in JSON matching:
       } else {
         const ebRes = await pool.query(`
           SELECT eb.id, eb.booth_code, eb.booth_number, eb.name, eb.building_name, eb.total_voters,
-                 ac.name as ac_name, w.name as ward_name,
+                 eb.ac_id, ac.name as ac_name, ac.ac_code, ac.ac_number, w.name as ward_name,
                  count(v.id)::int as assigned_volunteers_count
           FROM electoral_booths eb
           LEFT JOIN electoral_acs ac ON eb.ac_id = ac.id
           LEFT JOIN electoral_wards w ON eb.ward_id = w.id
           LEFT JOIN volunteers v ON (v.assigned_booth_id = eb.booth_code OR v.assigned_booth ILIKE '%' || eb.name || '%')
-          GROUP BY eb.id, eb.booth_code, eb.booth_number, eb.name, eb.building_name, eb.total_voters, ac.name, w.name
+          GROUP BY eb.id, eb.booth_code, eb.booth_number, eb.name, eb.building_name, eb.total_voters, eb.ac_id, ac.name, ac.ac_code, ac.ac_number, w.name
           ORDER BY eb.booth_number ASC;
         `);
         mapped = (ebRes.rows || []).map(r => ({
           boothCode: r.booth_code || `BTH-${r.booth_number}`,
           boothName: r.name || `Booth #${r.booth_number}`,
-          ward: r.ward_name || r.ac_name || '',
+          ward: r.ward_name || '',
+          acName: r.ac_name || '',
+          constituencyName: r.ac_name || '',
+          acId: r.ac_id ? String(r.ac_id) : '',
+          constituencyId: r.ac_id ? String(r.ac_id) : '',
           voterCount: r.total_voters || 0,
           isCritical: false,
           criticalReason: '',
@@ -13188,7 +13192,14 @@ Respond strictly in JSON matching:
 
       // Candidate / Manager Constituency Filter
       if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager')) {
-        mapped = mapped.filter(b => isOwnConstituency(user, b.ward) || isOwnConstituency(user, b.boothName));
+        mapped = mapped.filter(b => 
+          isOwnConstituency(user, b.acName) ||
+          isOwnConstituency(user, b.constituencyName) ||
+          isOwnConstituency(user, b.acId) ||
+          isOwnConstituency(user, b.constituencyId) ||
+          isOwnConstituency(user, b.ward) ||
+          isOwnConstituency(user, b.boothName)
+        );
       }
 
       return res.json({ success: true, count: mapped.length, data: mapped });

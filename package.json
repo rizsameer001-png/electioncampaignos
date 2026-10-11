@@ -16,6 +16,7 @@
     "db:seed:users": "node scripts/seed-users.js",
     "db:migrate": "node scripts/sync-constituency-schema.js",
     "db:push": "node scripts/sync-constituency-schema.js",
+    "db:electoral": "node scripts/migrate-and-seed-electoral-hub.js",
     "prisma:generate": "prisma generate",
     "prisma:push": "prisma db push",
     "prisma:seed": "node prisma/seed.js"
@@ -48,6 +49,8 @@
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
+    "@rollup/rollup-win32-x64-msvc": "^4.64.5",
+    "@tailwindcss/oxide-win32-x64-msvc": "^4.3.3",
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/nodemailer": "^8.0.1",
@@ -55,6 +58,7 @@
     "autoprefixer": "^10.4.21",
     "drizzle-kit": "^0.31.10",
     "esbuild": "^0.25.0",
+    "lightningcss-win32-x64-msvc": "^1.33.0",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "~5.8.2",

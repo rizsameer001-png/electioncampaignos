@@ -2840,9 +2840,9 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       const params = [];
 
       if (!isSuper && user.role === 'candidate') {
-        const myCandId = user.candidateId || user.id;
+        const myCandId = candidateId || user.candidateId || user.id;
         params.push(myCandId);
-        sql += ` AND (candidate_id = $${params.length} OR assignment_id IN (SELECT id FROM campaign_manager_assignments WHERE candidate_id = $${params.length}))`;
+        sql += ` AND (candidate_id = $${params.length} OR candidate_id = (SELECT id FROM candidates WHERE id = $${params.length} OR user_id = $${params.length} OR candidate_code = $${params.length} LIMIT 1) OR assignment_id IN (SELECT id FROM campaign_manager_assignments WHERE candidate_id = $${params.length}))`;
       } else if (!isSuper && user.role === 'campaign_manager') {
         const myMgrId = user.userId || user.dbId;
         const myCandId = user.candidateId;
@@ -2947,6 +2947,27 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         });
       }
 
+      // Deduplicate tasks by candidateId, managerId, and title (keeping latest updated/created)
+      const uniqueMap = new Map();
+      formatted.forEach(t => {
+        const candidateKey = t.candidateId || '';
+        const managerKey = t.managerId || '';
+        const titleKey = (t.title || '').trim().toLowerCase();
+        const dedupeKey = `${candidateKey}|${managerKey}|${titleKey}`;
+
+        if (!uniqueMap.has(dedupeKey)) {
+          uniqueMap.set(dedupeKey, t);
+        } else {
+          const existing = uniqueMap.get(dedupeKey);
+          const existingTime = new Date(existing.updatedAt || existing.createdAt || 0).getTime();
+          const currentTime = new Date(t.updatedAt || t.createdAt || 0).getTime();
+          if (currentTime > existingTime) {
+            uniqueMap.set(dedupeKey, t);
+          }
+        }
+      });
+      formatted = Array.from(uniqueMap.values());
+
       res.json({ success: true, count: formatted.length, data: formatted });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
@@ -3032,7 +3053,12 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         return res.status(400).json({ success: false, error: 'Task title is required' });
       }
 
-      const taskId = id || `tsk-${Date.now()}`;
+      // Idempotency check: if a task with the same candidate, manager, and title already exists, reuse its ID
+      let existingTaskRes = await safeQuery(
+        `SELECT id FROM scoped_tasks WHERE candidate_id = $1 AND (manager_id = $2 OR ($2 IS NULL AND manager_id IS NULL)) AND LOWER(TRIM(title)) = LOWER(TRIM($3)) LIMIT 1;`,
+        [finalCandId, targetManagerId || null, title]
+      );
+      const taskId = id || (existingTaskRes.rows?.[0]?.id || `tsk-${Date.now()}`);
       const finalPriority = priority || 'High';
       const finalStatus = status || 'In Progress';
       const finalProgress = progressPct !== undefined ? progressPct : (progressPercent !== undefined ? progressPercent : 0);
@@ -3123,6 +3149,30 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           instructions || ''
         ]
       );
+
+      // Synchronize to tasks table for unified operational task visibility
+      try {
+        await safeQuery(
+          `INSERT INTO tasks (
+             task_code, candidate_id, campaign_id_str, title, description,
+             assigned_to, priority, status, due_date, instructions, created_at, updated_at
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+           ON CONFLICT DO NOTHING;`,
+          [
+            taskId,
+            finalCandId,
+            campaignId || (taskRecord.campaignId || null),
+            title,
+            description || '',
+            resolvedManagerName || 'Campaign Manager',
+            finalPriority.toLowerCase(),
+            finalStatus.toLowerCase().replace(/\s+/g, '_'),
+            dueDate ? new Date(dueDate) : null,
+            instructions || ''
+          ]
+        );
+      } catch (_) {}
 
       // Audit Log for Task Creation / Assignment
       const auditPayload = {

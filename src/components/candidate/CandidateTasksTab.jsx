@@ -64,24 +64,35 @@ export const CandidateTasksTab = ({
   const [reviewFeedback, setReviewFeedback] = useState('');
   const [reviewError, setReviewError] = useState('');
 
+  // Normalized Status Helpers to match PostgreSQL and client-side status formats
+  const normalizeTaskStatus = (status) => String(status || '').toLowerCase().trim().replace(/[\s_-]+/g, '');
+  const isCompletedStatus = (status) => {
+    const s = normalizeTaskStatus(status);
+    return s === 'completed' || s === 'approved';
+  };
+  const isInReviewStatus = (status) => {
+    const s = normalizeTaskStatus(status);
+    return s === 'submittedforreview' || s === 'inreview' || s === 'submitted';
+  };
+  const isInProgressStatus = (status) => {
+    const s = normalizeTaskStatus(status);
+    return s === 'inprogress' || s === 'assigned' || s === 'pending' || s === 'correctionrequired';
+  };
+  const isOverdueStatus = (t) => {
+    const s = normalizeTaskStatus(t.status);
+    if (s === 'overdue') return true;
+    if (t.dueDate && new Date(t.dueDate) < new Date() && !isCompletedStatus(t.status)) return true;
+    return false;
+  };
+
   // Real-time calculated KPI Summary
   const stats = useMemo(() => {
     const total = cmTasks.length;
-    const completed = cmTasks.filter(
-      (t) => t.status === 'Completed' || t.status === 'Approved'
-    ).length;
-    const inReview = cmTasks.filter(
-      (t) => t.status === 'Submitted for Review' || t.status === 'In Review' || t.status === 'Submitted'
-    ).length;
-    const inProgress = cmTasks.filter(
-      (t) => t.status === 'In Progress' || t.status === 'Assigned' || t.status === 'Pending'
-    ).length;
-    const overdue = cmTasks.filter(
-      (t) => t.status === 'Overdue' || (t.dueDate && new Date(t.dueDate) < new Date() && t.status !== 'Completed' && t.status !== 'Approved')
-    ).length;
-    const correctionRequired = cmTasks.filter(
-      (t) => t.status === 'Correction Required'
-    ).length;
+    const completed = cmTasks.filter((t) => isCompletedStatus(t.status)).length;
+    const inReview = cmTasks.filter((t) => isInReviewStatus(t.status)).length;
+    const inProgress = cmTasks.filter((t) => isInProgressStatus(t.status)).length;
+    const overdue = cmTasks.filter((t) => isOverdueStatus(t)).length;
+    const correctionRequired = cmTasks.filter((t) => normalizeTaskStatus(t.status) === 'correctionrequired').length;
     const completionRate = total > 0 ? Math.round((completed / total) * 100) : 0;
 
     return {
@@ -133,10 +144,10 @@ export const CandidateTasksTab = ({
       }
 
       map[mId].totalTasks++;
-      const isComp = t.status === 'Completed' || t.status === 'Approved';
-      const isRev = t.status === 'Submitted for Review' || t.status === 'In Review';
-      const isProg = t.status === 'In Progress' || t.status === 'Assigned' || t.status === 'Correction Required';
-      const isOvd = t.status === 'Overdue' || (t.dueDate && new Date(t.dueDate) < new Date() && !isComp);
+      const isComp = isCompletedStatus(t.status);
+      const isRev = isInReviewStatus(t.status);
+      const isProg = isInProgressStatus(t.status);
+      const isOvd = isOverdueStatus(t);
 
       if (isComp) map[mId].completed++;
       if (isRev) map[mId].inReview++;
@@ -228,13 +239,13 @@ export const CandidateTasksTab = ({
       // 4 Primary Bucket filtering
       let matchBucket = true;
       if (activeBucket === 'in_review') {
-        matchBucket = t.status === 'Submitted for Review' || t.status === 'In Review' || t.status === 'Submitted';
+        matchBucket = isInReviewStatus(t.status);
       } else if (activeBucket === 'in_progress') {
-        matchBucket = t.status === 'In Progress' || t.status === 'Assigned' || t.status === 'Correction Required' || t.status === 'Pending';
+        matchBucket = isInProgressStatus(t.status);
       } else if (activeBucket === 'overdue') {
-        matchBucket = t.status === 'Overdue' || (t.dueDate && new Date(t.dueDate) < new Date() && t.status !== 'Completed' && t.status !== 'Approved');
+        matchBucket = isOverdueStatus(t);
       } else if (activeBucket === 'completed') {
-        matchBucket = t.status === 'Completed' || t.status === 'Approved';
+        matchBucket = isCompletedStatus(t.status);
       }
 
       return matchSearch && matchPriority && matchManager && matchBucket;

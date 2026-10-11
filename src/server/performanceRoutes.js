@@ -307,33 +307,33 @@ export function setupPerformanceRoutes(app, pool) {
         activityRes,
         mgrRes
       ] = await Promise.all([
-        // 1. Tasks
+        // 1. Tasks (Lifetime cumulative task counts)
         safeQuery(`
           SELECT 
             COUNT(*) as total,
             COUNT(CASE WHEN status IN ('completed', 'approved', 'Completed', 'Approved') THEN 1 END) as completed,
             COUNT(CASE WHEN ((deadline::text IS NOT NULL AND deadline::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND deadline::timestamptz < CURRENT_TIMESTAMP) OR (due_date::text IS NOT NULL AND due_date::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND due_date::timestamptz < CURRENT_TIMESTAMP)) AND status NOT IN ('completed', 'approved', 'Completed', 'Approved') THEN 1 END) as overdue
           FROM tasks
-          WHERE candidate_id = ANY($1::text[]) ${dateSql}
+          WHERE candidate_id = ANY($1::text[])
         `, queryParams),
 
-        // 2. Scoped Team Members
+        // 2. Scoped Team Members (Lifetime cumulative roster)
         safeQuery(`
           SELECT 
             COUNT(*) as total,
             COUNT(CASE WHEN status = 'Active' THEN 1 END) as active
           FROM scoped_team_members
-          WHERE candidate_id = ANY($1::text[]) ${dateSql} ${zClause}
+          WHERE candidate_id = ANY($1::text[]) ${zClause}
         `, queryParams),
 
-        // 3. Attendance Checkins
+        // 3. Attendance Checkins (Activity in selected window)
         safeQuery(`
           SELECT COUNT(*) as total_checkins
           FROM attendance
           WHERE candidate_id = ANY($1::text[]) ${dateSql.replace(/created_at/g, 'check_in_at')}
         `, queryParams),
 
-        // 4. Volunteers
+        // 4. Volunteers (Lifetime cumulative registrations with windowed additions)
         safeQuery(`
           SELECT 
             COUNT(*) as total_registered,
@@ -342,10 +342,10 @@ export function setupPerformanceRoutes(app, pool) {
             COUNT(CASE WHEN COALESCE(is_active, true) = true OR status ILIKE 'active%' THEN 1 END) as active_count,
             COUNT(CASE WHEN COALESCE(is_verified, true) = true OR kyc_status = 'verified' OR status ILIKE 'approved%' OR status ILIKE 'verified%' THEN 1 END) as verified_count
           FROM volunteers
-          WHERE candidate_id = ANY($1::text[]) AND (is_deleted = false OR is_deleted IS NULL) ${dateSql} ${zClause}
+          WHERE candidate_id = ANY($1::text[]) AND (is_deleted = false OR is_deleted IS NULL) ${zClause}
         `, queryParams),
 
-        // 5. Volunteer Telemetries (Doors knocked, voters surveyed, distances)
+        // 5. Volunteer Telemetries (Doors knocked, voters surveyed, distances in selected window)
         safeQuery(`
           SELECT 
             COUNT(DISTINCT vt.id) as total_telemetries,
@@ -361,7 +361,7 @@ export function setupPerformanceRoutes(app, pool) {
           WHERE (vt.candidate_id = ANY($1::text[]) OR v.candidate_id = ANY($1::text[])) ${dateSql.replace(/created_at/g, 'vt.created_at')} ${vtZClause}
         `, queryParams),
 
-        // 6. Campaign Activities / Events
+        // 6. Campaign Activities / Events (Activity in selected window)
         safeQuery(`
           SELECT 
             COUNT(*) as total_events,
@@ -373,13 +373,13 @@ export function setupPerformanceRoutes(app, pool) {
           WHERE candidate_id = ANY($1::text[]) ${dateSql} ${actZClause}
         `, queryParams),
 
-        // 7. Campaign Managers
+        // 7. Campaign Managers (Lifetime cumulative assignments)
         safeQuery(`
           SELECT 
             COUNT(DISTINCT manager_id) as total_managers,
             COUNT(DISTINCT CASE WHEN COALESCE(is_active, true) = true THEN manager_id END) as active_managers
           FROM campaign_manager_assignments
-          WHERE candidate_id = ANY($1::text[]) ${dateSql}
+          WHERE candidate_id = ANY($1::text[])
         `, queryParams)
       ]);
 

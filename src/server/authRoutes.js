@@ -401,7 +401,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       if (user.role === 'candidate') {
         try {
           const candCheck = await pool.query(
-            `SELECT id, candidate_code, user_id, approval_status, profile_status FROM candidates 
+            `SELECT id, candidate_code, user_id, candidate_name, campaign_id, constituency_name, constituency_id, approval_status, profile_status FROM candidates 
              WHERE user_id = $1 OR candidate_code = $1 OR user_id = $2 OR candidate_code = $2 OR CAST(id AS TEXT) = $1 OR CAST(id AS TEXT) = $2
              LIMIT 1;`,
             [user.user_code || String(user.id), String(user.id)]
@@ -631,10 +631,11 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       let volunteerDesignation = null;
 
       if (user.role === 'candidate') {
-        candidateId = user.cand_profile_id || (user.assigned_candidate_id && user.assigned_candidate_id !== 'none' && user.assigned_candidate_id !== 'self' ? user.assigned_candidate_id : userId);
-        candidateName = user.cand_profile_name || user.name;
-        constituencyName = user.cand_constituency_name || user.constituency_name || 'Constituency HQ';
-        constituencyId = user.cand_constituency_id || constituencyId;
+        // Resolve canonical candidate ID through authoritative candidate records
+        candidateId = candRecord?.id || candRecord?.candidate_code || (user.user_code && user.user_code !== 'self' ? user.user_code : null) || user.cand_profile_id || (user.assigned_candidate_id && user.assigned_candidate_id !== 'none' && user.assigned_candidate_id !== 'self' ? user.assigned_candidate_id : userId);
+        candidateName = candRecord?.candidate_name || user.cand_profile_name || user.name;
+        constituencyName = candRecord?.constituency_name || user.cand_constituency_name || user.constituency_name || 'Constituency HQ';
+        constituencyId = candRecord?.constituency_id ? String(candRecord.constituency_id) : (user.cand_constituency_id ? String(user.cand_constituency_id) : constituencyId);
       } else if (user.role === 'volunteer') {
         try {
           const vScoped = await pool.query(
@@ -650,7 +651,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
           const sRow = vScoped.rows[0] || {};
           const vRow = vRec.rows[0] || {};
 
-          candidateId = user.assigned_candidate_id || sRow.candidate_id || vRow.candidate_id || null;
+          candidateId = (user.assigned_candidate_id && user.assigned_candidate_id !== 'none' && user.assigned_candidate_id !== 'self') ? user.assigned_candidate_id : (sRow.candidate_id || vRow.candidate_id || null);
           candidateName = user.assigned_candidate_name || sRow.candidate_name || vRow.candidate_name || null;
           assignedWard = sRow.ward || vRow.ward || (sRow.assigned_scope?.split('•')?.[0]?.trim()) || user.constituency_name || null;
           assignedBooth = sRow.assigned_booth || vRow.assigned_booth || (sRow.assigned_scope?.split('•')?.[1]?.trim()) || null;
@@ -662,7 +663,25 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         candidateName = user.assigned_candidate_name || null;
       }
 
-      const campaignId = candidateId ? `camp-${candidateId}` : null;
+      // Resolve campaignId strictly from verified existing campaign association
+      let campaignId = null;
+      if (candidateId) {
+        if (candRecord?.campaign_id) {
+          campaignId = candRecord.campaign_id;
+        } else {
+          try {
+            const campRes = await pool.query(
+              `SELECT id, campaign_code FROM campaigns 
+               WHERE candidate_id = $1 OR campaign_code = $1 OR CAST(id AS TEXT) = $1
+               LIMIT 1;`,
+              [candidateId]
+            );
+            if (campRes.rows && campRes.rows[0]) {
+              campaignId = campRes.rows[0].campaign_code || String(campRes.rows[0].id);
+            }
+          } catch (_) {}
+        }
+      }
 
       // 6. Record login history and update timestamp in PostgreSQL
       const loginEntry = {
@@ -822,6 +841,20 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
               party: dbUser.party_affiliation || dbUser.party,
               constituency_name: dbUser.cand_constituency_name || dbUser.constituency_name
             }, pool);
+            try {
+              const candCheck = await pool.query(
+                `SELECT id, candidate_code, candidate_name, campaign_id, constituency_name, constituency_id FROM candidates 
+                 WHERE user_id = $1 OR candidate_code = $1 OR user_id = $2 OR candidate_code = $2 OR CAST(id AS TEXT) = $1 OR CAST(id AS TEXT) = $2
+                 LIMIT 1;`,
+                [dbUser.user_code || String(dbUser.id), String(dbUser.id)]
+              );
+              if (candCheck.rows && candCheck.rows[0]) {
+                const cRow = candCheck.rows[0];
+                volunteerScope.candidateId = cRow.id || cRow.candidate_code || dbUser.user_code;
+                volunteerScope.candidateName = cRow.candidate_name || dbUser.name;
+                volunteerScope.campaignId = cRow.campaign_id || null;
+              }
+            } catch (_) {}
           }
         }
 
@@ -883,7 +916,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       state: dbUser ? dbUser.state : (user.state || 'Uttar Pradesh'),
       candidateId: volunteerScope.candidateId || user.candidateId,
       candidateName: volunteerScope.candidateName || user.candidateName || (dbUser?.role === 'candidate' ? dbUser.name : (dbUser?.assigned_candidate_name || user.candidateName)),
-      campaignId: user.campaignId,
+      campaignId: volunteerScope.campaignId || user.campaignId,
       permissions: user.permissions || [],
       aiTokensUsed: dbUser ? dbUser.ai_tokens_used : 0
     };
@@ -892,8 +925,8 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       success: true,
       user: safeUser,
       scope: {
-        candidateId: user.candidateId,
-        campaignId: user.campaignId,
+        candidateId: volunteerScope.candidateId || user.candidateId,
+        campaignId: volunteerScope.campaignId || user.campaignId,
         constituencyName: user.constituencyName,
         constituencyId: user.constituencyId,
         role: safeUser.role
