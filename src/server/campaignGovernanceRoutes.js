@@ -6529,7 +6529,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       // Resolve Candidate Info for field mapping
       let candidateName = user.name || 'Candidate Command';
       let constituencyId = 'CONST-MAIN';
-      let constituencyName = 'Varanasi Lok Sabha Constituency';
+      let constituencyName = null;
 
       const candInfoRes = await safeQuery(`
         SELECT name, constituency, constituency_id, parliamentary_constituency FROM candidates WHERE id = $1 LIMIT 1;

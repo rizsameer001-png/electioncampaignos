@@ -73,7 +73,15 @@ async function startServer() {
   const app = express();
   const PORT = 3000;
 
-  app.use(express.json({ limit: '100mb' }));
+  app.use(express.json({
+    limit: '100mb',
+    verify: (req, res, buf, encoding) => {
+      // Capture the exact raw byte buffer for Razorpay and other webhook verification
+      if (req.url && req.url.includes('/api/payments/razorpay/webhook')) {
+        req.rawBody = buf;
+      }
+    }
+  }));
   app.use(express.urlencoded({ limit: '100mb', extended: true }));
 
   // In-memory dispatch audit logs for Candidate Registration & Approval notifications
@@ -4489,36 +4497,8 @@ async function startServer() {
     };
   }
 
-  let donationLogs = [
-    {
-      id: 'DON_2026_001',
-      candidateSlug: 'vikramaditya-singh',
-      candidateName: 'Rajesh Kumar Sharma',
-      donorName: 'Amitabh V. Verma',
-      donorPhone: '+91 98765 43210',
-      donorPan: 'ABCDE1234F',
-      amount: 5000,
-      paymentMethod: 'UPI',
-      upiVpa: 'amitabh@okaxis',
-      txnId: 'UPI202688920192',
-      status: 'SUCCESS',
-      createdAt: new Date(Date.now() - 3600000 * 5).toISOString()
-    },
-    {
-      id: 'DON_2026_002',
-      candidateSlug: 'vikramaditya-singh',
-      candidateName: 'Rajesh Kumar Sharma',
-      donorName: 'Pooja Srivastava',
-      donorPhone: '+91 91234 56789',
-      donorPan: '',
-      amount: 1000,
-      paymentMethod: 'Razorpay',
-      upiVpa: '',
-      txnId: 'RZP_PAY_9823049823',
-      status: 'SUCCESS',
-      createdAt: new Date(Date.now() - 3600000 * 18).toISOString()
-    }
-  ];
+  // Authoritative in-memory transaction registry strictly initialized empty (No mock / demo / fake data)
+  let donationLogs = [];
 
   // GET Active Payment Gateway
   app.get('/api/payments/active-provider', async (req, res) => {
@@ -5299,9 +5279,208 @@ async function startServer() {
     }
   });
 
+    // ==========================================================================
+  // PHASE 4: RAZORPAY PAYMENT SIGNATURE VERIFICATION ENDPOINT
+  // ==========================================================================
+  app.post('/api/payments/razorpay/verify', async (req, res) => {
+    try {
+      const {
+        razorpay_order_id,
+        razorpay_payment_id,
+        razorpay_signature,
+        candidateId,
+        donorName,
+        donorEmail,
+        donorPhone,
+        volunteerId,
+        referralCode
+      } = req.body || {};
+
+      if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+        return res.status(400).json({
+          success: false,
+          error: "Missing required Razorpay verification parameters: order ID, payment ID, or signature."
+        });
+      }
+
+      const activePool = getDbPool();
+      let gatewayKeySecret = serverPaymentsConfig.gatewayKeySecret || "";
+      if (activePool) {
+        try {
+          const rzpRow = await getPaymentGatewayConfig(activePool, "Razorpay");
+          if (rzpRow && rzpRow.key_secret) {
+            gatewayKeySecret = rzpRow.key_secret;
+          }
+        } catch (gwErr) {
+          console.warn("[Razorpay Verify] Config warning:", gwErr.message);
+        }
+      }
+
+      if (!gatewayKeySecret) {
+        return res.status(503).json({
+          success: false,
+          error: "Payment gateway secret key is unconfigured on the server. Cannot authoritatively verify payment signature."
+        });
+      }
+
+      // Verify HMAC-SHA256 signature
+      const expectedSignature = crypto
+        .createHmac("sha256", gatewayKeySecret)
+        .update(String(razorpay_order_id) + "|" + String(razorpay_payment_id))
+        .digest("hex");
+
+      if (expectedSignature !== razorpay_signature) {
+        if (activePool) {
+          // Reject and update ONLY if not already captured/reconciled
+          await activePool.query(
+            "UPDATE payment_transactions SET status = 'FAILED', reconciliation_status = 'SIGNATURE_MISMATCH', updated_at = NOW() WHERE provider_order_id = $1 AND status NOT IN ('VERIFIED', 'CAPTURED');",
+            [razorpay_order_id]
+          ).catch(() => {});
+        }
+        return res.status(400).json({
+          success: false,
+          error: "Invalid Razorpay payment signature. Payment cannot be verified as authentic."
+        });
+      }
+
+      // Verify against existing transaction record in database
+      let existingTxn = null;
+      if (activePool) {
+        const findRes = await activePool.query(
+          "SELECT * FROM payment_transactions WHERE provider_order_id = $1 LIMIT 1;",
+          [razorpay_order_id]
+        );
+        existingTxn = findRes.rows[0] || null;
+      }
+
+      // Update payment_transactions in database to VERIFIED / RECONCILED with parameterized queries
+      let recordedTxn = null;
+      if (activePool) {
+        const updateRes = await activePool.query(
+          "UPDATE payment_transactions SET provider_payment_id = $1, status = 'VERIFIED', reconciliation_status = 'RECONCILED', paid_at = NOW(), updated_at = NOW() WHERE provider_order_id = $2 RETURNING *;",
+          [razorpay_payment_id, razorpay_order_id]
+        );
+        recordedTxn = updateRes.rows[0] || null;
+
+        if (recordedTxn) {
+          // Check if donation already recorded for this transaction to prevent duplication
+          const existingDon = await activePool.query(
+            "SELECT id FROM donations WHERE transaction_id = $1 LIMIT 1;",
+            [razorpay_payment_id]
+          );
+
+          if (existingDon.rows.length === 0) {
+            await activePool.query(
+              "INSERT INTO donations (donor_name, email, phone, amount, currency, transaction_id, payment_method, status, created_at) VALUES ($1, $2, $3, $4, 'INR', $5, 'Razorpay', 'VERIFIED', NOW()) ON CONFLICT DO NOTHING;",
+              [
+                recordedTxn.donor_name || donorName || "Anonymous",
+                recordedTxn.donor_email || donorEmail || "",
+                recordedTxn.donor_phone || donorPhone || "",
+                recordedTxn.amount,
+                razorpay_payment_id
+              ]
+            ).catch((e) => console.warn("[Donations Sync Note]:", e.message));
+          }
+        }
+      }
+
+      res.json({
+        success: true,
+        message: "Payment signature verified successfully. Transaction marked as VERIFIED and RECONCILED.",
+        paymentId: razorpay_payment_id,
+        orderId: razorpay_order_id,
+        transaction: recordedTxn
+      });
+    } catch (err) {
+      console.error("[Razorpay Verify Error]:", err);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // ==========================================================================
+  // PHASE 4: RAZORPAY WEBHOOK HANDLER (SECURE & IDEMPOTENT)
+  // ==========================================================================
+  app.post('/api/payments/razorpay/webhook', async (req, res) => {
+    try {
+      const webhookSignature = req.headers["x-razorpay-signature"];
+      if (!webhookSignature) {
+        return res.status(400).json({ success: false, error: "Missing x-razorpay-signature header." });
+      }
+
+      const activePool = getDbPool();
+      let webhookSecret = "";
+      if (activePool) {
+        try {
+          const rzpRow = await getPaymentGatewayConfig(activePool, "Razorpay");
+          if (rzpRow) webhookSecret = rzpRow.webhook_secret || "";
+        } catch (_) {}
+      }
+
+      if (!webhookSecret) {
+        return res.status(503).json({
+          success: false,
+          error: "Webhook secret is not configured on server. Cannot verify webhook authenticity."
+        });
+      }
+
+      // Verify HMAC-SHA256 over exact raw request body buffer
+      const rawPayloadBuffer = req.rawBody || Buffer.from(JSON.stringify(req.body));
+      const expectedWebhookSig = crypto
+        .createHmac("sha256", webhookSecret)
+        .update(rawPayloadBuffer)
+        .digest("hex");
+
+      if (expectedWebhookSig !== webhookSignature) {
+        return res.status(400).json({ success: false, error: "Invalid webhook signature." });
+      }
+
+      const eventPayload = req.body || {};
+      const eventId = eventPayload.event_id || eventPayload.id || ("ev_" + Date.now());
+      const eventType = eventPayload.event;
+      const paymentEntity = eventPayload.payload?.payment?.entity || {};
+      const orderId = paymentEntity.order_id;
+      const paymentId = paymentEntity.id;
+
+      if (activePool && orderId) {
+        // Idempotency check: verify if this webhook event was already processed
+        const eventCheck = await activePool.query(
+          "SELECT id, status FROM payment_transactions WHERE webhook_event_id = $1 LIMIT 1;",
+          [eventId]
+        );
+
+        if (eventCheck.rows.length > 0) {
+          return res.status(200).json({
+            status: "ok",
+            message: "Webhook event already processed (idempotent duplicate skipped)",
+            eventId
+          });
+        }
+
+        if (eventType === "payment.captured") {
+          await activePool.query(
+            "UPDATE payment_transactions SET provider_payment_id = $1, status = 'VERIFIED', reconciliation_status = 'RECONCILED', webhook_event_id = $2, paid_at = NOW(), updated_at = NOW() WHERE provider_order_id = $3;",
+            [paymentId, eventId, orderId]
+          );
+        } else if (eventType === "payment.failed") {
+          // Do not downgrade a transaction that has already been verified/captured
+          await activePool.query(
+            "UPDATE payment_transactions SET provider_payment_id = $1, status = 'FAILED', reconciliation_status = 'FAILED_AT_GATEWAY', webhook_event_id = $2, updated_at = NOW() WHERE provider_order_id = $3 AND status NOT IN ('VERIFIED', 'CAPTURED');",
+            [paymentId, eventId, orderId]
+          );
+        }
+      }
+
+      res.status(200).json({ status: "ok", receivedEvent: eventType, eventId });
+    } catch (err) {
+      console.error("[Razorpay Webhook Error]:", err);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   app.post('/api/payments/donate', async (req, res) => {
     const {
       candidateSlug,
+      candidateId: rawCandidateId,
       candidateName,
       donorName,
       donorPhone,
@@ -5312,74 +5491,134 @@ async function startServer() {
       amount,
       paymentMethod,
       upiVpa,
-      cardLast4
+      cardLast4,
+      volunteerId,
+      referralCode
     } = req.body || {};
 
     const parsedAmount = Number(amount);
     if (isNaN(parsedAmount) || parsedAmount <= 0 || !isFinite(parsedAmount)) {
-      return res.status(400).json({ success: false, message: 'Valid, positive donation amount is required.' });
+      return res.status(400).json({ success: false, message: "Valid, positive donation amount is required." });
     }
 
-    if (!donorName || typeof donorName !== 'string' || !donorName.trim() || !donorPhone || typeof donorPhone !== 'string' || !donorPhone.trim()) {
-      return res.status(400).json({ success: false, message: 'Donor name and phone number are required.' });
+    if (!donorName || typeof donorName !== "string" || !donorName.trim() || !donorPhone || typeof donorPhone !== "string" || !donorPhone.trim()) {
+      return res.status(400).json({ success: false, message: "Donor name and phone number are required." });
     }
 
-    // CRITICAL CONTAINMENT: Ignore/reject client-supplied status attempts.
-    // Authoritative server status is STRICTLY 'PENDING' (Unverified public payment attempt).
-    // Unverified/pending contributions do NOT match Campaign Finance verified/completed filters.
-    const serverStatus = 'PENDING';
-    const txnId = paymentMethod === 'UPI'
-      ? `UPI-PENDING-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`
-      : `RZP-PENDING-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const activePool = getDbPool();
+    let resolvedCandidateId = rawCandidateId || null;
+    let resolvedCampaignId = null;
+    let resolvedCandidateName = candidateName || "";
+
+    if (activePool) {
+      try {
+        if (!resolvedCandidateId && candidateSlug) {
+          const cRes = await activePool.query(
+            "SELECT id, candidate_name FROM candidates WHERE candidate_slug = $1 OR candidate_name ILIKE $2 LIMIT 1;",
+            [candidateSlug, "%" + candidateSlug + "%"]
+          );
+          if (cRes.rows.length > 0) {
+            resolvedCandidateId = cRes.rows[0].id;
+            resolvedCandidateName = cRes.rows[0].candidate_name;
+          }
+        }
+        if (resolvedCandidateId) {
+          const campRes = await activePool.query(
+            "SELECT id FROM campaigns WHERE candidate_id = $1 LIMIT 1;",
+            [resolvedCandidateId]
+          );
+          if (campRes.rows.length > 0) {
+            resolvedCampaignId = campRes.rows[0].id;
+          }
+        }
+      } catch (cErr) {
+        console.warn("[Donate Candidate Resolution Note]:", cErr.message);
+      }
+    }
+
+    const serverStatus = "PENDING";
+    const txnId = paymentMethod === "UPI"
+      ? "UPI-PENDING-" + Date.now() + "-" + Math.floor(1000 + Math.random() * 9000)
+      : "RZP-PENDING-" + Date.now() + "-" + Math.floor(1000 + Math.random() * 9000);
 
     const newDonation = {
-      id: `DON_2026_${Date.now()}`,
-      candidateSlug: candidateSlug || 'vikramaditya-singh',
-      candidateName: candidateName || 'Rajesh Kumar Sharma',
+      id: "DON_" + Date.now(),
+      candidateId: resolvedCandidateId,
+      candidateSlug: candidateSlug || "",
+      candidateName: resolvedCandidateName || candidateName || "Assigned Candidate",
       donorName: donorName.trim(),
       donorPhone: donorPhone.trim(),
-      donorEmail: donorEmail ? donorEmail.trim() : '',
-      donorPan: donorPan ? donorPan.trim() : '',
-      donorAddress: donorAddress ? donorAddress.trim() : '',
-      donorEpic: donorEpic ? donorEpic.trim() : '',
+      donorEmail: donorEmail ? donorEmail.trim() : "",
+      donorPan: donorPan ? donorPan.trim() : "",
+      donorAddress: donorAddress ? donorAddress.trim() : "",
+      donorEpic: donorEpic ? donorEpic.trim() : "",
       amount: parsedAmount,
-      paymentMethod: paymentMethod || 'UPI',
-      upiVpa: upiVpa || 'donor@upi',
-      cardLast4: cardLast4 || '',
+      paymentMethod: paymentMethod || "UPI",
+      upiVpa: upiVpa || "",
       txnId,
       status: serverStatus,
+      volunteerId: volunteerId || null,
+      referralCode: referralCode || null,
       createdAt: new Date().toISOString()
     };
 
     donationLogs.unshift(newDonation);
 
-    try {
-      const activePool = getDbPool();
-      if (activePool) {
-        await activePool.query(`
-          INSERT INTO donations (donor_name, email, phone, amount, currency, transaction_id, payment_method, status, created_at)
-          VALUES ($1, $2, $3, $4, 'INR', $5, $6, $7, NOW());
-        `, [newDonation.donorName, newDonation.donorEmail, newDonation.donorPhone, newDonation.amount, newDonation.txnId, newDonation.paymentMethod, serverStatus]);
+    if (activePool) {
+      try {
+        await activePool.query(
+          "INSERT INTO payment_transactions (candidate_id, campaign_id, donor_name, donor_email, donor_phone, provider, provider_order_id, amount, currency, status, reconciliation_status, metadata, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'INR', 'PENDING', 'UNRECONCILED', $9, NOW());",
+          [
+            resolvedCandidateId || "unassigned",
+            resolvedCampaignId || null,
+            newDonation.donorName,
+            newDonation.donorEmail,
+            newDonation.donorPhone,
+            paymentMethod || "UPI",
+            txnId,
+            newDonation.amount,
+            JSON.stringify({
+              candidateSlug,
+              volunteerId: newDonation.volunteerId,
+              referralCode: newDonation.referralCode,
+              pan: newDonation.donorPan,
+              address: newDonation.donorAddress
+            })
+          ]
+        );
+
+        await activePool.query(
+          "INSERT INTO donations (donor_name, email, phone, amount, currency, transaction_id, payment_method, status, created_at) VALUES ($1, $2, $3, $4, 'INR', $5, $6, $7, NOW());",
+          [
+            newDonation.donorName,
+            newDonation.donorEmail,
+            newDonation.donorPhone,
+            newDonation.amount,
+            newDonation.txnId,
+            newDonation.paymentMethod,
+            serverStatus
+          ]
+        );
+      } catch (err) {
+        console.warn("[Donate Neon Save Warning]:", err.message);
       }
-    } catch (err) {
-      console.warn('Neon donation save warning:', err.message);
     }
 
     res.json({
       success: true,
-      message: `📥 Contribution request received for ${donorName}. Payment pending gateway verification.`,
+      message: "Contribution request received for " + donorName + ". Payment pending gateway verification.",
       receipt: {
-        receiptNo: `ECI-REC-PENDING-${Date.now().toString().slice(-8)}`,
+        receiptNo: "TXN-PENDING-" + Date.now().toString().slice(-8),
         txnId,
         donorName: newDonation.donorName,
         donorPhone: newDonation.donorPhone,
-        donorPan: newDonation.donorPan || 'N/A',
+        donorPan: newDonation.donorPan || "N/A",
         candidateName: newDonation.candidateName,
         amount: newDonation.amount,
         paymentMethod: newDonation.paymentMethod,
         timestamp: newDonation.createdAt,
         status: serverStatus,
-        eciComplianceNote: 'Unverified public donation request. Awaiting authoritative payment gateway settlement before formal ECI receipt issuance.'
+        eciComplianceNote: "Unverified public donation request. Awaiting authoritative payment gateway settlement before formal receipt issuance."
       }
     });
   });
@@ -11822,14 +12061,14 @@ Respond strictly in JSON matching:
             candidateId: r.candidate_id,
             candidateName: r.candidate_name || (user.role === 'candidate' ? user.candidateName : ''),
             constituencyId: r.constituency_id || '',
-            constituencyName: r.constituency_name || '',
+            constituencyName: (r.constituency_name === 'Varanasi Lok Sabha Constituency' ? '' : (r.constituency_name || '')),
             name: r.name,
             phone: (user.role === 'volunteer' && String(r.user_id) !== String(user.userId) && String(r.id) !== String(user.userId)) ? '' : (r.phone || ''),
             email: (user.role === 'volunteer' && String(r.user_id) !== String(user.userId) && String(r.id) !== String(user.userId)) ? '' : (r.email || ''),
             address: (user.role === 'volunteer' && String(r.user_id) !== String(user.userId) && String(r.id) !== String(user.userId)) ? '' : (r.address || ''),
             role: r.role || 'volunteer',
             designation: r.designation || 'Field Volunteer',
-            region: r.region || r.ward || '',
+            region: (r.region === 'Ward #12 - Godowlia' ? '' : (r.region || r.ward || '')),
             assignedBoothId: r.assigned_booth_id || '',
             assignedBooth: r.assigned_booth || '',
             boothPreference: r.booth_preference || r.assigned_booth || '',
@@ -12360,7 +12599,7 @@ Respond strictly in JSON matching:
 
         const volId = v.id || v.volunteerId || v.volunteer_id || `vol-${Date.now()}-${insertedCount + 1}-${Math.random().toString(36).slice(2, 6)}`;
         const address = v.address || v.locality || v.ward_name || 'Varanasi';
-        const region = targetRegion || (user.role === 'candidate' ? (user.constituencyName || 'Ward #12 - Godowlia') : 'Ward #12 - Godowlia');
+        const region = targetRegion || (user.role === 'candidate' ? (user.constituencyName || null) : null);
         const boothNum = v.booth_number || v.booth_no || 104;
         const assignedBoothId = v.assignedBoothId || v.assigned_booth_id || (boothNum ? `BTH-${boothNum}` : 'BTH-104');
         const assignedBooth = v.assignedBooth || v.assigned_booth || (boothNum ? `Booth #${boothNum}` : 'Booth #104 (Godowlia Girls School)');
@@ -12515,7 +12754,7 @@ Respond strictly in JSON matching:
       const candidateId = user.role === 'candidate' ? (user.candidateId || user.userId) : (v.candidateId || v.candidate_id || user.candidateId || 'cand-101');
       const candidateName = user.role === 'candidate' ? (user.candidateName || user.name) : (v.candidateName || user.candidateName || 'Rajesh Sharma');
       const constituencyId = user.constituencyId || v.constituencyId || 'ac-up-01';
-      const constituencyName = user.constituencyName || v.constituencyName || v.region || 'Ward #12 - Godowlia';
+      const constituencyName = user.constituencyName || v.constituencyName || v.region || null;
 
       // Hierarchy validation: Candidate / Manager / Coordinator hierarchy rules
       if (!isSuper) {

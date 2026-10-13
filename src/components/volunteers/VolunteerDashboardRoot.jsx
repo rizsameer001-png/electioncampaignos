@@ -1,3 +1,4 @@
+import { VolunteerContributionShareCard } from './VolunteerContributionShareCard.jsx';
 // src/components/volunteers/VolunteerDashboardRoot.jsx
 
 import React, { useState, useEffect } from 'react';
@@ -11,6 +12,7 @@ import {
   AlertTriangle,
   User,
   Sparkles,
+  Heart,
   RefreshCw,
   Plus,
   Loader2
@@ -243,6 +245,7 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
     { id: 'booth', label: 'My Booth', icon: MapPin },
     { id: 'activity', label: 'Field Activity', icon: Navigation },
     { id: 'reports', label: 'My Reports', icon: AlertTriangle, badge: safeReports.filter(r => r?.status !== 'Resolved').length },
+    { id: 'contributions', label: 'Raise Contributions', icon: Heart },
     { id: 'profile', label: 'Profile', icon: User }
   ];
 
@@ -362,6 +365,11 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
           />
         )}
 
+        {activeTab === 'contributions' && (
+          <div className="space-y-6">
+            <VolunteerContributionShareCard profile={profile} />
+          </div>
+        )}
         {activeTab === 'profile' && (
           <VolunteerProfileTab
             profile={profile}

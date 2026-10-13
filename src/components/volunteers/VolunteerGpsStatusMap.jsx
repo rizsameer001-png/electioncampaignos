@@ -403,14 +403,7 @@ export const VolunteerGpsStatusMap = ({
 
         {/* Right: Quick Simulation & Zoom Tools */}
         <div className="flex items-center space-x-2">
-          <button
-            onClick={handleSimulateStep}
-            className="px-2.5 py-1 bg-white hover:bg-slate-50 text-slate-800 font-extrabold text-[11px] rounded-lg border border-slate-300 shadow-2xs flex items-center space-x-1 cursor-pointer"
-            title="Simulate walking to next canvassing stop"
-          >
-            <Footprints className="w-3 h-3 text-blue-600" />
-            <span>Simulate Step +</span>
-          </button>
+          {/* Simulate Step button removed for production safety */}
 
           <div className="flex items-center space-x-1 bg-white border border-slate-300 rounded-lg p-0.5">
             <button

@@ -493,6 +493,7 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
         shortName: dbUser.name ? dbUser.name.split(' ')[0] : 'Volunteer',
         email: dbUser.email,
         phone: dbUser.phone || volRecord.phone || scopedMember.phone || null,
+        role: dbUser.role || volRecord.role || 'volunteer',
         designation,
         assignedScope: scopedMember.assigned_scope || (ward && booth ? `${ward} • ${booth}` : (ward || booth || null)),
         ward: ward || null,

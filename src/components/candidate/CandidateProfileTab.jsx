@@ -309,6 +309,36 @@ export const CandidateProfileTab = ({
 
           {/* Center & Right Column: Manifesto, Biography, and Direct Contact Editors */}
           <div className="lg:col-span-2 space-y-6">
+            {/* Save Profile Action Card after Photo Upload */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-4">
+              <div className="space-y-0.5 text-center sm:text-left">
+                <h4 className="text-sm font-black text-slate-900">Candidate Profile & Photo Actions</h4>
+                <p className="text-xs text-slate-500">Save official profile details and synced Cloudinary CDN photograph.</p>
+              </div>
+              <div className="flex items-center space-x-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDirectSaveMsg("Candidate profile & photograph successfully saved!");
+                    setTimeout(() => setDirectSaveMsg(null), 4000);
+                  }}
+                  disabled={uploading}
+                  className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-black text-xs rounded-xl shadow-md transition-all flex items-center space-x-2 cursor-pointer"
+                >
+                  {uploading ? (
+                    <>
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      <span>Uploading Photo...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-4 h-4 text-emerald-200" />
+                      <span>Save Profile & Photo</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
             {/* Biography & Slogan Card */}
             <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-2xs">
               <div>

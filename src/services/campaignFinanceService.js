@@ -65,7 +65,7 @@ export const campaignFinanceService = {
   },
 
   async recordExpense(payload) {
-    return fetchJson(`/api/expenses`, {
+    return fetchJson(`${API_BASE}/expenses`, {
       method: 'POST',
       body: JSON.stringify(payload)
     });
@@ -87,5 +87,16 @@ export const campaignFinanceService = {
   // 6. ECI Statutory Audit Export
   async exportAuditData() {
     return fetchJson(`${API_BASE}/audit-export`);
-  }
+  },
+  // 7. Public Candidate Payment Profile & Live Verification
+  async getPublicPaymentProfile(candidateSlugOrId) {
+    return fetchJson(`/api/payments/public-profile/${encodeURIComponent(candidateSlugOrId)}`);
+  },
+  async verifyPaymentSignature(payload) {
+    return fetchJson(`/api/payments/razorpay/verify`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  },
+
 };

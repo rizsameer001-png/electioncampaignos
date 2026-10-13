@@ -920,14 +920,14 @@ export function registerCampaignFinanceRoutes(app, pool) {
 
       const upsertQuery = `
         INSERT INTO candidate_payment_profiles (candidate_id, provider, is_active, upi_vpa, payee_name, metadata, updated_at)
-        VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP)
+        VALUES (, , , , , , CURRENT_TIMESTAMP)
         ON CONFLICT (candidate_id)
         DO UPDATE SET
-          provider = COALESCE($2, candidate_payment_profiles.provider),
-          is_active = COALESCE($3, candidate_payment_profiles.is_active),
-          upi_vpa = COALESCE($4, candidate_payment_profiles.upi_vpa),
-          payee_name = COALESCE($5, candidate_payment_profiles.payee_name),
-          metadata = COALESCE($6, candidate_payment_profiles.metadata),
+          provider = COALESCE(, candidate_payment_profiles.provider),
+          is_active = COALESCE(, candidate_payment_profiles.is_active),
+          upi_vpa = COALESCE(, candidate_payment_profiles.upi_vpa),
+          payee_name = COALESCE(, candidate_payment_profiles.payee_name),
+          metadata = COALESCE(, candidate_payment_profiles.metadata),
           updated_at = CURRENT_TIMESTAMP
         RETURNING id, candidate_id, provider, is_active, upi_vpa, payee_name, metadata, created_at, updated_at;
       `;
@@ -951,5 +951,61 @@ export function registerCampaignFinanceRoutes(app, pool) {
       res.status(500).json({ success: false, error: err.message });
     }
   });
-}
 
+  // Public Endpoint: Retrieve authorized public candidate payment profile (UPI VPA / Payee details only - Zero secrets exposed)
+  app.get('/api/payments/public-profile/:candidateSlugOrId', async (req, res) => {
+    try {
+      const param = req.params.candidateSlugOrId;
+      if (!param) {
+        return res.status(400).json({ success: false, error: 'Candidate identifier required.' });
+      }
+
+      const cRes = await safeQuery(
+        'SELECT id, candidate_name, candidate_slug, constituency_name, election_type FROM candidates WHERE id =  OR candidate_slug =  OR candidate_code =  OR candidate_name ILIKE  LIMIT 1;',
+        [param, '%' + param + '%']
+      );
+
+      const candidate = cRes.rows[0] || null;
+      if (!candidate) {
+        return res.status(404).json({ success: false, error: 'Candidate not found.' });
+      }
+
+      const profRes = await safeQuery(
+        'SELECT candidate_id, provider, is_active, upi_vpa, payee_name, metadata FROM candidate_payment_profiles WHERE candidate_id =  LIMIT 1;',
+        [String(candidate.id)]
+      );
+
+      const profile = profRes.rows[0] || null;
+
+      let platformUpi = 'electionwarroom@upi';
+      let platformPayee = 'Election Campaign Central Fund';
+      try {
+        const gwRes = await safeQuery('SELECT upi_vpa, upi_payee_name FROM payment_gateways WHERE is_live = true OR test_mode = true ORDER BY id ASC LIMIT 1;');
+        if (gwRes.rows.length > 0 && gwRes.rows[0].upi_vpa) {
+          platformUpi = gwRes.rows[0].upi_vpa;
+          platformPayee = gwRes.rows[0].upi_payee_name || platformPayee;
+        }
+      } catch (_) {}
+
+      res.json({
+        success: true,
+        candidate: {
+          id: candidate.id,
+          name: candidate.candidate_name,
+          slug: candidate.candidate_slug || param,
+          constituency: candidate.constituency_name,
+          electionType: candidate.election_type
+        },
+        paymentProfile: {
+          isActive: profile ? profile.is_active : true,
+          provider: profile ? profile.provider : 'UPI',
+          upiVpa: (profile && profile.upi_vpa) ? profile.upi_vpa : platformUpi,
+          payeeName: (profile && profile.payee_name) ? profile.payee_name : (candidate.candidate_name || platformPayee)
+        }
+      });
+    } catch (err) {
+      console.error('[Public Candidate Payment Profile Error]:', err);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+};

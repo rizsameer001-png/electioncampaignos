@@ -222,7 +222,7 @@ export default function CampaignFinancialDashboard() {
       date: newExpense.date,
       status: newExpense.status,
       method: newExpense.method,
-      invoiceNo: newExpense.invoiceNo || `INV-${Math.floor(1000 + Math.random() * 9000)}`,
+      invoiceNo: newExpense.invoiceNo ? newExpense.invoiceNo.trim() : "Not assigned",
       eciVerified: true
     };
 

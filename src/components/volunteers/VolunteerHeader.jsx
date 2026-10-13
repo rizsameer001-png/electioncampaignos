@@ -26,11 +26,32 @@ export const VolunteerHeader = ({
 }) => {
   const safeProfile = profile || {};
   const safeNotifications = notifications || [];
-  const { switchRole, logout } = useAuth();
+  const { switchRole, logout, currentUser } = useAuth();
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const notifRef = useRef(null);
   const profileRef = useRef(null);
+
+  // Authoritative field resolution
+  const accountRole = (
+    currentUser?.role ||
+    (safeProfile.role === 'booth_incharge' ? 'volunteer' : safeProfile.role) ||
+    'volunteer'
+  ).toLowerCase();
+
+  const designation = safeProfile.designation || 'Ground Volunteer';
+  const constituency = safeProfile.constituency || safeProfile.constituencyName || null;
+  const ward = safeProfile.ward || (safeProfile.wardNumber ? `Ward #${safeProfile.wardNumber}` : null);
+
+  const formatBooth = (val) => {
+    if (!val) return null;
+    const str = String(val).trim();
+    if (/^booth\s*#?/i.test(str)) {
+      return str;
+    }
+    return `Booth #${str}`;
+  };
+  const boothDisplay = formatBooth(safeProfile.booth || safeProfile.boothNumber);
 
   const unreadCount = safeNotifications.filter((n) => !n.isRead).length;
 
@@ -65,19 +86,39 @@ export const VolunteerHeader = ({
           <div>
             <div className="flex items-center space-x-2">
               <h1 className="text-base sm:text-lg font-black text-slate-900 leading-tight">
-                Welcome, {safeProfile.shortName || safeProfile.name || 'Volunteer'} 👋
+                Welcome, {safeProfile.name || 'Volunteer'} 👋
               </h1>
               <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse mr-1" />
                 Active
               </span>
             </div>
-            <p className="text-xs text-slate-500 font-medium flex items-center space-x-1.5 mt-0.5">
-              <span>{safeProfile.role || 'Volunteer'}</span>
-              <span>•</span>
-              <span className="font-semibold text-slate-700">{safeProfile.ward || (safeProfile.wardNumber ? `Ward ${safeProfile.wardNumber}` : 'Assignment Not Configured')}</span>
-              <span>•</span>
-              <span className="font-semibold text-blue-700">{safeProfile.booth || (safeProfile.boothNumber ? `Booth ${safeProfile.boothNumber}` : 'Booth Not Assigned')}</span>
+            <p className="text-xs text-slate-500 font-medium flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5">
+              <span className="font-bold text-blue-700">{accountRole}</span>
+              {designation && (
+                <>
+                  <span>•</span>
+                  <span className="font-semibold text-slate-700">{designation}</span>
+                </>
+              )}
+              {constituency && (
+                <>
+                  <span>•</span>
+                  <span className="font-semibold text-slate-700">{constituency}</span>
+                </>
+              )}
+              {ward && (
+                <>
+                  <span>•</span>
+                  <span className="font-semibold text-slate-700">{ward}</span>
+                </>
+              )}
+              {boothDisplay && (
+                <>
+                  <span>•</span>
+                  <span className="font-semibold text-blue-700">{boothDisplay}</span>
+                </>
+              )}
             </p>
           </div>
         </div>
@@ -100,7 +141,7 @@ export const VolunteerHeader = ({
               <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
             </span>
             <MapPin className="w-3.5 h-3.5 text-slate-500" />
-            <span className="font-semibold text-slate-700">{safeProfile.currentLocation || safeProfile.ward || 'Ground Territory'}</span>
+            <span className="font-semibold text-slate-700">{safeProfile.currentLocation || (ward && boothDisplay ? `${ward}, ${boothDisplay}` : (ward || constituency || 'Ground Territory'))}</span>
           </div>
 
           {/* Notifications Dropdown */}
@@ -172,11 +213,11 @@ export const VolunteerHeader = ({
               className="flex items-center space-x-2 p-1.5 bg-slate-50 hover:bg-slate-100 rounded-xl border border-slate-200 transition-colors"
             >
               <img
-                src={profile.photo}
-                alt={profile.name}
+                src={safeProfile.photo || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(safeProfile.name || 'Volunteer')}`}
+                alt={safeProfile.name || 'Volunteer'}
                 className="w-7 h-7 rounded-lg object-cover"
               />
-              <span className="text-xs font-bold text-slate-800 hidden sm:inline">{profile.shortName || profile.name || 'Volunteer'}</span>
+              <span className="text-xs font-bold text-slate-800 hidden sm:inline">{safeProfile.name || 'Volunteer'}</span>
               <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
             </button>
 
@@ -186,7 +227,7 @@ export const VolunteerHeader = ({
                   <strong className="text-xs font-bold text-slate-900 block">{safeProfile.name || 'Volunteer'}</strong>
                   <span className="text-[11px] text-slate-500">{safeProfile.phone || 'Not assigned'}</span>
                   <span className="text-[10px] font-semibold text-blue-600 block mt-0.5">
-                    {safeProfile.designation || 'Field Volunteer'}
+                    {designation}
                   </span>
                 </div>
 
@@ -210,7 +251,7 @@ export const VolunteerHeader = ({
                     className="w-full text-left p-2 hover:bg-slate-50 rounded-lg text-slate-700 flex items-center space-x-2 font-medium"
                   >
                     <MapPin className="w-3.5 h-3.5 text-slate-500" />
-                    <span>My Booth ({safeProfile.booth || (safeProfile.boothNumber ? `Booth #${safeProfile.boothNumber}` : 'Not assigned')})</span>
+                    <span>My Booth ({boothDisplay || 'Not assigned'})</span>
                   </button>
 
                   <div className="border-t border-slate-100 pt-1">

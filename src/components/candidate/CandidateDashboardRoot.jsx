@@ -1,3 +1,4 @@
+import { campaignFinanceService } from '../../services/campaignFinanceService.js';
 import React, { useState, useEffect } from 'react';
 import {
   CANDIDATE_PRESETS,
@@ -184,6 +185,37 @@ export const CandidateDashboardRoot = () => {
     setChangeRequests(getProfileChangeRequests(candId));
     setPublicIssues(getPublicIssues(candId));
     setAlerts(getCandidateAlerts(candId));
+
+    // Fetch authoritative candidate financial summary from PostgreSQL API
+    try {
+      const financeRes = await campaignFinanceService.getSummary({ candidateId: candId });
+      if (financeRes && financeRes.success) {
+        setBudgetData({
+          allocated: financeRes.reconciliation?.totalBudgetAllocated ?? null,
+          spent: financeRes.expenditure?.totalSpent ?? 0,
+          remaining: financeRes.reconciliation?.remainingBudgetBuffer ?? null,
+          utilizationPercentage: financeRes.reconciliation?.overallUtilizationPct ?? 0,
+          totalRaised: financeRes.fundraising?.totalRaised ?? 0,
+          pendingRaised: financeRes.fundraising?.pendingRaised ?? 0,
+          categories: financeRes.expenditure?.categories ?? [],
+          isConfigured: Boolean(financeRes.reconciliation?.totalBudgetAllocated > 0)
+        });
+      }
+    } catch (fErr) {
+      console.warn("Authoritative candidate finance sync error:", fErr.message);
+      setBudgetData({
+        allocated: null,
+        spent: 0,
+        remaining: null,
+        utilizationPercentage: 0,
+        totalRaised: 0,
+        pendingRaised: 0,
+        categories: [],
+        isConfigured: false,
+        error: fErr.message
+      });
+    }
+
 
     // Fetch live managers and tasks asynchronously from PostgreSQL API
     try {

@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import React, { useState, useEffect } from 'react';
 import {
   UserCheck,
@@ -71,7 +72,8 @@ export function CandidatePublicProfile({ candidate: initialCandidate, isPreview 
   const [donationModalOpen, setDonationModalOpen] = useState(false);
   const [selectedAmount, setSelectedAmount] = useState(1000);
   const [customAmount, setCustomAmount] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('UPI'); // 'UPI' | 'Card' | 'NetBanking'
+  const [paymentMethod, setPaymentMethod] = useState('UPI');
+  const [liveQrDataUrl, setLiveQrDataUrl] = useState(''); // 'UPI' | 'Card' | 'NetBanking'
   const [donorForm, setDonorForm] = useState({
     name: '',
     phone: '',
@@ -113,6 +115,23 @@ export function CandidatePublicProfile({ candidate: initialCandidate, isPreview 
     window.addEventListener('campaign_os_payments_updated', handleSettingsUpdate);
     return () => window.removeEventListener('campaign_os_payments_updated', handleSettingsUpdate);
   }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+    async function generateUpiQr() {
+      try {
+        const vpa = candidate.upiVpa || paymentSettings.merchantVpa || 'electionwarroom@upi';
+        const name = candidate.name || 'Campaign Fund';
+        const upiUri = 'upi://pay?pa=' + encodeURIComponent(vpa) + '&pn=' + encodeURIComponent(name) + '&am=' + effectiveAmount + '&cu=INR&tn=' + encodeURIComponent('Campaign Contribution');
+        const url = await QRCode.toDataURL(upiUri, { width: 220, margin: 2, color: { dark: '#0f172a', light: '#ffffff' } });
+        if (isMounted) setLiveQrDataUrl(url);
+      } catch (err) {
+        console.warn('UPI QR Code generation error:', err);
+      }
+    }
+    generateUpiQr();
+    return () => { isMounted = false; };
+  }, [candidate.upiVpa, candidate.name, paymentSettings.merchantVpa, effectiveAmount]);
 
   const effectiveAmount = customAmount ? Number(customAmount) : Number(selectedAmount);
   const requiresPan = effectiveAmount >= (paymentSettings.requirePanAbove || 10000);
@@ -188,25 +207,9 @@ export function CandidatePublicProfile({ candidate: initialCandidate, isPreview 
         alert(data.message || 'Payment processing failed.');
       }
     } catch (err) {
-      // Local fallback simulation if server route fails
-      const fallbackReceipt = {
-        receiptNo: `ECI-REC-${Date.now().toString().slice(-8)}`,
-        txnId: `UPI2026${Math.floor(1000000000 + Math.random() * 9000000000)}`,
-        donorName: donorForm.name,
-        donorPhone: donorForm.phone,
-        donorPan: donorForm.pan || 'N/A',
-        candidateName: candidate.name,
-        amount: effectiveAmount,
-        paymentMethod,
-        timestamp: new Date().toISOString(),
-        eciComplianceNote: 'Official Campaign Donation Receipt issued under ECI Election Expenses & Public Contribution Guidelines.'
-      };
-      setDonationReceipt(fallbackReceipt);
-      setCandidate((prev) => ({
-        ...prev,
-        totalRaised: (prev.totalRaised || 385000) + effectiveAmount,
-        donorCount: (prev.donorCount || 1240) + 1
-      }));
+      console.error("Donation error:", err);
+      alert("Payment submission failed. Please try again.");
+      // Real state preserved without synthetic increment
     } finally {
       setIsProcessingDonation(false);
     }
@@ -666,13 +669,11 @@ export function CandidatePublicProfile({ candidate: initialCandidate, isPreview 
                 {paymentMethod === 'UPI' && (
                   <div className="p-3 bg-slate-900 text-white rounded-2xl flex items-center space-x-3 border border-slate-800">
                     <div className="w-20 h-20 bg-white p-1.5 rounded-xl flex items-center justify-center shrink-0">
-                      <svg viewBox="0 0 100 100" className="w-full h-full text-slate-900">
-                        <rect width="100" height="100" fill="white" />
-                        <path d="M10 10 h30 v30 h-30 z M15 15 h20 v20 h-20 z M20 20 h10 v10 h-10 z" fill="black" />
-                        <path d="M60 10 h30 v30 h-30 z M65 15 h20 v20 h-20 z M70 20 h10 v10 h-10 z" fill="black" />
-                        <path d="M10 60 h30 v30 h-30 z M15 65 h20 v20 h-20 z M20 70 h10 v10 h-10 z" fill="black" />
-                        <path d="M45 10 h10 v10 h-10 z M45 30 h10 v20 h-10 z M60 45 h20 v10 h-20 z M45 60 h20 v10 h-20 z M70 70 h20 v20 h-20 z M50 80 h10 v10 h-10 z" fill="black" />
-                      </svg>
+                      {liveQrDataUrl ? (
+                        <img src={liveQrDataUrl} alt="Real UPI QR Code" className="w-full h-full object-contain" />
+                      ) : (
+                        <QrCode className="w-8 h-8 text-slate-900" />
+                      )}
                     </div>
                     <div className="space-y-1 text-[11px]">
                       <div className="font-extrabold text-emerald-400 flex items-center space-x-1">

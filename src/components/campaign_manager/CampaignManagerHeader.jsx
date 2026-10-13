@@ -176,7 +176,7 @@ export const CampaignManagerHeader = ({
                 </h1>
                 <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-black bg-blue-100 text-blue-800 border border-blue-200">
                   <Shield className="w-3 h-3 text-blue-600" />
-                  <span>Role: Campaign Manager</span>
+                  <span>campaign_manager</span>
                 </span>
                 <button
                   type="button"
@@ -199,14 +199,23 @@ export const CampaignManagerHeader = ({
                 <span className="flex items-center space-x-1 text-slate-900 font-bold">
                   <span>Designation:</span>
                   <span className="text-blue-700 font-extrabold bg-blue-50 px-2 py-0.5 rounded border border-blue-100">
-                    {activeAssignment?.designation || manager?.primaryDesignation || currentUser?.designation || 'Campaign Lead'}
+                    {activeAssignment?.designation || manager?.primaryDesignation || currentUser?.designation || 'Campaign Manager'}
                   </span>
                 </span>
-                <span className="text-slate-300">•</span>
-                <span className="flex items-center space-x-1">
-                  <MapPin className="w-3.5 h-3.5 text-slate-500" />
-                  <span>{activeAssignment?.constituencyName || currentUser?.constituencyName || 'Constituency Scope'}</span>
-                </span>
+                {(() => {
+                  const constName = activeAssignment?.constituencyName || currentUser?.constituencyName || manager?.constituencyName;
+                  const isValidConst = constName && constName !== 'Constituency Scope';
+                  if (!isValidConst) return null;
+                  return (
+                    <>
+                      <span className="text-slate-300">•</span>
+                      <span className="flex items-center space-x-1">
+                        <MapPin className="w-3.5 h-3.5 text-slate-500" />
+                        <span>{constName}</span>
+                      </span>
+                    </>
+                  );
+                })()}
               </div>
             </div>
           </div>

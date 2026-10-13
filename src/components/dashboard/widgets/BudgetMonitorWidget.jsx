@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Wallet,
   TrendingUp,
@@ -20,9 +20,11 @@ import {
   Users,
   Shield,
   Tag,
-  Calendar
+  Calendar,
+  Inbox
 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext.jsx';
+import { campaignFinanceService } from '../../../services/campaignFinanceService.js';
 
 // Category metadata with icons & badge colors
 const CATEGORY_META = {
@@ -35,50 +37,62 @@ const CATEGORY_META = {
   Other: { color: '#64748b', barColor: 'bg-slate-600', lightBg: 'bg-slate-50 text-slate-700 border-slate-200', icon: Tag }
 };
 
-// Default campaign budget data
-const DEFAULT_CATEGORIES = [
-  { id: 'cat-1', name: 'Marketing', spent: 1275000, allocated: 1500000, note: 'Digital ads, hoardings & pamphlets' },
-  { id: 'cat-2', name: 'Events', spent: 960000, allocated: 1200000, note: 'Rallies, sound & stage works' },
-  { id: 'cat-3', name: 'Travel', spent: 765000, allocated: 800000, note: 'Candidate convoy & fleet fuel' },
-  { id: 'cat-4', name: 'War Room', spent: 485000, allocated: 700000, note: 'Office, internet & call center' },
-  { id: 'cat-5', name: 'Volunteer Kits', spent: 360000, allocated: 500000, note: 'Scarves, caps & voter slips' },
-  { id: 'cat-6', name: 'Legal & ECI', spent: 185000, allocated: 300000, note: 'Audit, legal & ECI filing' }
-];
-
-const DEFAULT_MAJOR_EXPENSES = [
-  { id: 'exp-1', title: 'Assi Ghat Grand Rally Mega Stage & LED', category: 'Events', amount: 320000, vendor: 'Varanasi Stage Works', date: 'Aug 08' },
-  { id: 'exp-2', title: 'Meta & YouTube Targeted Video Ads (Phase 1)', category: 'Marketing', amount: 450000, vendor: 'Digital Kashi Media', date: 'Aug 06' },
-  { id: 'exp-3', title: 'City-wide Prime Billboard Hoardings', category: 'Marketing', amount: 380000, vendor: 'Kashi Outdoor Media', date: 'Aug 09' },
-  { id: 'exp-4', title: '5x SUV Convoy Fleet Rental & Fuel', category: 'Travel', amount: 210000, vendor: 'Kashi Fleet Logistics', date: 'Aug 05' },
-  { id: 'exp-5', title: '10,000 Volunteer Scarves, Caps & Kits', category: 'Volunteer Kits', amount: 180000, vendor: 'Godowlia Textile Printers', date: 'Aug 03' },
-  { id: 'exp-6', title: 'War Room High-Speed Servers & IT', category: 'War Room', amount: 145000, vendor: 'Airtel Enterprise', date: 'Aug 04' },
-  { id: 'exp-7', title: '25,000 Door-to-Door Manifesto Pamphlets', category: 'Marketing', amount: 125000, vendor: 'Banaras Offset Printers', date: 'Aug 01' },
-  { id: 'exp-8', title: 'ECI Legal Affidavit & Counsel Filing', category: 'Legal & ECI', amount: 75000, vendor: 'Adv. S. N. Mishra & Assoc.', date: 'Aug 02' }
-];
-
 export function BudgetMonitorWidget({
-  allocatedBudget = 5000000,
-  initialSpent,
-  categories = DEFAULT_CATEGORIES,
-  majorExpenses = DEFAULT_MAJOR_EXPENSES,
+  allocatedBudget: propAllocated,
+  initialSpent: propSpent,
+  categories: propCategories,
+  majorExpenses: propExpenses,
   eciCap = 9500000,
   onNavigate
 }) {
-  const { hasPermission } = useAuth();
-  const [activeTab, setActiveTab] = useState('categories'); // 'categories' | 'expenses'
+  const { currentUser } = useAuth();
+  const [activeTab, setActiveTab] = useState('categories');
   const [showComplianceModal, setShowComplianceModal] = useState(false);
 
-  // Compute live spending from categories if not passed
-  const totalSpent = useMemo(() => {
-    if (initialSpent !== undefined) return initialSpent;
-    return categories.reduce((sum, c) => sum + (c.spent || 0), 0);
-  }, [initialSpent, categories]);
+  const [liveFinance, setLiveFinance] = useState({
+    allocated: propAllocated ?? null,
+    spent: propSpent ?? 0,
+    categories: Array.isArray(propCategories) ? propCategories : [],
+    expenses: Array.isArray(propExpenses) ? propExpenses : [],
+    isLoaded: false,
+    error: null
+  });
 
-  const spentPercentage = Math.min(100, Math.round((totalSpent / allocatedBudget) * 100));
-  const remainingBudget = Math.max(0, allocatedBudget - totalSpent);
-  const eciUtilization = Math.round((totalSpent / eciCap) * 100);
+  useEffect(() => {
+    let isMounted = true;
+    async function loadFinance() {
+      try {
+        const candidateId = currentUser?.candidateId || currentUser?.assignedCandidateId || currentUser?.id;
+        const res = await campaignFinanceService.getSummary({ candidateId });
+        if (isMounted && res && res.success) {
+          setLiveFinance({
+            allocated: res.reconciliation?.totalBudgetAllocated ?? null,
+            spent: res.expenditure?.totalSpent ?? 0,
+            categories: res.expenditure?.categories ?? [],
+            expenses: [],
+            isLoaded: true,
+            error: null
+          });
+        }
+      } catch (err) {
+        if (isMounted) {
+          setLiveFinance(prev => ({ ...prev, isLoaded: true, error: err.message }));
+        }
+      }
+    }
+    loadFinance();
+    return () => { isMounted = false; };
+  }, [currentUser]);
 
-  // Determine progress bar color theme based on spending percentage
+  const allocatedBudget = liveFinance.allocated ?? propAllocated ?? null;
+  const totalSpent = liveFinance.spent ?? propSpent ?? 0;
+  const categories = liveFinance.categories.length > 0 ? liveFinance.categories : (Array.isArray(propCategories) ? propCategories : []);
+  const majorExpenses = liveFinance.expenses.length > 0 ? liveFinance.expenses : (Array.isArray(propExpenses) ? propExpenses : []);
+
+  const spentPercentage = allocatedBudget && allocatedBudget > 0 ? Math.min(100, Math.round((totalSpent / allocatedBudget) * 100)) : 0;
+  const remainingBudget = allocatedBudget !== null ? Math.max(0, allocatedBudget - totalSpent) : null;
+  const eciUtilization = eciCap > 0 ? Math.round((totalSpent / eciCap) * 100) : 0;
+
   const getProgressColor = (pct) => {
     if (pct >= 90) return 'from-rose-500 to-red-600';
     if (pct >= 75) return 'from-amber-500 to-orange-600';
@@ -86,6 +100,7 @@ export function BudgetMonitorWidget({
   };
 
   const formatLakhs = (val) => {
+    if (val === null || val === undefined) return 'Not Set';
     if (val >= 10000000) return `₹${(val / 10000000).toFixed(2)} Cr`;
     if (val >= 100000) return `₹${(val / 100000).toFixed(2)} L`;
     return `₹${val.toLocaleString('en-IN')}`;
@@ -109,7 +124,6 @@ export function BudgetMonitorWidget({
               Campaign Spending vs. Allocated Cap
             </span>
           </div>
-
           <div className="flex items-center space-x-1">
             <button
               onClick={() => setShowComplianceModal(true)}
@@ -135,42 +149,50 @@ export function BudgetMonitorWidget({
                 of <strong className="text-slate-800 font-bold">{formatLakhs(allocatedBudget)}</strong>
               </span>
             </div>
-
             <div className="text-right">
-              <span
-                className={`text-xs font-black px-2 py-0.5 rounded-full ${
-                  spentPercentage >= 90
-                    ? 'bg-rose-100 text-rose-700'
-                    : spentPercentage >= 75
-                    ? 'bg-amber-100 text-amber-700'
-                    : 'bg-blue-100 text-blue-700'
-                }`}
-              >
-                {spentPercentage}% Used
-              </span>
+              {allocatedBudget ? (
+                <span
+                  className={`text-xs font-black px-2 py-0.5 rounded-full ${
+                    spentPercentage >= 90
+                      ? 'bg-rose-100 text-rose-700'
+                      : spentPercentage >= 75
+                      ? 'bg-amber-100 text-amber-700'
+                      : 'bg-blue-100 text-blue-700'
+                  }`}
+                >
+                  {spentPercentage}% Used
+                </span>
+              ) : (
+                <span className="text-xs font-bold text-slate-400">Unbudgeted</span>
+              )}
             </div>
           </div>
 
           {/* Master Progress Bar */}
-          <div className="space-y-1">
-            <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden p-0.5 border border-slate-200/80">
-              <div
-                className={`h-full rounded-full bg-gradient-to-r ${getProgressColor(
-                  spentPercentage
-                )} transition-all duration-500`}
-                style={{ width: `${spentPercentage}%` }}
-              />
+          {allocatedBudget ? (
+            <div className="space-y-1">
+              <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden p-0.5 border border-slate-200/80">
+                <div
+                  className={`h-full rounded-full bg-gradient-to-r ${getProgressColor(
+                    spentPercentage
+                  )} transition-all duration-500`}
+                  style={{ width: `${spentPercentage}%` }}
+                />
+              </div>
+              <div className="flex justify-between items-center text-[10px] text-slate-500 font-medium pt-0.5">
+                <span>
+                  Remaining: <strong className="text-emerald-700 font-bold">{formatLakhs(remainingBudget)}</strong>
+                </span>
+                <span className="text-slate-400">
+                  ECI Cap: {formatLakhs(eciCap)} ({eciUtilization}%)
+                </span>
+              </div>
             </div>
-
-            <div className="flex justify-between items-center text-[10px] text-slate-500 font-medium pt-0.5">
-              <span>
-                Remaining: <strong className="text-emerald-700 font-bold">{formatLakhs(remainingBudget)}</strong>
-              </span>
-              <span className="text-slate-400">
-                ECI Cap: {formatLakhs(eciCap)} ({eciUtilization}%)
-              </span>
+          ) : (
+            <div className="text-[10px] text-slate-400 font-medium italic">
+              Awaiting budget allocation in Campaign Finance.
             </div>
-          </div>
+          )}
         </div>
 
         {/* View Toggle Tabs */}
@@ -197,200 +219,65 @@ export function BudgetMonitorWidget({
               Major Expenses ({majorExpenses.length})
             </button>
           </div>
-
           <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
             Breakdown
           </span>
         </div>
 
-        {/* Breakdown List with 'premium-sidebar-scroll' */}
+        {/* Breakdown List */}
         <div className="space-y-2 max-h-48 overflow-y-auto pr-1.5 premium-sidebar-scroll">
           {activeTab === 'categories' ? (
-            // Categories Breakdown
-            categories.map((cat) => {
-              const meta = CATEGORY_META[cat.name] || CATEGORY_META.Other;
-              const IconComp = meta.icon;
-              const catPct = Math.round((cat.spent / (cat.allocated || 1)) * 100);
-              const isOverWarning = catPct >= 85;
-
-              return (
-                <div
-                  key={cat.id || cat.name}
-                  className="p-2 bg-slate-50/80 hover:bg-slate-100/80 rounded-xl border border-slate-100 transition-colors space-y-1.5"
-                >
-                  <div className="flex justify-between items-center text-xs">
-                    <div className="flex items-center space-x-1.5 min-w-0">
-                      <div
-                        className="p-1 rounded-md text-white shrink-0"
-                        style={{ backgroundColor: meta.color }}
-                      >
-                        <IconComp className="w-3 h-3" />
-                      </div>
-                      <span className="font-bold text-slate-800 truncate text-[11px]">
-                        {cat.name}
+            categories.length === 0 ? (
+              <div className="py-6 text-center text-slate-400 text-xs">
+                No recorded categories found.
+              </div>
+            ) : (
+              categories.map((cat) => {
+                const name = cat.name || cat.category;
+                const spent = cat.spent || 0;
+                const allocated = cat.allocated || 0;
+                const pct = allocated > 0 ? Math.round((spent / allocated) * 100) : 0;
+                return (
+                  <div key={name || cat.id} className="p-2.5 bg-slate-50 rounded-xl border border-slate-100 space-y-1.5">
+                    <div className="flex justify-between items-center text-xs">
+                      <span className="font-bold text-slate-800">{name}</span>
+                      <span className="text-slate-500 font-mono text-[11px]">
+                        {formatLakhs(spent)} {allocated > 0 ? `/ ${formatLakhs(allocated)}` : ''}
                       </span>
                     </div>
-
-                    <div className="flex items-center space-x-1.5 shrink-0 text-right">
-                      {isOverWarning && (
-                        <AlertTriangle
-                          className="w-3 h-3 text-amber-500"
-                          title="Near Category Ceiling (>85%)"
+                    {allocated > 0 && (
+                      <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-blue-600 rounded-full"
+                          style={{ width: `${Math.min(100, pct)}%` }}
                         />
-                      )}
-                      <span className="font-black text-slate-900 text-[11px]">
-                        {formatLakhs(cat.spent)}
-                      </span>
-                      <span className="text-[10px] text-slate-400 font-medium">
-                        / {formatLakhs(cat.allocated)}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Category Progress Bar */}
-                  <div className="w-full bg-slate-200/80 h-1.5 rounded-full overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all duration-300"
-                      style={{
-                        width: `${Math.min(100, catPct)}%`,
-                        backgroundColor: isOverWarning ? '#f59e0b' : meta.color
-                      }}
-                    />
-                  </div>
-                </div>
-              );
-            })
-          ) : (
-            // Major Expenses Breakdown
-            majorExpenses.map((exp) => {
-              const meta = CATEGORY_META[exp.category] || CATEGORY_META.Other;
-              const IconComp = meta.icon;
-
-              return (
-                <div
-                  key={exp.id}
-                  className="p-2 bg-slate-50/80 hover:bg-slate-100/80 rounded-xl border border-slate-100 transition-colors flex items-center justify-between gap-2"
-                >
-                  <div className="flex items-center space-x-2 min-w-0">
-                    <div
-                      className="p-1.5 rounded-lg text-white shrink-0"
-                      style={{ backgroundColor: meta.color }}
-                    >
-                      <IconComp className="w-3.5 h-3.5" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="font-bold text-slate-900 text-[11px] truncate">
-                        {exp.title}
-                      </p>
-                      <div className="flex items-center space-x-1.5 text-[10px] text-slate-500">
-                        <span className="font-medium">{exp.vendor}</span>
-                        <span>•</span>
-                        <span className="font-semibold text-slate-400">{exp.date}</span>
                       </div>
-                    </div>
+                    )}
                   </div>
-
-                  <div className="text-right shrink-0">
-                    <span className="font-black text-slate-900 text-xs block">
-                      ₹{exp.amount.toLocaleString('en-IN')}
-                    </span>
-                    <span
-                      className="text-[9px] font-bold px-1.5 py-0.2 rounded"
-                      style={{ backgroundColor: `${meta.color}15`, color: meta.color }}
-                    >
-                      {exp.category}
-                    </span>
+                );
+              })
+            )
+          ) : (
+            majorExpenses.length === 0 ? (
+              <div className="py-6 text-center text-slate-400 text-xs">
+                No major expenses recorded.
+              </div>
+            ) : (
+              majorExpenses.map((exp) => (
+                <div key={exp.id} className="p-2.5 bg-slate-50 rounded-xl border border-slate-100 text-xs flex justify-between items-center">
+                  <div>
+                    <div className="font-bold text-slate-800">{exp.title || exp.description || 'Expense'}</div>
+                    <div className="text-[10px] text-slate-400">{exp.vendor || exp.vendor_name || 'Vendor'} • {exp.date || 'Recent'}</div>
+                  </div>
+                  <div className="font-black text-rose-600 font-mono">
+                    {formatLakhs(exp.amount)}
                   </div>
                 </div>
-              );
-            })
+              ))
+            )
           )}
         </div>
-
-        {/* Footer Quick Action */}
-        <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-          <span className="text-[11px] text-slate-500 font-medium">
-            Daily Burn Rate: <strong className="text-slate-800">~₹48.5K / day</strong>
-          </span>
-
-          <button
-            onClick={() => onNavigate?.('budget')}
-            className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center space-x-1 hover:underline cursor-pointer"
-          >
-            <span>Full Ledger</span>
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
       </div>
-
-      {/* ECI Compliance & Budget Audit Modal */}
-      {showComplianceModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden animate-scaleUp">
-            <div className="p-5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white flex justify-between items-center">
-              <div>
-                <h3 className="font-black text-sm">ECI Election Expenditure Audit Monitor</h3>
-                <p className="text-[11px] text-blue-100">Statutory spending limits & ledger compliance overview</p>
-              </div>
-              <button
-                onClick={() => setShowComplianceModal(false)}
-                className="p-1.5 text-blue-100 hover:text-white rounded-lg hover:bg-white/10 cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200">
-                  <span className="text-[10px] text-slate-500 font-bold uppercase">ECI Legal Ceiling</span>
-                  <p className="text-lg font-black text-slate-900">{formatLakhs(eciCap)}</p>
-                  <p className="text-[10px] text-emerald-600 font-bold mt-0.5">₹{(eciCap - totalSpent).toLocaleString('en-IN')} Headroom</p>
-                </div>
-
-                <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200">
-                  <span className="text-[10px] text-slate-500 font-bold uppercase">Internal Budget Target</span>
-                  <p className="text-lg font-black text-slate-900">{formatLakhs(allocatedBudget)}</p>
-                  <p className="text-[10px] text-blue-600 font-bold mt-0.5">{spentPercentage}% Disbursed</p>
-                </div>
-              </div>
-
-              <div className="p-3.5 bg-blue-50 rounded-2xl border border-blue-200 space-y-1.5 text-slate-700">
-                <div className="flex items-center space-x-1.5 font-bold text-blue-900">
-                  <ShieldCheck className="w-4 h-4 text-blue-600" />
-                  <span>Statutory Compliance Checklist</span>
-                </div>
-                <p className="text-[11px] text-slate-600">
-                  All expenditures above ₹10,000 are routed via dedicated election bank account with verified invoices and vouchers ready for the ECI Returning Officer inspection.
-                </p>
-              </div>
-
-              <div className="flex justify-end space-x-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShowComplianceModal(false)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl cursor-pointer"
-                >
-                  Close
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowComplianceModal(false);
-                    onNavigate?.('budget');
-                  }}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl cursor-pointer flex items-center space-x-1"
-                >
-                  <span>Open Campaign Budget Module</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 }
-
-export default BudgetMonitorWidget;

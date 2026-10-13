@@ -278,8 +278,11 @@ export const Navbar = ({
                   <p className="text-xs font-semibold text-slate-900 truncate max-w-[120px]">
                     {currentUser.name}
                   </p>
-                  <p className="text-[10px] text-slate-500 truncate max-w-[120px]">
-                    {currentUser.constituencyName || currentUser.role}
+                  <p
+                    className="text-[10px] text-slate-500 truncate max-w-[120px]"
+                    title={currentUser.constituencyName ? `${currentUser.role} • ${currentUser.constituencyName}` : (currentUser.role || 'user')}
+                  >
+                    {currentUser.role || 'user'}
                   </p>
                 </div>
                 <button
