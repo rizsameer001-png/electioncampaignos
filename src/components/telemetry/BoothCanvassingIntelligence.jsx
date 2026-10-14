@@ -1,5 +1,6 @@
 // src/components/telemetry/BoothCanvassingIntelligence.jsx
 import React, { useState, useMemo, useEffect } from 'react';
+import { fetchMapIntelligence } from '../../services/telemetryService';
 import {
   Users,
   MapPin,
@@ -60,40 +61,72 @@ const DEMO_PAGES = Array.from({ length: 15 }, (_, i) => ({
 }));
 
 export const BoothCanvassingIntelligence = ({ allBooths = [] }) => {
-  const [selectedBoothId, setSelectedBoothId] = useState(() => allBooths[0]?.id || '');
+  const [internalBooths, setInternalBooths] = useState([]);
+  const [isLoadingBooths, setIsLoadingBooths] = useState(false);
+
+  // Load booths from authoritative telemetry service when allBooths is not supplied via props
+  useEffect(() => {
+    if (!allBooths || allBooths.length === 0) {
+      let isMounted = true;
+      setIsLoadingBooths(true);
+      fetchMapIntelligence()
+        .then(data => {
+          if (isMounted && Array.isArray(data)) {
+            setInternalBooths(data);
+          }
+        })
+        .catch(err => {
+          console.error('[BoothCanvassingIntelligence] fetchMapIntelligence failed:', err);
+        })
+        .finally(() => {
+          if (isMounted) setIsLoadingBooths(false);
+        });
+      return () => {
+        isMounted = false;
+      };
+    }
+  }, [allBooths]);
+
+  // Unified authoritative booths collection
+  const booths = useMemo(() => {
+    return (allBooths && allBooths.length > 0) ? allBooths : internalBooths;
+  }, [allBooths, internalBooths]);
+
+  const [selectedBoothId, setSelectedBoothId] = useState(() => booths[0]?.id || '');
   const [canvassMode, setCanvassMode] = useState('ALL'); // 'ALL' | 'PERSUASION' | 'GOTV' | 'FIRST_TIME'
   const [searchQuery, setSearchQuery] = useState('');
   const [filterPriority, setFilterPriority] = useState('ALL');
   const [turnoutSimulationBoost, setTurnoutSimulationBoost] = useState(15); // Percentage canvassing intensity
   const [isExporting, setIsExporting] = useState(false);
 
-  // Sync selected booth when allBooths becomes available
+  // Sync selected booth when booths becomes available
   useEffect(() => {
-    if (!selectedBoothId && allBooths.length > 0) {
-      setSelectedBoothId(allBooths[0].id);
+    if ((!selectedBoothId || !booths.some(b => b.id === selectedBoothId)) && booths.length > 0) {
+      setSelectedBoothId(booths[0].id);
     }
-  }, [allBooths, selectedBoothId]);
+  }, [booths, selectedBoothId]);
 
   // Active selected booth
   const currentBooth = useMemo(() => {
-    return allBooths.find(b => b.id === selectedBoothId) || allBooths[0] || null;
-  }, [allBooths, selectedBoothId]);
+    return booths.find(b => b.id === selectedBoothId) || booths[0] || null;
+  }, [booths, selectedBoothId]);
 
   // Turnout Forecasting Calculation
   const turnoutForecast = useMemo(() => {
     const baselineTurnout = currentBooth?.voterTurnout || 62;
-    const volunteerImpact = Math.round((currentBooth?.assignedVolunteers || 2) * 1.8);
+    const volunteerImpact = Math.round(((currentBooth?.assignedVolunteers ?? currentBooth?.volunteerCount) || 2) * 1.8);
     const canvassBoost = Math.round((turnoutSimulationBoost / 100) * 8.5);
     const projectedTurnout = Math.min(94, Math.max(45, baselineTurnout + volunteerImpact + canvassBoost));
     const winMarginProjected = Math.round(projectedTurnout * 0.58 - 32);
+    const totalVoters = currentBooth?.votersTotal ?? currentBooth?.totalElectorate ?? 1200;
 
     return {
       baselineTurnout,
       projectedTurnout,
       lift: projectedTurnout - baselineTurnout,
       winMarginProjected,
-      expectedVotes: Math.round(((currentBooth?.votersTotal || 1200) * projectedTurnout) / 100),
-      targetMarginVotes: Math.round(((currentBooth?.votersTotal || 1200) * (projectedTurnout * 0.58)) / 100)
+      expectedVotes: Math.round((totalVoters * projectedTurnout) / 100),
+      targetMarginVotes: Math.round((totalVoters * (projectedTurnout * 0.58)) / 100)
     };
   }, [currentBooth, turnoutSimulationBoost]);
 
@@ -171,6 +204,7 @@ export const BoothCanvassingIntelligence = ({ allBooths = [] }) => {
   };
 
   const handleExportCSV = () => {
+    if (!currentBooth) return;
     const csvContent = "data:text/csv;charset=utf-8," 
       + ["Serial No,EPIC No,Name,Age,Gender,House No,Sentiment,Priority,Primary Issue,Contact Status,Panna Pramukh Page"]
       .concat(runSheetVoters.map(v => `${v.serialNo},${v.epicNo},"${v.name}",${v.age},${v.gender},"${v.houseNo}","${v.sentiment}","${v.priority}","${v.primaryIssue}","${v.contactStatus}","${v.assignedPanna}"`))
@@ -178,7 +212,7 @@ export const BoothCanvassingIntelligence = ({ allBooths = [] }) => {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `Booth_${currentBooth.code}_Canvassing_RunSheet.csv`);
+    link.setAttribute("download", `Booth_${currentBooth?.code || currentBooth?.id || 'Roster'}_Canvassing_RunSheet.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -234,40 +268,45 @@ export const BoothCanvassingIntelligence = ({ allBooths = [] }) => {
           <div className="flex justify-between items-center">
             <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">SELECT POLLING BOOTH</span>
             <span className="px-2.5 py-0.5 bg-indigo-50 text-indigo-700 font-bold text-[10px] rounded-full border border-indigo-100">
-              {BOOTH_NODES_TELEMETRY.length} Anchored Booths
+              {booths.length} Anchored Booths
             </span>
           </div>
 
           <select
             value={selectedBoothId}
             onChange={(e) => setSelectedBoothId(e.target.value)}
-            className="w-full px-3.5 py-3 bg-slate-50 border border-slate-200 rounded-2xl font-bold text-slate-900 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none cursor-pointer"
+            disabled={booths.length === 0}
+            className="w-full px-3.5 py-3 bg-slate-50 border border-slate-200 rounded-2xl font-bold text-slate-900 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none cursor-pointer disabled:opacity-50"
           >
-            {BOOTH_NODES_TELEMETRY.map(b => (
-              <option key={b.id} value={b.id}>
-                {b.code} - {b.name} ({b.wardName})
-              </option>
-            ))}
+            {booths.length === 0 ? (
+              <option value="" disabled>No booths available</option>
+            ) : (
+              booths.map(b => (
+                <option key={b.id} value={b.id}>
+                  {b.code || b.id || (b.number ? `Booth #${b.number}` : 'Booth')} - {b.name} ({b.wardName || b.ward || 'General'})
+                </option>
+              ))
+            )}
           </select>
 
           <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-100 space-y-2.5 text-xs">
             <div className="flex justify-between">
               <span className="text-slate-500 font-medium">Ward Segment:</span>
-              <strong className="text-slate-900">{currentBooth?.wardName}</strong>
+              <strong className="text-slate-900">{currentBooth?.wardName || currentBooth?.ward || 'Unassigned'}</strong>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500 font-medium">Registered Electors:</span>
-              <strong className="text-slate-900">{currentBooth?.votersTotal?.toLocaleString()} Voters</strong>
+              <strong className="text-slate-900">{(currentBooth?.votersTotal ?? currentBooth?.totalElectorate ?? 0).toLocaleString()} Voters</strong>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500 font-medium">Contacted Electorate:</span>
-              <strong className="text-emerald-700 font-bold">{currentBooth?.votersContacted?.toLocaleString()} ({Math.round(((currentBooth?.votersContacted || 0) / (currentBooth?.votersTotal || 1)) * 100)}%)</strong>
+              <strong className="text-emerald-700 font-bold">{(currentBooth?.votersContacted ?? currentBooth?.contactedVoters ?? 0).toLocaleString()} ({Math.round((((currentBooth?.votersContacted ?? currentBooth?.contactedVoters) || 0) / ((currentBooth?.votersTotal ?? currentBooth?.totalElectorate) || 1)) * 100)}%)</strong>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500 font-medium">Field Volunteers Deployed:</span>
               <span className="font-bold text-indigo-700 flex items-center gap-1">
                 <Users className="w-3.5 h-3.5" />
-                {currentBooth?.assignedVolunteers || 3} Active
+                {currentBooth?.assignedVolunteers ?? currentBooth?.volunteerCount ?? 0} Active
               </span>
             </div>
           </div>
@@ -426,7 +465,7 @@ export const BoothCanvassingIntelligence = ({ allBooths = [] }) => {
               <Footprints className="w-5 h-5 text-indigo-600" />
               <span>Doorstep Canvassing Run Sheet ({runSheetVoters.length} Targets)</span>
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">Assigned field targets for {currentBooth?.name}.</p>
+            <p className="text-xs text-slate-500 mt-0.5">Assigned field targets for {currentBooth?.name || 'this polling booth'}.</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

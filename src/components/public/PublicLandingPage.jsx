@@ -88,7 +88,8 @@ import {
   User,
   Compass,
   Building2,
-  FileCheck2
+  FileCheck2,
+  Smartphone
 } from 'lucide-react';
 
 export const PublicLandingPage = ({
@@ -1218,6 +1219,8 @@ export const PublicLandingPage = ({
               </div>
             </section>
 
+
+
             {/* FEATURED SERVICES SECTION (DYNAMICALLY PULLED FROM DATABASE) */}
             <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
               <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
@@ -1296,13 +1299,93 @@ export const PublicLandingPage = ({
               </div>
             </section>
 
-            {/* ------------------------------------------------------------------------ */}
-            {/* 3 NEW INTERACTIVE HOME PAGE SECTIONS                                    */}
-            {/* ------------------------------------------------------------------------ */}
-            <AdvisersSection advisers={cmsAdvisers} />
-            <MediaPartnersSection mediaPartners={cmsMediaPartners} />
-            <TestimonialsSection testimonials={cmsTestimonials} />
+            {/* DOWNLOAD VOTERISE APP SECTION (DYNAMICALLY MANAGED BY SUPER ADMIN CMS) */}
+            {platformBranding?.mobileAppConfig?.enabled !== false && (
+              <section id="download-voterise-app-section" className="py-16 bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 text-white relative overflow-hidden">
+                <div className="absolute inset-0 bg-[radial-gradient(rgba(255,255,255,0.05)_1px,transparent_1px)] [background-size:24px_24px] pointer-events-none" />
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
+                    <div className="space-y-6">
+                      <div className="inline-flex items-center space-x-2 px-3.5 py-1.5 rounded-full bg-blue-500/20 border border-blue-400/30 text-xs text-blue-300 font-extrabold tracking-wider uppercase">
+                        <Smartphone className="w-4 h-4 text-amber-400" />
+                        <span>Field Intelligence & On-The-Go Operations</span>
+                      </div>
+                      <h2 className="text-3xl sm:text-4xl font-black tracking-tight leading-tight">
+                        {platformBranding?.mobileAppConfig?.sectionTitle || 'Download Voterise App now!'}
+                      </h2>
+                      <p className="text-base text-slate-300 font-medium leading-relaxed">
+                        {platformBranding?.mobileAppConfig?.punchline || platformBranding?.mobileAppConfig?.description || 'Take your campaign management everywhere with the Voterise mobile app for field officers, booth captains, and volunteers.'}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-4 pt-3">
+                        {platformBranding?.mobileAppConfig?.androidDownloadUrl !== '' && (
+                          <a
+                            href={platformBranding?.mobileAppConfig?.androidDownloadUrl || 'https://play.google.com/store/apps/details?id=in.voterise.app'}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label="Download Voterise Android App"
+                            className="inline-flex transition-transform hover:scale-105 active:scale-95 shadow-md hover:shadow-xl rounded-2xl overflow-hidden focus:outline-none focus:ring-2 focus:ring-blue-400 cursor-pointer"
+                          >
+                            <img
+                              src="/assets/images/android-app-badge.svg"
+                              alt="Android App"
+                              className="h-[52px] sm:h-[56px] w-auto object-contain"
+                              referrerPolicy="no-referrer"
+                            />
+                          </a>
+                        )}
+                        {platformBranding?.mobileAppConfig?.iosDownloadUrl !== '' && (
+                          <a
+                            href={platformBranding?.mobileAppConfig?.iosDownloadUrl || 'https://apps.apple.com/app/voterise-election-os/id123456789'}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label="Download Voterise iOS App"
+                            className="inline-flex transition-transform hover:scale-105 active:scale-95 shadow-md hover:shadow-xl rounded-2xl overflow-hidden focus:outline-none focus:ring-2 focus:ring-blue-400 cursor-pointer"
+                          >
+                            <img
+                              src="/assets/images/ios-app-badge.svg"
+                              alt="iOS App"
+                              className="h-[52px] sm:h-[56px] w-auto object-contain"
+                              referrerPolicy="no-referrer"
+                            />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex justify-center">
+                      {platformBranding?.mobileAppConfig?.images?.[0]?.imageUrl ? (
+                        <div className="relative group">
+                          <div className="absolute -inset-2 bg-gradient-to-r from-blue-600 to-amber-500 rounded-3xl blur-xl opacity-30 group-hover:opacity-50 transition duration-300" />
+                          <img
+                            src={platformBranding.mobileAppConfig.images[0].imageUrl}
+                            alt={platformBranding.mobileAppConfig.images[0].altText || 'Voterise App'}
+                            className="relative rounded-3xl shadow-2xl max-w-sm w-full object-cover border border-slate-700"
+                          />
+                        </div>
+                      ) : (
+                        <div className="w-full max-w-sm h-72 bg-slate-800/80 rounded-3xl border border-slate-700 flex items-center justify-center text-slate-400 font-bold">
+                          Mobile App Mockup
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
 
+            {/* -------------------------------------------------------------------- */}
+            {/* SENIOR ELECTORAL COUNCIL SECTION                                      */}
+            {/* -------------------------------------------------------------------- */}
+            <AdvisersSection advisers={cmsAdvisers} />
+
+            {/* -------------------------------------------------------------------- */}
+            {/* MEDIA COVERAGE & PRESS PARTNERS SECTION                               */}
+            {/* -------------------------------------------------------------------- */}
+            <MediaPartnersSection mediaPartners={cmsMediaPartners} />
+
+            {/* -------------------------------------------------------------------- */}
+            {/* CLIENT ENDORSEMENTS & VICTORY STORIES SECTION                        */}
+            {/* -------------------------------------------------------------------- */}
+            <TestimonialsSection testimonials={cmsTestimonials} />
           </div>
         )}
 
@@ -2818,6 +2901,20 @@ export const PublicLandingPage = ({
                   <span className="group-hover:translate-x-1.5 transition-transform duration-200">Contact Us</span>
                 </button>
               </li>
+              {platformBranding?.mobileAppConfig?.footerLinkEnabled !== false && (
+                <li>
+                  <button onClick={() => {
+                    setActiveTab('home');
+                    setTimeout(() => {
+                      const el = document.getElementById('download-voterise-app-section');
+                      if (el) el.scrollIntoView({ behavior: 'smooth' });
+                    }, 100);
+                  }} className="text-amber-300 hover:text-amber-200 font-extrabold transition-colors cursor-pointer flex items-center space-x-1.5 group">
+                    <Smartphone className="w-4 h-4 text-amber-400" />
+                    <span className="group-hover:translate-x-1.5 transition-transform duration-200">{platformBranding?.mobileAppConfig?.footerLinkText || 'Download App'}</span>
+                  </button>
+                </li>
+              )}
             </ul>
           </div>
 

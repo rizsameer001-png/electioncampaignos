@@ -1611,6 +1611,7 @@ export function SystemSettings() {
           {[
             { id: 'general', label: 'Branding & Logos (CRUD)' },
             { id: 'hero_crud', label: 'Landing Page Banners (CRUD)' },
+            { id: 'mobile_app', label: 'Mobile App Management (CMS)' },
             { id: 'payments_upi', label: 'Payment Gateway & UPI' },
             { id: 'database', label: 'Database URL' },
             { id: 'communication', label: 'SMTP Mail' },
@@ -3414,6 +3415,246 @@ export function SystemSettings() {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Tab Content: Mobile App Management CMS */}
+      {activeTab === 'mobile_app' && (
+        <div className="space-y-6">
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+            <div className="flex items-center space-x-3">
+              <div className="p-3 bg-gradient-to-br from-purple-600 to-indigo-700 text-white rounded-xl shadow-md">
+                <Smartphone className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900 flex items-center space-x-2">
+                  <span>Mobile App Promotional CMS & Download Links</span>
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-purple-100 text-purple-800 uppercase tracking-wider">
+                    SUPER ADMIN CMS
+                  </span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Manage public mobile app section on Home page, promotional mockups, Google Play / App Store links, and footer navigation toggle.
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => {
+                const currentConfig = platformBranding?.mobileAppConfig || {};
+                updateMobileAppConfig({ ...currentConfig, updatedAt: new Date().toISOString() });
+                setToastMessage('Mobile app settings saved successfully to PostgreSQL database!');
+                setTimeout(() => setToastMessage(''), 4000);
+              }}
+              className="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-black text-xs shadow-md transition-all flex items-center space-x-2 cursor-pointer"
+            >
+              <Save className="w-4 h-4" />
+              <span>Save Mobile App Settings</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            {/* Left 2 Cols: Settings Form */}
+            <div className="lg:col-span-2 space-y-6">
+              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+                <h4 className="text-sm font-black text-slate-900 flex items-center space-x-2">
+                  <SlidersHorizontal className="w-4 h-4 text-purple-600" />
+                  <span>Section Visibility & Content Configuration</span>
+                </h4>
+                <div className="flex items-center justify-between p-4 bg-slate-50 rounded-xl border border-slate-200">
+                  <div>
+                    <span className="text-xs font-bold text-slate-900 block">Enable Home Page Mobile App Section</span>
+                    <span className="text-[11px] text-slate-500">Show or hide the mobile app promotional banner on the public Home page.</span>
+                  </div>
+                  <button
+                    onClick={() => {
+                      const cur = platformBranding?.mobileAppConfig?.enabled !== false;
+                      updateMobileAppConfig({ enabled: !cur });
+                    }}
+                    className="cursor-pointer"
+                  >
+                    {platformBranding?.mobileAppConfig?.enabled !== false ? (
+                      <ToggleOnIcon className="w-8 h-8 text-emerald-600" />
+                    ) : (
+                      <ToggleOffIcon className="w-8 h-8 text-slate-400" />
+                    )}
+                  </button>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700">Section Title</label>
+                  <input
+                    type="text"
+                    value={platformBranding?.mobileAppConfig?.sectionTitle || ''}
+                    onChange={(e) => updateMobileAppConfig({ sectionTitle: e.target.value })}
+                    placeholder="Download Voterise App now!"
+                    className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-300 focus:ring-2 focus:ring-purple-500 bg-white"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700">Punchline / Short Summary</label>
+                  <input
+                    type="text"
+                    value={platformBranding?.mobileAppConfig?.punchline || ''}
+                    onChange={(e) => updateMobileAppConfig({ punchline: e.target.value })}
+                    placeholder="Take your campaign management everywhere..."
+                    className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-300 focus:ring-2 focus:ring-purple-500 bg-white"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700">Detailed Description</label>
+                  <textarea
+                    rows={3}
+                    value={platformBranding?.mobileAppConfig?.description || ''}
+                    onChange={(e) => updateMobileAppConfig({ description: e.target.value })}
+                    placeholder="Real-time GPS tracking, booth canvassing sync..."
+                    className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-300 focus:ring-2 focus:ring-purple-500 bg-white"
+                  />
+                </div>
+              </div>
+
+              {/* App Store Links & Footer Control */}
+              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+                <h4 className="text-sm font-black text-slate-900 flex items-center space-x-2">
+                  <Link className="w-4 h-4 text-blue-600" />
+                  <span>Download Links & Footer Integration</span>
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-700">Google Play Store URL (Android)</label>
+                    <input
+                      type="url"
+                      value={platformBranding?.mobileAppConfig?.androidDownloadUrl || ''}
+                      onChange={(e) => updateMobileAppConfig({ androidDownloadUrl: e.target.value })}
+                      placeholder="https://play.google.com/store/apps/details?id=..."
+                      className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-300 focus:ring-2 focus:ring-blue-500 bg-white"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-700">Apple App Store URL (iOS)</label>
+                    <input
+                      type="url"
+                      value={platformBranding?.mobileAppConfig?.iosDownloadUrl || ''}
+                      onChange={(e) => updateMobileAppConfig({ iosDownloadUrl: e.target.value })}
+                      placeholder="https://apps.apple.com/app/..."
+                      className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-300 focus:ring-2 focus:ring-blue-500 bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                  <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-200">
+                    <div>
+                      <span className="text-xs font-bold text-slate-900 block">Footer Link Visible</span>
+                      <span className="text-[11px] text-slate-500">Show "Download App" link in site footer.</span>
+                    </div>
+                    <button
+                      onClick={() => {
+                        const cur = platformBranding?.mobileAppConfig?.footerLinkEnabled !== false;
+                        updateMobileAppConfig({ footerLinkEnabled: !cur });
+                      }}
+                      className="cursor-pointer"
+                    >
+                      {platformBranding?.mobileAppConfig?.footerLinkEnabled !== false ? (
+                        <ToggleOnIcon className="w-7 h-7 text-emerald-600" />
+                      ) : (
+                        <ToggleOffIcon className="w-7 h-7 text-slate-400" />
+                      )}
+                    </button>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-700">Footer Link Text</label>
+                    <input
+                      type="text"
+                      value={platformBranding?.mobileAppConfig?.footerLinkText || 'Download App'}
+                      onChange={(e) => updateMobileAppConfig({ footerLinkText: e.target.value })}
+                      className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-300 focus:ring-2 focus:ring-blue-500 bg-white"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Right Col: Promotional Image Upload & Preview CRUD */}
+            <div className="space-y-6">
+              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+                <h4 className="text-sm font-black text-slate-900 flex items-center space-x-2">
+                  <ImageIcon className="w-4 h-4 text-amber-600" />
+                  <span>Promotional App Image & Mockup</span>
+                </h4>
+                <p className="text-xs text-slate-500">
+                  Upload or replace promotional mobile app screenshot or device mockup via Cloudinary or direct URL.
+                </p>
+
+                {/* Cloudinary Image Uploader */}
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-slate-700">Upload via Cloudinary</label>
+                  <CloudinaryImageUploader
+                    folder="election_os/mobile_app"
+                    onUploadSuccess={(url) => {
+                      const currentImages = platformBranding?.mobileAppConfig?.images || [];
+                      const newImg = {
+                        id: 'img-' + Date.now(),
+                        imageUrl: url,
+                        altText: 'Voterise Mobile App Screenshot',
+                        caption: 'Mobile App Interface'
+                      };
+                      updateMobileAppConfig({ images: [newImg, ...currentImages] });
+                      setToastMessage('App promotional image uploaded and added successfully!');
+                      setTimeout(() => setToastMessage(''), 4000);
+                    }}
+                  />
+                </div>
+
+                <div className="space-y-1.5 pt-2">
+                  <label className="text-xs font-bold text-slate-700">Or Direct Image URL</label>
+                  <input
+                    type="url"
+                    value={platformBranding?.mobileAppConfig?.images?.[0]?.imageUrl || ''}
+                    onChange={(e) => {
+                      const currentImages = platformBranding?.mobileAppConfig?.images || [];
+                      const updatedImg = currentImages.length > 0 ? { ...currentImages[0], imageUrl: e.target.value } : { id: 'img-1', imageUrl: e.target.value, altText: 'App Mockup', caption: 'App Screen' };
+                      updateMobileAppConfig({ images: [updatedImg, ...currentImages.slice(1)] });
+                    }}
+                    placeholder="https://images.unsplash.com/..."
+                    className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-300 focus:ring-2 focus:ring-amber-500 bg-white"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700">Image Alt Text & Caption</label>
+                  <input
+                    type="text"
+                    value={platformBranding?.mobileAppConfig?.images?.[0]?.altText || ''}
+                    onChange={(e) => {
+                      const currentImages = platformBranding?.mobileAppConfig?.images || [];
+                      if (currentImages.length > 0) {
+                        const updatedImg = { ...currentImages[0], altText: e.target.value };
+                        updateMobileAppConfig({ images: [updatedImg, ...currentImages.slice(1)] });
+                      }
+                    }}
+                    placeholder="Voterise Mobile App Interface"
+                    className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-300 focus:ring-2 focus:ring-amber-500 bg-white"
+                  />
+                </div>
+
+                {/* Preview Thumbnail */}
+                {platformBranding?.mobileAppConfig?.images?.[0]?.imageUrl && (
+                  <div className="pt-2">
+                    <span className="text-xs font-bold text-slate-700 block mb-2">Current Active Preview</span>
+                    <div className="relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-900 p-2 flex justify-center">
+                      <img
+                        src={platformBranding.mobileAppConfig.images[0].imageUrl}
+                        alt="App preview"
+                        className="max-h-52 object-cover rounded-xl shadow-md"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

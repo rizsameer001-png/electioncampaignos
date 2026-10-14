@@ -3076,11 +3076,13 @@ async function startServer() {
           security_config JSONB DEFAULT '{}'::jsonb,
           feature_flags JSONB DEFAULT '{}'::jsonb,
           booth_search_config JSONB DEFAULT '{}'::jsonb,
+          mobile_app_config JSONB DEFAULT '{}'::jsonb,
           updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
         );
 
         ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS landing_banners JSONB DEFAULT '[]'::jsonb;
         ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS cloudinary_config JSONB DEFAULT '{}'::jsonb;
+        ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS mobile_app_config JSONB DEFAULT '{}'::jsonb;
 
         -- 18. Branding & Logos Table (CRUD)
         CREATE TABLE IF NOT EXISTS branding_logos (
@@ -14863,7 +14865,8 @@ Respond strictly in JSON matching:
           ai_keys_config: { geminiApiKey: 'AIzaSy_test', modelAlias: 'gemini-3.6-flash', dailyLimit: 50000, perUserLimit: 100 },
           security_config: { mfaRequired: true, maxFailedLoginAttempts: 5, sessionTimeoutMinutes: 60 },
           feature_flags: { enableAiWarRoom: true, enableGisMapping: true, enableWhatsAppBroadcast: true },
-          booth_search_config: { radiusKm: 5, enableGpsLocate: true }
+          booth_search_config: { radiusKm: 5, enableGpsLocate: true },
+          mobile_app_config: { enabled: true, sectionTitle: 'Download Voterise App now!', punchline: 'Take your campaign management everywhere with the Voterise mobile app for field officers, booth captains, and volunteers.', description: 'Real-time GPS tracking, booth canvassing sync, door-to-door voter slips, and offline data sync in one powerful mobile application.', images: [{ id: 'app-1', imageUrl: 'https://images.unsplash.com/photo-1512941937669-90a1b58e7e9c?auto=format&fit=crop&w=800&q=80', altText: 'Voterise Mobile App Interface', caption: 'Field Officer Dashboard & Voter Slip Scanning' }], androidDownloadUrl: 'https://play.google.com/store/apps/details?id=in.voterise.app', iosDownloadUrl: 'https://apps.apple.com/app/voterise-election-os/id123456789', footerLinkEnabled: true, footerLinkText: 'Download App' }
         }
       });
     } catch (err) {
@@ -14878,8 +14881,8 @@ Respond strictly in JSON matching:
 
       const s = req.body;
       const query = `
-        INSERT INTO system_settings (id, branding, hero_presets, landing_banners, cloudinary_config, payment_config, communication_config, ai_keys_config, security_config, feature_flags, booth_search_config, updated_at)
-        VALUES ('global_config', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP)
+        INSERT INTO system_settings (id, branding, hero_presets, landing_banners, cloudinary_config, payment_config, communication_config, ai_keys_config, security_config, feature_flags, booth_search_config, mobile_app_config, updated_at)
+        VALUES ('global_config', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CURRENT_TIMESTAMP)
         ON CONFLICT (id) DO UPDATE SET
           branding = COALESCE(EXCLUDED.branding, system_settings.branding),
           hero_presets = COALESCE(EXCLUDED.hero_presets, system_settings.hero_presets),
@@ -14891,6 +14894,7 @@ Respond strictly in JSON matching:
           security_config = COALESCE(EXCLUDED.security_config, system_settings.security_config),
           feature_flags = COALESCE(EXCLUDED.feature_flags, system_settings.feature_flags),
           booth_search_config = COALESCE(EXCLUDED.booth_search_config, system_settings.booth_search_config),
+          mobile_app_config = COALESCE(EXCLUDED.mobile_app_config, system_settings.mobile_app_config),
           updated_at = CURRENT_TIMESTAMP
         RETURNING *;
       `;
@@ -14904,7 +14908,8 @@ Respond strictly in JSON matching:
         s.aiKeysConfig || s.ai_keys_config ? JSON.stringify(s.aiKeysConfig || s.ai_keys_config) : null,
         s.securityConfig || s.security_config ? JSON.stringify(s.securityConfig || s.security_config) : null,
         s.featureFlags || s.feature_flags ? JSON.stringify(s.featureFlags || s.feature_flags) : null,
-        s.boothSearchConfig || s.booth_search_config ? JSON.stringify(s.boothSearchConfig || s.booth_search_config) : null
+        s.boothSearchConfig || s.booth_search_config ? JSON.stringify(s.boothSearchConfig || s.booth_search_config) : null,
+        s.mobileAppConfig || s.mobile_app_config ? JSON.stringify(s.mobileAppConfig || s.mobile_app_config) : null
       ];
       const result = await pool.query(query, values);
       return res.json({ success: true, message: 'System settings saved to Neon DB', data: result.rows[0] });

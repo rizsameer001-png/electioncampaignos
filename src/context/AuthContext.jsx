@@ -260,7 +260,25 @@ export const AuthProvider = ({ children }) => {
       showInstagram: true,
       showTwitter: true,
       showYoutube: true,
-      showLinkedin: true
+      showLinkedin: true,
+      mobileAppConfig: {
+        enabled: true,
+        sectionTitle: 'Download Voterise App now!',
+        punchline: 'Take your campaign management everywhere with the Voterise mobile app for field officers, booth captains, and volunteers.',
+        description: 'Real-time GPS tracking, booth canvassing sync, door-to-door voter slips, and offline data sync in one powerful mobile application.',
+        images: [
+          {
+            id: 'app-1',
+            imageUrl: 'https://images.unsplash.com/photo-1512941937669-90a1b58e7e9c?auto=format&fit=crop&w=800&q=80',
+            altText: 'Voterise Mobile App Interface',
+            caption: 'Field Officer Dashboard & Voter Slip Scanning'
+          }
+        ],
+        androidDownloadUrl: 'https://play.google.com/store/apps/details?id=in.voterise.app',
+        iosDownloadUrl: 'https://apps.apple.com/app/voterise-election-os/id123456789',
+        footerLinkEnabled: true,
+        footerLinkText: 'Download App'
+      }
     };
     if (saved) {
       try {
@@ -295,6 +313,9 @@ export const AuthProvider = ({ children }) => {
           const remote = data.data;
           if (remote.branding && Object.keys(remote.branding).length > 0) {
             setPlatformBranding(prev => ({ ...prev, ...remote.branding }));
+          }
+          if (remote.mobile_app_config && Object.keys(remote.mobile_app_config).length > 0) {
+            setPlatformBranding(prev => ({ ...prev, mobileAppConfig: remote.mobile_app_config }));
           }
           if (remote.landing_banners && Array.isArray(remote.landing_banners) && remote.landing_banners.length > 0) {
             setLandingBanners(remote.landing_banners);
@@ -333,6 +354,19 @@ export const AuthProvider = ({ children }) => {
         body: JSON.stringify({ branding: updated })
       }).catch(err => console.warn('Could not sync branding to server:', err));
       return updated;
+    });
+  };
+
+  const updateMobileAppConfig = (newMobileConfig) => {
+    setPlatformBranding((prev) => {
+      const updatedMobile = { ...prev.mobileAppConfig, ...newMobileConfig };
+      const updatedBranding = { ...prev, mobileAppConfig: updatedMobile };
+      fetch('/api/system-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mobileAppConfig: updatedMobile })
+      }).catch(err => console.warn('Could not sync mobile app config to server:', err));
+      return updatedBranding;
     });
   };
 
@@ -1409,6 +1443,7 @@ export const AuthProvider = ({ children }) => {
         clearAllNotifications,
         platformBranding,
         updatePlatformBranding,
+        updateMobileAppConfig,
         landingBanners,
         updateLandingBanners,
         hasPermission,
