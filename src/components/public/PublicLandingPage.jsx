@@ -32,7 +32,8 @@ import {
   fetchTestimonialsApi,
   getStoredServices,
   fetchServicesApi,
-  fetchPublicSuccessStoriesApi
+  fetchPublicSuccessStoriesApi,
+  fetchAboutSettingsApi
 } from '../../services/cmsService.js';
 import {
   submitContactMessage,
@@ -102,13 +103,55 @@ export const PublicLandingPage = ({
   const { platformBranding, openAuthModal: contextOpenAuthModal } = useAuth();
   const openAuthModal = propOpenAuthModal || contextOpenAuthModal;
 
+  const [aboutSlug, setAboutSlug] = useState('about');
+
   const [internalSection, setInternalSection] = useState(() => {
     if (typeof window !== 'undefined') {
-      const path = window.location.pathname;
-      if (path === '/about') return 'about';
+      const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+      if (rawPath === 'about') return 'about';
     }
     return 'home';
   });
+
+  useEffect(() => {
+    let isMounted = true;
+    fetchAboutSettingsApi().then(data => {
+      if (isMounted && data?.slug) {
+        setAboutSlug(data.slug);
+        if (typeof window !== 'undefined') {
+          const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+          if (rawPath === data.slug.toLowerCase() || rawPath === 'about') {
+            setInternalSection('about');
+          }
+        }
+      }
+    });
+
+    const handleSettingsUpdated = (e) => {
+      if (e.detail?.slug) {
+        setAboutSlug(e.detail.slug);
+      }
+    };
+
+    const handlePopState = () => {
+      if (typeof window !== 'undefined') {
+        const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+        if (rawPath === aboutSlug || rawPath === 'about') {
+          setInternalSection('about');
+        } else if (!rawPath) {
+          setInternalSection('home');
+        }
+      }
+    };
+
+    window.addEventListener('campaign_os_about_settings_updated', handleSettingsUpdated);
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      isMounted = false;
+      window.removeEventListener('campaign_os_about_settings_updated', handleSettingsUpdated);
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, [aboutSlug]);
 
   const [isNavMobileOpen, setIsNavMobileOpen] = useState(false);
   const activeTab = propSection || internalSection;
@@ -116,7 +159,19 @@ export const PublicLandingPage = ({
   const setActiveTab = (tab) => {
     setInternalSection(tab);
     if (onSelectSection) onSelectSection(tab);
+    if (typeof window !== 'undefined') {
+      if (tab === 'about') {
+        window.history.pushState({}, '', `/${aboutSlug}`);
+      } else if (tab === 'home') {
+        window.history.pushState({}, '', '/');
+      }
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleNavigateAbout = (e) => {
+    if (e) e.preventDefault();
+    setActiveTab('about');
   };
 
   // Onboarding Modal State (Section 2.9)
@@ -780,7 +835,8 @@ export const PublicLandingPage = ({
                 Home
               </button>
               <a
-                href="/about"
+                href={`/${aboutSlug}`}
+                onClick={handleNavigateAbout}
                 className={`px-2 xl:px-2.5 2xl:px-3 py-1.5 rounded-lg text-xs xl:text-sm font-bold tracking-tight whitespace-nowrap transition-colors cursor-pointer ${
                   activeTab === 'about' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-900 hover:text-blue-600 hover:bg-slate-100'
                 }`}
@@ -997,7 +1053,11 @@ export const PublicLandingPage = ({
               Home
             </button>
             <a
-              href="/about"
+              href={`/${aboutSlug}`}
+              onClick={(e) => {
+                handleNavigateAbout(e);
+                setIsNavMobileOpen(false);
+              }}
               className={`block w-full text-left px-3 py-2.5 rounded-lg text-sm font-bold tracking-tight transition-colors ${activeTab === 'about' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
             >
               About
@@ -2835,7 +2895,11 @@ export const PublicLandingPage = ({
                 </button>
               </li>
               <li>
-                <a href="/about" className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
+                <a
+                  href={`/${aboutSlug}`}
+                  onClick={handleNavigateAbout}
+                  className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group"
+                >
                   <span className="group-hover:translate-x-1.5 transition-transform duration-200">About</span>
                 </a>
               </li>

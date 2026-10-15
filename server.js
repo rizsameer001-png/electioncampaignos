@@ -15706,11 +15706,11 @@ Respond strictly in JSON matching:
       const pool = getDbPool();
       const { status } = req.query;
       if (pool) {
-        let sql = 'SELECT * FROM cms_about_sections';
+        let sql = "SELECT * FROM cms_about_sections WHERE section_key != 'page_settings' AND id != 'about_page_settings'";
         const params = [];
         if (status) {
           params.push(status);
-          sql += ' WHERE status = $1';
+          sql += ' AND status = $1';
         }
         sql += ' ORDER BY display_order ASC, created_at ASC;';
         const result = await pool.query(sql, params);
@@ -15858,30 +15858,52 @@ Respond strictly in JSON matching:
   // --------------------------------------------------------------------------
   // ABOUT PAGE SETTINGS API
   // --------------------------------------------------------------------------
+  const RESERVED_ABOUT_SLUGS = [
+    'api', 'auth', 'login', 'signup', 'signin', 'admin', 'super-admin',
+    'candidate', 'volunteer', 'system', 'dashboard', 'static', 'assets',
+    'readiness', 'planner', 'services', 'case-studies', 'pricing', 'blog',
+    'citizen', 'policies', 'faq'
+  ];
+
   app.get('/api/cms/about/settings', async (req, res) => {
     try {
       const pool = getDbPool();
-      if (!pool) return res.json({ success: true, data: null });
+      const defaultSettings = {
+        title: 'About AI Election Campaign OS',
+        subtitle: 'Empowering Democratic Leadership with Intelligence',
+        introDescription: 'Empowering political leaders, candidates, and grassroots campaign cadres with cutting-edge data science and AI.',
+        heroImageUrl: '',
+        badge: 'About AI Election Campaign OS',
+        slug: 'about',
+        teamHeading: 'Our Team',
+        teamSubtitle: 'Leadership & Ground Strategy Visionaries',
+        specialistsHeading: 'Managers & Specialists',
+        specialistsSubtitle: 'Dedicated professionals driving day-to-day excellence'
+      };
+
+      if (!pool) return res.json({ success: true, data: defaultSettings });
       const result = await pool.query("SELECT * FROM cms_about_sections WHERE section_key = 'page_settings' OR id = 'about_page_settings' LIMIT 1;");
       if (result.rows.length > 0) {
         const r = result.rows[0];
         const meta = r.meta_json || {};
+        const cleanSlug = (meta.slug || 'about').trim().toLowerCase().replace(/^\/+|\/+$/g, '') || 'about';
         return res.json({
           success: true,
           data: {
-            title: r.title || 'About AI Election Campaign OS',
-            subtitle: r.subtitle || 'Empowering Democratic Leadership with Intelligence',
-            introDescription: r.content || 'Empowering political leaders, candidates, and grassroots campaign cadres with cutting-edge data science and AI.',
+            title: r.title || defaultSettings.title,
+            subtitle: r.subtitle || defaultSettings.subtitle,
+            introDescription: r.content || defaultSettings.introDescription,
             heroImageUrl: r.image_url || '',
-            badge: r.badge || 'About AI Election Campaign OS',
-            teamHeading: meta.teamHeading || 'Our Team',
-            teamSubtitle: meta.teamSubtitle || 'Leadership & Ground Strategy Visionaries',
-            specialistsHeading: meta.specialistsHeading || 'Managers & Specialists',
-            specialistsSubtitle: meta.specialistsSubtitle || 'Dedicated professionals driving day-to-day excellence'
+            badge: r.badge || defaultSettings.badge,
+            slug: cleanSlug,
+            teamHeading: meta.teamHeading || defaultSettings.teamHeading,
+            teamSubtitle: meta.teamSubtitle || defaultSettings.teamSubtitle,
+            specialistsHeading: meta.specialistsHeading || defaultSettings.specialistsHeading,
+            specialistsSubtitle: meta.specialistsSubtitle || defaultSettings.specialistsSubtitle
           }
         });
       }
-      return res.json({ success: true, data: null });
+      return res.json({ success: true, data: defaultSettings });
     } catch (e) {
       return res.status(500).json({ success: false, message: e.message });
     }
@@ -15891,13 +15913,44 @@ Respond strictly in JSON matching:
     try {
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, message: 'Database connection unavailable' });
-      const { title, subtitle, introDescription, heroImageUrl, badge, teamHeading, teamSubtitle, specialistsHeading, specialistsSubtitle } = req.body;
+      const {
+        title,
+        subtitle,
+        introDescription,
+        heroImageUrl,
+        badge,
+        slug: rawSlug,
+        teamHeading,
+        teamSubtitle,
+        specialistsHeading,
+        specialistsSubtitle
+      } = req.body;
+
+      let cleanSlug = (rawSlug !== undefined && rawSlug !== null ? String(rawSlug) : 'about').trim().toLowerCase().replace(/^\/+|\/+$/g, '');
+      if (!cleanSlug) cleanSlug = 'about';
+
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(cleanSlug)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid slug format. Slugs may only contain lowercase letters, numbers, and hyphens (e.g., "about" or "our-story").'
+        });
+      }
+
+      if (RESERVED_ABOUT_SLUGS.includes(cleanSlug)) {
+        return res.status(400).json({
+          success: false,
+          message: `Slug "${cleanSlug}" is reserved by system navigation. Please choose a different slug.`
+        });
+      }
+
       const meta = {
+        slug: cleanSlug,
         teamHeading: teamHeading || 'Our Team',
         teamSubtitle: teamSubtitle || 'Leadership & Ground Strategy Visionaries',
         specialistsHeading: specialistsHeading || 'Managers & Specialists',
         specialistsSubtitle: specialistsSubtitle || 'Dedicated professionals driving day-to-day excellence'
       };
+
       const query = `
         INSERT INTO cms_about_sections (id, section_key, title, subtitle, content, image_url, badge, display_order, status, meta_json, updated_at)
         VALUES ('about_page_settings', 'page_settings', $1, $2, $3, $4, $5, 0, 'active', $6::jsonb, CURRENT_TIMESTAMP)
@@ -15920,7 +15973,25 @@ Respond strictly in JSON matching:
         JSON.stringify(meta)
       ];
       const result = await pool.query(query, values);
-      return res.json({ success: true, message: 'About settings saved successfully', data: result.rows[0] });
+      const savedRow = result.rows[0];
+      const savedMeta = savedRow.meta_json || {};
+
+      return res.json({
+        success: true,
+        message: 'About settings saved successfully',
+        data: {
+          title: savedRow.title,
+          subtitle: savedRow.subtitle,
+          introDescription: savedRow.content,
+          heroImageUrl: savedRow.image_url,
+          badge: savedRow.badge,
+          slug: savedMeta.slug || cleanSlug,
+          teamHeading: savedMeta.teamHeading,
+          teamSubtitle: savedMeta.teamSubtitle,
+          specialistsHeading: savedMeta.specialistsHeading,
+          specialistsSubtitle: savedMeta.specialistsSubtitle
+        }
+      });
     } catch (e) {
       return res.status(500).json({ success: false, message: e.message });
     }

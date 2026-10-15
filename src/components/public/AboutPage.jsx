@@ -1,310 +1,465 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Sparkles, ShieldCheck, Cpu, Target, Compass, Award, Users, 
-  CheckCircle2, ArrowRight, Layers, BarChart3, Radio, Lock, Globe, Building2, ChevronRight, Check, Activity
+import {
+  Sparkles,
+  ShieldCheck,
+  Target,
+  Compass,
+  Award,
+  Users,
+  CheckCircle2,
+  ArrowRight,
+  Layers,
+  BarChart3,
+  Globe,
+  Building2,
+  Check,
+  AlertCircle,
+  X,
+  ExternalLink,
+  ChevronRight,
+  RefreshCw,
+  Mail,
+  UserCheck
 } from 'lucide-react';
-import { fetchAboutApi, getStoredAbout } from '../../services/cmsService.js';
+import {
+  fetchAboutSettingsApi,
+  fetchAboutApi,
+  fetchTeamApi,
+  fetchSpecialistsApi
+} from '../../services/cmsService.js';
 
 export function AboutPage({ onOpenOnboarding }) {
+  const [settings, setSettings] = useState({
+    title: 'About AI Election Campaign OS',
+    subtitle: 'Empowering Democratic Leadership with Intelligence',
+    introDescription: 'Empowering political leaders, candidates, and grassroots campaign cadres with cutting-edge data science and AI.',
+    heroImageUrl: '',
+    badge: 'About AI Election Campaign OS',
+    slug: 'about',
+    teamHeading: 'Our Team',
+    teamSubtitle: 'Leadership & Ground Strategy Visionaries',
+    specialistsHeading: 'Managers & Specialists',
+    specialistsSubtitle: 'Dedicated professionals driving day-to-day excellence'
+  });
+
   const [sections, setSections] = useState([]);
+  const [teamMembers, setTeamMembers] = useState([]);
+  const [specialists, setSpecialists] = useState([]);
+
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [selectedMember, setSelectedMember] = useState(null);
+
+  const loadData = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [settingsRes, sectionsRes, teamRes, specialistsRes] = await Promise.all([
+        fetchAboutSettingsApi(),
+        fetchAboutApi(),
+        fetchTeamApi(),
+        fetchSpecialistsApi()
+      ]);
+
+      let currentTitle = settings.title;
+      let currentSubtitle = settings.subtitle;
+
+      if (settingsRes && typeof settingsRes === 'object') {
+        setSettings(prev => ({ ...prev, ...settingsRes }));
+        if (settingsRes.title) currentTitle = settingsRes.title;
+        if (settingsRes.subtitle) currentSubtitle = settingsRes.subtitle;
+      }
+
+      if (Array.isArray(sectionsRes)) {
+        const activeSecs = sectionsRes
+          .filter(s => {
+            if (s.status !== 'active' && s.status !== 'published') return false;
+            // Exclude page_settings / header configuration record
+            if (s.sectionKey === 'page_settings' || s.id === 'about_page_settings') return false;
+            // Guard against duplicate header content block in dynamic sections
+            if (s.title === currentTitle && s.subtitle === currentSubtitle) return false;
+            if (s.title === 'About AI Election Campaign OS' && s.subtitle === 'Empowering Democratic Leadership with Intelligence') return false;
+            return true;
+          })
+          .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+        setSections(activeSecs);
+      }
+
+      if (Array.isArray(teamRes)) {
+        const activeTeam = teamRes
+          .filter(m => m.status === 'active' || m.status === 'published')
+          .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+        setTeamMembers(activeTeam);
+      }
+
+      if (Array.isArray(specialistsRes)) {
+        const activeSpec = specialistsRes
+          .filter(s => s.status === 'active' || s.status === 'published')
+          .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+        setSpecialists(activeSpec);
+      }
+    } catch (err) {
+      console.error('Failed to load About page data:', err);
+      setError('Unable to load About page content. Please check your network connection and try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    async function loadData() {
-      try {
-        const data = await fetchAboutApi();
-        if (Array.isArray(data) && data.length > 0) {
-          // Sort by displayOrder
-          const sorted = [...data].sort((a, b) => (a.displayOrder || 1) - (b.displayOrder || 1));
-          setSections(sorted.filter(s => s.status !== 'draft' && s.status !== 'inactive'));
-        } else {
-          setSections(getStoredAbout());
-        }
-      } catch (e) {
-        console.warn('Error loading about sections:', e);
-        setSections(getStoredAbout());
-      } finally {
-        setLoading(false);
-      }
-    }
     loadData();
+
+    const handleSettingsUpdated = (e) => {
+      if (e.detail) {
+        setSettings(prev => ({ ...prev, ...e.detail }));
+      }
+    };
+
+    window.addEventListener('campaign_os_about_settings_updated', handleSettingsUpdated);
+    return () => {
+      window.removeEventListener('campaign_os_about_settings_updated', handleSettingsUpdated);
+    };
   }, []);
-
-  // Helper to find section by key
-  const getSec = (key) => sections.find(s => s.sectionKey === key || s.id === key) || {};
-
-  const intro = getSec('introduction');
-  const mission = getSec('mission');
-  const vision = getSec('vision');
-  const aiTech = getSec('ai_technology');
-  const capabilities = getSec('core_capabilities');
-  const methodology = getSec('methodology');
-  const values = getSec('values');
-  const milestones = getSec('milestones');
-  const team = getSec('team');
-  const cta = getSec('cta');
 
   if (loading) {
     return (
-      <div className="py-24 text-center min-h-[50vh] flex flex-col items-center justify-center">
+      <div className="py-32 text-center min-h-[60vh] flex flex-col items-center justify-center bg-slate-50/50">
         <div className="w-12 h-12 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-        <p className="text-sm font-medium text-slate-500">Loading AI Election Campaign OS About Center...</p>
+        <p className="text-sm font-bold text-slate-600">Loading About AI Election Campaign OS...</p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="py-24 px-4 max-w-2xl mx-auto text-center">
+        <div className="p-8 bg-rose-50 border border-rose-200 rounded-3xl space-y-4 shadow-sm">
+          <AlertCircle className="w-12 h-12 text-rose-500 mx-auto" />
+          <h2 className="text-xl font-black text-rose-900">Failed to Load About Page Content</h2>
+          <p className="text-sm text-rose-700 font-medium">{error}</p>
+          <button
+            onClick={loadData}
+            className="px-6 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors inline-flex items-center space-x-2 cursor-pointer"
+          >
+            <RefreshCw className="w-4 h-4" />
+            <span>Retry Loading</span>
+          </button>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50/50 text-slate-900 pb-20 font-sans selection:bg-blue-100 selection:text-blue-900">
-      
+    <div className="min-h-screen bg-white text-slate-900 pb-24 font-sans selection:bg-blue-100 selection:text-blue-900">
+
       {/* ------------------------------------------------------------------------ */}
-      {/* 1. INTRODUCTION HERO SECTION                                             */}
+      {/* 1. HERO BANNER & INTRODUCTION                                            */}
       {/* ------------------------------------------------------------------------ */}
-      <section className="relative overflow-hidden pt-20 pb-28 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-b border-slate-200/50">
-        <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-gradient-to-bl from-blue-100/50 to-transparent rounded-full blur-3xl pointer-events-none"></div>
-        <div className="absolute bottom-0 left-0 w-[500px] h-[500px] bg-gradient-to-tr from-amber-50/50 to-transparent rounded-full blur-3xl pointer-events-none"></div>
-        
-        <div className="text-center max-w-4xl mx-auto space-y-8 relative z-10">
-          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white border border-slate-200/80 text-slate-800 text-xs font-bold tracking-wider uppercase shadow-sm">
-            <Sparkles className="w-4 h-4 text-amber-500" />
-            {intro.badge || 'About AI Election Campaign OS'}
+      <section className="relative overflow-hidden pt-16 pb-20 sm:pt-20 sm:pb-24 px-4 sm:px-6 lg:px-8 border-b border-slate-100 bg-gradient-to-b from-slate-50/80 via-white to-white">
+        <div className="absolute top-0 right-1/4 w-96 h-96 bg-blue-100/40 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute top-1/3 left-10 w-80 h-80 bg-amber-100/30 rounded-full blur-3xl pointer-events-none" />
+
+        <div className="max-w-6xl mx-auto space-y-8 relative z-10 text-center">
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-50 border border-blue-200/80 text-blue-700 text-xs font-black tracking-wider uppercase shadow-2xs">
+            <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+            <span>{settings.badge || 'About AI Election Campaign OS'}</span>
           </div>
-          
-          <h1 className="text-4xl sm:text-5xl lg:text-7xl font-black tracking-tight text-slate-900 leading-[1.1]">
-            {intro.title || 'The Next-Generation Electoral Intelligence & Campaign Command OS'}
+
+          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black tracking-tight text-slate-900 leading-[1.15] max-w-4xl mx-auto">
+            {settings.title || 'About AI Election Campaign OS'}
           </h1>
-          
-          <p className="text-lg sm:text-xl text-slate-600 font-medium leading-relaxed max-w-3xl mx-auto">
-            {intro.subtitle || intro.content || 'Empowering political leaders, candidates, and grassroots campaign cadres with cutting-edge data science and AI.'}
-          </p>
-        </div>
 
-        {intro.imageUrl && (
-          <div className="mt-16 max-w-6xl mx-auto rounded-[2rem] overflow-hidden border border-slate-200/80 shadow-2xl shadow-slate-200/40 bg-white p-3 relative z-10 animate-in slide-in-from-bottom-8 duration-700">
-            <img 
-              src={intro.imageUrl} 
-              alt={intro.title} 
-              className="w-full h-auto aspect-video object-cover rounded-3xl"
-              referrerPolicy="no-referrer"
-            />
-          </div>
-        )}
-      </section>
-
-      {/* ------------------------------------------------------------------------ */}
-      {/* 2 & 3. MISSION & VISION SECTION (EDITORIAL SPLIT)                        */}
-      {/* ------------------------------------------------------------------------ */}
-      <section id="mission-vision" className="py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-b border-slate-200/50">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-16 lg:gap-24 items-center">
-          <div className="space-y-8">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-100 text-emerald-700 text-xs font-bold uppercase tracking-wider">
-              <Target className="w-3.5 h-3.5" />
-              {mission.badge || 'Mission'}
-            </div>
-            <h2 className="text-3xl sm:text-4xl font-black text-slate-900 leading-tight">
-              {mission.title || 'Our Mission: Modernizing Democratic Participation'}
-            </h2>
-            <p className="text-base sm:text-lg text-slate-600 leading-relaxed font-medium">
-              {mission.content || mission.subtitle || 'Democratizing sophisticated data analytics for every grassroots candidate and political party.'}
+          {settings.subtitle && (
+            <p className="text-lg sm:text-xl text-blue-700 font-bold leading-relaxed max-w-3xl mx-auto">
+              {settings.subtitle}
             </p>
-            {mission.imageUrl && (
-              <img src={mission.imageUrl} alt="Mission" className="w-full h-64 object-cover rounded-2xl border border-slate-200 shadow-sm" referrerPolicy="no-referrer" />
-            )}
-          </div>
-          
-          <div className="space-y-8 lg:mt-32">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-50 border border-blue-100 text-blue-700 text-xs font-bold uppercase tracking-wider">
-              <Globe className="w-3.5 h-3.5" />
-              {vision.badge || 'Vision'}
-            </div>
-            <h2 className="text-3xl sm:text-4xl font-black text-slate-900 leading-tight">
-              {vision.title || 'Our Vision: Transparent, Data-Backed Elections'}
-            </h2>
-            <p className="text-base sm:text-lg text-slate-600 leading-relaxed font-medium">
-              {vision.content || vision.subtitle || 'Shaping the future of political campaigns across Vidhan Sabha and Lok Sabha constituencies.'}
+          )}
+
+          {settings.introDescription && (
+            <p className="text-sm sm:text-base text-slate-600 font-medium leading-relaxed max-w-3xl mx-auto whitespace-pre-wrap">
+              {settings.introDescription}
             </p>
-            {vision.imageUrl && (
-              <img src={vision.imageUrl} alt="Vision" className="w-full h-64 object-cover rounded-2xl border border-slate-200 shadow-sm" referrerPolicy="no-referrer" />
-            )}
-          </div>
-        </div>
-      </section>
+          )}
 
-      {/* ------------------------------------------------------------------------ */}
-      {/* 4. AI ELECTION CAMPAIGN OS (TECH)                                        */}
-      {/* ------------------------------------------------------------------------ */}
-      <section className="py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-b border-slate-200/50">
-        <div className="bg-slate-900 rounded-[2.5rem] p-10 sm:p-16 lg:p-20 relative overflow-hidden text-white shadow-2xl border border-slate-800">
-          <div className="absolute top-0 right-0 w-[600px] h-[600px] bg-violet-600/20 rounded-full blur-[100px] pointer-events-none"></div>
-          
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-16 relative z-10 items-center">
-            <div className="space-y-8">
-              <span className="px-4 py-2 bg-violet-500/20 border border-violet-400/30 text-violet-300 rounded-full text-xs font-bold uppercase tracking-wider">
-                {aiTech.badge || 'AI Engine'}
-              </span>
-              <h2 className="text-4xl sm:text-5xl font-black leading-[1.15] text-white">
-                {aiTech.title || 'Advanced Generative AI & Secure Electoral Cloud'}
-              </h2>
-              <p className="text-lg text-slate-300 leading-relaxed font-medium">
-                {aiTech.content || aiTech.subtitle || 'Powered by advanced AI models and ISO 27001 secure PostgreSQL infrastructure.'}
-              </p>
-            </div>
-            
-            {aiTech.imageUrl && (
-              <div className="relative">
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-900 to-transparent z-10 rounded-2xl"></div>
-                <img src={aiTech.imageUrl} alt="AI Tech" className="w-full h-full object-cover rounded-2xl border border-white/10" referrerPolicy="no-referrer" />
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* ------------------------------------------------------------------------ */}
-      {/* 5. CORE CAPABILITIES                                                     */}
-      {/* ------------------------------------------------------------------------ */}
-      <section className="py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-b border-slate-200/50">
-        <div className="text-center max-w-3xl mx-auto space-y-6 mb-16">
-          <span className="px-3 py-1 bg-amber-50 text-amber-700 border border-amber-200/60 rounded-full text-xs font-black uppercase tracking-wider">
-            {capabilities.badge || 'Platform Matrix'}
-          </span>
-          <h2 className="text-3xl sm:text-4xl font-black text-slate-900 leading-tight">
-            {capabilities.title || 'Core Campaign Capabilities & Command Suites'}
-          </h2>
-          <p className="text-lg text-slate-600 font-medium">
-            {capabilities.subtitle || 'Everything your war room needs to dominate polling booths.'}
-          </p>
-          <div className="text-left bg-white p-8 rounded-3xl border border-slate-200 shadow-sm mt-8">
-             <p className="text-slate-700 leading-relaxed text-lg">{capabilities.content}</p>
-          </div>
-        </div>
-        
-        {capabilities.imageUrl && (
-          <div className="max-w-5xl mx-auto p-2 bg-white rounded-3xl border border-slate-200 shadow-xl">
-            <img src={capabilities.imageUrl} alt="Capabilities" className="w-full h-auto rounded-3xl" referrerPolicy="no-referrer" />
-          </div>
-        )}
-      </section>
-
-      {/* ------------------------------------------------------------------------ */}
-      {/* 6. CAMPAIGN METHODOLOGY                                                  */}
-      {/* ------------------------------------------------------------------------ */}
-      <section className="py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-b border-slate-200/50">
-         <div className="grid grid-cols-1 lg:grid-cols-2 gap-16 items-center">
-            {methodology.imageUrl && (
-              <div className="order-2 lg:order-1 p-2 bg-white rounded-3xl border border-slate-200 shadow-xl">
-                <img src={methodology.imageUrl} alt="Methodology" className="w-full h-auto object-cover rounded-3xl" referrerPolicy="no-referrer" />
-              </div>
-            )}
-            <div className="space-y-8 order-1 lg:order-2">
-              <span className="px-3 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200/60 rounded-full text-xs font-black uppercase tracking-wider">
-                {methodology.badge || 'Approach'}
-              </span>
-              <h2 className="text-3xl sm:text-4xl font-black text-slate-900 leading-tight">
-                {methodology.title || 'The 4-Wave Campaign Methodology'}
-              </h2>
-              <div className="prose prose-slate prose-lg">
-                <p className="text-slate-600 font-medium leading-relaxed">
-                  {methodology.content || methodology.subtitle || 'A structured, battle-tested roadmap from day 1 to polling day.'}
-                </p>
-              </div>
-            </div>
-         </div>
-      </section>
-
-      {/* ------------------------------------------------------------------------ */}
-      {/* 7. JOURNEY/TIMELINE (MILESTONES)                                         */}
-      {/* ------------------------------------------------------------------------ */}
-      <section className="py-24 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto border-b border-slate-200/50 text-center">
-        <span className="px-3 py-1 bg-rose-50 text-rose-700 border border-rose-200/60 rounded-full text-xs font-black uppercase tracking-wider mb-6 inline-block">
-          {milestones.badge || 'Journey'}
-        </span>
-        <h2 className="text-3xl sm:text-4xl font-black text-slate-900 leading-tight mb-8">
-          {milestones.title || 'Milestones & Track Record'}
-        </h2>
-        <div className="bg-white p-8 sm:p-12 rounded-3xl border border-slate-200 shadow-sm text-left">
-           {milestones.subtitle && <h3 className="text-xl font-bold text-slate-800 mb-4">{milestones.subtitle}</h3>}
-           <p className="text-slate-600 leading-relaxed text-lg whitespace-pre-wrap">
-             {milestones.content}
-           </p>
-        </div>
-        {milestones.imageUrl && (
-          <div className="mt-12 p-2 bg-white rounded-3xl border border-slate-200 shadow-xl">
-            <img src={milestones.imageUrl} alt="Milestones" className="w-full h-auto aspect-video object-cover rounded-3xl" referrerPolicy="no-referrer" />
-          </div>
-        )}
-      </section>
-
-      {/* ------------------------------------------------------------------------ */}
-      {/* 8. OUR PHILOSOPHY / VALUES                                               */}
-      {/* ------------------------------------------------------------------------ */}
-      <section className="py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-b border-slate-200/50">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-16 items-center">
-          <div className="space-y-8">
-            <span className="px-3 py-1 bg-cyan-50 text-cyan-700 border border-cyan-200/60 rounded-full text-xs font-black uppercase tracking-wider">
-              {values.badge || 'Philosophy'}
-            </span>
-            <h2 className="text-3xl sm:text-4xl font-black text-slate-900 leading-tight">
-              {values.title || 'Our Guiding Democratic Values'}
-            </h2>
-            {values.subtitle && <h3 className="text-xl font-bold text-slate-800">{values.subtitle}</h3>}
-            <p className="text-lg text-slate-600 font-medium leading-relaxed whitespace-pre-wrap">
-              {values.content}
-            </p>
-          </div>
-          {values.imageUrl && (
-            <div className="p-2 bg-white rounded-3xl border border-slate-200 shadow-xl">
-              <img src={values.imageUrl} alt="Philosophy" className="w-full h-auto object-cover rounded-3xl" referrerPolicy="no-referrer" />
+          {settings.heroImageUrl && (
+            <div className="mt-12 max-w-5xl mx-auto rounded-3xl overflow-hidden border border-slate-200/80 shadow-2xl bg-white p-2 sm:p-3">
+              <img
+                src={settings.heroImageUrl}
+                alt={settings.title}
+                className="w-full h-auto aspect-video max-h-[500px] object-cover rounded-2xl"
+                referrerPolicy="no-referrer"
+              />
             </div>
           )}
         </div>
       </section>
 
       {/* ------------------------------------------------------------------------ */}
-      {/* 9. TECHNOLOGY & EXPERTISE (TEAM)                                         */}
+      {/* 2. DYNAMIC CONTENT SECTIONS (ORDERABLE EDITORIAL CARDS)                   */}
       {/* ------------------------------------------------------------------------ */}
-      <section className="py-24 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto border-b border-slate-200/50 text-center">
-        <span className="px-3 py-1 bg-slate-100 text-slate-700 border border-slate-300/60 rounded-full text-xs font-black uppercase tracking-wider mb-6 inline-block">
-          {team.badge || 'Expertise'}
-        </span>
-        <h2 className="text-3xl sm:text-4xl font-black text-slate-900 leading-tight mb-8">
-          {team.title || 'Technology & Expertise'}
-        </h2>
-        <div className="bg-white p-8 sm:p-12 rounded-3xl border border-slate-200 shadow-sm text-left">
-           {team.subtitle && <h3 className="text-xl font-bold text-slate-800 mb-4">{team.subtitle}</h3>}
-           <p className="text-slate-600 leading-relaxed text-lg whitespace-pre-wrap">
-             {team.content}
-           </p>
+      {sections.length > 0 && (
+        <section className="py-16 sm:py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-20 border-b border-slate-100">
+          {sections.map((sec, index) => {
+            const isReversed = index % 2 === 1;
+            return (
+              <div
+                key={sec.id}
+                id={sec.sectionKey || `section-${sec.id}`}
+                className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center"
+              >
+                {sec.imageUrl ? (
+                  <>
+                    <div className={`lg:col-span-6 space-y-5 ${isReversed ? 'lg:order-2' : 'lg:order-1'}`}>
+                      {sec.badge && (
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-800 text-[11px] font-black uppercase tracking-wider">
+                          <Check className="w-3.5 h-3.5 text-blue-600" />
+                          <span>{sec.badge}</span>
+                        </div>
+                      )}
+                      {sec.title && sec.title !== settings.title && sec.title !== settings.introDescription && (
+                        <h2 className="text-2xl sm:text-3xl lg:text-4xl font-black text-slate-900 leading-tight">
+                          {sec.title}
+                        </h2>
+                      )}
+                      {sec.subtitle && sec.subtitle !== settings.subtitle && (
+                        <p className="text-sm sm:text-base text-blue-600 font-bold leading-relaxed">
+                          {sec.subtitle}
+                        </p>
+                      )}
+                      {sec.content && sec.content !== settings.introDescription && (
+                        <p className="text-sm sm:text-base text-slate-600 font-medium leading-relaxed whitespace-pre-wrap">
+                          {sec.content}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className={`lg:col-span-6 ${isReversed ? 'lg:order-1' : 'lg:order-2'}`}>
+                      <div className="rounded-3xl overflow-hidden border border-slate-200/90 shadow-xl bg-slate-50 p-2 sm:p-3 group">
+                        <img
+                          src={sec.imageUrl}
+                          alt={sec.title}
+                          className="w-full h-auto aspect-video object-cover rounded-2xl group-hover:scale-[1.01] transition-transform duration-500"
+                          referrerPolicy="no-referrer"
+                        />
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="lg:col-span-12 max-w-4xl mx-auto text-center space-y-4 bg-slate-50/70 p-8 sm:p-12 rounded-3xl border border-slate-200/80 shadow-2xs">
+                    {sec.badge && (
+                      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-black uppercase tracking-wider">
+                        <Target className="w-3.5 h-3.5" />
+                        <span>{sec.badge}</span>
+                      </div>
+                    )}
+                    {sec.title && sec.title !== settings.title && sec.title !== settings.introDescription && (
+                      <h2 className="text-2xl sm:text-3xl font-black text-slate-900 leading-tight">
+                        {sec.title}
+                      </h2>
+                    )}
+                    {sec.subtitle && sec.subtitle !== settings.subtitle && (
+                      <p className="text-sm sm:text-base text-blue-600 font-bold leading-relaxed">
+                        {sec.subtitle}
+                      </p>
+                    )}
+                    {sec.content && sec.content !== settings.introDescription && (
+                      <p className="text-sm sm:text-base text-slate-600 font-medium leading-relaxed whitespace-pre-wrap text-left">
+                        {sec.content}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </section>
+      )}
+
+      {/* ------------------------------------------------------------------------ */}
+      {/* 3. OUR TEAM PROFILES SECTION                                             */}
+      {/* ------------------------------------------------------------------------ */}
+      <section className="py-16 sm:py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-b border-slate-100">
+        <div className="text-center max-w-3xl mx-auto space-y-3 mb-12">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-50 border border-blue-200/80 text-blue-700 text-xs font-black uppercase tracking-wider">
+            <Users className="w-3.5 h-3.5 text-blue-600" />
+            <span>Leadership & Core Members</span>
+          </div>
+          <h2 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight leading-tight">
+            {settings.teamHeading || 'Our Team'}
+          </h2>
+          {settings.teamSubtitle && (
+            <p className="text-sm sm:text-base text-slate-600 font-medium leading-relaxed">
+              {settings.teamSubtitle}
+            </p>
+          )}
         </div>
-        {team.imageUrl && (
-          <div className="mt-12 p-2 bg-white rounded-3xl border border-slate-200 shadow-xl">
-            <img src={team.imageUrl} alt="Team & Expertise" className="w-full h-auto aspect-video object-cover rounded-3xl" referrerPolicy="no-referrer" />
+
+        {teamMembers.length === 0 ? (
+          <div className="bg-slate-50/80 rounded-3xl border border-slate-200/90 p-12 text-center max-w-xl mx-auto space-y-2">
+            <Users className="w-10 h-10 text-slate-400 mx-auto" />
+            <h3 className="text-sm font-bold text-slate-700">No Team Profiles Published Yet</h3>
+            <p className="text-xs text-slate-500">
+              Team members will appear here once added and published in the Super Admin CMS.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 sm:gap-8">
+            {teamMembers.map((member) => (
+              <div
+                key={member.id}
+                className="group bg-white rounded-3xl p-5 border border-slate-200/90 shadow-xs hover:shadow-xl hover:border-blue-300 transition-all duration-300 flex flex-col justify-between"
+              >
+                <div className="space-y-4">
+                  {/* Photo / Avatar */}
+                  <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-slate-100 border border-slate-200">
+                    {member.photoUrl ? (
+                      <img
+                        src={member.photoUrl}
+                        alt={member.name}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-slate-800 to-slate-950 text-white font-black text-3xl">
+                        {member.name.substring(0, 2).toUpperCase()}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Name & Role */}
+                  <div>
+                    <h3 className="font-black text-base sm:text-lg text-slate-900 group-hover:text-blue-600 transition-colors">
+                      {member.name}
+                    </h3>
+                    <p className="text-xs font-bold text-blue-600 uppercase tracking-wider mt-0.5">
+                      {member.role}
+                    </p>
+                  </div>
+
+                  {/* Short Bio */}
+                  {member.shortDescription && (
+                    <p className="text-xs text-slate-600 font-medium leading-relaxed line-clamp-3">
+                      {member.shortDescription}
+                    </p>
+                  )}
+                </div>
+
+                {/* Long Bio Trigger if available */}
+                {member.longDescription && (
+                  <div className="pt-4 mt-3 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMember(member)}
+                      className="text-xs font-bold text-blue-600 hover:text-blue-800 flex items-center space-x-1 cursor-pointer"
+                    >
+                      <span>Read Full Biography</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
         )}
       </section>
 
       {/* ------------------------------------------------------------------------ */}
-      {/* 10. CALL TO ACTION SECTION                                               */}
+      {/* 4. MANAGERS & SPECIALISTS (ADVISORY PROFILE LAYOUT)                      */}
       {/* ------------------------------------------------------------------------ */}
-      <section className="py-24 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto">
-        <div className="bg-gradient-to-br from-blue-900 via-blue-800 to-indigo-900 text-white rounded-[2.5rem] p-10 sm:p-16 text-center space-y-8 shadow-2xl relative overflow-hidden border border-blue-700/50">
-          <div className="absolute top-0 right-0 w-[400px] h-[400px] bg-white/5 rounded-full blur-[80px] pointer-events-none"></div>
-          
-          <span className="px-4 py-1.5 rounded-full bg-white/10 text-white text-xs font-bold uppercase tracking-wider border border-white/20 relative z-10 inline-block">
-            {cta.badge || 'Get Started'}
-          </span>
-          
-          <h2 className="text-4xl sm:text-5xl font-black text-white tracking-tight leading-tight relative z-10">
-            {cta.title || 'Ready to Transform Your Constituency Campaign?'}
+      <section className="py-16 sm:py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-b border-slate-100 bg-slate-50/40 rounded-3xl my-8">
+        <div className="text-center max-w-3xl mx-auto space-y-3 mb-12">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-200/80 text-emerald-800 text-xs font-black uppercase tracking-wider">
+            <Award className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Operational Leaders & Specialists</span>
+          </div>
+          <h2 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight leading-tight">
+            {settings.specialistsHeading || 'Managers & Specialists'}
           </h2>
-          
-          <p className="text-lg sm:text-xl text-blue-100 font-medium max-w-2xl mx-auto relative z-10 leading-relaxed">
-            {cta.subtitle || cta.content || 'Deploy your dedicated secure AI war room in under 2 hours and gain immediate booth-level intelligence.'}
+          <p className="text-sm sm:text-base text-slate-600 font-medium leading-relaxed">
+            {settings.specialistsSubtitle || 'Dedicated professionals driving day-to-day excellence.'}
           </p>
-          
-          <div className="pt-6 relative z-10">
+        </div>
+
+        {specialists.length === 0 ? (
+          <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center max-w-xl mx-auto space-y-2">
+            <Award className="w-10 h-10 text-slate-400 mx-auto" />
+            <h3 className="text-sm font-bold text-slate-700">No Specialists or Managers Published Yet</h3>
+            <p className="text-xs text-slate-500">
+              Specialist profiles will appear here once added and published in the Super Admin CMS.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
+            {specialists.map((spec) => (
+              <div
+                key={spec.id}
+                className="group bg-white rounded-3xl p-6 border border-slate-200 shadow-xs hover:shadow-xl hover:border-emerald-300 transition-all duration-300 flex flex-col justify-between"
+              >
+                <div className="space-y-4">
+                  {/* Photo & Identity header */}
+                  <div className="flex items-center space-x-4">
+                    <div className="w-16 h-16 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
+                      {spec.photoUrl ? (
+                        <img
+                          src={spec.photoUrl}
+                          alt={spec.name}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                          referrerPolicy="no-referrer"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-emerald-800 to-slate-900 text-white font-black text-lg">
+                          {spec.name.substring(0, 2).toUpperCase()}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <h3 className="font-extrabold text-slate-900 text-base truncate group-hover:text-emerald-700 transition-colors">
+                        {spec.name}
+                      </h3>
+                      <p className="text-xs font-semibold text-emerald-700 truncate">
+                        {spec.role}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Description */}
+                  {spec.description && (
+                    <p className="text-xs sm:text-sm text-slate-600 font-medium leading-relaxed pt-1">
+                      {spec.description}
+                    </p>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* ------------------------------------------------------------------------ */}
+      {/* 5. CALL TO ACTION                                                        */}
+      {/* ------------------------------------------------------------------------ */}
+      <section className="py-16 sm:py-20 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto">
+        <div className="bg-gradient-to-br from-blue-900 via-blue-800 to-indigo-900 text-white rounded-3xl p-8 sm:p-14 text-center space-y-6 shadow-2xl relative overflow-hidden border border-blue-700/50">
+          <div className="absolute top-0 right-0 w-80 h-80 bg-white/5 rounded-full blur-3xl pointer-events-none" />
+
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/10 text-white text-xs font-black uppercase tracking-wider border border-white/20">
+            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+            <span>Empower Your War Room</span>
+          </div>
+
+          <h2 className="text-3xl sm:text-4xl font-black text-white tracking-tight leading-tight">
+            Ready to Modernize Your Constituency Campaign?
+          </h2>
+
+          <p className="text-sm sm:text-base text-blue-100 font-medium max-w-2xl mx-auto leading-relaxed">
+            Deploy your dedicated, secure AI campaign command center and gain micro-booth intelligence across your Vidhan Sabha or Lok Sabha segment.
+          </p>
+
+          <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-4">
             <button
-              onClick={() => onOpenOnboarding && onOpenOnboarding('Lok Sabha', 'Enterprise')}
-              className="px-8 py-4 rounded-2xl bg-white hover:bg-slate-50 text-slate-900 font-black text-sm shadow-xl transition-all hover:scale-105 flex items-center justify-center space-x-2 mx-auto"
+              onClick={() => onOpenOnboarding && onOpenOnboarding('Assembly', 'Premium')}
+              className="px-7 py-3.5 rounded-2xl bg-white hover:bg-slate-50 text-slate-900 font-black text-xs sm:text-sm shadow-xl transition-all hover:scale-105 flex items-center space-x-2 cursor-pointer"
             >
               <span>Request Candidate Consultation</span>
               <ArrowRight className="w-4 h-4" />
@@ -312,7 +467,70 @@ export function AboutPage({ onOpenOnboarding }) {
           </div>
         </div>
       </section>
-      
+
+      {/* ------------------------------------------------------------------------ */}
+      {/* MEMBER BIO DETAIL MODAL                                                  */}
+      {/* ------------------------------------------------------------------------ */}
+      {selectedMember && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 space-y-6 border border-slate-200 shadow-2xl relative animate-in fade-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto">
+            <button
+              onClick={() => setSelectedMember(null)}
+              className="absolute top-5 right-5 p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition-colors cursor-pointer"
+              aria-label="Close biography modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="flex items-center space-x-4 pt-2">
+              <div className="w-20 h-20 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
+                {selectedMember.photoUrl ? (
+                  <img
+                    src={selectedMember.photoUrl}
+                    alt={selectedMember.name}
+                    className="w-full h-full object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center bg-slate-900 text-white font-black text-xl">
+                    {selectedMember.name.substring(0, 2).toUpperCase()}
+                  </div>
+                )}
+              </div>
+              <div>
+                <h3 className="text-lg font-black text-slate-900">{selectedMember.name}</h3>
+                <p className="text-xs font-bold text-blue-600 uppercase tracking-wider">{selectedMember.role}</p>
+              </div>
+            </div>
+
+            {selectedMember.shortDescription && (
+              <p className="text-xs font-semibold text-slate-700 bg-slate-50 p-3.5 rounded-xl border border-slate-100 leading-relaxed">
+                {selectedMember.shortDescription}
+              </p>
+            )}
+
+            {selectedMember.longDescription && (
+              <div className="space-y-2">
+                <h4 className="text-xs font-black uppercase tracking-wider text-slate-400">Detailed Biography</h4>
+                <p className="text-xs sm:text-sm text-slate-600 font-medium leading-relaxed whitespace-pre-wrap">
+                  {selectedMember.longDescription}
+                </p>
+              </div>
+            )}
+
+            <div className="pt-2 text-right">
+              <button
+                type="button"
+                onClick={() => setSelectedMember(null)}
+                className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

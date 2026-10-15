@@ -38,6 +38,12 @@ export function AboutPageBuilderCMS({ initialSubTab = 'sections' }) {
   const [loading, setLoading] = useState(true);
   const [toastMessage, setToastMessage] = useState(null);
 
+  useEffect(() => {
+    if (initialSubTab) {
+      setSubTab(initialSubTab);
+    }
+  }, [initialSubTab]);
+
   const showToast = (msg, type = 'success') => {
     setToastMessage({ msg, type });
     setTimeout(() => setToastMessage(null), 3500);
@@ -49,9 +55,10 @@ export function AboutPageBuilderCMS({ initialSubTab = 'sections' }) {
   const [settings, setSettings] = useState({
     title: 'About AI Election Campaign OS',
     subtitle: 'Empowering Democratic Leadership with Intelligence',
-    introDescription: 'Empowering political leaders, candidates, and grassroots campaign cadres with cutting-edge data science, real-time ground telemetry, and ethical AI.',
+    introDescription: 'Empowering political leaders, candidates, and grassroots campaign cadres with cutting-edge data science and AI.',
     heroImageUrl: '',
     badge: 'About AI Election Campaign OS',
+    slug: 'about',
     teamHeading: 'Our Team',
     teamSubtitle: 'Leadership & Ground Strategy Visionaries',
     specialistsHeading: 'Managers & Specialists',
@@ -157,10 +164,22 @@ export function AboutPageBuilderCMS({ initialSubTab = 'sections' }) {
   // --------------------------------------------------------------------------
   const handleSaveSettings = async (e) => {
     e.preventDefault();
+    const cleanSlug = (settings.slug || 'about').trim().toLowerCase().replace(/^\/+|\/+$/g, '') || 'about';
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(cleanSlug)) {
+      showToast('Slug must only contain lowercase alphanumeric characters and hyphens (e.g. "about" or "our-team")', 'error');
+      return;
+    }
+    const RESERVED = ['api', 'auth', 'login', 'signup', 'signin', 'admin', 'candidate', 'system', 'dashboard'];
+    if (RESERVED.includes(cleanSlug)) {
+      showToast(`Slug "${cleanSlug}" is reserved by system navigation.`, 'error');
+      return;
+    }
     setIsSavingSettings(true);
     try {
-      const res = await saveAboutSettingsApi(settings);
+      const payload = { ...settings, slug: cleanSlug };
+      const res = await saveAboutSettingsApi(payload);
       if (res) {
+        setSettings(prev => ({ ...prev, ...res, slug: res.slug || cleanSlug }));
         showToast('About Page Header & Global Settings saved successfully!');
       } else {
         showToast('Failed to save settings to database', 'error');
@@ -535,6 +554,32 @@ export function AboutPageBuilderCMS({ initialSubTab = 'sections' }) {
           </div>
 
           <form onSubmit={handleSaveSettings} className="space-y-6">
+            {/* Public URL Slug Configuration */}
+            <div className="p-4 bg-blue-50/70 rounded-2xl border border-blue-100 space-y-1.5">
+              <label className="block text-xs font-bold text-slate-800">
+                Public URL Slug / Route Path *
+              </label>
+              <div className="flex items-center">
+                <span className="px-3.5 py-2 bg-slate-200/90 text-slate-600 rounded-l-xl text-xs font-mono font-bold border border-r-0 border-slate-300">
+                  /
+                </span>
+                <input
+                  type="text"
+                  required
+                  value={settings.slug || 'about'}
+                  onChange={(e) => {
+                    const clean = e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '');
+                    setSettings({ ...settings, slug: clean });
+                  }}
+                  placeholder="about"
+                  className="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-r-xl text-xs font-mono font-bold text-blue-700 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                />
+              </div>
+              <p className="text-[11px] text-slate-600 font-medium">
+                Current public route: <span className="font-mono font-bold text-blue-700">/{settings.slug || 'about'}</span>. Desktop nav, mobile menu, and footer links automatically resolve to this slug.
+              </p>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Badge Tag</label>
@@ -553,7 +598,7 @@ export function AboutPageBuilderCMS({ initialSubTab = 'sections' }) {
                   type="text"
                   value={settings.title || ''}
                   onChange={(e) => setSettings({ ...settings, title: e.target.value })}
-                  placeholder="e.g. The Next-Generation Electoral Intelligence & Campaign Command OS"
+                  placeholder="e.g. About AI Election Campaign OS"
                   className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-blue-500 outline-hidden"
                 />
               </div>
@@ -565,18 +610,18 @@ export function AboutPageBuilderCMS({ initialSubTab = 'sections' }) {
                 type="text"
                 value={settings.subtitle || ''}
                 onChange={(e) => setSettings({ ...settings, subtitle: e.target.value })}
-                placeholder="e.g. Empowering political leaders with intelligence and transparency"
+                placeholder="e.g. Empowering Democratic Leadership with Intelligence"
                 className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Introductory / Extended Description</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Punch Line / Introductory Description</label>
               <textarea
                 rows={4}
                 value={settings.introDescription || ''}
                 onChange={(e) => setSettings({ ...settings, introDescription: e.target.value })}
-                placeholder="Comprehensive introduction about the platform mission and capabilities..."
+                placeholder="e.g. Empowering political leaders, candidates, and grassroots campaign cadres with cutting-edge data science and AI."
                 className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden leading-relaxed"
               />
             </div>

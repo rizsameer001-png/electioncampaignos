@@ -314,6 +314,17 @@ export const INITIAL_PUBLIC_PAGES_CONFIG = [
     lastModified: new Date().toISOString()
   },
   {
+    id: 'page-about',
+    key: 'about',
+    name: 'About Us / Campaign OS Platform',
+    path: '/about',
+    status: 'active',
+    metaTitle: 'About Us | AI Election Campaign OS',
+    metaDescription: 'Empowering democratic leadership with next-generation electoral intelligence, data science, and campaign war rooms.',
+    category: 'Core',
+    lastModified: new Date().toISOString()
+  },
+  {
     id: 'page-readiness',
     key: 'readiness',
     name: 'Electoral Readiness Calculator',
@@ -1427,18 +1438,23 @@ export function getStoredAbout() {
     const saved = localStorage.getItem(ABOUT_STORAGE_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.filter(s => s.sectionKey !== 'page_settings' && s.id !== 'about_page_settings');
+      }
     }
   } catch (e) {
     console.warn('Error reading stored about sections:', e);
   }
-  return INITIAL_CMS_ABOUT_SECTIONS;
+  return INITIAL_CMS_ABOUT_SECTIONS.filter(s => s.sectionKey !== 'page_settings' && s.id !== 'about_page_settings');
 }
 
 export function saveStoredAbout(sections) {
   try {
-    localStorage.setItem(ABOUT_STORAGE_KEY, JSON.stringify(sections));
-    window.dispatchEvent(new CustomEvent('campaign_os_about_updated', { detail: sections }));
+    const clean = Array.isArray(sections)
+      ? sections.filter(s => s.sectionKey !== 'page_settings' && s.id !== 'about_page_settings')
+      : [];
+    localStorage.setItem(ABOUT_STORAGE_KEY, JSON.stringify(clean));
+    window.dispatchEvent(new CustomEvent('campaign_os_about_updated', { detail: clean }));
   } catch (e) {
     console.error('Error saving about sections:', e);
   }
@@ -1473,6 +1489,9 @@ export async function saveAboutSettingsApi(settings) {
     if (res.ok) {
       const data = await res.json();
       if (data.success) {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('campaign_os_about_settings_updated', { detail: data.data }));
+        }
         return data.data;
       }
     }
@@ -1489,8 +1508,9 @@ export async function fetchAboutApi(params = {}) {
     if (res.ok) {
       const data = await res.json();
       if (data.success && Array.isArray(data.data)) {
-        saveStoredAbout(data.data);
-        return data.data;
+        const clean = data.data.filter(s => s.sectionKey !== 'page_settings' && s.id !== 'about_page_settings');
+        saveStoredAbout(clean);
+        return clean;
       }
     }
   } catch (e) {

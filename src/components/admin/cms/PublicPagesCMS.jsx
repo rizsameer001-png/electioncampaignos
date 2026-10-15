@@ -86,6 +86,7 @@ import {
   getStoryCategoryCode,
   getStoryCategoryLabel
 } from '../../../services/cmsService.js';
+import { AboutPageBuilderCMS } from './AboutPageBuilderCMS.jsx';
 
 export function PublicPagesCMS({ onOpenPublicTab }) {
   const { role, platformBranding } = useAuth();
@@ -3760,100 +3761,18 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
       )}
 
       {/* ======================================================================== */}
-      {/* TAB ABOUT SECTIONS CMS                                                    */}
+      {/* TAB: ABOUT PAGE BUILDER CMS (SECTIONS, TEAM, SPECIALISTS, SETTINGS)      */}
       {/* ======================================================================== */}
-      {activeCmsTab === 'about' && (
-        <div className="space-y-6">
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row items-center justify-between gap-4">
-            <div className="relative w-full md:w-80">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-              <input
-                type="text"
-                value={aboutSearch}
-                onChange={(e) => setAboutSearch(e.target.value)}
-                placeholder="Search about sections by title, key, content..."
-                className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all outline-hidden"
-              />
-            </div>
-            <div className="flex items-center space-x-2">
-              <span className="text-xs font-bold text-slate-500">Total Sections: {aboutSections.length}</span>
-            </div>
-          </div>
-
-          {filteredAboutSections.length === 0 ? (
-            <div className="bg-white p-12 rounded-3xl border border-slate-200 text-center space-y-3 shadow-xs">
-              <Compass className="w-10 h-10 text-slate-300 mx-auto" />
-              <h3 className="text-base font-black text-slate-800">No About Sections Found</h3>
-              <p className="text-xs text-slate-500 max-w-sm mx-auto">No sections match your search query.</p>
-              <button
-                onClick={handleOpenNewAbout}
-                className="px-4 py-2 bg-blue-600 text-white font-bold text-xs rounded-xl shadow-xs hover:bg-blue-700 transition-all cursor-pointer inline-flex items-center space-x-1.5"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Create New Section</span>
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredAboutSections.map((sec) => (
-                <div key={sec.id} className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden flex flex-col justify-between hover:shadow-md transition-all">
-                  <div>
-                    {sec.imageUrl ? (
-                      <div className="relative h-44 w-full bg-slate-100 overflow-hidden">
-                        <img src={sec.imageUrl} alt={sec.title} className="w-full h-full object-cover" />
-                        <span className="absolute top-3 left-3 px-2.5 py-1 bg-slate-900/80 backdrop-blur-xs text-white text-[10px] font-black uppercase tracking-wider rounded-lg">
-                          Order #{sec.displayOrder}
-                        </span>
-                        <span className={`absolute top-3 right-3 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider rounded-lg ${sec.status === 'active' ? 'bg-emerald-500 text-white' : 'bg-amber-500 text-white'}`}>
-                          {sec.status}
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="p-4 bg-slate-50 flex items-center justify-between border-b border-slate-100">
-                        <span className="px-2.5 py-1 bg-blue-100 text-blue-700 text-[10px] font-black uppercase tracking-wider rounded-lg">
-                          Order #{sec.displayOrder} • {sec.sectionKey}
-                        </span>
-                        <span className={`px-2.5 py-1 text-[10px] font-black uppercase tracking-wider rounded-lg ${sec.status === 'active' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
-                          {sec.status}
-                        </span>
-                      </div>
-                    )}
-                    <div className="p-5 space-y-2">
-                      {sec.badge && (
-                        <span className="text-[10px] font-extrabold uppercase tracking-widest text-blue-600 block">
-                          {sec.badge}
-                        </span>
-                      )}
-                      <h4 className="font-black text-slate-900 text-sm line-clamp-2">{sec.title}</h4>
-                      {sec.subtitle && <p className="text-xs text-slate-600 line-clamp-2 font-medium">{sec.subtitle}</p>}
-                      <p className="text-xs text-slate-500 line-clamp-3 mt-1">{sec.content}</p>
-                    </div>
-                  </div>
-
-                  <div className="p-5 pt-0 flex items-center justify-between border-t border-slate-100 mt-4">
-                    <span className="text-[10px] text-slate-400 font-bold font-mono">ID: {sec.id}</span>
-                    <div className="flex items-center space-x-2">
-                      <button
-                        onClick={() => handleOpenEditAbout(sec)}
-                        className="px-3 py-1.5 bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-600 font-bold text-xs rounded-xl transition-all flex items-center space-x-1 cursor-pointer"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        <span>Edit</span>
-                      </button>
-                      <button
-                        onClick={() => setDeleteAboutConfirm(sec)}
-                        className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl transition-all cursor-pointer"
-                        title="Delete Section"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+      {(activeCmsTab === 'about' || activeCmsTab === 'about-team' || activeCmsTab === 'about-specialists') && (
+        <AboutPageBuilderCMS
+          initialSubTab={
+            activeCmsTab === 'about-team'
+              ? 'team'
+              : activeCmsTab === 'about-specialists'
+              ? 'specialists'
+              : 'sections'
+          }
+        />
       )}
 
       {/* ------------------------------------------------------------------------ */}
