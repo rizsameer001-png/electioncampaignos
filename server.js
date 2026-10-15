@@ -15736,7 +15736,7 @@ Respond strictly in JSON matching:
     }
   });
 
-  app.post('/api/cms/about', async (req, res) => {
+  app.post('/api/cms/about', requireAuth, requirePermission('manage_cms'), async (req, res) => {
     try {
       const pool = getDbPool();
       const b = req.body;
@@ -15781,7 +15781,7 @@ Respond strictly in JSON matching:
     }
   });
 
-  app.delete('/api/cms/about/:id', async (req, res) => {
+  app.delete('/api/cms/about/:id', requireAuth, requirePermission('manage_cms'), async (req, res) => {
     try {
       const { id } = req.params;
       const pool = getDbPool();
@@ -15853,6 +15853,221 @@ Respond strictly in JSON matching:
       updatedBy: r.updated_by
     };
   }
+
+
+  // --------------------------------------------------------------------------
+  // ABOUT PAGE SETTINGS API
+  // --------------------------------------------------------------------------
+  app.get('/api/cms/about/settings', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) return res.json({ success: true, data: null });
+      const result = await pool.query("SELECT * FROM cms_about_sections WHERE section_key = 'page_settings' OR id = 'about_page_settings' LIMIT 1;");
+      if (result.rows.length > 0) {
+        const r = result.rows[0];
+        const meta = r.meta_json || {};
+        return res.json({
+          success: true,
+          data: {
+            title: r.title || 'About AI Election Campaign OS',
+            subtitle: r.subtitle || 'Empowering Democratic Leadership with Intelligence',
+            introDescription: r.content || 'Empowering political leaders, candidates, and grassroots campaign cadres with cutting-edge data science and AI.',
+            heroImageUrl: r.image_url || '',
+            badge: r.badge || 'About AI Election Campaign OS',
+            teamHeading: meta.teamHeading || 'Our Team',
+            teamSubtitle: meta.teamSubtitle || 'Leadership & Ground Strategy Visionaries',
+            specialistsHeading: meta.specialistsHeading || 'Managers & Specialists',
+            specialistsSubtitle: meta.specialistsSubtitle || 'Dedicated professionals driving day-to-day excellence'
+          }
+        });
+      }
+      return res.json({ success: true, data: null });
+    } catch (e) {
+      return res.status(500).json({ success: false, message: e.message });
+    }
+  });
+
+  app.post('/api/cms/about/settings', requireAuth, requirePermission('manage_cms'), async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, message: 'Database connection unavailable' });
+      const { title, subtitle, introDescription, heroImageUrl, badge, teamHeading, teamSubtitle, specialistsHeading, specialistsSubtitle } = req.body;
+      const meta = {
+        teamHeading: teamHeading || 'Our Team',
+        teamSubtitle: teamSubtitle || 'Leadership & Ground Strategy Visionaries',
+        specialistsHeading: specialistsHeading || 'Managers & Specialists',
+        specialistsSubtitle: specialistsSubtitle || 'Dedicated professionals driving day-to-day excellence'
+      };
+      const query = `
+        INSERT INTO cms_about_sections (id, section_key, title, subtitle, content, image_url, badge, display_order, status, meta_json, updated_at)
+        VALUES ('about_page_settings', 'page_settings', $1, $2, $3, $4, $5, 0, 'active', $6::jsonb, CURRENT_TIMESTAMP)
+        ON CONFLICT (id) DO UPDATE SET
+          title = EXCLUDED.title,
+          subtitle = EXCLUDED.subtitle,
+          content = EXCLUDED.content,
+          image_url = EXCLUDED.image_url,
+          badge = EXCLUDED.badge,
+          meta_json = EXCLUDED.meta_json,
+          updated_at = CURRENT_TIMESTAMP
+        RETURNING *;
+      `;
+      const values = [
+        title || '',
+        subtitle || '',
+        introDescription || '',
+        heroImageUrl || '',
+        badge || 'About AI Election Campaign OS',
+        JSON.stringify(meta)
+      ];
+      const result = await pool.query(query, values);
+      return res.json({ success: true, message: 'About settings saved successfully', data: result.rows[0] });
+    } catch (e) {
+      return res.status(500).json({ success: false, message: e.message });
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // ABOUT TEAM CRUD ROUTES
+  // --------------------------------------------------------------------------
+  app.get('/api/cms/about/team', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) return res.json({ success: true, count: 0, data: [] });
+      const { status } = req.query;
+      let sql = 'SELECT * FROM cms_about_team';
+      const params = [];
+      if (status) {
+        params.push(status);
+        sql += ' WHERE status = $1';
+      }
+      sql += ' ORDER BY display_order ASC, created_at ASC;';
+      const data = await pool.query(sql, params);
+      const formatted = data.rows.map(r => ({
+        id: r.id,
+        name: r.name,
+        role: r.role,
+        photoUrl: r.photo_url || '',
+        profileImageUrl: r.photo_url || '',
+        shortDescription: r.short_description || '',
+        longDescription: r.long_description || '',
+        displayOrder: r.display_order ?? 0,
+        status: r.status || 'active',
+        createdAt: r.created_at,
+        updatedAt: r.updated_at
+      }));
+      return res.json({ success: true, count: formatted.length, data: formatted });
+    } catch (e) {
+      return res.status(500).json({ success: false, message: e.message });
+    }
+  });
+
+  app.post('/api/cms/about/team', requireAuth, requirePermission('manage_cms'), async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, message: 'Database connection unavailable' });
+      const { id, name, role, photoUrl, profileImageUrl, shortDescription, longDescription, displayOrder, status } = req.body;
+      const imageUrl = photoUrl || profileImageUrl || '';
+      const order = parseInt(displayOrder || 0, 10);
+      const itemStatus = status || 'active';
+      if (id && !isNaN(Number(id))) {
+        const result = await pool.query(
+          'UPDATE cms_about_team SET name=$1, role=$2, photo_url=$3, short_description=$4, long_description=$5, display_order=$6, status=$7, updated_at=CURRENT_TIMESTAMP WHERE id=$8 RETURNING *',
+          [name, role, imageUrl, shortDescription, longDescription, order, itemStatus, id]
+        );
+        return res.json({ success: true, message: 'Team member updated', data: result.rows[0] });
+      } else {
+        const result = await pool.query(
+          'INSERT INTO cms_about_team (name, role, photo_url, short_description, long_description, display_order, status) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *',
+          [name, role, imageUrl, shortDescription, longDescription, order, itemStatus]
+        );
+        return res.json({ success: true, message: 'Team member created', data: result.rows[0] });
+      }
+    } catch (e) {
+      return res.status(500).json({ success: false, message: e.message });
+    }
+  });
+
+  app.delete('/api/cms/about/team/:id', requireAuth, requirePermission('manage_cms'), async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, message: 'Database connection unavailable' });
+      await pool.query('DELETE FROM cms_about_team WHERE id=$1', [req.params.id]);
+      return res.json({ success: true, message: 'Team member deleted successfully' });
+    } catch (e) {
+      return res.status(500).json({ success: false, message: e.message });
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // ABOUT SPECIALISTS CRUD ROUTES
+  // --------------------------------------------------------------------------
+  app.get('/api/cms/about/specialists', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) return res.json({ success: true, count: 0, data: [] });
+      const { status } = req.query;
+      let sql = 'SELECT * FROM cms_about_specialists';
+      const params = [];
+      if (status) {
+        params.push(status);
+        sql += ' WHERE status = $1';
+      }
+      sql += ' ORDER BY display_order ASC, created_at ASC;';
+      const data = await pool.query(sql, params);
+      const formatted = data.rows.map(r => ({
+        id: r.id,
+        name: r.name,
+        role: r.role,
+        photoUrl: r.photo_url || '',
+        profileImageUrl: r.photo_url || '',
+        description: r.description || '',
+        displayOrder: r.display_order ?? 0,
+        status: r.status || 'active',
+        createdAt: r.created_at,
+        updatedAt: r.updated_at
+      }));
+      return res.json({ success: true, count: formatted.length, data: formatted });
+    } catch (e) {
+      return res.status(500).json({ success: false, message: e.message });
+    }
+  });
+
+  app.post('/api/cms/about/specialists', requireAuth, requirePermission('manage_cms'), async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, message: 'Database connection unavailable' });
+      const { id, name, role, photoUrl, profileImageUrl, description, displayOrder, status } = req.body;
+      const imageUrl = photoUrl || profileImageUrl || '';
+      const order = parseInt(displayOrder || 0, 10);
+      const itemStatus = status || 'active';
+      if (id && !isNaN(Number(id))) {
+        const result = await pool.query(
+          'UPDATE cms_about_specialists SET name=$1, role=$2, photo_url=$3, description=$4, display_order=$5, status=$6, updated_at=CURRENT_TIMESTAMP WHERE id=$7 RETURNING *',
+          [name, role, imageUrl, description, order, itemStatus, id]
+        );
+        return res.json({ success: true, message: 'Specialist updated', data: result.rows[0] });
+      } else {
+        const result = await pool.query(
+          'INSERT INTO cms_about_specialists (name, role, photo_url, description, display_order, status) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
+          [name, role, imageUrl, description, order, itemStatus]
+        );
+        return res.json({ success: true, message: 'Specialist created', data: result.rows[0] });
+      }
+    } catch (e) {
+      return res.status(500).json({ success: false, message: e.message });
+    }
+  });
+
+  app.delete('/api/cms/about/specialists/:id', requireAuth, requirePermission('manage_cms'), async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, message: 'Database connection unavailable' });
+      await pool.query('DELETE FROM cms_about_specialists WHERE id=$1', [req.params.id]);
+      return res.json({ success: true, message: 'Specialist deleted successfully' });
+    } catch (e) {
+      return res.status(500).json({ success: false, message: e.message });
+    }
+  });
 
   // Public endpoint
   app.get(['/api/success-stories', '/api/cms/success-stories/public'], async (req, res) => {

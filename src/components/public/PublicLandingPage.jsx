@@ -819,14 +819,7 @@ export const PublicLandingPage = ({
               >
                 Success Stories
               </button>
-              <button
-                onClick={() => setActiveTab('pricing')}
-                className={`px-2 xl:px-2.5 2xl:px-3 py-1.5 rounded-lg text-xs xl:text-sm font-bold tracking-tight whitespace-nowrap transition-colors cursor-pointer ${
-                  activeTab === 'pricing' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-900 hover:text-blue-600 hover:bg-slate-100'
-                }`}
-              >
-                Pricing
-              </button>
+
 
               {/* More Dropdown Menu */}
               <div className="relative" ref={moreDropdownRef}>
@@ -1033,24 +1026,9 @@ export const PublicLandingPage = ({
             >
               Success Stories
             </button>
-            <button
-              onClick={() => { setActiveTab('pricing'); setIsNavMobileOpen(false); }}
-              className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-bold tracking-tight transition-colors ${activeTab === 'pricing' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
-            >
-              Pricing
-            </button>
 
-            {/* Mobile Election Calendar Entry */}
-            {platformBranding?.showElectionCalendar !== false && (
-              <button
-                onClick={() => { setActiveTab('election-calendar'); setIsNavMobileOpen(false); }}
-                className={`w-full min-h-[44px] text-left px-3 py-2.5 rounded-lg text-sm font-bold tracking-tight transition-colors flex items-center space-x-2 ${activeTab === 'election-calendar' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
-              >
-                <Calendar className="w-4 h-4 text-blue-600" />
-                <span>Election Calendar</span>
-              </button>
-            )}
 
+            {/* More Resources Section */}
             <div className="pt-2 mt-1 border-t border-slate-100">
               <span className="px-3 text-[10px] font-black uppercase tracking-wider text-slate-400 block mb-1">More Resources</span>
               {platformBranding?.showElectionCalendar !== false && (
@@ -2881,11 +2859,7 @@ export const PublicLandingPage = ({
                   <span className="group-hover:translate-x-1.5 transition-transform duration-200">Success Stories</span>
                 </button>
               </li>
-              <li>
-                <button onClick={() => { setActiveTab('pricing'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
-                  <span className="group-hover:translate-x-1.5 transition-transform duration-200">Pricing</span>
-                </button>
-              </li>
+
               <li>
                 <button onClick={() => { setActiveTab('blog'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
                   <span className="group-hover:translate-x-1.5 transition-transform duration-200">Blogs</span>
@@ -3043,7 +3017,7 @@ export const PublicLandingPage = ({
 
         {/* Footer Bottom Bar */}
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 mt-12 border-t border-white/15 flex flex-col md:flex-row items-center justify-between text-xs text-blue-100/80 font-medium gap-4 relative z-10">
-          <p>© 2026 <span className="font-extrabold text-white">{brandName}</span>. All rights reserved. Empowering Democratic Elections.</p>
+          <p>©2026 www.voterise.in All rights reserved.</p>
           <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 font-semibold text-blue-100/90">
             <button
               type="button"

@@ -216,13 +216,13 @@ export function HeroSection({
         {/* Top Tri-Color Flag Ribbon Motif */}
         <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-orange-500 via-white to-blue-600 shadow-md z-20" />
 
-        {/* Carousel Navigation Arrows (Visible only when multiple banners exist) */}
+        {/* Carousel Navigation Arrows (Visible on sm+ screens when multiple banners exist) */}
         {slides.length > 1 && (
           <>
             <button
               onClick={prevSlide}
               aria-label="Previous Slide"
-              className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-slate-900/60 hover:bg-orange-600 text-white border border-white/20 hover:border-orange-500 flex items-center justify-center transition-all duration-300 shadow-xl backdrop-blur-md cursor-pointer hover:scale-110 group"
+              className="hidden sm:flex absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-slate-900/60 hover:bg-orange-600 text-white border border-white/20 hover:border-orange-500 items-center justify-center transition-all duration-300 shadow-xl backdrop-blur-md cursor-pointer hover:scale-110 group"
             >
               <ChevronLeft className="w-5 h-5 sm:w-6 sm:h-6 group-hover:-translate-x-0.5 transition-transform" />
             </button>
@@ -230,7 +230,7 @@ export function HeroSection({
             <button
               onClick={nextSlide}
               aria-label="Next Slide"
-              className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-slate-900/60 hover:bg-orange-600 text-white border border-white/20 hover:border-orange-500 flex items-center justify-center transition-all duration-300 shadow-xl backdrop-blur-md cursor-pointer hover:scale-110 group"
+              className="hidden sm:flex absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-slate-900/60 hover:bg-orange-600 text-white border border-white/20 hover:border-orange-500 items-center justify-center transition-all duration-300 shadow-xl backdrop-blur-md cursor-pointer hover:scale-110 group"
             >
               <ChevronRight className="w-5 h-5 sm:w-6 sm:h-6 group-hover:translate-x-0.5 transition-transform" />
             </button>

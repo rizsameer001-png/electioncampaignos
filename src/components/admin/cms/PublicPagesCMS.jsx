@@ -89,7 +89,7 @@ import {
 
 export function PublicPagesCMS({ onOpenPublicTab }) {
   const { role, platformBranding } = useAuth();
-  const [activeCmsTab, setActiveCmsTab] = useState('blogs'); // 'blogs', 'policies', 'faqs', 'pages'
+  const [activeCmsTab, setActiveCmsTab] = useState('blogs'); // 'blogs', 'policies', 'faqs', 'pages', 'about-team', 'about-specialists'
   const [toastMessage, setToastMessage] = useState(null);
 
   // --------------------------------------------------------------------------
@@ -1207,6 +1207,30 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
           >
             <Compass className="w-4 h-4" />
             <span>About Page Sections ({aboutSections.length})</span>
+          </button>
+
+          <button
+            onClick={() => setActiveCmsTab('about-team')}
+            className={`px-4 py-2.5 rounded-xl transition-all flex items-center space-x-2 cursor-pointer ${
+              activeCmsTab === 'about-team'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            <span>About Team</span>
+          </button>
+
+          <button
+            onClick={() => setActiveCmsTab('about-specialists')}
+            className={`px-4 py-2.5 rounded-xl transition-all flex items-center space-x-2 cursor-pointer ${
+              activeCmsTab === 'about-specialists'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+            }`}
+          >
+            <Award className="w-4 h-4 text-emerald-500" />
+            <span>Managers & Specialists</span>
           </button>
 
           <button

@@ -82,7 +82,7 @@ export function AdvisersSection({ advisers = [] }) {
               Guided by Distinguished Electoral Advisers
             </h2>
             <p className="text-sm sm:text-base text-slate-600 font-medium leading-relaxed">
-              Former election commissioners, senior campaign architects, and booth strategy veterans shaping our AI intelligence.
+              Senior campaign architects, and booth strategy veterans shaping our AI intelligence.
             </p>
           </div>
 

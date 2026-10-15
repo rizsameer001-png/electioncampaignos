@@ -1444,13 +1444,51 @@ export function saveStoredAbout(sections) {
   }
 }
 
+export async function fetchAboutSettingsApi() {
+  try {
+    const res = await fetch('/api/cms/about/settings');
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success) {
+        return data.data;
+      }
+    }
+  } catch (e) {
+    console.warn('Could not fetch about settings from API:', e);
+  }
+  return null;
+}
+
+export async function saveAboutSettingsApi(settings) {
+  const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || '';
+  try {
+    const res = await fetch('/api/cms/about/settings', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      },
+      body: JSON.stringify(settings)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success) {
+        return data.data;
+      }
+    }
+  } catch (e) {
+    console.warn('Could not save about settings:', e);
+  }
+  return null;
+}
+
 export async function fetchAboutApi(params = {}) {
   try {
     const queryStr = params.status ? `?status=${params.status}` : '';
     const res = await fetch(`/api/cms/about${queryStr}`);
     if (res.ok) {
       const data = await res.json();
-      if (data.success && Array.isArray(data.data) && data.data.length > 0) {
+      if (data.success && Array.isArray(data.data)) {
         saveStoredAbout(data.data);
         return data.data;
       }
@@ -1468,7 +1506,7 @@ export async function createOrUpdateAboutApi(section) {
   const updatedObj = {
     ...section,
     id,
-    displayOrder: parseInt(section.displayOrder || 1, 10),
+    displayOrder: parseInt(section.displayOrder ?? 1, 10),
     status: section.status || 'active'
   };
 
@@ -1481,10 +1519,14 @@ export async function createOrUpdateAboutApi(section) {
 
   saveStoredAbout(updatedList);
 
+  const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || '';
   try {
     await fetch('/api/cms/about', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      },
       body: JSON.stringify(updatedObj)
     });
   } catch (e) {
@@ -1498,8 +1540,14 @@ export async function deleteAboutApi(id) {
   const filtered = current.filter(s => s.id !== id);
   saveStoredAbout(filtered);
 
+  const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || '';
   try {
-    await fetch(`/api/cms/about/${id}`, { method: 'DELETE' });
+    await fetch(`/api/cms/about/${id}`, {
+      method: 'DELETE',
+      headers: {
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      }
+    });
   } catch (e) {
     console.warn('Could not delete about section on API:', e);
   }
@@ -1707,3 +1755,169 @@ export async function deleteSuccessStoryApi(id) {
   return filtered;
 }
 
+
+// ----------------------------------------------------------------------------
+// ABOUT TEAM CRUD HELPERS
+// ----------------------------------------------------------------------------
+export const TEAM_STORAGE_KEY = 'campaign_os_about_team';
+export const INITIAL_CMS_ABOUT_TEAM = [];
+
+export function getStoredTeam() {
+  try {
+    const saved = localStorage.getItem(TEAM_STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (e) {
+    console.warn('Error reading stored team:', e);
+  }
+  return INITIAL_CMS_ABOUT_TEAM;
+}
+
+export function saveStoredTeam(team) {
+  try {
+    localStorage.setItem(TEAM_STORAGE_KEY, JSON.stringify(team));
+    window.dispatchEvent(new CustomEvent('campaign_os_team_updated', { detail: team }));
+  } catch (e) {
+    console.error('Error saving team:', e);
+  }
+}
+
+export async function fetchTeamApi() {
+  try {
+    const res = await fetch('/api/cms/about/team');
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data)) {
+        saveStoredTeam(data.data);
+        return data.data;
+      }
+    }
+  } catch (e) {
+    console.warn('Could not fetch team from API:', e);
+  }
+  return getStoredTeam();
+}
+
+export async function createOrUpdateTeamApi(member) {
+  const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || '';
+  try {
+    const res = await fetch('/api/cms/about/team', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      },
+      body: JSON.stringify(member)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success) {
+        return await fetchTeamApi();
+      }
+    }
+  } catch (e) {
+    console.warn('Could not sync team to backend:', e);
+  }
+  return getStoredTeam();
+}
+
+export async function deleteTeamApi(id) {
+  const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || '';
+  try {
+    await fetch(`/api/cms/about/team/${id}`, {
+      method: 'DELETE',
+      headers: {
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      }
+    });
+    return await fetchTeamApi();
+  } catch (e) {
+    console.warn('Could not delete team member on API:', e);
+  }
+  return getStoredTeam();
+}
+
+// ----------------------------------------------------------------------------
+// ABOUT SPECIALISTS CRUD HELPERS
+// ----------------------------------------------------------------------------
+export const SPECIALISTS_STORAGE_KEY = 'campaign_os_about_specialists';
+export const INITIAL_CMS_ABOUT_SPECIALISTS = [];
+
+export function getStoredSpecialists() {
+  try {
+    const saved = localStorage.getItem(SPECIALISTS_STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (e) {
+    console.warn('Error reading stored specialists:', e);
+  }
+  return INITIAL_CMS_ABOUT_SPECIALISTS;
+}
+
+export function saveStoredSpecialists(specialists) {
+  try {
+    localStorage.setItem(SPECIALISTS_STORAGE_KEY, JSON.stringify(specialists));
+    window.dispatchEvent(new CustomEvent('campaign_os_specialists_updated', { detail: specialists }));
+  } catch (e) {
+    console.error('Error saving specialists:', e);
+  }
+}
+
+export async function fetchSpecialistsApi() {
+  try {
+    const res = await fetch('/api/cms/about/specialists');
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data)) {
+        saveStoredSpecialists(data.data);
+        return data.data;
+      }
+    }
+  } catch (e) {
+    console.warn('Could not fetch specialists from API:', e);
+  }
+  return getStoredSpecialists();
+}
+
+export async function createOrUpdateSpecialistsApi(specialist) {
+  const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || '';
+  try {
+    const res = await fetch('/api/cms/about/specialists', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      },
+      body: JSON.stringify(specialist)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success) {
+        return await fetchSpecialistsApi();
+      }
+    }
+  } catch (e) {
+    console.warn('Could not sync specialist to backend:', e);
+  }
+  return getStoredSpecialists();
+}
+
+export async function deleteSpecialistsApi(id) {
+  const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || '';
+  try {
+    await fetch(`/api/cms/about/specialists/${id}`, {
+      method: 'DELETE',
+      headers: {
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      }
+    });
+    return await fetchSpecialistsApi();
+  } catch (e) {
+    console.warn('Could not delete specialist on API:', e);
+  }
+  return getStoredSpecialists();
+}

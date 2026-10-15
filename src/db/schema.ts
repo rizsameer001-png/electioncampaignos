@@ -347,3 +347,30 @@ export const candidateCandidacies = pgTable('candidate_candidacies', {
 });
 
 
+
+// 41. About Team Table
+export const cmsAboutTeam = pgTable('cms_about_team', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 255 }).notNull(),
+  role: varchar('role', { length: 255 }).notNull(),
+  photoUrl: text('photo_url'),
+  shortDescription: text('short_description'),
+  longDescription: text('long_description'),
+  displayOrder: integer('display_order').default(0),
+  status: varchar('status', { length: 50 }).default('active'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull()
+});
+
+// 42. About Specialists Table
+export const cmsAboutSpecialists = pgTable('cms_about_specialists', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 255 }).notNull(),
+  role: varchar('role', { length: 255 }).notNull(),
+  photoUrl: text('photo_url'),
+  description: text('description'),
+  displayOrder: integer('display_order').default(0),
+  status: varchar('status', { length: 50 }).default('active'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull()
+});
