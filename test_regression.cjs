@@ -3,7 +3,11 @@ require('dotenv').config();
 
 async function runRegressionTests() {
   console.log('Starting Regression Tests...');
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  let connectionString = process.env.DATABASE_URL;
+  if (connectionString && connectionString.includes('sslmode=require')) {
+    connectionString = connectionString.replace('sslmode=require', 'sslmode=verify-full');
+  }
+  const pool = new Pool({ connectionString });
 
   try {
     // 1. Verify Task Isolation (Volunteer shouldn't see tasks of others)

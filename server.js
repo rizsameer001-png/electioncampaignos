@@ -210,14 +210,18 @@ async function startServer() {
   };
 
   const getDbPool = () => {
-    const connectionString = process.env.DATABASE_URL;
+    let connectionString = process.env.DATABASE_URL;
     if (!connectionString) {
       return null;
+    }
+    // PostgreSQL / Neon SSL: use verified sslmode=verify-full to preserve certificate and hostname verification
+    if (connectionString.includes('sslmode=require')) {
+      connectionString = connectionString.replace('sslmode=require', 'sslmode=verify-full');
     }
     if (!dbPool) {
       dbPool = new Pool({
         connectionString,
-        ssl: connectionString.includes('sslmode=disable') ? false : { rejectUnauthorized: false },
+        ssl: connectionString.includes('sslmode=disable') ? false : undefined,
         idleTimeoutMillis: 60000,
         connectionTimeoutMillis: 30000,
         max: 20,
@@ -2644,10 +2648,14 @@ async function startServer() {
     const startTime = Date.now();
 
     try {
+      let activeUrl = trimmedUrl;
+      if (activeUrl.includes('sslmode=require')) {
+        activeUrl = activeUrl.replace('sslmode=require', 'sslmode=verify-full');
+      }
       testPool = new Pool({
-        connectionString: trimmedUrl,
+        connectionString: activeUrl,
         connectionTimeoutMillis: 5000,
-        ssl: trimmedUrl.includes('sslmode=disable') ? false : { rejectUnauthorized: false }
+        ssl: activeUrl.includes('sslmode=disable') ? false : undefined
       });
 
       const client = await testPool.connect();
@@ -2704,10 +2712,14 @@ async function startServer() {
     // Verify first
     let testPool = null;
     try {
+      let activeUrl = trimmedUrl;
+      if (activeUrl.includes('sslmode=require')) {
+        activeUrl = activeUrl.replace('sslmode=require', 'sslmode=verify-full');
+      }
       testPool = new Pool({
-        connectionString: trimmedUrl,
+        connectionString: activeUrl,
         connectionTimeoutMillis: 5000,
-        ssl: trimmedUrl.includes('sslmode=disable') ? false : { rejectUnauthorized: false }
+        ssl: activeUrl.includes('sslmode=disable') ? false : undefined
       });
       const client = await testPool.connect();
       await client.query('SELECT 1;');
@@ -9871,9 +9883,9 @@ Respond strictly in JSON matching:
         }));
         return res.json({ success: true, count: reports.length, data: reports });
       }
-      return res.json({ success: true, count: serverBoothReports.length, data: serverBoothReports });
+      return res.json({ success: true, count: 0, data: [] });
     } catch (err) {
-      return res.json({ success: true, count: serverBoothReports.length, data: serverBoothReports });
+      return res.json({ success: true, count: 0, data: [] });
     }
   });
 
@@ -19323,68 +19335,33 @@ Respond strictly in JSON matching:
   // --------------------------------------------------------------------------
   // FIELD BOOTH REPORTS REST API (Neon PostgreSQL & Memory)
   // --------------------------------------------------------------------------
-  if (!serverBoothReports || serverBoothReports.length === 0) {
-    serverBoothReports = [
-      {
-        id: 'br-1',
-        boothId: '102',
-        volunteerName: 'Anil Gupta',
-        turnoutPct: 62,
-        issueCategory: 'Queue Management',
-        issueDetails: 'Long queues at EVM booth 2. Requested 2 extra volunteers.',
-        geotag: 'Sector Polling Station Area',
-        timestamp: new Date(Date.now() - 3600000 * 2).toISOString(),
-        isFlaggedDuplicate: false,
-        photoUrl: 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?w=300&auto=format&fit=crop',
-        voiceUrl: '',
-        videoUrl: ''
-      }
-    ];
-  }
+  serverBoothReports = [];
 
   app.get('/api/booths/reports', async (req, res) => {
     try {
       const pool = getDbPool();
       if (pool) {
-        await pool.query(`
-          CREATE TABLE IF NOT EXISTS field_booth_reports (
-            id VARCHAR(100) PRIMARY KEY,
-            booth_id VARCHAR(50) NOT NULL,
-            volunteer_name VARCHAR(255) NOT NULL,
-            turnout_pct INTEGER DEFAULT 50,
-            issue_category VARCHAR(100) DEFAULT 'None',
-            issue_details TEXT,
-            photo_url TEXT,
-            voice_url TEXT,
-            video_url TEXT,
-            geotag VARCHAR(255),
-            is_flagged_duplicate BOOLEAN DEFAULT FALSE,
-            timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-          );
-        `);
-        const dbRes = await pool.query('SELECT * FROM field_booth_reports ORDER BY timestamp DESC LIMIT 100;');
-        if (dbRes.rows && dbRes.rows.length > 0) {
-          const formatted = dbRes.rows.map(r => ({
-            id: r.id,
-            boothId: r.booth_id,
-            volunteerName: r.volunteer_name,
-            turnoutPct: r.turnout_pct,
-            issueCategory: r.issue_category,
-            issueDetails: r.issue_details,
-            photoUrl: r.photo_url || '',
-            voiceUrl: r.voice_url || '',
-            videoUrl: r.video_url || '',
-            geotag: r.geotag || 'Sector Polling Station Area',
-            isFlaggedDuplicate: r.is_flagged_duplicate || false,
-            timestamp: r.timestamp ? new Date(r.timestamp).toISOString() : new Date().toISOString()
-          }));
-          return res.json({ success: true, reports: formatted });
-        }
+        const dbRes = await pool.query('SELECT * FROM field_booth_reports ORDER BY created_at DESC LIMIT 100;');
+        const formatted = (dbRes.rows || []).map(r => ({
+          id: r.id,
+          boothId: r.booth_id || (r.booth_number ? String(r.booth_number) : ''),
+          volunteerName: r.observer_name || r.volunteer_name || '',
+          turnoutPct: Number(r.turnout_pct) || 0,
+          issueCategory: r.incident_type || r.issue_category || 'None',
+          issueDetails: r.notes || r.issue_details || '',
+          photoUrl: r.photo_url || '',
+          voiceUrl: r.voice_url || '',
+          videoUrl: r.video_url || '',
+          geotag: r.geotag || 'Sector Polling Station Area',
+          isFlaggedDuplicate: Boolean(r.is_flagged_duplicate),
+          timestamp: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString()
+        }));
+        return res.json({ success: true, reports: formatted });
       }
-      return res.json({ success: true, reports: serverBoothReports });
+      return res.json({ success: true, reports: [] });
     } catch (err) {
-      console.warn('Field booth reports fetch fallback:', err.message);
-      return res.json({ success: true, reports: serverBoothReports });
+      console.warn('Field booth reports fetch error:', err.message);
+      return res.json({ success: true, reports: [] });
     }
   });
 
@@ -19393,12 +19370,12 @@ Respond strictly in JSON matching:
       const r = req.body;
       const newReport = {
         id: r.id || `br-${Date.now()}`,
-        boothId: r.boothId || '101',
-        volunteerName: r.volunteerName || 'Field Volunteer',
-        turnoutPct: Number(r.turnoutPct) || 50,
-        issueCategory: r.issueCategory || 'None',
-        issueDetails: r.issueDetails || '',
-        photoUrl: r.photoUrl || '',
+        boothId: r.boothId || r.booth_id || '',
+        volunteerName: r.volunteerName || r.observerName || '',
+        turnoutPct: Number(r.turnoutPct ?? r.turnout_pct) || 0,
+        issueCategory: r.issueCategory || r.incidentType || 'None',
+        issueDetails: r.issueDetails || r.notes || '',
+        photoUrl: r.photoUrl || r.photo_url || '',
         voiceUrl: r.voiceUrl || '',
         videoUrl: r.videoUrl || '',
         geotag: r.geotag || 'Sector Polling Station Area',
@@ -19406,39 +19383,17 @@ Respond strictly in JSON matching:
         timestamp: r.timestamp || new Date().toISOString()
       };
 
-      serverBoothReports.unshift(newReport);
-
       try {
         const pool = getDbPool();
         if (pool) {
           await pool.query(`
-            CREATE TABLE IF NOT EXISTS field_booth_reports (
-              id VARCHAR(100) PRIMARY KEY,
-              booth_id VARCHAR(50) NOT NULL,
-              volunteer_name VARCHAR(255) NOT NULL,
-              turnout_pct INTEGER DEFAULT 50,
-              issue_category VARCHAR(100) DEFAULT 'None',
-              issue_details TEXT,
-              photo_url TEXT,
-              voice_url TEXT,
-              video_url TEXT,
-              geotag VARCHAR(255),
-              is_flagged_duplicate BOOLEAN DEFAULT FALSE,
-              timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-          `);
-
-          await pool.query(`
-            INSERT INTO field_booth_reports (id, booth_id, volunteer_name, turnout_pct, issue_category, issue_details, photo_url, voice_url, video_url, geotag, is_flagged_duplicate, timestamp)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW())
+            INSERT INTO field_booth_reports (id, booth_id, observer_name, turnout_pct, incident_type, notes, photo_url, created_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
             ON CONFLICT (id) DO UPDATE SET
               turnout_pct = EXCLUDED.turnout_pct,
-              issue_category = EXCLUDED.issue_category,
-              issue_details = EXCLUDED.issue_details,
-              photo_url = EXCLUDED.photo_url,
-              voice_url = EXCLUDED.voice_url,
-              video_url = EXCLUDED.video_url,
-              is_flagged_duplicate = EXCLUDED.is_flagged_duplicate;
+              incident_type = EXCLUDED.incident_type,
+              notes = EXCLUDED.notes,
+              photo_url = EXCLUDED.photo_url;
           `, [
             newReport.id,
             newReport.boothId,
@@ -19447,10 +19402,7 @@ Respond strictly in JSON matching:
             newReport.issueCategory,
             newReport.issueDetails,
             newReport.photoUrl,
-            newReport.voiceUrl,
-            newReport.videoUrl,
-            newReport.geotag,
-            newReport.isFlaggedDuplicate
+            new Date(newReport.timestamp)
           ]);
         }
       } catch (dbErr) {
@@ -19652,7 +19604,16 @@ Respond strictly in JSON matching:
             IF NOT EXISTS (
               SELECT 1 FROM pg_constraint WHERE conname = 'uq_payment_gateways_provider'
             ) THEN
-              ALTER TABLE payment_gateways ADD CONSTRAINT uq_payment_gateways_provider UNIQUE (provider);
+              IF EXISTS (
+                SELECT 1 FROM pg_class c
+                JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE c.relname = 'uq_payment_gateways_provider'
+                  AND c.relkind = 'i'
+              ) THEN
+                ALTER TABLE payment_gateways ADD CONSTRAINT uq_payment_gateways_provider UNIQUE USING INDEX uq_payment_gateways_provider;
+              ELSE
+                ALTER TABLE payment_gateways ADD CONSTRAINT uq_payment_gateways_provider UNIQUE (provider);
+              END IF;
             END IF;
           END $$;
           CREATE TABLE IF NOT EXISTS payment_transactions (

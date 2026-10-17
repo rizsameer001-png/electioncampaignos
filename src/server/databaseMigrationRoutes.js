@@ -130,9 +130,13 @@ export function registerDatabaseMigrationRoutes(app, pool) {
       return null;
     }
 
+    if (connectionString.includes('sslmode=require')) {
+      connectionString = connectionString.replace('sslmode=require', 'sslmode=verify-full');
+    }
+
     return new Pool({
       connectionString,
-      ssl: config.ssl === false ? false : { rejectUnauthorized: false },
+      ssl: config.ssl === false || connectionString.includes('sslmode=disable') ? false : undefined,
       connectionTimeoutMillis: 8000,
       idleTimeoutMillis: 10000,
       max: 5

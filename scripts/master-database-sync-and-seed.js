@@ -20,9 +20,14 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
     return { success: false, message: 'DATABASE_URL not configured' };
   }
 
+  let activeConnStr = connectionString;
+  if (activeConnStr && activeConnStr.includes('sslmode=require')) {
+    activeConnStr = activeConnStr.replace('sslmode=require', 'sslmode=verify-full');
+  }
+
   const pool = providedPool || new Pool({
-    connectionString,
-    ssl: connectionString?.includes('sslmode=disable') ? false : { rejectUnauthorized: false },
+    connectionString: activeConnStr,
+    ssl: activeConnStr?.includes('sslmode=disable') ? false : undefined,
     connectionTimeoutMillis: 10000
   });
 
@@ -541,7 +546,16 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
         IF NOT EXISTS (
           SELECT 1 FROM pg_constraint WHERE conname = 'uq_payment_gateways_provider'
         ) THEN
-          ALTER TABLE payment_gateways ADD CONSTRAINT uq_payment_gateways_provider UNIQUE (provider);
+          IF EXISTS (
+            SELECT 1 FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE c.relname = 'uq_payment_gateways_provider'
+              AND c.relkind = 'i'
+          ) THEN
+            ALTER TABLE payment_gateways ADD CONSTRAINT uq_payment_gateways_provider UNIQUE USING INDEX uq_payment_gateways_provider;
+          ELSE
+            ALTER TABLE payment_gateways ADD CONSTRAINT uq_payment_gateways_provider UNIQUE (provider);
+          END IF;
         END IF;
       END $$;
 
