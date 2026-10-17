@@ -805,7 +805,7 @@ export const PublicLandingPage = ({
       {/* ======================================================================== */}
       {/* PUBLIC HEADER NAVIGATION BAR WITH SAFFRON & BLUE ACCENTS                   */}
       {/* ======================================================================== */}
-      <nav className="sticky top-0 z-40 bg-white/95 backdrop-blur-md text-slate-900 border-b border-slate-200 shadow-xs">
+      <nav className="sticky top-0 z-40 bg-white text-slate-900 border-b border-slate-200 shadow-xs">
         <div className="w-full max-w-[96rem] mx-auto px-3 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between min-h-[4.25rem] py-1.5 sm:py-2 gap-2">
             

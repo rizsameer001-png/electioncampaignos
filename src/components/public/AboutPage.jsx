@@ -32,9 +32,9 @@ export function AboutPage({ onOpenOnboarding }) {
   const [settings, setSettings] = useState({
     title: 'About AI Election Campaign OS',
     subtitle: 'Empowering Democratic Leadership with Intelligence',
-    introDescription: 'Empowering political leaders, candidates, and grassroots campaign cadres with cutting-edge data science and AI.',
+    introDescription: '',
     heroImageUrl: '',
-    badge: 'About AI Election Campaign OS',
+    badge: 'About Us - VoteRise',
     slug: 'about',
     teamHeading: 'Our Team',
     teamSubtitle: 'Leadership & Ground Strategy Visionaries',
@@ -155,29 +155,50 @@ export function AboutPage({ onOpenOnboarding }) {
       {/* ------------------------------------------------------------------------ */}
       {/* 1. HERO BANNER & INTRODUCTION                                            */}
       {/* ------------------------------------------------------------------------ */}
-      <section className="relative overflow-hidden pt-16 pb-20 sm:pt-20 sm:pb-24 px-4 sm:px-6 lg:px-8 border-b border-slate-100 bg-gradient-to-b from-slate-50/80 via-white to-white">
+      <section
+        className={`relative overflow-hidden pt-24 pb-28 sm:pt-32 sm:pb-36 px-4 sm:px-6 lg:px-8 border-b border-slate-100 ${
+          settings.bannerEnabled !== false && settings.bannerImageUrl ? 'bg-cover bg-no-repeat bg-center' : 'bg-gradient-to-b from-slate-50/80 via-white to-white'
+        }`}
+        style={
+          settings.bannerEnabled !== false && settings.bannerImageUrl
+            ? {
+                backgroundImage: `url("${settings.bannerImageUrl}")`,
+                backgroundPosition:
+                  settings.bannerPosition === 'top'
+                    ? 'top center'
+                    : settings.bannerPosition === 'bottom'
+                    ? 'bottom center'
+                    : settings.bannerPosition === 'left'
+                    ? 'left center'
+                    : settings.bannerPosition === 'right'
+                    ? 'right center'
+                    : 'center center',
+                backgroundSize: 'cover',
+                backgroundRepeat: 'no-repeat'
+              }
+            : undefined
+        }
+      >
+
         <div className="absolute top-0 right-1/4 w-96 h-96 bg-blue-100/40 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute top-1/3 left-10 w-80 h-80 bg-amber-100/30 rounded-full blur-3xl pointer-events-none" />
 
         <div className="max-w-6xl mx-auto space-y-8 relative z-10 text-center">
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-50 border border-blue-200/80 text-blue-700 text-xs font-black tracking-wider uppercase shadow-2xs">
-            <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-            <span>{settings.badge || 'About AI Election Campaign OS'}</span>
+          {/* 1. Label — exactly 16px */}
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-50/90 border border-blue-200/80 text-blue-700 text-[16px] font-black tracking-wide shadow-2xs">
+            <Sparkles className="w-4 h-4 text-amber-500" />
+            <span>{settings.badge || 'About Us - VoteRise'}</span>
           </div>
 
-          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black tracking-tight text-slate-900 leading-[1.15] max-w-4xl mx-auto">
+          {/* 2. Main title */}
+          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black tracking-tight text-slate-900 leading-[1.15] max-w-4xl mx-auto drop-shadow-xs">
             {settings.title || 'About AI Election Campaign OS'}
           </h1>
 
+          {/* 3. Main headline */}
           {settings.subtitle && (
-            <p className="text-lg sm:text-xl text-blue-700 font-bold leading-relaxed max-w-3xl mx-auto">
+            <p className="text-lg sm:text-xl text-blue-700 font-bold leading-relaxed max-w-3xl mx-auto drop-shadow-2xs">
               {settings.subtitle}
-            </p>
-          )}
-
-          {settings.introDescription && (
-            <p className="text-sm sm:text-base text-slate-600 font-medium leading-relaxed max-w-3xl mx-auto whitespace-pre-wrap">
-              {settings.introDescription}
             </p>
           )}
 

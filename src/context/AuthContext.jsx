@@ -344,17 +344,32 @@ export const AuthProvider = ({ children }) => {
     window.dispatchEvent(new CustomEvent('campaign_os_banners_updated', { detail: landingBanners }));
   }, [landingBanners]);
 
-  const updatePlatformBranding = (newBranding) => {
+  const updatePlatformBranding = async (newBranding) => {
+    const token = localStorage.getItem('auth_token') || localStorage.getItem('token') || '';
+    let updated;
     setPlatformBranding((prev) => {
-      const updated = { ...prev, ...newBranding };
-      // Also sync to backend
-      fetch('/api/system-settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ branding: updated })
-      }).catch(err => console.warn('Could not sync branding to server:', err));
+      updated = { ...prev, ...newBranding };
       return updated;
     });
+
+    try {
+      const res = await fetch('/api/system-settings', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ branding: updated })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data?.error || 'Failed to persist branding settings to database');
+      }
+      return data;
+    } catch (err) {
+      console.warn('Could not sync branding to database:', err);
+      throw err;
+    }
   };
 
   const updateMobileAppConfig = (newMobileConfig) => {

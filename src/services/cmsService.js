@@ -1,6 +1,18 @@
 // CMS Service for AI Election Campaign OS
 // Manages Blogs (with Cloudinary uploads), Legal Policy Pages, FAQ Q&A, and Public Pages Configuration
 
+function safeSetLocalStorage(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (e) {
+    if (e.name === 'QuotaExceededError' || e.code === 22 || e.code === 1014 || (e.message && e.message.toLowerCase().includes('quota'))) {
+      console.warn(`[CMS Storage] QuotaExceededError for key "${key}". Skipping cache write.`);
+    } else {
+      console.warn(`[CMS Storage] Error writing to localStorage for key "${key}":`, e);
+    }
+  }
+}
+
 export const INITIAL_CMS_BLOGS = [
   {
     id: 'blog-1',
@@ -449,7 +461,7 @@ export function getStoredBlogs() {
 
 export function saveStoredBlogs(blogs) {
   try {
-    localStorage.setItem(BLOGS_STORAGE_KEY, JSON.stringify(blogs));
+    safeSetLocalStorage(BLOGS_STORAGE_KEY, blogs);
     window.dispatchEvent(new CustomEvent('campaign_os_blogs_updated', { detail: blogs }));
   } catch (e) {
     console.error('Error saving blogs:', e);
@@ -537,7 +549,7 @@ export function getStoredPolicies() {
 
 export function saveStoredPolicies(policies) {
   try {
-    localStorage.setItem(POLICIES_STORAGE_KEY, JSON.stringify(policies));
+    safeSetLocalStorage(POLICIES_STORAGE_KEY, policies);
     window.dispatchEvent(new CustomEvent('campaign_os_policies_updated', { detail: policies }));
   } catch (e) {
     console.error('Error saving policies:', e);
@@ -595,7 +607,7 @@ export function getStoredFaqs() {
 
 export function saveStoredFaqs(faqs) {
   try {
-    localStorage.setItem(FAQS_STORAGE_KEY, JSON.stringify(faqs));
+    safeSetLocalStorage(FAQS_STORAGE_KEY, faqs);
     window.dispatchEvent(new CustomEvent('campaign_os_faqs_updated', { detail: faqs }));
   } catch (e) {
     console.error('Error saving FAQs:', e);
@@ -682,7 +694,7 @@ export function getStoredPagesConfig() {
 
 export function saveStoredPagesConfig(pages) {
   try {
-    localStorage.setItem(PAGES_CONFIG_STORAGE_KEY, JSON.stringify(pages));
+    safeSetLocalStorage(PAGES_CONFIG_STORAGE_KEY, pages);
     window.dispatchEvent(new CustomEvent('campaign_os_pages_config_updated', { detail: pages }));
   } catch (e) {
     console.error('Error saving public pages config:', e);
@@ -742,7 +754,7 @@ export function getStoredAdvisers() {
 
 export function saveStoredAdvisers(advisers) {
   try {
-    localStorage.setItem(ADVISERS_STORAGE_KEY, JSON.stringify(advisers));
+    safeSetLocalStorage(ADVISERS_STORAGE_KEY, advisers);
     window.dispatchEvent(new CustomEvent('campaign_os_advisers_updated', { detail: advisers }));
   } catch (e) {
     console.error('Error saving advisers:', e);
@@ -856,7 +868,7 @@ export function getStoredMediaPartners() {
 
 export function saveStoredMediaPartners(partners) {
   try {
-    localStorage.setItem(MEDIA_PARTNERS_STORAGE_KEY, JSON.stringify(partners));
+    safeSetLocalStorage(MEDIA_PARTNERS_STORAGE_KEY, partners);
     window.dispatchEvent(new CustomEvent('campaign_os_media_partners_updated', { detail: partners }));
   } catch (e) {
     console.error('Error saving media partners:', e);
@@ -976,7 +988,7 @@ export function getStoredTestimonials() {
 
 export function saveStoredTestimonials(testimonials) {
   try {
-    localStorage.setItem(TESTIMONIALS_STORAGE_KEY, JSON.stringify(testimonials));
+    safeSetLocalStorage(TESTIMONIALS_STORAGE_KEY, testimonials);
     window.dispatchEvent(new CustomEvent('campaign_os_testimonials_updated', { detail: testimonials }));
   } catch (e) {
     console.error('Error saving testimonials:', e);
@@ -1453,7 +1465,7 @@ export function saveStoredAbout(sections) {
     const clean = Array.isArray(sections)
       ? sections.filter(s => s.sectionKey !== 'page_settings' && s.id !== 'about_page_settings')
       : [];
-    localStorage.setItem(ABOUT_STORAGE_KEY, JSON.stringify(clean));
+    safeSetLocalStorage(ABOUT_STORAGE_KEY, clean);
     window.dispatchEvent(new CustomEvent('campaign_os_about_updated', { detail: clean }));
   } catch (e) {
     console.error('Error saving about sections:', e);
@@ -1669,7 +1681,7 @@ export function getStoredSuccessStories() {
 
 export function saveStoredSuccessStories(stories) {
   try {
-    localStorage.setItem('campaign_os_success_stories', JSON.stringify(stories));
+    safeSetLocalStorage('campaign_os_success_stories', stories);
     window.dispatchEvent(new CustomEvent('campaign_os_success_stories_updated', { detail: stories }));
   } catch (e) {
     console.error('Error saving success stories to storage:', e);
@@ -1797,7 +1809,7 @@ export function getStoredTeam() {
 
 export function saveStoredTeam(team) {
   try {
-    localStorage.setItem(TEAM_STORAGE_KEY, JSON.stringify(team));
+    safeSetLocalStorage(TEAM_STORAGE_KEY, team);
     window.dispatchEvent(new CustomEvent('campaign_os_team_updated', { detail: team }));
   } catch (e) {
     console.error('Error saving team:', e);
@@ -1880,7 +1892,7 @@ export function getStoredSpecialists() {
 
 export function saveStoredSpecialists(specialists) {
   try {
-    localStorage.setItem(SPECIALISTS_STORAGE_KEY, JSON.stringify(specialists));
+    safeSetLocalStorage(SPECIALISTS_STORAGE_KEY, specialists);
     window.dispatchEvent(new CustomEvent('campaign_os_specialists_updated', { detail: specialists }));
   } catch (e) {
     console.error('Error saving specialists:', e);

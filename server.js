@@ -14874,7 +14874,7 @@ Respond strictly in JSON matching:
     }
   });
 
-  app.post('/api/system-settings', async (req, res) => {
+  app.post('/api/system-settings', requireAuth, requirePermission('system_settings'), async (req, res) => {
     try {
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
@@ -15871,14 +15871,20 @@ Respond strictly in JSON matching:
       const defaultSettings = {
         title: 'About AI Election Campaign OS',
         subtitle: 'Empowering Democratic Leadership with Intelligence',
-        introDescription: 'Empowering political leaders, candidates, and grassroots campaign cadres with cutting-edge data science and AI.',
+        introDescription: '',
         heroImageUrl: '',
-        badge: 'About AI Election Campaign OS',
+        badge: 'About Us - VoteRise',
         slug: 'about',
         teamHeading: 'Our Team',
         teamSubtitle: 'Leadership & Ground Strategy Visionaries',
         specialistsHeading: 'Managers & Specialists',
-        specialistsSubtitle: 'Dedicated professionals driving day-to-day excellence'
+        specialistsSubtitle: 'Dedicated professionals driving day-to-day excellence',
+        bannerEnabled: true,
+        bannerHeading: 'Next-Generation Election Command Center',
+        bannerDescription: 'Empowering political leaders and campaign workers with state-of-the-art telemetry and AI strategy.',
+        bannerImageUrl: 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?auto=format&fit=crop&w=1200&q=80',
+        bannerImageAlt: 'VoteRise Election Command Center Dashboard',
+        bannerPosition: 'center'
       };
 
       if (!pool) return res.json({ success: true, data: defaultSettings });
@@ -15899,7 +15905,13 @@ Respond strictly in JSON matching:
             teamHeading: meta.teamHeading || defaultSettings.teamHeading,
             teamSubtitle: meta.teamSubtitle || defaultSettings.teamSubtitle,
             specialistsHeading: meta.specialistsHeading || defaultSettings.specialistsHeading,
-            specialistsSubtitle: meta.specialistsSubtitle || defaultSettings.specialistsSubtitle
+            specialistsSubtitle: meta.specialistsSubtitle || defaultSettings.specialistsSubtitle,
+            bannerEnabled: meta.bannerEnabled !== false,
+            bannerHeading: meta.bannerHeading || defaultSettings.bannerHeading,
+            bannerDescription: meta.bannerDescription || defaultSettings.bannerDescription,
+            bannerImageUrl: meta.bannerImageUrl || defaultSettings.bannerImageUrl,
+            bannerImageAlt: meta.bannerImageAlt || defaultSettings.bannerImageAlt,
+            bannerPosition: meta.bannerPosition || defaultSettings.bannerPosition
           }
         });
       }
@@ -15923,7 +15935,13 @@ Respond strictly in JSON matching:
         teamHeading,
         teamSubtitle,
         specialistsHeading,
-        specialistsSubtitle
+        specialistsSubtitle,
+        bannerEnabled,
+        bannerHeading,
+        bannerDescription,
+        bannerImageUrl,
+        bannerImageAlt,
+        bannerPosition
       } = req.body;
 
       let cleanSlug = (rawSlug !== undefined && rawSlug !== null ? String(rawSlug) : 'about').trim().toLowerCase().replace(/^\/+|\/+$/g, '');
@@ -15948,7 +15966,13 @@ Respond strictly in JSON matching:
         teamHeading: teamHeading || 'Our Team',
         teamSubtitle: teamSubtitle || 'Leadership & Ground Strategy Visionaries',
         specialistsHeading: specialistsHeading || 'Managers & Specialists',
-        specialistsSubtitle: specialistsSubtitle || 'Dedicated professionals driving day-to-day excellence'
+        specialistsSubtitle: specialistsSubtitle || 'Dedicated professionals driving day-to-day excellence',
+        bannerEnabled: bannerEnabled !== false,
+        bannerHeading: bannerHeading || '',
+        bannerDescription: bannerDescription || '',
+        bannerImageUrl: bannerImageUrl || '',
+        bannerImageAlt: bannerImageAlt || '',
+        bannerPosition: bannerPosition || 'center'
       };
 
       const query = `
@@ -15969,7 +15993,7 @@ Respond strictly in JSON matching:
         subtitle || '',
         introDescription || '',
         heroImageUrl || '',
-        badge || 'About AI Election Campaign OS',
+        badge || 'About Us - VoteRise',
         JSON.stringify(meta)
       ];
       const result = await pool.query(query, values);
@@ -15989,7 +16013,13 @@ Respond strictly in JSON matching:
           teamHeading: savedMeta.teamHeading,
           teamSubtitle: savedMeta.teamSubtitle,
           specialistsHeading: savedMeta.specialistsHeading,
-          specialistsSubtitle: savedMeta.specialistsSubtitle
+          specialistsSubtitle: savedMeta.specialistsSubtitle,
+          bannerEnabled: savedMeta.bannerEnabled !== false,
+          bannerHeading: savedMeta.bannerHeading,
+          bannerDescription: savedMeta.bannerDescription,
+          bannerImageUrl: savedMeta.bannerImageUrl,
+          bannerImageAlt: savedMeta.bannerImageAlt,
+          bannerPosition: savedMeta.bannerPosition
         }
       });
     } catch (e) {

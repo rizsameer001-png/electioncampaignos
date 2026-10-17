@@ -97,6 +97,7 @@ import { applyFavicon, generateSvgFavicon, FAVICON_PRESETS } from '../../utils/f
 
 export function SystemSettings() {
   const { platformBranding, updatePlatformBranding, role } = useAuth();
+  console.log('DEBUG: SystemSettings platformBranding:', platformBranding);
   const isSuperAdmin = role === 'super_admin';
 
   const [activeTab, setActiveTab] = useState('general'); // 'general', 'communication', 'ai', 'security', 'maintenance', 'backups', 'feature_flags', 'audit'
@@ -381,9 +382,9 @@ export function SystemSettings() {
   };
 
   // General Settings & Branding State (AD-S-001)
-  const [platformName, setPlatformName] = useState(platformBranding?.brandName || 'AI Campaign OS');
-  const [brandingTagline, setBrandingTagline] = useState(platformBranding?.tagline || 'Empowering Leader');
-  const [brandingLogoIcon, setBrandingLogoIcon] = useState(platformBranding?.logoIcon || 'Vote');
+  const [platformName, setPlatformName] = useState(platformBranding?.brandName || '');
+  const [brandingTagline, setBrandingTagline] = useState(platformBranding?.tagline || '');
+  const [brandingLogoIcon, setBrandingLogoIcon] = useState(platformBranding?.logoIcon || '');
   const [brandingNavbarLogoUrl, setBrandingNavbarLogoUrl] = useState(platformBranding?.navbarLogoUrl || platformBranding?.logoUrl || '');
   const [brandingFooterLogoUrl, setBrandingFooterLogoUrl] = useState(platformBranding?.footerLogoUrl || '');
   const [brandingFaviconUrl, setBrandingFaviconUrl] = useState(platformBranding?.faviconUrl || '');
@@ -401,9 +402,9 @@ export function SystemSettings() {
   const [isTestingCloudinary, setIsTestingCloudinary] = useState(false);
   const [cloudinaryTestResult, setCloudinaryTestResult] = useState(null);
 
-  const [contactEmail, setContactEmail] = useState(platformBranding?.email || 'contact@aielection.in');
-  const [supportPhone, setSupportPhone] = useState(platformBranding?.phone || '+91 (800) 246-8800');
-  const [contactAddress, setContactAddress] = useState(platformBranding?.address || '12th Floor, Express Towers, Nariman Point, Mumbai - 400021, India');
+  const [contactEmail, setContactEmail] = useState(platformBranding?.email || '');
+  const [supportPhone, setSupportPhone] = useState(platformBranding?.phone || '');
+  const [contactAddress, setContactAddress] = useState(platformBranding?.address || '');
   const [showTopbar, setShowTopbar] = useState(platformBranding?.showTopbar !== false);
   const [showPhone, setShowPhone] = useState(platformBranding?.showPhone !== false);
   const [showEmail, setShowEmail] = useState(platformBranding?.showEmail !== false);
@@ -1464,10 +1465,15 @@ export function SystemSettings() {
     }
   };
 
-  const handleSaveGeneral = (e) => {
+  const handleSaveGeneral = async (e) => {
     if (e?.preventDefault) e.preventDefault();
 
     // Validate URLs
+    if (!platformName.trim()) {
+      alert('Brand name is required.');
+      return;
+    }
+
     const errors = {};
     if (facebookUrl && !isValidUrl(facebookUrl)) errors.facebook = 'Must be a valid URL starting with http:// or https://';
     if (instagramUrl && !isValidUrl(instagramUrl)) errors.instagram = 'Must be a valid URL starting with http:// or https://';
@@ -1517,7 +1523,12 @@ export function SystemSettings() {
       showElectionCalendar: showElectionCalendar
     };
     if (updatePlatformBranding) {
-      updatePlatformBranding(updatedBranding);
+      const res = await updatePlatformBranding(updatedBranding);
+      if (res.success) {
+        showToast('✅ General System & Branding Settings saved successfully!');
+      } else {
+        showToast(`❌ Failed to save: ${res.error || 'Unknown error'}`);
+      }
     }
     applyFavicon(brandingFaviconUrl, {
       icon: brandingLogoIcon,

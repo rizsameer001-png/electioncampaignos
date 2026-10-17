@@ -55,14 +55,20 @@ export function AboutPageBuilderCMS({ initialSubTab = 'sections' }) {
   const [settings, setSettings] = useState({
     title: 'About AI Election Campaign OS',
     subtitle: 'Empowering Democratic Leadership with Intelligence',
-    introDescription: 'Empowering political leaders, candidates, and grassroots campaign cadres with cutting-edge data science and AI.',
+    introDescription: '',
     heroImageUrl: '',
-    badge: 'About AI Election Campaign OS',
+    badge: 'About Us - VoteRise',
     slug: 'about',
     teamHeading: 'Our Team',
     teamSubtitle: 'Leadership & Ground Strategy Visionaries',
     specialistsHeading: 'Managers & Specialists',
-    specialistsSubtitle: 'Dedicated professionals driving day-to-day excellence'
+    specialistsSubtitle: 'Dedicated professionals driving day-to-day excellence',
+    bannerEnabled: true,
+    bannerHeading: 'Next-Generation Election Command Center',
+    bannerDescription: 'Empowering political leaders and campaign workers with state-of-the-art telemetry and AI strategy.',
+    bannerImageUrl: 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?auto=format&fit=crop&w=1200&q=80',
+    bannerImageAlt: 'VoteRise Election Command Center Dashboard',
+    bannerPosition: 'center'
   });
   const [isSavingSettings, setIsSavingSettings] = useState(false);
 
@@ -582,12 +588,12 @@ export function AboutPageBuilderCMS({ initialSubTab = 'sections' }) {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Badge Tag</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">About Us - VoteRise Label (16px)</label>
                 <input
                   type="text"
                   value={settings.badge || ''}
                   onChange={(e) => setSettings({ ...settings, badge: e.target.value })}
-                  placeholder="e.g. About AI Election Campaign OS"
+                  placeholder="e.g. About Us - VoteRise"
                   className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-blue-500 outline-hidden"
                 />
               </div>
@@ -634,6 +640,75 @@ export function AboutPageBuilderCMS({ initialSubTab = 'sections' }) {
                 onImageUploaded={(url) => setSettings({ ...settings, heroImageUrl: url })}
                 presetFolder="about"
               />
+            </div>
+
+            {/* ======================================================================== */}
+            {/* DYNAMIC ABOUT PAGE HERO BANNER CONFIGURATION (1920x500 text-free banner) */}
+            {/* ======================================================================== */}
+            <div className="pt-6 border-t border-slate-200 space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center space-x-2">
+                    <Sparkles className="w-4 h-4 text-amber-500" />
+                    <span>Dynamic Horizontal Banner (1920 × 500 px)</span>
+                  </h4>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Upload a clean, text-free image banner rendered at the top of the About page hero.
+                  </p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={settings.bannerEnabled !== false}
+                    onChange={(e) => setSettings({ ...settings, bannerEnabled: e.target.checked })}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-slate-200 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                  <span className="ml-2 text-xs font-bold text-slate-700">
+                    {settings.bannerEnabled !== false ? 'Banner Enabled' : 'Banner Disabled'}
+                  </span>
+                </label>
+              </div>
+
+              {settings.bannerEnabled !== false && (
+                <div className="p-5 bg-slate-50 rounded-2xl border border-slate-200 space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Banner Image Positioning</label>
+                      <select
+                        value={settings.bannerPosition || 'center'}
+                        onChange={(e) => setSettings({ ...settings, bannerPosition: e.target.value })}
+                        className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                      >
+                        <option value="center">Center</option>
+                        <option value="top">Top</option>
+                        <option value="bottom">Bottom</option>
+                        <option value="left">Left</option>
+                        <option value="right">Right</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Banner Image Alt Text (Accessibility)</label>
+                      <input
+                        type="text"
+                        value={settings.bannerImageAlt || ''}
+                        onChange={(e) => setSettings({ ...settings, bannerImageAlt: e.target.value })}
+                        placeholder="e.g. VoteRise Campaign Banner"
+                        className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="pt-2">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Banner Image (Cloudinary Upload / URL — 1920 × 500 px)</label>
+                    <CloudinaryImageUploader
+                      currentImageUrl={settings.bannerImageUrl || ''}
+                      onImageUploaded={(url) => setSettings({ ...settings, bannerImageUrl: url })}
+                      presetFolder="about"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Sub-section headings configuration */}
