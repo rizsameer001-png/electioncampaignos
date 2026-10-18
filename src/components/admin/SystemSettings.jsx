@@ -92,13 +92,17 @@ import { CandidateOnboardingForm } from '../public/CandidateOnboardingForm.jsx';
 import { CloudinaryImageUploader } from '../common/CloudinaryImageUploader.jsx';
 import { DynamicLogo } from '../common/DynamicLogo.jsx';
 import { DEFAULT_HERO_BANNERS, CAMPAIGN_BANNER_PRESETS, GRADIENT_THEMES } from '../../data/heroBannersData.js';
-import { getCloudinaryConfig, saveCloudinaryConfig, testCloudinaryConnection } from '../../services/cloudinaryService.js';
+import { getCloudinaryConfig, saveCloudinaryConfig, testCloudinaryConnection, uploadToCloudinary } from '../../services/cloudinaryService.js';
 import { applyFavicon, generateSvgFavicon, FAVICON_PRESETS } from '../../utils/faviconManager.js';
 
 export function SystemSettings() {
-  const { platformBranding, updatePlatformBranding, role } = useAuth();
+  const { platformBranding, updatePlatformBranding, role, token: authToken } = useAuth();
   console.log('DEBUG: SystemSettings platformBranding:', platformBranding);
   const isSuperAdmin = role === 'super_admin';
+
+  const getEffectiveToken = () => {
+    return authToken || localStorage.getItem('auth_token') || localStorage.getItem('token') || '';
+  };
 
   const [activeTab, setActiveTab] = useState('general'); // 'general', 'communication', 'ai', 'security', 'maintenance', 'backups', 'feature_flags', 'audit'
 
@@ -109,7 +113,6 @@ export function SystemSettings() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          // If only 2 presets were saved before, ensure default Banner 3 and enabled fields exist
           return parsed.map((p, idx) => ({
             ...p,
             enabled: p.enabled !== undefined ? p.enabled : true,
@@ -128,7 +131,12 @@ export function SystemSettings() {
 
   const [previewSlideIndex, setPreviewSlideIndex] = useState(0);
   const [showHeroOnboardingModal, setShowHeroOnboardingModal] = useState(false);
+  const [isSavingHero, setIsSavingHero] = useState(false);
+  const [heroSaveError, setHeroSaveError] = useState(null);
+  const [isUploadingHeroImage, setIsUploadingHeroImage] = useState(false);
+  const [bannerToDelete, setBannerToDelete] = useState(null);
 
+  // Authoritative database load on mount
   useEffect(() => {
     fetch('/api/system-settings')
       .then(res => res.ok ? res.json() : null)
@@ -136,82 +144,152 @@ export function SystemSettings() {
         if (json && json.success && json.data) {
           if (Array.isArray(json.data.hero_presets) && json.data.hero_presets.length > 0) {
             setHeroPresets(json.data.hero_presets);
+            const active = json.data.hero_presets.find(p => p.active) || json.data.hero_presets[0];
+            if (active) {
+              setEditingHero({ ...active });
+            }
+            try {
+              localStorage.setItem('campaign_os_hero_presets', JSON.stringify(json.data.hero_presets));
+            } catch (e) {}
           }
         }
       })
       .catch(err => console.warn('Could not fetch system settings from DB:', err));
   }, []);
 
-  useEffect(() => {
+  // Centralized, authenticated, authoritative database persistence helper
+  const persistHeroPresetsToDatabase = async (updatedList, successMessage) => {
+    setIsSavingHero(true);
+    setHeroSaveError(null);
     try {
-      localStorage.setItem('campaign_os_hero_presets', JSON.stringify(heroPresets));
+      const token = getEffectiveToken();
+      if (!token) {
+        throw new Error('Authentication required. Please log in as SuperAdmin to save settings.');
+      }
+
+      const res = await fetch('/api/system-settings', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}`
+        },
+        body: JSON.stringify({ hero_presets: updatedList })
+      });
+
+      const json = await res.json().catch(() => null);
+
+      if (!res.ok || !json || !json.success) {
+        const errorMsg = json?.error || `Failed to save to PostgreSQL (HTTP status ${res.status})`;
+        throw new Error(errorMsg);
+      }
+
+      // Confirmed authoritative records returned from Neon PostgreSQL
+      const savedPresets = Array.isArray(json.data?.hero_presets) && json.data.hero_presets.length > 0
+        ? json.data.hero_presets
+        : updatedList;
+
+      setHeroPresets(savedPresets);
+      try {
+        localStorage.setItem('campaign_os_hero_presets', JSON.stringify(savedPresets));
+      } catch (e) {}
       window.dispatchEvent(new CustomEvent('campaign_os_hero_updated'));
 
-      // Persist to DB
-      fetch('/api/system-settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ heroPresets })
-      }).catch(err => console.warn('Could not save heroPresets to DB:', err));
-    } catch (e) {}
-  }, [heroPresets]);
-
-  const handleHeroBannerUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 10 * 1024 * 1024) {
-      alert('File size exceeds 10MB limit.');
-      return;
+      if (successMessage) {
+        showToast(successMessage);
+      }
+      return { success: true, data: savedPresets };
+    } catch (err) {
+      console.error('Failed to persist hero presets to database:', err);
+      const errMsg = err.message || 'Database persistence error.';
+      setHeroSaveError(errMsg);
+      showToast(`Error: ${errMsg}`, 'error');
+      return { success: false, error: errMsg };
+    } finally {
+      setIsSavingHero(false);
     }
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const dataUrl = event.target.result;
-      setEditingHero(prev => ({ ...prev, bannerImage: dataUrl }));
-      showToast(`Uploaded hero banner asset "${file.name}"!`);
-    };
-    reader.readAsDataURL(file);
   };
 
-  const handleSaveEditingHero = () => {
+  const handleHeroBannerUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 12 * 1024 * 1024) {
+      alert('File size exceeds 12MB limit.');
+      return;
+    }
+    setIsUploadingHeroImage(true);
+    try {
+      const result = await uploadToCloudinary(file, { folder: 'election_os/banners' });
+      if (result.success && result.url) {
+        setEditingHero(prev => ({
+          ...prev,
+          bannerImage: result.url,
+          cloudinaryPublicId: result.public_id || prev.cloudinaryPublicId
+        }));
+        showToast(`Uploaded banner to Cloudinary CDN!`);
+      } else {
+        throw new Error(result.error || 'Cloudinary upload failed.');
+      }
+    } catch (err) {
+      console.error('Cloudinary upload error:', err);
+      alert(`Cloudinary upload failed: ${err.message || 'Could not upload image to Cloudinary.'}`);
+    } finally {
+      setIsUploadingHeroImage(false);
+    }
+  };
+
+  const handleSaveEditingHero = async () => {
+    if (!editingHero.name || !editingHero.name.trim()) {
+      showToast('Banner internal name is required.', 'error');
+      return;
+    }
+    if (!editingHero.title || !editingHero.title.trim()) {
+      showToast('Banner headline is required.', 'error');
+      return;
+    }
+
     const updatedHero = {
       ...editingHero,
       enabled: editingHero.enabled !== undefined ? editingHero.enabled : true,
       updatedAt: new Date().toISOString()
     };
 
-    setHeroPresets(prev => {
-      const exists = prev.some(p => p.id === updatedHero.id);
-      let updatedList;
-      if (exists) {
-        updatedList = prev.map(p => p.id === updatedHero.id ? updatedHero : p);
-      } else {
-        updatedList = [...prev, updatedHero];
-      }
-      return updatedList;
-    });
-
-    if (updatedHero.active && updatePlatformBranding) {
-      updatePlatformBranding({
-        heroHeadline: updatedHero.title,
-        heroBadge: updatedHero.badge,
-        heroSubheadline: updatedHero.subheadline,
-        heroCtaText: updatedHero.ctaText,
-        heroBannerImage: updatedHero.bannerImage,
-        bannerImage: updatedHero.bannerImage
-      });
+    const exists = heroPresets.some(p => p.id === updatedHero.id);
+    let updatedList;
+    if (exists) {
+      updatedList = heroPresets.map(p => p.id === updatedHero.id ? updatedHero : p);
+    } else {
+      updatedList = [...heroPresets, updatedHero];
     }
 
-    showToast(`Banner "${updatedHero.name || updatedHero.title?.slice(0, 25)}..." saved successfully!`);
-    window.dispatchEvent(new CustomEvent('campaign_os_hero_updated'));
+    const result = await persistHeroPresetsToDatabase(
+      updatedList,
+      `Banner "${updatedHero.name || updatedHero.title?.slice(0, 25)}..." saved successfully!`
+    );
+
+    if (result.success) {
+      setEditingHero({ ...updatedHero });
+      if (updatedHero.active && updatePlatformBranding) {
+        updatePlatformBranding({
+          heroHeadline: updatedHero.title,
+          heroBadge: updatedHero.badge,
+          heroSubheadline: updatedHero.subheadline,
+          heroCtaText: updatedHero.ctaText,
+          heroBannerImage: updatedHero.bannerImage,
+          bannerImage: updatedHero.bannerImage
+        });
+      }
+    }
   };
 
-  const handleSetHeroActive = (presetId) => {
-    setHeroPresets(prev => {
-      const updated = prev.map(p => ({
-        ...p,
-        active: p.id === presetId,
-        enabled: p.id === presetId ? true : p.enabled
-      }));
+  const handleSetHeroActive = async (presetId) => {
+    const updated = heroPresets.map(p => ({
+      ...p,
+      active: p.id === presetId,
+      enabled: p.id === presetId ? true : p.enabled
+    }));
+
+    const result = await persistHeroPresetsToDatabase(updated, 'Set as primary active landing banner!');
+    if (result.success) {
       const activeObj = updated.find(p => p.id === presetId);
       if (activeObj && updatePlatformBranding) {
         updatePlatformBranding({
@@ -223,59 +301,47 @@ export function SystemSettings() {
           bannerImage: activeObj.bannerImage
         });
       }
-      return updated;
-    });
-
-    setEditingHero(prev => {
-      if (prev.id === presetId) {
-        return { ...prev, active: true, enabled: true };
-      }
-      const found = heroPresets.find(p => p.id === presetId);
-      return found ? { ...found, active: true, enabled: true } : prev;
-    });
-
-    const activeIdx = heroPresets.findIndex(p => p.id === presetId);
-    if (activeIdx >= 0) setPreviewSlideIndex(activeIdx);
-
-    showToast(`Set as primary active landing banner!`);
-    window.dispatchEvent(new CustomEvent('campaign_os_hero_updated'));
-  };
-
-  const handleToggleBannerEnabled = (presetId) => {
-    setHeroPresets(prev => {
-      return prev.map(p => {
-        if (p.id === presetId) {
-          const nextEnabled = !p.enabled;
-          if (editingHero.id === presetId) {
-            setEditingHero(curr => ({ ...curr, enabled: nextEnabled }));
-          }
-          return { ...p, enabled: nextEnabled };
+      setEditingHero(prev => {
+        if (prev.id === presetId) {
+          return { ...prev, active: true, enabled: true };
         }
-        return p;
+        return activeObj ? { ...activeObj, active: true, enabled: true } : prev;
       });
-    });
-    showToast(`Banner status updated in carousel.`);
-    window.dispatchEvent(new CustomEvent('campaign_os_hero_updated'));
+      const activeIdx = updated.findIndex(p => p.id === presetId);
+      if (activeIdx >= 0) setPreviewSlideIndex(activeIdx);
+    }
   };
 
-  const handleMoveBanner = (presetId, direction) => {
-    setHeroPresets(prev => {
-      const idx = prev.findIndex(p => p.id === presetId);
-      if (idx === -1) return prev;
-      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
-      if (targetIdx < 0 || targetIdx >= prev.length) return prev;
-
-      const newList = [...prev];
-      const temp = newList[idx];
-      newList[idx] = newList[targetIdx];
-      newList[targetIdx] = temp;
-      return newList.map((item, i) => ({ ...item, order: i + 1 }));
+  const handleToggleBannerEnabled = async (presetId) => {
+    const updated = heroPresets.map(p => {
+      if (p.id === presetId) {
+        return { ...p, enabled: !p.enabled };
+      }
+      return p;
     });
-    showToast(`Banner order updated.`);
-    window.dispatchEvent(new CustomEvent('campaign_os_hero_updated'));
+
+    const result = await persistHeroPresetsToDatabase(updated, 'Banner status updated in carousel.');
+    if (result.success && editingHero.id === presetId) {
+      setEditingHero(curr => ({ ...curr, enabled: !curr.enabled }));
+    }
   };
 
-  const handleDuplicateBanner = (presetId) => {
+  const handleMoveBanner = async (presetId, direction) => {
+    const idx = heroPresets.findIndex(p => p.id === presetId);
+    if (idx === -1) return;
+    const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (targetIdx < 0 || targetIdx >= heroPresets.length) return;
+
+    const newList = [...heroPresets];
+    const temp = newList[idx];
+    newList[idx] = newList[targetIdx];
+    newList[targetIdx] = temp;
+    const reordered = newList.map((item, i) => ({ ...item, order: i + 1 }));
+
+    await persistHeroPresetsToDatabase(reordered, 'Banner order updated and saved.');
+  };
+
+  const handleDuplicateBanner = async (presetId) => {
     const original = heroPresets.find(p => p.id === presetId);
     if (!original) return;
 
@@ -291,47 +357,69 @@ export function SystemSettings() {
       updatedAt: new Date().toISOString()
     };
 
-    setHeroPresets(prev => [...prev, duplicated]);
-    setEditingHero(duplicated);
-    setPreviewSlideIndex(heroPresets.length);
-    showToast(`Duplicated banner as new template!`);
-    window.dispatchEvent(new CustomEvent('campaign_os_hero_updated'));
+    const updatedList = [...heroPresets, duplicated];
+    const result = await persistHeroPresetsToDatabase(updatedList, 'Duplicated banner and saved to database!');
+    if (result.success) {
+      setEditingHero(duplicated);
+      setPreviewSlideIndex(heroPresets.length);
+    }
   };
 
   const handleDeleteHeroPreset = (presetId) => {
     if (heroPresets.length <= 1) {
-      alert('At least one Banner configuration must remain.');
+      showToast('At least one Banner configuration must remain.', 'error');
       return;
     }
 
-    const presetToDelete = heroPresets.find(p => p.id === presetId);
-    const remaining = heroPresets.filter(p => p.id !== presetId);
+    const preset = heroPresets.find(p => p.id === presetId);
+    if (!preset) return;
+    setBannerToDelete(preset);
+  };
 
-    if (presetToDelete?.active && remaining.length > 0) {
-      remaining[0].active = true;
+  const handleConfirmDeleteBanner = async () => {
+    if (!bannerToDelete) return;
+    if (heroPresets.length <= 1) {
+      showToast('At least one Banner configuration must remain.', 'error');
+      setBannerToDelete(null);
+      return;
+    }
+
+    const targetId = bannerToDelete.id;
+    const presetToDelete = heroPresets.find(p => p.id === targetId);
+    const remaining = heroPresets.filter(p => p.id !== targetId);
+    const reorderedRemaining = remaining.map((b, idx) => ({ ...b, order: idx + 1 }));
+
+    if (presetToDelete?.active && reorderedRemaining.length > 0) {
+      reorderedRemaining[0].active = true;
       if (updatePlatformBranding) {
         updatePlatformBranding({
-          heroHeadline: remaining[0].title,
-          heroBadge: remaining[0].badge,
-          heroSubheadline: remaining[0].subheadline,
-          heroCtaText: remaining[0].ctaText,
-          heroBannerImage: remaining[0].bannerImage
+          heroHeadline: reorderedRemaining[0].title,
+          heroBadge: reorderedRemaining[0].badge,
+          heroSubheadline: reorderedRemaining[0].subheadline,
+          heroCtaText: reorderedRemaining[0].ctaText,
+          heroBannerImage: reorderedRemaining[0].bannerImage,
+          bannerImage: reorderedRemaining[0].bannerImage
         });
       }
     }
 
-    setHeroPresets(remaining);
+    const result = await persistHeroPresetsToDatabase(
+      reorderedRemaining,
+      `Banner "${presetToDelete?.name || presetToDelete?.title?.slice(0, 20) || 'Configuration'}" removed from database.`
+    );
 
-    if (editingHero.id === presetId && remaining.length > 0) {
-      setEditingHero({ ...remaining[0] });
-      setPreviewSlideIndex(0);
+    if (result.success) {
+      setBannerToDelete(null);
+      if (editingHero.id === targetId && reorderedRemaining.length > 0) {
+        setEditingHero({ ...reorderedRemaining[0] });
+        setPreviewSlideIndex(0);
+      } else {
+        setPreviewSlideIndex(prev => Math.min(prev, Math.max(0, reorderedRemaining.length - 1)));
+      }
     }
-
-    showToast(`Banner configuration removed.`);
-    window.dispatchEvent(new CustomEvent('campaign_os_hero_updated'));
   };
 
-  const handleCreateNewHeroPreset = (customTemplate = null) => {
+  const handleCreateNewHeroPreset = async (customTemplate = null) => {
     const nextNumber = heroPresets.length + 1;
     const newId = `hero-${Date.now()}`;
     const newPreset = customTemplate ? {
@@ -364,20 +452,36 @@ export function SystemSettings() {
       updatedAt: new Date().toISOString()
     };
 
-    setHeroPresets(prev => [...prev, newPreset]);
-    setEditingHero(newPreset);
-    setPreviewSlideIndex(heroPresets.length);
-    showToast(`Created new Banner ${nextNumber}!`);
-    window.dispatchEvent(new CustomEvent('campaign_os_hero_updated'));
+    const updatedList = [...heroPresets, newPreset];
+    const result = await persistHeroPresetsToDatabase(
+      updatedList,
+      `Created new Banner ${nextNumber} and saved to database!`
+    );
+
+    if (result.success) {
+      setEditingHero(newPreset);
+      setPreviewSlideIndex(heroPresets.length);
+    }
   };
 
-  const handleResetToDefaults = () => {
-    if (confirm('Reset all hero banners to default campaign banners (Banner 1, Banner 2, Banner 3)?')) {
-      setHeroPresets(DEFAULT_HERO_BANNERS);
-      setEditingHero({ ...DEFAULT_HERO_BANNERS[0] });
-      setPreviewSlideIndex(0);
-      showToast('Reset to 3 default high-voltage campaign banners!');
-      window.dispatchEvent(new CustomEvent('campaign_os_hero_updated'));
+  const handleResetToDefaults = async () => {
+    let proceed = true;
+    try {
+      if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+        proceed = window.confirm('Reset all hero banners to default campaign banners (Banner 1, Banner 2, Banner 3)?');
+      }
+    } catch (_) {
+      proceed = true;
+    }
+    if (proceed) {
+      const result = await persistHeroPresetsToDatabase(
+        DEFAULT_HERO_BANNERS,
+        'Reset to 3 default campaign banners and saved to database!'
+      );
+      if (result.success) {
+        setEditingHero({ ...DEFAULT_HERO_BANNERS[0] });
+        setPreviewSlideIndex(0);
+      }
     }
   };
 
@@ -426,20 +530,35 @@ export function SystemSettings() {
 
   useEffect(() => {
     if (platformBranding) {
-      if (platformBranding.email) setContactEmail(platformBranding.email);
-      if (platformBranding.phone) setSupportPhone(platformBranding.phone);
-      if (platformBranding.address) setContactAddress(platformBranding.address);
+      if (platformBranding.brandName !== undefined) setPlatformName(platformBranding.brandName || '');
+      if (platformBranding.tagline !== undefined) setBrandingTagline(platformBranding.tagline || '');
+      if (platformBranding.logoIcon !== undefined) setBrandingLogoIcon(platformBranding.logoIcon || '');
+      if (platformBranding.navbarLogoUrl !== undefined || platformBranding.logoUrl !== undefined) {
+        setBrandingNavbarLogoUrl(platformBranding.navbarLogoUrl || platformBranding.logoUrl || '');
+      }
+      if (platformBranding.footerLogoUrl !== undefined) setBrandingFooterLogoUrl(platformBranding.footerLogoUrl || '');
+      if (platformBranding.faviconUrl !== undefined) setBrandingFaviconUrl(platformBranding.faviconUrl || '');
+      if (platformBranding.showFooterLogo !== undefined) setShowFooterLogo(platformBranding.showFooterLogo !== false);
+      if (platformBranding.showNavBrandName !== undefined) setShowNavBrandName(platformBranding.showNavBrandName !== false);
+      if (platformBranding.showNavTagline !== undefined) setShowNavTagline(platformBranding.showNavTagline !== false);
+      if (platformBranding.heroBannerImage !== undefined || platformBranding.bannerImage !== undefined) {
+        setBrandingHeroBannerUrl(platformBranding.heroBannerImage || platformBranding.bannerImage || '');
+      }
+      if (platformBranding.primaryColor !== undefined) setBrandingPrimaryColor(platformBranding.primaryColor || '#2563eb');
+      if (platformBranding.email !== undefined) setContactEmail(platformBranding.email || '');
+      if (platformBranding.phone !== undefined) setSupportPhone(platformBranding.phone || '');
+      if (platformBranding.address !== undefined) setContactAddress(platformBranding.address || '');
       if (platformBranding.showTopbar !== undefined) setShowTopbar(platformBranding.showTopbar !== false);
       if (platformBranding.showPhone !== undefined) setShowPhone(platformBranding.showPhone !== false);
       if (platformBranding.showEmail !== undefined) setShowEmail(platformBranding.showEmail !== false);
       if (platformBranding.socialLinks) {
-        if (platformBranding.socialLinks.facebook !== undefined) setFacebookUrl(platformBranding.socialLinks.facebook);
-        if (platformBranding.socialLinks.instagram !== undefined) setInstagramUrl(platformBranding.socialLinks.instagram);
+        if (platformBranding.socialLinks.facebook !== undefined) setFacebookUrl(platformBranding.socialLinks.facebook || '');
+        if (platformBranding.socialLinks.instagram !== undefined) setInstagramUrl(platformBranding.socialLinks.instagram || '');
         if (platformBranding.socialLinks.twitter !== undefined || platformBranding.socialLinks.x !== undefined) {
           setTwitterUrl(platformBranding.socialLinks.twitter || platformBranding.socialLinks.x || '');
         }
-        if (platformBranding.socialLinks.youtube !== undefined) setYoutubeUrl(platformBranding.socialLinks.youtube);
-        if (platformBranding.socialLinks.linkedin !== undefined) setLinkedinUrl(platformBranding.socialLinks.linkedin);
+        if (platformBranding.socialLinks.youtube !== undefined) setYoutubeUrl(platformBranding.socialLinks.youtube || '');
+        if (platformBranding.socialLinks.linkedin !== undefined) setLinkedinUrl(platformBranding.socialLinks.linkedin || '');
       }
       if (platformBranding.showFacebook !== undefined) setShowFacebook(platformBranding.showFacebook !== false);
       if (platformBranding.showInstagram !== undefined) setShowInstagram(platformBranding.showInstagram !== false);
@@ -1465,12 +1584,23 @@ export function SystemSettings() {
     }
   };
 
+  const isValidPhone = (phoneStr) => {
+    if (!phoneStr || typeof phoneStr !== 'string' || phoneStr.trim() === '') return true;
+    return /^[\d\s+\-()]{5,25}$/.test(phoneStr.trim());
+  };
+
   const handleSaveGeneral = async (e) => {
     if (e?.preventDefault) e.preventDefault();
 
-    // Validate URLs
+    // Validate Brand Name
     if (!platformName.trim()) {
-      alert('Brand name is required.');
+      showToast('❌ Brand name is required.');
+      return;
+    }
+
+    // Validate Phone/Helpline
+    if (supportPhone && !isValidPhone(supportPhone)) {
+      showToast('❌ Please enter a valid contact/helpline number or leave blank.');
       return;
     }
 
@@ -1483,13 +1613,13 @@ export function SystemSettings() {
 
     if (Object.keys(errors).length > 0) {
       setUrlValidationErrors(errors);
-      alert('Please fix invalid social media URLs before saving.');
+      showToast('❌ Please fix invalid social media URLs before saving.');
       return;
     }
     setUrlValidationErrors({});
 
     const updatedBranding = {
-      brandName: platformName,
+      brandName: platformName.trim(),
       tagline: brandingTagline,
       logoIcon: brandingLogoIcon,
       logoUrl: brandingNavbarLogoUrl,
@@ -1502,42 +1632,47 @@ export function SystemSettings() {
       heroBannerImage: brandingHeroBannerUrl,
       bannerImage: brandingHeroBannerUrl,
       primaryColor: brandingPrimaryColor,
-      email: contactEmail,
-      phone: supportPhone,
-      address: contactAddress,
+      email: contactEmail.trim(),
+      phone: supportPhone.trim(),
+      address: contactAddress.trim(),
       showTopbar: showTopbar,
       showPhone: showPhone,
       showEmail: showEmail,
       socialLinks: {
-        facebook: facebookUrl,
-        instagram: instagramUrl,
-        twitter: twitterUrl,
-        youtube: youtubeUrl,
-        linkedin: linkedinUrl
+        facebook: facebookUrl.trim(),
+        instagram: instagramUrl.trim(),
+        twitter: twitterUrl.trim(),
+        x: twitterUrl.trim(),
+        youtube: youtubeUrl.trim(),
+        linkedin: linkedinUrl.trim()
       },
-      showFacebook: showFacebook,
-      showInstagram: showInstagram,
-      showTwitter: showTwitter,
-      showYoutube: showYoutube,
-      showLinkedin: showLinkedin,
-      showElectionCalendar: showElectionCalendar
+      showFacebook: Boolean(showFacebook),
+      showInstagram: Boolean(showInstagram),
+      showTwitter: Boolean(showTwitter),
+      showYoutube: Boolean(showYoutube),
+      showLinkedin: Boolean(showLinkedin),
+      showElectionCalendar: Boolean(showElectionCalendar)
     };
+
     if (updatePlatformBranding) {
-      const res = await updatePlatformBranding(updatedBranding);
-      if (res.success) {
-        showToast('✅ General System & Branding Settings saved successfully!');
-      } else {
-        showToast(`❌ Failed to save: ${res.error || 'Unknown error'}`);
+      try {
+        const res = await updatePlatformBranding(updatedBranding);
+        if (res && res.success) {
+          applyFavicon(brandingFaviconUrl, {
+            icon: brandingLogoIcon,
+            color: brandingPrimaryColor,
+            brandName: platformName.trim()
+          });
+          saveCloudinaryConfig(cloudinaryConfig);
+          showToast('✅ General System & Branding Settings saved successfully to PostgreSQL!');
+          window.dispatchEvent(new CustomEvent('campaign_os_branding_updated', { detail: updatedBranding }));
+        } else {
+          showToast(`❌ Failed to save: ${res?.error || 'Database persistence error'}`);
+        }
+      } catch (err) {
+        showToast(`❌ Failed to save: ${err.message || 'Database connection error'}`);
       }
     }
-    applyFavicon(brandingFaviconUrl, {
-      icon: brandingLogoIcon,
-      color: brandingPrimaryColor,
-      brandName: platformName
-    });
-    saveCloudinaryConfig(cloudinaryConfig);
-    showToast('✨ Platform Logos, Browser Favicon & Branding Settings saved successfully!');
-    window.dispatchEvent(new CustomEvent('campaign_os_branding_updated', { detail: updatedBranding }));
   };
 
   const handleToggleFlag = (flagKey) => {
@@ -2778,10 +2913,11 @@ export function SystemSettings() {
               <button
                 type="button"
                 onClick={() => handleCreateNewHeroPreset()}
-                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition-all shadow-xs flex items-center space-x-1.5 cursor-pointer shrink-0"
+                disabled={isSavingHero}
+                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition-all shadow-xs flex items-center space-x-1.5 cursor-pointer shrink-0 disabled:opacity-50"
               >
                 <Plus className="w-4 h-4" />
-                <span>Add New Banner</span>
+                <span>{isSavingHero ? 'Adding Banner...' : 'Add New Banner'}</span>
               </button>
 
               <button
@@ -3030,13 +3166,21 @@ export function SystemSettings() {
                 <button
                   type="button"
                   onClick={handleSaveEditingHero}
-                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center space-x-1.5 cursor-pointer"
+                  disabled={isSavingHero}
+                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center space-x-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>Save Banner Changes</span>
+                  <Save className={`w-3.5 h-3.5 ${isSavingHero ? 'animate-spin' : ''}`} />
+                  <span>{isSavingHero ? 'Saving to Database...' : 'Save Banner Changes'}</span>
                 </button>
               </div>
             </div>
+
+            {heroSaveError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-center space-x-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-rose-500" />
+                <span>{heroSaveError}</span>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
@@ -3219,7 +3363,11 @@ export function SystemSettings() {
               <div className="md:col-span-2 space-y-2">
                 <CloudinaryImageUploader
                   value={editingHero.bannerImage}
-                  onChange={(url) => setEditingHero({ ...editingHero, bannerImage: url })}
+                  onChange={(url, metadata) => setEditingHero(prev => ({
+                    ...prev,
+                    bannerImage: url,
+                    cloudinaryPublicId: metadata?.public_id || prev.cloudinaryPublicId
+                  }))}
                   folder={cloudinaryConfig.folderBanners || 'election_os/banners'}
                   aspectRatio="banner"
                   label="Upload Custom Banner Photo via Cloudinary CDN"
@@ -3398,7 +3546,8 @@ export function SystemSettings() {
                         <button
                           type="button"
                           onClick={() => handleDeleteHeroPreset(preset.id)}
-                          className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg transition-all cursor-pointer"
+                          disabled={isSavingHero}
+                          className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                           title="Delete Banner"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -3410,6 +3559,57 @@ export function SystemSettings() {
               })}
             </div>
           </div>
+
+          {/* IN-APP CONFIRMATION MODAL FOR BANNER DELETION */}
+          {bannerToDelete && (
+            <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+              <div className="relative w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 space-y-4 animate-in fade-in zoom-in-95">
+                <div className="flex items-start space-x-3 text-rose-600">
+                  <div className="p-3 bg-rose-50 rounded-xl shrink-0">
+                    <Trash2 className="w-6 h-6 text-rose-600" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">Delete Banner Configuration</h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Are you sure you want to remove this banner from the landing page carousel?
+                    </p>
+                  </div>
+                </div>
+
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Banner to Delete:</span>
+                  <p className="text-xs font-bold text-slate-800 break-words">
+                    {bannerToDelete.name || bannerToDelete.id}
+                  </p>
+                  {bannerToDelete.title && (
+                    <p className="text-[11px] text-slate-500 italic truncate">
+                      "{bannerToDelete.title}"
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-end space-x-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setBannerToDelete(null)}
+                    disabled={isSavingHero}
+                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmDeleteBanner}
+                    disabled={isSavingHero}
+                    className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center space-x-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <Trash2 className={`w-3.5 h-3.5 ${isSavingHero ? 'animate-spin' : ''}`} />
+                    <span>{isSavingHero ? 'Deleting from Database...' : 'Confirm Delete'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* CANDIDATE ONBOARDING MODAL POPUP FROM HERO CTA */}
           {showHeroOnboardingModal && (

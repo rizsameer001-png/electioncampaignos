@@ -98,125 +98,52 @@ export function getOptimizedCloudinaryUrl(url, options = {}) {
  * Supports direct unsigned upload, backend API proxy, or local fallback
  */
 export async function uploadToCloudinary(fileOrDataUrl, options = {}) {
-  const config = { ...getCloudinaryConfig(), ...options };
-  const folder = options.folder || config.folderBanners || 'election_os/media';
+  const folder = options.folder || 'election_os/banners';
   const tags = options.tags || ['election_campaign_os'];
 
-  // Check if file is a base64 string or a File object
-  let fileToUpload = fileOrDataUrl;
+  let base64Payload = null;
+  let fileName = 'banner.jpg';
 
-  // Try direct Cloudinary unsigned upload if cloudName and uploadPreset are specified
-  if (config.cloudName && config.uploadPreset) {
-    try {
-      const formData = new FormData();
-      if (typeof fileToUpload === 'string') {
-        formData.append('file', fileToUpload);
-      } else {
-        formData.append('file', fileToUpload);
-      }
-      formData.append('upload_preset', config.uploadPreset);
-      if (folder) formData.append('folder', folder);
-      if (tags.length > 0) formData.append('tags', tags.join(','));
-
-      const uploadUrl = `https://api.cloudinary.com/v1_1/${config.cloudName}/image/upload`;
-      const response = await fetch(uploadUrl, {
-        method: 'POST',
-        body: formData
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        return {
-          success: true,
-          url: data.secure_url || data.url,
-          secure_url: data.secure_url || data.url,
-          public_id: data.public_id,
-          format: data.format,
-          width: data.width,
-          height: data.height,
-          bytes: data.bytes,
-          original_filename: data.original_filename,
-          isCloudinary: true
-        };
-      }
-    } catch (directErr) {
-      console.warn('Direct Cloudinary upload failed, attempting backend proxy upload:', directErr);
-    }
-  }
-
-  // Attempt backend proxy upload
-  try {
-    let base64Payload = null;
-    let fileName = 'upload.jpg';
-
-    if (typeof fileOrDataUrl === 'string') {
-      base64Payload = fileOrDataUrl;
-    } else if (fileOrDataUrl instanceof Blob || fileOrDataUrl instanceof File) {
-      fileName = fileOrDataUrl.name || 'upload.jpg';
-      base64Payload = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = reject;
-        reader.readAsDataURL(fileOrDataUrl);
-      });
-    }
-
-    const res = await fetch('/api/upload/cloudinary', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        dataUrl: base64Payload,
-        fileName,
-        folder,
-        tags,
-        cloudName: config.cloudName,
-        uploadPreset: config.uploadPreset
-      })
-    });
-
-    if (res.ok) {
-      const data = await res.json();
-      if (data.success) {
-        return {
-          ...data,
-          isCloudinary: !!data.public_id
-        };
-      }
-    }
-  } catch (proxyErr) {
-    console.warn('Backend proxy upload failed:', proxyErr);
-  }
-
-  // Fallback to local DataURL if offline or no network connection
   if (typeof fileOrDataUrl === 'string') {
-    return {
-      success: true,
-      url: fileOrDataUrl,
-      secure_url: fileOrDataUrl,
-      public_id: `local-${Date.now()}`,
-      format: 'png',
-      isLocal: true
-    };
+    base64Payload = fileOrDataUrl;
   } else if (fileOrDataUrl instanceof Blob || fileOrDataUrl instanceof File) {
-    const dataUrl = await new Promise((resolve, reject) => {
+    fileName = fileOrDataUrl.name || 'banner.jpg';
+    base64Payload = await new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result);
       reader.onerror = reject;
       reader.readAsDataURL(fileOrDataUrl);
     });
-    return {
-      success: true,
-      url: dataUrl,
-      secure_url: dataUrl,
-      public_id: `local-${Date.now()}`,
-      format: fileOrDataUrl.type?.split('/')[1] || 'png',
-      bytes: fileOrDataUrl.size,
-      original_filename: fileOrDataUrl.name,
-      isLocal: true
-    };
+  } else {
+    throw new Error('Invalid file format provided for Cloudinary upload.');
   }
 
-  throw new Error('Invalid file format provided for Cloudinary upload.');
+  const token = localStorage.getItem('auth_token') || localStorage.getItem('token');
+  const res = await fetch('/api/upload/cloudinary', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { 'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}` } : {})
+    },
+    body: JSON.stringify({
+      dataUrl: base64Payload,
+      fileName,
+      folder,
+      tags
+    })
+  });
+
+  const data = await res.json().catch(() => null);
+
+  if (!res.ok || !data || !data.success || !data.secure_url) {
+    const errorMsg = data?.error || `Upload to Cloudinary failed with HTTP ${res.status}`;
+    throw new Error(errorMsg);
+  }
+
+  return {
+    ...data,
+    isCloudinary: true
+  };
 }
 
 /**

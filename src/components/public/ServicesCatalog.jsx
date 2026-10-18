@@ -22,7 +22,7 @@ import {
   X,
   ExternalLink
 } from 'lucide-react';
-import { fetchServicesApi, getStoredServices } from '../../services/cmsService';
+import { fetchServicesApi, fetchPublicServicesApi, getStoredServices } from '../../services/cmsService';
 
 const iconMap = {
   BarChart3: BarChart3,
@@ -35,7 +35,7 @@ const iconMap = {
   Award: Award
 };
 
-export function ServicesCatalog({ onInquirySubmitted }) {
+export function ServicesCatalog({ onInquirySubmitted, onSelectService }) {
   const [servicesData, setServicesData] = useState(() => getStoredServices());
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -52,8 +52,8 @@ export function ServicesCatalog({ onInquirySubmitted }) {
   const [inquirySuccess, setInquirySuccess] = useState(false);
 
   useEffect(() => {
-    fetchServicesApi().then((res) => {
-      if (Array.isArray(res) && res.length > 0) {
+    fetchPublicServicesApi().then((res) => {
+      if (Array.isArray(res)) {
         setServicesData(res);
       }
     });
@@ -280,7 +280,13 @@ export function ServicesCatalog({ onInquirySubmitted }) {
                   {/* Actions */}
                   <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
                     <button
-                      onClick={() => setActiveService(service)}
+                      onClick={() => {
+                        if (onSelectService) {
+                          onSelectService(service);
+                        } else {
+                          setActiveService(service);
+                        }
+                      }}
                       className="px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-bold text-xs transition-colors cursor-pointer flex-1 text-center"
                     >
                       View Details

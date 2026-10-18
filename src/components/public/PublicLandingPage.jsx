@@ -20,6 +20,8 @@ import VoterSlipModal from '../voters/VoterSlipModal.jsx';
 import {
   getStoredBlogs,
   fetchBlogsApi,
+  fetchPublicBlogsApi,
+  fetchPublicBlogBySlugApi,
   getStoredPolicies,
   fetchPoliciesApi,
   getStoredFaqs,
@@ -32,6 +34,8 @@ import {
   fetchTestimonialsApi,
   getStoredServices,
   fetchServicesApi,
+  fetchPublicServicesApi,
+  fetchPublicServiceBySlugApi,
   fetchPublicSuccessStoriesApi,
   fetchAboutSettingsApi
 } from '../../services/cmsService.js';
@@ -109,9 +113,41 @@ export const PublicLandingPage = ({
     if (typeof window !== 'undefined') {
       const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
       if (rawPath === 'about') return 'about';
+      if (rawPath === 'blogs') return 'blog';
+      if (rawPath.startsWith('blogs/')) return 'blog-detail';
+      if (rawPath === 'services') return 'services';
+      if (rawPath.startsWith('services/')) return 'service-detail';
     }
     return 'home';
   });
+
+  const [currentBlogSlug, setCurrentBlogSlug] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+      if (rawPath.startsWith('blogs/')) {
+        return rawPath.replace(/^blogs\//, '');
+      }
+    }
+    return null;
+  });
+
+  const [currentBlogDetail, setCurrentBlogDetail] = useState(null);
+  const [blogLoading, setBlogLoading] = useState(false);
+  const [blogError, setBlogError] = useState(null);
+
+  const [currentServiceSlug, setCurrentServiceSlug] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+      if (rawPath.startsWith('services/')) {
+        return rawPath.replace(/^services\//, '');
+      }
+    }
+    return null;
+  });
+
+  const [currentServiceDetail, setCurrentServiceDetail] = useState(null);
+  const [serviceLoading, setServiceLoading] = useState(false);
+  const [serviceError, setServiceError] = useState(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -138,6 +174,22 @@ export const PublicLandingPage = ({
         const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
         if (rawPath === aboutSlug || rawPath === 'about') {
           setInternalSection('about');
+        } else if (rawPath === 'blogs') {
+          setInternalSection('blog');
+          setCurrentBlogSlug(null);
+          setCurrentBlogDetail(null);
+        } else if (rawPath.startsWith('blogs/')) {
+          const slug = rawPath.replace(/^blogs\//, '');
+          setInternalSection('blog-detail');
+          setCurrentBlogSlug(slug);
+        } else if (rawPath === 'services') {
+          setInternalSection('services');
+          setCurrentServiceSlug(null);
+          setCurrentServiceDetail(null);
+        } else if (rawPath.startsWith('services/')) {
+          const slug = rawPath.replace(/^services\//, '');
+          setInternalSection('service-detail');
+          setCurrentServiceSlug(slug);
         } else if (!rawPath) {
           setInternalSection('home');
         }
@@ -164,6 +216,8 @@ export const PublicLandingPage = ({
         window.history.pushState({}, '', `/${aboutSlug}`);
       } else if (tab === 'home') {
         window.history.pushState({}, '', '/');
+      } else if (tab === 'blog') {
+        window.history.pushState({}, '', '/blogs');
       }
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -172,7 +226,112 @@ export const PublicLandingPage = ({
   const handleNavigateAbout = (e) => {
     if (e) e.preventDefault();
     setActiveTab('about');
+    setIsNavMobileOpen(false);
   };
+
+  const handleNavigateBlogs = (e) => {
+    if (e) e.preventDefault();
+    setInternalSection('blog');
+    setCurrentBlogSlug(null);
+    setCurrentBlogDetail(null);
+    if (onSelectSection) onSelectSection('blog');
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', '/blogs');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setIsNavMobileOpen(false);
+  };
+
+  const handleOpenBlogArticle = (art) => {
+    setCurrentBlogSlug(art.slug);
+    setCurrentBlogDetail(art);
+    setInternalSection('blog-detail');
+    if (onSelectSection) onSelectSection('blog-detail');
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', `/blogs/${art.slug}`);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    if (internalSection === 'blog-detail' && currentBlogSlug) {
+      setBlogLoading(true);
+      setBlogError(null);
+      fetchPublicBlogBySlugApi(currentBlogSlug)
+        .then(art => {
+          if (art) {
+            setCurrentBlogDetail(art);
+            document.title = `${art.seoTitle || art.title} – AI Election Campaign OS`;
+            const metaDesc = document.querySelector('meta[name="description"]');
+            if (metaDesc) metaDesc.setAttribute('content', art.seoDescription || art.excerpt || '');
+          } else {
+            setBlogError('Article not found or unpublished.');
+          }
+        })
+        .catch(err => {
+          setBlogError(err.message || 'Failed to load article.');
+        })
+        .finally(() => {
+          setBlogLoading(false);
+        });
+    } else if (internalSection === 'blog') {
+      document.title = 'Electoral Intelligence & Strategy Blog – AI Election Campaign OS';
+      const metaDesc = document.querySelector('meta[name="description"]');
+      if (metaDesc) metaDesc.setAttribute('content', 'Expert analysis on booth management, micro-targeting, ECI rules, and modern election technology.');
+    }
+  }, [internalSection, currentBlogSlug]);
+
+  const handleNavigateServices = (e) => {
+    if (e) e.preventDefault();
+    setInternalSection('services');
+    setCurrentServiceSlug(null);
+    setCurrentServiceDetail(null);
+    if (onSelectSection) onSelectSection('services');
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', '/services');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setIsNavMobileOpen(false);
+  };
+
+  const handleOpenServiceDetail = (srv) => {
+    setCurrentServiceSlug(srv.slug);
+    setCurrentServiceDetail(srv);
+    setInternalSection('service-detail');
+    if (onSelectSection) onSelectSection('service-detail');
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', `/services/${srv.slug}`);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    if (internalSection === 'service-detail' && currentServiceSlug) {
+      setServiceLoading(true);
+      setServiceError(null);
+      fetchPublicServiceBySlugApi(currentServiceSlug)
+        .then(srv => {
+          if (srv) {
+            setCurrentServiceDetail(srv);
+            document.title = `${srv.title} – Election Campaign Service | AI Campaign OS`;
+            const metaDesc = document.querySelector('meta[name="description"]');
+            if (metaDesc) metaDesc.setAttribute('content', srv.description || '');
+          } else {
+            setServiceError('Service not found or unpublished.');
+          }
+        })
+        .catch(err => {
+          setServiceError(err.message || 'Failed to load service.');
+        })
+        .finally(() => {
+          setServiceLoading(false);
+        });
+    } else if (internalSection === 'services') {
+      document.title = 'High-Performance Political & Election Campaign Services – AI Campaign OS';
+      const metaDesc = document.querySelector('meta[name="description"]');
+      if (metaDesc) metaDesc.setAttribute('content', 'Explore our professional campaign services including micro-targeting, AI speech synthesis, booth war rooms, and real-time voter analytics.');
+    }
+  }, [internalSection, currentServiceSlug]);
 
   // Onboarding Modal State (Section 2.9)
   const [showOnboardingModal, setShowOnboardingModal] = useState(false);
@@ -349,8 +508,8 @@ export const PublicLandingPage = ({
   };
 
   useEffect(() => {
-    // Initial fetch from API
-    fetchBlogsApi().then(data => { if (data && data.length > 0) setCmsBlogs(data); });
+    // Initial fetch from public API
+    fetchPublicBlogsApi().then(data => { if (data && Array.isArray(data)) setCmsBlogs(data); });
     fetchPoliciesApi().then(data => { if (data && data.length > 0) setCmsPolicies(data); });
     fetchFaqsApi().then(data => { if (data && data.length > 0) setCmsFaqs(data); });
     fetchAdvisersApi().then(data => { if (data && data.length > 0) setCmsAdvisers(data); });
@@ -358,7 +517,7 @@ export const PublicLandingPage = ({
     fetchTestimonialsApi().then(data => { if (data && data.length > 0) setCmsTestimonials(data); });
     fetchServicesApi().then(data => { if (data && data.length > 0) setCmsServices(data); });
 
-    const handleBlogsUpdate = () => setCmsBlogs(getStoredBlogs());
+    const handleBlogsUpdate = () => fetchPublicBlogsApi().then(data => { if (Array.isArray(data)) setCmsBlogs(data); });
     const handlePoliciesUpdate = () => setCmsPolicies(getStoredPolicies());
     const handleFaqsUpdate = () => setCmsFaqs(getStoredFaqs());
     const handleAdvisersUpdate = () => setCmsAdvisers(getStoredAdvisers());
@@ -934,10 +1093,7 @@ export const PublicLandingPage = ({
 
                     {/* 2. Blogs */}
                     <button
-                      onClick={() => {
-                        setActiveTab('blog');
-                        setIsMoreDropdownOpen(false);
-                      }}
+                      onClick={handleNavigateBlogs}
                       className={`w-full text-left px-4 py-2.5 text-xs xl:text-sm font-bold flex items-center space-x-2.5 transition-colors cursor-pointer ${
                         activeTab === 'blog'
                           ? 'bg-blue-50 text-blue-700'
@@ -1111,7 +1267,7 @@ export const PublicLandingPage = ({
                 <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-black">Public</span>
               </button>
               <button
-                onClick={() => { setActiveTab('blog'); setIsNavMobileOpen(false); }}
+                onClick={handleNavigateBlogs}
                 className={`w-full text-left px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-colors flex items-center space-x-2 ${activeTab === 'blog' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
               >
                 <BookOpen className="w-4 h-4 text-blue-600" />
@@ -1510,7 +1666,131 @@ export const PublicLandingPage = ({
         {/* ------------------------------------------------------------------------ */}
         {activeTab === 'services' && (
           <div className="py-8 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-            <ServicesCatalog onInquirySubmitted={(data) => openOnboardingModal(heroElectionType, 'Premium')} />
+            <ServicesCatalog 
+              onInquirySubmitted={(data) => openOnboardingModal(heroElectionType, 'Premium')} 
+              onSelectService={handleOpenServiceDetail}
+            />
+          </div>
+        )}
+
+        {/* ------------------------------------------------------------------------ */}
+        {/* SECTION 2.5B: INDIVIDUAL SERVICE DETAIL PAGE (/services/:slug)           */}
+        {/* ------------------------------------------------------------------------ */}
+        {activeTab === 'service-detail' && (
+          <div className="py-12 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 animate-in fade-in duration-300">
+            <div>
+              <button
+                onClick={handleNavigateServices}
+                className="inline-flex items-center space-x-2 text-xs font-bold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 px-3.5 py-2 rounded-xl transition-colors cursor-pointer"
+              >
+                <ArrowRight className="w-4 h-4 rotate-180" />
+                <span>Back to Services Catalog</span>
+              </button>
+            </div>
+
+            {serviceLoading ? (
+              <div className="py-24 text-center space-y-4 bg-white rounded-3xl border border-slate-200 p-8">
+                <div className="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto" />
+                <p className="text-sm font-bold text-slate-700">Loading Campaign Service Details...</p>
+              </div>
+            ) : serviceError || !currentServiceDetail ? (
+              <div className="py-20 text-center bg-white rounded-3xl border border-slate-200 p-8 space-y-4">
+                <AlertCircle className="w-12 h-12 text-rose-500 mx-auto" />
+                <h3 className="text-xl font-black text-slate-900">Service Not Found or Unpublished</h3>
+                <p className="text-xs text-slate-500 max-w-md mx-auto">
+                  {serviceError || 'The requested service slug does not exist in our active catalog registry or may be unpublished.'}
+                </p>
+                <div>
+                  <button
+                    onClick={handleNavigateServices}
+                    className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer"
+                  >
+                    Return to Services Catalog
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden">
+                {currentServiceDetail.imageUrl && (
+                  <div className="relative w-full h-72 sm:h-96 bg-slate-900 overflow-hidden">
+                    <img
+                      src={currentServiceDetail.imageUrl}
+                      alt={currentServiceDetail.title}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/30 to-transparent" />
+                    <div className="absolute top-4 left-4">
+                      <span className="px-3.5 py-1.5 bg-blue-600 text-white text-xs font-black rounded-xl uppercase tracking-wider shadow-md">
+                        {currentServiceDetail.categoryLabel || currentServiceDetail.category}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                <div className="p-6 sm:p-10 lg:p-12 space-y-6">
+                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-6">
+                    <div>
+                      <span className="text-xs font-bold text-blue-700 bg-blue-50 px-3 py-1 rounded-lg uppercase tracking-wider border border-blue-200">
+                        {currentServiceDetail.categoryLabel || currentServiceDetail.category}
+                      </span>
+                      <h1 className="text-2xl sm:text-4xl font-black text-slate-900 mt-2">
+                        {currentServiceDetail.title}
+                      </h1>
+                    </div>
+                    <div className="bg-blue-600 text-white px-5 py-3 rounded-2xl shadow-md text-sm font-black">
+                      {currentServiceDetail.pricing || 'Custom Pricing'}
+                    </div>
+                  </div>
+
+                  <div className="space-y-4">
+                    <h3 className="text-sm font-bold uppercase tracking-wider text-slate-400">Service Overview</h3>
+                    <p className="text-base text-slate-700 leading-relaxed font-medium">
+                      {currentServiceDetail.description}
+                    </p>
+                  </div>
+
+                  {currentServiceDetail.detailedDescription && currentServiceDetail.detailedDescription !== currentServiceDetail.description && (
+                    <div className="space-y-4 pt-4 border-t border-slate-100">
+                      <h3 className="text-sm font-bold uppercase tracking-wider text-slate-400">Detailed Scope & Architecture</h3>
+                      <div className="text-sm sm:text-base text-slate-700 whitespace-pre-line leading-relaxed">
+                        {currentServiceDetail.detailedDescription}
+                      </div>
+                    </div>
+                  )}
+
+                  {Array.isArray(currentServiceDetail.features) && currentServiceDetail.features.length > 0 && (
+                    <div className="space-y-4 pt-6 border-t border-slate-100">
+                      <h3 className="text-sm font-bold uppercase tracking-wider text-slate-400">Included Features & Deliverables</h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {currentServiceDetail.features.map((feat, idx) => (
+                          <div key={idx} className="flex items-center space-x-2.5 p-3 bg-slate-50 rounded-xl border border-slate-100 text-xs font-bold text-slate-800">
+                            <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                            <span>{feat}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="pt-8 border-t border-slate-100 flex items-center justify-between">
+                    <button
+                      onClick={handleNavigateServices}
+                      className="px-5 py-3 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-bold text-xs transition-colors cursor-pointer"
+                    >
+                      Back to Catalog
+                    </button>
+                    <button
+                      onClick={() => openOnboardingModal(heroElectionType, currentServiceDetail.title)}
+                      className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs transition-colors cursor-pointer shadow-md flex items-center space-x-2"
+                    >
+                      <span>{currentServiceDetail.ctaText || 'Request Service Deployment'}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -1757,7 +2037,7 @@ export const PublicLandingPage = ({
                 filteredArticles.map((art) => (
                   <article
                     key={art.id}
-                    onClick={() => setSelectedArticleModal(art)}
+                    onClick={() => handleOpenBlogArticle(art)}
                     className="bg-white rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-lg transition-all cursor-pointer flex flex-col justify-between overflow-hidden group hover:border-blue-300"
                   >
                     {/* Featured Image (Cloudinary or Default) */}
@@ -1816,170 +2096,152 @@ export const PublicLandingPage = ({
                 ))
               )}
             </div>
+          </div>
+        )}
 
-            {/* Modal for viewing Article - Top-aligned, wide, editorial layout */}
-            {selectedArticleModal && (
-              <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-start justify-center p-2 sm:p-4 md:p-6 overflow-y-auto pt-3 sm:pt-6">
-                <div className="bg-white rounded-3xl border border-slate-200/90 max-w-5xl lg:max-w-6xl w-full shadow-2xl relative animate-in fade-in zoom-in-95 duration-200 overflow-hidden my-2 sm:my-4 flex flex-col">
-                  
-                  {/* Top Bar with Navigation & Actions */}
-                  <div className="bg-slate-900 text-white px-5 sm:px-8 py-3.5 flex items-center justify-between border-b border-slate-800 shrink-0">
-                    <div className="flex items-center space-x-3 text-xs">
+        {/* ------------------------------------------------------------------------ */}
+        {/* SECTION 2.8B: INDIVIDUAL BLOG ARTICLE PAGE (/blogs/:slug)                  */}
+        {/* ------------------------------------------------------------------------ */}
+        {activeTab === 'blog-detail' && (
+          <div className="py-12 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 animate-in fade-in duration-300">
+            <div>
+              <button
+                onClick={handleNavigateBlogs}
+                className="inline-flex items-center space-x-2 text-xs font-bold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 px-3.5 py-2 rounded-xl transition-colors cursor-pointer"
+              >
+                <ArrowRight className="w-4 h-4 rotate-180" />
+                <span>Back to Electoral Intelligence Blog</span>
+              </button>
+            </div>
+
+            {blogLoading ? (
+              <div className="py-24 text-center space-y-4 bg-white rounded-3xl border border-slate-200 p-8">
+                <div className="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto" />
+                <p className="text-sm font-bold text-slate-700">Loading Intelligence Report...</p>
+              </div>
+            ) : blogError || !currentBlogDetail ? (
+              <div className="py-20 text-center bg-white rounded-3xl border border-slate-200 p-8 space-y-4">
+                <AlertCircle className="w-12 h-12 text-rose-500 mx-auto" />
+                <h3 className="text-xl font-black text-slate-900">Article Not Found or Unpublished</h3>
+                <p className="text-xs text-slate-500 max-w-md mx-auto">
+                  {blogError || 'The requested article slug does not exist in our active publication registry or may be stored as a draft.'}
+                </p>
+                <div>
+                  <button
+                    onClick={handleNavigateBlogs}
+                    className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer"
+                  >
+                    Return to Blog Listing
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <article className="bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden">
+                {currentBlogDetail.imageUrl && (
+                  <div className="relative w-full h-72 sm:h-96 bg-slate-900 overflow-hidden">
+                    <img
+                      src={currentBlogDetail.imageUrl}
+                      alt={currentBlogDetail.title}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-transparent" />
+                    {currentBlogDetail.isFeatured && (
+                      <div className="absolute top-4 left-4 bg-amber-500 text-white text-xs font-black px-3 py-1.5 rounded-xl uppercase tracking-wider shadow-lg flex items-center space-x-1.5">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>Featured Intelligence Report</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="p-6 sm:p-10 lg:p-12 space-y-6">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                    <div className="flex items-center space-x-2 text-xs">
                       <span className="px-3 py-1 bg-blue-600 text-white font-bold rounded-lg uppercase tracking-wider text-[11px]">
-                        {selectedArticleModal.category}
-                      </span>
-                      <span className="text-slate-400 hidden sm:inline">•</span>
-                      <span className="text-slate-300 hidden sm:inline flex items-center space-x-1">
-                        <Clock className="w-3.5 h-3.5 inline mr-1 text-slate-400" />
-                        {selectedArticleModal.readTime || '5 min read'}
+                        {currentBlogDetail.category}
                       </span>
                     </div>
 
-                    <div className="flex items-center space-x-2">
-                      <button
-                        onClick={() => handleCopyArticleLink(selectedArticleModal)}
-                        className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center space-x-1.5 transition-colors cursor-pointer border border-slate-700"
-                        title="Copy article link"
-                      >
-                        {copiedArticleId === (selectedArticleModal.id || 'current') ? (
-                          <>
-                            <Check className="w-3.5 h-3.5 text-emerald-400" />
-                            <span className="text-emerald-400">Copied Link!</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5 text-slate-300" />
-                            <span className="hidden sm:inline">Share / Copy</span>
-                          </>
-                        )}
-                      </button>
+                    <button
+                      onClick={() => handleCopyArticleLink(currentBlogDetail)}
+                      className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center space-x-1.5 transition-colors cursor-pointer border border-slate-200"
+                      title="Copy article link"
+                    >
+                      {copiedArticleId === (currentBlogDetail.id || 'current') ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          <span className="text-emerald-600 font-bold">Copied Link!</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5 text-slate-500" />
+                          <span>Share / Copy Link</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
 
-                      <button
-                        onClick={() => setSelectedArticleModal(null)}
-                        className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer border border-slate-700"
-                        aria-label="Close article"
-                      >
-                        <X className="w-5 h-5" />
-                      </button>
+                  <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 font-medium">
+                    <div className="flex items-center space-x-3">
+                      <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white font-black flex items-center justify-center text-sm shadow-md">
+                        {currentBlogDetail.author ? currentBlogDetail.author.charAt(0) : 'A'}
+                      </div>
+                      <div>
+                        <div className="text-sm font-bold text-slate-900">
+                          {currentBlogDetail.author || 'Campaign Desk'}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          {currentBlogDetail.authorRole || 'Political Strategy & War Room Intelligence'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center space-x-3">
+                      <span className="flex items-center space-x-1">
+                        <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                        <span>{currentBlogDetail.date || 'Aug 2026'}</span>
+                      </span>
+                      <span>•</span>
+                      <span className="flex items-center space-x-1">
+                        <Clock className="w-3.5 h-3.5 text-slate-400" />
+                        <span>{currentBlogDetail.readTime || '5 min read'}</span>
+                      </span>
                     </div>
                   </div>
 
-                  {/* Header Cover Image (Wide Hero Format) */}
-                  {selectedArticleModal.imageUrl && (
-                    <div className="relative w-full h-64 sm:h-80 md:h-96 bg-slate-900 overflow-hidden shrink-0">
-                      <img
-                        src={selectedArticleModal.imageUrl}
-                        alt={selectedArticleModal.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-transparent" />
-                      {selectedArticleModal.isFeatured && (
-                        <div className="absolute top-4 left-4 bg-amber-500 text-white text-xs font-black px-3 py-1.5 rounded-xl uppercase tracking-wider shadow-lg flex items-center space-x-1.5">
-                          <Sparkles className="w-3.5 h-3.5" />
-                          <span>Featured Intelligence Report</span>
-                        </div>
-                      )}
+                  <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black text-slate-900 leading-tight tracking-tight">
+                    {currentBlogDetail.title}
+                  </h1>
+
+                  {currentBlogDetail.excerpt && (
+                    <div className="p-5 sm:p-6 bg-gradient-to-r from-blue-50/80 via-indigo-50/40 to-slate-50 border-l-4 border-blue-600 rounded-2xl text-slate-800 text-sm sm:text-base font-medium leading-relaxed">
+                      <span className="text-xs font-bold uppercase tracking-wider text-blue-700 block mb-1">
+                        Executive Brief:
+                      </span>
+                      "{currentBlogDetail.excerpt}"
                     </div>
                   )}
 
-                  {/* Main Article Content Container */}
-                  <div className="p-6 sm:p-10 lg:p-12 space-y-6 max-h-[75vh] overflow-y-auto">
-                    
-                    {/* Meta Info Header */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                      <div className="flex items-center space-x-3">
-                        <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white font-black flex items-center justify-center text-sm shadow-md">
-                          {selectedArticleModal.author ? selectedArticleModal.author.charAt(0) : 'A'}
-                        </div>
-                        <div>
-                          <div className="text-sm font-bold text-slate-900">
-                            {selectedArticleModal.author || 'Campaign Desk'}
-                          </div>
-                          <div className="text-xs text-slate-500">
-                            {selectedArticleModal.authorRole || 'Political Strategy & War Room Intelligence'}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center space-x-3 text-xs text-slate-500 font-medium">
-                        <span className="flex items-center space-x-1">
-                          <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                          <span>Published {selectedArticleModal.date || 'Aug 2026'}</span>
-                        </span>
-                        <span>•</span>
-                        <span className="flex items-center space-x-1">
-                          <Clock className="w-3.5 h-3.5 text-slate-400" />
-                          <span>{selectedArticleModal.readTime || '5 min read'}</span>
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Article Title */}
-                    <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black text-slate-900 leading-tight tracking-tight">
-                      {selectedArticleModal.title}
-                    </h1>
-
-                    {/* Executive Summary / Excerpt Pullout */}
-                    {selectedArticleModal.excerpt && (
-                      <div className="p-5 sm:p-6 bg-gradient-to-r from-blue-50/80 via-indigo-50/40 to-slate-50 border-l-4 border-blue-600 rounded-2xl text-slate-800 text-sm sm:text-base font-medium leading-relaxed shadow-xs">
-                        <span className="text-xs font-bold uppercase tracking-wider text-blue-700 block mb-1">
-                          Executive Brief:
-                        </span>
-                        "{selectedArticleModal.excerpt}"
-                      </div>
-                    )}
-
-                    {/* Article Content Body */}
-                    <div className="text-base sm:text-lg text-slate-700 whitespace-pre-line leading-relaxed sm:leading-loose font-normal pt-2 space-y-4">
-                      {selectedArticleModal.content}
-                    </div>
-
-                    {/* Tags Section */}
-                    {selectedArticleModal.tags && selectedArticleModal.tags.length > 0 && (
-                      <div className="pt-6 border-t border-slate-100 flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-bold text-slate-500 mr-1">Topics:</span>
-                        {selectedArticleModal.tags.map((t, idx) => (
-                          <span
-                            key={idx}
-                            className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition-colors"
-                          >
-                            #{t}
-                          </span>
-                        ))}
-                      </div>
-                    )}
+                  <div className="text-base sm:text-lg text-slate-700 whitespace-pre-line leading-relaxed sm:leading-loose font-normal pt-2 space-y-4">
+                    {currentBlogDetail.content}
                   </div>
 
-                  {/* Article Footer & Action Bar */}
-                  <div className="p-4 sm:p-6 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
-                    <div className="text-xs text-slate-500 font-medium flex items-center space-x-1.5">
-                      <ShieldCheck className="w-4 h-4 text-blue-600" />
-                      <span>Verified Electoral Intelligence Publication</span>
+                  {currentBlogDetail.tags && currentBlogDetail.tags.length > 0 && (
+                    <div className="pt-6 border-t border-slate-100 flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold text-slate-500 mr-1">Topics:</span>
+                      {currentBlogDetail.tags.map((t, idx) => (
+                        <span
+                          key={idx}
+                          className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition-colors"
+                        >
+                          #{t}
+                        </span>
+                      ))}
                     </div>
-
-                    <div className="flex items-center space-x-3 w-full sm:w-auto justify-end">
-                      <button
-                        onClick={() => {
-                          setSelectedArticleModal(null);
-                          setShowOnboardingModal(true);
-                        }}
-                        className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition-colors shadow-xs cursor-pointer flex items-center space-x-1.5"
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>Get Strategy Proposal</span>
-                      </button>
-
-                      <button
-                        onClick={() => setSelectedArticleModal(null)}
-                        className="px-6 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs transition-colors shadow-xs cursor-pointer"
-                      >
-                        Close
-                      </button>
-                    </div>
-                  </div>
+                  )}
                 </div>
-              </div>
+              </article>
             )}
           </div>
         )}
@@ -2925,7 +3187,7 @@ export const PublicLandingPage = ({
               </li>
 
               <li>
-                <button onClick={() => { setActiveTab('blog'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
+                <button onClick={handleNavigateBlogs} className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
                   <span className="group-hover:translate-x-1.5 transition-transform duration-200">Blogs</span>
                 </button>
               </li>

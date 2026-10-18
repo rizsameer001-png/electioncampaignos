@@ -491,8 +491,13 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
         security_config JSONB DEFAULT '{}'::jsonb,
         feature_flags JSONB DEFAULT '{}'::jsonb,
         booth_search_config JSONB DEFAULT '{}'::jsonb,
+        mobile_app_config JSONB DEFAULT '{}'::jsonb,
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
       );
+
+      ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS landing_banners JSONB DEFAULT '[]'::jsonb;
+      ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS cloudinary_config JSONB DEFAULT '{}'::jsonb;
+      ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS mobile_app_config JSONB DEFAULT '{}'::jsonb;
 
       CREATE TABLE IF NOT EXISTS branding_logos (
         id SERIAL PRIMARY KEY,

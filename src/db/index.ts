@@ -12,10 +12,14 @@ export function getDb() {
   if (!connectionString) {
     return null;
   }
+  let activeConnStr = connectionString;
+  if (activeConnStr.includes('sslmode=require')) {
+    activeConnStr = activeConnStr.replace('sslmode=require', 'sslmode=verify-full');
+  }
   if (!dbInstance) {
     pool = new Pool({
-      connectionString,
-      ssl: connectionString.includes('sslmode=disable') ? false : { rejectUnauthorized: false },
+      connectionString: activeConnStr,
+      ssl: activeConnStr.includes('sslmode=disable') ? false : undefined,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 5000,
     });

@@ -345,12 +345,8 @@ export const AuthProvider = ({ children }) => {
   }, [landingBanners]);
 
   const updatePlatformBranding = async (newBranding) => {
-    const token = localStorage.getItem('auth_token') || localStorage.getItem('token') || '';
-    let updated;
-    setPlatformBranding((prev) => {
-      updated = { ...prev, ...newBranding };
-      return updated;
-    });
+    const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token') || '';
+    const updated = { ...platformBranding, ...newBranding };
 
     try {
       const res = await fetch('/api/system-settings', {
@@ -363,9 +359,17 @@ export const AuthProvider = ({ children }) => {
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        throw new Error(data?.error || 'Failed to persist branding settings to database');
+        throw new Error(data?.error || `HTTP ${res.status}: Failed to persist branding settings to database`);
       }
-      return data;
+
+      const savedBranding = data.data?.branding || updated;
+      setPlatformBranding(savedBranding);
+      try {
+        localStorage.setItem('campaign_os_branding', JSON.stringify(savedBranding));
+      } catch (_) {}
+      window.dispatchEvent(new CustomEvent('campaign_os_branding_updated', { detail: savedBranding }));
+
+      return { success: true, message: data.message, data: data.data, branding: savedBranding };
     } catch (err) {
       console.warn('Could not sync branding to database:', err);
       throw err;

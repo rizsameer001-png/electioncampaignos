@@ -484,6 +484,37 @@ export async function fetchBlogsApi() {
   return getStoredBlogs();
 }
 
+export async function fetchPublicBlogsApi() {
+  try {
+    const res = await fetch('/api/public/blogs');
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data)) {
+        return data.data;
+      }
+    }
+  } catch (e) {
+    console.warn('Could not fetch public blogs from API:', e);
+  }
+  return getStoredBlogs().filter(b => b.isPublished !== false);
+}
+
+export async function fetchPublicBlogBySlugApi(slug) {
+  try {
+    const res = await fetch(`/api/public/blogs/${encodeURIComponent(slug)}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && data.data) {
+        return data.data;
+      }
+    }
+  } catch (e) {
+    console.warn('Could not fetch blog by slug from API:', e);
+  }
+  const found = getStoredBlogs().find(b => b.slug === slug && b.isPublished !== false);
+  return found || null;
+}
+
 export async function createOrUpdateBlogApi(blog) {
   const current = getStoredBlogs();
   let updatedList;
@@ -1265,6 +1296,37 @@ export async function fetchServicesApi(params = {}) {
     console.warn('Could not fetch services from API:', e);
   }
   return getStoredServices();
+}
+
+export async function fetchPublicServicesApi() {
+  try {
+    const res = await fetch('/api/public/services');
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data)) {
+        return data.data;
+      }
+    }
+  } catch (e) {
+    console.warn('Could not fetch public services from API:', e);
+  }
+  return getStoredServices().filter(s => s.isPublished !== false);
+}
+
+export async function fetchPublicServiceBySlugApi(slug) {
+  try {
+    const res = await fetch(`/api/public/services/${encodeURIComponent(slug)}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && data.data) {
+        return data.data;
+      }
+    }
+  } catch (e) {
+    console.warn('Could not fetch service by slug from API:', e);
+  }
+  const found = getStoredServices().find(s => s.slug === slug && s.isPublished !== false);
+  return found || null;
 }
 
 export async function createOrUpdateServiceApi(service) {

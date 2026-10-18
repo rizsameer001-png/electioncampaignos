@@ -3,6 +3,7 @@ import express from 'express';
 import http from 'http';
 import bcrypt from 'bcryptjs';
 import dns from 'dns';
+import crypto from 'crypto';
 
 // Ensure IPv4 is preferred over IPv6 for outbound SMTP and external connections to prevent ENETUNREACH
 if (dns && typeof dns.setDefaultResultOrder === 'function') {
@@ -9875,10 +9876,10 @@ Respond strictly in JSON matching:
           id: `br-${r.id}`,
           boothId: r.booth_id,
           volunteerName: r.volunteer_name,
-          turnoutPct: Number(r.turnout_pct) || 50,
+          turnoutPct: Number(r.turnout_pct) || 0,
           issueCategory: r.issue_category || 'None',
           issueDetails: r.issue_details || '',
-          geotag: r.geotag || 'Sector Field Coordinate',
+          geotag: r.geotag || '',
           timestamp: r.timestamp ? new Date(r.timestamp).toISOString() : new Date().toISOString()
         }));
         return res.json({ success: true, count: reports.length, data: reports });
@@ -9901,12 +9902,12 @@ Respond strictly in JSON matching:
 
     const report = {
       id: `br-${Date.now()}`,
-      boothId: boothId || 'Booth #1',
-      volunteerName: volunteerName || 'Anonymous Volunteer',
-      turnoutPct: Number(turnoutPct) || 50,
+      boothId: boothId || '',
+      volunteerName: volunteerName || '',
+      turnoutPct: Number(turnoutPct) || 0,
       issueCategory: issueCategory || 'None',
       issueDetails: issueDetails || '',
-      geotag: req.body.geotag || 'Sector Field Coordinate',
+      geotag: req.body.geotag || '',
       timestamp: now.toISOString(),
       isFlaggedDuplicate: isDuplicate
     };
@@ -14896,7 +14897,7 @@ Respond strictly in JSON matching:
         INSERT INTO system_settings (id, branding, hero_presets, landing_banners, cloudinary_config, payment_config, communication_config, ai_keys_config, security_config, feature_flags, booth_search_config, mobile_app_config, updated_at)
         VALUES ('global_config', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CURRENT_TIMESTAMP)
         ON CONFLICT (id) DO UPDATE SET
-          branding = COALESCE(EXCLUDED.branding, system_settings.branding),
+          branding = CASE WHEN EXCLUDED.branding IS NOT NULL THEN COALESCE(system_settings.branding, '{}'::jsonb) || EXCLUDED.branding ELSE system_settings.branding END,
           hero_presets = COALESCE(EXCLUDED.hero_presets, system_settings.hero_presets),
           landing_banners = COALESCE(EXCLUDED.landing_banners, system_settings.landing_banners),
           cloudinary_config = COALESCE(EXCLUDED.cloudinary_config, system_settings.cloudinary_config),
@@ -14930,61 +14931,77 @@ Respond strictly in JSON matching:
     }
   });
 
-  // Cloudinary Upload API Route
-  app.post('/api/upload/cloudinary', async (req, res) => {
+  // Cloudinary Upload API Route (Authenticated, Signed Server-Side with Cloudinary Secret)
+  app.post('/api/upload/cloudinary', requireAuth, async (req, res) => {
     try {
-      const { dataUrl, fileName, folder = 'election_os/media', tags = ['election_campaign_os'], cloudName: userCloud, uploadPreset: userPreset } = req.body;
+      const { dataUrl, fileName, folder = 'election_os/banners', tags = ['election_campaign_os'] } = req.body;
 
       if (!dataUrl) {
-        return res.status(400).json({ success: false, error: 'No image data provided' });
+        return res.status(400).json({ success: false, error: 'No image data provided for upload.' });
       }
 
-      const cloudName = userCloud || process.env.CLOUDINARY_CLOUD_NAME || 'demo';
-      const uploadPreset = userPreset || process.env.CLOUDINARY_UPLOAD_PRESET || 'docs_upload_example_preset';
+      const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+      const apiKey = process.env.CLOUDINARY_API_KEY;
+      const apiSecret = process.env.CLOUDINARY_API_SECRET;
 
-      // Attempt upload to Cloudinary API using fetch
-      try {
-        const formData = new URLSearchParams();
-        formData.append('file', dataUrl);
-        formData.append('upload_preset', uploadPreset);
-        if (folder) formData.append('folder', folder);
-        if (tags && tags.length > 0) formData.append('tags', Array.isArray(tags) ? tags.join(',') : tags);
-
-        const cloudRes = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: formData.toString()
+      if (!cloudName || !apiKey || !apiSecret) {
+        return res.status(500).json({
+          success: false,
+          error: 'Cloudinary credentials (CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET) are unconfigured on the server.'
         });
-
-        if (cloudRes.ok) {
-          const cloudData = await cloudRes.json();
-          return res.json({
-            success: true,
-            url: cloudData.secure_url || cloudData.url,
-            secure_url: cloudData.secure_url || cloudData.url,
-            public_id: cloudData.public_id,
-            format: cloudData.format,
-            width: cloudData.width,
-            height: cloudData.height,
-            bytes: cloudData.bytes,
-            original_filename: fileName || cloudData.original_filename
-          });
-        }
-      } catch (cloudErr) {
-        console.warn('Direct Cloudinary fetch failed, returning processed image:', cloudErr.message);
       }
 
-      // Fallback: return dataUrl with structured metadata so UI continues seamlessly
+      const timestamp = Math.floor(Date.now() / 1000);
+      const cleanFolder = folder || 'election_os/banners';
+
+      // Cloudinary signature requires alphabetical order of parameters to sign
+      const tagStr = Array.isArray(tags) && tags.length > 0 ? tags.join(',') : (typeof tags === 'string' && tags ? tags : null);
+      let paramsToSign = `folder=${cleanFolder}`;
+      if (tagStr) {
+        paramsToSign += `&tags=${tagStr}`;
+      }
+      paramsToSign += `&timestamp=${timestamp}`;
+
+      const signature = crypto.createHash('sha1').update(paramsToSign + apiSecret).digest('hex');
+
+      const formData = new URLSearchParams();
+      formData.append('file', dataUrl);
+      formData.append('api_key', apiKey);
+      formData.append('timestamp', String(timestamp));
+      formData.append('signature', signature);
+      formData.append('folder', cleanFolder);
+      if (tagStr) {
+        formData.append('tags', tagStr);
+      }
+
+      const cloudRes = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: formData.toString()
+      });
+
+      const cloudData = await cloudRes.json();
+
+      if (!cloudRes.ok || !cloudData.secure_url) {
+        const errorMsg = cloudData?.error?.message || `Cloudinary upload failed with HTTP status ${cloudRes.status}`;
+        console.warn('Cloudinary upload rejected:', errorMsg);
+        return res.status(cloudRes.status || 400).json({ success: false, error: errorMsg });
+      }
+
       return res.json({
         success: true,
-        url: dataUrl,
-        secure_url: dataUrl,
-        public_id: `local-${Date.now()}`,
-        format: 'png',
-        original_filename: fileName || 'upload.png'
+        url: cloudData.secure_url,
+        secure_url: cloudData.secure_url,
+        public_id: cloudData.public_id,
+        format: cloudData.format,
+        width: cloudData.width,
+        height: cloudData.height,
+        bytes: cloudData.bytes,
+        original_filename: fileName || cloudData.original_filename
       });
     } catch (err) {
-      return res.status(500).json({ success: false, error: err.message });
+      console.error('Cloudinary upload server error:', err);
+      return res.status(500).json({ success: false, error: err.message || 'Internal server error during Cloudinary upload.' });
     }
   });
 
@@ -15102,6 +15119,82 @@ Respond strictly in JSON matching:
         await pool.query('DELETE FROM cms_blogs WHERE id = $1;', [id]);
       }
       return res.json({ success: true, message: `Blog ${id} deleted successfully` });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Public Blogs API (is_published = true)
+  app.get('/api/public/blogs', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (pool) {
+        const result = await pool.query('SELECT * FROM cms_blogs WHERE is_published = true ORDER BY is_featured DESC, created_at DESC;');
+        const formatted = result.rows.map(r => ({
+          id: r.id,
+          title: r.title,
+          slug: r.slug,
+          category: r.category,
+          tag: r.tag,
+          tags: typeof r.tags === 'string' ? JSON.parse(r.tags) : r.tags,
+          date: r.date,
+          readTime: r.read_time,
+          author: r.author,
+          authorRole: r.author_role,
+          imageUrl: r.image_url,
+          isFeatured: r.is_featured,
+          isPublished: r.is_published,
+          viewsCount: r.views_count,
+          excerpt: r.excerpt,
+          content: r.content,
+          seoTitle: r.seo_title,
+          seoDescription: r.seo_description,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at
+        }));
+        return res.json({ success: true, count: formatted.length, data: formatted });
+      }
+      return res.json({ success: true, count: 0, data: [] });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.get('/api/public/blogs/:slug', async (req, res) => {
+    try {
+      const { slug } = req.params;
+      const pool = getDbPool();
+      if (pool) {
+        const result = await pool.query('SELECT * FROM cms_blogs WHERE slug = $1 AND is_published = true;', [slug]);
+        if (result.rows.length === 0) {
+          return res.status(404).json({ success: false, error: 'Article not found or not published' });
+        }
+        const r = result.rows[0];
+        const formatted = {
+          id: r.id,
+          title: r.title,
+          slug: r.slug,
+          category: r.category,
+          tag: r.tag,
+          tags: typeof r.tags === 'string' ? JSON.parse(r.tags) : r.tags,
+          date: r.date,
+          readTime: r.read_time,
+          author: r.author,
+          authorRole: r.author_role,
+          imageUrl: r.image_url,
+          isFeatured: r.is_featured,
+          isPublished: r.is_published,
+          viewsCount: r.views_count,
+          excerpt: r.excerpt,
+          content: r.content,
+          seoTitle: r.seo_title,
+          seoDescription: r.seo_description,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at
+        };
+        return res.json({ success: true, data: formatted });
+      }
+      return res.status(404).json({ success: false, error: 'Article not found' });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }
@@ -15705,6 +15798,74 @@ Respond strictly in JSON matching:
         await pool.query('DELETE FROM cms_services WHERE id = $1;', [id]);
       }
       return res.json({ success: true, message: `Service ${id} deleted successfully` });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Public Services API (is_published = true)
+  app.get('/api/public/services', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (pool) {
+        const result = await pool.query('SELECT * FROM cms_services WHERE is_published = true ORDER BY display_order ASC, created_at ASC;');
+        const formatted = result.rows.map(r => ({
+          id: r.id,
+          category: r.category,
+          categoryLabel: r.category_label,
+          title: r.title,
+          slug: r.slug,
+          iconName: r.icon_name,
+          description: r.description,
+          detailedDescription: r.detailed_description,
+          pricing: r.pricing,
+          features: r.features || [],
+          imageUrl: r.image_url,
+          displayOrder: r.display_order,
+          isPublished: r.is_published,
+          ctaText: r.cta_text,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at
+        }));
+        return res.json({ success: true, count: formatted.length, data: formatted });
+      }
+      return res.json({ success: true, count: 0, data: [] });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.get('/api/public/services/:slug', async (req, res) => {
+    try {
+      const { slug } = req.params;
+      const pool = getDbPool();
+      if (pool) {
+        const result = await pool.query('SELECT * FROM cms_services WHERE slug = $1 AND is_published = true;', [slug]);
+        if (result.rows.length === 0) {
+          return res.status(404).json({ success: false, error: 'Service not found or not published' });
+        }
+        const r = result.rows[0];
+        const formatted = {
+          id: r.id,
+          category: r.category,
+          categoryLabel: r.category_label,
+          title: r.title,
+          slug: r.slug,
+          iconName: r.icon_name,
+          description: r.description,
+          detailedDescription: r.detailed_description,
+          pricing: r.pricing,
+          features: r.features || [],
+          imageUrl: r.image_url,
+          displayOrder: r.display_order,
+          isPublished: r.is_published,
+          ctaText: r.cta_text,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at
+        };
+        return res.json({ success: true, data: formatted });
+      }
+      return res.status(404).json({ success: false, error: 'Service not found' });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }
@@ -19647,6 +19808,9 @@ Respond strictly in JSON matching:
             created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP
           );
+          ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS landing_banners JSONB DEFAULT '[]'::jsonb;
+          ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS cloudinary_config JSONB DEFAULT '{}'::jsonb;
+          ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS mobile_app_config JSONB DEFAULT '{}'::jsonb;
           ALTER TABLE voters ADD COLUMN IF NOT EXISTS voter_code VARCHAR(100);
           ALTER TABLE voters ADD COLUMN IF NOT EXISTS epic_no VARCHAR(100);
           ALTER TABLE voters ADD COLUMN IF NOT EXISTS epic_card_no VARCHAR(100);
