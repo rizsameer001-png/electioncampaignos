@@ -877,16 +877,54 @@ export const PublicLandingPage = ({
   const phone = platformBranding?.phone || '+91 (800) 246-8800';
   const email = platformBranding?.email || 'contact@aielection.in';
   const address = platformBranding?.address || '12th Floor, Express Towers, Nariman Point, Mumbai - 400021, India';
-  const [activePolicyModal, setActivePolicyModal] = useState(null); // 'privacy' | 'cookies' | 'terms' | 'faq' | null
+  const [activePolicyModal, setActivePolicyModal] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+      if (rawPath === 'cookies-policy' || rawPath === 'cookies') return 'cookies-policy';
+      if (rawPath === 'privacy-policy' || rawPath === 'privacy') return 'privacy-policy';
+      if (rawPath === 'terms-and-conditions' || rawPath === 'terms') return 'terms-and-conditions';
+    }
+    return null;
+  }); // 'privacy-policy' | 'cookies-policy' | 'terms-and-conditions' | 'faq' | null
   const [isMoreDropdownOpen, setIsMoreDropdownOpen] = useState(false);
   const moreDropdownRef = useRef(null);
   const policyModalOverlayRef = useRef(null);
   const policyModalBodyRef = useRef(null);
   const policyTitleRef = useRef(null);
 
+  const getPolicyCleanPath = (policySlug) => {
+    if (policySlug === 'cookies' || policySlug === 'cookies-policy') return '/cookies-policy';
+    if (policySlug === 'privacy' || policySlug === 'privacy-policy') return '/privacy-policy';
+    if (policySlug === 'terms' || policySlug === 'terms-and-conditions') return '/terms-and-conditions';
+    return null;
+  };
+
+  const getCanonicalPolicySlug = (policySlug) => {
+    if (policySlug === 'cookies' || policySlug === 'cookies-policy') return 'cookies-policy';
+    if (policySlug === 'privacy' || policySlug === 'privacy-policy') return 'privacy-policy';
+    if (policySlug === 'terms' || policySlug === 'terms-and-conditions') return 'terms-and-conditions';
+    return policySlug;
+  };
+
+  const isMatchingPolicy = (policy, activeSlugOrId) => {
+    if (!policy || !activeSlugOrId) return false;
+    if (policy.slug === activeSlugOrId || policy.id === activeSlugOrId) return true;
+    if ((activeSlugOrId === 'cookies-policy' || activeSlugOrId === 'cookies') && (policy.slug === 'cookies-policy' || policy.id === 'cookies')) return true;
+    if ((activeSlugOrId === 'privacy-policy' || activeSlugOrId === 'privacy') && (policy.slug === 'privacy-policy' || policy.id === 'privacy')) return true;
+    if ((activeSlugOrId === 'terms-and-conditions' || activeSlugOrId === 'terms') && (policy.slug === 'terms-and-conditions' || policy.id === 'terms')) return true;
+    return false;
+  };
+
   // Helper to open policy modal and immediately scroll to top on policy page title
   const handleOpenPolicyModal = (policySlug) => {
-    setActivePolicyModal(policySlug);
+    const canonical = getCanonicalPolicySlug(policySlug);
+    setActivePolicyModal(canonical);
+    if (typeof window !== 'undefined') {
+      const targetUrl = getPolicyCleanPath(canonical);
+      if (targetUrl && window.location.pathname !== targetUrl) {
+        window.history.pushState({ policyModal: canonical }, '', targetUrl);
+      }
+    }
     window.scrollTo({ top: 0, behavior: 'instant' });
 
     // Smooth scroll modal overlay and content body to top
@@ -904,6 +942,36 @@ export const PublicLandingPage = ({
       }
     }, 40);
   };
+
+  const handleClosePolicyModal = () => {
+    setActivePolicyModal(null);
+    if (typeof window !== 'undefined') {
+      const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+      if (['cookies-policy', 'privacy-policy', 'terms-and-conditions'].includes(rawPath)) {
+        window.history.pushState({}, '', '/');
+      }
+    }
+  };
+
+  // Synchronize browser back/forward popstate with activePolicyModal
+  useEffect(() => {
+    const handlePolicyPopState = () => {
+      if (typeof window !== 'undefined') {
+        const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+        if (rawPath === 'cookies-policy' || rawPath === 'cookies') {
+          setActivePolicyModal('cookies-policy');
+        } else if (rawPath === 'privacy-policy' || rawPath === 'privacy') {
+          setActivePolicyModal('privacy-policy');
+        } else if (rawPath === 'terms-and-conditions' || rawPath === 'terms') {
+          setActivePolicyModal('terms-and-conditions');
+        } else if (!['cookies-policy', 'privacy-policy', 'terms-and-conditions'].includes(rawPath)) {
+          setActivePolicyModal(null);
+        }
+      }
+    };
+    window.addEventListener('popstate', handlePolicyPopState);
+    return () => window.removeEventListener('popstate', handlePolicyPopState);
+  }, []);
 
   // Automatically scroll window to top whenever tab or view switches
   useEffect(() => {
@@ -1136,6 +1204,42 @@ export const PublicLandingPage = ({
                       <span>Policies & Compliance</span>
                     </button>
 
+                    {/* 4a. Privacy Policy */}
+                    <button
+                      onClick={() => {
+                        handleOpenPolicyModal('privacy-policy');
+                        setIsMoreDropdownOpen(false);
+                      }}
+                      className="w-full text-left px-4 py-2 text-xs font-semibold flex items-center space-x-2.5 transition-colors cursor-pointer text-slate-600 hover:bg-slate-50 hover:text-blue-600 pl-7"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 text-blue-500" />
+                      <span>Privacy Policy</span>
+                    </button>
+
+                    {/* 4b. Cookies Policy */}
+                    <button
+                      onClick={() => {
+                        handleOpenPolicyModal('cookies-policy');
+                        setIsMoreDropdownOpen(false);
+                      }}
+                      className="w-full text-left px-4 py-2 text-xs font-semibold flex items-center space-x-2.5 transition-colors cursor-pointer text-slate-600 hover:bg-slate-50 hover:text-blue-600 pl-7"
+                    >
+                      <Layers className="w-3.5 h-3.5 text-indigo-500" />
+                      <span>Cookies Policy</span>
+                    </button>
+
+                    {/* 4c. Terms & Conditions */}
+                    <button
+                      onClick={() => {
+                        handleOpenPolicyModal('terms-and-conditions');
+                        setIsMoreDropdownOpen(false);
+                      }}
+                      className="w-full text-left px-4 py-2 text-xs font-semibold flex items-center space-x-2.5 transition-colors cursor-pointer text-slate-600 hover:bg-slate-50 hover:text-blue-600 pl-7"
+                    >
+                      <FileText className="w-3.5 h-3.5 text-slate-500" />
+                      <span>Terms & Conditions</span>
+                    </button>
+
                     {/* 5. FAQs */}
                     <button
                       onClick={() => {
@@ -1286,6 +1390,27 @@ export const PublicLandingPage = ({
               >
                 <ShieldCheck className="w-4 h-4 text-blue-600" />
                 <span>Policies & Compliance</span>
+              </button>
+              <button
+                onClick={() => { handleOpenPolicyModal('privacy-policy'); setIsNavMobileOpen(false); }}
+                className="w-full text-left px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 flex items-center space-x-2 pl-6"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-blue-500" />
+                <span>Privacy Policy</span>
+              </button>
+              <button
+                onClick={() => { handleOpenPolicyModal('cookies-policy'); setIsNavMobileOpen(false); }}
+                className="w-full text-left px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 flex items-center space-x-2 pl-6"
+              >
+                <Layers className="w-3.5 h-3.5 text-indigo-500" />
+                <span>Cookies Policy</span>
+              </button>
+              <button
+                onClick={() => { handleOpenPolicyModal('terms-and-conditions'); setIsNavMobileOpen(false); }}
+                className="w-full text-left px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 flex items-center space-x-2 pl-6"
+              >
+                <FileText className="w-3.5 h-3.5 text-slate-500" />
+                <span>Terms & Conditions</span>
               </button>
               <button
                 onClick={() => { setActiveTab('faq'); setIsNavMobileOpen(false); }}
@@ -2933,7 +3058,7 @@ export const PublicLandingPage = ({
               {cmsPolicies.map((pol) => (
                 <div
                   key={pol.id}
-                  onClick={() => setActivePolicyModal(pol.slug || pol.id)}
+                  onClick={() => handleOpenPolicyModal(pol.slug || pol.id)}
                   className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs hover:shadow-md transition-all cursor-pointer space-y-3 flex flex-col justify-between"
                 >
                   <div className="space-y-2">
@@ -3277,11 +3402,11 @@ export const PublicLandingPage = ({
               <FileCheck2 className="w-4 h-4 text-violet-200" />
               <span>Policies, Terms & FAQ</span>
             </h4>
-            <ul className="space-y-3 text-sm font-semibold">
+             <ul className="space-y-3 text-sm font-semibold">
               <li>
                 <button
                   type="button"
-                  onClick={() => handleOpenPolicyModal('privacy')}
+                  onClick={() => handleOpenPolicyModal('privacy-policy')}
                   className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-2.5 group"
                 >
                   <div className="p-1.5 rounded-lg bg-white/10 text-white group-hover:bg-white group-hover:text-indigo-900 transition-colors">
@@ -3293,7 +3418,7 @@ export const PublicLandingPage = ({
               <li>
                 <button
                   type="button"
-                  onClick={() => handleOpenPolicyModal('cookies')}
+                  onClick={() => handleOpenPolicyModal('cookies-policy')}
                   className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-2.5 group"
                 >
                   <div className="p-1.5 rounded-lg bg-white/10 text-white group-hover:bg-white group-hover:text-indigo-900 transition-colors">
@@ -3305,7 +3430,7 @@ export const PublicLandingPage = ({
               <li>
                 <button
                   type="button"
-                  onClick={() => handleOpenPolicyModal('terms')}
+                  onClick={() => handleOpenPolicyModal('terms-and-conditions')}
                   className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-2.5 group"
                 >
                   <div className="p-1.5 rounded-lg bg-white/10 text-white group-hover:bg-white group-hover:text-indigo-900 transition-colors">
@@ -3347,7 +3472,7 @@ export const PublicLandingPage = ({
           <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 font-semibold text-blue-100/90">
             <button
               type="button"
-              onClick={() => handleOpenPolicyModal('privacy')}
+              onClick={() => handleOpenPolicyModal('privacy-policy')}
               className="hover:text-white transition-colors cursor-pointer"
             >
               Privacy Policy
@@ -3355,7 +3480,7 @@ export const PublicLandingPage = ({
             <span className="text-white/30">·</span>
             <button
               type="button"
-              onClick={() => handleOpenPolicyModal('cookies')}
+              onClick={() => handleOpenPolicyModal('cookies-policy')}
               className="hover:text-white transition-colors cursor-pointer"
             >
               Cookies Policy
@@ -3363,7 +3488,7 @@ export const PublicLandingPage = ({
             <span className="text-white/30">·</span>
             <button
               type="button"
-              onClick={() => handleOpenPolicyModal('terms')}
+              onClick={() => handleOpenPolicyModal('terms-and-conditions')}
               className="hover:text-white transition-colors cursor-pointer"
             >
               Terms & Conditions
@@ -3400,7 +3525,7 @@ export const PublicLandingPage = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setActivePolicyModal(null)}
+                  onClick={handleClosePolicyModal}
                   className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
                   aria-label="Close modal"
                 >
@@ -3416,7 +3541,7 @@ export const PublicLandingPage = ({
                     type="button"
                     onClick={() => handleOpenPolicyModal(pol.slug || pol.id)}
                     className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
-                      activePolicyModal === (pol.slug || pol.id) ? 'bg-blue-600 text-white shadow-xs' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      isMatchingPolicy(pol, activePolicyModal) ? 'bg-blue-600 text-white shadow-xs' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                     }`}
                   >
                     {pol.title}
@@ -3441,7 +3566,7 @@ export const PublicLandingPage = ({
             >
               
               {/* DYNAMIC CMS POLICIES */}
-              {cmsPolicies.filter(p => (p.slug === activePolicyModal || p.id === activePolicyModal)).map((policy) => (
+              {cmsPolicies.filter(p => isMatchingPolicy(p, activePolicyModal)).map((policy) => (
                 <div key={policy.id} className="space-y-5 animate-in fade-in duration-200">
                   <div className="border-b border-slate-100 pb-3">
                     <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
@@ -3515,7 +3640,7 @@ export const PublicLandingPage = ({
             <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500 shrink-0">
               <span>{brandName} Legal & Compliance Engine</span>
               <button
-                onClick={() => setActivePolicyModal(null)}
+                onClick={handleClosePolicyModal}
                 className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl transition-colors cursor-pointer"
               >
                 Close

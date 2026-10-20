@@ -198,9 +198,17 @@ export const DASHBOARD_SECTIONS_CATALOG = {
  * navigation history, and section metadata.
  */
 export function useNavigationState(initialView = 'dashboard', userRole = 'super_admin') {
-  // Initialize view from sessionStorage or fallback to initialView
+  // Initialize view from pathname or sessionStorage or fallback to initialView
   const [activeView, setActiveViewInternal] = useState(() => {
     try {
+      if (typeof window !== 'undefined') {
+        const path = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+        if (path === 'privacy-policy' || path === 'cookies-policy' || path === 'terms-and-conditions') {
+          return 'public-landing';
+        }
+        if (path === 'services') return 'public-services';
+        if (path === '' || path === 'home') return 'public-landing';
+      }
       const stored = sessionStorage.getItem('campaign_os_active_view');
       return stored || initialView;
     } catch (e) {
@@ -211,14 +219,49 @@ export function useNavigationState(initialView = 'dashboard', userRole = 'super_
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [historyStack, setHistoryStack] = useState([activeView]);
 
-  // Sync to sessionStorage
+  // Sync to sessionStorage and URL pathname
   useEffect(() => {
     try {
       sessionStorage.setItem('campaign_os_active_view', activeView);
+      if (typeof window !== 'undefined') {
+        const currentPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+        const isPolicySlug = ['privacy-policy', 'cookies-policy', 'terms-and-conditions'].includes(currentPath);
+
+        // Preserve clean policy subpath if public-landing is active
+        if (activeView === 'public-landing' && isPolicySlug) {
+          return;
+        }
+
+        let targetPath = '/';
+        if (activeView === 'public-services') targetPath = '/services';
+        else if (activeView === 'public-landing') targetPath = '/';
+        else if (activeView !== 'dashboard') targetPath = `/${activeView}`;
+
+        if (window.location.pathname !== targetPath) {
+          window.history.pushState({ view: activeView }, '', targetPath);
+        }
+      }
     } catch (e) {
       // ignore
     }
   }, [activeView]);
+
+  // Listen to popstate for browser back/forward
+  useEffect(() => {
+    const handlePopState = () => {
+      if (typeof window !== 'undefined') {
+        const path = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+        if (path === 'privacy-policy' || path === 'cookies-policy' || path === 'terms-and-conditions') {
+          setActiveViewInternal('public-landing');
+          return;
+        }
+        if (path === 'services') setActiveViewInternal('public-services');
+        else if (path === '' || path === 'home') setActiveViewInternal('public-landing');
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   // Navigate to a new section with smooth transition effect
   const navigateTo = useCallback((newViewId) => {

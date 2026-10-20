@@ -50,6 +50,8 @@ import {
   deleteBlogApi,
   getStoredPolicies,
   savePolicyApi,
+  createOrUpdatePolicyApi,
+  deletePolicyApi,
   getStoredFaqs,
   createOrUpdateFaqApi,
   deleteFaqApi,
@@ -137,6 +139,7 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
   const [isPolicyModalOpen, setIsPolicyModalOpen] = useState(false);
   const [policyPreviewModal, setPolicyPreviewModal] = useState(null);
   const [policyFormData, setPolicyFormData] = useState(null);
+  const [deletePolicyConfirm, setDeletePolicyConfirm] = useState(null);
 
   // --------------------------------------------------------------------------
   // FAQS (QUESTIONS & ANSWERS) STATE
@@ -921,6 +924,33 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
   // --------------------------------------------------------------------------
   // POLICIES HANDLERS
   // --------------------------------------------------------------------------
+  const handleOpenNewPolicy = () => {
+    setSelectedPolicy(null);
+    setPolicyFormData({
+      id: `policy-${Date.now()}`,
+      title: '',
+      slug: '',
+      subtitle: '',
+      badge: 'Official Legal Policy',
+      lastUpdated: new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
+      isActive: true,
+      sections: [
+        {
+          id: `sec-${Date.now()}`,
+          heading: '1. Introduction & Scope',
+          body: 'Enter the legal clause guidelines or compliance standards here.'
+        }
+      ],
+      officerInfo: {
+        dpoName: 'Chief Privacy & Compliance Officer',
+        email: 'privacy@aielection.in',
+        phone: '+91 (800) 246-8800',
+        address: '12th Floor, Express Towers, Nariman Point, Mumbai - 400021, India'
+      }
+    });
+    setIsPolicyModalOpen(true);
+  };
+
   const handleEditPolicy = (policy) => {
     setSelectedPolicy(policy);
     setPolicyFormData(JSON.parse(JSON.stringify(policy))); // deep copy
@@ -929,11 +959,33 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
 
   const handleSavePolicy = async (e) => {
     e.preventDefault();
-    if (!policyFormData) return;
-    const updated = await savePolicyApi(policyFormData);
+    if (!policyFormData || !policyFormData.title.trim()) {
+      triggerToast('⚠️ Please enter a policy title.');
+      return;
+    }
+    const slug = policyFormData.slug.trim() || policyFormData.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
+    const payload = {
+      ...policyFormData,
+      slug
+    };
+    const updated = await createOrUpdatePolicyApi(payload);
     setPolicies(updated);
     setIsPolicyModalOpen(false);
-    triggerToast('⚖️ Policy documentation updated live!');
+    triggerToast(selectedPolicy ? '⚖️ Policy documentation updated successfully!' : '✨ New policy page created successfully!');
+  };
+
+  const handleDeletePolicy = async (id) => {
+    const updated = await deletePolicyApi(id);
+    setPolicies(updated);
+    setDeletePolicyConfirm(null);
+    triggerToast('🗑️ Policy page deleted successfully.');
+  };
+
+  const handleTogglePolicyStatus = async (policy) => {
+    const updatedObj = { ...policy, isActive: policy.isActive === undefined ? false : !policy.isActive };
+    const updated = await createOrUpdatePolicyApi(updatedObj);
+    setPolicies(updated);
+    triggerToast(updatedObj.isActive ? '🟢 Policy published to public site' : '🟡 Policy unpublished');
   };
 
   const handleAddPolicySection = () => {
@@ -1297,6 +1349,16 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
           </button>
         )}
 
+        {activeCmsTab === 'policies' && (
+          <button
+            onClick={handleOpenNewPolicy}
+            className="px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-black text-xs rounded-xl shadow-xs flex items-center space-x-1.5 shrink-0 transition-all cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Create New Policy Page</span>
+          </button>
+        )}
+
         {activeCmsTab === 'advisers' && (
           <button
             onClick={handleOpenNewAdviser}
@@ -1595,24 +1657,46 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
                   </div>
                 </div>
 
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                  <button
-                    type="button"
-                    onClick={() => setPolicyPreviewModal(policy)}
-                    className="text-xs font-bold text-slate-600 hover:text-slate-900 flex items-center space-x-1 cursor-pointer"
-                  >
-                    <Eye className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Live Preview</span>
-                  </button>
+                <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+                  <div className="flex items-center space-x-2">
+                    <button
+                      type="button"
+                      onClick={() => setPolicyPreviewModal(policy)}
+                      className="font-bold text-slate-600 hover:text-slate-900 flex items-center space-x-1 cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5 text-slate-500" />
+                      <span>Preview</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleTogglePolicyStatus(policy)}
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase cursor-pointer ${
+                        policy.isActive !== false ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'
+                      }`}
+                      title="Click to toggle publish status"
+                    >
+                      {policy.isActive !== false ? 'Live' : 'Draft'}
+                    </button>
+                  </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleEditPolicy(policy)}
-                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center space-x-1.5 cursor-pointer"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>Edit Clauses & Text</span>
-                  </button>
+                  <div className="flex items-center space-x-1">
+                    <button
+                      type="button"
+                      onClick={() => handleEditPolicy(policy)}
+                      className="p-1.5 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-lg transition-colors cursor-pointer"
+                      title="Edit Policy"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeletePolicyConfirm(policy)}
+                      className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg transition-colors cursor-pointer"
+                      title="Delete Policy"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
@@ -4288,6 +4372,173 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
                 className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-xs cursor-pointer"
               >
                 Yes, Delete Section
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* POLICY CREATE / EDIT MODAL */}
+      {isPolicyModalOpen && policyFormData && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl p-6 md:p-8 max-w-3xl w-full space-y-6 shadow-2xl border border-slate-200 my-8">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+              <div>
+                <h3 className="text-lg font-black text-slate-900">
+                  {selectedPolicy ? 'Edit Policy Page & Legal Clauses' : 'Create New Policy Page'}
+                </h3>
+                <p className="text-xs text-slate-500">Manage clean URL slugs, legal clauses, and publication status.</p>
+              </div>
+              <button
+                onClick={() => setIsPolicyModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 hover:bg-slate-200 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSavePolicy} className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-bold text-slate-800 text-xs mb-1">Policy Title *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Privacy Policy"
+                    value={policyFormData.title}
+                    onChange={(e) => {
+                      const newTitle = e.target.value;
+                      const generatedSlug = newTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
+                      setPolicyFormData({ ...policyFormData, title: newTitle, slug: generatedSlug });
+                    }}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-800 text-xs mb-1">URL Slug (Clean Path)</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. privacy-policy"
+                    value={policyFormData.slug}
+                    onChange={(e) => setPolicyFormData({ ...policyFormData, slug: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs text-blue-600 font-bold focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-bold text-slate-800 text-xs mb-1">Subtitle / Charter Summary</label>
+                  <input
+                    type="text"
+                    placeholder="Comprehensive Data Protection Charter"
+                    value={policyFormData.subtitle}
+                    onChange={(e) => setPolicyFormData({ ...policyFormData, subtitle: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-xs text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-800 text-xs mb-1">Badge Tag</label>
+                  <input
+                    type="text"
+                    placeholder="DPDP Act 2023 Certified"
+                    value={policyFormData.badge}
+                    onChange={(e) => setPolicyFormData({ ...policyFormData, badge: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="font-bold text-slate-800 text-xs">Legal Clauses & Sections</label>
+                  <button
+                    type="button"
+                    onClick={handleAddPolicySection}
+                    className="px-3 py-1 bg-blue-50 hover:bg-blue-100 text-blue-600 font-bold text-xs rounded-lg transition-colors cursor-pointer flex items-center space-x-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Clause Section</span>
+                  </button>
+                </div>
+
+                <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
+                  {policyFormData.sections?.map((sec) => (
+                    <div key={sec.id} className="p-3 bg-slate-50 rounded-2xl border border-slate-200 space-y-2 relative group">
+                      <div className="flex items-center space-x-2">
+                        <input
+                          type="text"
+                          placeholder="Section Heading"
+                          value={sec.heading}
+                          onChange={(e) => handlePolicySectionChange(sec.id, 'heading', e.target.value)}
+                          className="w-full p-2 bg-white border border-slate-200 rounded-xl font-bold text-xs text-slate-900"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePolicySection(sec.id)}
+                          className="p-2 text-rose-600 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
+                          title="Remove Section"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <textarea
+                        rows={2}
+                        placeholder="Section body text / legal clause guidelines..."
+                        value={sec.body}
+                        onChange={(e) => handlePolicySectionChange(sec.id, 'body', e.target.value)}
+                        className="w-full p-2 bg-white border border-slate-200 rounded-xl font-normal text-xs text-slate-700"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-slate-200 flex items-center justify-end space-x-3">
+                <button
+                  type="button"
+                  onClick={() => setIsPolicyModalOpen(false)}
+                  className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-md transition-all cursor-pointer"
+                >
+                  Save & Publish Policy
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* DELETE POLICY CONFIRMATION MODAL */}
+      {deletePolicyConfirm && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl border border-slate-200 text-center animate-in zoom-in-95">
+            <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+              <Trash2 className="w-6 h-6" />
+            </div>
+            <h3 className="font-black text-lg text-slate-900">Delete Policy Page?</h3>
+            <p className="text-xs text-slate-500">
+              Are you sure you want to delete <strong className="text-slate-800">"{deletePolicyConfirm.title}"</strong> ({deletePolicyConfirm.slug})?
+            </p>
+            <div className="flex items-center justify-center space-x-3 pt-2">
+              <button
+                onClick={() => setDeletePolicyConfirm(null)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => handleDeletePolicy(deletePolicyConfirm.id)}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-xs cursor-pointer"
+              >
+                Yes, Delete Policy
               </button>
             </div>
           </div>

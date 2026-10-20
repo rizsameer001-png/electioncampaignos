@@ -125,13 +125,13 @@ export function MediaPartnersSection({ mediaPartners = [] }) {
                   <div className="space-y-4">
                     {/* Header: Prominent Partner Logo & External Link */}
                     <div className="flex items-start justify-between gap-3">
-                      <div className="h-20 sm:h-24 w-full bg-slate-50/70 rounded-2xl p-3.5 flex items-center justify-center border border-slate-100/80 group-hover:bg-indigo-50/40 group-hover:border-indigo-100 transition-colors">
+                      <div className="h-40 sm:h-48 w-full bg-slate-50/70 rounded-2xl p-0 flex items-center justify-center border border-slate-100/80 group-hover:bg-indigo-50/40 group-hover:border-indigo-100 transition-colors">
                         {partner.logoUrl ? (
                           <img
                             src={partner.logoUrl}
                             alt={partner.partnerName || partner.name}
                             referrerPolicy="no-referrer"
-                            className="max-h-16 sm:max-h-20 max-w-full object-contain group-hover:scale-105 transition-transform duration-300"
+                            className="max-h-36 sm:max-h-44 max-w-full object-contain group-hover:scale-105 transition-transform duration-300"
                           />
                         ) : (
                           <div className="flex items-center space-x-2 text-indigo-700 font-black text-lg">

@@ -263,6 +263,9 @@ export const ROLE_PERMISSIONS = {
   public: [
     'public-landing',
     'public-services',
+    'privacy-policy',
+    'cookies-policy',
+    'terms-and-conditions',
     'campaign-admin',
     'campaign_admin',
     'campaign-manager',

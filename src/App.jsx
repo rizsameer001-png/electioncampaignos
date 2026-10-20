@@ -23,6 +23,7 @@ import { VolunteerDashboardRoot } from './components/volunteers/VolunteerDashboa
 import CampaignTaskManagementModule from './components/tasks/CampaignTaskManagementModule.jsx';
 import ConstituencyIntelModule from './components/constituency/ConstituencyIntelModule.jsx';
 import { PublicLandingPage } from './components/public/PublicLandingPage.jsx';
+import { PublicPolicyPage } from './components/public/PublicPolicyPage.jsx';
 import { DynamicLogo } from './components/common/DynamicLogo.jsx';
 import { BackToTop } from './components/common/BackToTop.jsx';
 import { AdminPanel } from './components/admin/AdminPanel.jsx';
@@ -1107,6 +1108,12 @@ function MainApp() {
             onRequestDemo={() => setActiveView('dashboard')}
           />
         );
+      case 'privacy-policy':
+        return <PublicPolicyPage slug="privacy-policy" onNavigateHome={() => setActiveView('public-landing')} />;
+      case 'cookies-policy':
+        return <PublicPolicyPage slug="cookies-policy" onNavigateHome={() => setActiveView('public-landing')} />;
+      case 'terms-and-conditions':
+        return <PublicPolicyPage slug="terms-and-conditions" onNavigateHome={() => setActiveView('public-landing')} />;
       case 'dashboard':
         if (role === 'volunteer') {
           return <VolunteerDashboardRoot initialTab="overview" />;

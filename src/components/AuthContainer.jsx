@@ -143,7 +143,9 @@ export const AuthContainer = ({ children, activeView, setActiveView }) => {
     if (viewId === 'user-manual' || viewId === 'manual' || viewId === 'guide' || viewId === 'documentation') {
       return isUserManualAllowed;
     }
-    if (viewId === 'public-landing' && normRole === 'public') return true;
+    if (['public-landing', 'privacy-policy', 'cookies-policy', 'terms-and-conditions', 'public-services'].includes(viewId)) {
+      return true;
+    }
 
     const allowed = ROLE_PERMISSIONS[normRole] || ROLE_PERMISSIONS.public;
     if (!allowed.includes(viewId)) return false;

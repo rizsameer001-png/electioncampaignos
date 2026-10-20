@@ -604,9 +604,30 @@ export async function fetchPoliciesApi() {
 }
 
 export async function savePolicyApi(policy) {
+  return createOrUpdatePolicyApi(policy);
+}
+
+export async function createOrUpdatePolicyApi(policy) {
   const current = getStoredPolicies();
-  const updated = current.map(p => p.id === policy.id ? { ...p, ...policy, updatedAt: new Date().toISOString() } : p);
-  saveStoredPolicies(updated);
+  let updatedList;
+  const isEditing = current.some(p => p.id === policy.id);
+  const slug = policy.slug || policy.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
+
+  if (isEditing) {
+    updatedList = current.map(p => p.id === policy.id ? { ...p, ...policy, slug, updatedAt: new Date().toISOString() } : p);
+  } else {
+    const newPolicy = {
+      ...policy,
+      id: policy.id || `policy-${Date.now()}`,
+      slug,
+      lastUpdated: new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
+      isActive: policy.isActive !== undefined ? policy.isActive : true,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+    updatedList = [...current, newPolicy];
+  }
+  saveStoredPolicies(updatedList);
 
   try {
     await fetch('/api/cms/policies', {
@@ -617,7 +638,20 @@ export async function savePolicyApi(policy) {
   } catch (e) {
     console.warn('Could not sync policy to backend:', e);
   }
-  return updated;
+  return updatedList;
+}
+
+export async function deletePolicyApi(policyId) {
+  const current = getStoredPolicies();
+  const filtered = current.filter(p => p.id !== policyId);
+  saveStoredPolicies(filtered);
+
+  try {
+    await fetch(`/api/cms/policies/${policyId}`, { method: 'DELETE' });
+  } catch (e) {
+    console.warn('Could not delete policy on backend:', e);
+  }
+  return filtered;
 }
 
 // ----------------------------------------------------------------------------
