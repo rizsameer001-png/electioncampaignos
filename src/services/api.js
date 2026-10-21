@@ -702,10 +702,39 @@ export async function updateCampaignAdminDataApi(payload) {
   return data;
 }
 
+/**
+ * Public Candidate Campaign Onboarding Lead Submission API
+ * Persists lead in PostgreSQL 'leads' table and dispatches dual SMTP notifications
+ */
+export async function submitPublicOnboardingLeadApi(payload) {
+  const res = await fetch('/api/public/onboarding-lead', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || `Failed to submit campaign onboarding lead (HTTP ${res.status})`);
+  }
+  return data;
+}
 
-
-
-
-
-
-
+/**
+ * Public Candidate Sign-Up API
+ * Creates pending-approval candidate account in PostgreSQL with bcrypt password hashing
+ */
+export async function registerCandidatePublicApi(payload) {
+  const res = await fetch('/api/auth/register-candidate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) {
+    const err = new Error(data.error || `Failed to register candidate account (HTTP ${res.status})`);
+    err.code = data.code;
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}

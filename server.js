@@ -43,6 +43,8 @@ import { registerVolunteerDashboardRoutes } from './src/server/volunteerDashboar
 import { syncAuthoritativeVolunteer } from './src/server/volunteerHierarchyAuthority.js';
 import { BackgroundJobManager } from './src/server/backgroundJobs.js';
 import { suspendCandidateCascade, reactivateCandidateCascade } from './src/server/candidateSuspensionService.js';
+import { fetchAuthoritativeGeographyMapping, buildGeographyIndex, resolveAndValidateGeography } from './src/server/masterGeographyReconciliationService.js';
+import { CANONICAL_VOTER_FIELDS, matchHeaderToCanonical, buildAutoColumnMap, extractCanonicalValue, normalizeRelationType } from './src/utils/canonicalVoterSchema.js';
 
 // Hybrid Safe __dirname & __filename resolution (supports both ESM and CJS bundling via esbuild --format=cjs)
 const getModuleDirname = (importMetaUrl) => {
@@ -7341,6 +7343,13 @@ Respond strictly in JSON matching:
       epic_No: r.epic_no || r.epic_card_no || '',
       epic_no: r.epic_no || r.epic_card_no || '',
       epic_card_no: r.epic_card_no || r.epic_no || '',
+      house_no: r.house_no || '',
+      relative_name: r.relative_name || '',
+      relation_type: r.relation_type || r.relationship_type || '',
+      relationship_type: r.relationship_type || r.relation_type || '',
+      father_name: r.relative_name || '',
+      guardian_name: r.relative_name || '',
+      relationship: r.relation_type || r.relationship_type || '',
       age: r.age !== null && r.age !== undefined ? parseInt(r.age, 10) : null,
       gender: r.gender || '',
       phone: r.phone || r.mobile || '',
@@ -7990,28 +7999,49 @@ Respond strictly in JSON matching:
           });
         }
       }
-      const voterCode = v.id || `VTR-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const voterCode = v.id || v.voter_code || `VTR-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
       const epicNo = (v.epic_No || v.epic_no || '').trim().toUpperCase();
-      const epicCardNo = (v.epic_card_no || '').trim().toUpperCase();
-      const name = (v.name || 'Unnamed Voter').trim();
-      const age = parseInt(v.age, 10) || 18;
-      const gender = v.gender || 'Male';
+      const epicCardNo = (v.epic_card_no || v.epic_no || '').trim().toUpperCase();
+      const name = (v.name || '').trim();
+      const houseNo = (v.house_no || '').trim();
+      const relativeName = (v.relative_name || v.father_name || v.husband_name || v.guardian_name || '').trim();
+      const relationType = (v.relation_type || v.relationship_type || v.relationship || 'Father').trim();
+      const relationshipType = relationType;
+
+      if (!name) {
+        return res.status(400).json({ success: false, error: "Mandatory field missing: 'Constituent Full Name' cannot be empty." });
+      }
+      if (!epicNo) {
+        return res.status(400).json({ success: false, error: "Mandatory field missing: 'EPIC / Voter ID No' cannot be empty." });
+      }
+      if (!houseNo) {
+        return res.status(400).json({ success: false, error: "Mandatory field missing: 'House / Door / Flat No' cannot be empty." });
+      }
+      if (!relativeName) {
+        return res.status(400).json({ success: false, error: "Mandatory field missing: 'Father / Husband / Guardian Name' cannot be empty." });
+      }
+      if (!relationType) {
+        return res.status(400).json({ success: false, error: "Mandatory field missing: 'Relationship' cannot be empty." });
+      }
+
+      const age = v.age !== undefined && v.age !== null && v.age !== '' ? parseInt(v.age, 10) : null;
+      const gender = (v.gender || 'Male').trim();
       const phone = (v.phone || '').trim();
       const email = (v.email || '').trim().toLowerCase();
-      const state = (v.state || 'Uttar Pradesh').trim();
-      const constituencyName = (v.constituency_name || 'Varanasi').trim();
-      const parliamentaryConstituency = (v.parliamentary_constituency || 'Varanasi Lok Sabha (PC-77)').trim();
-      const assemblyName = (v.assembly_name || 'Varanasi Cantt Assembly (AC-388)').trim();
-      const ward = (v.ward || 'Ward #14 Dashaswamedh').trim();
-      const boothId = (v.booth_id || 'Booth #42 - Govt Inter College').trim();
-      const boothNumber = parseInt(v.booth_number, 10) || parseInt((boothId.match(/\d+/) || [42])[0], 10) || 42;
-      const locality = (v.locality || '').trim();
-      const pincode = (v.pincode || '221001').trim();
-      const casteTag = (v.caste_community_tag || 'General / Resident').trim();
+      const state = (v.state || v.state_name || '').trim();
+      const constituencyName = (v.constituency_name || v.parliamentary_constituency || '').trim();
+      const parliamentaryConstituency = (v.parliamentary_constituency || constituencyName || '').trim();
+      const assemblyName = (v.assembly_name || v.ac_name || '').trim();
+      const ward = (v.ward || v.ward_name || '').trim();
+      const boothId = (v.booth_id || v.booth_name || '').trim();
+      const boothNumber = v.booth_number !== undefined && v.booth_number !== null && v.booth_number !== '' ? parseInt(v.booth_number, 10) : null;
+      const locality = (v.locality || v.address || '').trim();
+      const pincode = (v.pincode || '').trim();
+      const casteTag = (v.caste_community_tag || '').trim();
       const statusTag = v.status_tag || v.support_likelihood || 'Undecided';
       const supportLikelihood = v.support_likelihood || statusTag;
       const voterStatus = v.voter_status || 'Active';
-      const keyInterests = JSON.stringify(Array.isArray(v.key_interests) ? v.key_interests : ['🧵 Handloom & Small Business']);
+      const keyInterests = JSON.stringify(Array.isArray(v.key_interests) ? v.key_interests : []);
       const lastContactedDate = v.last_contacted_date || new Date().toISOString().slice(0, 10);
       const keyDemands = (v.key_demands || '').trim();
 
@@ -8030,32 +8060,37 @@ Respond strictly in JSON matching:
             name = $1,
             epic_no = $2,
             epic_card_no = $3,
-            age = $4,
-            gender = $5,
-            phone = $6,
-            email = $7,
-            state = $8,
-            constituency_name = $9,
-            parliamentary_constituency = $10,
-            assembly_name = $11,
-            ward = $12,
-            booth_id = $13,
-            booth_number = $14,
-            locality = $15,
-            pincode = $16,
-            caste_community_tag = $17,
-            status_tag = $18,
-            support_likelihood = $19,
-            voter_status = $20,
-            key_interests = $21::jsonb,
-            last_contacted_date = $22,
-            key_demands = $23,
+            house_no = $4,
+            relative_name = $5,
+            relation_type = $6,
+            relationship_type = $7,
+            age = $8,
+            gender = $9,
+            phone = $10,
+            email = $11,
+            state = $12,
+            constituency_name = $13,
+            parliamentary_constituency = $14,
+            assembly_name = $15,
+            ward = $16,
+            booth_id = $17,
+            booth_number = $18,
+            locality = $19,
+            pincode = $20,
+            caste_community_tag = $21,
+            status_tag = $22,
+            support_likelihood = $23,
+            voter_status = $24,
+            key_interests = $25::jsonb,
+            last_contacted_date = $26,
+            key_demands = $27,
             updated_at = CURRENT_TIMESTAMP
-          WHERE id = $24
+          WHERE id = $28
           RETURNING *;
         `;
         const updated = await pool.query(updateQuery, [
-          name, epicNo, epicCardNo, age, gender, phone, email, state,
+          name, epicNo, epicCardNo, houseNo, relativeName, relationType, relationshipType,
+          age, gender, phone, email, state,
           constituencyName, parliamentaryConstituency, assemblyName, ward, boothId,
           boothNumber, locality, pincode, casteTag, statusTag, supportLikelihood,
           voterStatus, keyInterests, lastContactedDate, keyDemands, existingRes.rows[0].id
@@ -8066,23 +8101,23 @@ Respond strictly in JSON matching:
         // INSERT
         const insertQuery = `
           INSERT INTO voters (
-            voter_code, name, epic_no, epic_card_no, age, gender, phone, email,
-            state, constituency_name, parliamentary_constituency, assembly_name, ward,
+            voter_code, name, epic_no, epic_card_no, house_no, relative_name, relation_type, relationship_type,
+            age, gender, phone, email, state, constituency_name, parliamentary_constituency, assembly_name, ward,
             booth_id, booth_number, locality, pincode, caste_community_tag,
             status_tag, support_status, support_likelihood, voter_status, key_interests,
             last_contacted_date, key_demands, created_at, updated_at
           ) VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8,
-            $9, $10, $11, $12, $13,
-            $14, $15, $16, $17, $18,
-            $19, $20, $21, $22, $23::jsonb,
-            $24, $25, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+            $9, $10, $11, $12, $13, $14, $15, $16, $17,
+            $18, $19, $20, $21, $22,
+            $23, $24, $25, $26, $27::jsonb,
+            $28, $29, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
           )
           RETURNING *;
         `;
         const inserted = await pool.query(insertQuery, [
-          voterCode, name, epicNo, epicCardNo, age, gender, phone, email,
-          state, constituencyName, parliamentaryConstituency, assemblyName, ward,
+          voterCode, name, epicNo, epicCardNo, houseNo, relativeName, relationType, relationshipType,
+          age, gender, phone, email, state, constituencyName, parliamentaryConstituency, assemblyName, ward,
           boothId, boothNumber, locality, pincode, casteTag,
           statusTag, statusTag, supportLikelihood, voterStatus, keyInterests,
           lastContactedDate, keyDemands
@@ -8137,29 +8172,38 @@ Respond strictly in JSON matching:
           name = COALESCE($1, name),
           epic_no = COALESCE($2, epic_no),
           epic_card_no = COALESCE($3, epic_card_no),
-          age = COALESCE($4, age),
-          gender = COALESCE($5, gender),
-          phone = COALESCE($6, phone),
-          email = COALESCE($7, email),
-          constituency_name = COALESCE($8, constituency_name),
-          assembly_name = COALESCE($9, assembly_name),
-          ward = COALESCE($10, ward),
-          booth_id = COALESCE($11, booth_id),
-          caste_community_tag = COALESCE($12, caste_community_tag),
-          status_tag = COALESCE($13, status_tag),
-          support_likelihood = COALESCE($13, support_likelihood),
-          voter_status = COALESCE($14, voter_status),
-          last_contacted_date = COALESCE($15, last_contacted_date),
-          key_demands = COALESCE($16, key_demands),
+          house_no = COALESCE($4, house_no),
+          relative_name = COALESCE($5, relative_name),
+          relation_type = COALESCE($6, relation_type),
+          relationship_type = COALESCE($7, relationship_type),
+          age = COALESCE($8, age),
+          gender = COALESCE($9, gender),
+          phone = COALESCE($10, phone),
+          email = COALESCE($11, email),
+          constituency_name = COALESCE($12, constituency_name),
+          assembly_name = COALESCE($13, assembly_name),
+          ward = COALESCE($14, ward),
+          booth_id = COALESCE($15, booth_id),
+          caste_community_tag = COALESCE($16, caste_community_tag),
+          status_tag = COALESCE($17, status_tag),
+          support_likelihood = COALESCE($17, support_likelihood),
+          voter_status = COALESCE($18, voter_status),
+          last_contacted_date = COALESCE($19, last_contacted_date),
+          key_demands = COALESCE($20, key_demands),
           updated_at = CURRENT_TIMESTAMP
-        WHERE voter_code = $17 OR epic_no = $17 OR CAST(id AS TEXT) = $17
+        WHERE voter_code = $21 OR epic_no = $21 OR CAST(id AS TEXT) = $21
         RETURNING *;
       `;
 
+      const relType = v.relation_type || v.relationship_type || v.relationship || null;
       const values = [
         v.name ? v.name.trim() : null,
         v.epic_No || v.epic_no ? (v.epic_No || v.epic_no).trim().toUpperCase() : null,
         v.epic_card_no ? v.epic_card_no.trim().toUpperCase() : null,
+        v.house_no ? v.house_no.trim() : null,
+        v.relative_name || v.father_name || v.husband_name || v.guardian_name ? (v.relative_name || v.father_name || v.husband_name || v.guardian_name).trim() : null,
+        relType ? relType.trim() : null,
+        relType ? relType.trim() : null,
         v.age ? parseInt(v.age, 10) : null,
         v.gender || null,
         v.phone ? v.phone.trim() : null,
@@ -8229,17 +8273,349 @@ Respond strictly in JSON matching:
     }
   });
 
-  // POST /api/voters/bulk - Bulk import voters from CSV/Excel into Neon PostgreSQL
-  app.post('/api/voters/bulk', requireAuth, async (req, res) => {
+  // POST /api/voters/dry-run - Mandatory Pre-Commit Dry-Run Validation against Electoral Data Hub
+  app.post('/api/voters/dry-run', requireAuth, async (req, res) => {
     try {
       const user = req.user;
       const isSuper = isSuperAdmin(user);
 
-      // Strict capability check: Candidates, Campaign Managers, and Volunteers are strictly prohibited from bulk uploading voters
       if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager' || user.role === 'volunteer' || user.role !== 'admin')) {
         return res.status(403).json({
           success: false,
-          error: 'Forbidden: Bulk upload of voters is strictly prohibited for Candidates, Campaign Managers, and Volunteers. Bulk voter import is restricted to Super Admin.',
+          error: 'Forbidden: Voter dry-run validation is restricted to Super Admin.',
+          code: 'FORBIDDEN_CAPABILITY_ACCESS'
+        });
+      }
+
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      const rawRows = req.body.rawRows || req.body.voters || [];
+      const userColumnMap = req.body.columnMap || {};
+
+      if (!Array.isArray(rawRows) || rawRows.length === 0) {
+        return res.status(400).json({ success: false, error: 'No data rows provided for dry-run validation.' });
+      }
+
+      // 1. Inspect source headers
+      const sampleRow = rawRows[0] || {};
+      const sourceHeaders = Object.keys(sampleRow);
+      const autoMap = buildAutoColumnMap(sourceHeaders);
+      const effectiveColumnMap = { ...autoMap, ...userColumnMap };
+
+      // Check unmapped columns
+      const mappedHeaders = new Set(Object.values(effectiveColumnMap));
+      const unmappedColumns = sourceHeaders.filter(h => !mappedHeaders.has(h));
+
+      // 2. Check the 3 required fields mapping status
+      const houseNoCol = effectiveColumnMap['house_no'] || null;
+      const relativeNameCol = effectiveColumnMap['relative_name'] || null;
+      const relationTypeCol = effectiveColumnMap['relation_type'] || null;
+
+      const requiredFieldsStatus = {
+        house_no: {
+          label: 'House / Door / Flat No',
+          mapped: Boolean(houseNoCol),
+          sourceColumn: houseNoCol,
+          required: true
+        },
+        relative_name: {
+          label: 'Father / Husband / Guardian Name',
+          mapped: Boolean(relativeNameCol),
+          sourceColumn: relativeNameCol,
+          required: true
+        },
+        relation_type: {
+          label: 'Relationship',
+          mapped: Boolean(relationTypeCol),
+          sourceColumn: relationTypeCol,
+          required: true
+        }
+      };
+
+      // 3. Load authoritative Master Geography Index
+      const geoMapping = await fetchAuthoritativeGeographyMapping(pool);
+      const geoIndex = buildGeographyIndex(geoMapping);
+
+      // 4. Batch query existing EPICs in PostgreSQL for duplicate / update detection
+      const extractedEpics = [];
+      rawRows.forEach(row => {
+        const ep = (extractCanonicalValue(row, 'epic_no', effectiveColumnMap) || '').trim().toUpperCase();
+        if (ep) extractedEpics.push(ep);
+      });
+
+      let existingDbEpics = new Set();
+      if (extractedEpics.length > 0) {
+        const dbRes = await pool.query('SELECT UPPER(epic_no) as epic_no FROM voters WHERE UPPER(epic_no) = ANY($1)', [extractedEpics]);
+        existingDbEpics = new Set(dbRes.rows.map(r => r.epic_no));
+      }
+
+      // 5. Row-by-row comprehensive validation
+      const seenBatchEpics = new Map(); // epic -> first rowNum
+      const rowIssues = [];
+      const validatedVoters = [];
+      let blockingErrorCount = 0;
+      let warningCount = 0;
+      let validRowCount = 0;
+      let invalidRowCount = 0;
+      let insertCount = 0;
+      let updateCount = 0;
+
+      for (let i = 0; i < rawRows.length; i++) {
+        const row = rawRows[i];
+        const rowNum = i + 2; // Row 1 is header in spreadsheet
+        const rowErrors = [];
+        const rowWarnings = [];
+
+        // Extract canonical fields
+        const epic = (extractCanonicalValue(row, 'epic_no', effectiveColumnMap) || '').trim().toUpperCase();
+        const name = (extractCanonicalValue(row, 'name', effectiveColumnMap) || '').trim();
+        const houseNo = (extractCanonicalValue(row, 'house_no', effectiveColumnMap) || '').trim();
+        const relativeName = (extractCanonicalValue(row, 'relative_name', effectiveColumnMap) || '').trim();
+        const rawRelation = extractCanonicalValue(row, 'relation_type', effectiveColumnMap);
+        const relationType = rawRelation ? normalizeRelationType(rawRelation) : '';
+
+        const rawAge = extractCanonicalValue(row, 'age', effectiveColumnMap);
+        const age = rawAge ? parseInt(rawAge, 10) : null;
+        const gender = (extractCanonicalValue(row, 'gender', effectiveColumnMap) || 'Male').trim();
+        const phone = (extractCanonicalValue(row, 'phone', effectiveColumnMap) || '').trim();
+        const email = (extractCanonicalValue(row, 'email', effectiveColumnMap) || '').trim().toLowerCase();
+
+        // Geography fields
+        const stateName = (extractCanonicalValue(row, 'state', effectiveColumnMap) || '').trim();
+        const distName = (extractCanonicalValue(row, 'district_name', effectiveColumnMap) || '').trim();
+        const pcName = (extractCanonicalValue(row, 'parliamentary_constituency', effectiveColumnMap) || '').trim();
+        const acName = (extractCanonicalValue(row, 'assembly_name', effectiveColumnMap) || '').trim();
+        const wardName = (extractCanonicalValue(row, 'ward', effectiveColumnMap) || '').trim();
+        const rawBoothNum = extractCanonicalValue(row, 'booth_number', effectiveColumnMap);
+        const boothNum = rawBoothNum ? parseInt(rawBoothNum, 10) : null;
+        const boothName = (extractCanonicalValue(row, 'booth_id', effectiveColumnMap) || '').trim();
+
+        const locality = (extractCanonicalValue(row, 'locality', effectiveColumnMap) || '').trim();
+        const pincode = (extractCanonicalValue(row, 'pincode', effectiveColumnMap) || '').trim();
+        const statusTag = (extractCanonicalValue(row, 'status_tag', effectiveColumnMap) || 'Undecided').trim();
+        const casteTag = (extractCanonicalValue(row, 'caste_community_tag', effectiveColumnMap) || '').trim();
+        const rawInterests = extractCanonicalValue(row, 'key_interests', effectiveColumnMap);
+        const interests = rawInterests ? (Array.isArray(rawInterests) ? rawInterests : rawInterests.split(/[,|;]/).map(s => s.trim()).filter(Boolean)) : [];
+        const demands = (extractCanonicalValue(row, 'key_demands', effectiveColumnMap) || '').trim();
+
+        // Check required fields
+        if (!epic) {
+          rowErrors.push({
+            field: 'epic_no',
+            label: 'EPIC / Voter ID No',
+            suppliedValue: '',
+            expected: 'Valid ECI EPIC identifier',
+            message: 'EPIC / Voter ID No is required.',
+            actionableCorrection: 'Provide the official ECI voter registration number.'
+          });
+        }
+        if (!name) {
+          rowErrors.push({
+            field: 'name',
+            label: 'Constituent Full Name',
+            suppliedValue: '',
+            expected: 'At least 2 characters alphabetic name',
+            message: 'Constituent Full Name is required.',
+            actionableCorrection: 'Enter the elector full legal name.'
+          });
+        }
+        if (!houseNo) {
+          rowErrors.push({
+            field: 'house_no',
+            label: 'House / Door / Flat No',
+            suppliedValue: '',
+            expected: 'Residence door or house number',
+            message: "Required field 'house_no' is missing.",
+            actionableCorrection: 'Provide the house number from the official voter roll.'
+          });
+        }
+        if (!relativeName) {
+          rowErrors.push({
+            field: 'relative_name',
+            label: 'Father / Husband / Guardian Name',
+            suppliedValue: '',
+            expected: 'Name of father, husband, mother, or guardian',
+            message: "Required field 'father / husband / guardian_name' is missing.",
+            actionableCorrection: 'Provide the relative or guardian name listed on the electoral record.'
+          });
+        }
+        if (!relationType) {
+          rowErrors.push({
+            field: 'relation_type',
+            label: 'Relationship',
+            suppliedValue: rawRelation || '',
+            expected: 'Father | Husband | Mother | Guardian | Other',
+            message: "Required field 'relationship' is missing or unrecognized.",
+            actionableCorrection: 'Specify relationship type (Father, Husband, Mother, Guardian, or Other).'
+          });
+        }
+
+        // Check in-batch duplicate EPIC
+        if (epic) {
+          if (seenBatchEpics.has(epic)) {
+            const prevRow = seenBatchEpics.get(epic);
+            rowErrors.push({
+              field: 'epic_no',
+              label: 'EPIC / Voter ID No',
+              suppliedValue: epic,
+              expected: 'Unique EPIC number per elector',
+              message: `Duplicate EPIC '${epic}' within uploaded spreadsheet (first seen on Row ${prevRow}).`,
+              actionableCorrection: 'Each elector record in the file must have a distinct EPIC number.'
+            });
+          } else {
+            seenBatchEpics.set(epic, rowNum);
+          }
+        }
+
+        // Check in-database duplicate EPIC
+        let isDbUpdate = false;
+        if (epic && existingDbEpics.has(epic)) {
+          isDbUpdate = true;
+          rowWarnings.push({
+            field: 'epic_no',
+            label: 'EPIC / Voter ID No',
+            suppliedValue: epic,
+            expected: 'New voter record',
+            message: `EPIC '${epic}' already exists in PostgreSQL database. Record will be updated upon commit.`,
+            actionableCorrection: 'Safe commit will update existing constituent record rather than creating a duplicate.'
+          });
+        }
+
+        // Validate complete Electoral Hierarchy: India -> State -> District -> PC -> AC -> Ward -> Booth
+        const geoRecord = {
+          state_name: stateName,
+          district_name: distName,
+          pc_name: pcName,
+          ac_name: acName,
+          ward_name: wardName,
+          booth_number: boothNum,
+          booth_name: boothName
+        };
+
+        const hasAnyGeo = Boolean(stateName || distName || pcName || acName || wardName || boothNum || boothName);
+        let geoResolution = null;
+
+        if (hasAnyGeo) {
+          geoResolution = resolveAndValidateGeography(geoRecord, geoIndex, { isVoterImport: true });
+          if (!geoResolution.isValid) {
+            rowErrors.push({
+              field: 'electoral_hierarchy',
+              label: 'Electoral Geography Hierarchy',
+              suppliedValue: `State: "${stateName}", District: "${distName}", PC: "${pcName}", AC: "${acName}", Ward: "${wardName}", Booth: "${boothNum || boothName}"`,
+              expected: 'Valid parent-child hierarchy in Electoral Data Hub',
+              message: geoResolution.error || 'Invalid electoral geography hierarchy.',
+              actionableCorrection: 'Verify state, district, constituency, assembly, ward, and booth assignments in Electoral Data Hub.'
+            });
+          }
+        }
+
+        const isRowValid = rowErrors.length === 0;
+        if (isRowValid) {
+          validRowCount++;
+          if (isDbUpdate) updateCount++;
+          else insertCount++;
+
+          validatedVoters.push({
+            __is_canonical_validated: true,
+            row_number: rowNum,
+            epic_no: epic,
+            name,
+            house_no: houseNo,
+            relative_name: relativeName,
+            relation_type: relationType,
+            relationship_type: relationType,
+            age,
+            gender,
+            phone,
+            email,
+            state: geoResolution?.canonical?.state_name || stateName,
+            state_id: geoResolution?.canonical?.state_id || null,
+            district_name: geoResolution?.canonical?.district_name || distName,
+            district_id: geoResolution?.canonical?.district_id || null,
+            parliamentary_constituency: geoResolution?.canonical?.pc_name || pcName,
+            pc_id: geoResolution?.canonical?.pc_id || null,
+            assembly_name: geoResolution?.canonical?.ac_name || acName,
+            ac_id: geoResolution?.canonical?.ac_id || null,
+            ward: geoResolution?.canonical?.ward_name || wardName,
+            ward_id: geoResolution?.canonical?.ward_id || null,
+            booth_number: geoResolution?.canonical?.booth_number || boothNum,
+            booth_id: geoResolution?.canonical?.booth_name || boothName,
+            booth_canonical_id: geoResolution?.canonical?.booth_id || null,
+            locality,
+            pincode,
+            status_tag: statusTag,
+            caste_community_tag: casteTag,
+            key_interests: interests,
+            key_demands: demands,
+            is_update: isDbUpdate
+          });
+        } else {
+          invalidRowCount++;
+          blockingErrorCount += rowErrors.length;
+        }
+
+        if (rowWarnings.length > 0) {
+          warningCount += rowWarnings.length;
+        }
+
+        if (rowErrors.length > 0 || rowWarnings.length > 0) {
+          rowIssues.push({
+            rowNumber: rowNum,
+            epic: epic || '(Missing)',
+            name: name || '(Missing)',
+            errors: rowErrors,
+            warnings: rowWarnings,
+            hasBlockingError: rowErrors.length > 0
+          });
+        }
+      }
+
+      // Check unmapped columns warnings
+      const unmappedWarnings = unmappedColumns.map(col => ({
+        column: col,
+        message: `Column "${col}" was not mapped to any canonical voter field. It will not be stored in PostgreSQL.`,
+        severity: 'warning'
+      }));
+
+      const canCommit = blockingErrorCount === 0 && invalidRowCount === 0;
+
+      return res.json({
+        success: true,
+        canCommit,
+        summary: {
+          totalRows: rawRows.length,
+          validRows: validRowCount,
+          invalidRows: invalidRowCount,
+          insertCount,
+          updateCount,
+          blockingErrorCount,
+          warningCount: warningCount + unmappedColumns.length,
+          unmappedColumnCount: unmappedColumns.length
+        },
+        requiredFieldsStatus,
+        unmappedColumns,
+        unmappedWarnings,
+        rowIssues: rowIssues.slice(0, 200), // Limit payload size
+        validatedVoters: canCommit ? validatedVoters : []
+      });
+    } catch (err) {
+      console.error('[Voters Dry-Run Error]:', err);
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/voters/bulk - Bulk commit voters with atomic transaction and pre-commit revalidation
+  app.post('/api/voters/bulk', requireAuth, async (req, res) => {
+    let client = null;
+    try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
+      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager' || user.role === 'volunteer' || user.role !== 'admin')) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Bulk upload of voters is restricted to Super Admin.',
           code: 'FORBIDDEN_CAPABILITY_ACCESS'
         });
       }
@@ -8252,41 +8628,108 @@ Respond strictly in JSON matching:
         return res.status(400).json({ success: false, error: 'Invalid or empty voters array.' });
       }
 
+      // 1. Server-side Pre-Commit Revalidation
+      const geoMapping = await fetchAuthoritativeGeographyMapping(pool);
+      const geoIndex = buildGeographyIndex(geoMapping);
+
+      const validatedVoters = [];
+      const validationErrors = [];
+
+      for (let i = 0; i < voters.length; i++) {
+        const v = voters[i];
+        const rowNum = v.row_number || (i + 1);
+        const epicNo = (v.epic_no || v.epic_No || '').trim().toUpperCase();
+        const name = (v.name || '').trim();
+        const houseNo = (v.house_no || '').trim();
+        const relativeName = (v.relative_name || v.father_name || v.husband_name || v.guardian_name || '').trim();
+        const relationType = (v.relation_type || v.relationship_type || v.relationship || 'Father').trim();
+
+        if (!epicNo) validationErrors.push(`Row ${rowNum}: EPIC / Voter ID number is required.`);
+        if (!name) validationErrors.push(`Row ${rowNum}: Constituent full name is required.`);
+        if (!houseNo) validationErrors.push(`Row ${rowNum}: House / Door / Flat No is required.`);
+        if (!relativeName) validationErrors.push(`Row ${rowNum}: Relative name is required.`);
+        if (!relationType) validationErrors.push(`Row ${rowNum}: Relationship type is required.`);
+
+        // Geography validation
+        const hasGeo = Boolean(v.state || v.state_name || v.district_name || v.parliamentary_constituency || v.pc_name || v.assembly_name || v.ac_name || v.ward || v.ward_name || v.booth_number || v.booth_id);
+        if (hasGeo) {
+          const geoRes = resolveAndValidateGeography({
+            state_name: v.state || v.state_name || '',
+            district_name: v.district_name || '',
+            pc_name: v.parliamentary_constituency || v.pc_name || '',
+            ac_name: v.assembly_name || v.ac_name || '',
+            ward_name: v.ward || v.ward_name || '',
+            booth_number: v.booth_number ? parseInt(v.booth_number, 10) : null,
+            booth_name: v.booth_id || v.booth_name || ''
+          }, geoIndex, { isVoterImport: true });
+          if (!geoRes.isValid) {
+            validationErrors.push(`Row ${rowNum}: Geography mismatch - ${geoRes.error}`);
+          }
+        }
+
+        validatedVoters.push({
+          ...v,
+          epic_no: epicNo,
+          name,
+          house_no: houseNo,
+          relative_name: relativeName,
+          relation_type: relationType,
+          relationship_type: relationType
+        });
+      }
+
+      if (validationErrors.length > 0) {
+        return res.status(400).json({
+          success: false,
+          error: `Commit blocked: ${validationErrors.length} validation error(s) detected. Run dry-run to inspect and resolve all issues.`,
+          details: validationErrors.slice(0, 10)
+        });
+      }
+
+      // 2. Safe ACID Transactional Execution
+      client = await pool.connect();
+      await client.query('BEGIN;');
+
       let insertedCount = 0;
       let updatedCount = 0;
 
       const chunkSize = 50;
-      for (let i = 0; i < voters.length; i += chunkSize) {
-        const chunk = voters.slice(i, i + chunkSize);
+      for (let i = 0; i < validatedVoters.length; i += chunkSize) {
+        const chunk = validatedVoters.slice(i, i + chunkSize);
         const valueTuples = [];
         const queryParams = [];
         let paramIdx = 1;
 
         for (let cIdx = 0; cIdx < chunk.length; cIdx++) {
           const v = chunk[cIdx];
+          console.log('DEBUG V:', { house_no: v.house_no, relative_name: v.relative_name, relation_type: v.relation_type });
           const idx = i + cIdx;
-          const voterCode = v.id || `VTR-${Date.now()}-${idx}`;
-          const epicNo = (v.epic_No || v.epic_no || `UP/54/218/${100000 + idx}`).trim().toUpperCase();
-          const epicCardNo = (v.epic_card_no || `CARD-${epicNo.slice(-6)}`).trim().toUpperCase();
-          const name = (v.name || 'Unnamed Voter').trim();
-          const age = parseInt(v.age, 10) || 30;
+          const voterCode = v.voter_code || v.id || `VTR-${Date.now()}-${idx}`;
+          const epicNo = v.epic_no;
+          const epicCardNo = (v.epic_card_no || v.epic_no).trim().toUpperCase();
+          const name = v.name;
+          const houseNo = v.house_no;
+          const relativeName = v.relative_name;
+          const relationType = v.relation_type;
+          const relationshipType = v.relationship_type;
+          const age = v.age ? parseInt(v.age, 10) : null;
           const gender = v.gender || 'Male';
           const phone = (v.phone || '').trim();
           const email = (v.email || '').trim().toLowerCase();
-          const state = (v.state || 'Uttar Pradesh').trim();
-          const constituencyName = (v.constituency_name || 'Varanasi').trim();
-          const parliamentaryConstituency = (v.parliamentary_constituency || `${constituencyName} Lok Sabha`).trim();
-          const assemblyName = (v.assembly_name || `${constituencyName} Assembly`).trim();
-          const ward = (v.ward || 'Ward #1').trim();
-          const boothId = (v.booth_id || 'Booth #1').trim();
-          const boothNumber = parseInt(v.booth_number, 10) || parseInt((boothId.match(/\d+/) || [1])[0], 10) || 1;
-          const locality = (v.locality || '').trim();
-          const pincode = (v.pincode || '221001').trim();
-          const casteTag = (v.caste_community_tag || 'General / Resident').trim();
+          const state = (v.state || v.state_name || '').trim();
+          const constituencyName = (v.constituency_name || v.parliamentary_constituency || v.pc_name || '').trim();
+          const parliamentaryConstituency = (v.parliamentary_constituency || constituencyName).trim();
+          const assemblyName = (v.assembly_name || v.ac_name || '').trim();
+          const ward = (v.ward || v.ward_name || '').trim();
+          const boothId = (v.booth_id || v.booth_name || '').trim();
+          const boothNumber = v.booth_number !== undefined && v.booth_number !== null ? parseInt(v.booth_number, 10) : null;
+          const locality = (v.locality || v.address || '').trim();
+          const pincode = (v.pincode || '').trim();
+          const casteTag = (v.caste_community_tag || '').trim();
           const statusTag = v.status_tag || v.support_likelihood || 'Undecided';
           const supportLikelihood = v.support_likelihood || statusTag;
           const voterStatus = v.voter_status || 'Active';
-          const keyInterests = JSON.stringify(Array.isArray(v.key_interests) ? v.key_interests : ['🧵 Handloom & Small Business']);
+          const keyInterests = JSON.stringify(Array.isArray(v.key_interests) ? v.key_interests : []);
           const lastContactedDate = v.last_contacted_date || new Date().toISOString().slice(0, 10);
           const keyDemands = (v.key_demands || '').trim();
 
@@ -8295,22 +8738,25 @@ Respond strictly in JSON matching:
             $${paramIdx+5}, $${paramIdx+6}, $${paramIdx+7}, $${paramIdx+8}, $${paramIdx+9},
             $${paramIdx+10}, $${paramIdx+11}, $${paramIdx+12}, $${paramIdx+13}, $${paramIdx+14},
             $${paramIdx+15}, $${paramIdx+16}, $${paramIdx+17}, $${paramIdx+18}, $${paramIdx+19},
-            $${paramIdx+20}, $${paramIdx+21}::jsonb, $${paramIdx+22}, $${paramIdx+23},
+            $${paramIdx+20}, $${paramIdx+21}, $${paramIdx+22}, $${paramIdx+23}, $${paramIdx+24},
+            $${paramIdx+25}::jsonb, $${paramIdx+26}, $${paramIdx+27},
             CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
           )`);
 
           queryParams.push(
-            voterCode, name, epicNo, epicCardNo, age, gender, phone, email,
+            voterCode, name, epicNo, epicCardNo, houseNo, relativeName, relationType, relationshipType,
+            age, gender, phone, email,
             state, constituencyName, parliamentaryConstituency, assemblyName, ward,
             boothId, boothNumber, locality, pincode, casteTag, statusTag,
             supportLikelihood, voterStatus, keyInterests, lastContactedDate, keyDemands
           );
-          paramIdx += 24;
+          paramIdx += 28;
         }
 
         const batchSql = `
           INSERT INTO voters (
-            voter_code, name, epic_no, epic_card_no, age, gender, phone, email,
+            voter_code, name, epic_no, epic_card_no, house_no, relative_name, relation_type, relationship_type,
+            age, gender, phone, email,
             state, constituency_name, parliamentary_constituency, assembly_name, ward,
             booth_id, booth_number, locality, pincode, caste_community_tag,
             status_tag, support_likelihood, voter_status, key_interests,
@@ -8320,6 +8766,10 @@ Respond strictly in JSON matching:
           ON CONFLICT (epic_no) DO UPDATE SET
             name = EXCLUDED.name,
             epic_card_no = EXCLUDED.epic_card_no,
+            house_no = EXCLUDED.house_no,
+            relative_name = EXCLUDED.relative_name,
+            relation_type = EXCLUDED.relation_type,
+            relationship_type = EXCLUDED.relationship_type,
             age = EXCLUDED.age,
             gender = EXCLUDED.gender,
             phone = EXCLUDED.phone,
@@ -8344,32 +8794,35 @@ Respond strictly in JSON matching:
           RETURNING id, (xmax = 0) AS is_inserted;
         `;
 
-        try {
-          const bRes = await pool.query(batchSql, queryParams);
-          if (bRes && Array.isArray(bRes.rows)) {
-            for (const r of bRes.rows) {
-              if (r.is_inserted || r.is_inserted === 'true' || r.is_inserted === true) {
-                insertedCount++;
-              } else {
-                updatedCount++;
-              }
+        const bRes = await client.query(batchSql, queryParams);
+        if (bRes && Array.isArray(bRes.rows)) {
+          for (const r of bRes.rows) {
+            if (r.is_inserted || r.is_inserted === 'true' || r.is_inserted === true) {
+              insertedCount++;
+            } else {
+              updatedCount++;
             }
           }
-        } catch (bErr) {
-          console.warn('[Server Bulk Voters Batch Warning]', bErr.message);
         }
       }
 
+      await client.query('COMMIT;');
+
       return res.json({
         success: true,
-        message: `Bulk import processed: ${insertedCount} new voters registered, ${updatedCount} existing records updated in PostgreSQL.`,
+        message: `Transactional bulk commit successful: ${insertedCount} new voters registered, ${updatedCount} existing records updated in PostgreSQL.`,
         insertedCount,
         updatedCount,
-        totalProcessed: voters.length
+        totalProcessed: validatedVoters.length
       });
     } catch (err) {
-      console.error('Bulk voters save error:', err);
+      if (client) {
+        try { await client.query('ROLLBACK;'); } catch (_) {}
+      }
+      console.error('Bulk voters commit error:', err);
       return res.status(500).json({ success: false, error: err.message });
+    } finally {
+      if (client) client.release();
     }
   });
 
@@ -11801,6 +12254,287 @@ Respond strictly in JSON matching:
       return res.json({ success: true, message: `Lead ${id} deleted from Neon PostgreSQL.` });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // PUBLIC CANDIDATE ONBOARDING LEAD API (Unauthenticated, CRM Persistence & Dual SMTP)
+  // --------------------------------------------------------------------------
+  app.post('/api/public/onboarding-lead', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) {
+        return res.status(503).json({
+          success: false,
+          error: 'Database connection currently unavailable. Please try again later.'
+        });
+      }
+
+      const body = req.body || {};
+      const rawName = String(body.name || '').trim();
+      const rawEmail = String(body.email || '').trim().toLowerCase();
+      const rawPhone = String(body.phone || body.whatsapp || '').trim();
+      const electionType = String(body.electionType || 'Vidhan Sabha (Assembly)').trim();
+
+      // 1. Mandatory Input Validation
+      if (!rawName || rawName.length < 2) {
+        return res.status(400).json({
+          success: false,
+          error: 'Candidate Full Name is required (minimum 2 characters).'
+        });
+      }
+
+      const emailPattern = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
+      if (!rawEmail || !emailPattern.test(rawEmail)) {
+        return res.status(400).json({
+          success: false,
+          error: 'A valid email address is required.'
+        });
+      }
+
+      const rawDigits = rawPhone.replace(/[^\d]/g, '');
+      let clean10 = '';
+      if (rawDigits.length === 10 && /^[6-9]/.test(rawDigits)) {
+        clean10 = rawDigits;
+      } else if (rawDigits.length === 12 && rawDigits.startsWith('91') && /^[6-9]/.test(rawDigits.substring(2))) {
+        clean10 = rawDigits.substring(2);
+      } else if (rawDigits.length === 11 && rawDigits.startsWith('0') && /^[6-9]/.test(rawDigits.substring(1))) {
+        clean10 = rawDigits.substring(1);
+      }
+
+      if (!clean10) {
+        return res.status(400).json({
+          success: false,
+          error: 'Please enter a valid 10-digit Indian mobile number.'
+        });
+      }
+      const formattedPhone = `+91 ${clean10.substring(0, 5)} ${clean10.substring(5)}`;
+
+      // 2. Structured Geography & Context Extraction
+      const state = String(body.state || body.stateName || 'Uttar Pradesh').trim();
+      const constituency = String(
+        body.constituency || body.constituencyName || body.assemblyConstituency || body.parliamentaryConstituency || 'Constituency'
+      ).trim();
+      const party = String(body.party || body.partyName || (body.affiliationType === 'independent' ? 'Independent' : 'Independent')).trim();
+      const budgetRange = String(body.budgetRange || '').trim();
+      const volunteerCount = String(body.volunteerCount || '').trim();
+      const mainIssue = String(body.mainIssue || '').trim();
+      const opponent = String(body.opponent || '').trim();
+      const specialNotes = String(body.notes || body.specialNotes || '').trim();
+      const selectedServices = Array.isArray(body.selectedServices) ? body.selectedServices : [];
+      const serviceInterestStr = selectedServices.length > 0
+        ? selectedServices.slice(0, 10).join(', ')
+        : (body.serviceInterest || 'AI Campaign War Room');
+
+      // Uploaded Asset Validation (Metadata only, never raw paths)
+      let cleanUploadedAsset = null;
+      if (body.uploadedAsset && typeof body.uploadedAsset === 'object') {
+        const u = body.uploadedAsset;
+        cleanUploadedAsset = {
+          name: String(u.name || 'document').slice(0, 120),
+          sizeKb: Number(u.sizeKb || 0),
+          type: String(u.type || 'file').slice(0, 50)
+        };
+      }
+
+      // 3. Server-side Idempotency & Deduplication (within 24 hours)
+      const dupCheck = await pool.query(
+        `SELECT id, created_at FROM leads 
+         WHERE LOWER(email) = LOWER($1) AND phone = $2 AND created_at > NOW() - INTERVAL '24 hours' 
+         ORDER BY created_at DESC LIMIT 1;`,
+        [rawEmail, formattedPhone]
+      );
+      if (dupCheck.rows.length > 0) {
+        return res.status(200).json({
+          success: true,
+          leadId: dupCheck.rows[0].id,
+          isDuplicate: true,
+          message: 'We have already received your campaign onboarding submission. Our political strategist will reach out to you shortly.',
+          emailSent: true
+        });
+      }
+
+      // 4. Authoritative PostgreSQL Persistence in leads table
+      const randHex = crypto.randomBytes(4).toString('hex').toUpperCase();
+      const leadId = `LEAD-${Date.now()}-${randHex}`;
+
+      const fullDossierNotes = JSON.stringify({
+        electionType,
+        state,
+        district: body.district || body.districtName || '',
+        pc: body.parliamentaryConstituency || body.parliamentaryConstituencyName || '',
+        ac: body.assemblyConstituency || body.assemblyConstituencyName || '',
+        ward: body.ward || body.wardName || '',
+        party,
+        budgetRange,
+        volunteerCount,
+        socialMediaPresence: body.socialMediaPresence || '',
+        mainIssue,
+        opponent,
+        specialNotes,
+        selectedServices,
+        uploadedAsset: cleanUploadedAsset
+      });
+
+      const messageContent = [
+        mainIssue ? `Main Issue: ${mainIssue}` : '',
+        opponent ? `Opponent: ${opponent}` : '',
+        specialNotes ? `Notes: ${specialNotes}` : ''
+      ].filter(Boolean).join(' | ') || `Candidate onboarding submission for ${constituency} (${party}).`;
+
+      const insertLeadSql = `
+        INSERT INTO leads (
+          id, name, email, phone, source,
+          service_interest, message, status, notes, created_at
+        ) VALUES (
+          $1, $2, $3, $4, 'Candidate Campaign Onboarding',
+          $5, $6, 'New', $7, CURRENT_TIMESTAMP
+        )
+        RETURNING *;
+      `;
+
+      const leadRes = await pool.query(insertLeadSql, [
+        leadId, rawName, rawEmail, formattedPhone,
+        serviceInterestStr.slice(0, 255),
+        messageContent,
+        fullDossierNotes
+      ]);
+
+      const savedLead = leadRes.rows[0];
+
+      // 5. Dual SMTP Notifications (Candidate Confirmation + Campaign HQ Alert)
+      let candidateEmailStatus = 'failed';
+      let hqEmailStatus = 'failed';
+
+      const transporter = createMailTransporter();
+      const fromName = serverCommConfig.email.fromName || 'AI Campaign HQ Command Center';
+      const fromEmail = serverCommConfig.email.fromEmail || serverCommConfig.email.authUser || process.env.SMTP_USER || 'rizsameer007@gmail.com';
+      const hqRecipient = process.env.CRM_NOTIFICATION_EMAIL || process.env.ADMIN_EMAIL || 'rizsameer001@gmail.com';
+
+      // Email 1: Candidate Confirmation
+      try {
+        const candidateSubject = `Campaign Onboarding Received: ${rawName} (${constituency}) - Reference ${leadId}`;
+        const candidateText = `Dear ${rawName},\n\nThank you for submitting your campaign onboarding requirements on voterise.in.\n\nYour Lead Reference ID: ${leadId}\nConstituency: ${constituency}, ${state}\nElection Type: ${electionType}\nAffiliation: ${party}\nServices Requested: ${serviceInterestStr}\n\nOur senior campaign strategist and data team have received your dossier. A comprehensive AI war room blueprint and constituency strategy proposal are being prepared for your campaign.\n\nBest Regards,\nAI Election Campaign Command Center\nhttps://voterise.in`;
+        const candidateHtml = `
+          <div style="font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; padding: 24px; color: #1e293b; max-width: 600px; margin: 0 auto; border-radius: 12px; border: 1px solid #e2e8f0;">
+            <div style="background-color: #1e3a8a; color: white; padding: 18px 20px; border-radius: 8px; margin-bottom: 20px;">
+              <h2 style="margin: 0; font-size: 20px;">AI Election Campaign OS • voterise.in</h2>
+              <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.9;">Candidate Campaign Onboarding Dossier Received</p>
+            </div>
+            <p>Dear <strong>${rawName}</strong>,</p>
+            <p style="font-size: 14px; line-height: 1.6;">Thank you for submitting your campaign requirements to the <strong>AI Election Campaign Command Center</strong>.</p>
+            <div style="background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 16px; margin: 16px 0;">
+              <h4 style="margin: 0 0 10px; color: #1e40af;">Official CRM Lead Reference</h4>
+              <p style="margin: 4px 0; font-size: 13px;"><strong>Lead Reference ID:</strong> <span style="font-family: monospace; font-weight: bold; color: #1d4ed8;">${leadId}</span></p>
+              <p style="margin: 4px 0; font-size: 13px;"><strong>Candidate:</strong> ${rawName}</p>
+              <p style="margin: 4px 0; font-size: 13px;"><strong>Constituency:</strong> ${constituency}, ${state}</p>
+              <p style="margin: 4px 0; font-size: 13px;"><strong>Election Segment:</strong> ${electionType}</p>
+              <p style="margin: 4px 0; font-size: 13px;"><strong>Affiliation:</strong> ${party}</p>
+              <p style="margin: 4px 0; font-size: 13px;"><strong>Selected Services:</strong> ${serviceInterestStr}</p>
+              ${budgetRange ? `<p style="margin: 4px 0; font-size: 13px;"><strong>Budget Scope:</strong> ${budgetRange}</p>` : ''}
+            </div>
+            <p style="font-size: 13px; line-height: 1.6; color: #475569;">Our senior electoral analyst is reviewing your constituency data and preparing a customized AI War Room proposal. We will contact you at <strong>${formattedPhone}</strong> shortly.</p>
+            <div style="margin-top: 20px; padding: 12px; background-color: #f1f5f9; border-radius: 8px; font-size: 12px; color: #64748b;">
+              <strong>Campaign Privacy & Security:</strong> All strategy context and voter analysis dossiers are strictly segregated under tenant isolation and never shared.
+            </div>
+          </div>
+        `;
+
+        await transporter.sendMail({
+          from: `"${fromName}" <${fromEmail}>`,
+          to: rawEmail,
+          subject: candidateSubject,
+          text: candidateText,
+          html: candidateHtml
+        });
+        candidateEmailStatus = 'sent';
+
+        await pool.query(
+          `INSERT INTO email_notifications (recipient_email, subject, body, status, template_name, sent_at, created_at)
+           VALUES ($1, $2, $3, 'sent', 'onboarding_candidate_confirmation', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
+          [rawEmail, candidateSubject, candidateText]
+        ).catch(() => {});
+      } catch (cMailErr) {
+        console.warn('[Onboarding Candidate Email Error]:', cMailErr.message);
+        await pool.query(
+          `INSERT INTO email_notifications (recipient_email, subject, body, status, template_name, sent_at, created_at)
+           VALUES ($1, $2, $3, 'failed', 'onboarding_candidate_confirmation', NULL, CURRENT_TIMESTAMP);`,
+          [rawEmail, `Onboarding Confirmation: ${rawName}`, cMailErr.message]
+        ).catch(() => {});
+      }
+
+      // Email 2: Campaign HQ / CRM Admin Alert
+      try {
+        const hqSubject = `⚡ New CRM Lead [${leadId}]: ${rawName} - ${constituency} (${electionType})`;
+        const hqText = `New Candidate Campaign Onboarding Lead Received:\n\nLead ID: ${leadId}\nName: ${rawName}\nEmail: ${rawEmail}\nPhone: ${formattedPhone}\nConstituency: ${constituency}, ${state}\nElection Type: ${electionType}\nParty: ${party}\nBudget: ${budgetRange || 'Not specified'}\nVolunteers: ${volunteerCount || 'Not specified'}\nMain Issue: ${mainIssue || 'N/A'}\nOpponent: ${opponent || 'N/A'}\nServices: ${serviceInterestStr}\nUploaded File: ${cleanUploadedAsset ? cleanUploadedAsset.name : 'None'}\n\nPlease review this lead in the Admin Dashboard CRM.`;
+        const hqHtml = `
+          <div style="font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; padding: 24px; color: #1e293b; max-width: 600px; margin: 0 auto; border-radius: 12px; border: 1px solid #e2e8f0;">
+            <div style="background-color: #d97706; color: white; padding: 16px 20px; border-radius: 8px; margin-bottom: 20px;">
+              <h2 style="margin: 0; font-size: 20px;">⚡ High Priority: New CRM Lead</h2>
+              <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.9;">AI Election Campaign OS • Command Center</p>
+            </div>
+            <p>A new prospective candidate has submitted campaign onboarding details:</p>
+            <table style="width: 100%; border-collapse: collapse; font-size: 13px; margin: 16px 0;">
+              <tr><td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; font-weight: bold; width: 140px;">Lead Reference:</td><td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; font-family: monospace;">${leadId}</td></tr>
+              <tr><td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; font-weight: bold;">Candidate:</td><td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0;">${rawName}</td></tr>
+              <tr><td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; font-weight: bold;">Email:</td><td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0;"><a href="mailto:${rawEmail}">${rawEmail}</a></td></tr>
+              <tr><td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; font-weight: bold;">Phone:</td><td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0;"><a href="tel:${formattedPhone}">${formattedPhone}</a></td></tr>
+              <tr><td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; font-weight: bold;">Constituency:</td><td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0;">${constituency}, ${state}</td></tr>
+              <tr><td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; font-weight: bold;">Election:</td><td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0;">${electionType}</td></tr>
+              <tr><td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; font-weight: bold;">Party:</td><td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0;">${party}</td></tr>
+              <tr><td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; font-weight: bold;">Budget:</td><td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0;">${budgetRange || 'N/A'}</td></tr>
+              <tr><td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; font-weight: bold;">Services:</td><td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0;">${serviceInterestStr}</td></tr>
+              ${cleanUploadedAsset ? `<tr><td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; font-weight: bold;">Document:</td><td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0;">${cleanUploadedAsset.name} (${cleanUploadedAsset.sizeKb} KB)</td></tr>` : ''}
+            </table>
+          </div>
+        `;
+
+        await transporter.sendMail({
+          from: `"${fromName}" <${fromEmail}>`,
+          to: hqRecipient,
+          subject: hqSubject,
+          text: hqText,
+          html: hqHtml
+        });
+        hqEmailStatus = 'sent';
+
+        await pool.query(
+          `INSERT INTO email_notifications (recipient_email, subject, body, status, template_name, sent_at, created_at)
+           VALUES ($1, $2, $3, 'sent', 'onboarding_hq_alert', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
+          [hqRecipient, hqSubject, hqText]
+        ).catch(() => {});
+      } catch (hqMailErr) {
+        console.warn('[Onboarding HQ Email Error]:', hqMailErr.message);
+        await pool.query(
+          `INSERT INTO email_notifications (recipient_email, subject, body, status, template_name, sent_at, created_at)
+           VALUES ($1, $2, $3, 'failed', 'onboarding_hq_alert', NULL, CURRENT_TIMESTAMP);`,
+          [hqRecipient, `HQ Alert: ${rawName}`, hqMailErr.message]
+        ).catch(() => {});
+      }
+
+      return res.status(201).json({
+        success: true,
+        message: 'Your campaign onboarding details have been submitted and securely stored in the CRM.',
+        leadId: savedLead.id,
+        lead: {
+          id: savedLead.id,
+          name: savedLead.name,
+          email: savedLead.email,
+          phone: savedLead.phone,
+          status: savedLead.status,
+          createdAt: savedLead.created_at
+        },
+        notifications: {
+          candidateEmail: candidateEmailStatus,
+          hqEmail: hqEmailStatus
+        }
+      });
+    } catch (err) {
+      console.error('Public onboarding lead error:', err);
+      return res.status(500).json({
+        success: false,
+        error: 'An unexpected database error occurred while storing the onboarding lead. Please try again.'
+      });
     }
   });
 

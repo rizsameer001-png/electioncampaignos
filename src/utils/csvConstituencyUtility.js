@@ -13,9 +13,17 @@ export const CANONICAL_FIELD_MAP = {
   // Full Name
   name: ['name', 'voter_name', 'full_name', 'elector_name', 'fullname', 'candidate_name', 'volunteer_name', 'person_name'],
   // Relative Name
-  relative_name: ['relative_name', 'father_name', 'husband_name', 'guardian_name', 'relation_name', 'father_or_husband'],
+  relative_name: [
+    'relative_name', 'father_name', 'husband_name', 'guardian_name',
+    'father / husband / guardian_name', 'father/husband/guardian_name',
+    'father_husband_guardian_name', 'father / husband / guardian name',
+    'relation_name', 'father_or_husband', 'guardian', 'parent_name', 'relative'
+  ],
   // Relation Type
-  relation_type: ['relation_type', 'relation', 'rel_type'],
+  relation_type: [
+    'relation_type', 'relationship', 'relation', 'rel_type',
+    'relationship_type', 'rel_relationship', 'relation_with_elector'
+  ],
   // Phone / Mobile
   phone: ['phone', 'mobile', 'mobile_no', 'phone_number', 'contact', 'mobile_number', 'contact_no', 'cell', 'tel'],
   // Gender / Sex
@@ -23,7 +31,7 @@ export const CANONICAL_FIELD_MAP = {
   // Age
   age: ['age', 'voter_age', 'years'],
   // House / Address
-  house_no: ['house_no', 'house_number', 'h_no', 'flat_no'],
+  house_no: ['house_no', 'house_number', 'h_no', 'flat_no', 'door_no', 'house_num', 'house', 'hno', 'building_no', 'residence_no'],
   address: ['address', 'residence', 'locality', 'full_address', 'street_address', 'village'],
   // Polling Booth
   booth_number: ['booth_number', 'booth_no', 'boothnumber', 'booth_num', 'station_no', 'polling_station_no', 'part_no', 'part_number'],

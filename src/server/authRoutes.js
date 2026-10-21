@@ -1637,4 +1637,269 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       message: 'Your password has been changed successfully.'
     });
   });
+
+  // POST /api/auth/register-candidate - Public candidate self-registration
+  app.post('/api/auth/register-candidate', async (req, res) => {
+    try {
+      const pool = getDbPool ? getDbPool() : null;
+      if (!pool) {
+        return res.status(503).json({
+          success: false,
+          error: 'Database connection currently unavailable. Please try again later.'
+        });
+      }
+
+      const {
+        name,
+        email,
+        phone,
+        password,
+        electionType,
+        state,
+        district,
+        parliamentaryConstituency,
+        assemblyConstituency,
+        ward,
+        constituencyName,
+        party,
+        affiliationType,
+        symbol,
+        symbolName,
+        symbolUrl,
+        independentSymbolName,
+        independentSymbolLogo
+      } = req.body || {};
+
+      // 1. Mandatory Input Validation
+      const rawName = String(name || '').trim();
+      const rawEmail = String(email || '').trim().toLowerCase();
+      const rawPhone = String(phone || '').trim();
+      const rawPassword = String(password || '');
+
+      if (!rawName || rawName.length < 2) {
+        return res.status(400).json({
+          success: false,
+          error: 'Full Name is required (minimum 2 characters).'
+        });
+      }
+
+      const emailPattern = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
+      if (!rawEmail || !emailPattern.test(rawEmail)) {
+        return res.status(400).json({
+          success: false,
+          error: 'A valid email address is required.'
+        });
+      }
+
+      // Indian mobile validation (+91 optional, 10 digits starting with 6-9)
+      const rawDigits = rawPhone.replace(/[^\d]/g, '');
+      let clean10 = '';
+      if (rawDigits.length === 10 && /^[6-9]/.test(rawDigits)) {
+        clean10 = rawDigits;
+      } else if (rawDigits.length === 12 && rawDigits.startsWith('91') && /^[6-9]/.test(rawDigits.substring(2))) {
+        clean10 = rawDigits.substring(2);
+      } else if (rawDigits.length === 11 && rawDigits.startsWith('0') && /^[6-9]/.test(rawDigits.substring(1))) {
+        clean10 = rawDigits.substring(1);
+      }
+
+      if (!clean10) {
+        return res.status(400).json({
+          success: false,
+          error: 'Please enter a valid 10-digit Indian mobile number (starting with 6, 7, 8, or 9).'
+        });
+      }
+      const formattedPhone = `+91 ${clean10.substring(0, 5)} ${clean10.substring(5)}`;
+
+      // Password Complexity Validation
+      if (!validatePasswordComplexity(rawPassword)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Password must contain at least 8 characters, with at least 1 uppercase letter, 1 lowercase letter, 1 number, and 1 special character.'
+        });
+      }
+
+      // 2. Strict Role & Status Enforcement (Zero Privilege Escalation)
+      const enforcedRole = 'candidate';
+      const enforcedStatus = 'pending_approval';
+      const enforcedApprovalStatus = 'pending';
+
+      // 3. Database-backed Email Uniqueness Verification
+      const existingUserCheck = await pool.query(
+        'SELECT id FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1;',
+        [rawEmail]
+      );
+      if (existingUserCheck.rows.length > 0) {
+        return res.status(409).json({
+          success: false,
+          error: 'An account with this email address already exists. Please sign in or reset your password.',
+          code: 'EMAIL_ALREADY_EXISTS'
+        });
+      }
+
+      // Hash password securely with bcryptjs
+      const passwordHash = await bcrypt.hash(rawPassword, 10);
+
+      // Generate unique IDs
+      const timestamp = Date.now();
+      const randSuffix = crypto.randomBytes(3).toString('hex');
+      const userCode = `usr_cand_${timestamp}_${randSuffix}`;
+      const candidateCode = `cand_${timestamp}_${randSuffix}`;
+
+      const targetConstituency = String(
+        constituencyName || assemblyConstituency || parliamentaryConstituency || ward || 'Constituency'
+      ).trim();
+      const targetState = String(state || 'Uttar Pradesh').trim();
+      const targetParty = String(
+        party || (affiliationType === 'independent' ? 'Independent' : 'Independent')
+      ).trim();
+      const isInd = Boolean(affiliationType === 'independent' || targetParty.toLowerCase() === 'independent');
+      const targetSymbol = isInd
+        ? (String(independentSymbolName || symbol || 'Free Symbol').trim())
+        : (String(symbolName || symbol || 'Party Symbol').trim());
+      const targetSymbolUrl = isInd
+        ? String(independentSymbolLogo || symbolUrl || '').trim()
+        : String(symbolUrl || '').trim();
+
+      // 4. Transactional Persistence into users and candidates tables
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN;');
+
+        // Insert into users
+        const insertUserSql = `
+          INSERT INTO users (
+            name, email, phone, role, status,
+            password_hash, user_code, party_affiliation, state, constituency_name,
+            assigned_candidate_id, assigned_candidate_name, symbol_name, symbol_url,
+            is_independent, election_type, created_at, updated_at
+          ) VALUES (
+            $1, $2, $3, $4, $5,
+            $6, $7, $8, $9, $10,
+            $11, $12, $13, $14,
+            $15, $16, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+          )
+          RETURNING id, user_code, email, name, role, status;
+        `;
+        const userRes = await client.query(insertUserSql, [
+          rawName, rawEmail, formattedPhone, enforcedRole, enforcedStatus,
+          passwordHash, userCode, targetParty, targetState, targetConstituency,
+          candidateCode, rawName, targetSymbol, targetSymbolUrl,
+          isInd, electionType || 'Vidhan Sabha (Assembly)'
+        ]);
+
+        const savedUser = userRes.rows[0];
+
+        // Insert into candidates
+        const insertCandSql = `
+          INSERT INTO candidates (
+            id, user_id, candidate_code, candidate_name, party_name,
+            election_type, state, constituency_name,
+            approval_status, profile_status, created_at, updated_at
+          ) VALUES (
+            $1, $2, $3, $4, $5,
+            $6, $7, $8,
+            $9, $10, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+          )
+          ON CONFLICT (id) DO UPDATE SET
+            candidate_name = EXCLUDED.candidate_name,
+            updated_at = CURRENT_TIMESTAMP
+          RETURNING id;
+        `;
+        await client.query(insertCandSql, [
+          candidateCode, userCode, candidateCode, rawName, targetParty,
+          electionType || 'Vidhan Sabha (Assembly)', targetState, targetConstituency,
+          enforcedApprovalStatus, enforcedStatus
+        ]);
+
+        await client.query('COMMIT;');
+
+        // 5. Asynchronous Email Notification via Verified SMTP (Non-blocking, failure-safe)
+        let emailSent = false;
+        try {
+          const transporter = getMailTransporter();
+          const commCfg = getCommConfig ? getCommConfig() : {};
+          const fromName = commCfg?.email?.fromName || 'AI Campaign HQ Command Center';
+          const fromEmail = commCfg?.email?.fromEmail || commCfg?.email?.authUser || process.env.SMTP_USER || 'rizsameer007@gmail.com';
+
+          const emailSubject = `Candidate Registration Submitted - Pending SuperAdmin Verification: ${rawName}`;
+          const emailText = `Dear ${rawName},\n\nYour candidate registration on AI Election Campaign OS (voterise.in) has been received successfully.\n\nNomination Summary:\n• Candidate: ${rawName}\n• Constituency: ${targetConstituency}, ${targetState}\n• Affiliation: ${targetParty}\n• Registered Email: ${rawEmail}\n• Status: ⏳ Pending SuperAdmin Verification\n\nPlease note: In accordance with statutory security policies, candidate logins remain disabled until your nomination details are verified by SuperAdmin HQ. Once approved, you will receive an official approval clearance email.\n\nBest Regards,\nCampaign HQ Command Center`;
+          const emailHtml = `
+            <div style="font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; padding: 24px; color: #1e293b; max-width: 600px; margin: 0 auto; border-radius: 12px; border: 1px solid #e2e8f0;">
+              <div style="background-color: #2563eb; color: white; padding: 16px 20px; border-radius: 8px; margin-bottom: 20px;">
+                <h2 style="margin: 0; font-size: 20px;">AI Election Campaign OS • voterise.in</h2>
+                <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.9;">Candidate Registration Submitted</p>
+              </div>
+              <p>Dear <strong>${rawName}</strong>,</p>
+              <p>Your candidate registration has been received successfully and is queued for verification.</p>
+              <div style="background-color: #ffffff; border: 1px solid #fde68a; border-radius: 8px; padding: 16px; margin: 16px 0;">
+                <p style="margin: 6px 0; font-size: 13px;"><strong>Candidate:</strong> ${rawName}</p>
+                <p style="margin: 6px 0; font-size: 13px;"><strong>Affiliation:</strong> ${targetParty}</p>
+                <p style="margin: 6px 0; font-size: 13px;"><strong>Constituency:</strong> ${targetConstituency}, ${targetState}</p>
+                <p style="margin: 6px 0; font-size: 13px;"><strong>Registered Email:</strong> ${rawEmail}</p>
+                <p style="margin: 6px 0; font-size: 13px;"><strong>Status:</strong> <span style="background-color: #fef3c7; color: #92400e; padding: 2px 8px; border-radius: 4px; font-weight: bold;">⏳ Pending SuperAdmin Verification</span></p>
+              </div>
+              <p style="font-size: 13px; line-height: 1.6; color: #475569;">Candidate logins are restricted until your nomination details are verified by SuperAdmin HQ. Once approved, an official clearance email with login instructions will be sent automatically.</p>
+            </div>
+          `;
+
+          await transporter.sendMail({
+            from: `"${fromName}" <${fromEmail}>`,
+            to: rawEmail,
+            subject: emailSubject,
+            text: emailText,
+            html: emailHtml
+          });
+          emailSent = true;
+
+          // Record in email_notifications table
+          await pool.query(
+            `INSERT INTO email_notifications (recipient_email, subject, body, status, template_name, sent_at, created_at)
+             VALUES ($1, $2, $3, 'sent', 'candidate_signup_pending', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
+            [rawEmail, emailSubject, emailText]
+          ).catch(() => {});
+        } catch (mailErr) {
+          console.warn('[Register Candidate Email Error]:', mailErr.message);
+          await pool.query(
+            `INSERT INTO email_notifications (recipient_email, subject, body, status, template_name, sent_at, created_at)
+             VALUES ($1, $2, $3, 'failed', 'candidate_signup_pending', NULL, CURRENT_TIMESTAMP);`,
+            [rawEmail, `Registration Notice: ${rawName}`, mailErr.message]
+          ).catch(() => {});
+        }
+
+        return res.status(201).json({
+          success: true,
+          message: 'Your candidate registration has been submitted successfully and is pending SuperAdmin verification.',
+          user: {
+            id: savedUser.id,
+            userCode: savedUser.user_code,
+            name: savedUser.name,
+            email: savedUser.email,
+            role: savedUser.role,
+            status: savedUser.status,
+            constituency: targetConstituency,
+            state: targetState
+          },
+          emailDispatched: emailSent
+        });
+      } catch (txErr) {
+        await client.query('ROLLBACK;');
+        throw txErr;
+      } finally {
+        client.release();
+      }
+    } catch (err) {
+      console.error('Candidate registration error:', err);
+      if (err.code === '23505') {
+        return res.status(409).json({
+          success: false,
+          error: 'An account with this email address already exists. Please sign in or reset your password.',
+          code: 'EMAIL_ALREADY_EXISTS'
+        });
+      }
+      return res.status(500).json({
+        success: false,
+        error: 'An unexpected database error occurred during candidate registration. Please try again.'
+      });
+    }
+  });
 }

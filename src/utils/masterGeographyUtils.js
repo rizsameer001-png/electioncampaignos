@@ -183,6 +183,7 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
 
   const isAcImport = Boolean(options.isAcImport);
   const isBoothImport = Boolean(options.isBoothImport);
+  const isVoterImport = Boolean(options.isVoterImport);
   const index = indexOrMapping.statesById ? indexOrMapping : buildGeographyIndex(indexOrMapping);
 
   // Extract raw input geography
@@ -565,6 +566,7 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
         });
 
         if (resolvedAc) {
+          const acHasRegisteredWards = index.wards.some(w => w.ac_id === resolvedAc.id);
           const acWard = matchingWards.find(w => w.ac_id === resolvedAc.id);
           if (acWard) {
             resolvedWard = acWard;
@@ -576,7 +578,8 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
               error: `AC/Ward mismatch: Ward "${rawWardName}" belongs to AC "${actualAc?.name || matchingWards[0].ac_id}", not "${resolvedAc.name}"`,
               canonical: null
             };
-          } else if (isBoothImport) {
+          } else if (isBoothImport || isVoterImport || !acHasRegisteredWards) {
+            // AC has no registered municipal wards or import explicitly permits descriptive ward strings
             resolvedWard = { name: rawWardName, ac_id: resolvedAc.id };
           } else {
             return { isValid: false, isAmbiguous: false, error: `Unknown Ward: Ward "${rawWardName}" not found in AC "${resolvedAc.name}"`, canonical: null };
@@ -586,7 +589,9 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
         } else if (matchingWards.length > 1) {
           return { isValid: false, isAmbiguous: true, error: `Ambiguous Ward: Multiple wards match "${rawWardName}". Please specify AC or Ward Code.`, canonical: null };
         } else {
-          if (!isBoothImport) {
+          if (isBoothImport || isVoterImport) {
+            resolvedWard = { name: rawWardName, ac_id: null };
+          } else {
             return { isValid: false, isAmbiguous: false, error: `Unknown Ward: Ward "${rawWardName}" not found in Master Geography`, canonical: null };
           }
         }

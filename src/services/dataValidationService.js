@@ -74,6 +74,38 @@ export const MANDATORY_FIELDS_BY_SCHEMA = {
       hint: 'Full legal name with at least 2 characters'
     },
     {
+      key: 'house_no',
+      label: 'House / Door / Flat No',
+      required: true,
+      aliases: ['house_no', 'house_number', 'h_no', 'flat_no', 'door_no', 'house_num', 'house', 'hno', 'building_no', 'residence_no'],
+      example: 'B-14/102',
+      hint: 'Physical residence or door number as per official Electoral Roll'
+    },
+    {
+      key: 'relative_name',
+      label: 'Father / Husband / Guardian Name',
+      required: true,
+      aliases: [
+        'relative_name', 'father_name', 'husband_name', 'guardian_name',
+        'father / husband / guardian_name', 'father/husband/guardian_name',
+        'father_husband_guardian_name', 'father / husband / guardian name',
+        'father_or_husband', 'relation_name', 'guardian', 'parent_name', 'relative'
+      ],
+      example: 'Shri Ram Prasad Verma',
+      hint: 'Name of the parent, spouse, or guardian listed on the electoral record'
+    },
+    {
+      key: 'relation_type',
+      label: 'Relationship',
+      required: true,
+      aliases: [
+        'relation_type', 'relationship', 'relation', 'rel_type',
+        'relationship_type', 'rel_relationship', 'relation_with_elector'
+      ],
+      example: 'Father',
+      hint: 'Statutory relationship type: Father, Husband, Mother, Guardian, or Other'
+    },
+    {
       key: 'phone',
       label: 'Mobile Contact',
       required: false,
@@ -1100,7 +1132,82 @@ export function validateConstituencyRecord(
       }
     }
 
-    // 6c. Mobile Contact validation (Optional/Enrichment for voters)
+    // 6c. Mandatory House / Door / Flat Number
+    const houseNoDef = {
+      key: 'house_no',
+      aliases: ['house_no', 'house_number', 'h_no', 'flat_no', 'door_no', 'house_num', 'house', 'hno', 'building_no', 'residence_no']
+    };
+    const rawHouseNo = extractValueFromRow(record, houseNoDef, columnMapping);
+    if (!rawHouseNo || !String(rawHouseNo).trim()) {
+      errors.push({
+        row: rowIndex,
+        field: 'house_no',
+        label: 'House / Door / Flat No',
+        value: rawHouseNo,
+        message: "Mandatory field missing: 'House / Door / Flat No' cannot be empty.",
+        suggestion: 'Provide the residence door or house number as per the official Electoral Roll.',
+        severity: 'error'
+      });
+    } else {
+      normalized.house_no = String(rawHouseNo).trim();
+    }
+
+    // 6d. Mandatory Relative Name (Father / Husband / Guardian)
+    const relativeNameDef = {
+      key: 'relative_name',
+      aliases: [
+        'relative_name', 'father_name', 'husband_name', 'guardian_name',
+        'father / husband / guardian_name', 'father/husband/guardian_name',
+        'father_husband_guardian_name', 'father / husband / guardian name',
+        'father_or_husband', 'relation_name', 'guardian', 'parent_name', 'relative'
+      ]
+    };
+    const rawRelativeName = extractValueFromRow(record, relativeNameDef, columnMapping);
+    if (!rawRelativeName || !String(rawRelativeName).trim()) {
+      errors.push({
+        row: rowIndex,
+        field: 'relative_name',
+        label: 'Father / Husband / Guardian Name',
+        value: rawRelativeName,
+        message: "Mandatory field missing: 'Father / Husband / Guardian Name' cannot be empty.",
+        suggestion: 'Provide the name of the elector father, husband, mother, or guardian.',
+        severity: 'error'
+      });
+    } else {
+      normalized.relative_name = String(rawRelativeName).trim();
+    }
+
+    // 6e. Mandatory Relationship Type
+    const relationTypeDef = {
+      key: 'relation_type',
+      aliases: [
+        'relation_type', 'relationship', 'relation', 'rel_type',
+        'relationship_type', 'rel_relationship', 'relation_with_elector'
+      ]
+    };
+    const rawRelationType = extractValueFromRow(record, relationTypeDef, columnMapping);
+    if (!rawRelationType || !String(rawRelationType).trim()) {
+      errors.push({
+        row: rowIndex,
+        field: 'relation_type',
+        label: 'Relationship',
+        value: rawRelationType,
+        message: "Mandatory field missing: 'Relationship' cannot be empty.",
+        suggestion: 'Specify relationship: Father, Husband, Mother, Guardian, or Other.',
+        severity: 'error'
+      });
+    } else {
+      const s = String(rawRelationType).trim().toLowerCase();
+      let rel = 'Other';
+      if (s.startsWith('f') || s.includes('father') || s.includes('pit')) rel = 'Father';
+      else if (s.startsWith('h') || s.includes('husband') || s.includes('pati') || s.includes('wife')) rel = 'Husband';
+      else if (s.startsWith('m') || s.includes('mother') || s.includes('mata')) rel = 'Mother';
+      else if (s.startsWith('g') || s.includes('guard')) rel = 'Guardian';
+      normalized.relation_type = rel;
+      normalized.relationship_type = rel;
+    }
+
+    // 6f. Mobile Contact validation (Optional/Enrichment for voters)
     const phoneDef = {
       key: 'phone',
       aliases: ['phone', 'mobile', 'mobile_no', 'phone_number', 'contact', 'mobile_number', 'contact_no', 'cell', 'mobile_contact']

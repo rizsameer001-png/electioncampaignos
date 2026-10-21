@@ -2508,6 +2508,11 @@ export function registerElectoralRoutes(app, pool) {
         const boothNum = boothNumMatch ? parseInt(boothNumMatch[0], 10) : 1;
         const boothId = (row.booth_id || row.booth_name || `Booth #${boothNum} - Govt Primary School`).trim();
         
+        const houseNo = (row.house_no || row.house_number || row.h_no || '').trim();
+        const relativeName = (row.relative_name || row.father_name || row.husband_name || row.guardian_name || '').trim();
+        const relationType = (row.relation_type || row.relationship_type || row.relationship || 'Father').trim();
+        const relationshipType = relationType;
+
         const locality = (row.locality || row.address || '').trim();
         const pincode = (row.pincode || '221001').trim();
         const casteTag = (row.caste_community_tag || row.caste || 'General / Resident').trim();
@@ -2521,6 +2526,7 @@ export function registerElectoralRoutes(app, pool) {
         const upsertRes = await safeQuery(`
           INSERT INTO voters (
             voter_code, epic_no, epic_card_no, name, gender, age, phone, email,
+            house_no, relative_name, relation_type, relationship_type,
             state, constituency_name, parliamentary_constituency, assembly_name, ward,
             booth_id, booth_number, locality, pincode, caste_community_tag,
             status_tag, support_status, support_likelihood, voter_status,
@@ -2528,10 +2534,11 @@ export function registerElectoralRoutes(app, pool) {
           )
           VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8,
-            $9, $10, $11, $12, $13,
-            $14, $15, $16, $17, $18,
-            $19, $19, $20, $21,
-            $22::jsonb, $23, $24, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+            $9, $10, $11, $12,
+            $13, $14, $15, $16, $17,
+            $18, $19, $20, $21, $22,
+            $23, $23, $24, $25,
+            $26::jsonb, $27, $28, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
           )
           ON CONFLICT (epic_no) DO UPDATE 
           SET name = EXCLUDED.name,
@@ -2540,6 +2547,10 @@ export function registerElectoralRoutes(app, pool) {
               age = EXCLUDED.age,
               phone = EXCLUDED.phone,
               email = EXCLUDED.email,
+              house_no = EXCLUDED.house_no,
+              relative_name = EXCLUDED.relative_name,
+              relation_type = EXCLUDED.relation_type,
+              relationship_type = EXCLUDED.relationship_type,
               state = EXCLUDED.state,
               constituency_name = EXCLUDED.constituency_name,
               parliamentary_constituency = EXCLUDED.parliamentary_constituency,
@@ -2561,6 +2572,7 @@ export function registerElectoralRoutes(app, pool) {
           RETURNING id, epic_no;
         `, [
           voterCode, epic, epicCardNo, name, gender, age, phone, email,
+          houseNo, relativeName, relationType, relationshipType,
           state, constituencyName, pcName, acName, ward,
           boothId, boothNum, locality, pincode, casteTag,
           statusTag, supportLikelihood, voterStatus,
@@ -6023,7 +6035,8 @@ export function registerElectoralRoutes(app, pool) {
 
         const isAcImport = entityType === 'acs' || entityType === 'assembly_constituencies' || entityType === 'assembly';
         const isBoothImport = entityType === 'booths' || entityType === 'electoral_booths' || entityType === 'polling_booths' || entityType === 'booth';
-        const geoCheck = resolveAndValidateGeography(row, geoIndex, { isAcImport, isBoothImport });
+        const isVoterImport = entityType === 'voters' || entityType === 'voter';
+        const geoCheck = resolveAndValidateGeography(row, geoIndex, { isAcImport, isBoothImport, isVoterImport });
         if (!geoCheck.isValid) {
           geographyValidationErrors.push({
             rowNumber: idx + 1,

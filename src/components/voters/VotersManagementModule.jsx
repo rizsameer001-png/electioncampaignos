@@ -259,6 +259,10 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
     name: '',
     epic_No: '',
     epic_card_no: '',
+    house_no: '',
+    relative_name: '',
+    relation_type: 'Father',
+    relationship_type: 'Father',
     age: '',
     gender: 'Male',
     phone: '',
@@ -429,24 +433,28 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
     setVoterForm({
       id: '',
       name: '',
-      epic_No: `UP/54/218/${Math.floor(100000 + Math.random() * 900000)}`,
-      epic_card_no: `CARD-${Math.floor(10000 + Math.random() * 90000)}`,
-      age: 32,
+      epic_No: '',
+      epic_card_no: '',
+      house_no: '',
+      relative_name: '',
+      relation_type: 'Father',
+      relationship_type: 'Father',
+      age: '',
       gender: 'Male',
       phone: '',
       email: '',
-      state: stateFilter !== 'All' ? stateFilter : 'Uttar Pradesh',
-      constituency_name: constituencyFilter !== 'All' ? constituencyFilter : (selectedConstituencyName || 'Varanasi'),
-      assembly_name: assemblyFilter !== 'All' ? assemblyFilter : 'Varanasi Cantt Assembly (AC-388)',
-      ward: wardFilter !== 'All' ? wardFilter : 'Ward #14 Dashaswamedh',
-      booth_id: boothFilter !== 'All' ? boothFilter : 'Booth #42 - Govt Inter College',
-      booth_number: 42,
+      state: stateFilter !== 'All' ? stateFilter : '',
+      constituency_name: constituencyFilter !== 'All' ? constituencyFilter : (selectedConstituencyName || ''),
+      assembly_name: assemblyFilter !== 'All' ? assemblyFilter : '',
+      ward: wardFilter !== 'All' ? wardFilter : '',
+      booth_id: boothFilter !== 'All' ? boothFilter : '',
+      booth_number: '',
       locality: '',
-      pincode: '221001',
-      caste_community_tag: 'General / Resident',
-      status_tag: 'Supporter',
-      support_likelihood: 'Strong Supporter',
-      key_interests: ['🧵 Handloom & Small Business', '⚡ Power & Solar Subsidy'],
+      pincode: '',
+      caste_community_tag: '',
+      status_tag: 'Undecided',
+      support_likelihood: 'Undecided',
+      key_interests: [],
       voter_status: 'Active',
       last_contacted_date: new Date().toISOString().slice(0, 10),
       key_demands: ''
@@ -466,22 +474,26 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
       name: voter.name || '',
       epic_No: voter.epic_No || voter.epic_no || '',
       epic_card_no: voter.epic_card_no || '',
-      age: voter.age || 35,
+      house_no: voter.house_no || '',
+      relative_name: voter.relative_name || voter.father_name || voter.guardian_name || '',
+      relation_type: voter.relation_type || voter.relationship_type || voter.relationship || 'Father',
+      relationship_type: voter.relation_type || voter.relationship_type || voter.relationship || 'Father',
+      age: voter.age || '',
       gender: voter.gender || 'Male',
       phone: voter.phone || '',
       email: voter.email || '',
-      state: voter.state || 'Uttar Pradesh',
-      constituency_name: voter.constituency_name || 'Varanasi',
-      assembly_name: voter.assembly_name || 'Varanasi Cantt Assembly (AC-388)',
-      ward: voter.ward || 'Ward #14 Dashaswamedh',
-      booth_id: voter.booth_id || 'Booth #42 - Govt Inter College',
-      booth_number: voter.booth_number || 42,
+      state: voter.state || '',
+      constituency_name: voter.constituency_name || '',
+      assembly_name: voter.assembly_name || '',
+      ward: voter.ward || '',
+      booth_id: voter.booth_id || '',
+      booth_number: voter.booth_number || '',
       locality: voter.locality || '',
-      pincode: voter.pincode || '221001',
-      caste_community_tag: voter.caste_community_tag || 'General / Resident',
+      pincode: voter.pincode || '',
+      caste_community_tag: voter.caste_community_tag || '',
       status_tag: voter.status_tag || 'Undecided',
-      support_likelihood: voter.support_likelihood || 'Strong Supporter',
-      key_interests: Array.isArray(voter.key_interests) ? voter.key_interests : ['🧵 Handloom & Small Business'],
+      support_likelihood: voter.support_likelihood || 'Undecided',
+      key_interests: Array.isArray(voter.key_interests) ? voter.key_interests : [],
       voter_status: voter.voter_status || 'Active',
       last_contacted_date: voter.last_contacted_date || new Date().toISOString().slice(0, 10),
       key_demands: voter.key_demands || ''
@@ -500,6 +512,22 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
       notifyError('Please enter a constituent name.');
       return;
     }
+    if (!voterForm.epic_No.trim()) {
+      notifyError('Please enter an EPIC / Voter ID number.');
+      return;
+    }
+    if (!voterForm.house_no?.trim()) {
+      notifyError('Please enter a House / Door / Flat number.');
+      return;
+    }
+    if (!voterForm.relative_name?.trim()) {
+      notifyError('Please enter Father / Husband / Guardian name.');
+      return;
+    }
+    if (!voterForm.relation_type?.trim()) {
+      notifyError('Please specify relationship type.');
+      return;
+    }
 
     const res = await saveVoterRecord(voterForm);
     if (res && res.success) {
@@ -507,6 +535,8 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
       notifySuccess(isEditing ? `Updated record for ${voterForm.name}` : `Added ${voterForm.name} to voter database.`);
       await loadPaginatedVoters();
       loadMetaInfo();
+    } else if (res && res.error) {
+      notifyError(res.error);
     }
   };
 
@@ -2097,6 +2127,11 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
                                   </span>
                                 )}
                               </div>
+                              {(voter.house_no || voter.relative_name) && (
+                                <div className="text-[10px] text-slate-600 font-medium truncate max-w-[220px]">
+                                  <span className="font-semibold text-slate-800">H.No:</span> {voter.house_no || '—'} • <span className="font-semibold text-slate-800">{voter.relation_type || voter.relationship_type || 'Rel'}:</span> {voter.relative_name || voter.father_name || '—'}
+                                </div>
+                              )}
                             </div>
                           </td>
 
@@ -2469,10 +2504,62 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
                 </div>
               </div>
 
-              {/* Section 2: Geography Mapping */}
+              {/* Section 2: Household & Electoral Roll Details */}
+              <div className="space-y-3 pt-2">
+                <div className="flex items-center justify-between border-b border-slate-200 pb-1">
+                  <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider">
+                    2. Household & Electoral Roll Details *
+                  </h3>
+                  <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-200">
+                    Mandatory ECI Roll Fields
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">House / Door / Flat No *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. B-14/102 or Flat 4B"
+                      value={voterForm.house_no}
+                      onChange={e => setVoterForm({ ...voterForm, house_no: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:border-indigo-600 focus:outline-hidden"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">Father / Husband / Guardian Name *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Shri Ram Prasad Verma"
+                      value={voterForm.relative_name}
+                      onChange={e => setVoterForm({ ...voterForm, relative_name: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:border-indigo-600 focus:outline-hidden"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">Relationship *</label>
+                    <select
+                      value={voterForm.relation_type}
+                      onChange={e => setVoterForm({ ...voterForm, relation_type: e.target.value, relationship_type: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
+                    >
+                      <option value="Father">Father</option>
+                      <option value="Husband">Husband</option>
+                      <option value="Mother">Mother</option>
+                      <option value="Guardian">Guardian</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* Section 3: Geography Mapping */}
               <div className="space-y-3 pt-2">
                 <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider border-b border-slate-200 pb-1">
-                  2. Geography Mapping (PC • AC • Ward • Booth)
+                  3. Geography Mapping (PC • AC • Ward • Booth)
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div className="space-y-1">
@@ -2547,10 +2634,10 @@ export default function VotersManagementModule({ selectedConstituencyName }) {
                 </div>
               </div>
 
-              {/* Section 3: Status Tag & Key Interests */}
+              {/* Section 4: Status Tag & Key Interests */}
               <div className="space-y-3 pt-2">
                 <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider border-b border-slate-200 pb-1">
-                  3. Status Tags & Key Issue Interests
+                  4. Status Tags & Key Issue Interests
                 </h3>
 
                 {/* Status Tag Picker */}

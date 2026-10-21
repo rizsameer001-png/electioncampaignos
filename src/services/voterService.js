@@ -4,6 +4,13 @@
  * key interests tagging, status tags, date-stamped CSV & Excel backups, and bulk data operations.
  */
 import * as XLSX from 'xlsx';
+import {
+  CANONICAL_VOTER_FIELDS,
+  CANONICAL_CSV_HEADERS,
+  CANONICAL_SAMPLE_ROWS,
+  extractCanonicalValue,
+  normalizeRelationType
+} from '../utils/canonicalVoterSchema.js';
 
 /**
  * Helper to produce standard auth headers for API calls with multi-token resolution
@@ -714,137 +721,48 @@ export function exportVotersToCsv(votersList = [], customFileName = null) {
 /**
  * Download Standard CSV Import Template
  */
+/**
+ * Download Standard CSV Import Template
+ */
 export function getVoterImportTemplateCsv() {
-  const headers = [
-    'epic_No',
-    'name',
-    'age',
-    'gender',
-    'phone',
-    'email',
-    'state',
-    'constituency_name',
-    'parliamentary_constituency',
-    'assembly_name',
-    'ward',
-    'booth_number',
-    'booth_id',
-    'locality',
-    'pincode',
-    'status_tag',
-    'support_likelihood',
-    'caste_community_tag',
-    'key_interests',
-    'key_demands'
-  ];
+  const headers = CANONICAL_CSV_HEADERS;
+  const sampleRows = CANONICAL_SAMPLE_ROWS.map(row => 
+    headers.map(h => `"${String(row[h] !== undefined && row[h] !== null ? row[h] : '').replace(/"/g, '""')}"`).join(',')
+  );
 
-  const sampleRows = [
-    [
-      'UP/54/218/100099',
-      'Ramesh Pal',
-      '45',
-      'Male',
-      '+91 98765 99887',
-      'ramesh.pal@example.com',
-      'Uttar Pradesh',
-      'Varanasi',
-      'Varanasi Lok Sabha (PC-77)',
-      'Varanasi Cantt Assembly (AC-388)',
-      'Ward #14 Dashaswamedh',
-      '42',
-      'Booth #42 - Govt Inter College',
-      'Dashaswamedh Ghat',
-      '221001',
-      'Supporter',
-      'Strong Supporter',
-      'OBC / Handloom Artisan',
-      '🧵 Handloom & Small Business | ⚡ Power & Solar Subsidy',
-      'Subsidized yarn supply and solar power subsidy'
-    ],
-    [
-      'UP/54/218/100100',
-      'Geeta Tripathi',
-      '38',
-      'Female',
-      '+91 94150 11223',
-      'geeta.t@example.com',
-      'Uttar Pradesh',
-      'Varanasi',
-      'Varanasi Lok Sabha (PC-77)',
-      'Varanasi South Assembly (AC-389)',
-      'Ward #08 Godowlia',
-      '18',
-      'Booth #18 - Bengali Tola School',
-      'Godowlia Market',
-      '221001',
-      'Undecided',
-      'Undecided',
-      'Brahmin / Homemaker',
-      '🛡️ Women Safety & Self-Help | 🚰 Water Supply & Cleanliness',
-      'Safe street lighting & regular sanitation'
-    ]
-  ];
-
-  return [headers.join(','), ...sampleRows.map(row => row.map(val => `"${String(val).replace(/"/g, '""')}"`).join(','))].join('\n');
+  return [headers.join(','), ...sampleRows].join('\n');
 }
 
 /**
  * Download Standard Excel (.xlsx) Import Template
  */
 export function getVoterImportTemplateExcel() {
-  const sampleData = [
-    {
-      'epic_No': 'UP/54/218/100099',
-      'name': 'Ramesh Pal',
-      'age': 45,
-      'gender': 'Male',
-      'phone': '+91 98765 99887',
-      'email': 'ramesh.pal@example.com',
-      'state': 'Uttar Pradesh',
-      'constituency_name': 'Varanasi',
-      'parliamentary_constituency': 'Varanasi Lok Sabha (PC-77)',
-      'assembly_name': 'Varanasi Cantt Assembly (AC-388)',
-      'ward': 'Ward #14 Dashaswamedh',
-      'booth_number': 42,
-      'booth_id': 'Booth #42 - Govt Inter College',
-      'locality': 'Dashaswamedh Ghat',
-      'pincode': '221001',
-      'status_tag': 'Supporter',
-      'support_likelihood': 'Strong Supporter',
-      'caste_community_tag': 'OBC / Handloom Artisan',
-      'key_interests': '🧵 Handloom & Small Business, ⚡ Power & Solar Subsidy',
-      'key_demands': 'Subsidized yarn supply and solar power subsidy'
-    },
-    {
-      'epic_No': 'UP/54/218/100100',
-      'name': 'Geeta Tripathi',
-      'age': 38,
-      'gender': 'Female',
-      'phone': '+91 94150 11223',
-      'email': 'geeta.t@example.com',
-      'state': 'Uttar Pradesh',
-      'constituency_name': 'Varanasi',
-      'parliamentary_constituency': 'Varanasi Lok Sabha (PC-77)',
-      'assembly_name': 'Varanasi South Assembly (AC-389)',
-      'ward': 'Ward #08 Godowlia',
-      'booth_number': 18,
-      'booth_id': 'Booth #18 - Bengali Tola School',
-      'locality': 'Godowlia Market',
-      'pincode': '221001',
-      'status_tag': 'Undecided',
-      'support_likelihood': 'Undecided',
-      'caste_community_tag': 'Brahmin / Homemaker',
-      'key_interests': '🛡️ Women Safety & Self-Help, 🚰 Water Supply & Cleanliness',
-      'key_demands': 'Safe street lighting & regular sanitation'
-    }
-  ];
+  const sampleData = CANONICAL_SAMPLE_ROWS;
 
   const ws = XLSX.utils.json_to_sheet(sampleData);
   ws['!cols'] = [
-    { wch: 18 }, { wch: 20 }, { wch: 6 }, { wch: 8 }, { wch: 16 },
-    { wch: 24 }, { wch: 15 }, { wch: 15 }, { wch: 28 }, { wch: 28 },
-    { wch: 22 }, { wch: 12 }, { wch: 30 }, { wch: 20 }, { wch: 10 },
-    { wch: 14 }, { wch: 16 }, { wch: 24 }, { wch: 35 }, { wch: 35 }
+    { wch: 20 }, // epic_no
+    { wch: 22 }, // name
+    { wch: 14 }, // house_no
+    { wch: 24 }, // relative_name
+    { wch: 14 }, // relation_type
+    { wch: 6 },  // age
+    { wch: 8 },  // gender
+    { wch: 16 }, // phone
+    { wch: 24 }, // email
+    { wch: 16 }, // state
+    { wch: 16 }, // district_name
+    { wch: 28 }, // parliamentary_constituency
+    { wch: 28 }, // assembly_name
+    { wch: 24 }, // ward
+    { wch: 12 }, // booth_number
+    { wch: 32 }, // booth_id
+    { wch: 24 }, // locality
+    { wch: 10 }, // pincode
+    { wch: 14 }, // status_tag
+    { wch: 24 }, // caste_community_tag
+    { wch: 35 }, // key_interests
+    { wch: 35 }  // key_demands
   ];
 
   const wb = XLSX.utils.book_new();
@@ -894,66 +812,100 @@ export async function parseVoterSpreadsheetFile(file) {
 }
 
 /**
- * Process Bulk Import with Server-Side Database Persistence
+ * Run Mandatory Pre-Commit Dry-Run Validation on Server
+ * Validates entire Electoral Hierarchy (India -> State -> District -> PC -> AC -> Ward -> Booth -> Voter Roll)
+ * and detects missing required values, duplicate EPICs, unmapped columns, and hierarchy mismatches.
  */
-export async function bulkImportVotersToApi(rawRows = [], columnMap = {}, defaultConstituency = 'Varanasi') {
+export async function dryRunVotersApi(rawRows = [], columnMap = {}) {
+  try {
+    const res = await fetch('/api/voters/dry-run', {
+      method: 'POST',
+      headers: getVoterApiHeaders(),
+      body: JSON.stringify({ rawRows, columnMap })
+    });
+    const json = await res.json();
+    return json;
+  } catch (err) {
+    console.error('[VoterService] Dry-run validation error:', err);
+    return { success: false, error: err.message };
+  }
+}
+
+/**
+ * Process Bulk Import with Server-Side Database Persistence & Transaction
+ */
+export async function bulkImportVotersToApi(rawRows = [], columnMap = {}, defaultConstituency = '') {
   const votersToImport = rawRows.map((row, idx) => {
-    const getValue = key => {
-      const mappedCol = columnMap[key];
-      if (mappedCol && row[mappedCol] !== undefined) return String(row[mappedCol]).trim();
-      // Direct key match
-      if (row[key] !== undefined) return String(row[key]).trim();
-      // Case insensitive match
-      const lowerKey = key.toLowerCase();
-      const found = Object.keys(row).find(k => k.toLowerCase() === lowerKey || k.toLowerCase().replace(/[^a-z0-9]/g, '') === lowerKey.replace(/[^a-z0-9]/g, ''));
-      return found ? String(row[found]).trim() : '';
-    };
+    // If the record was already normalized/validated
+    if (row && row.__is_canonical_validated) {
+      return row;
+    }
 
-    const epic = getValue('epic_No') || getValue('epic_no') || getValue('epic') || `UP/54/218/${Math.floor(100000 + Math.random() * 900000)}`;
-    const name = getValue('name') || getValue('voter_name') || `Imported Voter #${idx + 1}`;
-    const statusTag = getValue('status_tag') || getValue('status') || 'Undecided';
-    const rawInterests = getValue('key_interests') || getValue('interests') || '';
-    const interests = rawInterests ? rawInterests.split(/[,|;]/).map(s => s.trim()).filter(Boolean) : ['🧵 Handloom & Small Business'];
+    const epic = (extractCanonicalValue(row, 'epic_no', columnMap) || '').trim().toUpperCase();
+    const name = (extractCanonicalValue(row, 'name', columnMap) || '').trim();
+    const houseNo = (extractCanonicalValue(row, 'house_no', columnMap) || '').trim();
+    const relativeName = (extractCanonicalValue(row, 'relative_name', columnMap) || '').trim();
+    const rawRelation = extractCanonicalValue(row, 'relation_type', columnMap);
+    const relationType = normalizeRelationType(rawRelation);
 
-    const state = getValue('state_name') || getValue('state') || 'Uttar Pradesh';
-    const pcName = getValue('pc_name') || getValue('constituency_name') || getValue('parliamentary_constituency') || defaultConstituency;
-    const acName = getValue('ac_name') || getValue('assembly_name') || `${defaultConstituency} Cantt (AC-388)`;
-    const wardName = getValue('ward_name') || getValue('ward') || getValue('assigned_ward') || 'Ward #01 Main';
-    const boothNum = Number(getValue('booth_number')) || Number(getValue('booth_no')) || Number(getValue('assigned_booth')) || 1;
-    const boothName = getValue('booth_name') || getValue('booth_id') || getValue('polling_station') || `Booth #${boothNum} - Primary School`;
-    const districtName = getValue('district_name') || getValue('district') || defaultConstituency;
+    const rawAge = extractCanonicalValue(row, 'age', columnMap);
+    const age = rawAge ? parseInt(rawAge, 10) : null;
+    const gender = (extractCanonicalValue(row, 'gender', columnMap) || 'Male').trim();
+    const phone = (extractCanonicalValue(row, 'phone', columnMap) || '').trim();
+    const email = (extractCanonicalValue(row, 'email', columnMap) || '').trim().toLowerCase();
+
+    // Geography fields - strictly real from source without fabricated fallbacks
+    const state = (extractCanonicalValue(row, 'state', columnMap) || '').trim();
+    const districtName = (extractCanonicalValue(row, 'district_name', columnMap) || '').trim();
+    const pcName = (extractCanonicalValue(row, 'parliamentary_constituency', columnMap) || defaultConstituency || '').trim();
+    const acName = (extractCanonicalValue(row, 'assembly_name', columnMap) || '').trim();
+    const wardName = (extractCanonicalValue(row, 'ward', columnMap) || '').trim();
+    const rawBoothNum = extractCanonicalValue(row, 'booth_number', columnMap);
+    const boothNum = rawBoothNum ? parseInt(rawBoothNum, 10) : null;
+    const boothName = (extractCanonicalValue(row, 'booth_id', columnMap) || '').trim();
+
+    const locality = (extractCanonicalValue(row, 'locality', columnMap) || '').trim();
+    const pincode = (extractCanonicalValue(row, 'pincode', columnMap) || '').trim();
+
+    const statusTag = (extractCanonicalValue(row, 'status_tag', columnMap) || 'Undecided').trim();
+    const casteTag = (extractCanonicalValue(row, 'caste_community_tag', columnMap) || '').trim();
+    const rawInterests = extractCanonicalValue(row, 'key_interests', columnMap);
+    const interests = rawInterests ? (Array.isArray(rawInterests) ? rawInterests : rawInterests.split(/[,|;]/).map(s => s.trim()).filter(Boolean)) : [];
+    const demands = (extractCanonicalValue(row, 'key_demands', columnMap) || '').trim();
 
     return {
-      name,
-      epic_No: epic,
+      row_index: idx + 1,
       epic_no: epic,
-      epic_card_no: getValue('epic_card_no') || `CARD-${epic.slice(-6)}`,
-      age: Number(getValue('age')) || 35,
-      gender: getValue('gender') || 'Male',
-      phone: getValue('phone') || getValue('mobile') || '',
-      email: getValue('email') || '',
+      epic_No: epic,
+      name,
+      house_no: houseNo,
+      relative_name: relativeName,
+      relation_type: relationType,
+      relationship_type: relationType,
+      age,
+      gender,
+      phone,
+      email,
+      state,
       state_name: state,
-      state: state,
       district_name: districtName,
+      parliamentary_constituency: pcName,
       pc_name: pcName,
       constituency_name: pcName,
-      parliamentary_constituency: pcName,
-      ac_name: acName,
       assembly_name: acName,
-      ward_name: wardName,
+      ac_name: acName,
       ward: wardName,
+      ward_name: wardName,
       booth_number: boothNum,
-      booth_name: boothName,
       booth_id: boothName,
-      locality: getValue('locality') || getValue('address') || '',
-      pincode: getValue('pincode') || '221001',
-      caste_community_tag: getValue('caste_community_tag') || getValue('caste') || getValue('community') || 'General / Resident',
+      booth_name: boothName,
+      locality,
+      pincode,
       status_tag: statusTag,
-      support_likelihood: getValue('support_likelihood') || (statusTag === 'Supporter' ? 'Strong Supporter' : 'Undecided'),
+      caste_community_tag: casteTag,
       key_interests: interests,
-      voter_status: getValue('voter_status') || 'Active',
-      last_contacted_date: getValue('last_contacted_date') || new Date().toISOString().slice(0, 10),
-      key_demands: getValue('key_demands') || ''
+      key_demands: demands,
+      voter_status: 'Active'
     };
   });
 
@@ -971,19 +923,23 @@ export async function bulkImportVotersToApi(rawRows = [], columnMap = {}, defaul
         }
         return {
           success: true,
-          totalProcessed: votersToImport.length,
-          created: json.created || votersToImport.length,
-          updated: json.updated || 0,
-          isDatabase: true
+          totalProcessed: json.totalProcessed || votersToImport.length,
+          savedCount: json.insertedCount !== undefined ? json.insertedCount : (json.created || 0),
+          insertedCount: json.insertedCount || 0,
+          updatedCount: json.updatedCount || 0,
+          isDatabase: true,
+          message: json.message
         };
       }
-      return { success: false, error: json.error || 'Failed to bulk import voters', totalProcessed: 0, created: 0, updated: 0, isDatabase: true };
+      return { success: false, error: json.error || 'Failed to bulk import voters', totalProcessed: 0, savedCount: 0, updatedCount: 0, isDatabase: true };
+    } else {
+      const errJson = await res.json().catch(() => ({}));
+      return { success: false, error: errJson.error || `HTTP ${res.status}: Import failed`, totalProcessed: 0, savedCount: 0, updatedCount: 0, isDatabase: true };
     }
   } catch (err) {
     console.error('[VoterService] Bulk import API error:', err);
-    return { success: false, error: err.message, totalProcessed: 0, created: 0, updated: 0, isDatabase: true };
+    return { success: false, error: err.message, totalProcessed: 0, savedCount: 0, updatedCount: 0, isDatabase: true };
   }
-  return { success: false, error: 'Database bulk import failed', totalProcessed: 0, created: 0, updated: 0, isDatabase: true };
 }
 
 /**

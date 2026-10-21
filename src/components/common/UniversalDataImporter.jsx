@@ -66,6 +66,9 @@ export const ENTITY_SCHEMAS = {
     fields: [
       { key: 'epic_No', label: 'EPIC / Voter ID Number', required: true, type: 'string', aliases: ['epic_no', 'epic', 'epic_number', 'voter_id', 'card_no', 'voter_card', 'epicno', 'voter_id_number', 'id', 'voter_code', 'epic_card', 'epic_card_no', 'voter_number'], example: 'UP/54/218/100099 or ABC1234567' },
       { key: 'name', label: 'Constituent Full Name', required: true, type: 'string', aliases: ['name', 'voter_name', 'full_name', 'elector_name', 'constituent_name', 'first_name', 'fullname'], example: 'Rajesh Kumar Verma' },
+      { key: 'house_no', label: 'House / Door / Flat No', required: true, type: 'string', aliases: ['house_no', 'house_number', 'h_no', 'flat_no', 'door_no', 'house_num', 'house', 'hno', 'building_no', 'residence_no'], example: 'B-14/102' },
+      { key: 'relative_name', label: 'Father / Husband / Guardian Name', required: true, type: 'string', aliases: ['relative_name', 'father_name', 'husband_name', 'guardian_name', 'father / husband / guardian_name', 'father/husband/guardian_name', 'father_husband_guardian_name', 'father / husband / guardian name', 'father_or_husband', 'relation_name', 'guardian', 'parent_name', 'relative'], example: 'Shri Ram Prasad Verma' },
+      { key: 'relation_type', label: 'Relationship', required: true, type: 'enum', options: ['Father', 'Husband', 'Mother', 'Guardian', 'Other'], aliases: ['relation_type', 'relationship', 'relation', 'rel_type', 'relationship_type', 'rel_relationship', 'relation_with_elector'], example: 'Father' },
       { key: 'phone', label: 'Mobile Contact', required: false, type: 'string', aliases: ['phone', 'mobile', 'contact', 'telephone', 'phone_number', 'mobile_number', 'contact_no', 'cell', 'mobile_contact'], example: '+91 98123 45671' },
       { key: 'age', label: 'Age', required: false, type: 'number', aliases: ['age', 'voter_age', 'elector_age'], example: 38 },
       { key: 'gender', label: 'Gender', required: false, type: 'enum', options: ['Male', 'Female', 'Other'], aliases: ['gender', 'sex'], example: 'Male' },
@@ -88,6 +91,9 @@ export const ENTITY_SCHEMAS = {
       {
         epic_No: 'UP/54/218/100099',
         name: 'Rajesh Kumar Verma',
+        house_no: 'B-14/102',
+        relative_name: 'Shri Ram Prasad Verma',
+        relation_type: 'Father',
         age: 38,
         gender: 'Male',
         phone: '+91 98123 45671',
@@ -109,6 +115,9 @@ export const ENTITY_SCHEMAS = {
       {
         epic_No: 'UP/54/218/100100',
         name: 'Sunita Devi Vishwakarma',
+        house_no: 'C-08/45',
+        relative_name: 'Dinesh Kumar Vishwakarma',
+        relation_type: 'Husband',
         age: 42,
         gender: 'Female',
         phone: '+91 98765 12345',
@@ -1156,10 +1165,12 @@ export default function UniversalDataImporter({
 
     const details = (result.rowDetails || result.rowResults || []).map((r, idx) => {
       const rowObj = r.row || r.rawRecord || rows[idx];
+      const schemaErrors = r.errors ? [...r.errors] : [];
       let rowErrors = r.errors?.map(e => typeof e === 'string' ? e : e.message) || [];
       let detailedErrors = r.errors ? [...r.errors] : [];
       let isRowValid = r.isValid;
       let geoResolution = null;
+      let geoError = null;
 
       if (activeGeoIndex) {
         const mappedRow = {};
@@ -1179,7 +1190,8 @@ export default function UniversalDataImporter({
         if (activeSchema.id !== 'managers' || hasGeoFields) {
           const isAcImport = activeSchema.id === 'acs';
           const isBoothImport = activeSchema.id === 'booths';
-          geoResolution = resolveAndValidateGeography({ ...rowObj, ...mappedRow }, activeGeoIndex, { isAcImport, isBoothImport });
+          const isVoterImport = activeSchema.id === 'voters';
+          geoResolution = resolveAndValidateGeography({ ...rowObj, ...mappedRow }, activeGeoIndex, { isAcImport, isBoothImport, isVoterImport });
           if (geoResolution.isValid && geoResolution.canonical) {
             validGeoCount++;
             if (!firstValidMappedHierarchy && geoResolution.canonical.state_name) {
@@ -1189,11 +1201,13 @@ export default function UniversalDataImporter({
           } else if (geoResolution.isAmbiguous) {
             ambiguousGeoCount++;
             isRowValid = false;
+            geoError = geoResolution.error;
             rowErrors.push(geoResolution.error);
             detailedErrors.push({ field: 'geography', label: 'Geography Hierarchy', message: geoResolution.error, suggestion: 'Disambiguate by providing AC number or AC code.' });
           } else {
             invalidGeoCount++;
             isRowValid = false;
+            geoError = geoResolution.error;
             rowErrors.push(geoResolution.error);
             detailedErrors.push({ field: 'geography', label: 'Geography Hierarchy', message: geoResolution.error, suggestion: 'Verify State, District, PC, and AC relationships in Master Geography.' });
           }
@@ -1206,6 +1220,8 @@ export default function UniversalDataImporter({
         isValid: isRowValid,
         errors: rowErrors,
         detailedErrors,
+        schemaErrors,
+        geoError,
         warnings: r.warnings?.map(w => typeof w === 'string' ? w : w.message) || [],
         detailedWarnings: r.warnings || [],
         normalizedRecord: r.normalizedRecord || rowObj,
@@ -1216,6 +1232,8 @@ export default function UniversalDataImporter({
     const totalCount = rows ? rows.length : 0;
     const finalValidCount = details.filter(d => d.isValid).length;
     const finalErrorCount = details.filter(d => !d.isValid).length;
+    const schemaErrorCount = details.filter(d => (d.schemaErrors || []).length > 0).length;
+    const geoErrorCount = details.filter(d => Boolean(d.geoError)).length;
     const duplicateCount = result.duplicates !== undefined ? result.duplicates : (result.summary ? ((result.summary.duplicateEpicsCount || 0) + (result.summary.duplicatePhonesCount || 0)) : 0);
     const qualityScore = totalCount > 0 ? Math.round((finalValidCount / totalCount) * 100) : 100;
 
@@ -1231,12 +1249,16 @@ export default function UniversalDataImporter({
       total: totalCount,
       valid: finalValidCount,
       errors: finalErrorCount,
+      schemaErrorCount,
+      geoErrorCount,
       duplicates: duplicateCount,
       qualityScorePct: qualityScore,
       summary: {
         totalRecords: totalCount,
         validRecords: finalValidCount,
         invalidRecords: finalErrorCount,
+        schemaErrorCount,
+        geoErrorCount,
         qualityScorePct: qualityScore
       },
       rowDetails: details
@@ -2450,12 +2472,12 @@ export default function UniversalDataImporter({
                   </div>
                 </div>
 
-                {/* If errors exist, show highlighted top error summary */}
-                {validationResults.errors > 0 && (
+                {/* Schema Validation Errors (Missing mandatory fields, invalid data formats) */}
+                {(validationResults.schemaErrorCount > 0 || (!validationResults.geoErrorCount && validationResults.errors > 0 && !geoValidationStatus.invalid && !geoValidationStatus.ambiguous)) && (
                   <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs space-y-2 text-rose-900">
                     <div className="flex items-center gap-1.5 font-bold">
                       <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-                      <span>{validationResults.errors} row(s) failed mandatory schema validation rules.</span>
+                      <span>{validationResults.schemaErrorCount || validationResults.errors} row(s) failed mandatory schema validation rules.</span>
                     </div>
                     <p className="text-[11px] text-rose-700 leading-relaxed">
                       {validationOutput?.allErrors?.length > 0 ? (
@@ -2487,12 +2509,25 @@ export default function UniversalDataImporter({
                         className="px-4 py-2 bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center gap-2 cursor-pointer"
                       >
                         <Sparkles className="w-4 h-4 text-rose-100" />
-                        <span>Auto-Fix & Generate Missing EPIC IDs ({validationResults.errors} Rows)</span>
+                        <span>Auto-Fix & Generate Missing EPIC IDs ({validationResults.schemaErrorCount || validationResults.errors} Rows)</span>
                       </button>
                       <span className="text-[11px] text-rose-800 font-medium">
                         Automatically populates valid ECI EPIC voter IDs, normalizes contacts, and brings rows to 100% schema compliance.
                       </span>
                     </div>
+                  </div>
+                )}
+
+                {/* Geography Hierarchy Validation Errors (State/District/PC/AC/Ward/Booth mismatches) */}
+                {(geoValidationStatus.invalid > 0 || geoValidationStatus.ambiguous > 0) && (
+                  <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs space-y-2 text-amber-900">
+                    <div className="flex items-center gap-1.5 font-bold">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                      <span>{geoValidationStatus.invalid + geoValidationStatus.ambiguous} row(s) failed electoral geography hierarchy validation.</span>
+                    </div>
+                    <p className="text-[11px] text-amber-800 leading-relaxed">
+                      Records contain unrecognized, ambiguous, or mismatched electoral geography (such as State, District, Parliamentary Constituency, Assembly Constituency, Ward, or Polling Booth). Verify Master Geography assignments in Electoral Data Hub or check that the file's geography values match the Master Geography catalog.
+                    </p>
                   </div>
                 )}
               </div>

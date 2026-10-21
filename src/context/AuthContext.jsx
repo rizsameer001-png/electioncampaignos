@@ -12,7 +12,8 @@ import {
   loginApi,
   getCurrentUserApi,
   logoutApi,
-  quickApproveCandidateApi
+  quickApproveCandidateApi,
+  registerCandidatePublicApi
 } from '../services/api.js';
 import { applyFavicon } from '../utils/faviconManager.js';
 import {
@@ -1015,16 +1016,17 @@ export const AuthProvider = ({ children }) => {
     };
 
     try {
-      const dbSaveResult = await createUserApi(newUser);
-      if (dbSaveResult && dbSaveResult.data) {
-        newUser.dbId = dbSaveResult.data.dbId || dbSaveResult.data.id;
-        newUser.id = dbSaveResult.data.id || newUser.id;
+      const dbSaveResult = await registerCandidatePublicApi(newUser);
+      if (dbSaveResult && dbSaveResult.user) {
+        newUser.dbId = dbSaveResult.user.id;
+        newUser.id = dbSaveResult.user.userCode || dbSaveResult.user.id || newUser.id;
       }
     } catch (e) {
       console.error('Candidate registration database save error:', e.message);
       return {
         success: false,
-        message: e.message || 'Failed to save candidate registration to PostgreSQL database.'
+        message: e.message || 'Failed to save candidate registration to PostgreSQL database.',
+        code: e.code
       };
     }
 

@@ -30,23 +30,11 @@ async function fetchJson(url, options = {}) {
     }
   } catch (_) {}
 
-  // Provide deterministic fallback token for authenticated electoral services
-  if (!token) {
-    const role = userRole || 'super_admin';
-    const id = userId || 'usr-admin-default';
-    const email = userEmail || (role === 'super_admin' ? 'superadmin@aielection.in' : 'admin@aielection.in');
-    try {
-      token = `jwt-${role}-${btoa(JSON.stringify({ userId: id, role, email }))}`;
-    } catch (_) {
-      token = 'jwt-super_admin-eyJlbWFpbCI6InN1cGVyYWRtaW5AYWllbGVjdGlvbi5pbiIsInJvbGUiOiJzdXBlcl9hZG1pbiJ9';
-    }
-  }
-
   const defaultHeaders = {
     'Content-Type': 'application/json',
-    'Authorization': `Bearer ${token}`,
-    'x-user-role': userRole || 'super_admin',
-    ...(userId ? { 'x-user-id': String(userId) } : { 'x-user-id': 'usr-admin-default' }),
+    ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+    ...(userRole ? { 'x-user-role': userRole } : {}),
+    ...(userId ? { 'x-user-id': String(userId) } : {}),
     ...(options.headers || {})
   };
 
