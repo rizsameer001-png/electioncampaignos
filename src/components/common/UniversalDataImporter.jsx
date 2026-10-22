@@ -55,6 +55,50 @@ import {
 
 // Schema Definitions for all uploadable entities with synchronized cross-template naming
 export const ENTITY_SCHEMAS = {
+  wards: {
+    id: "wards",
+    label: "Municipal Wards & Zones",
+    singular: "Municipal Ward",
+    table: "electoral_wards",
+    icon: BuildingIcon,
+    color: "purple",
+    description: "Municipal wards and urban electoral divisions mapped to parent Assembly Constituencies and Districts.",
+    fields: [
+      { key: "ward_number", label: "Ward Number", required: true, type: "number", aliases: ["ward_number", "ward_no", "number", "ward_num"], example: 1 },
+      { key: "ward_name", label: "Ward Name", required: true, type: "string", aliases: ["ward_name", "name", "ward"], example: "Ward #01 Dashaswamedh" },
+      { key: "ward_code", label: "Ward Code", required: false, type: "string", aliases: ["ward_code", "code"], example: "WRD-388-1" },
+      { key: "local_body_type", label: "Local Body Type", required: false, type: "enum", options: ["Municipal Corporation", "Municipality", "Town Panchayat", "Nagar Nigam"], aliases: ["local_body_type", "body_type", "type"], example: "Municipal Corporation" },
+      { key: "state_name", label: "State", required: false, type: "string", aliases: ["state_name", "state"], example: "Uttar Pradesh" },
+      { key: "district_name", label: "District Name", required: false, type: "string", aliases: ["district_name", "district"], example: "Varanasi" },
+      { key: "pc_name", label: "Parliamentary Constituency (PC)", required: false, type: "string", aliases: ["pc_name", "pc"], example: "Varanasi (PC-77)" },
+      { key: "ac_name", label: "Assembly Segment (AC)", required: true, type: "string", aliases: ["ac_name", "assembly_name", "ac"], example: "Varanasi North" },
+      { key: "total_voters", label: "Total Voters", required: false, type: "number", aliases: ["total_voters", "electors"], example: 2500 }
+    ],
+    sampleData: [
+      {
+        ward_number: 1,
+        ward_name: "Ward #01 Dashaswamedh",
+        ward_code: "WRD-388-1",
+        local_body_type: "Municipal Corporation",
+        state_name: "Uttar Pradesh",
+        district_name: "Varanasi",
+        pc_name: "Varanasi",
+        ac_name: "Varanasi North",
+        total_voters: 2500
+      },
+      {
+        ward_number: 2,
+        ward_name: "Ward #02 Chowk",
+        ward_code: "WRD-388-2",
+        local_body_type: "Municipal Corporation",
+        state_name: "Uttar Pradesh",
+        district_name: "Varanasi",
+        pc_name: "Varanasi",
+        ac_name: "Varanasi North",
+        total_voters: 2800
+      }
+    ]
+  },
   voters: {
     id: 'voters',
     label: 'Voters Roll & Electorate',
@@ -1191,7 +1235,8 @@ export default function UniversalDataImporter({
           const isAcImport = activeSchema.id === 'acs';
           const isBoothImport = activeSchema.id === 'booths';
           const isVoterImport = activeSchema.id === 'voters';
-          geoResolution = resolveAndValidateGeography({ ...rowObj, ...mappedRow }, activeGeoIndex, { isAcImport, isBoothImport, isVoterImport });
+          const isWardImport = activeSchema.id === 'wards';
+          geoResolution = resolveAndValidateGeography({ ...rowObj, ...mappedRow }, activeGeoIndex, { isAcImport, isBoothImport, isVoterImport, isWardImport });
           if (geoResolution.isValid && geoResolution.canonical) {
             validGeoCount++;
             if (!firstValidMappedHierarchy && geoResolution.canonical.state_name) {

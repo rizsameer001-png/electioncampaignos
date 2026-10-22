@@ -584,6 +584,25 @@ export const electoralHubService = {
     return await fetchJson('/api/electoral/verification/db-health');
   },
 
+  // 21b. Authoritative Template & Export URLs
+  getTemplateDownloadUrl(level, format = "csv") {
+    return `/api/electoral/master-reconciliation/templates/${encodeURIComponent(level)}?format=${encodeURIComponent(format)}`;
+  },
+  getExportDownloadUrl(level, format = "csv", filters = {}) {
+    const query = new URLSearchParams();
+    query.append("format", format);
+    if (filters.stateId) query.append("stateId", filters.stateId);
+    if (filters.districtId) query.append("districtId", filters.districtId);
+    if (filters.pcId) query.append("pcId", filters.pcId);
+    if (filters.acId) query.append("acId", filters.acId);
+    if (filters.wardId) query.append("wardId", filters.wardId);
+    if (filters.boothNumber) query.append("boothNumber", filters.boothNumber);
+    if (filters.assemblyName) query.append("assemblyName", filters.assemblyName);
+    if (filters.wardName) query.append("wardName", filters.wardName);
+    if (filters.stateName) query.append("stateName", filters.stateName);
+    if (filters.search) query.append("search", filters.search);
+    return `/api/electoral/master-reconciliation/export/${encodeURIComponent(level)}?${query.toString()}`;
+  },
   // 22. Real-time Data Ingestion Status Dashboard (Counts, Commit Logs & Failed Summaries)
   async getIngestionStatus(params = {}) {
     const query = new URLSearchParams();

@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { electoralHubService } from '../../services/electoralHubService';
 import { useGeographyHierarchy } from '../../hooks/useGeographyHierarchy';
+import UniversalDataImporter from '../common/UniversalDataImporter.jsx';
 
 export const ElectoralCascadingExplorer = () => {
   // ---------------------------------------------------------------------------
@@ -34,6 +35,8 @@ export const ElectoralCascadingExplorer = () => {
     acs,
     wards,
     booths,
+    setWards,
+    setBooths,
     loadingStates,
     loadingDistricts,
     loadingPcs,
@@ -124,6 +127,12 @@ export const ElectoralCascadingExplorer = () => {
   const [showAddAcModal, setShowAddAcModal] = useState(false);
   const [showAddDistrictModal, setShowAddDistrictModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [showTemplatesModal, setShowTemplatesModal] = useState(false);
+  const [selectedTemplateEntity, setSelectedTemplateEntity] = useState("voters");
+  const [showExportModal, setShowExportModal] = useState(false);
+  const [selectedExportEntity, setSelectedExportEntity] = useState("voters");
+  const [selectedExportFormat, setSelectedExportFormat] = useState("csv");
+  const [exportingRecords, setExportingRecords] = useState(false);
   const [importJsonText, setImportJsonText] = useState('');
   const [importing, setImporting] = useState(false);
 
@@ -366,8 +375,55 @@ export const ElectoralCascadingExplorer = () => {
   };
 
   // ---------------------------------------------------------------------------
-  // 5. EXPORT & BULK IMPORT (CSV / JSON)
+  // 5. EXPORT & BULK IMPORT & TEMPLATES (CSV / XLSX / POSTGRESQL)
   // ---------------------------------------------------------------------------
+  const handleDownloadTemplate = (entity, format = "csv") => {
+    const url = electoralHubService.getTemplateDownloadUrl(entity, format);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `electoral_template_${entity}.${format}`;
+    link.click();
+    showToast(`Downloading official ${entity.toUpperCase()} template (${format.toUpperCase()})...`);
+    setShowTemplatesModal(false);
+  };
+
+  const handleDownloadExport = (entity, format = "csv") => {
+    setExportingRecords(true);
+    const filters = {
+      stateId: selectedStateId && selectedStateId !== "All" ? selectedStateId : undefined,
+      districtId: selectedDistrictId && selectedDistrictId !== "All" ? selectedDistrictId : undefined,
+      pcId: selectedPcId && selectedPcId !== "All" ? selectedPcId : undefined,
+      acId: selectedAcId && selectedAcId !== "All" ? selectedAcId : undefined,
+      wardId: selectedWardId && selectedWardId !== "All" ? selectedWardId : undefined,
+      boothNumber: currentBooth?.booth_number || (selectedBoothId && selectedBoothId !== "All" ? selectedBoothId : undefined),
+      assemblyName: currentAc?.name,
+      wardName: currentWard?.name,
+      stateName: currentState?.name,
+      search: searchQuery || undefined
+    };
+
+    const url = electoralHubService.getExportDownloadUrl(entity, format, filters);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `electoral_export_${entity}_${Date.now()}.${format}`;
+    link.click();
+    showToast(`Initiated authoritative ${entity.toUpperCase()} export from PostgreSQL (${format.toUpperCase()}).`);
+    setExportingRecords(false);
+    setShowExportModal(false);
+  };
+
+  const handleImportComplete = (detail) => {
+    showToast(`Bulk data successfully imported & persisted into PostgreSQL!`);
+    loadVoters();
+    if (selectedAcId) {
+      electoralHubService.getWards({ acId: selectedAcId }).then(res => {
+        if (res?.success && setWards) setWards(res.data || []);
+      });
+      electoralHubService.getBooths({ acId: selectedAcId, wardId: selectedWardId || undefined }).then(res => {
+        if (res?.success && setBooths) setBooths(res.data || []);
+      });
+    }
+  };
   const handleExportData = (format = 'csv') => {
     if (voters.length === 0) {
       showToast('No voter records to export in active scope.', 'error');
@@ -496,38 +552,47 @@ export const ElectoralCascadingExplorer = () => {
   const handleSaveVoter = async (e) => {
     e.preventDefault();
     try {
-      const activeState = currentState?.name || 'Uttar Pradesh';
-      const activeDistrict = currentDistrict?.name || 'Varanasi';
-      const activePc = currentPc?.name || 'Varanasi Lok Sabha (PC-77)';
-      const activeAc = currentAc?.name || 'Varanasi Cantt (AC-388)';
-      const activeWard = currentWard?.name || 'Sigra Ward';
-      const activeBoothNum = currentBooth?.booth_number || currentBooth?.boothNumber || 101;
-      const activeBoothDesc = currentBooth?.name || `Booth #${activeBoothNum}`;
+      if (!voterForm.name?.trim()) {
+        showToast('Please enter the elector full name.', 'error');
+        return;
+      }
+      if (!voterForm.epic_no?.trim()) {
+        showToast('Please enter a valid EPIC voter number.', 'error');
+        return;
+      }
+
+      const activeState = currentState?.name || '';
+      const activeDistrict = currentDistrict?.name || '';
+      const activePc = currentPc?.name || '';
+      const activeAc = currentAc?.name || '';
+      const activeWard = currentWard?.name || '';
+      const activeBoothNum = currentBooth?.booth_number || currentBooth?.boothNumber || null;
+      const activeBoothDesc = currentBooth?.name || (activeBoothNum ? `Booth #${activeBoothNum}` : '');
 
       const payload = {
         name: voterForm.name.trim(),
-        epic_no: voterForm.epic_no.trim() || `EPIC${Date.now().toString().slice(-6)}`,
-        age: parseInt(voterForm.age, 10) || 30,
-        gender: voterForm.gender || 'Male',
-        phone: voterForm.phone || '+91 98390 00000',
-        email: voterForm.email || `${voterForm.name.toLowerCase().replace(/\s+/g, '')}@campaign.in`,
-        relative_name: voterForm.relative_name || '',
+        epic_no: voterForm.epic_no.trim().toUpperCase(),
+        age: voterForm.age ? parseInt(voterForm.age, 10) : null,
+        gender: voterForm.gender || 'Other',
+        phone: voterForm.phone?.trim() || null,
+        email: voterForm.email?.trim() || null,
+        relative_name: voterForm.relative_name?.trim() || null,
         relative_type: voterForm.relative_type || 'Father',
-        house_number: voterForm.address || '12/A',
-        section_name: voterForm.locality || activeWard,
-        address: voterForm.address || 'Civil Lines',
-        locality: voterForm.locality || 'Central',
-        pincode: '221002',
-        state: activeState,
-        constituency_name: activeDistrict,
-        parliamentary_constituency: activePc,
-        assembly_name: activeAc,
-        ward: activeWard,
-        booth_id: activeBoothDesc,
+        house_number: voterForm.address?.trim() || null,
+        section_name: voterForm.locality?.trim() || activeWard || null,
+        address: voterForm.address?.trim() || null,
+        locality: voterForm.locality?.trim() || null,
+        pincode: null,
+        state: activeState || null,
+        constituency_name: activeDistrict || null,
+        parliamentary_constituency: activePc || null,
+        assembly_name: activeAc || null,
+        ward: activeWard || null,
+        booth_id: activeBoothDesc || null,
         booth_number: activeBoothNum,
-        status_tag: voterForm.status_tag || 'Supporter',
-        support_likelihood: voterForm.support_likelihood || 'Strong Support',
-        support_status: voterForm.support_likelihood || 'Strong Support',
+        status_tag: voterForm.status_tag || 'Undecided',
+        support_likelihood: voterForm.support_likelihood || 'Undecided',
+        support_status: voterForm.support_likelihood || 'Undecided',
         voter_status: 'Active',
         caste_category: voterForm.caste_category || 'GEN',
         is_pwd: Boolean(voterForm.is_pwd),
@@ -569,18 +634,22 @@ export const ElectoralCascadingExplorer = () => {
   const handleSaveBooth = async (e) => {
     e.preventDefault();
     try {
+      if (!selectedAcId) {
+        showToast('Please select an Assembly Constituency (AC) first before adding a booth.', 'error');
+        return;
+      }
       const payload = {
         booth_number: parseInt(boothForm.booth_number, 10),
         name: boothForm.name.trim(),
-        building_name: boothForm.building_name.trim() || boothForm.name.trim(),
-        blo_name: boothForm.blo_name.trim() || 'Assigned Officer',
-        blo_phone: boothForm.blo_phone.trim() || '+91 94152 00000',
-        ac_id: selectedAcId ? parseInt(selectedAcId, 10) : (acs[0]?.id || 1),
-        ward_id: selectedWardId ? parseInt(selectedWardId, 10) : null,
+        building_name: boothForm.building_name?.trim() || boothForm.name.trim(),
+        blo_name: boothForm.blo_name?.trim() || null,
+        blo_phone: boothForm.blo_phone?.trim() || null,
+        ac_id: parseInt(selectedAcId, 10),
+        ward_id: (boothForm.ward_id && boothForm.ward_id !== 'none') ? parseInt(boothForm.ward_id, 10) : (selectedWardId ? parseInt(selectedWardId, 10) : null),
         district_id: selectedDistrictId ? parseInt(selectedDistrictId, 10) : null,
         is_sensitive: Boolean(boothForm.is_sensitive),
         is_model_booth: Boolean(boothForm.is_model_booth),
-        total_voters: 1000
+        total_voters: 0
       };
 
       if (editingBooth) {
@@ -595,10 +664,8 @@ export const ElectoralCascadingExplorer = () => {
       setEditingBooth(null);
 
       // Refresh booth options
-      if (selectedAcId) {
-        const res = await electoralHubService.getBooths({ acId: selectedAcId, wardId: selectedWardId || undefined });
-        if (res?.success) setBooths(res.data || []);
-      }
+      const res = await electoralHubService.getBooths({ acId: selectedAcId, wardId: selectedWardId || undefined });
+      if (res?.success) setBooths(res.data || []);
     } catch (err) {
       console.error('Save booth error:', err);
       showToast('Database error saving booth: ' + err.message, 'error');
@@ -609,23 +676,25 @@ export const ElectoralCascadingExplorer = () => {
   const handleSaveWard = async (e) => {
     e.preventDefault();
     try {
+      if (!selectedAcId) {
+        showToast('Please select an Assembly Constituency (AC) first before adding a ward.', 'error');
+        return;
+      }
       const payload = {
         ward_number: parseInt(wardForm.ward_number, 10),
         name: wardForm.name.trim(),
-        ac_id: selectedAcId ? parseInt(selectedAcId, 10) : (acs[0]?.id || 1),
+        ac_id: parseInt(selectedAcId, 10),
         district_id: selectedDistrictId ? parseInt(selectedDistrictId, 10) : null,
         local_body_type: wardForm.local_body_type || 'Municipal Corporation',
-        total_voters: parseInt(wardForm.total_voters, 10) || 2500
+        total_voters: wardForm.total_voters ? parseInt(wardForm.total_voters, 10) : 0
       };
 
       await electoralHubService.createWard(payload);
       showToast(`Ward #${payload.ward_number} (${payload.name}) saved to PostgreSQL database!`);
       setShowAddWardModal(false);
 
-      if (selectedAcId) {
-        const res = await electoralHubService.getWards({ acId: selectedAcId });
-        if (res?.success) setWards(res.data || []);
-      }
+      const res = await electoralHubService.getWards({ acId: selectedAcId });
+      if (res?.success) setWards(res.data || []);
     } catch (err) {
       console.error('Save ward error:', err);
       showToast('Error saving ward: ' + err.message, 'error');
@@ -704,17 +773,70 @@ export const ElectoralCascadingExplorer = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
-          {/* Add Voter */}
+          {/* 1. Add Ward */}
+          <button
+            onClick={() => {
+              if (!selectedAcId) {
+                showToast('Please select an Assembly Constituency (AC) first before adding a municipal ward.', 'error');
+                return;
+              }
+              setWardForm({
+                ward_number: wards.length + 1,
+                name: '',
+                local_body_type: 'Municipal Corporation',
+                total_voters: ''
+              });
+              setShowAddWardModal(true);
+            }}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer ${
+              selectedAcId ? 'bg-purple-600 hover:bg-purple-700 text-white' : 'bg-slate-200 text-slate-500 hover:bg-slate-300'
+            }`}
+            title={selectedAcId ? 'Add a new municipal ward to this AC' : 'Select an Assembly Constituency first'}
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add Ward {selectedAcId ? '' : '(Select AC)'}</span>
+          </button>
+
+          {/* 2. Add Booth */}
+          <button
+            onClick={() => {
+              if (!selectedAcId) {
+                showToast('Please select an Assembly Constituency (AC) first before adding a polling booth.', 'error');
+                return;
+              }
+              setBoothForm({
+                booth_number: booths.length + 1,
+                name: '',
+                building_name: '',
+                blo_name: '',
+                blo_phone: '',
+                ward_id: selectedWardId || '',
+                is_sensitive: false,
+                is_model_booth: false
+              });
+              setEditingBooth(null);
+              setShowAddBoothModal(true);
+            }}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer ${
+              selectedAcId ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-slate-200 text-slate-500 hover:bg-slate-300'
+            }`}
+            title={selectedAcId ? 'Add a new polling booth station to this AC' : 'Select an Assembly Constituency first'}
+          >
+            <Plus className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Add Booth {selectedAcId ? '' : '(Select AC)'}</span>
+          </button>
+
+          {/* 3. Add Voter */}
           <button
             onClick={() => {
               setVoterForm({
                 name: '',
-                epic_no: `UP/${Date.now().toString().slice(-2)}/${selectedAcId || 101}/${Date.now().toString().slice(-6)}`,
-                age: '32',
+                epic_no: '',
+                age: '',
                 gender: 'Male',
                 relative_name: '',
                 relative_type: 'Father',
-                phone: '+91 ',
+                phone: '',
                 email: '',
                 address: '',
                 locality: '',
@@ -733,60 +855,48 @@ export const ElectoralCascadingExplorer = () => {
             <span>Add Voter</span>
           </button>
 
-          {/* Add Booth */}
-          <button
-            onClick={() => {
-              setBoothForm({
-                booth_number: booths.length + 1,
-                name: `Booth #${booths.length + 1} - Government School`,
-                building_name: 'Primary School Campus',
-                blo_name: '',
-                blo_phone: '',
-                is_sensitive: false,
-                is_model_booth: false
-              });
-              setEditingBooth(null);
-              setShowAddBoothModal(true);
-            }}
-            className="px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Add Booth</span>
-          </button>
-
-          {/* Import */}
+          {/* 4. Import CSV / XLSX */}
           <button
             onClick={() => setShowImportModal(true)}
-            className="px-3 py-2 bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+            className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+            title="Import CSV or XLSX files for Wards, Booths, or Voters with validation and dry run"
           >
             <Upload className="w-3.5 h-3.5" />
-            <span>Import</span>
+            <span>Import CSV / XLSX</span>
           </button>
 
-          {/* Export Dropdown */}
-          <div className="flex items-center gap-1 bg-slate-50 border border-slate-200 p-0.5 rounded-xl">
-            <button
-              onClick={() => handleExportData('csv')}
-              className="px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:text-indigo-600 hover:bg-white rounded-lg transition-colors cursor-pointer flex items-center gap-1"
-              title="Export filtered records as CSV"
-            >
-              <Download className="w-3 h-3" />
-              <span>CSV</span>
-            </button>
-            <button
-              onClick={() => handleExportData('json')}
-              className="px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:text-indigo-600 hover:bg-white rounded-lg transition-colors cursor-pointer"
-              title="Export filtered records as JSON"
-            >
-              JSON
-            </button>
-          </div>
+          {/* 5. Download Templates */}
+          <button
+            onClick={() => setShowTemplatesModal(true)}
+            className="px-3 py-2 bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-100 rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+            title="Download verified canonical templates for Wards, Booths, or Voters"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-sky-600" />
+            <span>Templates</span>
+          </button>
 
-          {/* Refresh */}
+          {/* 6. Export Records */}
+          <button
+            onClick={() => setShowExportModal(true)}
+            className="px-3 py-2 bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+            title="Export authoritative live PostgreSQL records (Wards, Booths, Voters) as CSV or XLSX"
+          >
+            <Download className="w-3.5 h-3.5 text-amber-600" />
+            <span>Export</span>
+          </button>
+
+          {/* Refresh Live Sync */}
           <button
             onClick={() => {
-              loadStates();
               loadVoters();
+              if (selectedAcId) {
+                electoralHubService.getWards({ acId: selectedAcId }).then(res => {
+                  if (res?.success && setWards) setWards(res.data || []);
+                });
+                electoralHubService.getBooths({ acId: selectedAcId, wardId: selectedWardId || undefined }).then(res => {
+                  if (res?.success && setBooths) setBooths(res.data || []);
+                });
+              }
             }}
             className="p-2 border border-slate-200 hover:bg-slate-100 rounded-xl text-slate-700 transition-colors cursor-pointer"
             title="Sync Live PostgreSQL Data"
@@ -1855,87 +1965,207 @@ export const ElectoralCascadingExplorer = () => {
       )}
 
       {/* --------------------------------------------------------------------- */}
-      {/* MODAL: BULK DATA IMPORTER (JSON / CSV) */}
+      {/* MODAL: UNIVERSAL ELECTORAL DATA IMPORTER (CSV / XLSX) */}
       {/* --------------------------------------------------------------------- */}
       {showImportModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-4 border border-slate-200 max-h-[90vh] flex flex-col">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-              <div>
-                <span className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider">
-                  Bulk Data Ingestion Engine
-                </span>
-                <h3 className="text-base font-black text-slate-900">Import Electors into PostgreSQL</h3>
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-5xl w-full max-h-[92vh] shadow-2xl flex flex-col overflow-hidden border border-slate-200 my-auto">
+            <div className="p-4 bg-slate-900 text-white flex justify-between items-center shrink-0">
+              <div className="flex items-center gap-2">
+                <Upload className="w-5 h-5 text-emerald-400" />
+                <div>
+                  <h3 className="text-sm font-black text-white">Universal Electoral Data Importer</h3>
+                  <p className="text-[11px] text-slate-400">PostgreSQL ACID Ingestion • Schema Validation • Column Mapping • Dry-Run Audit</p>
+                </div>
               </div>
-              <button onClick={() => setShowImportModal(false)} className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer">
+              <button
+                onClick={() => setShowImportModal(false)}
+                className="p-1.5 text-slate-400 hover:text-white rounded-full hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+              <UniversalDataImporter
+                defaultEntity={selectedBoothId ? 'voters' : selectedWardId ? 'booths' : selectedAcId ? 'wards' : 'voters'}
+                onClose={() => setShowImportModal(false)}
+                onImportComplete={handleImportComplete}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* --------------------------------------------------------------------- */}
+      {/* MODAL: DOWNLOAD CANONICAL TEMPLATES (CSV / XLSX) */}
+      {/* --------------------------------------------------------------------- */}
+      {showTemplatesModal && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 border border-slate-200">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <FileSpreadsheet className="w-5 h-5 text-sky-600" />
+                <h3 className="text-base font-black text-slate-900">Download Official Templates</h3>
+              </div>
+              <button onClick={() => setShowTemplatesModal(false)} className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="space-y-3 flex-1 overflow-y-auto text-xs">
-              <p className="text-slate-600">
-                Paste JSON elector objects or CSV records below. Records will be automatically validated and persisted into PostgreSQL with the active geographic context.
-              </p>
+            <p className="text-xs text-slate-500">
+              Download verified canonical templates with pre-configured headers, schema rules, and sample guide columns for bulk data upload into PostgreSQL.
+            </p>
 
-              <textarea
-                rows={10}
-                value={importJsonText}
-                onChange={(e) => setImportJsonText(e.target.value)}
-                placeholder={`[\n  {\n    "name": "Arun Kumar Sharma",\n    "epic_no": "UP/35/101/992101",\n    "age": 34,\n    "gender": "Male",\n    "phone": "+91 98391 11223",\n    "status_tag": "Supporter"\n  }\n]`}
-                className="w-full p-3 font-mono text-[11px] bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500/20"
-              />
+            <div className="space-y-3">
+              <div>
+                <label className="text-slate-700 block mb-1 text-xs font-bold">Select Electoral Entity</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { id: 'wards', label: 'Wards' },
+                    { id: 'booths', label: 'Booths' },
+                    { id: 'voters', label: 'Voters' }
+                  ].map(item => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setSelectedTemplateEntity(item.id)}
+                      className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                        selectedTemplateEntity === item.id
+                          ? 'bg-sky-50 border-sky-500 text-sky-800 shadow-xs'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-              <div className="p-3 bg-indigo-50/70 border border-indigo-100 rounded-xl text-[11px] text-indigo-900 space-y-1">
-                <strong>Scope Auto-Assignment:</strong> Records will inherit:
-                <div className="text-indigo-700 font-semibold">
-                  State: {currentState?.name || 'Uttar Pradesh'} • District: {currentDistrict?.name || 'Varanasi'} • Assembly: {currentAc?.name || 'Varanasi Cantt'} • Booth: #{currentBooth?.booth_number || 101}
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl text-[11px] text-slate-600 space-y-1">
+                <div className="font-bold text-slate-800">
+                  {selectedTemplateEntity === 'wards' && 'Ward Template: ward_number, ward_name, local_body_type, total_voters, assembly_name, state'}
+                  {selectedTemplateEntity === 'booths' && 'Booth Template: booth_number, name, building_name, blo_name, blo_phone, is_sensitive, ward, assembly_name, state'}
+                  {selectedTemplateEntity === 'voters' && 'Voter Template: epic_no, name, age, gender, relative_name, relation_type, phone, address, booth_number, ward, assembly_name, state'}
+                </div>
+                <div className="text-slate-500">Available in standard CSV or formatted multi-tab Excel (.XLSX) with data dictionaries.</div>
+              </div>
+            </div>
+
+            <div className="flex gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => handleDownloadTemplate(selectedTemplateEntity, 'csv')}
+                className="flex-1 py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDownloadTemplate(selectedTemplateEntity, 'xlsx')}
+                className="flex-1 py-2.5 px-4 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>Download XLSX</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* --------------------------------------------------------------------- */}
+      {/* MODAL: EXPORT AUTHORITATIVE POSTGRESQL RECORDS (CSV / XLSX) */}
+      {/* --------------------------------------------------------------------- */}
+      {showExportModal && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4 border border-slate-200">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <Download className="w-5 h-5 text-amber-600" />
+                <h3 className="text-base font-black text-slate-900">Export Live PostgreSQL Records</h3>
+              </div>
+              <button onClick={() => setShowExportModal(false)} className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-500">
+              Export live, verified database records filtered by your currently active cascading electoral scope. Zero mock or fabricated data.
+            </p>
+
+            <div className="p-3 bg-amber-50/60 border border-amber-200/80 rounded-2xl text-[11px] text-amber-950 space-y-1">
+              <span className="font-bold uppercase tracking-wider text-[10px] text-amber-800">Active Export Scope Filter:</span>
+              <div className="font-bold">
+                {[currentState?.name, currentDistrict?.name, currentAc?.name, currentWard?.name, currentBooth ? `Booth #${currentBooth.booth_number || currentBooth.boothNumber}` : null].filter(Boolean).join(' → ') || 'Root Scope (All India)'}
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="text-slate-700 block mb-1 text-xs font-bold">Select Entity to Export</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { id: 'wards', label: 'Wards' },
+                    { id: 'booths', label: 'Booths' },
+                    { id: 'voters', label: 'Voters' }
+                  ].map(item => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setSelectedExportEntity(item.id)}
+                      className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                        selectedExportEntity === item.id
+                          ? 'bg-amber-50 border-amber-500 text-amber-900 shadow-xs'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="text-slate-700 block mb-1 text-xs font-bold">Select Export Format</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { id: 'csv', label: 'Comma-Separated Values (.CSV)' },
+                    { id: 'xlsx', label: 'Microsoft Excel (.XLSX)' }
+                  ].map(fmt => (
+                    <button
+                      key={fmt.id}
+                      type="button"
+                      onClick={() => setSelectedExportFormat(fmt.id)}
+                      className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                        selectedExportFormat === fmt.id
+                          ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {fmt.label}
+                    </button>
+                  ))}
                 </div>
               </div>
             </div>
 
-            <div className="flex justify-between items-center pt-3 border-t border-slate-100">
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
               <button
-                onClick={() => {
-                  setImportJsonText(JSON.stringify([
-                    {
-                      name: 'Sample Elector One',
-                      epic_no: `UP/35/101/${Date.now().toString().slice(-4)}1`,
-                      age: 28,
-                      gender: 'Male',
-                      phone: '+91 94152 11001',
-                      status_tag: 'Supporter'
-                    },
-                    {
-                      name: 'Sample Elector Two',
-                      epic_no: `UP/35/101/${Date.now().toString().slice(-4)}2`,
-                      age: 42,
-                      gender: 'Female',
-                      phone: '+91 94152 11002',
-                      status_tag: 'Undecided'
-                    }
-                  ], null, 2));
-                }}
-                className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 cursor-pointer"
+                type="button"
+                onClick={() => setShowExportModal(false)}
+                className="px-4 py-2 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-50 cursor-pointer"
               >
-                Insert Sample JSON
+                Cancel
               </button>
-
-              <div className="flex gap-2">
-                <button
-                  onClick={() => setShowImportModal(false)}
-                  className="px-4 py-2 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-50 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleBulkImportJson}
-                  disabled={importing || !importJsonText.trim()}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold cursor-pointer transition-colors disabled:opacity-50 flex items-center gap-1.5"
-                >
-                  {importing && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Commit to PostgreSQL</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                disabled={exportingRecords}
+                onClick={() => handleDownloadExport(selectedExportEntity, selectedExportFormat)}
+                className="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all shadow-xs disabled:opacity-50"
+              >
+                {exportingRecords ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                <span>Export from Database</span>
+              </button>
             </div>
           </div>
         </div>
@@ -2107,7 +2337,7 @@ export const ElectoralCascadingExplorer = () => {
               <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-1">
                 <span className="text-[11px] font-bold text-slate-500 uppercase">Assigned Scope Hierarchy:</span>
                 <p className="text-slate-800 font-bold">
-                  {currentState?.name || 'Uttar Pradesh'} → {currentDistrict?.name || 'Varanasi'} → {currentAc?.name || 'Varanasi Cantt'} → {currentBooth?.name || 'Assigned Polling Station'}
+                  {[currentState?.name, currentDistrict?.name, currentAc?.name, currentWard?.name, currentBooth ? `Booth #${currentBooth.booth_number || currentBooth.boothNumber}` : null].filter(Boolean).join(' → ') || 'Root Scope (All India)'}
                 </p>
               </div>
 
@@ -2207,39 +2437,55 @@ export const ElectoralCascadingExplorer = () => {
                 />
               </div>
 
-              <div>
-                <label className="text-slate-700 block mb-1">Building / Campus Name</label>
-                <input
-                  type="text"
-                  value={boothForm.building_name}
-                  onChange={(e) => setBoothForm({ ...boothForm, building_name: e.target.value })}
-                  placeholder="e.g. Government Inter College"
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl"
-                />
-              </div>
+                <div>
+                  <label className="text-slate-700 block mb-1">Building / Campus Name</label>
+                  <input
+                    type="text"
+                    value={boothForm.building_name}
+                    onChange={(e) => setBoothForm({ ...boothForm, building_name: e.target.value })}
+                    placeholder="e.g. Government Inter College"
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                  />
+                </div>
 
-              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-slate-700 block mb-1">BLO Officer Name</label>
-                  <input
-                    type="text"
-                    value={boothForm.blo_name}
-                    onChange={(e) => setBoothForm({ ...boothForm, blo_name: e.target.value })}
-                    placeholder="e.g. Anil Kumar"
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl"
-                  />
+                  <label className="text-slate-700 block mb-1">Municipal Ward (Optional)</label>
+                  <select
+                    value={boothForm.ward_id || ''}
+                    onChange={(e) => setBoothForm({ ...boothForm, ward_id: e.target.value })}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl cursor-pointer"
+                  >
+                    <option value="">No Ward (Rural / Unassigned)</option>
+                    {wards.map(w => (
+                      <option key={w.id} value={w.id}>
+                        Ward #{w.ward_number} - {w.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-                <div>
-                  <label className="text-slate-700 block mb-1">BLO Phone</label>
-                  <input
-                    type="text"
-                    value={boothForm.blo_phone}
-                    onChange={(e) => setBoothForm({ ...boothForm, blo_phone: e.target.value })}
-                    placeholder="+91 94152 00000"
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl"
-                  />
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-slate-700 block mb-1">BLO Officer Name</label>
+                    <input
+                      type="text"
+                      value={boothForm.blo_name}
+                      onChange={(e) => setBoothForm({ ...boothForm, blo_name: e.target.value })}
+                      placeholder="e.g. Officer Name"
+                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-slate-700 block mb-1">BLO Phone</label>
+                    <input
+                      type="text"
+                      value={boothForm.blo_phone}
+                      onChange={(e) => setBoothForm({ ...boothForm, blo_phone: e.target.value })}
+                      placeholder="+91 98765 43210"
+                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                    />
+                  </div>
                 </div>
-              </div>
 
               <div className="flex gap-4 pt-2">
                 <label className="flex items-center gap-2 cursor-pointer">

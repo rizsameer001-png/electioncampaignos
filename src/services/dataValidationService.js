@@ -199,6 +199,32 @@ export const MANDATORY_FIELDS_BY_SCHEMA = {
       hint: 'Official ECI Assembly Constituency number (1-403 for UP)'
     }
   ],
+  wards: [
+    {
+      key: 'ward_number',
+      label: 'Ward Number',
+      required: true,
+      aliases: ['ward_number', 'ward_no', 'number', 'ward_num'],
+      example: '1',
+      hint: 'Positive integer identifying the municipal ward'
+    },
+    {
+      key: 'ward_name',
+      label: 'Ward Name',
+      required: true,
+      aliases: ['ward_name', 'name', 'ward'],
+      example: 'Ward #01 Dashaswamedh',
+      hint: 'Official municipal ward name'
+    },
+    {
+      key: 'ac_name',
+      label: 'Assembly Segment (AC)',
+      required: true,
+      aliases: ['ac_name', 'assembly_name', 'assembly', 'ac', 'constituency'],
+      example: 'Varanasi North',
+      hint: 'Parent Assembly Constituency name'
+    }
+  ],
   pcs: [
     {
       key: 'pc_number',
@@ -629,6 +655,74 @@ export function validateConstituencyRecord(
     const stateDef = { key: 'state_name', aliases: ['state_name', 'state', 'state_code'] };
     const rawState = extractValueFromRow(record, stateDef, columnMapping);
     if (rawState) normalized.state_name = String(rawState).trim();
+  }
+
+  // ==========================================
+  // 1.5 MUNICIPAL WARDS & ZONES
+  // ==========================================
+  else if (normalizedType === 'wards' || normalizedType === 'ward') {
+    const wardNumDef = { key: 'ward_number', aliases: ['ward_number', 'ward_no', 'number', 'ward_num'] };
+    const rawWardNum = extractValueFromRow(record, wardNumDef, columnMapping);
+    if (!rawWardNum || !String(rawWardNum).trim()) {
+      errors.push({
+        row: rowIndex,
+        field: 'ward_number',
+        label: 'Ward Number',
+        value: rawWardNum,
+        message: "Mandatory field missing: 'Ward Number' cannot be empty.",
+        suggestion: 'Provide the municipal ward number (e.g. 1).',
+        severity: 'error'
+      });
+    } else {
+      const numMatches = String(rawWardNum).match(/\d+/);
+      const parsedWardNum = numMatches ? parseInt(numMatches[0], 10) : NaN;
+      if (isNaN(parsedWardNum) || parsedWardNum <= 0) {
+        errors.push({
+          row: rowIndex,
+          field: 'ward_number',
+          label: 'Ward Number',
+          value: rawWardNum,
+          message: `Invalid Ward Number '${rawWardNum}'. Must be a positive integer.`,
+          suggestion: 'Provide a valid numeric ward number.',
+          severity: 'error'
+        });
+      } else {
+        normalized.ward_number = parsedWardNum;
+      }
+    }
+
+    const wardNameDef = { key: 'ward_name', aliases: ['ward_name', 'name', 'ward'] };
+    const rawWardName = extractValueFromRow(record, wardNameDef, columnMapping);
+    if (!rawWardName || !String(rawWardName).trim()) {
+      errors.push({
+        row: rowIndex,
+        field: 'ward_name',
+        label: 'Ward Name',
+        value: rawWardName,
+        message: "Mandatory field missing: 'Ward Name' cannot be empty.",
+        suggestion: 'Provide the official municipal ward name.',
+        severity: 'error'
+      });
+    } else {
+      normalized.ward_name = String(rawWardName).trim();
+      normalized.name = String(rawWardName).trim();
+    }
+
+    const acNameDef = { key: 'ac_name', aliases: ['ac_name', 'assembly_name', 'assembly', 'ac', 'constituency'] };
+    const rawAcName = extractValueFromRow(record, acNameDef, columnMapping);
+    if (!rawAcName || !String(rawAcName).trim()) {
+      errors.push({
+        row: rowIndex,
+        field: 'ac_name',
+        label: 'Assembly Segment (AC)',
+        value: rawAcName,
+        message: "Mandatory field missing: 'Assembly Segment (AC)' cannot be empty for ward ingestion.",
+        suggestion: 'Provide the parent Assembly Constituency name.',
+        severity: 'error'
+      });
+    } else {
+      normalized.ac_name = String(rawAcName).trim();
+    }
   }
 
   // ==========================================

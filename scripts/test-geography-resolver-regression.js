@@ -67,10 +67,11 @@ async function runRegressionSuite() {
     ac_name: 'Kalkaji',
     ward_name: 'Ward #176 Chittaranjan Park',
     booth_number: 28,
+    booth_code: 'BTH-DL-51-028',
     booth_name: 'Booth #28 - Raisina Bengali Senior Secondary School'
   };
-  const res1Util = resolveUtil(rec1, indexUtil);
-  const res1Server = resolveServer(rec1, indexServer);
+  const res1Util = resolveUtil(rec1, indexUtil, { isBoothImport: true });
+  const res1Server = resolveServer(rec1, indexServer, { isBoothImport: true });
   assert(
     'TEST 1: Ward #176 Chittaranjan Park + Booth 28 resolves successfully',
     res1Util.isValid && res1Server.isValid &&
@@ -257,6 +258,24 @@ async function runRegressionSuite() {
     mapApiRes.body?.wards?.length >= 20 &&
     mapApiRes.body?.booths?.length >= 20,
     `Wards: ${mapApiRes.body?.wards?.length}, Booths: ${mapApiRes.body?.booths?.length}`
+  );
+  
+  // -------------------------------------------------------------------------
+  // TEST 15: New Ward resolves correctly even if not in Master Geography
+  // -------------------------------------------------------------------------
+  const newWardRec = {
+    state_name: 'Delhi (NCT)',
+    district_name: 'South East Delhi',
+    pc_name: 'South Delhi',
+    ac_name: 'Kalkaji',
+    ward_name: 'Ward #999 New Ward',
+    ward_number: 999
+  };
+  const resNewWard = resolveUtil(newWardRec, indexUtil, { isWardImport: true });
+  assert(
+    'TEST 15: New Ward resolves successfully when AC exists',
+    resNewWard.isValid && resNewWard.canonical?.ward_name === 'Ward #999 New Ward',
+    `Result: ${JSON.stringify(resNewWard)}`
   );
 
   console.log(`\n=================================================================`);

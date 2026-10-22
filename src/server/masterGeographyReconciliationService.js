@@ -295,8 +295,32 @@ export function getCsvTemplate(level) {
         'Uttarakhand,Udham Singh Nagar,Nainital-Udhamsingh Nagar,Khatima,UK,UK-USN,PC-UK-04,AC-70-UK,70,GEN,118000,140,40,60,78.2'
       ].join('\n');
 
+    case 'wards':
+    case 'ward':
+      return [
+        'ward_number,ward_name,ward_code,local_body_type,state_name,district_name,pc_name,ac_name,total_voters',
+        '1,Ward #01 Dashaswamedh,WRD-388-1,Municipal Corporation,Uttar Pradesh,Varanasi,Varanasi,Varanasi North,2500',
+        '2,Ward #02 Chowk,WRD-388-2,Municipal Corporation,Uttar Pradesh,Varanasi,Varanasi,Varanasi North,2800'
+      ].join('\n');
+
+    case 'booths':
+    case 'booth':
+      return [
+        'booth_number,booth_name,building_name,ward_name,ac_name,district_name,state_name,blo_name,blo_phone,is_sensitive,is_model_booth,total_voters',
+        '101,Primary School Sigra Room 1,Sigra Municipal School Complex,Ward #01 Dashaswamedh,Varanasi North,Varanasi,Uttar Pradesh,R.K. Sharma,+91 94152 00000,false,false,1000',
+        '102,Primary School Sigra Room 2,Sigra Municipal School Complex,Ward #01 Dashaswamedh,Varanasi North,Varanasi,Uttar Pradesh,S.P. Singh,+91 94152 00001,false,false,1050'
+      ].join('\n');
+
+    case 'voters':
+    case 'voter':
+      return [
+        'epic_no,name,house_no,relative_name,relation_type,gender,age,phone,email,state_name,district_name,pc_name,ac_name,ward_name,booth_number,booth_name,locality,pincode,status_tag',
+        'UP/54/218/100099,Rajesh Kumar Verma,B-14/102,Shri Ram Prasad Verma,Father,Male,38,+91 98123 45671,rajesh.verma@example.com,Uttar Pradesh,Varanasi,Varanasi,Varanasi North,Ward #01 Dashaswamedh,101,Primary School Sigra Room 1,Sigra,221001,Supporter',
+        'UP/54/218/100100,Sunita Devi,B-14/102,Rajesh Kumar Verma,Husband,Female,35,+91 98123 45672,sunita.verma@example.com,Uttar Pradesh,Varanasi,Varanasi,Varanasi North,Ward #01 Dashaswamedh,101,Primary School Sigra Room 1,Sigra,221001,Supporter'
+      ].join('\n');
+
     default:
-      throw new Error(`Unknown template level: ${level}. Supported: states, districts, pcs, acs.`);
+      throw new Error(`Unknown template level: ${level}. Supported: states, districts, pcs, acs, wards, booths, voters.`);
   }
 }
 
@@ -352,8 +376,38 @@ export function getXlsxTemplate(level) {
       ];
       break;
 
+    case 'wards':
+    case 'ward':
+      sheetName = 'Wards_Template';
+      headers = ['ward_number', 'ward_name', 'ward_code', 'local_body_type', 'state_name', 'district_name', 'pc_name', 'ac_name', 'total_voters'];
+      rows = [
+        [1, 'Ward #01 Dashaswamedh', 'WRD-388-1', 'Municipal Corporation', 'Uttar Pradesh', 'Varanasi', 'Varanasi', 'Varanasi North', 2500],
+        [2, 'Ward #02 Chowk', 'WRD-388-2', 'Municipal Corporation', 'Uttar Pradesh', 'Varanasi', 'Varanasi', 'Varanasi North', 2800]
+      ];
+      break;
+
+    case 'booths':
+    case 'booth':
+      sheetName = 'Booths_Template';
+      headers = ['booth_number', 'booth_name', 'building_name', 'ward_name', 'ac_name', 'district_name', 'state_name', 'blo_name', 'blo_phone', 'is_sensitive', 'is_model_booth', 'total_voters'];
+      rows = [
+        [101, 'Primary School Sigra Room 1', 'Sigra Municipal School Complex', 'Ward #01 Dashaswamedh', 'Varanasi North', 'Varanasi', 'Uttar Pradesh', 'R.K. Sharma', '+91 94152 00000', false, false, 1000],
+        [102, 'Primary School Sigra Room 2', 'Sigra Municipal School Complex', 'Ward #01 Dashaswamedh', 'Varanasi North', 'Varanasi', 'Uttar Pradesh', 'S.P. Singh', '+91 94152 00001', false, false, 1050]
+      ];
+      break;
+
+    case 'voters':
+    case 'voter':
+      sheetName = 'Voters_Template';
+      headers = ['epic_no', 'name', 'house_no', 'relative_name', 'relation_type', 'gender', 'age', 'phone', 'email', 'state_name', 'district_name', 'pc_name', 'ac_name', 'ward_name', 'booth_number', 'booth_name', 'locality', 'pincode', 'status_tag'];
+      rows = [
+        ['UP/54/218/100099', 'Rajesh Kumar Verma', 'B-14/102', 'Shri Ram Prasad Verma', 'Father', 'Male', 38, '+91 98123 45671', 'rajesh.verma@example.com', 'Uttar Pradesh', 'Varanasi', 'Varanasi', 'Varanasi North', 'Ward #01 Dashaswamedh', 101, 'Primary School Sigra Room 1', 'Sigra', '221001', 'Supporter'],
+        ['UP/54/218/100100', 'Sunita Devi', 'B-14/102', 'Rajesh Kumar Verma', 'Husband', 'Female', 35, '+91 98123 45672', 'sunita.verma@example.com', 'Uttar Pradesh', 'Varanasi', 'Varanasi', 'Varanasi North', 'Ward #01 Dashaswamedh', 101, 'Primary School Sigra Room 1', 'Sigra', '221001', 'Supporter']
+      ];
+      break;
+
     default:
-      throw new Error(`Unknown template level: ${level}. Supported: states, districts, pcs, acs.`);
+      throw new Error(`Unknown template level: ${level}. Supported: states, districts, pcs, acs, wards, booths, voters.`);
   }
 
   const aoa = [headers, ...rows];
@@ -461,6 +515,12 @@ export async function fetchGeographyList(pool, level, filters = {}) {
   const stateId = filters.stateId ? parseInt(filters.stateId, 10) : null;
   const districtId = filters.districtId ? parseInt(filters.districtId, 10) : null;
   const pcId = filters.pcId ? parseInt(filters.pcId, 10) : null;
+  const acId = filters.acId ? parseInt(filters.acId, 10) : null;
+  const wardId = filters.wardId ? parseInt(filters.wardId, 10) : null;
+  const boothNumber = filters.boothNumber != null && filters.boothNumber !== "All" ? parseInt(filters.boothNumber, 10) : null;
+  const assemblyName = (filters.assemblyName || filters.assembly || filters.acName || "").trim();
+  const wardName = (filters.wardName || filters.ward || "").trim();
+  const stateName = (filters.stateName || filters.state || "").trim();
 
   const isPaginated = filters.paginate !== false && (filters.page !== undefined || filters.limit !== undefined || filters.paginate === true);
   const page = Math.max(1, parseInt(filters.page || 1, 10));
@@ -568,6 +628,141 @@ export async function fetchGeographyList(pool, level, filters = {}) {
       break;
     }
 
+    case "wards":
+    case "ward": {
+      selectFields = `
+        w.*, 
+        a.name as ac_name, a.ac_code, a.ac_number,
+        d.name as district_name, d.district_code,
+        s.name as state_name, s.state_code,
+        p.name as pc_name, p.pc_code, p.pc_number,
+        (SELECT count(*)::int FROM electoral_booths b WHERE b.ward_id = w.id) as actual_booths_count
+      `;
+      baseFromWhere = `
+        FROM electoral_wards w
+        JOIN electoral_acs a ON w.ac_id = a.id
+        LEFT JOIN electoral_districts d ON (w.district_id = d.id OR a.district_id = d.id)
+        LEFT JOIN electoral_states s ON a.state_id = s.id
+        LEFT JOIN electoral_pcs p ON a.pc_id = p.id
+        WHERE 1=1
+      `;
+      if (stateId) {
+        params.push(stateId);
+        baseFromWhere += ` AND a.state_id = ${params.length}`;
+      }
+      if (districtId) {
+        params.push(districtId);
+        baseFromWhere += ` AND (w.district_id = ${params.length} OR a.district_id = ${params.length})`;
+      }
+      if (pcId) {
+        params.push(pcId);
+        baseFromWhere += ` AND a.pc_id = ${params.length}`;
+      }
+      if (acId) {
+        params.push(acId);
+        baseFromWhere += ` AND w.ac_id = ${params.length}`;
+      }
+      if (assemblyName && assemblyName !== "All") {
+        params.push(`%${assemblyName}%`);
+        baseFromWhere += ` AND a.name ILIKE ${params.length}`;
+      }
+      if (search) {
+        params.push(search);
+        baseFromWhere += ` AND (w.name ILIKE ${params.length} OR w.ward_code ILIKE ${params.length} OR a.name ILIKE ${params.length})`;
+      }
+      orderBy = `ORDER BY s.id ASC, a.ac_number ASC, w.ward_number ASC, w.id ASC`;
+      break;
+    }
+
+    case "booths":
+    case "booth": {
+      selectFields = `
+        b.*,
+        a.name as ac_name, a.ac_code, a.ac_number,
+        d.name as district_name, d.district_code,
+        s.name as state_name, s.state_code,
+        w.name as ward_name, w.ward_code, w.ward_number
+      `;
+      baseFromWhere = `
+        FROM electoral_booths b
+        JOIN electoral_acs a ON b.ac_id = a.id
+        LEFT JOIN electoral_districts d ON (b.district_id = d.id OR a.district_id = d.id)
+        LEFT JOIN electoral_states s ON a.state_id = s.id
+        LEFT JOIN electoral_wards w ON b.ward_id = w.id
+        WHERE 1=1
+      `;
+      if (stateId) {
+        params.push(stateId);
+        baseFromWhere += ` AND a.state_id = ${params.length}`;
+      }
+      if (districtId) {
+        params.push(districtId);
+        baseFromWhere += ` AND (b.district_id = ${params.length} OR a.district_id = ${params.length})`;
+      }
+      if (pcId) {
+        params.push(pcId);
+        baseFromWhere += ` AND a.pc_id = ${params.length}`;
+      }
+      if (acId) {
+        params.push(acId);
+        baseFromWhere += ` AND b.ac_id = ${params.length}`;
+      }
+      if (wardId) {
+        params.push(wardId);
+        baseFromWhere += ` AND b.ward_id = ${params.length}`;
+      }
+      if (assemblyName && assemblyName !== "All") {
+        params.push(`%${assemblyName}%`);
+        baseFromWhere += ` AND a.name ILIKE ${params.length}`;
+      }
+      if (boothNumber) {
+        params.push(boothNumber);
+        baseFromWhere += ` AND b.booth_number = ${params.length}`;
+      }
+      if (search) {
+        params.push(search);
+        baseFromWhere += ` AND (b.name ILIKE ${params.length} OR b.booth_code ILIKE ${params.length} OR b.building_name ILIKE ${params.length} OR CAST(b.booth_number AS TEXT) ILIKE ${params.length})`;
+      }
+      orderBy = `ORDER BY s.id ASC, a.ac_number ASC, b.booth_number ASC, b.id ASC`;
+      break;
+    }
+
+    case "voters":
+    case "voter": {
+      selectFields = `
+        v.id, v.epic_no, v.name, v.gender, v.age, v.relative_name, v.relation_type,
+        v.house_no, v.phone, v.email, v.state as state_name, v.constituency_name, v.parliamentary_constituency as pc_name,
+        v.assembly_name, v.ward as ward_name, v.booth_number, v.booth_id, v.locality, v.pincode,
+        v.status_tag, v.support_status
+      `;
+      baseFromWhere = `FROM voters v WHERE 1=1`;
+      if (acId) {
+        params.push(acId);
+        baseFromWhere += ` AND (v.constituency_id = ${params.length} OR v.assembly_name IN (SELECT name FROM electoral_acs WHERE id = ${params.length}))`;
+      } else if (assemblyName && assemblyName !== "All") {
+        params.push(`%${assemblyName}%`);
+        baseFromWhere += ` AND v.assembly_name ILIKE ${params.length}`;
+      }
+      if (boothNumber) {
+        params.push(boothNumber);
+        baseFromWhere += ` AND v.booth_number = ${params.length}`;
+      }
+      if (wardName && wardName !== "All") {
+        params.push(`%${wardName}%`);
+        baseFromWhere += ` AND v.ward ILIKE ${params.length}`;
+      }
+      if (stateName && stateName !== "All") {
+        params.push(`%${stateName}%`);
+        baseFromWhere += ` AND v.state ILIKE ${params.length}`;
+      }
+      if (search) {
+        params.push(search);
+        baseFromWhere += ` AND (v.name ILIKE ${params.length} OR v.epic_no ILIKE ${params.length} OR v.phone ILIKE ${params.length})`;
+      }
+      orderBy = `ORDER BY v.id ASC`;
+      break;
+    }
+
     default:
       throw new Error(`Unknown level: ${level}`);
   }
@@ -656,6 +851,21 @@ export async function exportGeographyCsv(pool, level, filters = {}) {
         r.total_electors, r.total_booths, r.urban_pct, r.rural_pct, r.literacy_rate
       ];
       break;
+    case "wards":
+    case "ward":
+      headers = ["id", "ward_number", "ward_code", "ward_name", "ac_id", "ac_name", "district_id", "district_name", "state_name", "local_body_type", "total_voters"];
+      mapRow = r => [r.id, r.ward_number, r.ward_code, r.name, r.ac_id, r.ac_name || "", r.district_id || "", r.district_name || "", r.state_name || "", r.local_body_type || "", r.total_voters || 0];
+      break;
+    case "booths":
+    case "booth":
+      headers = ["id", "booth_number", "booth_code", "booth_name", "building_name", "ac_id", "ac_name", "ward_id", "ward_name", "district_name", "state_name", "blo_name", "blo_phone", "is_sensitive", "is_model_booth", "total_voters"];
+      mapRow = r => [r.id, r.booth_number, r.booth_code, r.name, r.building_name || "", r.ac_id, r.ac_name || "", r.ward_id || "", r.ward_name || "", r.district_name || "", r.state_name || "", r.blo_name || "", r.blo_phone || "", Boolean(r.is_sensitive), Boolean(r.is_model_booth), r.total_voters || 0];
+      break;
+    case "voters":
+    case "voter":
+      headers = ["id", "epic_no", "name", "gender", "age", "relative_name", "relation_type", "house_no", "phone", "email", "state_name", "constituency_name", "assembly_name", "ward_name", "booth_number", "locality", "pincode", "status_tag"];
+      mapRow = r => [r.id, r.epic_no, r.name, r.gender || "", r.age || "", r.relative_name || "", r.relation_type || "", r.house_no || "", r.phone || "", r.email || "", r.state_name || "", r.constituency_name || "", r.assembly_name || "", r.ward_name || "", r.booth_number || "", r.locality || "", r.pincode || "", r.status_tag || r.support_status || ""];
+      break;
   }
 
   const csvLines = [headers.join(',')];
@@ -712,6 +922,24 @@ export async function exportGeographyXlsx(pool, level, filters = {}) {
         r.ac_code, r.ac_number, r.name, r.category,
         r.total_electors, r.total_booths, r.urban_pct, r.rural_pct, r.literacy_rate
       ];
+      break;
+    case "wards":
+    case "ward":
+      sheetName = "Wards_Export";
+      headers = ["id", "ward_number", "ward_code", "ward_name", "ac_id", "ac_name", "district_id", "district_name", "state_name", "local_body_type", "total_voters"];
+      mapRow = r => [r.id, r.ward_number, r.ward_code, r.name, r.ac_id, r.ac_name || "", r.district_id || "", r.district_name || "", r.state_name || "", r.local_body_type || "", r.total_voters || 0];
+      break;
+    case "booths":
+    case "booth":
+      sheetName = "Booths_Export";
+      headers = ["id", "booth_number", "booth_code", "booth_name", "building_name", "ac_id", "ac_name", "ward_id", "ward_name", "district_name", "state_name", "blo_name", "blo_phone", "is_sensitive", "is_model_booth", "total_voters"];
+      mapRow = r => [r.id, r.booth_number, r.booth_code, r.name, r.building_name || "", r.ac_id, r.ac_name || "", r.ward_id || "", r.ward_name || "", r.district_name || "", r.state_name || "", r.blo_name || "", r.blo_phone || "", Boolean(r.is_sensitive), Boolean(r.is_model_booth), r.total_voters || 0];
+      break;
+    case "voters":
+    case "voter":
+      sheetName = "Voters_Export";
+      headers = ["id", "epic_no", "name", "gender", "age", "relative_name", "relation_type", "house_no", "phone", "email", "state_name", "constituency_name", "assembly_name", "ward_name", "booth_number", "locality", "pincode", "status_tag"];
+      mapRow = r => [r.id, r.epic_no, r.name, r.gender || "", r.age || "", r.relative_name || "", r.relation_type || "", r.house_no || "", r.phone || "", r.email || "", r.state_name || "", r.constituency_name || "", r.assembly_name || "", r.ward_name || "", r.booth_number || "", r.locality || "", r.pincode || "", r.status_tag || r.support_status || ""];
       break;
   }
 
@@ -2267,6 +2495,7 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
   const isAcImport = Boolean(options.isAcImport);
   const isBoothImport = Boolean(options.isBoothImport);
   const isVoterImport = Boolean(options.isVoterImport);
+  const isWardImport = Boolean(options.isWardImport);
   const index = indexOrMapping.statesById ? indexOrMapping : buildGeographyIndex(indexOrMapping);
 
   // Extract raw input geography
@@ -2664,7 +2893,7 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
               error: `AC/Ward mismatch: Ward "${rawWardName}" belongs to AC "${actualAc?.name || matchingWards[0].ac_id}", not "${resolvedAc.name}"`,
               canonical: null
             };
-          } else if (isBoothImport || isVoterImport || !acHasRegisteredWards) {
+          } else if (isBoothImport || isVoterImport || isWardImport || !acHasRegisteredWards) {
             // AC has no registered municipal wards or import explicitly permits descriptive ward strings
             resolvedWard = { name: rawWardName, ac_id: resolvedAc.id };
           } else {
@@ -2675,7 +2904,7 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
         } else if (matchingWards.length > 1) {
           return { isValid: false, isAmbiguous: true, error: `Ambiguous Ward: Multiple wards match "${rawWardName}". Please specify AC or Ward Code.`, canonical: null };
         } else {
-          if (isBoothImport || isVoterImport) {
+          if (isBoothImport || isVoterImport || isWardImport) {
             resolvedWard = { name: rawWardName, ac_id: null };
           } else {
             return { isValid: false, isAmbiguous: false, error: `Unknown Ward: Ward "${rawWardName}" not found in Master Geography`, canonical: null };
@@ -2712,7 +2941,18 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
       } else if (rawBoothNumber != null) {
         const matchingBooths = index.booths.filter(b => b.booth_number === rawBoothNumber);
         if (resolvedAc) {
-          const acBooth = matchingBooths.find(b => b.ac_id === resolvedAc.id);
+          let acBooth = null;
+          if (rawBoothName) {
+            const normRawB = normalizeName(rawBoothName).toLowerCase();
+            const cleanRawB = cleanComparableName(rawBoothName);
+            acBooth = matchingBooths.find(b => b.ac_id === resolvedAc.id && (normalizeName(b.name).toLowerCase() === normRawB || cleanComparableName(b.name) === cleanRawB));
+          }
+          if (!acBooth && resolvedWard && resolvedWard.id) {
+            acBooth = matchingBooths.find(b => b.ac_id === resolvedAc.id && b.ward_id === resolvedWard.id);
+          }
+          if (!acBooth) {
+            acBooth = matchingBooths.find(b => b.ac_id === resolvedAc.id);
+          }
           if (acBooth) resolvedBooth = acBooth;
         } else if (matchingBooths.length === 1) {
           resolvedBooth = matchingBooths[0];
@@ -2750,6 +2990,10 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
             error: `Ward/Booth mismatch: Booth "${resolvedBooth.name || resolvedBooth.booth_code}" does not belong to Ward "${resolvedWard.name}"`,
             canonical: null
           };
+        }
+        if (isVoterImport && resolvedBooth && resolvedBooth.ward_id == null && rawWardName) {
+          // Rural / non-municipal booth: preserve descriptive ward string without synthetic ward_id
+          resolvedWard = { name: rawWardName, ac_id: resolvedAc ? resolvedAc.id : null };
         }
       }
     }

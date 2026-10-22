@@ -184,6 +184,7 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
   const isAcImport = Boolean(options.isAcImport);
   const isBoothImport = Boolean(options.isBoothImport);
   const isVoterImport = Boolean(options.isVoterImport);
+  const isWardImport = Boolean(options.isWardImport);
   const index = indexOrMapping.statesById ? indexOrMapping : buildGeographyIndex(indexOrMapping);
 
   // Extract raw input geography
@@ -578,7 +579,7 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
               error: `AC/Ward mismatch: Ward "${rawWardName}" belongs to AC "${actualAc?.name || matchingWards[0].ac_id}", not "${resolvedAc.name}"`,
               canonical: null
             };
-          } else if (isBoothImport || isVoterImport || !acHasRegisteredWards) {
+          } else if (isBoothImport || isVoterImport || isWardImport || !acHasRegisteredWards) {
             // AC has no registered municipal wards or import explicitly permits descriptive ward strings
             resolvedWard = { name: rawWardName, ac_id: resolvedAc.id };
           } else {
@@ -589,7 +590,7 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
         } else if (matchingWards.length > 1) {
           return { isValid: false, isAmbiguous: true, error: `Ambiguous Ward: Multiple wards match "${rawWardName}". Please specify AC or Ward Code.`, canonical: null };
         } else {
-          if (isBoothImport || isVoterImport) {
+          if (isBoothImport || isVoterImport || isWardImport) {
             resolvedWard = { name: rawWardName, ac_id: null };
           } else {
             return { isValid: false, isAmbiguous: false, error: `Unknown Ward: Ward "${rawWardName}" not found in Master Geography`, canonical: null };
@@ -626,7 +627,18 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
       } else if (rawBoothNumber != null) {
         const matchingBooths = index.booths.filter(b => b.booth_number === rawBoothNumber);
         if (resolvedAc) {
-          const acBooth = matchingBooths.find(b => b.ac_id === resolvedAc.id);
+          let acBooth = null;
+          if (rawBoothName) {
+            const normRawB = normalizeName(rawBoothName).toLowerCase();
+            const cleanRawB = cleanComparableName(rawBoothName);
+            acBooth = matchingBooths.find(b => b.ac_id === resolvedAc.id && (normalizeName(b.name).toLowerCase() === normRawB || cleanComparableName(b.name) === cleanRawB));
+          }
+          if (!acBooth && resolvedWard && resolvedWard.id) {
+            acBooth = matchingBooths.find(b => b.ac_id === resolvedAc.id && b.ward_id === resolvedWard.id);
+          }
+          if (!acBooth) {
+            acBooth = matchingBooths.find(b => b.ac_id === resolvedAc.id);
+          }
           if (acBooth) resolvedBooth = acBooth;
         } else if (matchingBooths.length === 1) {
           resolvedBooth = matchingBooths[0];
@@ -664,6 +676,10 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
             error: `Ward/Booth mismatch: Booth "${resolvedBooth.name || resolvedBooth.booth_code}" does not belong to Ward "${resolvedWard.name}"`,
             canonical: null
           };
+        }
+        if (isVoterImport && resolvedBooth && resolvedBooth.ward_id == null && rawWardName) {
+          // Rural / non-municipal booth: preserve descriptive ward string without synthetic ward_id
+          resolvedWard = { name: rawWardName, ac_id: resolvedAc ? resolvedAc.id : null };
         }
       }
     }

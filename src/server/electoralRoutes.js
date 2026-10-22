@@ -6,7 +6,7 @@
  */
 
 import { MASTER_ELECTORAL_DATA } from './electoralMasterData.js';
-import { requireAuth, requirePermission, isSuperAdmin, isOwnCandidate, isOwnConstituency } from './authMiddleware.js';
+import { requireAuth, requirePermission, isSuperAdmin, isOwnCandidate, isOwnConstituency, canUserExport } from './authMiddleware.js';
 import { resolveAuthoritativeCandidateElectoralScope } from './electoralScopeAuthority.js';
 import {
   auditMasterGeographyDatabase,
@@ -2498,15 +2498,15 @@ export function registerElectoralRoutes(app, pool) {
         const phone = (row.phone || row.mobile || '').trim();
         const email = (row.email || '').trim().toLowerCase();
         
-        const state = (row.state_name || row.state || 'Uttar Pradesh').trim();
-        const constituencyName = (row.constituency_name || row.pc_name || row.parliamentary_constituency || 'Varanasi').trim();
-        const pcName = (row.parliamentary_constituency || row.pc_name || `${constituencyName} Lok Sabha (PC-77)`).trim();
-        const acName = (row.assembly_name || row.ac_name || `${constituencyName} Cantt Assembly (AC-388)`).trim();
-        const ward = (row.ward_name || row.ward || 'Ward #14 Dashaswamedh').trim();
-        const rawBooth = row.booth_number || row.boothNumber || row.assigned_booth || row.booth_id || 1;
-        const boothNumMatch = String(rawBooth).match(/\d+/);
-        const boothNum = boothNumMatch ? parseInt(boothNumMatch[0], 10) : 1;
-        const boothId = (row.booth_id || row.booth_name || `Booth #${boothNum} - Govt Primary School`).trim();
+        const state = (row.state_name || row.state || '').trim();
+        const constituencyName = (row.constituency_name || row.district_name || row.district || row.pc_name || '').trim();
+        const pcName = (row.parliamentary_constituency || row.pc_name || '').trim();
+        const acName = (row.assembly_name || row.ac_name || '').trim();
+        const ward = (row.ward_name || row.ward || '').trim();
+        const rawBooth = row.booth_number || row.boothNumber || row.assigned_booth || row.booth_id;
+        const boothNumMatch = rawBooth != null ? String(rawBooth).match(/\d+/) : null;
+        const boothNum = boothNumMatch ? parseInt(boothNumMatch[0], 10) : null;
+        const boothId = (row.booth_id || row.booth_name || (boothNum ? `Booth #${boothNum}` : '')).trim();
         
         const houseNo = (row.house_no || row.house_number || row.h_no || '').trim();
         const relativeName = (row.relative_name || row.father_name || row.husband_name || row.guardian_name || '').trim();
@@ -5571,8 +5571,21 @@ export function registerElectoralRoutes(app, pool) {
         stateId: req.query.stateId || req.query.state_id,
         districtId: req.query.districtId || req.query.district_id,
         pcId: req.query.pcId || req.query.pc_id,
+        acId: req.query.acId || req.query.ac_id,
+        wardId: req.query.wardId || req.query.ward_id,
+        boothNumber: req.query.boothNumber || req.query.booth_number,
+        assemblyName: req.query.assemblyName || req.query.acName || req.query.ac_name,
+        wardName: req.query.wardName || req.query.ward_name,
+        stateName: req.query.stateName || req.query.state_name,
         search: req.query.search
       };
+
+      if (level === 'voters' || level === 'voter') {
+        const user = req.user;
+        if (user && !canUserExport(user)) {
+          return res.status(403).json({ success: false, error: 'Unauthorized: Your role does not have permission to export voter roll data' });
+        }
+      }
 
       if (format === 'xlsx' || format === 'excel') {
         const xlsxBuffer = await exportGeographyXlsx(pool, level, filters);
@@ -6036,7 +6049,8 @@ export function registerElectoralRoutes(app, pool) {
         const isAcImport = entityType === 'acs' || entityType === 'assembly_constituencies' || entityType === 'assembly';
         const isBoothImport = entityType === 'booths' || entityType === 'electoral_booths' || entityType === 'polling_booths' || entityType === 'booth';
         const isVoterImport = entityType === 'voters' || entityType === 'voter';
-        const geoCheck = resolveAndValidateGeography(row, geoIndex, { isAcImport, isBoothImport, isVoterImport });
+        const isWardImport = entityType === 'wards' || entityType === 'ward';
+        const geoCheck = resolveAndValidateGeography(row, geoIndex, { isAcImport, isBoothImport, isVoterImport, isWardImport });
         if (!geoCheck.isValid) {
           geographyValidationErrors.push({
             rowNumber: idx + 1,
@@ -6469,15 +6483,15 @@ export function registerElectoralRoutes(app, pool) {
                 const age = parseInt(row.age, 10) || 35;
                 const phone = (row.phone || row.mobile || '').trim();
                 const email = (row.email || '').trim().toLowerCase();
-                const state = (row.state_name || row.state || 'Uttar Pradesh').trim();
-                const constituencyName = (row.constituency_name || row.pc_name || row.parliamentary_constituency || 'Varanasi').trim();
-                const pcName = (row.parliamentary_constituency || row.pc_name || `${constituencyName} Lok Sabha (PC-77)`).trim();
-                const acName = (row.assembly_name || row.ac_name || `${constituencyName} Cantt Assembly (AC-388)`).trim();
-                const ward = (row.ward_name || row.ward || 'Ward #14 Dashaswamedh').trim();
-                const rawBooth = row.booth_number || row.boothNumber || row.assigned_booth || row.booth_id || 1;
-                const boothNumMatch = String(rawBooth).match(/\d+/);
-                const boothNum = boothNumMatch ? parseInt(boothNumMatch[0], 10) : 1;
-                const boothId = (row.booth_id || row.booth_name || `Booth #${boothNum} - Govt Primary School`).trim();
+                const state = (geo?.state_name || row.state_name || row.state || '').trim();
+                const constituencyName = (geo?.district_name || row.constituency_name || row.district_name || row.district || '').trim();
+                const pcName = (geo?.pc_name || row.parliamentary_constituency || row.pc_name || '').trim();
+                const acName = (geo?.ac_name || row.assembly_name || row.ac_name || '').trim();
+                const ward = (geo?.ward_name || row.ward_name || row.ward || '').trim();
+                const rawBooth = geo?.booth_number || row.booth_number || row.boothNumber || row.assigned_booth;
+                const boothNumMatch = rawBooth != null ? String(rawBooth).match(/\d+/) : null;
+                const boothNum = boothNumMatch ? parseInt(boothNumMatch[0], 10) : null;
+                const boothId = geo?.booth_id ? String(geo.booth_id) : (row.booth_id || row.booth_name || (boothNum ? `Booth #${boothNum}` : '')).trim();
                 const locality = (row.locality || row.address || '').trim();
                 const pincode = (row.pincode || '221001').trim();
                 const casteTag = (row.caste_community_tag || row.caste || 'General / Resident').trim();
