@@ -137,9 +137,17 @@ export const MANDATORY_FIELDS_BY_SCHEMA = {
       key: 'booth_number',
       label: 'Booth Number',
       required: true,
-      aliases: ['booth_number', 'booth_no', 'boothnumber', 'booth_num', 'station_no', 'station_number', 'part_no', 'booth_code'],
+      aliases: ['booth_number', 'booth_no', 'boothnumber', 'booth_num', 'station_no', 'station_number', 'part_no', 'assigned_booth'],
       example: '101',
       hint: 'Positive integer identifying the polling station'
+    },
+    {
+      key: 'booth_code',
+      label: 'Booth Unique Code',
+      required: true,
+      aliases: ['booth_code', 'booth code', 'booth-code', 'station_code', 'station code', 'booth_id', 'code'],
+      example: 'BTH-390-101',
+      hint: 'Unique polling station business code'
     },
     {
       key: 'name',
@@ -660,7 +668,7 @@ export function validateConstituencyRecord(
   // ==========================================
   // 1.5 MUNICIPAL WARDS & ZONES
   // ==========================================
-  else if (normalizedType === 'wards' || normalizedType === 'ward') {
+  else if (normalizedType === 'wards' || normalizedType === 'ward' || normalizedType === 'electoral_wards') {
     const wardNumDef = { key: 'ward_number', aliases: ['ward_number', 'ward_no', 'number', 'ward_num'] };
     const rawWardNum = extractValueFromRow(record, wardNumDef, columnMapping);
     if (!rawWardNum || !String(rawWardNum).trim()) {
@@ -669,8 +677,9 @@ export function validateConstituencyRecord(
         field: 'ward_number',
         label: 'Ward Number',
         value: rawWardNum,
+        mismatchType: 'HEADER_MAPPING_ERROR',
         message: "Mandatory field missing: 'Ward Number' cannot be empty.",
-        suggestion: 'Provide the municipal ward number (e.g. 1).',
+        suggestion: 'Ensure header is ward_number and provide the municipal ward number (e.g. 1).',
         severity: 'error'
       });
     } else {
@@ -682,6 +691,7 @@ export function validateConstituencyRecord(
           field: 'ward_number',
           label: 'Ward Number',
           value: rawWardNum,
+          mismatchType: 'HEADER_MAPPING_ERROR',
           message: `Invalid Ward Number '${rawWardNum}'. Must be a positive integer.`,
           suggestion: 'Provide a valid numeric ward number.',
           severity: 'error'
@@ -699,8 +709,9 @@ export function validateConstituencyRecord(
         field: 'ward_name',
         label: 'Ward Name',
         value: rawWardName,
+        mismatchType: 'HEADER_MAPPING_ERROR',
         message: "Mandatory field missing: 'Ward Name' cannot be empty.",
-        suggestion: 'Provide the official municipal ward name.',
+        suggestion: 'Ensure header is ward_name (or legacy alias name) and contains the official municipal ward name.',
         severity: 'error'
       });
     } else {
@@ -716,12 +727,36 @@ export function validateConstituencyRecord(
         field: 'ac_name',
         label: 'Assembly Segment (AC)',
         value: rawAcName,
+        mismatchType: 'HEADER_MAPPING_ERROR',
         message: "Mandatory field missing: 'Assembly Segment (AC)' cannot be empty for ward ingestion.",
-        suggestion: 'Provide the parent Assembly Constituency name.',
+        suggestion: 'Provide the parent Assembly Constituency name in the ac_name column.',
         severity: 'error'
       });
     } else {
       normalized.ac_name = String(rawAcName).trim();
+    }
+
+    // Ward Code & Duplicate Check within dataset
+    const wardCodeDef = { key: 'ward_code', aliases: ['ward_code', 'code'] };
+    const rawWardCode = extractValueFromRow(record, wardCodeDef, columnMapping);
+    if (rawWardCode && String(rawWardCode).trim()) {
+      const cleanWardCode = String(rawWardCode).trim();
+      normalized.ward_code = cleanWardCode;
+      const wardKey = `WRD_${cleanWardCode.toUpperCase()}`;
+      if (existingIdentifiers.has(wardKey)) {
+        errors.push({
+          row: rowIndex,
+          field: 'ward_code',
+          label: 'Ward Code',
+          value: cleanWardCode,
+          mismatchType: 'WARD_DUPLICATE',
+          message: `Duplicate Ward Code '${cleanWardCode}' detected in dataset.`,
+          suggestion: 'Ensure each ward record in the dataset has a unique ward_code.',
+          severity: 'error'
+        });
+      } else {
+        existingIdentifiers.add(wardKey);
+      }
     }
   }
 
@@ -775,7 +810,7 @@ export function validateConstituencyRecord(
     }
 
     // 2b. Mandatory Polling Station Name
-    const bNameDef = { key: 'booth_name', aliases: ['booth_name', 'name', 'station_name', 'building_name', 'location', 'polling_station'] };
+    const bNameDef = { key: 'booth_name', aliases: ['booth_name', 'name', 'station_name', 'building_name', 'location', 'polling_station', 'polling station name', 'station name', 'booth name'] };
     const rawBoothName = extractValueFromRow(record, bNameDef, columnMapping);
     if (!rawBoothName || !String(rawBoothName).trim()) {
       errors.push({
@@ -792,13 +827,21 @@ export function validateConstituencyRecord(
       normalized.name = normalized.booth_name;
     }
 
-    // 2c. Booth Code (optional/auto-generated)
-    const bCodeDef = { key: 'booth_code', aliases: ['booth_code', 'code', 'booth_id', 'station_code'] };
+    // 2c. Mandatory Booth Code
+    const bCodeDef = { key: 'booth_code', aliases: ['booth_code', 'booth code', 'booth-code', 'station_code', 'station code', 'booth_id', 'code'] };
     const rawBoothCode = extractValueFromRow(record, bCodeDef, columnMapping);
-    if (rawBoothCode && String(rawBoothCode).trim()) {
+    if (!rawBoothCode || !String(rawBoothCode).trim()) {
+      errors.push({
+        row: rowIndex,
+        field: 'booth_code',
+        label: 'Booth Unique Code',
+        value: rawBoothCode,
+        message: "Mandatory field missing: 'Booth Unique Code' cannot be empty.",
+        suggestion: 'Provide a unique station code (e.g. BTH-390-101).',
+        severity: 'error'
+      });
+    } else {
       normalized.booth_code = String(rawBoothCode).trim().toUpperCase();
-    } else if (normalized.booth_number) {
-      normalized.booth_code = `BTH-390-${normalized.booth_number}`;
     }
   }
 

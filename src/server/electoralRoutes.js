@@ -22,6 +22,7 @@ import {
   buildGeographyIndex,
   resolveAndValidateGeography,
   checkGeographyVoterDependency,
+  normalizeCode,
   deleteGeographyRecord,
   bulkDeleteGeographyRecords,
   executeForceDeleteGeography
@@ -6049,13 +6050,15 @@ export function registerElectoralRoutes(app, pool) {
         const isAcImport = entityType === 'acs' || entityType === 'assembly_constituencies' || entityType === 'assembly';
         const isBoothImport = entityType === 'booths' || entityType === 'electoral_booths' || entityType === 'polling_booths' || entityType === 'booth';
         const isVoterImport = entityType === 'voters' || entityType === 'voter';
-        const isWardImport = entityType === 'wards' || entityType === 'ward';
+        const isWardImport = entityType === 'wards' || entityType === 'ward' || entityType === 'electoral_wards';
         const geoCheck = resolveAndValidateGeography(row, geoIndex, { isAcImport, isBoothImport, isVoterImport, isWardImport });
         if (!geoCheck.isValid) {
           geographyValidationErrors.push({
             rowNumber: idx + 1,
             record: row,
             error: geoCheck.error,
+            mismatchType: geoCheck.mismatchType || 'GEOGRAPHY_ERROR',
+            details: geoCheck.details || null,
             isAmbiguous: geoCheck.isAmbiguous
           });
         } else {
@@ -6063,7 +6066,8 @@ export function registerElectoralRoutes(app, pool) {
         }
       }
 
-      if (geographyValidationErrors.length > 0) {
+      const allowPartial = Boolean(req.body.partialCommit || req.body.allowPartialCommit || req.body.skipErrors);
+      if (geographyValidationErrors.length > 0 && !allowPartial) {
         if (client) {
           await client.query('ROLLBACK').catch(() => {});
           client.release();
@@ -6073,7 +6077,38 @@ export function registerElectoralRoutes(app, pool) {
           error: `Geography validation failed for ${geographyValidationErrors.length} record(s): ${geographyValidationErrors[0].error}`,
           totalRecords: records.length,
           invalidCount: geographyValidationErrors.length,
-          errors: geographyValidationErrors.slice(0, 10)
+          errors: geographyValidationErrors.slice(0, 50)
+        });
+      }
+
+      // Dry-run mode: Perform 0 persistent DB writes
+      const isDryRun = Boolean(req.body.dryRun === true || req.body.dry_run === true || req.query.dryRun === 'true' || req.query.dry_run === 'true');
+      if (isDryRun) {
+        let dryInserted = 0;
+        let dryUpdated = 0;
+        for (const item of preprocessedRecords) {
+          const { row, geo } = item;
+          if (entityType === 'wards' || entityType === 'ward' || entityType === 'electoral_wards') {
+            const wCode = (geo?.ward_code || row.ward_code || row.wardCode || '').trim();
+            const exists = wCode && (geoIndex.wards || []).some(w => normalizeCode(w.ward_code) === normalizeCode(wCode));
+            if (exists) dryUpdated++;
+            else dryInserted++;
+          } else {
+            dryInserted++;
+          }
+        }
+        return res.json({
+          success: true,
+          dryRun: true,
+          message: `Dry-run completed successfully. 0 persistent DB writes performed. ${preprocessedRecords.length} record(s) validated.`,
+          entity: entityType,
+          totalReceived: records.length,
+          totalValidated: preprocessedRecords.length,
+          insertedCount: dryInserted,
+          updatedCount: dryUpdated,
+          skippedCount: 0,
+          totalCommitted: 0,
+          preprocessedSample: preprocessedRecords.slice(0, 5)
         });
       }
 
@@ -6231,31 +6266,42 @@ export function registerElectoralRoutes(app, pool) {
           }
         }
       } else if (entityType === 'wards' || entityType === 'electoral_wards' || entityType === 'ward') {
-        let defaultAcId = 1;
-        try {
-          const acDef = await safeQuery('SELECT id FROM electoral_acs ORDER BY id ASC LIMIT 1');
-          if (Array.isArray(acDef) && acDef.length > 0) defaultAcId = acDef[0].id;
-        } catch (_) {}
-
-        for (const row of records) {
+        for (const item of preprocessedRecords) {
+          const { row, geo } = item;
           try {
             const wardNum = parseInt(row.ward_number || row.wardNumber || row.code || row.ward_no, 10) || (insertedCount + updatedCount + 1);
-            const wardCode = row.ward_code || row.wardCode || `WARD-${wardNum}`;
-            const name = (row.ward_name || row.name || `Ward #${wardNum}`).trim();
-            const localBodyType = row.local_body_type || row.localBodyType || 'Nagar Nigam';
-            const totalVoters = parseInt(row.total_voters || row.totalVoters, 10) || 12000;
+            const wardCode = (geo?.ward_code || row.ward_code || row.wardCode || `WARD-${wardNum}`).trim();
+            // Map CSV/XLSX ward_name -> PostgreSQL electoral_wards.name (column name is 'name' in PostgreSQL)
+            const name = (row.ward_name || row.name || geo?.ward_name || `Ward #${wardNum}`).trim();
+            const localBodyType = (row.local_body_type || row.localBodyType || 'Municipal Corporation').trim();
+            const totalVoters = parseInt(row.total_voters || row.totalVoters, 10) || 0;
             
-            let acId = parseInt(row.ac_id || row.acId, 10) || null;
+            // Canonical AC ID resolved from geography
+            let acId = geo?.ac_id || parseInt(row.ac_id || row.acId, 10) || null;
             if (!acId && (row.ac_name || row.assembly_name)) {
               try {
-                const acLookup = await safeQuery('SELECT id FROM electoral_acs WHERE name ILIKE $1 LIMIT 1', [String(row.ac_name || row.assembly_name).trim()]);
-                if (Array.isArray(acLookup) && acLookup.length > 0) acId = acLookup[0].id;
+                const acLookup = await executeQuery('SELECT id, district_id FROM electoral_acs WHERE name ILIKE $1 LIMIT 1', [String(row.ac_name || row.assembly_name).trim()]);
+                if (Array.isArray(acLookup) && acLookup.length > 0) {
+                  acId = acLookup[0].id;
+                  if (!geo?.district_id && acLookup[0].district_id) {
+                    geo.district_id = acLookup[0].district_id;
+                  }
+                }
               } catch (_) {}
             }
 
-            let districtId = parseInt(row.district_id || row.districtId, 10) || null;
+            // Canonical District ID resolved from geography
+            let districtId = geo?.district_id || parseInt(row.district_id || row.districtId, 10) || null;
+            if (!districtId && acId) {
+              try {
+                const distLookup = await executeQuery('SELECT district_id FROM electoral_acs WHERE id = $1', [acId]);
+                if (Array.isArray(distLookup) && distLookup.length > 0) {
+                  districtId = distLookup[0].district_id;
+                }
+              } catch (_) {}
+            }
 
-            const saveRes = await safeQuery(`
+            const saveRes = await executeQuery(`
               INSERT INTO electoral_wards (ward_code, ward_number, name, ac_id, district_id, local_body_type, total_voters)
               VALUES ($1, $2, $3, $4, $5, $6, $7)
               ON CONFLICT (ward_code) DO UPDATE 

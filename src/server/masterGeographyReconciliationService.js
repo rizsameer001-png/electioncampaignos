@@ -306,9 +306,9 @@ export function getCsvTemplate(level) {
     case 'booths':
     case 'booth':
       return [
-        'booth_number,booth_name,building_name,ward_name,ac_name,district_name,state_name,blo_name,blo_phone,is_sensitive,is_model_booth,total_voters',
-        '101,Primary School Sigra Room 1,Sigra Municipal School Complex,Ward #01 Dashaswamedh,Varanasi North,Varanasi,Uttar Pradesh,R.K. Sharma,+91 94152 00000,false,false,1000',
-        '102,Primary School Sigra Room 2,Sigra Municipal School Complex,Ward #01 Dashaswamedh,Varanasi North,Varanasi,Uttar Pradesh,S.P. Singh,+91 94152 00001,false,false,1050'
+        'booth_number,booth_code,booth_name,building_name,state_name,district_name,pc_name,ac_name,ward_name,total_voters,male_voters,female_voters,is_sensitive,is_model_booth,blo_name,blo_phone,latitude,longitude',
+        '101,BTH-390-101,Primary School Sigra (Room 1),Govt Primary School Complex,Uttar Pradesh,Varanasi,Varanasi (PC-77),Varanasi Cantt (AC-390),Sigra Ward (#12),1180,610,570,false,true,Rameshwar Singh,+91 94152 11223,25.3176,82.9875',
+        '102,BTH-390-102,Queens Inter College (North Wing),Queens Inter College Campus,Uttar Pradesh,Varanasi,Varanasi (PC-77),Varanasi Cantt (AC-390),Sigra Ward (#12),1340,700,640,true,false,Anita Saxena,+91 94152 44556,25.321,82.982'
       ].join('\n');
 
     case 'voters':
@@ -389,10 +389,10 @@ export function getXlsxTemplate(level) {
     case 'booths':
     case 'booth':
       sheetName = 'Booths_Template';
-      headers = ['booth_number', 'booth_name', 'building_name', 'ward_name', 'ac_name', 'district_name', 'state_name', 'blo_name', 'blo_phone', 'is_sensitive', 'is_model_booth', 'total_voters'];
+      headers = ['booth_number', 'booth_code', 'booth_name', 'building_name', 'state_name', 'district_name', 'pc_name', 'ac_name', 'ward_name', 'total_voters', 'male_voters', 'female_voters', 'is_sensitive', 'is_model_booth', 'blo_name', 'blo_phone', 'latitude', 'longitude'];
       rows = [
-        [101, 'Primary School Sigra Room 1', 'Sigra Municipal School Complex', 'Ward #01 Dashaswamedh', 'Varanasi North', 'Varanasi', 'Uttar Pradesh', 'R.K. Sharma', '+91 94152 00000', false, false, 1000],
-        [102, 'Primary School Sigra Room 2', 'Sigra Municipal School Complex', 'Ward #01 Dashaswamedh', 'Varanasi North', 'Varanasi', 'Uttar Pradesh', 'S.P. Singh', '+91 94152 00001', false, false, 1050]
+        [101, 'BTH-390-101', 'Primary School Sigra (Room 1)', 'Govt Primary School Complex', 'Uttar Pradesh', 'Varanasi', 'Varanasi (PC-77)', 'Varanasi Cantt (AC-390)', 'Sigra Ward (#12)', 1180, 610, 570, false, true, 'Rameshwar Singh', '+91 94152 11223', 25.3176, 82.9875],
+        [102, 'BTH-390-102', 'Queens Inter College (North Wing)', 'Queens Inter College Campus', 'Uttar Pradesh', 'Varanasi', 'Varanasi (PC-77)', 'Varanasi Cantt (AC-390)', 'Sigra Ward (#12)', 1340, 700, 640, true, false, 'Anita Saxena', '+91 94152 44556', 25.321, 82.982]
       ];
       break;
 
@@ -2531,12 +2531,26 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
   if (rawStateId) {
     resolvedState = index.statesById.get(rawStateId);
     if (!resolvedState) {
-      return { isValid: false, isAmbiguous: false, error: `Unknown geography: State ID ${rawStateId} not found in Master Geography`, canonical: null };
+      return {
+        isValid: false,
+        isAmbiguous: false,
+        mismatchType: 'UNKNOWN_STATE',
+        error: `Unknown geography: State ID ${rawStateId} not found in Master Geography`,
+        details: { field: 'state_id', supplied: rawStateId, suggestion: 'Verify the state ID against Master Geography.' },
+        canonical: null
+      };
     }
   } else if (rawStateCode) {
     resolvedState = index.statesByCode.get(normalizeCode(rawStateCode));
     if (!resolvedState) {
-      return { isValid: false, isAmbiguous: false, error: `Unknown geography: State Code "${rawStateCode}" not found in Master Geography`, canonical: null };
+      return {
+        isValid: false,
+        isAmbiguous: false,
+        mismatchType: 'UNKNOWN_STATE',
+        error: `Unknown geography: State Code "${rawStateCode}" not found in Master Geography`,
+        details: { field: 'state_code', supplied: rawStateCode, suggestion: 'Verify the state code (e.g. PB, UP).' },
+        canonical: null
+      };
     }
   } else if (rawStateName) {
     const sLower = normalizeName(rawStateName).toLowerCase();
@@ -2552,9 +2566,23 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
       });
       if (matches.length === 1) resolvedState = matches[0];
       else if (matches.length > 1) {
-        return { isValid: false, isAmbiguous: true, error: `Ambiguous geography: Multiple states match "${rawStateName}"`, canonical: null };
+        return {
+          isValid: false,
+          isAmbiguous: true,
+          mismatchType: 'UNKNOWN_STATE',
+          error: `Ambiguous geography: Multiple states match "${rawStateName}"`,
+          details: { field: 'state_name', supplied: rawStateName, suggestion: 'Provide exact state name or state code.' },
+          canonical: null
+        };
       } else {
-        return { isValid: false, isAmbiguous: false, error: `Unknown geography: State "${rawStateName}" not found in Master Geography`, canonical: null };
+        return {
+          isValid: false,
+          isAmbiguous: false,
+          mismatchType: 'UNKNOWN_STATE',
+          error: `Unknown geography: State "${rawStateName}" not found in Master Geography`,
+          details: { field: 'state_name', supplied: rawStateName, suggestion: 'Verify the state name matches Master Geography.' },
+          canonical: null
+        };
       }
     }
   }
@@ -2585,7 +2613,9 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
     return {
       isValid: false,
       isAmbiguous: false,
+      mismatchType: 'UNKNOWN_STATE',
       error: 'Missing geography: State must be provided or uniquely identifiable from AC/District/PC',
+      details: { field: 'state_name', supplied: null, suggestion: 'Provide state_name in the dataset (e.g., Punjab, Uttar Pradesh).' },
       canonical: null
     };
   }
@@ -2597,11 +2627,25 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
   if (rawDistrictId) {
     const d = index.districtsById.get(rawDistrictId);
     if (!d) {
-      return { isValid: false, isAmbiguous: false, error: `Unknown geography: District ID ${rawDistrictId} not found in Master Geography`, canonical: null };
+      return {
+        isValid: false,
+        isAmbiguous: false,
+        mismatchType: 'UNKNOWN_DISTRICT',
+        error: `Unknown geography: District ID ${rawDistrictId} not found in Master Geography`,
+        details: { field: 'district_id', supplied: rawDistrictId, suggestion: 'Verify district ID in Master Geography.' },
+        canonical: null
+      };
     }
     if (d.state_id !== resolvedState.id) {
       const actualState = index.statesById.get(d.state_id);
-      return { isValid: false, isAmbiguous: false, error: `Wrong State + District: District "${d.name}" (ID ${d.id}) belongs to State "${actualState?.name || d.state_id}", not "${resolvedState.name}"`, canonical: null };
+      return {
+        isValid: false,
+        isAmbiguous: false,
+        mismatchType: 'STATE_DISTRICT_MISMATCH',
+        error: `Wrong State + District: District "${d.name}" (ID ${d.id}) belongs to State "${actualState?.name || d.state_id}", not "${resolvedState.name}"`,
+        details: { field: 'district_name', supplied: d.name, expected: actualState?.name, suggestion: `Update state_name to "${actualState?.name}" or choose a district in "${resolvedState.name}".` },
+        canonical: null
+      };
     }
     resolvedDistrict = d;
   } else if (rawDistrictCode) {
@@ -2613,9 +2657,23 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
       const other = index.districts.find(x => normalizeCode(x.district_code) === normCode);
       if (other) {
         const actualState = index.statesById.get(other.state_id);
-        return { isValid: false, isAmbiguous: false, error: `Wrong State + District: District Code "${rawDistrictCode}" belongs to State "${actualState?.name || other.state_id}", not "${resolvedState.name}"`, canonical: null };
+        return {
+          isValid: false,
+          isAmbiguous: false,
+          mismatchType: 'STATE_DISTRICT_MISMATCH',
+          error: `Wrong State + District: District Code "${rawDistrictCode}" belongs to State "${actualState?.name || other.state_id}", not "${resolvedState.name}"`,
+          details: { field: 'district_code', supplied: rawDistrictCode, expected: actualState?.name, suggestion: `District Code "${rawDistrictCode}" belongs to State "${actualState?.name}".` },
+          canonical: null
+        };
       }
-      return { isValid: false, isAmbiguous: false, error: `Unknown geography: District Code "${rawDistrictCode}" not found in State "${resolvedState.name}"`, canonical: null };
+      return {
+        isValid: false,
+        isAmbiguous: false,
+        mismatchType: 'UNKNOWN_DISTRICT',
+        error: `Unknown geography: District Code "${rawDistrictCode}" not found in State "${resolvedState.name}"`,
+        details: { field: 'district_code', supplied: rawDistrictCode, suggestion: 'Verify the district code against Master Geography.' },
+        canonical: null
+      };
     }
   } else if (rawDistrictName) {
     const normDName = normalizeName(rawDistrictName).toLowerCase();
@@ -2643,7 +2701,9 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
         return {
           isValid: false,
           isAmbiguous: true,
+          mismatchType: 'UNKNOWN_DISTRICT',
           error: `Ambiguous geography: Multiple districts match "${rawDistrictName}" in State "${resolvedState.name}"`,
+          details: { field: 'district_name', supplied: rawDistrictName, suggestion: 'Provide district_code to disambiguate.' },
           canonical: null
         };
       }
@@ -2655,9 +2715,23 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
       const otherMatches = index.districtsByName.get(normDName) || (cleanDName ? index.districtsByName.get(cleanDName) : null) || [];
       if (otherMatches.length > 0) {
         const actualState = index.statesById.get(otherMatches[0].state_id);
-        return { isValid: false, isAmbiguous: false, error: `Wrong State + District mismatch: District "${rawDistrictName}" belongs to State "${actualState?.name || otherMatches[0].state_id}", not "${resolvedState.name}"`, canonical: null };
+        return {
+          isValid: false,
+          isAmbiguous: false,
+          mismatchType: 'STATE_DISTRICT_MISMATCH',
+          error: `State/District mismatch: District "${rawDistrictName}" belongs to State "${actualState?.name || otherMatches[0].state_id}", not "${resolvedState.name}"`,
+          details: { field: 'district_name', supplied: rawDistrictName, expected: actualState?.name, suggestion: `District "${rawDistrictName}" belongs to State "${actualState?.name}".` },
+          canonical: null
+        };
       }
-      return { isValid: false, isAmbiguous: false, error: `Unknown geography: District "${rawDistrictName}" not found in State "${resolvedState.name}"`, canonical: null };
+      return {
+        isValid: false,
+        isAmbiguous: false,
+        mismatchType: 'UNKNOWN_DISTRICT',
+        error: `Unknown geography: District "${rawDistrictName}" not found in State "${resolvedState.name}"`,
+        details: { field: 'district_name', supplied: rawDistrictName, suggestion: `Verify district name exists in State "${resolvedState.name}".` },
+        canonical: null
+      };
     }
   }
 
@@ -2668,11 +2742,25 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
   if (rawPcId) {
     const p = index.pcsById.get(rawPcId);
     if (!p) {
-      return { isValid: false, isAmbiguous: false, error: `Unknown geography: PC ID ${rawPcId} not found in Master Geography`, canonical: null };
+      return {
+        isValid: false,
+        isAmbiguous: false,
+        mismatchType: 'UNKNOWN_PC',
+        error: `Unknown geography: PC ID ${rawPcId} not found in Master Geography`,
+        details: { field: 'pc_id', supplied: rawPcId, suggestion: 'Verify PC ID in Master Geography.' },
+        canonical: null
+      };
     }
     if (p.state_id !== resolvedState.id) {
       const actualState = index.statesById.get(p.state_id);
-      return { isValid: false, isAmbiguous: false, error: `Wrong State + PC: PC "${p.name}" (ID ${p.id}) belongs to State "${actualState?.name || p.state_id}", not "${resolvedState.name}"`, canonical: null };
+      return {
+        isValid: false,
+        isAmbiguous: false,
+        mismatchType: 'DISTRICT_PC_MISMATCH',
+        error: `Wrong State + PC: PC "${p.name}" (ID ${p.id}) belongs to State "${actualState?.name || p.state_id}", not "${resolvedState.name}"`,
+        details: { field: 'pc_name', supplied: p.name, expected: actualState?.name, suggestion: `PC belongs to State "${actualState?.name}".` },
+        canonical: null
+      };
     }
     resolvedPc = p;
   } else if (rawPcCode) {
@@ -2684,16 +2772,37 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
       const other = index.pcs.find(x => normalizeCode(x.pc_code) === normCode);
       if (other) {
         const actualState = index.statesById.get(other.state_id);
-        return { isValid: false, isAmbiguous: false, error: `Wrong State + PC: PC Code "${rawPcCode}" belongs to State "${actualState?.name || other.state_id}", not "${resolvedState.name}"`, canonical: null };
+        return {
+          isValid: false,
+          isAmbiguous: false,
+          mismatchType: 'DISTRICT_PC_MISMATCH',
+          error: `Wrong State + PC: PC Code "${rawPcCode}" belongs to State "${actualState?.name || other.state_id}", not "${resolvedState.name}"`,
+          details: { field: 'pc_code', supplied: rawPcCode, expected: actualState?.name, suggestion: `PC Code belongs to State "${actualState?.name}".` },
+          canonical: null
+        };
       }
-      return { isValid: false, isAmbiguous: false, error: `Unknown geography: PC Code "${rawPcCode}" not found in State "${resolvedState.name}"`, canonical: null };
+      return {
+        isValid: false,
+        isAmbiguous: false,
+        mismatchType: 'UNKNOWN_PC',
+        error: `Unknown geography: PC Code "${rawPcCode}" not found in State "${resolvedState.name}"`,
+        details: { field: 'pc_code', supplied: rawPcCode, suggestion: `Verify PC Code in State "${resolvedState.name}".` },
+        canonical: null
+      };
     }
   } else if (rawPcNumber != null) {
     const p = pcsInState.find(x => x.pc_number === rawPcNumber);
     if (p) {
       resolvedPc = p;
     } else {
-      return { isValid: false, isAmbiguous: false, error: `Unknown geography: PC Number ${rawPcNumber} not found in State "${resolvedState.name}"`, canonical: null };
+      return {
+        isValid: false,
+        isAmbiguous: false,
+        mismatchType: 'UNKNOWN_PC',
+        error: `Unknown geography: PC Number ${rawPcNumber} not found in State "${resolvedState.name}"`,
+        details: { field: 'pc_number', supplied: rawPcNumber, suggestion: `Verify PC Number in State "${resolvedState.name}".` },
+        canonical: null
+      };
     }
   } else if (rawPcName) {
     const normPName = normalizeName(rawPcName).toLowerCase();
@@ -2721,7 +2830,9 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
         return {
           isValid: false,
           isAmbiguous: true,
+          mismatchType: 'UNKNOWN_PC',
           error: `Ambiguous geography: Multiple PCs match "${rawPcName}" in State "${resolvedState.name}"`,
+          details: { field: 'pc_name', supplied: rawPcName, suggestion: 'Provide pc_code or pc_number to disambiguate.' },
           canonical: null
         };
       }
@@ -2733,9 +2844,23 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
       const otherMatches = index.pcsByName.get(cleanPc) || (normPName ? index.pcsByName.get(normPName) : null) || [];
       if (otherMatches.length > 0) {
         const actualState = index.statesById.get(otherMatches[0].state_id);
-        return { isValid: false, isAmbiguous: false, error: `Wrong State + PC mismatch: PC "${rawPcName}" belongs to State "${actualState?.name || otherMatches[0].state_id}", not "${resolvedState.name}"`, canonical: null };
+        return {
+          isValid: false,
+          isAmbiguous: false,
+          mismatchType: 'DISTRICT_PC_MISMATCH',
+          error: `District/PC mismatch: PC "${rawPcName}" belongs to State "${actualState?.name || otherMatches[0].state_id}", not "${resolvedState.name}"`,
+          details: { field: 'pc_name', supplied: rawPcName, expected: actualState?.name, suggestion: `PC "${rawPcName}" belongs to State "${actualState?.name}".` },
+          canonical: null
+        };
       }
-      return { isValid: false, isAmbiguous: false, error: `Unknown geography: PC "${rawPcName}" not found in State "${resolvedState.name}"`, canonical: null };
+      return {
+        isValid: false,
+        isAmbiguous: false,
+        mismatchType: 'UNKNOWN_PC',
+        error: `Unknown geography: PC "${rawPcName}" not found in State "${resolvedState.name}"`,
+        details: { field: 'pc_name', supplied: rawPcName, suggestion: `Verify PC name in State "${resolvedState.name}".` },
+        canonical: null
+      };
     }
   }
 
@@ -2746,7 +2871,14 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
       return {
         isValid: false,
         isAmbiguous: false,
-        error: `Wrong District + PC mismatch: PC "${resolvedPc.name}" is not associated with District "${resolvedDistrict.name}" in Master Geography`,
+        mismatchType: 'DISTRICT_PC_MISMATCH',
+        error: `District/PC mismatch: PC "${resolvedPc.name}" is not associated with District "${resolvedDistrict.name}" in Master Geography`,
+        details: {
+          field: 'pc_name',
+          supplied: resolvedPc.name,
+          resolvedParent: resolvedDistrict.name,
+          suggestion: `Select a PC associated with District "${resolvedDistrict.name}" or correct the district name.`
+        },
         canonical: null
       };
     }
@@ -2759,7 +2891,14 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
   if (rawAcId) {
     const a = index.acsById.get(rawAcId);
     if (!a) {
-      return { isValid: false, isAmbiguous: false, error: `Unknown geography: AC ID ${rawAcId} not found in Master Geography`, canonical: null };
+      return {
+        isValid: false,
+        isAmbiguous: false,
+        mismatchType: 'UNKNOWN_AC',
+        error: `Unknown geography: AC ID ${rawAcId} not found in Master Geography`,
+        details: { field: 'ac_id', supplied: rawAcId, suggestion: 'Verify AC ID against Master Geography.' },
+        canonical: null
+      };
     }
     resolvedAc = a;
   } else if (rawAcCode) {
@@ -2768,7 +2907,14 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
       if (isAcImport) {
         resolvedAc = null;
       } else {
-        return { isValid: false, isAmbiguous: false, error: `Unknown geography: AC Code "${rawAcCode}" not found in Master Geography`, canonical: null };
+        return {
+          isValid: false,
+          isAmbiguous: false,
+          mismatchType: 'UNKNOWN_AC',
+          error: `Unknown geography: AC Code "${rawAcCode}" not found in Master Geography`,
+          details: { field: 'ac_code', supplied: rawAcCode, suggestion: 'Verify the assembly constituency code.' },
+          canonical: null
+        };
       }
     } else {
       resolvedAc = a;
@@ -2779,7 +2925,14 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
       if (isAcImport) {
         resolvedAc = null;
       } else {
-        return { isValid: false, isAmbiguous: false, error: `Unknown geography: AC Number ${rawAcNumber} not found in State "${resolvedState.name}"`, canonical: null };
+        return {
+          isValid: false,
+          isAmbiguous: false,
+          mismatchType: 'UNKNOWN_AC',
+          error: `Unknown geography: AC Number ${rawAcNumber} not found in State "${resolvedState.name}"`,
+          details: { field: 'ac_number', supplied: rawAcNumber, suggestion: `Verify AC Number in State "${resolvedState.name}".` },
+          canonical: null
+        };
       }
     } else {
       resolvedAc = a;
@@ -2803,12 +2956,26 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
     if (matches.length === 1) {
       resolvedAc = matches[0];
     } else if (matches.length > 1) {
-      return { isValid: false, isAmbiguous: true, error: `Ambiguous geography: Multiple ACs match name "${rawAcName}" in State "${resolvedState.name}". Please provide ac_number or ac_code.`, canonical: null };
+      return {
+        isValid: false,
+        isAmbiguous: true,
+        mismatchType: 'UNKNOWN_AC',
+        error: `Ambiguous geography: Multiple ACs match name "${rawAcName}" in State "${resolvedState.name}". Please provide ac_number or ac_code.`,
+        details: { field: 'ac_name', supplied: rawAcName, suggestion: 'Provide ac_number or ac_code to disambiguate.' },
+        canonical: null
+      };
     } else {
       if (isAcImport) {
         resolvedAc = null;
       } else {
-        return { isValid: false, isAmbiguous: false, error: `Unknown geography: AC "${rawAcName}" not found in State "${resolvedState.name}"`, canonical: null };
+        return {
+          isValid: false,
+          isAmbiguous: false,
+          mismatchType: 'UNKNOWN_AC',
+          error: `Unknown geography: AC "${rawAcName}" not found in State "${resolvedState.name}"`,
+          details: { field: 'ac_name', supplied: rawAcName, suggestion: `Verify AC name in State "${resolvedState.name}".` },
+          canonical: null
+        };
       }
     }
   }
@@ -2821,7 +2988,9 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
       return {
         isValid: false,
         isAmbiguous: false,
+        mismatchType: 'UNKNOWN_AC',
         error: `State/AC mismatch: AC "${resolvedAc.name}" belongs to State "${actualState?.name || resolvedAc.state_id}", not "${resolvedState.name}"`,
+        details: { field: 'ac_name', supplied: resolvedAc.name, expected: actualState?.name, suggestion: `AC "${resolvedAc.name}" belongs to State "${actualState?.name}".` },
         canonical: null
       };
     }
@@ -2833,7 +3002,9 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
         return {
           isValid: false,
           isAmbiguous: false,
+          mismatchType: 'DISTRICT_PC_MISMATCH',
           error: `District/AC mismatch: AC "${resolvedAc.name}" belongs to District "${actualDist?.name || resolvedAc.district_id}", not "${resolvedDistrict.name}"`,
+          details: { field: 'ac_name', supplied: resolvedAc.name, expected: actualDist?.name, suggestion: `Update district_name to "${actualDist?.name}" to match AC "${resolvedAc.name}".` },
           canonical: null
         };
       }
@@ -2848,7 +3019,14 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
         return {
           isValid: false,
           isAmbiguous: false,
+          mismatchType: 'PC_AC_MISMATCH',
           error: `PC/AC mismatch: AC "${resolvedAc.name}" belongs to PC "${actualPc?.name || resolvedAc.pc_id}", not "${resolvedPc.name}"`,
+          details: {
+            field: 'ac_name',
+            supplied: resolvedAc.name,
+            expected: actualPc?.name,
+            suggestion: `Update pc_name to "${actualPc?.name || resolvedAc.pc_id}" to match AC "${resolvedAc.name}".`
+          },
           canonical: null
         };
       }
@@ -2860,16 +3038,133 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
   // 6. Ward Resolution & Hierarchy Check (State -> District -> PC -> AC -> Ward)
   let resolvedWard = null;
   if (rawWardId || rawWardCode || rawWardName) {
-    if (index.wards && index.wards.length > 0) {
+    if (isWardImport) {
+      // Municipal Wards import pipeline:
+      // 1. Parent AC is mandatory
+      if (!resolvedAc) {
+        return {
+          isValid: false,
+          isAmbiguous: false,
+          mismatchType: 'UNKNOWN_AC',
+          error: 'Ward import requires a valid Assembly Constituency (AC). Please specify ac_name, ac_code, or ac_number.',
+          details: {
+            field: 'ac_name',
+            supplied: rawAcName || rawAcCode || rawAcNumber || null,
+            suggestion: 'Provide a valid parent Assembly Constituency (AC) for the municipal ward.'
+          },
+          canonical: null
+        };
+      }
+
+      // 2. Validate Ward Code or ID
+      if (rawWardId) {
+        resolvedWard = (index.wards || []).find(w => w.id === rawWardId);
+        if (!resolvedWard) {
+          return {
+            isValid: false,
+            isAmbiguous: false,
+            mismatchType: 'UNKNOWN_WARD_PARENT',
+            error: `Unknown Ward: Ward ID ${rawWardId} not found in Master Geography`,
+            details: { field: 'ward_id', supplied: rawWardId, suggestion: 'Verify the ward ID in Master Geography.' },
+            canonical: null
+          };
+        }
+      } else if (rawWardCode) {
+        const existingWard = (index.wards || []).find(w => normalizeCode(w.ward_code) === normalizeCode(rawWardCode));
+        if (existingWard) {
+          if (existingWard.ac_id && existingWard.ac_id !== resolvedAc.id) {
+            const actualAc = index.acsById.get(existingWard.ac_id);
+            return {
+              isValid: false,
+              isAmbiguous: false,
+              mismatchType: 'UNKNOWN_WARD_PARENT',
+              error: `AC/Ward mismatch: Ward Code "${rawWardCode}" already belongs to AC "${actualAc?.name || existingWard.ac_id}", not "${resolvedAc.name}"`,
+              details: {
+                field: 'ward_code',
+                supplied: rawWardCode,
+                expected: actualAc?.name,
+                suggestion: `Ward Code "${rawWardCode}" already belongs to AC "${actualAc?.name || existingWard.ac_id}". Assign a unique ward_code or match the parent AC.`
+              },
+              canonical: null
+            };
+          }
+          resolvedWard = existingWard;
+        } else {
+          // Valid new ward insertion
+          resolvedWard = {
+            name: rawWardName || `Ward #${rawWardCode}`,
+            ward_code: rawWardCode,
+            ac_id: resolvedAc.id,
+            district_id: resolvedDistrict?.id || resolvedAc.district_id,
+            isNew: true
+          };
+        }
+      } else if (rawWardName) {
+        const normW = normalizeName(rawWardName).toLowerCase();
+        const cleanW = cleanComparableName(rawWardName);
+        const matchingWards = (index.wards || []).filter(w => {
+          const wNorm = normalizeName(w.name || w.ward_name).toLowerCase();
+          const wClean = cleanComparableName(w.name || w.ward_name);
+          return wNorm === normW || wClean === cleanW || wNorm.includes(cleanW) || cleanW.includes(wNorm);
+        });
+
+        const acWard = matchingWards.find(w => w.ac_id === resolvedAc.id);
+        if (acWard) {
+          resolvedWard = acWard;
+        } else {
+          // Valid new ward insertion
+          resolvedWard = {
+            name: rawWardName,
+            ward_code: rawWardCode || null,
+            ac_id: resolvedAc.id,
+            district_id: resolvedDistrict?.id || resolvedAc.district_id,
+            isNew: true
+          };
+        }
+      }
+
+      if (resolvedWard && resolvedWard.id && resolvedWard.ac_id && resolvedWard.ac_id !== resolvedAc.id) {
+        const actualAc = index.acsById.get(resolvedWard.ac_id);
+        return {
+          isValid: false,
+          isAmbiguous: false,
+          mismatchType: 'UNKNOWN_WARD_PARENT',
+          error: `AC/Ward mismatch: Ward "${resolvedWard.name}" belongs to AC "${actualAc?.name || resolvedWard.ac_id}", not "${resolvedAc.name}"`,
+          details: {
+            field: 'ward_name',
+            supplied: resolvedWard.name,
+            expected: actualAc?.name,
+            suggestion: `Ward belongs to AC "${actualAc?.name || resolvedWard.ac_id}".`
+          },
+          canonical: null
+        };
+      }
+    } else if (index.wards && index.wards.length > 0) {
       if (rawWardId) {
         resolvedWard = index.wards.find(w => w.id === rawWardId);
         if (!resolvedWard) {
-          return { isValid: false, isAmbiguous: false, error: `Unknown Ward: Ward ID ${rawWardId} not found in Master Geography`, canonical: null };
+          return {
+            isValid: false,
+            isAmbiguous: false,
+            mismatchType: 'UNKNOWN_WARD_PARENT',
+            error: `Unknown Ward: Ward ID ${rawWardId} not found in Master Geography`,
+            details: { field: 'ward_id', supplied: rawWardId, suggestion: 'Verify ward ID.' },
+            canonical: null
+          };
         }
       } else if (rawWardCode) {
         resolvedWard = index.wards.find(w => normalizeCode(w.ward_code) === normalizeCode(rawWardCode));
-        if (!resolvedWard) {
-          return { isValid: false, isAmbiguous: false, error: `Unknown Ward: Ward Code "${rawWardCode}" not found in Master Geography`, canonical: null };
+        if (!resolvedWard && !isBoothImport && !isVoterImport) {
+          return {
+            isValid: false,
+            isAmbiguous: false,
+            mismatchType: 'UNKNOWN_WARD_PARENT',
+            error: `Unknown Ward: Ward Code "${rawWardCode}" not found in Master Geography`,
+            details: { field: 'ward_code', supplied: rawWardCode, suggestion: 'Verify ward code.' },
+            canonical: null
+          };
+        } else if (!resolvedWard) {
+          resolvedWard = { name: rawWardName || rawWardCode, ward_code: rawWardCode, ac_id: resolvedAc?.id || null };
         }
       } else if (rawWardName) {
         const normW = normalizeName(rawWardName).toLowerCase();
@@ -2890,24 +3185,47 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
             return {
               isValid: false,
               isAmbiguous: false,
+              mismatchType: 'UNKNOWN_WARD_PARENT',
               error: `AC/Ward mismatch: Ward "${rawWardName}" belongs to AC "${actualAc?.name || matchingWards[0].ac_id}", not "${resolvedAc.name}"`,
+              details: { field: 'ward_name', supplied: rawWardName, expected: actualAc?.name, suggestion: `Ward belongs to AC "${actualAc?.name}".` },
               canonical: null
             };
-          } else if (isBoothImport || isVoterImport || isWardImport || !acHasRegisteredWards) {
+          } else if (isBoothImport || isVoterImport || !acHasRegisteredWards) {
             // AC has no registered municipal wards or import explicitly permits descriptive ward strings
             resolvedWard = { name: rawWardName, ac_id: resolvedAc.id };
           } else {
-            return { isValid: false, isAmbiguous: false, error: `Unknown Ward: Ward "${rawWardName}" not found in AC "${resolvedAc.name}"`, canonical: null };
+            return {
+              isValid: false,
+              isAmbiguous: false,
+              mismatchType: 'UNKNOWN_WARD_PARENT',
+              error: `Unknown Ward: Ward "${rawWardName}" not found in AC "${resolvedAc.name}"`,
+              details: { field: 'ward_name', supplied: rawWardName, suggestion: `Verify ward name in AC "${resolvedAc.name}".` },
+              canonical: null
+            };
           }
         } else if (matchingWards.length === 1) {
           resolvedWard = matchingWards[0];
         } else if (matchingWards.length > 1) {
-          return { isValid: false, isAmbiguous: true, error: `Ambiguous Ward: Multiple wards match "${rawWardName}". Please specify AC or Ward Code.`, canonical: null };
+          return {
+            isValid: false,
+            isAmbiguous: true,
+            mismatchType: 'UNKNOWN_WARD_PARENT',
+            error: `Ambiguous Ward: Multiple wards match "${rawWardName}". Please specify AC or Ward Code.`,
+            details: { field: 'ward_name', supplied: rawWardName, suggestion: 'Disambiguate by providing AC or Ward Code.' },
+            canonical: null
+          };
         } else {
-          if (isBoothImport || isVoterImport || isWardImport) {
+          if (isBoothImport || isVoterImport) {
             resolvedWard = { name: rawWardName, ac_id: null };
           } else {
-            return { isValid: false, isAmbiguous: false, error: `Unknown Ward: Ward "${rawWardName}" not found in Master Geography`, canonical: null };
+            return {
+              isValid: false,
+              isAmbiguous: false,
+              mismatchType: 'UNKNOWN_WARD_PARENT',
+              error: `Unknown Ward: Ward "${rawWardName}" not found in Master Geography`,
+              details: { field: 'ward_name', supplied: rawWardName, suggestion: 'Verify ward name.' },
+              canonical: null
+            };
           }
         }
       }
@@ -2917,10 +3235,14 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
         return {
           isValid: false,
           isAmbiguous: false,
+          mismatchType: 'UNKNOWN_WARD_PARENT',
           error: `AC/Ward mismatch: Ward "${resolvedWard.name}" belongs to AC "${actualAc?.name || resolvedWard.ac_id}", not "${resolvedAc.name}"`,
+          details: { field: 'ward_name', supplied: resolvedWard.name, expected: actualAc?.name, suggestion: `Ward belongs to AC "${actualAc?.name}".` },
           canonical: null
         };
       }
+    } else if (isBoothImport || isVoterImport) {
+      resolvedWard = { name: rawWardName || rawWardCode || null, ward_code: rawWardCode || null, ac_id: resolvedAc?.id || null };
     }
   }
 
@@ -3002,6 +3324,9 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
   return {
     isValid: true,
     isAmbiguous: false,
+    mismatchType: null,
+    details: null,
+    isNew: Boolean(resolvedWard?.isNew || resolvedBooth?.isNew),
     error: null,
     canonical: {
       state_id: resolvedState ? resolvedState.id : null,

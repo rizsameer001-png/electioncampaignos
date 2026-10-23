@@ -1248,13 +1248,27 @@ export default function UniversalDataImporter({
             isRowValid = false;
             geoError = geoResolution.error;
             rowErrors.push(geoResolution.error);
-            detailedErrors.push({ field: 'geography', label: 'Geography Hierarchy', message: geoResolution.error, suggestion: 'Disambiguate by providing AC number or AC code.' });
+            detailedErrors.push({
+              field: 'geography',
+              label: 'Geography Hierarchy',
+              message: geoResolution.error,
+              mismatchType: geoResolution.mismatchType || 'AMBIGUOUS_GEOGRAPHY',
+              details: geoResolution.details || null,
+              suggestion: geoResolution.details?.suggestion || 'Disambiguate by providing AC number or AC code.'
+            });
           } else {
             invalidGeoCount++;
             isRowValid = false;
             geoError = geoResolution.error;
             rowErrors.push(geoResolution.error);
-            detailedErrors.push({ field: 'geography', label: 'Geography Hierarchy', message: geoResolution.error, suggestion: 'Verify State, District, PC, and AC relationships in Master Geography.' });
+            detailedErrors.push({
+              field: 'geography',
+              label: 'Geography Hierarchy',
+              message: geoResolution.error,
+              mismatchType: geoResolution.mismatchType || 'GEOGRAPHY_ERROR',
+              details: geoResolution.details || null,
+              suggestion: geoResolution.details?.suggestion || 'Verify State, District, PC, and AC relationships in Master Geography.'
+            });
           }
         }
       }
@@ -1769,6 +1783,11 @@ export default function UniversalDataImporter({
       showSuccess('Ingestion Complete', `Successfully loaded ${committed} records into ${currentSchema.label} (Inserted: ${inserted}, Updated: ${updated}).`);
       if (selectedEntityId === 'voters') {
         window.dispatchEvent(new CustomEvent('voters_updated', { detail: finalResult }));
+      }
+      if (selectedEntityId === 'wards') {
+        window.dispatchEvent(new CustomEvent('master_geography_updated', { detail: finalResult }));
+        window.dispatchEvent(new CustomEvent('wards_updated', { detail: finalResult }));
+        fetchGeographyMapping(true);
       }
       if (onImportComplete) onImportComplete(finalResult);
 
@@ -3066,23 +3085,53 @@ export default function UniversalDataImporter({
                               </td>
                             );
                           })}
-                          <td className="py-2 px-3 text-[11px] max-w-xs">
+                          <td className="py-2 px-3 text-[11px] max-w-sm">
                             {item.detailedErrors && item.detailedErrors.length > 0 ? (
-                              <div className="space-y-1">
-                                {item.detailedErrors.map((err, eIdx) => (
-                                  <div key={eIdx} className="p-1.5 bg-rose-100/70 border border-rose-200 rounded text-rose-900 text-[10px]">
-                                    <div className="font-bold flex items-center gap-1">
-                                      <AlertCircle className="w-3 h-3 text-rose-600 shrink-0" />
-                                      <span>{err.label || err.field}: {err.message}</span>
+                              <div className="space-y-1.5">
+                                {item.detailedErrors.map((err, eIdx) => {
+                                  const mType = err.mismatchType || (err.message?.includes('PC/AC') ? 'PC_AC_MISMATCH' : err.message?.includes('District') ? 'STATE_DISTRICT_MISMATCH' : 'GEOGRAPHY_ERROR');
+                                  const details = err.details;
+                                  return (
+                                    <div key={eIdx} className="p-2 bg-rose-50 border border-rose-200 rounded-lg text-rose-950 text-[10px] space-y-1 shadow-2xs">
+                                      <div className="flex items-center justify-between gap-1">
+                                        <div className="font-extrabold flex items-center gap-1 text-rose-900">
+                                          <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                                          <span>Row #{item.rowIdx} • {err.label || err.field}</span>
+                                        </div>
+                                        <span className="px-1.5 py-0.5 bg-rose-200/80 text-rose-900 font-mono font-black text-[9px] rounded uppercase tracking-wider">
+                                          {mType}
+                                        </span>
+                                      </div>
+                                      <p className="text-rose-900 font-medium">{err.message}</p>
+                                      {details && (
+                                        <div className="bg-white/80 p-1.5 rounded border border-rose-200/60 font-mono text-[9px] space-y-0.5 text-slate-700">
+                                          {details.field && (
+                                            <div><span className="font-bold text-slate-500">Field:</span> {details.field}</div>
+                                          )}
+                                          {details.supplied !== undefined && details.supplied !== null && (
+                                            <div><span className="font-bold text-slate-500">Supplied Value:</span> "{String(details.supplied)}"</div>
+                                          )}
+                                          {details.expected && (
+                                            <div><span className="font-bold text-slate-500">Expected Canonical:</span> "{String(details.expected)}"</div>
+                                          )}
+                                          {details.resolvedParent && (
+                                            <div><span className="font-bold text-slate-500">Resolved Parent:</span> "{String(details.resolvedParent)}"</div>
+                                          )}
+                                        </div>
+                                      )}
+                                      {err.suggestion && (
+                                        <p className="text-rose-700 font-medium pl-1 italic">
+                                          💡 Fix: {err.suggestion}
+                                        </p>
+                                      )}
                                     </div>
-                                    {err.suggestion && (
-                                      <p className="text-rose-700 mt-0.5 pl-4 italic">{err.suggestion}</p>
-                                    )}
-                                  </div>
-                                ))}
+                                  );
+                                })}
                               </div>
                             ) : item.errors.length > 0 ? (
-                              <div className="text-rose-700 font-bold">{item.errors.join('; ')}</div>
+                              <div className="p-2 bg-rose-50 border border-rose-200 rounded-lg text-rose-900 text-[10px] font-bold">
+                                {item.errors.join('; ')}
+                              </div>
                             ) : null}
 
                             {item.warnings.length > 0 && (
