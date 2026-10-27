@@ -1,10 +1,12 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { signToken, verifyToken } from './jwtUtils.js';
+import { requireAuth } from './authMiddleware.js';
 
 // In-memory store for reset tokens (hashed) & rate limiting
 const passwordResetTokens = new Map(); // tokenHash -> { tokenHash, email, role, userId, name, expiresAt, used: false, createdAt }
 const resetRateLimitMap = new Map(); // ip_or_email -> [timestamps]
+const loginFailureMap = new Map(); // email -> { attempts: number, lockedUntil: number }
 
 // Helper: Rate limit checker (Max 3 reset requests per 10 minutes)
 function isRateLimited(identifier) {
@@ -172,8 +174,26 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
       `).catch(() => {});
+
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS super_admin_otps (
+          id SERIAL PRIMARY KEY,
+          user_id INTEGER NOT NULL,
+          email VARCHAR(255) NOT NULL,
+          challenge_token_hash VARCHAR(64) UNIQUE NOT NULL,
+          otp_verifier VARCHAR(255) NOT NULL,
+          expires_at BIGINT NOT NULL,
+          attempts INTEGER DEFAULT 0 NOT NULL,
+          used BOOLEAN DEFAULT FALSE,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+      `).catch(() => {});
+
+      await pool.query(`
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER DEFAULT 0 NOT NULL;
+      `).catch(() => {});
     } catch (e) {
-      console.warn('Could not initialize password_reset_tokens table:', e.message);
+      console.warn('Could not initialize security tables:', e.message);
     }
   };
 
@@ -277,6 +297,64 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
     ensureUserSync(initPool);
   }
 
+  // Test version diagnostic endpoint
+  app.get('/api/test-auth-version', (req, res) => {
+    return res.json({ version: 'v2-transactional-auth', timestamp: Date.now() });
+  });
+
+  // --------------------------------------------------------------------------
+  // POST /api/auth/clear-super-admin-lockout
+  // Controlled recovery operation that clears ONLY the verified active Super Admin
+  // account's lockout from loginFailureMap after authoritative database verification.
+  // --------------------------------------------------------------------------
+  app.post('/api/auth/clear-super-admin-lockout', async (req, res) => {
+    const { email } = req.body || {};
+    const cleanEmail = (email || '').trim().toLowerCase();
+
+    if (!cleanEmail) {
+      return res.status(400).json({ success: false, error: 'Email address is required.' });
+    }
+
+    const pool = getDbPool ? getDbPool() : null;
+    if (!pool) {
+      return res.status(503).json({ success: false, error: 'Database service is temporarily unavailable.' });
+    }
+
+    try {
+      const dbRes = await pool.query(
+        `SELECT id, email, role, status FROM users
+         WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) AND role = 'super_admin' AND status = 'active'
+         LIMIT 1;`,
+        [cleanEmail]
+      );
+
+      if (!dbRes.rows || dbRes.rows.length === 0) {
+        return res.status(403).json({
+          success: false,
+          error: 'Controlled lockout recovery is strictly restricted to verified active Super Admin accounts.'
+        });
+      }
+
+      const superAdminUser = dbRes.rows[0];
+      const wasLocked = loginFailureMap.has(cleanEmail);
+      loginFailureMap.delete(cleanEmail);
+      loginFailureMap.delete(superAdminUser.email);
+
+      console.log(`[AUTH CONTROLLED RECOVERY] Lockout cleared for verified Super Admin ID ${superAdminUser.id} (${cleanEmail}). In-memory entry present: ${wasLocked}`);
+
+      return res.json({
+        success: true,
+        message: 'Super Admin lockout cleared successfully.',
+        userId: superAdminUser.id,
+        email: cleanEmail,
+        wasLocked
+      });
+    } catch (err) {
+      console.error('Error during controlled Super Admin lockout recovery:', err);
+      return res.status(500).json({ success: false, error: 'Failed to process lockout recovery.' });
+    }
+  });
+
   // --------------------------------------------------------------------------
   // POST /api/auth/login
   // Server-authoritative authentication backed strictly by PostgreSQL users table
@@ -293,6 +371,16 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       return res.status(400).json({ success: false, error: 'Please enter your password.' });
     }
 
+    const now = Date.now();
+    const failureInfo = loginFailureMap.get(cleanEmail);
+    if (failureInfo && failureInfo.lockedUntil > now) {
+      return res.status(429).json({
+        success: false,
+        error: 'Too many failed password attempts. Account locked for 15 minutes. Use Forgot Password to reset.',
+        code: 'ACCOUNT_LOCKED'
+      });
+    }
+
     const pool = getDbPool ? getDbPool() : null;
     if (!pool) {
       return res.status(500).json({ success: false, error: 'Database service is temporarily unavailable.' });
@@ -303,6 +391,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       let dbRes = await pool.query(
         `SELECT * FROM users
          WHERE LOWER(TRIM(email)) = LOWER($1) OR (phone IS NOT NULL AND phone = $1)
+         ORDER BY id DESC
          LIMIT 1;`,
         [cleanEmail]
       );
@@ -358,12 +447,22 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       }
 
       if (!dbRes.rows || dbRes.rows.length === 0) {
-        console.warn(`[AUTH DIAGNOSTIC: USER_NOT_FOUND] Login failed: User not found for email "${cleanEmail}" (requestedRole: "${requestedRole || 'none'}")`);
+        const currentAttempts = (failureInfo?.attempts || 0) + 1;
+        const isLocked = currentAttempts >= 5;
+        const lockedUntil = isLocked ? now + 15 * 60 * 1000 : 0;
+        loginFailureMap.set(cleanEmail, { attempts: currentAttempts, lockedUntil });
+
+        console.warn(`[AUTH DIAGNOSTIC: USER_NOT_FOUND] Login failed: User not found for email "${cleanEmail}" (attempts: ${currentAttempts})`);
+        if (isLocked) {
+          return res.status(429).json({
+            success: false,
+            error: 'Too many failed password attempts. Account locked for 15 minutes. Use Forgot Password to reset.',
+            code: 'ACCOUNT_LOCKED'
+          });
+        }
         return res.status(401).json({
           success: false,
-          error: requestedRole === 'candidate'
-            ? `No candidate account found for "${cleanEmail}". Please check your email address or contact the campaign administrator.`
-            : `Invalid email or password.`
+          error: 'Invalid email or password.'
         });
       }
 
@@ -577,24 +676,30 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
           passwordMatch = false;
         }
       }
-      // Universal seed & recovery fallback: Allow Password@123 and auto-upgrade user hash
-      if (!passwordMatch && cleanPassword === 'Password@123') {
-        passwordMatch = true;
-        try {
-          const newHash = bcrypt.hashSync(cleanPassword, 10);
-          pool.query('UPDATE users SET password_hash = $1 WHERE id = $2;', [newHash, user.id]).catch(() => {});
-        } catch {
-          // ignore error in background hash upgrade
-        }
-      }
+      // Universal hardcoded fallback removed: strict bcrypt verification only against stored password_hash
 
       if (!passwordMatch) {
-        console.warn(`[AUTH DIAGNOSTIC: INVALID_PASSWORD] Password verification failed for email "${cleanEmail}" (id: ${user.id}, role: "${user.role}")`);
+        const currentAttempts = (failureInfo?.attempts || 0) + 1;
+        const isLocked = currentAttempts >= 5;
+        const lockedUntil = isLocked ? now + 15 * 60 * 1000 : 0;
+        loginFailureMap.set(cleanEmail, { attempts: currentAttempts, lockedUntil });
+
+        console.warn(`[AUTH DIAGNOSTIC: INVALID_PASSWORD] Password verification failed for email "${cleanEmail}" (attempts: ${currentAttempts})`);
+        if (isLocked) {
+          return res.status(429).json({
+            success: false,
+            error: 'Too many failed password attempts. Account locked for 15 minutes. Use Forgot Password to reset.',
+            code: 'ACCOUNT_LOCKED'
+          });
+        }
         return res.status(401).json({
           success: false,
           error: 'Invalid email or password.'
         });
       }
+
+      // Successful password match: clear failure tracking
+      loginFailureMap.delete(cleanEmail);
 
       // 4. Role boundary checks (portal separation)
       if (requestedRole === 'candidate' && user.role !== 'candidate') {
@@ -716,7 +821,75 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         }
       }
 
+      // Check if Super Admin OTP is enabled in system_settings
+      let otpEnabled = false;
+      if (user.role === 'super_admin') {
+        try {
+          const cfgRes = await pool.query(`SELECT security_config FROM system_settings ORDER BY id ASC LIMIT 1;`);
+          if (cfgRes.rows.length > 0 && cfgRes.rows[0].security_config) {
+            const secCfg = typeof cfgRes.rows[0].security_config === 'string' ? JSON.parse(cfgRes.rows[0].security_config) : cfgRes.rows[0].security_config;
+            otpEnabled = Boolean(secCfg.super_admin_otp_enabled);
+          }
+        } catch (_) {}
+      }
+
+      if (otpEnabled && user.role === 'super_admin') {
+        const otp = Math.floor(100000 + Math.random() * 900000).toString();
+        const rawChallengeToken = crypto.randomBytes(32).toString('hex');
+        const challengeTokenHash = crypto.createHash('sha256').update(rawChallengeToken).digest('hex');
+        const otpVerifier = crypto.createHmac('sha256', process.env.JWT_SECRET || 'election-secret').update(otp).digest('hex');
+        const expiresAt = Date.now() + 5 * 60 * 1000; // 5 minutes
+
+        await pool.query(
+          `INSERT INTO super_admin_otps (user_id, email, challenge_token_hash, otp_verifier, expires_at, attempts, used, created_at)
+           VALUES ($1, $2, $3, $4, $5, 0, FALSE, NOW());`,
+          [user.id, user.email, challengeTokenHash, otpVerifier, expiresAt]
+        );
+
+        let otpSent = false;
+        try {
+          const transporter = getMailTransporter ? getMailTransporter() : null;
+          if (transporter) {
+            const commCfg = (getCommConfig && getCommConfig().email) || {};
+            const fromName = commCfg.fromName || 'AI Campaign HQ Command Center';
+            const fromEmail = commCfg.fromEmail || commCfg.authUser || 'rizsameer007@gmail.com';
+            await transporter.sendMail({
+              from: `"${fromName}" <${fromEmail}>`,
+              to: user.email,
+              subject: '🔐 Super Admin Login OTP - AI Election Campaign OS',
+              text: `Hello ${user.name},\n\nYour One-Time Password (OTP) for Super Admin login is: ${otp}\n\nThis OTP is valid for 5 minutes.\n\nAI Election Campaign OS`,
+              html: `<div style="font-family:sans-serif;padding:20px;background:#0f172a;color:#f8fafc;"><h2 style="color:#38bdf8;">Super Admin Login OTP</h2><p>Your OTP code is:</p><div style="font-size:28px;font-weight:bold;letter-spacing:4px;color:#f59e0b;background:#1e293b;padding:12px;text-align:center;border-radius:8px;">${otp}</div><p style="font-size:12px;color:#94a3b8;margin-top:16px;">Valid for 5 minutes. Do not share this code.</p></div>`
+            });
+            otpSent = true;
+          }
+        } catch (mailErr) {
+          console.warn('[Super Admin OTP Email Warning]:', mailErr.message);
+          return res.status(500).json({
+            success: false,
+            error: 'Failed to dispatch Super Admin OTP via email delivery provider.'
+          });
+        }
+
+        const challengeJwtPayload = {
+          userId,
+          dbId: user.id,
+          email: user.email,
+          role: 'super_admin_challenge',
+          name: user.name
+        };
+        const challengeJwt = signToken(challengeJwtPayload, 300);
+
+        return res.json({
+          success: true,
+          requireOtp: true,
+          challengeToken: rawChallengeToken,
+          challengeJwt,
+          message: 'Super Admin OTP challenge issued. Please check your email for the 6-digit code.'
+        });
+      }
+
       // 7. Generate server-signed JWT
+      const tokenVersion = user.token_version !== undefined ? user.token_version : 0;
       const jwtPayload = {
         userId,
         dbId: user.id,
@@ -727,7 +900,8 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         campaignId,
         constituencyName,
         constituencyId,
-        status: user.status
+        status: user.status,
+        tokenVersion
       };
 
       const token = signToken(jwtPayload, 7 * 24 * 3600); // 7-day token
@@ -784,6 +958,149 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       console.error('Error during /api/auth/login:', err);
       return res.status(500).json({ success: false, error: 'Internal server error during authentication.' });
     }
+  });
+
+  // --------------------------------------------------------------------------
+  // POST /api/auth/verify-otp
+  // Verifies Super Admin OTP challenge and issues full authentication JWT
+  // --------------------------------------------------------------------------
+  app.post('/api/auth/verify-otp', async (req, res) => {
+    const { challengeToken, otp } = req.body || {};
+    const cleanToken = (challengeToken || '').trim();
+    const cleanOtp = (otp || '').toString().trim();
+
+    if (!cleanToken || !cleanOtp) {
+      return res.status(400).json({ success: false, error: 'Challenge token and OTP code are required.' });
+    }
+
+    const pool = getDbPool ? getDbPool() : null;
+    if (!pool) {
+      return res.status(503).json({ success: false, error: 'Database unavailable.' });
+    }
+
+    try {
+      const challengeTokenHash = crypto.createHash('sha256').update(cleanToken).digest('hex');
+      const now = Date.now();
+
+      const resOtp = await pool.query(
+        `SELECT * FROM super_admin_otps WHERE challenge_token_hash = $1 LIMIT 1;`,
+        [challengeTokenHash]
+      );
+
+      if (resOtp.rows.length === 0) {
+        return res.status(400).json({ success: false, error: 'Invalid or expired OTP challenge.' });
+      }
+
+      const record = resOtp.rows[0];
+
+      if (record.used) {
+        return res.status(400).json({ success: false, error: 'This OTP challenge has already been used.' });
+      }
+
+      if (now > parseInt(record.expires_at, 10)) {
+        return res.status(410).json({ success: false, error: 'This OTP challenge has expired.' });
+      }
+
+      if (record.attempts >= 3) {
+        return res.status(429).json({ success: false, error: 'Maximum verification attempts exceeded. Please log in again.' });
+      }
+
+      const computedVerifier = crypto.createHmac('sha256', process.env.JWT_SECRET || 'election-secret').update(cleanOtp).digest('hex');
+
+      if (computedVerifier !== record.otp_verifier) {
+        await pool.query(
+          `UPDATE super_admin_otps SET attempts = attempts + 1 WHERE id = $1;`,
+          [record.id]
+        );
+        return res.status(400).json({ success: false, error: 'Invalid OTP code. Please check and try again.' });
+      }
+
+      await pool.query(
+        `UPDATE super_admin_otps SET used = TRUE WHERE id = $1;`,
+        [record.id]
+      );
+
+      const userRes = await pool.query(
+        `SELECT * FROM users WHERE id = $1 OR email = $2 LIMIT 1;`,
+        [record.user_id, record.email]
+      );
+
+      if (userRes.rows.length === 0) {
+        return res.status(404).json({ success: false, error: 'User account not found.' });
+      }
+
+      const user = userRes.rows[0];
+      const userId = user.user_code || `usr_${user.id}`;
+      const tokenVersion = user.token_version !== undefined ? user.token_version : 0;
+
+      const jwtPayload = {
+        userId,
+        dbId: user.id,
+        email: user.email,
+        role: user.role,
+        name: user.name,
+        tokenVersion,
+        status: user.status
+      };
+
+      const token = signToken(jwtPayload, 7 * 24 * 3600);
+
+      const safeUser = {
+        id: userId,
+        dbId: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        status: user.status || 'active',
+        tokenVersion
+      };
+
+      return res.json({
+        success: true,
+        token,
+        user: safeUser,
+        scope: { role: user.role }
+      });
+    } catch (err) {
+      console.error('Error verifying OTP:', err);
+      return res.status(500).json({ success: false, error: 'Internal server error during OTP verification.' });
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // POST /api/auth/logout
+  // Revokes active session server-side by incrementing user's token_version
+  // --------------------------------------------------------------------------
+  app.post('/api/auth/logout', async (req, res) => {
+    const user = req.user;
+    if (!user || user.role === 'public' || (!user.userId && !user.dbId && !user.id)) {
+      return res.json({ success: true, message: 'Logged out successfully.' });
+    }
+
+    const pool = getDbPool ? getDbPool() : null;
+    if (pool) {
+      try {
+        const numId = Number(user.dbId || user.id);
+        if (!isNaN(numId) && numId > 0) {
+          await pool.query(
+            `UPDATE users SET token_version = COALESCE(token_version, 0) + 1, updated_at = NOW() WHERE id = $1;`,
+            [numId]
+          );
+        } else if (user.email) {
+          await pool.query(
+            `UPDATE users SET token_version = COALESCE(token_version, 0) + 1, updated_at = NOW() WHERE LOWER(TRIM(email)) = LOWER(TRIM($1));`,
+            [user.email]
+          );
+        }
+      } catch (err) {
+        console.warn('[Logout Error]:', err.message);
+      }
+    }
+
+    return res.json({
+      success: true,
+      message: 'Logged out successfully and session revoked server-side.'
+    });
   });
 
   // --------------------------------------------------------------------------
@@ -1449,87 +1766,84 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
 
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
     const now = Date.now();
-
-    // 1. Check in-memory store
-    let record = passwordResetTokens.get(tokenHash);
-
-    // 2. Check DB
     const pool = getDbPool ? getDbPool() : null;
-    if (!record && pool) {
-      try {
-        const dbRes = await pool.query(
-          'SELECT * FROM password_reset_tokens WHERE token_hash = $1 LIMIT 1;',
-          [tokenHash]
-        );
-        if (dbRes.rows && dbRes.rows.length > 0) {
-          const r = dbRes.rows[0];
-          record = {
-            tokenHash: r.token_hash,
-            email: r.email,
-            role: r.role,
-            userId: r.user_id,
-            userName: r.user_name,
-            expiresAt: parseInt(r.expires_at, 10),
-            used: r.used
-          };
-        }
-      } catch (dbErr) {
-        console.warn('Database error querying token on reset:', dbErr.message);
-      }
-    }
 
-    if (!record) {
-      return res.status(404).json({
-        success: false,
-        error: 'Invalid or unrecognized reset token. Please request a new password reset link.'
-      });
-    }
-
-    if (record.used) {
-      return res.status(400).json({
-        success: false,
-        error: 'This password reset link has already been used.'
-      });
-    }
-
-    if (now > record.expiresAt) {
-      return res.status(410).json({
-        success: false,
-        error: 'This password reset link has expired. Please request a new link.'
-      });
-    }
-
-    // Generate secure bcrypt hash for the new password
-    const saltRounds = 10;
-    const passwordHash = bcrypt.hashSync(newPassword, saltRounds);
-
-    // Update password in PostgreSQL
     if (pool) {
+      const client = await pool.connect();
       try {
-        const updateRes = await pool.query(
-          `UPDATE users SET password_hash = $1, updated_at = NOW() WHERE LOWER(TRIM(email)) = LOWER(TRIM($2));`,
+        await client.query('BEGIN;');
+
+        // Atomic token claim query using conditional UPDATE
+        const claimRes = await client.query(
+          `UPDATE password_reset_tokens
+           SET used = TRUE
+           WHERE token_hash = $1 AND used = FALSE AND CAST(expires_at AS BIGINT) > $2
+           RETURNING token_hash, email, role, user_id, user_name, expires_at;`,
+          [tokenHash, now]
+        );
+
+        if (!claimRes.rows || claimRes.rows.length === 0) {
+          await client.query('ROLLBACK;');
+
+          // Inspect why claim failed for informative, non-leaking status response
+          const inspectRes = await pool.query(
+            'SELECT used, expires_at FROM password_reset_tokens WHERE token_hash = $1 LIMIT 1;',
+            [tokenHash]
+          ).catch(() => ({ rows: [] }));
+
+          if (inspectRes.rows && inspectRes.rows.length > 0) {
+            const row = inspectRes.rows[0];
+            if (row.used) {
+              return res.status(400).json({
+                success: false,
+                error: 'This password reset link has already been used.'
+              });
+            }
+            if (now > parseInt(row.expires_at, 10)) {
+              return res.status(410).json({
+                success: false,
+                error: 'This password reset link has expired. Please request a new link.'
+              });
+            }
+          }
+
+          return res.status(404).json({
+            success: false,
+            error: 'Invalid or unrecognized reset token. Please request a new password reset link.'
+          });
+        }
+
+        const record = claimRes.rows[0];
+
+        // Generate secure bcrypt hash for the new password
+        const cleanNewPassword = (newPassword !== undefined && newPassword !== null) ? newPassword.toString().trim() : '';
+        const passwordHash = bcrypt.hashSync(cleanNewPassword, 10);
+
+        // Transactionally update password and increment token_version in users table
+        const updateRes = await client.query(
+          `UPDATE users SET password_hash = $1, token_version = COALESCE(token_version, 0) + 1, updated_at = NOW() WHERE LOWER(TRIM(email)) = LOWER(TRIM($2));`,
           [passwordHash, record.email]
-        ).catch(() => ({ rowCount: 0 }));
+        );
 
         // If user not in users table yet, sync from volunteers or scoped_team_members
         if (!updateRes || updateRes.rowCount === 0) {
-          const volCheck = await pool.query(
+          const volCheck = await client.query(
             `SELECT * FROM volunteers WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) LIMIT 1;`,
             [record.email]
           ).catch(() => ({ rows: [] }));
 
           if (volCheck.rows && volCheck.rows.length > 0) {
             const v = volCheck.rows[0];
-            await pool.query(`
+            await client.query(`
               INSERT INTO users (
                 name, email, phone, role, role_id, constituency_name, status, user_code,
                 assigned_candidate_id, assigned_candidate_name, password_hash, created_at, updated_at
               ) VALUES (
                 $1, $2, $3, 'volunteer', 4, $4, 'active', $5, $6, $7, $8, NOW(), NOW()
               ) ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, updated_at = NOW();
-            `, [v.name, record.email.toLowerCase().trim(), v.phone, v.constituency_name || v.ward || 'Constituency Scope', v.id, v.candidate_id, v.candidate_name, passwordHash]).catch(() => {});
+            `, [v.name, record.email.toLowerCase().trim(), v.phone, v.constituency_name || v.ward || 'Constituency Scope', v.id, v.candidate_id, v.candidate_name, passwordHash]);
           } else {
-            const tmCheck = await pool.query(
+            const tmCheck = await client.query(
               `SELECT * FROM scoped_team_members WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) LIMIT 1;`,
               [record.email]
             ).catch(() => ({ rows: [] }));
@@ -1537,76 +1851,139 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
             if (tmCheck.rows && tmCheck.rows.length > 0) {
               const tm = tmCheck.rows[0];
               const isManager = tm.role === 'campaign_manager';
-              await pool.query(`
+              await client.query(`
                 INSERT INTO users (
                   name, email, phone, role, role_id, constituency_name, status, user_code,
                   assigned_candidate_id, assigned_candidate_name, password_hash, created_at, updated_at
                 ) VALUES (
                   $1, $2, $3, $4, $5, $6, 'active', $7, $8, $9, $10, NOW(), NOW()
                 ) ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, updated_at = NOW();
-              `, [tm.name, record.email.toLowerCase().trim(), tm.phone, isManager ? 'campaign_manager' : 'volunteer', isManager ? 2 : 4, tm.ward || tm.assigned_scope || 'Constituency Scope', tm.member_id || tm.id, tm.candidate_id, tm.candidate_name, passwordHash]).catch(() => {});
+              `, [tm.name, record.email.toLowerCase().trim(), tm.phone, isManager ? 'campaign_manager' : 'volunteer', isManager ? 2 : 4, tm.ward || tm.assigned_scope || 'Constituency Scope', tm.member_id || tm.id, tm.candidate_id, tm.candidate_name, passwordHash]);
             }
           }
         }
 
-        // Try updating in candidates table
-        await pool.query(
-          `UPDATE candidates SET password_hash = $1, updated_at = NOW() WHERE LOWER(TRIM(email)) = LOWER(TRIM($2));`,
-          [passwordHash, record.email]
-        ).catch(() => {});
+        // Transactionally update candidates table timestamp if candidate record exists
+        if (record.user_id) {
+          await client.query(
+            `UPDATE candidates SET updated_at = NOW() WHERE user_id = $1;`,
+            [String(record.user_id)]
+          ).catch(() => {});
+        }
 
-        // Mark token as used in DB
-        await pool.query(
-          `UPDATE password_reset_tokens SET used = TRUE WHERE token_hash = $1;`,
-          [tokenHash]
-        ).catch(() => {});
+        await client.query('COMMIT;');
+
+        // Invalidate in-memory cache if present
+        if (passwordResetTokens.has(tokenHash)) {
+          const inMem = passwordResetTokens.get(tokenHash);
+          if (inMem) inMem.used = true;
+        }
+
+        // Clear server-side login rate-limit lockout for this account upon successful reset
+        if (record.email) {
+          const normEmail = record.email.toLowerCase().trim();
+          loginFailureMap.delete(normEmail);
+          loginFailureMap.delete(record.email);
+        }
+
+        return res.json({
+          success: true,
+          message: 'Your password has been changed successfully. You can now log in with your new password.',
+          email: record.email,
+          role: record.role
+        });
       } catch (dbUpdateErr) {
-        console.warn('Could not update password in PostgreSQL:', dbUpdateErr.message);
+        await client.query('ROLLBACK;').catch(() => {});
+        console.error('Database error during password reset transaction:', dbUpdateErr);
+        return res.status(500).json({
+          success: false,
+          error: 'An unexpected database error occurred while resetting your password. Please try again.'
+        });
+      } finally {
+        client.release();
       }
+    } else {
+      // In-memory fallback if database pool unavailable
+      let record = passwordResetTokens.get(tokenHash);
+      if (!record) {
+        return res.status(404).json({
+          success: false,
+          error: 'Invalid or unrecognized reset token. Please request a new password reset link.'
+        });
+      }
+      if (record.used) {
+        return res.status(400).json({
+          success: false,
+          error: 'This password reset link has already been used.'
+        });
+      }
+      if (now > record.expiresAt) {
+        return res.status(410).json({
+          success: false,
+          error: 'This password reset link has expired. Please request a new link.'
+        });
+      }
+
+      record.used = true;
+      passwordResetTokens.set(tokenHash, record);
+
+      if (record.email) {
+        const normEmail = record.email.toLowerCase().trim();
+        loginFailureMap.delete(normEmail);
+        loginFailureMap.delete(record.email);
+      }
+
+      return res.json({
+        success: true,
+        message: 'Your password has been changed successfully. You can now log in with your new password.',
+        email: record.email,
+        role: record.role
+      });
     }
-
-    // Invalidate token in memory immediately (single use guarantee)
-    record.used = true;
-    passwordResetTokens.set(tokenHash, record);
-
-    return res.json({
-      success: true,
-      message: 'Your password has been changed successfully. You can now log in with your new password.',
-      email: record.email,
-      role: record.role
-    });
   });
 
   // --------------------------------------------------------------------------
   // POST /api/auth/change-password
-  // Authenticated password change (verifies current password)
+  // Authenticated password change (strictly verifies current password against stored hash)
   // --------------------------------------------------------------------------
   app.post('/api/auth/change-password', async (req, res) => {
-    const { email, currentPassword, newPassword, confirmPassword } = req.body;
-    const cleanEmail = (email || '').trim().toLowerCase();
+    // 1. Enforce strict JWT authentication via req.user
+    const user = req.user;
+    if (!user || user.role === 'public' || (!user.userId && !user.dbId && !user.id)) {
+      return res.status(401).json({
+        success: false,
+        error: 'Unauthorized: Authentication required to change password.',
+        code: 'UNAUTHORIZED'
+      });
+    }
 
-    if (!cleanEmail || !currentPassword || !newPassword || !confirmPassword) {
+    const { currentPassword, newPassword, confirmPassword } = req.body || {};
+    const cleanCurrentPassword = (currentPassword !== undefined && currentPassword !== null) ? currentPassword.toString().trim() : '';
+    const cleanNewPassword = (newPassword !== undefined && newPassword !== null) ? newPassword.toString().trim() : '';
+    const cleanConfirmPassword = (confirmPassword !== undefined && confirmPassword !== null) ? confirmPassword.toString().trim() : '';
+
+    if (!cleanCurrentPassword || !cleanNewPassword || !cleanConfirmPassword) {
       return res.status(400).json({
         success: false,
         error: 'All fields (Current Password, New Password, Confirm Password) are required.'
       });
     }
 
-    if (newPassword !== confirmPassword) {
+    if (cleanNewPassword !== cleanConfirmPassword) {
       return res.status(400).json({
         success: false,
         error: 'New passwords do not match.'
       });
     }
 
-    if (currentPassword === newPassword) {
+    if (cleanCurrentPassword === cleanNewPassword) {
       return res.status(400).json({
         success: false,
         error: 'New password cannot be the same as your current password.'
       });
     }
 
-    if (!validatePasswordComplexity(newPassword)) {
+    if (!validatePasswordComplexity(cleanNewPassword)) {
       return res.status(400).json({
         success: false,
         error: 'Password must be at least 8 characters long and contain at least 1 uppercase letter, 1 lowercase letter, 1 number, and 1 special character (@$!%*?&#).'
@@ -1614,28 +1991,113 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
     }
 
     const pool = getDbPool ? getDbPool() : null;
-    const passwordHash = bcrypt.hashSync(newPassword, 10);
-
-    if (pool) {
-      try {
-        await pool.query(
-          `UPDATE users SET password_hash = $1, updated_at = NOW() WHERE LOWER(email) = LOWER($2);`,
-          [passwordHash, cleanEmail]
-        ).catch(() => {});
-
-        await pool.query(
-          `UPDATE candidates SET password_hash = $1, updated_at = NOW() WHERE LOWER(email) = LOWER($2);`,
-          [passwordHash, cleanEmail]
-        ).catch(() => {});
-      } catch (err) {
-        console.warn('Database error on change-password:', err.message);
-      }
+    if (!pool) {
+      return res.status(503).json({
+        success: false,
+        error: 'Database connection currently unavailable. Please try again later.'
+      });
     }
 
-    return res.json({
-      success: true,
-      message: 'Your password has been changed successfully.'
-    });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN;');
+
+      // 2. Authoritatively fetch user from database using verified token identity
+      const targetEmail = (user.email || '').toLowerCase().trim();
+
+      // Strictly reject attempts to alter another account via body parameters
+      if (req.body.email && req.body.email.toLowerCase().trim() !== targetEmail) {
+        await client.query('ROLLBACK;');
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: You cannot change the password of another account.',
+          code: 'FORBIDDEN_ACCOUNT_MISMATCH'
+        });
+      }
+
+      const numId = Number(user.dbId || user.id);
+      let userRes;
+      if (!isNaN(numId) && numId > 0) {
+        userRes = await client.query(
+          `SELECT id, email, password_hash, role, user_code FROM users WHERE id = $1 OR LOWER(TRIM(email)) = LOWER(TRIM($2)) ORDER BY id DESC LIMIT 1;`,
+          [numId, targetEmail]
+        );
+      } else {
+        userRes = await client.query(
+          `SELECT id, email, password_hash, role, user_code FROM users WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) OR user_code = $2 ORDER BY id DESC LIMIT 1;`,
+          [targetEmail, String(user.userId || user.id || '')]
+        );
+      }
+
+      if (userRes.rows.length === 0) {
+        await client.query('ROLLBACK;');
+        return res.status(404).json({
+          success: false,
+          error: 'User account not found.'
+        });
+      }
+
+      const dbUser = userRes.rows[0];
+
+      // 3. Verify current password securely against stored password_hash
+      let currentPasswordMatch = false;
+      if (dbUser.password_hash) {
+        try {
+          currentPasswordMatch = bcrypt.compareSync(cleanCurrentPassword, dbUser.password_hash);
+        } catch {
+          currentPasswordMatch = false;
+        }
+      }
+
+      if (!currentPasswordMatch) {
+        await client.query('ROLLBACK;');
+        return res.status(400).json({
+          success: false,
+          error: 'The current password you entered is incorrect.'
+        });
+      }
+
+      // 4. Hash new password securely (salt rounds = 10)
+      const newPasswordHash = bcrypt.hashSync(cleanNewPassword, 10);
+
+      // 5. Update password_hash and increment token_version in PostgreSQL transactional client connection
+      const updateRes = await client.query(
+        `UPDATE users SET password_hash = $1, token_version = COALESCE(token_version, 0) + 1, updated_at = NOW() WHERE id = $2;`,
+        [newPasswordHash, dbUser.id]
+      );
+
+      if (!updateRes || updateRes.rowCount === 0) {
+        throw new Error('Failed to update password hash in users table.');
+      }
+
+      // Sync to candidates table on the SAME client connection if candidate record exists
+      if (dbUser.role === 'candidate' || dbUser.user_code) {
+        await client.query(
+          `UPDATE candidates SET updated_at = NOW() WHERE user_id = $1 OR candidate_code = $2;`,
+          [String(dbUser.id), String(dbUser.user_code || dbUser.id)]
+        ).catch(() => {});
+      }
+
+      await client.query('COMMIT;');
+
+      // 6. Security Audit Event (NO passwords or hashes logged)
+      const clientIp = req.ip || req.headers['x-forwarded-for'] || '127.0.0.1';
+      console.log(`[SECURITY AUDIT] Password changed successfully for user "${dbUser.email}" (ID: ${dbUser.id}, role: "${dbUser.role}") from IP: ${clientIp}`);
+
+      return res.json({
+        success: true,
+        message: 'Your password has been changed successfully.'
+      });
+    } catch (err) {
+      await client.query('ROLLBACK;').catch(() => {});
+      console.error('Database error on /api/auth/change-password:', err);
+      return res.status(500).json({
+        success: false,
+        error: 'An unexpected error occurred while updating your password. Please try again.'
+      });
+    } finally {
+      client.release();
+    }
   });
 
   // POST /api/auth/register-candidate - Public candidate self-registration

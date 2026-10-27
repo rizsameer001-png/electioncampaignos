@@ -99,6 +99,11 @@ export function createAuthMiddleware(pool) {
       const email = (payload.email || '').toLowerCase().trim();
       let role = (payload.role || 'public').toLowerCase().trim();
 
+      if (role === 'super_admin_challenge') {
+        req.authError = 'CHALLENGE_TOKEN_NOT_AUTHORIZED';
+        return next();
+      }
+
       // Normalization of roles
       if (role === 'superadmin' || role === 'super_admin') {
         role = 'super_admin';
@@ -145,6 +150,12 @@ export function createAuthMiddleware(pool) {
 
           if (userQuery.rows.length > 0) {
             dbUser = userQuery.rows[0];
+            const tokenVersion = payload.tokenVersion !== undefined ? payload.tokenVersion : 0;
+            const dbTokenVersion = dbUser.token_version !== undefined ? dbUser.token_version : 0;
+            if (tokenVersion !== dbTokenVersion) {
+              req.authError = 'AUTH_REVOKED';
+              return next();
+            }
             const rawRole = (dbUser.role || role).toLowerCase().trim();
             if (rawRole === 'superadmin' || rawRole === 'super_admin') role = 'super_admin';
             else if (rawRole === 'admin' || rawRole === 'party_admin' || rawRole === 'party') role = 'admin';

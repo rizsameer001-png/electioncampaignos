@@ -46,7 +46,7 @@ import SymbolUploadPicker from '../common/SymbolUploadPicker.jsx';
 import { DEFAULT_INDEPENDENT_SYMBOL } from '../../data/eciSymbols.js';
 
 export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candidate-signin' }) => {
-  const { login, registerCandidate, platformBranding, allUsers, forgotPassword } = useAuth();
+  const { login, completeOtpLogin, registerCandidate, platformBranding, allUsers, forgotPassword } = useAuth();
   
   // Outer mode: 'candidate' vs 'system'
   const [authMode, setAuthMode] = useState('candidate'); // 'candidate' | 'system'
@@ -120,8 +120,8 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
   const [systemRole, setSystemRole] = useState('admin');
 
   // Login form state
-  const [email, setEmail] = useState('ananya.verma@campaign.in');
-  const [password, setPassword] = useState('Password@123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -220,12 +220,13 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
   
   // OTP Verification Modal State
   const [showOtpStep, setShowOtpStep] = useState(false);
-  const [otpCode, setOtpCode] = useState('582914');
+  const [otpCode, setOtpCode] = useState('');
   const [otpError, setOtpError] = useState('');
 
   // Admin 2FA State
   const [show2faStep, setShow2faStep] = useState(false);
-  const [twoFaCode, setTwoFaCode] = useState('849201');
+  const [twoFaCode, setTwoFaCode] = useState('');
+  const [otpChallengeToken, setOtpChallengeToken] = useState('');
 
   if (!isOpen) return null;
 
@@ -327,6 +328,12 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
     setLoading(true);
     try {
       const res = await login(email, 'candidate', password);
+      if (res && res.requireOtp) {
+        setOtpChallengeToken(res.challengeToken || '');
+        setShow2faStep(true);
+        setLoginError('');
+        return;
+      }
       if (res) {
         // Securely handle Remember Me preference (persist/clear identifier preference, NEVER raw passwords)
         if (rememberCandidate) {
@@ -340,7 +347,7 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
         if (onLoginSuccess) onLoginSuccess('candidate', typeof res === 'object' ? res : null);
         onClose();
       } else {
-        setLoginError('Invalid candidate credentials. Try demo: ananya.verma@campaign.in');
+        setLoginError('Invalid email or password.');
       }
     } catch (err) {
       setLoginError(err.message || 'Login failed.');
@@ -353,15 +360,15 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
     e.preventDefault();
     setLoginError('');
 
-    // Trigger 2FA step for Admin & Super Admin (AUTH-A-003)
-    if (systemRole === 'admin' || systemRole === 'super_admin') {
-      setShow2faStep(true);
-      return;
-    }
-
     setLoading(true);
     try {
       const res = await login(email, systemRole, password);
+      if (res && res.requireOtp) {
+        setOtpChallengeToken(res.challengeToken || '');
+        setShow2faStep(true);
+        setLoginError('');
+        return;
+      }
       if (res) {
         // Securely handle Remember Me preference (persist/clear identifier preference, NEVER raw passwords)
         if (rememberSystem) {
@@ -387,12 +394,12 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
   const handleConfirm2FA = async (e) => {
     e.preventDefault();
     if (twoFaCode.length !== 6) {
-      setLoginError('Please enter a valid 6-digit authenticator code.');
+      setLoginError('Please enter a valid 6-digit verification code.');
       return;
     }
     setLoading(true);
     try {
-      const res = await login(email, systemRole, password);
+      const res = await completeOtpLogin(otpChallengeToken, twoFaCode, email);
       if (res) {
         // Securely handle Remember Me preference on successful 2FA
         if (rememberSystem) {
@@ -402,7 +409,6 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
           localStorage.removeItem('campaign_os_remembered_system_email');
           localStorage.removeItem('campaign_os_system_remember_me');
         }
-
         setShow2faStep(false);
         if (onLoginSuccess) onLoginSuccess(systemRole, typeof res === 'object' ? res : null);
         onClose();
@@ -499,8 +505,8 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
 
   const handleVerifyOtpAndCompleteReg = async (e) => {
     e.preventDefault();
-    if (otpCode !== '582914' && otpCode.length !== 6) {
-      setOtpError('Invalid 6-digit SMS OTP code. Use demo code 582914.');
+    if (!otpCode || otpCode.trim().length !== 6 || !/^\d{6}$/.test(otpCode.trim())) {
+      setOtpError('Please enter a valid 6-digit verification code.');
       return;
     }
 
@@ -594,14 +600,7 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
   const handleSelectSystemRole = (roleKey) => {
     setSystemRole(roleKey);
     setLoginError('');
-    setPassword('Password@123');
-    if (roleKey === 'super_admin') {
-      setEmail('superadmin@aielection.in');
-    } else if (roleKey === 'admin') {
-      setEmail('admin@aielection.in');
-    } else if (roleKey === 'volunteer') {
-      setEmail('rahul.kumar@campaign.in');
-    }
+    setPassword('');
   };
 
   return (
@@ -1522,9 +1521,8 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                     value={otpCode}
                     onChange={(e) => setOtpCode(e.target.value)}
                     className="w-full text-center tracking-widest text-lg font-black p-2.5 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-hidden font-mono"
-                    placeholder="582914"
+                    placeholder="Enter 6-digit OTP"
                   />
-                  <span className="text-[10px] text-slate-400 block text-center mt-1">Demo Code: 582914</span>
                 </div>
 
                 <div className="flex justify-end space-x-2 pt-2">
@@ -1560,8 +1558,15 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                 </div>
 
                 <p className="text-slate-600">
-                  Enter 6-digit TOTP code from your Google Authenticator or SMS for <strong className="text-slate-900">{email}</strong>:
+                  Enter the 6-digit OTP code sent to your registered email for <strong className="text-slate-900">{email}</strong>:
                 </p>
+
+                {loginError && (
+                  <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-700 font-bold rounded-xl text-[11px] flex items-center space-x-2">
+                    <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                    <span>{loginError}</span>
+                  </div>
+                )}
 
                 <div>
                   <input
@@ -1570,9 +1575,8 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                     value={twoFaCode}
                     onChange={(e) => setTwoFaCode(e.target.value)}
                     className="w-full text-center tracking-widest text-lg font-black p-2.5 bg-purple-50 border border-purple-300 text-purple-900 rounded-xl focus:ring-2 focus:ring-purple-500 outline-hidden font-mono"
-                    placeholder="849201"
+                    placeholder="Enter 6-digit code"
                   />
-                  <span className="text-[10px] text-slate-400 block text-center mt-1">Preset 2FA Passcode: 849201</span>
                 </div>
 
                 <div className="flex justify-end space-x-2 pt-2">

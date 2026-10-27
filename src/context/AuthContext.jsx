@@ -10,6 +10,8 @@ import {
   resetPasswordApi,
   changePasswordApi,
   loginApi,
+  verifyOtpApi,
+  clearSuperAdminLockoutApi,
   getCurrentUserApi,
   logoutApi,
   quickApproveCandidateApi,
@@ -434,7 +436,20 @@ export const AuthProvider = ({ children }) => {
 
   const [lockouts, setLockouts] = useState(() => {
     const saved = localStorage.getItem('campaign_os_lockouts');
-    return saved ? JSON.parse(saved) : {};
+    if (!saved) return {};
+    try {
+      const parsed = JSON.parse(saved);
+      const now = Date.now();
+      const active = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v === 'number' && v > now) {
+          active[k] = v;
+        }
+      }
+      return active;
+    } catch (_) {
+      return {};
+    }
   });
 
   const [impersonator, setImpersonator] = useState(null);
@@ -799,6 +814,28 @@ export const AuthProvider = ({ children }) => {
         requestedRole
       });
 
+      // 1. Handle OTP Challenge (2FA / Super Admin OTP enforcement)
+      if (response && response.success && response.requireOtp) {
+        // Clear any failure or lockout state since primary credentials verified successfully
+        setFailedAttempts((prev) => ({ ...prev, [cleanEmail]: 0 }));
+        setLockouts((prev) => {
+          const copy = { ...prev };
+          delete copy[cleanEmail];
+          return copy;
+        });
+        try {
+          const storedLockouts = JSON.parse(localStorage.getItem('campaign_os_lockouts') || '{}');
+          delete storedLockouts[cleanEmail];
+          localStorage.setItem('campaign_os_lockouts', JSON.stringify(storedLockouts));
+
+          const storedAttempts = JSON.parse(localStorage.getItem('campaign_os_failed_attempts') || '{}');
+          delete storedAttempts[cleanEmail];
+          localStorage.setItem('campaign_os_failed_attempts', JSON.stringify(storedAttempts));
+        } catch (_) {}
+
+        return response;
+      }
+
       if (!response || !response.success || !response.user) {
         throw new Error(response?.error || 'Authentication failed. Please check your credentials.');
       }
@@ -812,6 +849,15 @@ export const AuthProvider = ({ children }) => {
         delete copy[cleanEmail];
         return copy;
       });
+      try {
+        const storedLockouts = JSON.parse(localStorage.getItem('campaign_os_lockouts') || '{}');
+        delete storedLockouts[cleanEmail];
+        localStorage.setItem('campaign_os_lockouts', JSON.stringify(storedLockouts));
+
+        const storedAttempts = JSON.parse(localStorage.getItem('campaign_os_failed_attempts') || '{}');
+        delete storedAttempts[cleanEmail];
+        localStorage.setItem('campaign_os_failed_attempts', JSON.stringify(storedAttempts));
+      } catch (_) {}
 
       const userWithSessions = {
         ...serverUser,
@@ -837,12 +883,20 @@ export const AuthProvider = ({ children }) => {
       logAudit(cleanEmail, serverUser.role, 'LOGIN_SUCCESS');
       return userWithSessions;
     } catch (err) {
-      // Record failed attempt for client UX rate-limiting
-      const attempts = (failedAttempts[cleanEmail] || 0) + 1;
-      setFailedAttempts((prev) => ({ ...prev, [cleanEmail]: attempts }));
-      logAudit(cleanEmail, requestedRole || 'unknown', `LOGIN_FAILED_${attempts}`);
+      const isAlreadyLocked = err.message && (
+        err.message.includes('Account locked') ||
+        err.message.includes('Too many failed password attempts') ||
+        err.message.includes('ACCOUNT_LOCKED')
+      );
 
-      if (attempts >= 5) {
+      let attempts = (failedAttempts[cleanEmail] || 0);
+      if (!isAlreadyLocked) {
+        attempts += 1;
+        setFailedAttempts((prev) => ({ ...prev, [cleanEmail]: attempts }));
+        logAudit(cleanEmail, requestedRole || 'unknown', `LOGIN_FAILED_${attempts}`);
+      }
+
+      if (attempts >= 5 || isAlreadyLocked) {
         const lockoutTime = Date.now() + 15 * 60 * 1000; // 15 min lockout
         setLockouts((prev) => ({ ...prev, [cleanEmail]: lockoutTime }));
         throw new Error('Too many failed password attempts. Account locked for 15 minutes. Use "Forgot Password?" to reset.');
@@ -1397,6 +1451,32 @@ export const AuthProvider = ({ children }) => {
     const result = await resetPasswordApi({ token, newPassword, confirmPassword });
     if (result.success) {
       if (result.email) {
+        const cleanEmail = (result.email || '').toLowerCase().trim();
+        // Clear client-side lockout and failed attempt tracking for this email upon reset
+        setFailedAttempts((prev) => {
+          const copy = { ...prev };
+          delete copy[cleanEmail];
+          delete copy[result.email];
+          return copy;
+        });
+        setLockouts((prev) => {
+          const copy = { ...prev };
+          delete copy[cleanEmail];
+          delete copy[result.email];
+          return copy;
+        });
+        try {
+          const storedLockouts = JSON.parse(localStorage.getItem('campaign_os_lockouts') || '{}');
+          delete storedLockouts[cleanEmail];
+          delete storedLockouts[result.email];
+          localStorage.setItem('campaign_os_lockouts', JSON.stringify(storedLockouts));
+
+          const storedAttempts = JSON.parse(localStorage.getItem('campaign_os_failed_attempts') || '{}');
+          delete storedAttempts[cleanEmail];
+          delete storedAttempts[result.email];
+          localStorage.setItem('campaign_os_failed_attempts', JSON.stringify(storedAttempts));
+        } catch (_) {}
+
         logAudit('PASSWORD_RESET_COMPLETED', result.email, result.role || 'user');
         // Update user state and localStorage so that subsequent logins use new credentials
         setAllUsers((prevUsers) => {
@@ -1420,28 +1500,96 @@ export const AuthProvider = ({ children }) => {
     return result;
   };
 
-  const changePassword = async (email, currentPassword, newPassword, confirmPassword) => {
+  const completeOtpLogin = async (challengeToken, otpCode, email) => {
+    const cleanEmail = (email || '').trim().toLowerCase();
+    const result = await verifyOtpApi({ challengeToken, otp: otpCode });
+    if (!result || !result.success || !result.user) {
+      throw new Error(result?.error || 'Invalid OTP code.');
+    }
+    const { token: authToken, user: serverUser, scope } = result;
+    setFailedAttempts((prev) => ({ ...prev, [cleanEmail]: 0 }));
+    setLockouts((prev) => {
+      const copy = { ...prev };
+      delete copy[cleanEmail];
+      return copy;
+    });
+    try {
+      const storedLockouts = JSON.parse(localStorage.getItem('campaign_os_lockouts') || '{}');
+      delete storedLockouts[cleanEmail];
+      localStorage.setItem('campaign_os_lockouts', JSON.stringify(storedLockouts));
+
+      const storedAttempts = JSON.parse(localStorage.getItem('campaign_os_failed_attempts') || '{}');
+      delete storedAttempts[cleanEmail];
+      localStorage.setItem('campaign_os_failed_attempts', JSON.stringify(storedAttempts));
+    } catch (_) {}
+
+    const userWithSessions = {
+      ...serverUser,
+      scope,
+      sessions: [
+        {
+          id: `sess-${Date.now()}`,
+          device: navigator.userAgent || 'Web Browser',
+          ip: '127.0.0.1',
+          loginTime: new Date().toISOString(),
+          current: true
+        }
+      ]
+    };
+    setToken(authToken);
+    setCurrentUser(userWithSessions);
+    localStorage.setItem('campaign_os_token', authToken);
+    localStorage.setItem('auth_token', authToken);
+    localStorage.setItem('token', authToken);
+    localStorage.setItem('campaign_os_current_user', JSON.stringify(userWithSessions));
+    logAudit(cleanEmail, serverUser.role, 'LOGIN_SUCCESS_OTP');
+    return userWithSessions;
+  };
+
+  const changePassword = async (arg1, arg2, arg3, arg4) => {
+    let email = currentUser?.email;
+    let currentPassword, newPassword, confirmPassword;
+    if (arg4 !== undefined) {
+      email = arg1;
+      currentPassword = arg2;
+      newPassword = arg3;
+      confirmPassword = arg4;
+    } else {
+      currentPassword = arg1;
+      newPassword = arg2;
+      confirmPassword = arg3;
+    }
+
     const result = await changePasswordApi({ email, currentPassword, newPassword, confirmPassword });
-    if (result.success) {
-      logAudit('PASSWORD_CHANGED', email, role || 'user');
-      setAllUsers((prevUsers) => {
-        const updated = prevUsers.map((u) => {
-          if ((u.email || '').toLowerCase() === (email || '').toLowerCase()) {
-            return {
-              ...u,
-              password: newPassword,
-              passwordUpdated: new Date().toISOString()
-            };
-          }
-          return u;
-        });
-        try {
-          localStorage.setItem('campaign_os_users', JSON.stringify(updated));
-        } catch (e) {}
-        return updated;
-      });
+    if (result && result.success) {
+      logAudit(email || currentUser?.email || 'user', role || 'user', 'PASSWORD_CHANGE_SUCCESS');
     }
     return result;
+  };
+
+  const clearSuperAdminLockout = async (targetEmail) => {
+    const cleanEmail = (targetEmail || '').trim().toLowerCase();
+    setFailedAttempts((prev) => {
+      const copy = { ...prev };
+      delete copy[cleanEmail];
+      return copy;
+    });
+    setLockouts((prev) => {
+      const copy = { ...prev };
+      delete copy[cleanEmail];
+      return copy;
+    });
+    try {
+      const storedLockouts = JSON.parse(localStorage.getItem('campaign_os_lockouts') || '{}');
+      delete storedLockouts[cleanEmail];
+      localStorage.setItem('campaign_os_lockouts', JSON.stringify(storedLockouts));
+
+      const storedAttempts = JSON.parse(localStorage.getItem('campaign_os_failed_attempts') || '{}');
+      delete storedAttempts[cleanEmail];
+      localStorage.setItem('campaign_os_failed_attempts', JSON.stringify(storedAttempts));
+    } catch (_) {}
+
+    return await clearSuperAdminLockoutApi(cleanEmail);
   };
 
   return (
@@ -1487,6 +1635,8 @@ export const AuthProvider = ({ children }) => {
         forgotPassword,
         verifyResetToken,
         resetPassword,
+        completeOtpLogin,
+        clearSuperAdminLockout,
         changePassword,
         authorizedConstituency,
         authorizedState,

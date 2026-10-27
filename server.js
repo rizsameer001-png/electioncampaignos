@@ -30,6 +30,7 @@ import { registerOperationalRoutes } from './src/server/operationalRoutes.js';
 import { registerCampaignFinanceRoutes } from './src/server/campaignFinanceRoutes.js';
 import { registerDatabaseMigrationRoutes } from './src/server/databaseMigrationRoutes.js';
 import { masterDatabaseSyncAndSeed } from './scripts/master-database-sync-and-seed.js';
+import { ensureFirstRunSuperAdmin } from './src/server/firstRunProvisioning.js';
 import { createAuthMiddleware, requireAuth, requirePermission, isSuperAdmin, isOwnCandidate, isOwnConstituency, isOwnCampaign, isOwnVolunteer, isOwnBooth, isOwnWard, getRoleTierLevel, isDeletableUnderCandidateHierarchy, canCandidateManageMember, canUserManageMember, canUserExport, getSecurityAuditLogs, logSecurityAudit } from './src/server/authMiddleware.js';
 import { registerAuthRoutes } from './src/server/authRoutes.js';
 import { realtimeHub } from './src/server/realtimeHub.js';
@@ -20678,6 +20679,9 @@ Respond strictly in JSON matching:
             ('sub_105', 'neha.kulkarni@mumbaicivic.in', 'Neha Kulkarni', 'Active', 'Landing Hero Banner', '["Weekly Intel"]'::jsonb, NOW() - INTERVAL '1 day');
           `);
         }
+
+        // Check and provision initial Super Admin on first run if database is empty
+        await ensureFirstRunSuperAdmin(initPool);
 
         // Run master sync & seed across all 68+ tables
         await masterDatabaseSyncAndSeed(initPool);

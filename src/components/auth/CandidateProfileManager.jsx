@@ -150,8 +150,8 @@ export function CandidateProfileManager() {
 
   const handleVerifyEmailOtp = (e) => {
     e.preventDefault();
-    if (emailOtp !== '948201' && emailOtp.length !== 6) {
-      showNotification('Invalid OTP code. Try demo code 948201', 'error');
+    if (!emailOtp || emailOtp.trim().length !== 6 || !/^\d{6}$/.test(emailOtp.trim())) {
+      showNotification('Please enter a valid 6-digit verification code.', 'error');
       return;
     }
     try {
@@ -717,9 +717,8 @@ export function CandidateProfileManager() {
                   value={emailOtp}
                   onChange={(e) => setEmailOtp(e.target.value)}
                   className="w-full text-center tracking-widest text-lg font-black p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono"
-                  placeholder="948201"
+                  placeholder="Enter 6-digit OTP"
                 />
-                <span className="text-[10px] text-slate-400 block text-center">Demo Verification OTP: 948201</span>
                 <div className="flex justify-end space-x-2 pt-2">
                   <button
                     type="button"

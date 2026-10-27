@@ -464,9 +464,14 @@ export async function resetPasswordApi({ token, newPassword, confirmPassword }) 
 
 export async function changePasswordApi({ email, currentPassword, newPassword, confirmPassword }) {
   try {
+    const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('token') || localStorage.getItem('auth_token');
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
     const res = await fetch('/api/auth/change-password', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ email, currentPassword, newPassword, confirmPassword })
     });
     return await res.json();
@@ -492,13 +497,16 @@ export async function loginApi({ email, password, requestedRole }) {
   }
 
   if (data) {
+    if (data.requireOtp) {
+      return data;
+    }
     if (!data.success) {
       throw new Error(data.error || 'Authentication failed. Please check your credentials.');
     }
     return data;
   }
 
-  if (!res.ok) {
+  if (!res.ok && !data?.requireOtp) {
     if (res.status === 403) {
       if (text && (text.includes('deleted') || text.includes('DELETED') || text.includes('CANDIDATE_ACCOUNT_DELETED'))) {
         throw new Error('This candidate account has been deleted by SuperAdmin HQ. Login and campaign access are disabled.');
@@ -518,6 +526,19 @@ export async function loginApi({ email, password, requestedRole }) {
   }
 
   throw new Error('Received an unexpected invalid response from authentication server.');
+}
+
+export async function clearSuperAdminLockoutApi(email) {
+  try {
+    const res = await fetch('/api/auth/clear-super-admin-lockout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email })
+    });
+    return await res.json();
+  } catch (err) {
+    return { success: false, error: err.message || 'Failed to clear Super Admin lockout.' };
+  }
 }
 
 export async function getCurrentUserApi(token) {
@@ -735,6 +756,19 @@ export async function registerCandidatePublicApi(payload) {
     err.code = data.code;
     err.status = res.status;
     throw err;
+  }
+  return data;
+}
+
+export async function verifyOtpApi({ challengeToken, otp }) {
+  const res = await fetch('/api/auth/verify-otp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ challengeToken, otp })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || 'OTP verification failed.');
   }
   return data;
 }
