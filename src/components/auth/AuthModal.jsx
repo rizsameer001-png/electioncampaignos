@@ -227,6 +227,16 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
   const [show2faStep, setShow2faStep] = useState(false);
   const [twoFaCode, setTwoFaCode] = useState('');
   const [otpChallengeToken, setOtpChallengeToken] = useState('');
+  const [isResendingOtp, setIsResendingOtp] = useState(false);
+  const [resendOtpStatus, setResendOtpStatus] = useState('');
+
+  // Reset 2FA input to blank whenever a new OTP challenge opens
+  React.useEffect(() => {
+    if (show2faStep) {
+      setTwoFaCode('');
+      setResendOtpStatus('');
+    }
+  }, [show2faStep]);
 
   if (!isOpen) return null;
 
@@ -392,7 +402,7 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
   };
 
   const handleConfirm2FA = async (e) => {
-    e.preventDefault();
+    if (e) e.preventDefault();
     if (twoFaCode.length !== 6) {
       setLoginError('Please enter a valid 6-digit verification code.');
       return;
@@ -410,6 +420,7 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
           localStorage.removeItem('campaign_os_system_remember_me');
         }
         setShow2faStep(false);
+        setTwoFaCode('');
         if (onLoginSuccess) onLoginSuccess(systemRole, typeof res === 'object' ? res : null);
         onClose();
       } else {
@@ -419,6 +430,25 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
       setLoginError(err.message || '2FA authentication failed.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendAdminOtp = async () => {
+    setIsResendingOtp(true);
+    setResendOtpStatus('');
+    setTwoFaCode('');
+    setLoginError('');
+    try {
+      const targetRole = authMode === 'candidate' ? 'candidate' : systemRole;
+      const res = await login(email, targetRole, password);
+      if (res && res.requireOtp) {
+        setOtpChallengeToken(res.challengeToken || '');
+        setResendOtpStatus('A new 6-digit OTP has been sent to your registered email.');
+      }
+    } catch (err) {
+      setLoginError(err.message || 'Failed to resend OTP.');
+    } finally {
+      setIsResendingOtp(false);
     }
   };
 
@@ -1554,11 +1584,21 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                     <Lock className="w-4 h-4 text-purple-600" />
                     <span>Admin 2FA Security Check</span>
                   </h4>
-                  <button onClick={() => setShow2faStep(false)} className="text-slate-400 hover:text-slate-600 font-bold">✕</button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShow2faStep(false);
+                      setTwoFaCode('');
+                      setLoginError('');
+                    }}
+                    className="text-slate-400 hover:text-slate-600 font-bold cursor-pointer"
+                  >
+                    ✕
+                  </button>
                 </div>
 
-                <p className="text-slate-600">
-                  Enter the 6-digit OTP code sent to your registered email for <strong className="text-slate-900">{email}</strong>:
+                <p className="text-slate-600 font-medium">
+                  Enter the 6-digit OTP sent to your registered email.
                 </p>
 
                 {loginError && (
@@ -1568,30 +1608,74 @@ export const AuthModal = ({ isOpen, onClose, onLoginSuccess, initialTab = 'candi
                   </div>
                 )}
 
+                {resendOtpStatus && (
+                  <div className="p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-800 font-medium rounded-xl text-[11px] flex items-center space-x-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>{resendOtpStatus}</span>
+                  </div>
+                )}
+
                 <div>
                   <input
+                    id="admin-2fa-otp-input"
+                    name="admin_2fa_otp"
                     type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    autoCapitalize="off"
+                    spellCheck="false"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    data-form-type="other"
                     maxLength={6}
                     value={twoFaCode}
-                    onChange={(e) => setTwoFaCode(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                      setTwoFaCode(val);
+                    }}
                     className="w-full text-center tracking-widest text-lg font-black p-2.5 bg-purple-50 border border-purple-300 text-purple-900 rounded-xl focus:ring-2 focus:ring-purple-500 outline-hidden font-mono"
-                    placeholder="Enter 6-digit code"
+                    placeholder=""
                   />
                 </div>
 
-                <div className="flex justify-end space-x-2 pt-2">
+                <div className="flex justify-between items-center pt-2">
                   <button
-                    onClick={() => setShow2faStep(false)}
-                    className="px-3 py-1.5 bg-slate-100 text-slate-600 rounded-xl font-bold"
+                    type="button"
+                    onClick={handleResendAdminOtp}
+                    disabled={isResendingOtp}
+                    className="text-xs font-semibold text-purple-600 hover:text-purple-700 hover:underline cursor-pointer disabled:opacity-50 flex items-center space-x-1"
                   >
-                    Cancel
+                    {isResendingOtp ? (
+                      <>
+                        <RefreshCw className="w-3 h-3 animate-spin" />
+                        <span>Resending OTP...</span>
+                      </>
+                    ) : (
+                      <span>Resend OTP</span>
+                    )}
                   </button>
-                  <button
-                    onClick={handleConfirm2FA}
-                    className="px-4 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl font-bold shadow-xs"
-                  >
-                    Authenticate Session
-                  </button>
+
+                  <div className="flex space-x-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShow2faStep(false);
+                        setTwoFaCode('');
+                        setLoginError('');
+                      }}
+                      className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl font-bold cursor-pointer transition-colors"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleConfirm2FA}
+                      disabled={loading || twoFaCode.length !== 6}
+                      className="px-4 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl font-bold shadow-xs cursor-pointer transition-colors disabled:opacity-50"
+                    >
+                      {loading ? 'Verifying...' : 'Verify'}
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
