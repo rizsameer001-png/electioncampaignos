@@ -16,11 +16,552 @@ import { buildSingleManualPdf, buildAllManualsPdf } from './pdfManualGenerator.j
 // Canonical initial operational guides matching the user specifications
 export const CANONICAL_MANUAL_SECTIONS = [
   {
+    id: 'manual-glossary-guide',
+    slug: 'manual-glossary-guide',
+    category: 'Beginner Glossary & Terminology',
+    title: 'Beginner Operational Glossary & Platform Terminology',
+    short_description: 'Plain-language operational dictionary defining core platform concepts, task statuses, role boundaries, and technical GIS/telemetry terms with clear illustrative examples.',
+    roles: ['candidate', 'campaign_manager', 'volunteer', 'admin', 'super_admin', 'party', 'survey_intel'],
+    order_index: 5,
+    is_published: true,
+    image_url: 'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=1200&q=80',
+    related_modules: [
+      { id: 'candidate-dashboard', label: 'Candidate Dashboard' },
+      { id: 'campaign-manager-hub', label: 'Campaign Manager Hub OS' },
+      { id: 'volunteer-portal', label: 'Volunteer Portal' },
+      { id: 'electoral-hub', label: 'Electoral Data Hub' }
+    ],
+    tips: [
+      'Refer to this glossary whenever you encounter unfamiliar terminology in task cards or war room analytics.',
+      'All task statuses follow a strict sequential progression: Created/Backlog → Assigned → In Progress → Submitted → Under Review → Approved/Completed.'
+    ],
+    important_notes: [
+      'Terminology is standardized across all candidate, campaign manager, and volunteer interfaces to ensure seamless war room communication.'
+    ],
+    warnings: [
+      'Do not confuse Task Owner (the creator/delegator) with Assignee (the person responsible for executing fieldwork).'
+    ],
+    steps: [
+      {
+        stepNumber: 1,
+        title: 'Core Dashboard & Operational Scope Terms',
+        action: 'Understand fundamental navigation and scope definitions.',
+        detail: 'Definitions of high-level campaign views and geographical boundaries.',
+        subSteps: [
+          'Dashboard: The central post-login operational screen displaying metrics, active tasks, alerts, and quick actions tailored to your user role.',
+          'Operational Scope: The specific geographical boundary (Constituency, Sector, Ward, or Polling Booth) assigned to a user account restricting data visibility and action authority.'
+        ],
+        tips: ['Example: A Campaign Manager assigned to Ward 12 has an Operational Scope restricted to Ward 12 booths.']
+      },
+      {
+        stepNumber: 2,
+        title: 'Task Management & Ownership Terms',
+        action: 'Understand task lifecycle roles and metadata.',
+        detail: 'Key roles and parameters used when defining operational directives.',
+        subSteps: [
+          'Task: A discrete, actionable directive assigned to campaign personnel with specific instructions, location, priority, and deadline.',
+          'Task Owner: The authorized user (Candidate or Campaign Manager) who created and issued the task directive.',
+          'Assignee: The verified team member or volunteer responsible for performing the task fieldwork.',
+          'Priority: The urgency classification of a task (P1 Urgent, High, Medium, Low) determining war room escalation order.',
+          'Deadline: The required calendar date and time by which a task must be completed and submitted.'
+        ],
+        tips: ['Example: Candidate (Task Owner) assigns "Banner Installation" to John (Assignee) with High Priority and 5:00 PM Deadline.']
+      },
+      {
+        stepNumber: 3,
+        title: 'Task Status Lifecycle Terms',
+        action: 'Understand progress states from creation to completion.',
+        detail: 'Sequential status indicators used across all war room dashboards.',
+        subSteps: [
+          'Created / Backlog: Task is created in system but fieldwork has not yet commenced.',
+          'Assigned: Task is assigned to a designated manager or volunteer and awaiting check-in.',
+          'In Progress: Assignee has acknowledged the task and active ground execution is underway.',
+          'Submitted: Assignee has finished fieldwork and submitted completion proof for manager review.',
+          'Under Review: Task proof is currently under inspection by the Task Owner or Campaign Manager.',
+          'Approved / Completed: Task proof has been verified and approved; work is closed.'
+        ],
+        tips: ['Example: When a volunteer taps "Mark Completed", the status moves from "In Progress" to "Submitted".']
+      },
+      {
+        stepNumber: 4,
+        title: 'Field Coordination & Volunteer Management Terms',
+        action: 'Understand volunteer management and telemetry concepts.',
+        detail: 'Tools and systems used for ground team coordination.',
+        subSteps: [
+          'Volunteer Management System (VMS): The module for onboarding, assigning, tracking, and evaluating ground volunteers.',
+          'Sector In-Charge: A field supervisor overseeing a cluster of 5 to 10 polling booths.',
+          'Field Check-in: A geotagged digital confirmation logged by field personnel upon arriving at a task location.'
+        ],
+        tips: ['VMS allows Campaign Managers to broadcast announcements and reallocate volunteers based on midday turnout.']
+      },
+      {
+        stepNumber: 5,
+        title: 'Geospatial, Telemetry & Analytical Terms',
+        action: 'Master GIS mapping, tracking, and electoral data structures.',
+        detail: 'Technical intelligence terms used in campaign analytics.',
+        subSteps: [
+          'GIS (Geographic Information System): Spatial mapping technology used to visualize polling booth locations and voter density.',
+          'GPS (Global Positioning System): Satellite location tracking used for volunteer dispatch and field verification.',
+          'Telemetry: Real-time operational data feeds (battery level, GPS coordinates, task completion speed) sent from field devices.',
+          'Turnout Forecast: Algorithmic prediction of voter turnout percentage based on historical data and live polling trends.',
+          'Electoral Data Hub: The master 8-tier database hierarchy (India → State → District → PC → AC → Ward → Booth → Voter Roll).'
+        ],
+        tips: ['Example: The Electoral Data Hub organizes 1,500 voters under Booth #42 inside Assembly Constituency #108.']
+      }
+    ]
+  },
+  {
+    id: 'candidate-sequence-guide',
+    slug: 'candidate-sequence-guide',
+    category: 'Candidate Command & Delegation',
+    title: 'Candidate Dashboard — Complete Step-by-Step Operating Sequence',
+    short_description: 'Master operating sequence for Candidates. Step-by-step navigation through all 9 Candidate dashboard areas: Live Command Center, Tasks & Assignments, Campaign Team, Campaign Activities, Reports & Review, Performance, Constituency, My Profile, and Alerts.',
+    roles: ['candidate', 'super_admin', 'party'],
+    order_index: 8,
+    is_published: true,
+    image_url: 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?auto=format&fit=crop&w=1200&q=80',
+    related_modules: [
+      { id: 'candidate-dashboard', label: 'Candidate Dashboard' },
+      { id: 'candidate-tasks', label: 'Tasks & Assignments' },
+      { id: 'candidate-managers', label: 'Campaign Team' },
+      { id: 'constituency-intel', label: 'Constituency Intel' }
+    ],
+    tips: [
+      'Always follow the 9-tab sequence after logging in to maintain complete operational control over your war room.',
+      'Check Live Command Center first every morning at 8:00 AM to review overnight field updates.'
+    ],
+    important_notes: [
+      'All Candidate actions affect your active campaign constituency in PostgreSQL.',
+      'If a tab is unavailable, verify your Candidate KYC activation status in Candidate Approvals.'
+    ],
+    warnings: [
+      'Never share your Candidate credentials or OTP tokens with unverified team members.'
+    ],
+    steps: [
+      {
+        stepNumber: 1,
+        title: 'Candidate Dashboard Sequence Reference Table',
+        action: 'Review the master operating order for Candidate post-login navigation.',
+        detail: 'Follow this exact learning and operating sequence across all Candidate war room screens:',
+        subSteps: [
+          'Sequence 1: Live Command Center (`/candidate-command`) | Purpose: High-level war room telemetry & headline metrics | Action: Review pending alerts | Next: Tasks & Assignments.',
+          'Sequence 2: Tasks & Assignments (`action-task-assignments`) | Purpose: Create, delegate & manage tasks | Action: Create new candidate directive | Next: Campaign Team.',
+          'Sequence 3: Campaign Team (`campaign-managers`, `volunteers`) | Purpose: Appoint managers & set operational scope | Action: Confirm manager assignments | Next: Campaign Activities.',
+          'Sequence 4: Campaign Activities | Purpose: Live ground activity & check-in feed | Action: Monitor active field runs | Next: Reports & Review.',
+          'Sequence 5: Reports & Review | Purpose: Verify submitted field proofs & completion notes | Action: Approve or request rework | Next: Performance.',
+          'Sequence 6: Performance Analytics | Purpose: Analyze voter reach, booth coverage & volunteer velocity | Action: Identify low-contact booths | Next: Constituency Intel.',
+          'Sequence 7: Constituency Intel (`constituency-intel`) | Purpose: Boundary maps, booth demographics & swing booths | Action: Inspect swing booth clusters | Next: My Profile.',
+          'Sequence 8: My Profile (`candidate-profile`) | Purpose: Statutory KYC, affidavit data & symbol settings | Action: Verify legal disclosures | Next: Alerts.',
+          'Sequence 9: Alerts & Notifications | Purpose: Priority broadcast alerts & system warnings | Action: Clear verified alerts.'
+        ],
+        tips: ['Bookmark this sequence table for daily war room operations.']
+      },
+      {
+        stepNumber: 2,
+        title: 'Area 1 — Live Command Center',
+        action: 'Open Live Command Center to review campaign health.',
+        detail: 'Purpose: Real-time war room monitoring dashboard displaying active tasks, volunteer count, and urgent alerts. Entry Point: `/candidate-command` or Live Command Center tab.',
+        subSteps: [
+          'When to open: Immediately after login every morning and evening.',
+          'What to check first: Total active tasks, overdue warnings, and active volunteer check-ins.',
+          'Available actions: View headline metrics, click "+ New Candidate Task", or jump to pending reviews.',
+          'Verification: Confirm headline metrics match PostgreSQL database counts.',
+          'Where to go next: Proceed to Area 2 — Tasks & Assignments.'
+        ]
+      },
+      {
+        stepNumber: 3,
+        title: 'Area 2 — Tasks & Assignments',
+        action: 'Open Tasks & Assignments to create and delegate campaign directives.',
+        detail: 'Purpose: Kanban and list board for defining, assigning, and tracking field directives. Entry Point: Tasks & Assignments tab.',
+        subSteps: [
+          'When to open: When issuing new instructions or reallocating delayed tasks.',
+          'Available actions: Click "+ New Candidate Task", fill Title/Description/Priority/Deadline, assign Campaign Manager, and click "Save & Dispatch".',
+          'Verification: Verify task card appears in "Assigned" column with blue badge.',
+          'Where to go next: Proceed to Area 3 — Campaign Team.'
+        ]
+      },
+      {
+        stepNumber: 4,
+        title: 'Area 3 — Campaign Team',
+        action: 'Open Campaign Team to manage managers and volunteer leads.',
+        detail: 'Purpose: Appoint Campaign Managers, set operational scope (Ward/Booth cluster), and manage team permissions. Entry Point: Campaign Team tab.',
+        subSteps: [
+          'When to open: When onboarding new managers or assigning ward scopes.',
+          'Available actions: Click "+ Assign Manager", enter contact details, select Ward/Sector scope, and click "Confirm Appointment".',
+          'Verification: Verify manager card displays "Active" green badge and assigned scope.',
+          'Where to go next: Proceed to Area 4 — Campaign Activities.'
+        ]
+      },
+      {
+        stepNumber: 5,
+        title: 'Area 4 — Campaign Activities',
+        action: 'Open Campaign Activities to inspect live ground execution.',
+        detail: 'Purpose: Real-time stream of field check-ins, voter interaction notes, and photo uploads. Entry Point: Campaign Activities tab.',
+        subSteps: [
+          'When to open: Throughout the day during active canvassing runs.',
+          'Available actions: Filter feed by Ward, Category, or Urgency; click check-in card to view geotagged details.',
+          'Verification: Confirm timestamps and GPS locations match assigned task parameters.',
+          'Where to go next: Proceed to Area 5 — Reports & Review.'
+        ]
+      },
+      {
+        stepNumber: 6,
+        title: 'Area 5 — Reports & Review',
+        action: 'Open Reports & Review to inspect submitted field work.',
+        detail: 'Purpose: Verification queue for reviewing submitted task proofs, voter slip tallies, and photo evidence. Entry Point: Reports & Review tab.',
+        subSteps: [
+          'When to open: When tasks move to "Submitted" or "Review Pending" status.',
+          'Available actions: Click submitted task card, review photo proof & notes, click "Approve & Mark Completed" or "Request Rework".',
+          'Verification: Task status transitions to "Completed" (green checkmark) in database.',
+          'Where to go next: Proceed to Area 6 — Performance.'
+        ]
+      },
+      {
+        stepNumber: 7,
+        title: 'Area 7 — Constituency Intel',
+        action: 'Open Constituency Intel to inspect polling booth boundaries and demographics.',
+        detail: 'Purpose: GIS mapping of Assembly/Parliamentary Constituency boundaries, booth locations, and victory margin analysis. Entry Point: Constituency Intel tab.',
+        subSteps: [
+          'When to open: When planning rally locations or targeting swing voter booths.',
+          'Available actions: Filter by Ward/AC, click booth marker, inspect total voters and gender ratio.',
+          'Verification: Confirm booth markers render color-coded contact status.',
+          'Where to go next: Proceed to Area 8 — My Profile.'
+        ]
+      },
+      {
+        stepNumber: 8,
+        title: 'Area 8 & 9 — My Profile & Alerts',
+        action: 'Verify account disclosures and review notification center.',
+        detail: 'Purpose: Statutory KYC data, ECI Form 26 affidavit records, party symbol, and alert notifications. Entry Point: My Profile and Alerts tabs.',
+        subSteps: [
+          'When to open: Weekly or when receiving priority system alerts.',
+          'Available actions: Verify Form 26 filing details, update contact mobile, and clear read alerts.',
+          'Where to go next: Return to Area 1 — Live Command Center for daily cycle.'
+        ]
+      }
+    ]
+  },
+  {
+    id: 'task-delegation-workflow-guide',
+    slug: 'task-delegation-workflow-guide',
+    category: 'Candidate Command & Delegation',
+    title: 'Candidate Task Creation, Manager Delegation & Review Lifecycle',
+    short_description: 'Complete 12-step end-to-end workflow guide for Candidates. Create directives, assign Campaign Managers, define operational scope, monitor progress, inspect evidence, and complete reviews.',
+    roles: ['candidate', 'super_admin'],
+    order_index: 12,
+    is_published: true,
+    image_url: 'https://images.unsplash.com/photo-1552664730-d307ca884978?auto=format&fit=crop&w=1200&q=80',
+    related_modules: [
+      { id: 'candidate-tasks', label: 'Tasks & Assignments' },
+      { id: 'candidate-managers', label: 'Campaign Team' },
+      { id: 'reports', label: 'Reports & Review' }
+    ],
+    tips: [
+      'Follow all 12 steps in sequence to ensure flawless delegation and review governance.',
+      'Always enter clear, actionable descriptions and specific booth numbers in task fields.'
+    ],
+    important_notes: [
+      'Tasks created by Candidates update PostgreSQL immediately and notify assignees via push notification.'
+    ],
+    warnings: [
+      'Assigning a task does not automatically grant Campaign Manager appointment permissions; appoint managers in Campaign Team first.'
+    ],
+    steps: [
+      {
+        stepNumber: 1,
+        title: 'Workflow: End-to-End Task Creation & Delegation (12 Steps)',
+        action: 'Execute complete task lifecycle from creation to final review.',
+        detail: 'Workflow Name: Candidate Task Delegation & Review Lifecycle | Authorized Role: Candidate (Task Owner).',
+        subSteps: [
+          'When to use it: Whenever a key campaign objective requires structured field execution by a Campaign Manager.',
+          'Starting Dashboard: Candidate Command Center Dashboard.',
+          'Exact Navigation Path: Candidate Dashboard → Live Command Center → Tasks & Assignments → Click "+ New Candidate Task".',
+          'ILLUSTRATIVE EXAMPLE — NOT A LIVE DATABASE RECORD',
+          '  - Task Title: Ward-Level Field Visit',
+          '  - Description: Visit assigned area, conduct door-to-door canvassing, and submit field activity report.',
+          '  - Priority: High',
+          '  - Deadline: November 20, 2026, 5:00 PM',
+          '  - Assignee: Illustrative Campaign Manager, Rajesh Kumar',
+          '  - Operational Scope: Ward 14 / Booth #52',
+          'Step 1 (Open Live Command Center): Log in and open Live Command Center. Inspect pending tasks and headline metrics.',
+          'Step 2 (Open Tasks & Assignments): Click Tasks & Assignments tab. Locate the blue "+ New Candidate Task" button.',
+          'Step 3 (Enter task details): Enter Title: "Ward-Level Field Visit", Description: "Visit assigned area and submit field activity report", Location: "Ward 14 / Booth #52", Category: "Field Canvassing".',
+          'Step 4 (Set priority, deadline & scope): Select Priority: High, Deadline: "November 20, 2026, 5:00 PM", Operational Scope: "Ward 14".',
+          'Step 5 (Assign Campaign Manager): Open Assignee dropdown, search and select "Rajesh Kumar (Campaign Manager)".',
+          'Step 6 (Save and verify): Click "Save & Dispatch Task". Verify task card appears in "Assigned" column on Kanban board.',
+          'Step 7 (Open Campaign Team): Click Campaign Team tab to verify Rajesh Kumar displays "Active" status and Ward 14 scope.',
+          'Step 8 (Return to Live Command Center): Reopen Live Command Center to track task status badge ("Assigned - Pending Check-in").',
+          'Step 9 (Open Campaign Activities): Click Campaign Activities tab to inspect incoming check-in logs and ground notes.',
+          'Step 10 (Open Reports & Review): When status becomes "Submitted", click Reports & Review tab, open submission modal, inspect photo proof, and click "Approve & Mark Completed".',
+          'Step 11 (Open Performance): Click Performance tab to verify voter reach metrics update in Ward 14.',
+          'Step 12 (Check Alerts): Open Alerts tab to confirm task completion event is logged in campaign audit history.'
+        ],
+        tips: [
+          'Where to go next: Return to Live Command Center to review next priority directives.'
+        ]
+      }
+    ]
+  },
+  {
+    id: 'manager-scope-delegation-guide',
+    slug: 'manager-scope-delegation-guide',
+    category: 'Campaign Manager Operations',
+    title: 'Campaign Manager Scope Definition & Multi-Tier Delegation Guide',
+    short_description: 'Comprehensive 12-step guide explaining how Candidates define Campaign Manager scope, delegate tasks, and distinguish team membership from operational authority.',
+    roles: ['candidate', 'campaign_manager', 'super_admin'],
+    order_index: 18,
+    is_published: true,
+    image_url: 'https://images.unsplash.com/photo-1551836022-d5d88e9218df?auto=format&fit=crop&w=1200&q=80',
+    related_modules: [
+      { id: 'campaign-managers', label: 'Campaign Team' },
+      { id: 'tasks', label: 'Task Management Board' },
+      { id: 'campaign-manager-hub', label: 'Manager Hub OS' }
+    ],
+    tips: [
+      'Understand the 4 distinct administrative actions: Adding team member, Defining scope, Assigning task, Granting permissions.'
+    ],
+    important_notes: [
+      'A Campaign Manager cannot assign tasks or volunteers outside their designated operational scope.'
+    ],
+    warnings: [
+      'Adding a person to the campaign team does NOT automatically assign them tasks or grant manager permissions.'
+    ],
+    steps: [
+      {
+        stepNumber: 1,
+        title: 'Core Administrative Distinctions Explained',
+        action: 'Master the four separate administrative levels in the platform.',
+        detail: 'Do not confuse team membership with operational authority or task assignment:',
+        subSteps: [
+          '1. Adding a Person to Team: Creates user account record linked to campaign in PostgreSQL directory.',
+          '2. Defining Operational Scope: Binds user account to specific Ward or Booth cluster, restricting data access.',
+          '3. Assigning a Specific Task: Issues a discrete directive with title, deadline, and required deliverables.',
+          '4. Granting Permissions: Configures access toggles (e.g. VMS Dispatch Allowed, Financial Ledger Blocked).'
+        ]
+      },
+      {
+        stepNumber: 2,
+        title: 'Workflow: Manager Appointment, Scope & Task Intake (12 Steps)',
+        action: 'Execute manager appointment and task delegation sequence.',
+        detail: 'Workflow Name: Manager Scope Definition & Task Intake | Authorized Role: Candidate & Campaign Manager.',
+        subSteps: [
+          'ILLUSTRATIVE EXAMPLE — NOT A LIVE DATABASE RECORD',
+          '  - Candidate: Candidate Command Principal',
+          '  - Manager: Illustrative Campaign Manager, Rajesh Kumar',
+          '  - Assigned Scope: Ward 14 / Booths #50-55',
+          '  - Directive: Ward-Level Field Visit',
+          'Step 1 (Open Campaign Team): Candidate opens Candidate Dashboard → Campaign Team tab.',
+          'Step 2 (Invite/Appoint Manager): Click "+ Assign Manager". Enter Rajesh Kumar, mobile, and email.',
+          'Step 3 (Define Operational Scope): Select "Ward 14 (Booths #50-55)" from geographical scope picker.',
+          'Step 4 (Save & Verify Manager): Click "Confirm Appointment". Verify Rajesh Kumar card shows green "Active - Ward 14" badge.',
+          'Step 5 (Open Tasks & Assignments): Candidate opens Tasks & Assignments tab and clicks "+ New Candidate Task".',
+          'Step 6 (Assign Task to Manager): Enter "Ward-Level Field Visit", select "Rajesh Kumar" in Assignee dropdown, and click "Dispatch Task".',
+          'Step 7 (Manager Login & Intake): Campaign Manager Rajesh Kumar logs in and enters Campaign Manager Hub OS.',
+          'Step 8 (Confirm Scope & Instructions): Manager clicks Assigned Tasks, verifies task location matches Ward 14 scope, and reads instructions.',
+          'Step 9 (Report Progress/Blockers): Manager updates status to "In Progress" and logs field check-in notes.',
+          'Step 10 (Candidate Checks Update): Candidate opens Campaign Activities or Live Command Center to view manager update.',
+          'Step 11 (Follow up on Delayed Work): If task breaches deadline, Candidate uses 1-click reassign or extends deadline.',
+          'Step 12 (Verify Final Status): Both Candidate and Manager confirm task transitions to "Completed" after review.'
+        ],
+        tips: [
+          'Where to go next: Proceed to Manager-Volunteer Delegation Guide for volunteer dispatch instructions.'
+        ]
+      }
+    ]
+  },
+  {
+    id: 'manager-volunteer-delegation-guide',
+    slug: 'manager-volunteer-delegation-guide',
+    category: 'Campaign Manager Operations',
+    title: 'Connected Candidate → Manager → Volunteer Dispatch Sequence',
+    short_description: 'Complete 14-step connected workflow guide tracing directives from Candidate creation to Manager VMS dispatch, Volunteer ground execution, submission, and final review.',
+    roles: ['candidate', 'campaign_manager', 'volunteer', 'super_admin'],
+    order_index: 22,
+    is_published: true,
+    image_url: 'https://images.unsplash.com/photo-1521737604893-d14cc237f11d?auto=format&fit=crop&w=1200&q=80',
+    related_modules: [
+      { id: 'campaign-manager-hub', label: 'Manager Hub OS' },
+      { id: 'volunteers', label: 'Volunteer Directory (VMS)' },
+      { id: 'volunteer-portal', label: 'Volunteer Portal' }
+    ],
+    tips: [
+      'Ensures seamless 3-tier chain of command from Candidate to Manager to Ground Volunteer.'
+    ],
+    important_notes: [
+      'Campaign Managers can only dispatch volunteers within their assigned ward scope.'
+    ],
+    warnings: [
+      'If a volunteer is unavailable or offline, the Campaign Manager must reassign the mission in VMS before deadline.'
+    ],
+    steps: [
+      {
+        stepNumber: 1,
+        title: 'Workflow: 3-Tier Connected Dispatch Sequence (14 Steps)',
+        action: 'Execute connected Candidate → Manager → Volunteer mission sequence.',
+        detail: 'Workflow Name: Connected Candidate-Manager-Volunteer Dispatch | Authorized Roles: Candidate, Manager, Volunteer.',
+        subSteps: [
+          'ILLUSTRATIVE EXAMPLE — NOT A LIVE DATABASE RECORD',
+          '  - Candidate Directive: Ward-Level Field Visit',
+          '  - Manager Dispatch: Deliver 80 voter slips in Ward 14, Lane 4',
+          '  - Volunteer Assignee: Illustrative Volunteer, Anil Sharma',
+          '  - Scope: Ward 14 / Booth #52',
+          'Step 1 (Candidate creates directive): Candidate creates "Ward-Level Field Visit" task and assigns to Campaign Manager Rajesh Kumar.',
+          'Step 2 (Manager signs in): Manager Rajesh Kumar logs in and enters Campaign Manager Hub OS.',
+          'Step 3 (Manager verifies scope): Manager checks task location ("Ward 14 / Booth #52"), priority (High), and deadline.',
+          'Step 4 (Manager opens VMS): Manager opens Volunteer Directory (VMS) tab in Ward 14.',
+          'Step 5 (Manager selects volunteer): Manager selects active volunteer "Anil Sharma" from Ward 14 roster.',
+          'Step 6 (Manager dispatches mission): Manager attaches 80 voter slip digital records, sets mission instructions, and clicks "Dispatch Volunteer Mission".',
+          'Step 7 (Manager verifies dispatch): Manager confirms mission card displays "Assigned - Waiting Volunteer Intake".',
+          'Step 8 (Volunteer signs in): Volunteer Anil Sharma logs in to Volunteer Portal and opens "My Assigned Tasks".',
+          'Step 9 (Volunteer acknowledges task): Volunteer reads instructions ("Deliver 80 voter slips in Lane 4"), checks deadline, and taps "Accept & Start Mission".',
+          'Step 10 (Volunteer performs fieldwork): Volunteer conducts door-to-door visits in Lane 4 and distributes slips.',
+          'Step 11 (Volunteer submits report): Volunteer logs "75 slips delivered, 5 absent", attaches geotagged photo, and taps "Submit for Review".',
+          'Step 12 (Manager reviews submission): Campaign Manager receives notification, opens VMS Review queue, inspects photo proof, and clicks "Approve Submission".',
+          'Step 13 (Candidate monitors escalation/completion): Candidate monitors Live Command Center board as overall task status updates to "Completed".',
+          'Step 14 (Final status verification): Candidate, Manager, and Volunteer verify "Completed" green badge in their respective dashboards.'
+        ],
+        tips: [
+          'Where to go next: Candidate returns to Live Command Center; Manager returns to Manager Hub OS; Volunteer returns to Volunteer Portal.'
+        ]
+      }
+    ]
+  },
+  {
+    id: 'task-status-review-lifecycle-guide',
+    slug: 'task-status-review-lifecycle-guide',
+    category: 'Campaign Administration',
+    title: 'Task Status Progression, Evidence Submission & Approval Workflow',
+    short_description: 'Complete guide explaining valid task status transitions (Created/Backlog → Assigned → In Progress → Submitted → Under Review → Approved/Completed), submission requirements, and review protocols.',
+    roles: ['candidate', 'campaign_manager', 'volunteer', 'admin', 'super_admin'],
+    order_index: 28,
+    is_published: true,
+    image_url: 'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?auto=format&fit=crop&w=1200&q=80',
+    related_modules: [
+      { id: 'reports', label: 'Reports & Review Queue' },
+      { id: 'tasks', label: 'Task Management Board' }
+    ],
+    tips: [
+      'Never skip status stages; follow the valid transition sequence in PostgreSQL.'
+    ],
+    important_notes: [
+      'Submitting proof is an Assignee action; Reviewing and Approving is a Manager/Candidate action.'
+    ],
+    warnings: [
+      'If a submission is rejected, state clear feedback notes before clicking "Request Rework".'
+    ],
+    steps: [
+      {
+        stepNumber: 1,
+        title: 'Supported Task Lifecycle Status Sequence',
+        action: 'Master the 6 supported task lifecycle states.',
+        detail: 'The platform enforces the following valid status progression in PostgreSQL:',
+        subSteps: [
+          '1. Created / Backlog: Task created by Candidate/Manager; no active field worker assigned yet.',
+          '2. Assigned: Task assigned to a specific manager/volunteer; awaiting field check-in.',
+          '3. In Progress: Assignee checked in at task location; active fieldwork underway.',
+          '4. Submitted: Assignee completed fieldwork and submitted photo/text proof.',
+          '5. Under Review: Manager or Candidate is inspecting submitted proof in Reports & Review.',
+          '6. Approved / Completed: Submission approved; task closed and points credited to volunteer.'
+        ]
+      },
+      {
+        stepNumber: 2,
+        title: 'Workflow: Field Report Submission & Review (10 Steps)',
+        action: 'Execute submission, evidence verification, and review decision.',
+        detail: 'Workflow Name: Task Evidence Submission & Review | Authorized Roles: Assignee (Submitter), Candidate/Manager (Reviewer).',
+        subSteps: [
+          'ILLUSTRATIVE EXAMPLE — NOT A LIVE DATABASE RECORD',
+          '  - Task: Ward-Level Field Visit (Ward 14)',
+          '  - Submitter: Campaign Manager Rajesh Kumar',
+          '  - Reviewer: Candidate Command Principal',
+          '  - Evidence: 12 Geotagged photos + 80 voter slip handover log',
+          'Step 1 (Who creates task): Candidate creates task in Tasks & Assignments with status "Created/Backlog".',
+          'Step 2 (Who assigns task): Candidate assigns task to Rajesh Kumar; status becomes "Assigned".',
+          'Step 3 (Who starts task): Rajesh Kumar logs in, opens task, taps "Start Task", status becomes "In Progress".',
+          'Step 4 (Who submits details): After fieldwork, Rajesh fills completion notes, attaches photo proof, and clicks "Submit Field Report"; status becomes "Submitted".',
+          'Step 5 (Who reviews submission): Candidate opens Reports & Review tab; status becomes "Under Review".',
+          'Step 6 (Evidence inspection): Candidate inspects photo proof, voter slip delivery counts, and geotagged timestamps.',
+          'Step 7 (Correction protocol): If proof is incomplete, Candidate clicks "Request Rework", enters feedback notes, and task status reverts to "In Progress - Rework Requested".',
+          'Step 8 (Approval recording): If proof is satisfactory, Candidate clicks "Approve & Mark Completed".',
+          'Step 9 (Status verification): System updates PostgreSQL record to "Approved / Completed" with green checkmark badge.',
+          'Step 10 (Audit trail confirmation): Both Candidate and Manager confirm completed status in their respective dashboards.'
+        ],
+        tips: [
+          'Where to go next: Reviewer returns to Reports & Review queue; Submitter returns to Tasks Board.'
+        ]
+      }
+    ]
+  },
+  {
+    id: 'gps-checkin-tracking-guide',
+    slug: 'gps-checkin-tracking-guide',
+    category: 'Geospatial & Field Intelligence',
+    title: 'GPS Check-in, Spatial Verification & Live Location Telemetry Guide',
+    short_description: 'Detailed operational manual distinguishing point-in-time GPS Check-ins from Live Location Telemetry. Covers device permissions, location verification, manager views, and permission troubleshooting.',
+    roles: ['volunteer', 'campaign_manager', 'candidate', 'survey_intel', 'super_admin'],
+    order_index: 38,
+    is_published: true,
+    image_url: 'https://images.unsplash.com/photo-1526778548025-fa2f459cd5c1?auto=format&fit=crop&w=1200&q=80',
+    related_modules: [
+      { id: 'gps-tracking', label: 'Volunteer GPS' },
+      { id: 'field-telemetry', label: 'Field Telemetry' }
+    ],
+    tips: [
+      'Ensure device location permissions are set to "Allow While Using App" before starting fieldwork.'
+    ],
+    important_notes: [
+      'GPS Check-in is a point-in-time timestamped location event logged when starting a task.',
+      'Live Location Telemetry broadcasts spatial coordinates every 60s ONLY during active tasks.'
+    ],
+    warnings: [
+      'Denying location permissions will prevent successful task check-in and submission.'
+    ],
+    steps: [
+      {
+        stepNumber: 1,
+        title: 'Core Distinction: GPS Check-in vs. Live Location Telemetry',
+        action: 'Understand the difference between check-in events and live tracking.',
+        detail: 'Do not confuse point-in-time check-ins with continuous telemetry streaming:',
+        subSteps: [
+          'GPS Check-in: A single, point-in-time location fix recorded when a user taps "Start Task" or "Submit Report".',
+          'Live Location Telemetry: Periodic GPS coordinate updates (every 60s) transmitted to the war room map while a task is in "In Progress" status.',
+          'Privacy Control: Tracking automatically STOPS when a task is completed, paused, or submitted.'
+        ]
+      },
+      {
+        stepNumber: 2,
+        title: 'Workflow: Executing GPS Check-in & Telemetry (10 Steps)',
+        action: 'Execute GPS check-in and verify location telemetry.',
+        detail: 'Workflow Name: GPS Check-in & Location Verification | Authorized Roles: Volunteer/Canvasser (Field), Manager/Candidate (Viewer).',
+        subSteps: [
+          'ILLUSTRATIVE EXAMPLE — NOT A LIVE DATABASE RECORD',
+          '  - Field Canvasser: Illustrative Volunteer, Anil Sharma',
+          '  - Location: Ward 14 / Booth #52 (Lat 18.5204, Long 73.8567)',
+          '  - Device: Mobile Web Browser (Location Allowed)',
+          'Step 1 (Open assigned task): Volunteer opens Volunteer Portal → My Assigned Tasks → Taps task card.',
+          'Step 2 (Locate check-in action): Locate the blue "Start Task / GPS Check-in" button.',
+          'Step 3 (Browser permission prompt): Tap "Start Task". Browser prompts: "Voterise wants to access your location".',
+          'Step 4 (Allow location access): Tap "Allow / Grant Permission".',
+          'Step 5 (Check-in indicator): App displays green check-in badge: "GPS Check-in Verified (Accuracy: 4m)".',
+          'Step 6 (Verify check-in record): Task status updates to "In Progress"; latitude/longitude coordinates saved in PostgreSQL task log.',
+          'Step 7 (Proceed with fieldwork): Volunteer completes door-to-door canvassing while telemetry streams active position.',
+          'Step 8 (Manager location view): Campaign Manager opens Volunteer GPS tab (`gps-tracking`) to view Anil Sharma pin on Ward 14 map.',
+          'Step 9 (Candidate activity view): Candidate opens Campaign Activities tab to view geotagged check-in event in telemetry feed.',
+          'Step 10 (Troubleshooting location errors): If permission is denied, browser shows "Location Access Blocked". Open browser settings → Site Permissions → Location → Select "Allow" → Refresh app.'
+        ],
+        tips: [
+          'Where to go next: Field worker proceeds with canvassing; Manager monitors Volunteer GPS map.'
+        ]
+      }
+    ]
+  },
+  {
     id: 'candidate-operations',
     slug: 'candidate-operations-guide',
     category: 'Candidate Command & Delegation',
     title: 'Candidate Setup, Onboarding & Constituency Command',
-    short_description: 'Complete end-to-end operational guide for Nominated Candidates. Master onboarding, constituency boundaries, campaign manager appointment, task delegation, and war room monitoring.',
+    short_description: 'Complete end-to-end operational guide for Nominated Candidates. Master post-login dashboard navigation, task creation, campaign manager delegation, review workflows, and war room telemetry.',
     roles: ['candidate', 'super_admin', 'party'],
     order_index: 10,
     is_published: true,
@@ -48,130 +589,118 @@ export const CANONICAL_MANUAL_SECTIONS = [
     steps: [
       {
         stepNumber: 1,
-        title: 'Complete Candidate Profile & Onboarding',
-        action: 'Navigate to Candidate Profile Tab and submit required political and statutory details.',
-        detail: 'Enter verified legal name, party affiliation, symbol, high-resolution photo, asset/liability affidavits, and criminal antecedents disclosure as mandated by ECI Form 26.',
+        title: 'Candidate Post-Login Dashboard & Navigation Reference',
+        action: 'Understand the Candidate dashboard sequence and menu layout.',
+        detail: 'After successful authentication, the Candidate is presented with Candidate Command Center. Use the following recommended learning and operating sequence:',
         subSteps: [
-          'Verify legal name spelling matches electoral roll and Aadhaar/Voter ID exactly.',
-          'Upload official party symbol PNG with transparent background.',
-          'Attach scanned statutory affidavit (Form 26) certified by a First Class Judicial Magistrate or Notary.',
-          'Save and submit for Super Admin / Party Headquarters approval.'
+          'Sequence 1: Candidate Dashboard (Home) → Purpose: High-level campaign health & telemetry → Action: Review pending alerts → Next: Live Command Center.',
+          'Sequence 2: Live Command Center (`/candidate-command`) → Purpose: Real-time war room monitoring → Action: Check active task counts → Next: Tasks & Assignments.',
+          'Sequence 3: Tasks & Assignments (`action-task-assignments`) → Purpose: Direct task creation & delegation → Action: Create & assign tasks → Next: Campaign Team.',
+          'Sequence 4: Campaign Team & Managers (`campaign-managers`, `volunteers`) → Purpose: Appoint managers & team heads → Action: Assign operational scope → Next: Campaign Activities.',
+          'Sequence 5: Campaign Activities → Purpose: Live ground updates feed → Action: Follow up on active field runs → Next: Reports & Review.',
+          'Sequence 6: Reports & Review → Purpose: Verify submitted field proofs → Action: Approve or request rework → Next: Performance.',
+          'Sequence 7: Performance Analytics → Purpose: Voter reach & booth velocity → Action: Analyze low-coverage booths → Next: Constituency Intel.',
+          'Sequence 8: Constituency Intel (`constituency-intel`) → Purpose: Boundary & booth demographic maps → Action: Inspect swing booths → Next: My Profile & Alerts.',
+          'Sequence 9: My Profile & Alerts → Purpose: Statutory KYC & alert rules → Action: Verify affidavit data & notifications.'
         ],
-        tips: ['Use a clean white-background portrait for booth slips and social cards.']
+        tips: ['Use the top header navigation bar to jump directly between candidate modules at any time.']
       },
       {
         stepNumber: 2,
-        title: 'View Assigned Constituency & Geographical Demographics',
-        action: 'Open Constituency Intel Module to inspect boundaries, polling booths, and voter numbers.',
-        detail: 'Familiarize yourself with Parliamentary (PC) and Assembly (AC) geographical bounds, total registered electors, historical victory margins, and sensitive booth classifications.',
+        title: 'Workflow: Candidate Task Creation & Delegation (Example A)',
+        action: 'Create a new directive and delegate to an authorized Campaign Manager.',
+        detail: 'Execute direct task creation for ground mobilization, voter slip distribution, or venue preparation.',
         subSteps: [
-          'Filter by your assigned Parliamentary or Assembly Constituency.',
-          'Review booth-level demographic distribution (youth voter percentage, gender ratio).',
-          'Identify top 20 "Battleground/Swing" booths that determined the outcome in the previous election.'
+          'Who performs it: Candidate (Task Owner).',
+          'When to use it: Whenever a key campaign objective requires structured field execution by a manager or team lead.',
+          'Starting point: Candidate Command Center Dashboard.',
+          'Navigation path: Candidate Dashboard → Tasks & Assignments → Click "+ New Candidate Task" button.',
+          'Step 1 (Open screen): Navigate to Tasks & Assignments. You will see the Kanban board and task list.',
+          'Step 2 (Start operation): Click the blue "+ New Candidate Task" button in the upper right corner.',
+          'Step 3 (Enter details): Enter Task Title, Detailed Description, Target Location/Booth, and Operational Category.',
+          'Step 4 (Select options): Choose Assignee from Campaign Manager roster dropdown, set Priority (High/P1), and pick Deadline.',
+          'Step 5 (Save/Submit): Click "Save & Dispatch Task". The system validates permissions and updates database.',
+          'Step 6 (Verify result): Confirm task card appears in "Assigned" column with blue badge and assignee avatar.',
+          'Step 7 (Next action): Monitor task card on Live Command Center board as manager receives push notification.'
         ],
-        tips: ['Export the booth GIS summary to PDF for your war room strategy wall.']
+        tips: [
+          'ILLUSTRATIVE EXAMPLE — NOT A LIVE DATABASE RECORD',
+          'Sample Task Title: Ward-Level Field Visit',
+          'Description: Visit Ward 14 booths, conduct door-to-door canvassing, and submit field activity report.',
+          'Priority: High | Category: Field Canvassing | Deadline: November 15, 2026, 5:00 PM',
+          'Assignee: Illustrative Campaign Manager (Rajesh Kumar)',
+          'Expected Result: Task saved in PostgreSQL, visible in Manager task queue with status "Assigned".'
+        ]
       },
       {
         stepNumber: 3,
-        title: 'Appoint & Assign Campaign Manager',
-        action: 'Go to "Campaign Managers" tab inside Candidate Command and click "+ Assign Manager".',
-        detail: 'Grant strategic operational leadership to your designated chief of staff or war room director.',
+        title: 'Workflow: Appointing & Managing Campaign Managers',
+        action: 'Onboard strategic campaign leadership to your war room.',
+        detail: 'Grant operational delegation rights to designated sector leads or war room directors.',
         subSteps: [
-          'Select a registered user from the team directory or invite via verified mobile/email.',
-          'Set operational scope (Entire Constituency or specific Zonal Assembly segment).',
-          'Grant permission to approve ground volunteer tasks and dispatch campaign vehicles.'
+          'Who performs it: Candidate.',
+          'When to use it: At campaign kickoff or when adding new sector managers.',
+          'Starting point: Candidate Dashboard.',
+          'Navigation path: Candidate Dashboard → Campaign Managers tab → Click "+ Assign Manager".',
+          'Step 1: Open Campaign Managers tab to view active and pending manager roster.',
+          'Step 2: Click "+ Assign Manager" button.',
+          'Step 3: Enter Manager Name, Email/Mobile Number, and assign designated Constituency/Sector scope.',
+          'Step 4: Configure authorization toggles (Task Dispatch: Allowed, Volunteer Oversight: Allowed).',
+          'Step 5: Click "Confirm & Issue Appointment".',
+          'Step 6: Verify candidate manager card displays "Active" green badge.',
+          'Step 7: Proceed to Tasks & Assignments to delegate operational missions to the newly appointed manager.'
         ],
-        warnings: ['Only appoint verified individuals trusted with strategic campaign assets.']
+        tips: ['Managers can only access data within their designated operational scope.']
       },
       {
         stepNumber: 4,
-        title: 'Add and Manage Campaign Team Members',
-        action: 'Navigate to "My Team" tab and onboard key functional department heads.',
-        detail: 'Structure your campaign hierarchy into Legal, Media/PR, Field Canvassing, Booth In-Charges, and Logistics coordinators.',
+        title: 'Workflow: Reviewing Submitted Field Work & Closing Tasks (Example E)',
+        action: 'Inspect submitted completion proofs and verify work quality.',
+        detail: 'Review field reports, photo attachments, and voter slip tallies submitted by teams.',
         subSteps: [
-          'Click "+ Add Team Member" and choose their functional designation.',
-          'Assign ward or booth clusters to avoid overlapping jurisdictions.',
-          'Distribute digital voter ID verification credentials to field coordinators.'
+          'Who performs it: Candidate (or authorized reviewer).',
+          'When to use it: When tasks move to "Submitted" or "Review Pending" status.',
+          'Starting point: Candidate Command Center.',
+          'Navigation path: Candidate Dashboard → Reports & Review tab → Select task in "Review Pending" column.',
+          'Step 1: Open Reports & Review tab to filter submitted tasks.',
+          'Step 2: Click on task card to open full verification modal.',
+          'Step 3: Review submitted completion notes, geotagged photo evidence, and voter interaction count.',
+          'Step 4: Select review action: Click "Approve & Mark Completed" or "Request Rework" with feedback.',
+          'Step 5: Click "Submit Review Decision".',
+          'Step 6: Verify task card updates to "Completed" (green checkmark) in PostgreSQL database.',
+          'Step 7: Check performance analytics to see updated voter reach tallies.'
+        ],
+        tips: [
+          'ILLUSTRATIVE EXAMPLE — NOT A LIVE DATABASE RECORD',
+          'Sample Review Item: Task "Ward 14 Banner Installation"',
+          'Submitted Proof: 12 Geotagged photos + 450 voter slips handed over',
+          'Decision: Approve & Mark Completed',
+          'Expected Result: Task status transitions from "Submitted" to "Completed".'
         ]
       },
       {
         stepNumber: 5,
-        title: 'Create Candidate Tasks',
-        action: 'Open Candidate Tasks management board and click "+ New Candidate Task".',
-        detail: 'Define actionable missions: ground mobilization, public rally prep, voter slip delivery, or influencer outreach.',
+        title: 'Workflow: Handling Delayed or Blocked Tasks (Example D)',
+        action: 'Identify bottlenecks and reallocate resources or reassign tasks.',
+        detail: 'Take corrective action when field tasks breach deadlines or encounter ground blockers.',
         subSteps: [
-          'Enter descriptive Task Title and concise briefing of expected ground deliverables.',
-          'Attach location or booth numbers where the activity must occur.'
-        ]
-      },
-      {
-        stepNumber: 6,
-        title: 'Assign Tasks to Authorized Team Members',
-        action: 'Select eligible assignees from your verified team roster dropdown.',
-        detail: 'Map assignments directly to the Campaign Manager or designated sector in-charge.',
-        subSteps: [
-          'Search team member by name, designation, or booth sector.',
-          'Enable instant notification dispatch via SMS / Push notification.'
-        ]
-      },
-      {
-        stepNumber: 7,
-        title: 'Set Priority, Category, Deadline & Status',
-        action: 'Configure task metadata for clear visibility across all war room screens.',
-        detail: 'Select Priority (P1 Urgent, High, Medium, Low), Operational Category (Field Canvassing, Legal, Media, Booth Slip, Rallies), and Hard Deadline.',
-        subSteps: [
-          'Set a realistic completion deadline with date and time picker.',
-          'Mark statutory compliance tasks (e.g., loudspeaker permissions) as P1 Urgent.'
-        ]
-      },
-      {
-        stepNumber: 8,
-        title: 'Monitor Task Progress in Real Time',
-        action: 'Review Kanban and List views to track progress percentage and field updates.',
-        detail: 'Inspect live status: Backlog → Assigned → In Progress → Review Pending → Verified Complete.',
-        subSteps: [
-          'Filter tasks by assignee, category, or urgency.',
-          'Review attached photo proofs and geo-tagged timestamps submitted by field teams.'
-        ]
-      },
-      {
-        stepNumber: 9,
-        title: 'Review Volunteer & Team Performance',
-        action: 'Open Volunteer Roster & Performance Analytics dashboard.',
-        detail: 'Evaluate door-to-door canvassing velocity, voter slips distributed, and citizen feedback collected per volunteer.',
-        subSteps: [
-          'Identify top-performing booth workers for daily recognition.',
-          'Identify sluggish sectors where additional volunteer reinforcements are required.'
-        ]
-      },
-      {
-        stepNumber: 10,
-        title: 'Monitor Constituency, Booth & Campaign Progress',
-        action: 'Switch to Live Constituency Telemetry & Booth Heatmap view.',
-        detail: 'Track booth-wise voter contact percentage, projected voter turnout, and opposition activity reports.',
-        subSteps: [
-          'Check color-coded booth indicators (Green: >75% contacted, Yellow: 40-75%, Red: <40%).',
-          'Deploy mobile sound vans to areas lagging behind schedule.'
-        ]
-      },
-      {
-        stepNumber: 11,
-        title: 'Review Campaign Intelligence & Advisory Reports',
-        action: 'Consult the AI Tools Hub & Electoral Intelligence briefs.',
-        detail: 'Read algorithmic voter sentiment summaries, swing issue trends, and opposition counter-strategy recommendations.',
-        subSteps: [
-          'Review daily civic grievance trends (water supply, road repairs, youth employment).',
-          'Incorporate key local messaging points into upcoming speeches.'
-        ]
-      },
-      {
-        stepNumber: 12,
-        title: 'Track Completed, Pending & Overdue Work',
-        action: 'Check the Campaign Deadlines & Overdue Tasks alerts panel.',
-        detail: 'Ensure zero tasks breach their statutory or operational delivery dates.',
-        subSteps: [
-          'Receive daily automated morning briefing of pending items.',
-          'Use 1-click reassign to transfer delayed tasks to active coordinators.'
+          'Who performs it: Candidate or Campaign Manager.',
+          'When to use it: When a task is flagged "Overdue", "Blocked", or "Delayed".',
+          'Starting point: Live Command Center Alerts Panel.',
+          'Navigation path: Candidate Dashboard → Live Command Center → Filter by "Overdue / Blocked".',
+          'Step 1: Locate task card displaying red "Overdue" or orange "Blocked" alert tag.',
+          'Step 2: Click task card to inspect recorded blocker notes (e.g. "Heavy rain / police permit pending").',
+          'Step 3: Evaluate resolution options: Extend Deadline, Reassign to Backup Manager, or Escalate to Legal.',
+          'Step 4: Select "Reassign Task" dropdown, pick available backup team member, and update deadline.',
+          'Step 5: Click "Save Reassignment & Notify Team".',
+          'Step 6: Verify task card updates with new assignee name and cleared warning status.',
+          'Step 7: Check Alerts panel to confirm resolution is logged in audit history.'
+        ],
+        tips: [
+          'ILLUSTRATIVE EXAMPLE — NOT A LIVE DATABASE RECORD',
+          'Sample Scenario: Rally Permission Stalled due to missing municipal NOC',
+          'Corrective Action: Reassign task to Legal In-Charge, set P1 Urgent priority, extend deadline by 24h.',
+          'Expected Result: Blocker cleared, task status updated to "In Progress - Reassigned".'
         ]
       }
     ]
@@ -181,7 +710,7 @@ export const CANONICAL_MANUAL_SECTIONS = [
     slug: 'campaign-manager-operations-guide',
     category: 'Campaign Manager Operations',
     title: 'Campaign Manager Field Execution & Resource Hub',
-    short_description: 'Standard operating manual for Campaign Managers. Drive daily field execution, volunteer dispatch, booth coordination, and urgent issue escalation.',
+    short_description: 'Standard operating manual for Campaign Managers. Drive daily field execution, VMS volunteer dispatch, booth coordination, progress updates, and escalation protocols.',
     roles: ['campaign_manager', 'candidate', 'super_admin'],
     order_index: 20,
     is_published: true,
@@ -202,99 +731,69 @@ export const CANONICAL_MANUAL_SECTIONS = [
       'Volunteers must carry official laminated campaign ID badges during all field activity.'
     ],
     warnings: [
-      'Never allow unverified promotional materials to be distributed without Media Certification & Monitoring Committee (MCMC) clearance.',
+      'Never allow unverified promotional materials to be distributed without MCMC clearance.',
       'Silence period (48 hours before close of poll) strictly prohibits public rallies and loud campaigns.'
     ],
     steps: [
       {
         stepNumber: 1,
-        title: 'Open Assigned Campaign Dashboard',
-        action: 'Log in and enter the Campaign Manager Hub OS.',
-        detail: 'Review the day’s headline objectives, weather forecast, VIP visits, and priority voter outreach targets.',
+        title: 'Campaign Manager Post-Login Tab Sequence Reference',
+        action: 'Understand Campaign Manager navigation layout and operational flow.',
+        detail: 'After logging in as Campaign Manager, follow this recommended sequence:',
         subSteps: [
-          'Verify that the active campaign matches your assigned AC/PC constituency.',
-          'Review the Candidate’s daily priority instructions and broadcast announcements.'
-        ]
+          'Sequence 1: Campaign Manager Hub OS (`/campaign-manager-hub`) → Purpose: Daily war room overview & Candidate directives → Action: Check morning priorities → Next: Assigned Tasks Board.',
+          'Sequence 2: Assigned Tasks Board (`tasks`) → Purpose: Receive & review tasks assigned by Candidate → Action: Inspect details & deadlines → Next: Volunteer Management (VMS).',
+          'Sequence 3: Volunteer Directory & VMS (`volunteers`) → Purpose: Onboard & dispatch field volunteers → Action: Assign booth tasks to volunteers → Next: Booth Canvassing Map.',
+          'Sequence 4: Booth Canvassing Map (`booth-canvassing`) → Purpose: GIS booth tracking & voter slip coverage → Action: Identify low-contact booths → Next: Field Telemetry & GPS.',
+          'Sequence 5: Field Telemetry & GPS (`gps-tracking`, `field-telemetry`) → Purpose: Live volunteer GPS check-ins → Action: Monitor field team locations → Next: Reports & Escalation.',
+          'Sequence 6: Reports & Escalation → Purpose: Review submitted volunteer work & escalate blockers → Action: Approve reports or alert Candidate.'
+        ],
+        tips: ['Focus daily effort on high-density swing booths identified in the Booth Canvassing Map.']
       },
       {
         stepNumber: 2,
-        title: 'View Assigned Constituency & Operational Areas',
-        action: 'Open the Sector & Booth Allocation Map.',
-        detail: 'Inspect your assigned geographic sectors, high-density wards, and critical polling stations.',
+        title: 'Workflow: Coordinating Volunteers via VMS (Example B)',
+        action: 'Intake Candidate directive, assign volunteer tasks, and track ground execution.',
+        detail: 'Translate high-level campaign tasks into specific volunteer booth missions.',
         subSteps: [
-          'Group polling booths into manageable clusters of 5-10 booths per sector supervisor.',
-          'Identify remote or historically low-turnout booths requiring special transport arrangements.'
+          'Who performs it: Campaign Manager.',
+          'When to use it: Every morning or upon receiving new task directives from the Candidate.',
+          'Starting point: Campaign Manager Hub OS.',
+          'Navigation path: Campaign Manager Hub → Tasks Board → Open Task → Click "Dispatch via VMS".',
+          'Step 1: Open Task Board and select task assigned by Candidate (e.g. "Ward 14 Canvassing").',
+          'Step 2: Review task instructions, target booth numbers, and required volunteer count.',
+          'Step 3: Open Volunteer Directory (VMS) tab to view active volunteer roster in Ward 14.',
+          'Step 4: Select 4 available volunteers, assign booth clusters (Booths #50-53), and attach digital voter lists.',
+          'Step 5: Click "Dispatch Volunteer Missions". System sends instant app notifications.',
+          'Step 6: Monitor live VMS dispatch feed as volunteers accept missions and mark "In Progress".',
+          'Step 7: Reallocate unassigned volunteers if midday turnout reports show lagging sectors.'
+        ],
+        tips: [
+          'ILLUSTRATIVE EXAMPLE — NOT A LIVE DATABASE RECORD',
+          'Sample Directive: Distribute 1,000 voter slips in Sector 3 (Booths #50-53)',
+          'Assigned Volunteers: Volunteer Team Alpha (4 members)',
+          'Target Deadline: Today at 4:00 PM',
+          'Expected Result: Volunteers receive mobile mission alerts; status updates to "In Progress" upon check-in.'
         ]
       },
       {
         stepNumber: 3,
-        title: 'Add Authorized Team Members Where Permitted',
-        action: 'Access Team Management within permitted scope.',
-        detail: 'Onboard sector leads, booth in-charges, and student volunteers.',
+        title: 'Workflow: Midday Resource Reallocation & Blocker Escalation',
+        action: 'Dynamically shift volunteers and alert Candidate if critical resources stall.',
+        detail: 'Ensure optimal ground coverage by adjusting team distribution based on midday telemetry.',
         subSteps: [
-          'Verify mobile numbers and national ID of new volunteers before onboarding.',
-          'Assign them to their native booth where they have organic social influence.'
-        ]
-      },
-      {
-        stepNumber: 4,
-        title: 'Assign Tasks to Eligible Team Members',
-        action: 'Distribute daily canvassing assignments and logistical tasks.',
-        detail: 'Ensure every active volunteer has clear, measurable targets for the day (e.g., 60 households visited).',
-        subSteps: [
-          'Attach digital voter lists and scripted conversation points to the task.',
-          'Assign backup team members for critical tasks.'
-        ]
-      },
-      {
-        stepNumber: 5,
-        title: 'Monitor Task Status & Field Execution',
-        action: 'Track live progress on the central Kanban board.',
-        detail: 'Observe tasks moving in real time as field teams submit door-knocking updates.',
-        subSteps: [
-          'Verify submitted geo-locations and field check-in times.',
-          'Approve or request revisions on completed task verification reports.'
-        ]
-      },
-      {
-        stepNumber: 6,
-        title: 'Update Progress & Dynamically Reallocate Resources',
-        action: 'Adjust field deployment based on midday turnout velocity.',
-        detail: 'Move surplus canvassers from completed sectors to areas falling behind schedule.',
-        subSteps: [
-          'Update task completion percentages.',
-          'Add operational notes summarizing midday field status.'
-        ]
-      },
-      {
-        stepNumber: 7,
-        title: 'Coordinate Ground Volunteers',
-        action: 'Use the Volunteer Live Dispatch & GPS telemetry feed.',
-        detail: 'Ensure volunteer welfare, drinking water supply, campaign literature replenishments, and safety.',
-        subSteps: [
-          'Broadcast instant announcements regarding rally route changes.',
-          'Track active volunteers checking in from assigned polling stations.'
-        ]
-      },
-      {
-        stepNumber: 8,
-        title: 'Review Team Performance & Field Output',
-        action: 'Inspect end-of-day reports in the Analytics tab.',
-        detail: 'Quantify total households contacted, voter slips delivered, and grievances logged.',
-        subSteps: [
-          'Conduct evening debrief with sector heads.',
-          'Log field observations for the Candidate’s evening strategic review.'
-        ]
-      },
-      {
-        stepNumber: 9,
-        title: 'Escalate Pending & Urgent Tasks',
-        action: 'Use the 1-Click Escalation Trigger for critical bottlenecks.',
-        detail: 'Directly alert the Candidate and Super Admin if statutory clearances or funding allocations stall.',
-        subSteps: [
-          'Tag task with "Escalated" status and state the exact blocking dependency.',
-          'Notify the War Room Director immediately via urgent alert channel.'
-        ]
+          'Who performs it: Campaign Manager.',
+          'When to use it: Midday review (1:00 PM) or when field teams encounter severe obstacles.',
+          'Starting point: Booth Canvassing Map & Telemetry.',
+          'Navigation path: Campaign Manager Hub → Booth Canvassing Map → Click "Redistribute Teams" or "Escalate Blocker".',
+          'Step 1: Check color-coded booth heatmap (Red = <40% voter reach).',
+          'Step 2: Select surplus volunteers from green booths (>75% reach) and reassign them to red booths.',
+          'Step 3: If blocker requires candidate intervention (e.g. vehicle permit delay), click "Escalate to Candidate".',
+          'Step 4: Enter specific blocker description and required resolution.',
+          'Step 5: Click "Submit Urgent Escalation". Candidate receives high-priority war room notification.',
+          'Step 6: Verify escalation status displays "Escalated to Candidate" in task card header.'
+        ],
+        tips: ['Escalations log permanent audit records visible in Super Admin and Candidate logs.']
       }
     ]
   },
@@ -303,7 +802,7 @@ export const CANONICAL_MANUAL_SECTIONS = [
     slug: 'volunteer-ground-missions-guide',
     category: 'Volunteer Field Missions',
     title: 'Ground Canvasser & Polling Booth Guide',
-    short_description: 'Fast, practical manual for field volunteers, booth in-charges, and ground canvassers. Step-by-step guidance on tasks, voter slips, and field notes.',
+    short_description: 'Fast, practical operational manual for field volunteers, booth in-charges, and ground canvassers. Step-by-step guidance on task intake, field activity logging, voter slips, and reporting.',
     roles: ['volunteer', 'campaign_manager', 'candidate', 'super_admin'],
     order_index: 30,
     is_published: true,
@@ -324,78 +823,209 @@ export const CANONICAL_MANUAL_SECTIONS = [
       'Respect voter privacy; never photograph personal identification documents or voting choices.'
     ],
     warnings: [
-      'Do not engage in arguments or physical confrontation with rival political workers. Walk away and inform your Sector Lead.',
-      'Accepting or distributing cash, liquor, or gifts is a severe criminal offense under the Representation of the People Act.'
+      'Do not engage in arguments or physical confrontation with rival political workers. Inform your Sector Lead.',
+      'Accepting or distributing cash, liquor, or gifts is a severe criminal offense under statutory law.'
     ],
     steps: [
       {
         stepNumber: 1,
-        title: 'View Assigned Campaign & Team',
-        action: 'Log in to the Volunteer Portal to view your assigned booth and sector supervisor.',
-        detail: 'Confirm your active campaign constituency, designated polling station number, and team head contact.',
+        title: 'Volunteer Post-Login Tab Sequence Reference',
+        action: 'Understand Volunteer Portal layout and daily workflow sequence.',
+        detail: 'After logging in as Volunteer, follow this recommended sequence:',
         subSteps: [
-          'Verify your assigned polling station name and address.',
-          'Save your Sector In-Charge’s phone number for emergency contact.'
-        ]
+          'Sequence 1: Volunteer Portal (`/volunteer-portal`) → Purpose: Personal dashboard & active booth assignment → Action: Verify assigned booth & Sector Manager contact → Next: My Assigned Tasks.',
+          'Sequence 2: My Assigned Tasks (`volunteer-tasks`) → Purpose: Daily field missions assigned by Manager → Action: Read instructions & accept task → Next: My Polling Booth.',
+          'Sequence 3: My Polling Booth (`volunteer-booth`) → Purpose: Voter slip delivery lists & lane map → Action: Start door-to-door canvassing → Next: Ground Reports.',
+          'Sequence 4: Ground Reports & Submit (`volunteer-reports`) → Purpose: Log household feedback & photo proof → Action: Submit completion proof for review.'
+        ],
+        tips: ['Make sure GPS location permissions are enabled on your device before starting fieldwork.']
       },
       {
         stepNumber: 2,
-        title: 'View Assigned Tasks',
-        action: 'Open "My Tasks" to see today’s list of field assignments.',
-        detail: 'Review tasks assigned to you: e.g., "Distribute 80 voter slips in Ward 12, Lane 4", "Put up candidate posters at Community Center".',
+        title: 'Workflow: Volunteer Field Task Execution & Submission (Example C)',
+        action: 'Accept assigned field mission, log ground progress, attach proof, and submit.',
+        detail: 'Complete door-to-door voter contact, slip distribution, or poster placement.',
         subSteps: [
-          'Sort tasks by priority or due time.',
-          'Check task deadline and required supplies before leaving home.'
+          'Who performs it: Volunteer (Assignee).',
+          'When to use it: Upon receiving a daily task assignment from Campaign Manager.',
+          'Starting point: Volunteer Portal.',
+          'Navigation path: Volunteer Portal → My Assigned Tasks → Tap Task Card → Tap "Start Task / In Progress".',
+          'Step 1: Open My Assigned Tasks to view today’s assigned missions.',
+          'Step 2: Tap on task card (e.g. "Distribute 80 Voter Slips in Lane 4"). Read location and instructions.',
+          'Step 3: Tap "Start Task / In Progress" button upon arriving at location. GPS check-in is recorded.',
+          'Step 4: Conduct door-to-door visits. Enter household feedback notes (Favorable / Neutral / Grievance logged).',
+          'Step 5: Tap "Mark Completed & Submit Proof". Attach photo of distributed slips or banner.',
+          'Step 6: Click "Submit for Manager Review". Task status updates to "Submitted".',
+          'Step 7: Check My Tasks tab to confirm task shows blue "Submitted - Pending Review" badge.'
+        ],
+        tips: [
+          'ILLUSTRATIVE EXAMPLE — NOT A LIVE DATABASE RECORD',
+          'Sample Mission: Hand over 80 voter slips in Ward 14, Lane 4',
+          'Logged Activity: 75 slips delivered, 5 families absent, 2 street lighting grievances recorded.',
+          'Proof Attached: 1 Geotagged lane photo',
+          'Expected Result: Task status updates from "In Progress" to "Submitted" in PostgreSQL.'
         ]
       },
       {
         stepNumber: 3,
-        title: 'Open Task Details & Instructions',
-        action: 'Tap on any task card to expand full field instructions.',
-        detail: 'Read specific street addresses, target family head names, and talking points.',
+        title: 'Workflow: Contacting Manager & Reporting Field Blockers',
+        action: 'Report wrong address, missing supplies, or field obstruction to Campaign Manager.',
+        detail: 'Notify supervisor immediately if fieldwork cannot proceed safely or accurately.',
         subSteps: [
-          'Read the campaign talking points tailored to this neighborhood.',
-          'Check if specific grievances were previously reported at this address.'
+          'Who performs it: Volunteer.',
+          'When to use it: When encountering blocked lanes, missing voter slips, or safety concerns.',
+          'Starting point: Volunteer Portal Task Screen.',
+          'Navigation path: Volunteer Portal → My Tasks → Tap "Report Issue / Contact Manager".',
+          'Step 1: Open active task card and tap "Report Issue / Contact Manager" button.',
+          'Step 2: Select Issue Type (Missing Voter Slips / Incorrect Address / Field Obstruction / Health Emergency).',
+          'Step 3: Type brief explanatory note and click "Send Urgent Alert to Manager".',
+          'Step 4: The app logs task status as "Blocked - Manager Notified" and opens direct call/message link.',
+          'Step 5: Await manager instructions or reassignment before proceeding.'
+        ],
+        tips: ['Never engage in argument with hostile residents; report location to manager and move to next lane.']
+      }
+    ]
+  },
+  {
+    id: 'geospatial-intelligence-guide',
+    slug: 'geospatial-intelligence-guide',
+    category: 'Geospatial & Field Intelligence',
+    title: 'Geospatial & Field Intelligence Operations Guide',
+    short_description: 'Comprehensive guide covering all 6 GIS and field intelligence modules: Booth Map & GIS, Volunteer GPS, Field Telemetry, Turnout Forecast & Canvassing, Electoral District Heatmap, and Electoral Data Hub (8-tier hierarchy).',
+    roles: ['candidate', 'campaign_manager', 'survey_intel', 'super_admin', 'admin', 'party'],
+    order_index: 35,
+    is_published: true,
+    image_url: 'https://images.unsplash.com/photo-1526778548025-fa2f459cd5c1?auto=format&fit=crop&w=1200&q=80',
+    related_modules: [
+      { id: 'booth-canvassing', label: 'Booth Map & GIS' },
+      { id: 'gps-tracking', label: 'Volunteer GPS' },
+      { id: 'field-telemetry', label: 'Field Telemetry' },
+      { id: 'turnout-forecast', label: 'Turnout Forecast' },
+      { id: 'district-heatmap', label: 'Electoral Heatmap' },
+      { id: 'electoral-hub', label: 'Electoral Data Hub' }
+    ],
+    tips: [
+      'Use the Electoral Data Hub hierarchy to navigate seamlessly from national boundaries down to individual polling booth voter rolls.',
+      'Combine Volunteer GPS telemetry with Booth GIS maps to ensure zero unvisited voter clusters.'
+    ],
+    important_notes: [
+      'All geographic boundaries and booth locations reflect official delimitation data and ECI polling station records.',
+      'GPS location tracking active only when field workers check in to assigned tasks.'
+    ],
+    warnings: [
+      'Do not export raw GIS shapefiles or voter contact data without prior compliance clearance from Super Admin HQ.'
+    ],
+    steps: [
+      {
+        stepNumber: 1,
+        title: 'Module 1 — Booth Map & GIS Canvassing Visualizer',
+        action: 'Inspect interactive polling station maps, boundaries, and voter density layers.',
+        detail: 'Purpose: Spatial visualization of polling booths, ward boundaries, and door-to-door coverage status. Entry Point: `booth-canvassing` / Booth Map tab.',
+        subSteps: [
+          'Filters & Controls: Filter by AC/PC Constituency, Ward Number, Booth Status (Green: >75% contacted, Yellow: 40-75%, Red: <40%), and Sensitive Booth classification.',
+          'Workflow: Select constituency → Zoom to target ward → Click booth marker → Inspect total electors, gender ratio, and assigned volunteer team.',
+          'Expected Result: Map renders color-coded booth pins with expandable demographic popup cards.',
+          'Limitations: Map rendering requires active web connectivity for raster tile layers.'
+        ],
+        tips: [
+          'ILLUSTRATIVE EXAMPLE — NOT A LIVE DATABASE RECORD',
+          'Sample Query: Filter Ward 14 in AC #108',
+          'Visual Result: Booth #51 displays Red pin (32% voter contact); 1-click launch dispatches 2 additional canvassers.'
+        ]
+      },
+      {
+        stepNumber: 2,
+        title: 'Module 2 — Volunteer GPS Live Location Dispatch',
+        action: 'Monitor live spatial position of field canvassers during active missions.',
+        detail: 'Purpose: Real-time location tracking of field volunteers for safety, route optimization, and check-in verification. Entry Point: `gps-tracking` / Volunteer GPS tab.',
+        subSteps: [
+          'Filters & Controls: Filter by Active Team, Sector Manager, On-Duty Status, and Battery Level.',
+          'Workflow: Open Volunteer GPS → View live field cluster markers → Click volunteer avatar → Inspect check-in timestamp and active task route.',
+          'Expected Result: Live map updates volunteer markers every 60 seconds during active task execution.',
+          'Limitations: GPS accuracy depends on mobile hardware location permissions and satellite coverage.'
+        ],
+        tips: [
+          'ILLUSTRATIVE EXAMPLE — NOT A LIVE DATABASE RECORD',
+          'Sample Telemetry: Volunteer John Doe (Team Beta)',
+          'Live Coordinates: Lat 18.5204, Long 73.8567 | Battery: 84% | Status: Checked-in at Booth #52',
+          'Action: Manager verifies John is inside assigned lane area.'
+        ]
+      },
+      {
+        stepNumber: 3,
+        title: 'Module 3 — Field Telemetry & Real-Time Check-in Feed',
+        action: 'Review incoming operational check-ins, photo submissions, and grievance alerts.',
+        detail: 'Purpose: Live stream of ground activity events, check-ins, voter slip handovers, and field reports. Entry Point: `field-telemetry` / Field Telemetry tab.',
+        subSteps: [
+          'Filters & Controls: Filter by Event Type (Check-in, Completion Proof, Grievance, Blocker), Time Range, and Urgency.',
+          'Workflow: Open Telemetry Feed → Watch incoming live cards → Click card to view high-res photo proof and voter notes → Click "Verify".',
+          'Expected Result: Instant audit trail of all ground operations with immutable timestamps.',
+          'Limitations: Photos stored in encrypted cloud storage; thumbnail view optimized for low bandwidth.'
+        ],
+        tips: [
+          'ILLUSTRATIVE EXAMPLE — NOT A LIVE DATABASE RECORD',
+          'Sample Event Feed Card: 10:14 AM - Voter Slip Handover #452 by Canvasser Priya Sharma',
+          'Verification: Photo proof verified by Campaign Manager; +10 points added to volunteer leaderboard.'
         ]
       },
       {
         stepNumber: 4,
-        title: 'Update Task Status to "In Progress"',
-        action: 'Click "Start Task / In Progress" when you arrive on site.',
-        detail: 'Informs your Campaign Manager that work has begun on the ground.',
+        title: 'Module 4 — Turnout Forecast & Canvassing Analytics Engine',
+        action: 'Analyze projected polling day turnout velocity and voter sentiment trends.',
+        detail: 'Purpose: Predictive turnout modeling combining historical voter turnout percentages, weather forecasts, and door-to-door sentiment indices. Entry Point: `turnout-forecast` / Turnout Forecast tab.',
         subSteps: [
-          'Enable GPS location permissions so your field check-in is logged.',
-          'Begin door-to-door visits systematically lane by lane.'
+          'Filters & Controls: Select Polling Phase, Demographic Segment (Youth, Women, Senior Citizens), and Historical Baseline Year.',
+          'Workflow: Open Turnout Forecast → Inspect projected turnout curves (e.g. 68.4% projected) → Identify low-turnout booths → Trigger mobilization alert.',
+          'Expected Result: Bar charts and statistical projections highlighting booths with high undecided voter concentration.',
+          'Limitations: Turnout models are algorithmic estimates for strategic planning, not official election results.'
+        ],
+        tips: [
+          'ILLUSTRATIVE EXAMPLE — NOT A LIVE DATABASE RECORD',
+          'Sample Forecast: Booth #44 projected at 54% turnout (14% below AC average)',
+          'War Room Action: Deploy 2 transport coordination vans to assist senior citizens on polling morning.'
         ]
       },
       {
         stepNumber: 5,
-        title: 'Add Progress Notes & Citizen Feedback',
-        action: 'Record household responses and civic issues directly in the task form.',
-        detail: 'Log whether the family is favorable, neutral, or undecided, and note any municipal requests (drinking water, streetlights, sanitation).',
+        title: 'Module 5 — Electoral District Heatmap & Swing Visualizer',
+        action: 'Inspect macro-level constituency sentiment heatmaps and swing projections.',
+        detail: 'Purpose: High-level choropleth visualization of political sentiment, opposition strongholds, and battleground sectors across district boundaries. Entry Point: `district-heatmap` / Heatmap tab.',
         subSteps: [
-          'Mark voter slip as handed over or family absent.',
-          'Type quick notes: e.g., "Resident requested pension follow-up; very receptive to candidate".'
+          'Filters & Controls: Toggle Data Layer (Favorable Ratio, Undecided Ratio, Infrastructure Grievances, Campaign Ad Density).',
+          'Workflow: Open District Heatmap → Select "Swing Voter Density" layer → Identify orange/yellow shaded battleground sectors → Divert candidate rally schedule.',
+          'Expected Result: Color-gradient constituency map highlighting strategic priority zones.',
+          'Limitations: Requires minimum sample size of 50 surveyed households per booth for statistical significance.'
+        ],
+        tips: [
+          'ILLUSTRATIVE EXAMPLE — NOT A LIVE DATABASE RECORD',
+          'Sample Heatmap Layer: Undecided Voters (>30%)',
+          'Highlighted Region: Ward 9 & Ward 10 border sector',
+          'Strategic Result: Candidate schedules 2 corner meetings in Ward 9 community hall.'
         ]
       },
       {
         stepNumber: 6,
-        title: 'Complete Assigned Activity & Submit Proof',
-        action: 'Tap "Mark Completed" and attach optional photo evidence.',
-        detail: 'Upload a photo showing distributed slips, wall writing, or community meeting.',
+        title: 'Module 6 — Electoral Data Hub & 8-Tier Database Hierarchy',
+        action: 'Navigate master electoral database from national boundaries to booth voter rolls.',
+        detail: 'Purpose: Complete administrative master database governing political geography, voter lists, and booth structures. Entry Point: `electoral-hub` / Electoral Data Hub tab.',
         subSteps: [
-          'Take a clear photo through the app camera or upload from gallery.',
-          'Click Submit for instant review by your Campaign Manager.'
-        ]
-      },
-      {
-        stepNumber: 7,
-        title: 'Review Pending & Completed Tasks',
-        action: 'Check your personal completion tally and daily points leaderboard.',
-        detail: 'Track your daily accomplishments, volunteer badges earned, and outstanding tasks for tomorrow.',
-        subSteps: [
-          'Check that all tasks for the day show a green "Completed" badge.',
-          'Sync offline data before closing the app.'
+          'Master 8-Tier Administrative Hierarchy:',
+          '  Tier 1: Country / Union — India',
+          '  Tier 2: State / Union Territory — e.g. Maharashtra, Uttar Pradesh, Karnataka',
+          '  Tier 3: Administrative District — e.g. Pune District, Lucknow District',
+          '  Tier 4: Parliamentary Constituency (PC) — Lok Sabha seat (e.g. PC-33 Pune)',
+          '  Tier 5: Assembly Constituency (AC) — Vidhan Sabha segment (e.g. AC-214 Pune Cantonment)',
+          '  Tier 6: Municipal Ward / Zilla Parishad Zone — Local administrative ward',
+          '  Tier 7: Polling Station / Booth — Designated voting location (e.g. Booth #42 St. Joseph School)',
+          '  Tier 8: Verified Voter Roll — Individual ECI voter serial numbers, family records, and slip status.',
+          'Workflow: Open Electoral Data Hub → Select State → Pick District → Choose PC & AC → Drill down to Ward & Booth → View Voter Roll list → Use export or search actions.',
+          'Expected Result: Structured hierarchical tree view allowing seamless navigation and record verification.',
+          'Limitations: Voter roll modifications restricted to authorized Data Compliance Officers under Super Admin rules.'
+        ],
+        tips: [
+          'ILLUSTRATIVE EXAMPLE — NOT A LIVE DATABASE RECORD',
+          'Sample Navigation Path: India → Maharashtra → Pune → PC-33 Pune → AC-214 Cantonment → Ward 14 → Booth #42 → Voter Serial #784 (Ramesh V. Patil)',
+          'Action Result: Verify voter slip delivery status and family serial numbers.'
         ]
       }
     ]
