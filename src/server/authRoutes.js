@@ -840,11 +840,28 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         const otpVerifier = crypto.createHmac('sha256', process.env.JWT_SECRET || 'election-secret').update(otp).digest('hex');
         const expiresAt = Date.now() + 5 * 60 * 1000; // 5 minutes
 
-        await pool.query(
-          `INSERT INTO super_admin_otps (user_id, email, challenge_token_hash, otp_verifier, expires_at, attempts, used, created_at)
-           VALUES ($1, $2, $3, $4, $5, 0, FALSE, NOW());`,
-          [user.id, user.email, challengeTokenHash, otpVerifier, expiresAt]
-        );
+        try {
+          await pool.query(`
+            CREATE TABLE IF NOT EXISTS super_admin_otps (
+              id SERIAL PRIMARY KEY,
+              user_id INTEGER,
+              email VARCHAR(255),
+              challenge_token_hash VARCHAR(255),
+              otp_verifier VARCHAR(255),
+              expires_at BIGINT,
+              attempts INTEGER DEFAULT 0,
+              used BOOLEAN DEFAULT FALSE,
+              created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+          `);
+          await pool.query(
+            `INSERT INTO super_admin_otps (user_id, email, challenge_token_hash, otp_verifier, expires_at, attempts, used, created_at)
+             VALUES ($1, $2, $3, $4, $5, 0, FALSE, NOW());`,
+            [user.id, user.email, challengeTokenHash, otpVerifier, expiresAt]
+          );
+        } catch (otpDbErr) {
+          console.warn('[Super Admin OTP DB Warning]:', otpDbErr.message);
+        }
 
         let otpSent = false;
         try {

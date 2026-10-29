@@ -90,30 +90,30 @@ export function registerCampaignFinanceRoutes(app, pool) {
 
     if (reqCandId) {
       const cRes = await safeQuery(
-        `SELECT * FROM candidates WHERE id = $1 OR candidate_code = $1 OR user_id = $1 LIMIT 1;`,
-        [reqCandId]
+        `SELECT * FROM candidates WHERE id::text = $1 OR candidate_code = $1 OR user_id::text = $1 LIMIT 1;`,
+        [String(reqCandId)]
       );
       candidate = cRes.rows[0] || null;
     }
 
     if (!candidate && userRole === 'candidate') {
       const cRes = await safeQuery(
-        `SELECT * FROM candidates WHERE user_id = $1 OR id = $2 OR candidate_code = $2 LIMIT 1;`,
-        [String(user.id || user.userId || ''), user.userCode || user.assignedCandidateId || '']
+        `SELECT * FROM candidates WHERE user_id::text = $1 OR id::text = $2 OR candidate_code = $2 LIMIT 1;`,
+        [String(user.id || user.userId || ''), String(user.userCode || user.assignedCandidateId || '')]
       );
       candidate = cRes.rows[0] || null;
     }
 
     if (!candidate && user.assignedCandidateId) {
       const cRes = await safeQuery(
-        `SELECT * FROM candidates WHERE id = $1 OR candidate_code = $1 LIMIT 1;`,
-        [user.assignedCandidateId]
+        `SELECT * FROM candidates WHERE id::text = $1 OR candidate_code = $1 LIMIT 1;`,
+        [String(user.assignedCandidateId)]
       );
       candidate = cRes.rows[0] || null;
     }
 
     if (reqCampId) {
-      const campRes = await safeQuery(`SELECT * FROM campaigns WHERE id = $1 LIMIT 1;`, [reqCampId]);
+      const campRes = await safeQuery(`SELECT * FROM campaigns WHERE id::text = $1 OR candidate_id::text = $1 OR campaign_code = $1 LIMIT 1;`, [String(reqCampId)]);
       campaign = campRes.rows[0] || null;
       if (campaign && !isSuper && candidate && String(campaign.candidate_id) !== String(candidate.id) && String(campaign.candidate_id) !== String(candidate.candidate_code)) {
         res.status(403).json({
@@ -127,14 +127,14 @@ export function registerCampaignFinanceRoutes(app, pool) {
 
     if (!campaign && candidate) {
       const campRes = await safeQuery(
-        `SELECT * FROM campaigns WHERE candidate_id = $1 OR candidate_id = $2 OR title ILIKE $3 LIMIT 1;`,
-        [candidate.id, candidate.candidate_code || candidate.id, `%${candidate.candidate_name}%`]
+        `SELECT * FROM campaigns WHERE candidate_id::text = $1 OR candidate_id::text = $2 OR title ILIKE $3 LIMIT 1;`,
+        [String(candidate.id), String(candidate.candidate_code || candidate.id), `%${candidate.candidate_name}%`]
       );
       campaign = campRes.rows[0] || null;
     }
 
     if (!campaign && user.campaignId) {
-      const campRes = await safeQuery(`SELECT * FROM campaigns WHERE id = $1 LIMIT 1;`, [user.campaignId]);
+      const campRes = await safeQuery(`SELECT * FROM campaigns WHERE id::text = $1 OR candidate_id::text = $1 OR campaign_code = $1 LIMIT 1;`, [String(user.campaignId)]);
       campaign = campRes.rows[0] || null;
     }
 
@@ -208,8 +208,8 @@ export function registerCampaignFinanceRoutes(app, pool) {
       let expSql = `SELECT * FROM expenses WHERE 1=1`;
       const expParams = [];
       if (candidateId) {
-        expParams.push(candidateId);
-        expSql += ` AND (candidate_id = $${expParams.length} OR candidate_id = (SELECT id FROM candidates WHERE id = $${expParams.length} OR user_id = $${expParams.length} LIMIT 1))`;
+        expParams.push(String(candidateId));
+        expSql += ` AND (candidate_id::text = $${expParams.length} OR candidate_id::text = (SELECT id::text FROM candidates WHERE id::text = $${expParams.length} OR user_id::text = $${expParams.length} OR candidate_code = $${expParams.length} LIMIT 1))`;
       } else if (campaignId) {
         expParams.push(String(campaignId));
         expSql += ` AND CAST(campaign_id AS text) = $${expParams.length}`;
@@ -289,8 +289,8 @@ export function registerCampaignFinanceRoutes(app, pool) {
       try {
         if (candidateId) {
           const canvassRes = await safeQuery(
-            `SELECT COUNT(DISTINCT voter_id) as count FROM canvass_logs WHERE candidate_id = $1 OR candidate_id = (SELECT id FROM candidates WHERE id = $1 OR user_id = $1 LIMIT 1);`,
-            [candidateId]
+            `SELECT COUNT(DISTINCT voter_id) as count FROM canvass_logs WHERE candidate_id::text = $1 OR candidate_id::text = (SELECT id::text FROM candidates WHERE id::text = $1 OR user_id::text = $1 OR candidate_code = $1 LIMIT 1);`,
+            [String(candidateId)]
           );
           totalVoterContacts = parseInt(canvassRes.rows[0]?.count || 0, 10);
         } else if (campaignId) {
@@ -716,56 +716,56 @@ export function registerCampaignFinanceRoutes(app, pool) {
       const distRes = await safeQuery(`
         SELECT d.id as district_id, d.name as district_name, COALESCE(SUM(e.amount), 0) as total_spend, COUNT(e.id) as expense_count
         FROM electoral_districts d
-        INNER JOIN expenses e ON e.district_id = d.id AND (e.candidate_id = $1 OR e.candidate_id = (SELECT id FROM candidates WHERE id = $1 OR user_id = $1 LIMIT 1))
+        INNER JOIN expenses e ON e.district_id = d.id AND (e.candidate_id::text = $1 OR e.candidate_id::text = (SELECT id::text FROM candidates WHERE id::text = $1 OR user_id::text = $1 OR candidate_code = $1 LIMIT 1))
         WHERE (e.status IS NULL OR e.status NOT IN ('rejected', 'cancelled'))
         GROUP BY d.id, d.name ORDER BY total_spend DESC;
-      `, [candidateId]);
+      `, [String(candidateId)]);
 
       // 2. PC level
       const pcRes = await safeQuery(`
         SELECT pc.id as pc_id, pc.pc_number, pc.name as pc_name, COALESCE(SUM(e.amount), 0) as total_spend, COUNT(e.id) as expense_count
         FROM electoral_pcs pc
-        INNER JOIN expenses e ON e.pc_id = pc.id AND (e.candidate_id = $1 OR e.candidate_id = (SELECT id FROM candidates WHERE id = $1 OR user_id = $1 LIMIT 1))
+        INNER JOIN expenses e ON e.pc_id = pc.id AND (e.candidate_id::text = $1 OR e.candidate_id::text = (SELECT id::text FROM candidates WHERE id::text = $1 OR user_id::text = $1 OR candidate_code = $1 LIMIT 1))
         WHERE (e.status IS NULL OR e.status NOT IN ('rejected', 'cancelled'))
         GROUP BY pc.id, pc.pc_number, pc.name ORDER BY total_spend DESC;
-      `, [candidateId]);
+      `, [String(candidateId)]);
 
       // 3. AC level
       const acRes = await safeQuery(`
         SELECT ac.id as ac_id, ac.ac_number, ac.name as ac_name, s.name as state_name, COALESCE(SUM(e.amount), 0) as total_spend, COUNT(e.id) as expense_count
         FROM electoral_acs ac
         LEFT JOIN electoral_states s ON ac.state_id = s.id
-        INNER JOIN expenses e ON e.ac_id = ac.id AND (e.candidate_id = $1 OR e.candidate_id = (SELECT id FROM candidates WHERE id = $1 OR user_id = $1 LIMIT 1))
+        INNER JOIN expenses e ON e.ac_id = ac.id AND (e.candidate_id::text = $1 OR e.candidate_id::text = (SELECT id::text FROM candidates WHERE id::text = $1 OR user_id::text = $1 OR candidate_code = $1 LIMIT 1))
         WHERE (e.status IS NULL OR e.status NOT IN ('rejected', 'cancelled'))
         GROUP BY ac.id, ac.ac_number, ac.name, s.name ORDER BY total_spend DESC;
-      `, [candidateId]);
+      `, [String(candidateId)]);
 
       // 4. Ward level (Panchayat / Local Body)
       const wardRes = await safeQuery(`
         SELECT w.id as ward_id, w.ward_number, w.name as ward_name, w.local_body_type, COALESCE(SUM(e.amount), 0) as total_spend, COUNT(e.id) as expense_count
         FROM electoral_wards w
-        INNER JOIN expenses e ON e.ward_id = w.id AND (e.candidate_id = $1 OR e.candidate_id = (SELECT id FROM candidates WHERE id = $1 OR user_id = $1 LIMIT 1))
+        INNER JOIN expenses e ON e.ward_id = w.id AND (e.candidate_id::text = $1 OR e.candidate_id::text = (SELECT id::text FROM candidates WHERE id::text = $1 OR user_id::text = $1 OR candidate_code = $1 LIMIT 1))
         WHERE (e.status IS NULL OR e.status NOT IN ('rejected', 'cancelled'))
         GROUP BY w.id, w.ward_number, w.name, w.local_body_type ORDER BY total_spend DESC;
-      `, [candidateId]);
+      `, [String(candidateId)]);
 
       // 5. Booth level
       const boothRes = await safeQuery(`
         SELECT b.id as booth_id, b.booth_number, b.name as booth_name, COALESCE(SUM(e.amount), 0) as total_spend, COUNT(e.id) as expense_count
         FROM electoral_booths b
-        INNER JOIN expenses e ON e.booth_id = b.id AND (e.candidate_id = $1 OR e.candidate_id = (SELECT id FROM candidates WHERE id = $1 OR user_id = $1 LIMIT 1))
+        INNER JOIN expenses e ON e.booth_id = b.id AND (e.candidate_id::text = $1 OR e.candidate_id::text = (SELECT id::text FROM candidates WHERE id::text = $1 OR user_id::text = $1 OR candidate_code = $1 LIMIT 1))
         WHERE (e.status IS NULL OR e.status NOT IN ('rejected', 'cancelled'))
         GROUP BY b.id, b.booth_number, b.name ORDER BY total_spend DESC;
-      `, [candidateId]);
+      `, [String(candidateId)]);
 
       // 6. Unassigned expenses
       const unassignedRes = await safeQuery(`
         SELECT COALESCE(SUM(amount), 0) as total_spend, COUNT(id) as expense_count
         FROM expenses
-        WHERE (candidate_id = $1 OR candidate_id = (SELECT id FROM candidates WHERE id = $1 OR user_id = $1 LIMIT 1))
+        WHERE (candidate_id::text = $1 OR candidate_id::text = (SELECT id::text FROM candidates WHERE id::text = $1 OR user_id::text = $1 OR candidate_code = $1 LIMIT 1))
           AND district_id IS NULL AND pc_id IS NULL AND ac_id IS NULL AND ward_id IS NULL AND booth_id IS NULL
           AND (status IS NULL OR status NOT IN ('rejected', 'cancelled'));
-      `, [candidateId]);
+      `, [String(candidateId)]);
 
       res.json({
         success: true,
@@ -851,12 +851,12 @@ export function registerCampaignFinanceRoutes(app, pool) {
         return res.json({ success: true, data: result.rows });
       } else {
         // Resolve own candidate record securely from session
-        const cRes = await safeQuery(`SELECT id FROM candidates WHERE user_id = $1 OR id = $2 OR candidate_code = $2 LIMIT 1;`, [String(user.id || user.userId || ''), String(user.candidateId || user.userCode || '')]);
+        const cRes = await safeQuery(`SELECT id FROM candidates WHERE user_id::text = $1 OR id::text = $2 OR candidate_code = $2 LIMIT 1;`, [String(user.id || user.userId || ''), String(user.candidateId || user.userCode || '')]);
         if (cRes.rows.length === 0) {
           return res.status(404).json({ success: false, error: 'Candidate profile not found for authenticated user.', code: 'CANDIDATE_NOT_FOUND' });
         }
         const resolvedCandidateId = cRes.rows[0].id;
-        const result = await safeQuery(`SELECT id, candidate_id, provider, is_active, upi_vpa, payee_name, metadata, created_at, updated_at FROM candidate_payment_profiles WHERE candidate_id = $1;`, [resolvedCandidateId]);
+        const result = await safeQuery(`SELECT id, candidate_id, provider, is_active, upi_vpa, payee_name, metadata, created_at, updated_at FROM candidate_payment_profiles WHERE candidate_id::text = $1;`, [String(resolvedCandidateId)]);
         return res.json({ success: true, data: result.rows });
       }
     } catch (err) {
@@ -885,7 +885,7 @@ export function registerCampaignFinanceRoutes(app, pool) {
         }
       }
 
-      const result = await safeQuery(`SELECT id, candidate_id, provider, is_active, upi_vpa, payee_name, metadata, created_at, updated_at FROM candidate_payment_profiles WHERE candidate_id = $1;`, [targetCandidateId]);
+      const result = await safeQuery(`SELECT id, candidate_id, provider, is_active, upi_vpa, payee_name, metadata, created_at, updated_at FROM candidate_payment_profiles WHERE candidate_id::text = $1;`, [String(targetCandidateId)]);
       if (result.rows.length === 0) {
         return res.status(404).json({ success: false, error: 'Payment profile not found for specified candidate.', code: 'PROFILE_NOT_FOUND' });
       }

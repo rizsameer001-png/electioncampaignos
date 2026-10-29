@@ -75,7 +75,7 @@ const { Pool } = pg;
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = process.env.PORT || 3000;
 
   app.use(express.json({
     limit: '100mb',
@@ -4301,8 +4301,8 @@ async function startServer() {
       authUser: process.env.SMTP_USER || process.env.GMAIL_USER || 'rizsameer007@gmail.com',
       authPass: process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD || 'omtwhgywbdpfuqad',
       fromName: process.env.SMTP_FROM_NAME || 'AI Campaign HQ Command Center',
-      fromEmail: process.env.SMTP_FROM_EMAIL || 'rizsameer007@gmail.com',
-      replyTo: process.env.SMTP_REPLY_TO || 'rizsameer007@gmail.com'
+      fromEmail: process.env.SMTP_FROM_EMAIL || process.env.SMTP_USER || process.env.GMAIL_USER || 'rizsameer007@gmail.com',
+      replyTo: process.env.SMTP_REPLY_TO || process.env.SMTP_FROM_EMAIL || process.env.SMTP_USER || process.env.GMAIL_USER || 'rizsameer007@gmail.com'
     },
     sms: {
       enabled: true,
