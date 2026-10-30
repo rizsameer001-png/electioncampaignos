@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   X,
   CheckSquare,
@@ -43,20 +43,38 @@ export const CreateCandidateTaskModal = ({
   // PostgreSQL-backed manager state
   const [dbManagers, setDbManagers] = useState(initialManagers || []);
 
-  // Universal Electoral Geography Hub Hierarchy State (State -> District -> PC -> AC -> Zone)
-  const [geoState, setGeoState] = useState(candidate?.state || candidate?.contact?.state || 'Delhi (NCT)');
-  const [geoDistrict, setGeoDistrict] = useState(candidate?.district || 'South East Delhi');
-  const [geoPC, setGeoPC] = useState(candidate?.parliamentaryConstituency || candidate?.pcName || 'East Delhi (PC-04)');
-  const [geoAC, setGeoAC] = useState(candidate?.assemblyConstituency || candidate?.constituencyName || 'Okhla (AC-54)');
-  const [selectedZone, setSelectedZone] = useState('');
+  // Universal Electoral Geography Hub 6-Tier Hierarchy State
+  // (State -> District -> PC -> AC -> Operational Zone -> Booths)
+  const [selectedStateId, setSelectedStateId] = useState('');
+  const [selectedStateName, setSelectedStateName] = useState('');
+  const [statesList, setStatesList] = useState([]);
+
+  const [selectedDistrictId, setSelectedDistrictId] = useState('');
+  const [selectedDistrictName, setSelectedDistrictName] = useState('');
+  const [districtsList, setDistrictsList] = useState([]);
+
+  const [selectedPcId, setSelectedPcId] = useState('');
+  const [selectedPcName, setSelectedPcName] = useState('');
+  const [pcsList, setPcsList] = useState([]);
+
+  const [selectedAcId, setSelectedAcId] = useState('');
+  const [selectedAcName, setSelectedAcName] = useState('');
+  const [acsList, setAcsList] = useState([]);
+
+  const [selectedZoneId, setSelectedZoneId] = useState('');
+  const [selectedZoneName, setSelectedZoneName] = useState('');
   const [availableZones, setAvailableZones] = useState([]);
+
   const [boothsRelated, setBoothsRelated] = useState('');
 
-  // 1. Fetch real-time managers from PostgreSQL API when modal opens
+  // Ref sequence counter to prevent race conditions from async API responses
+  const reqSeqRef = useRef(0);
+
+  // 1. Fetch real-time campaign managers from PostgreSQL API when modal opens
   useEffect(() => {
     if (!isOpen) return;
 
-    const candId = candidate?.id || candidate?.candidateId || 'usr-cand-1787300039192';
+    const candId = candidate?.id || candidate?.candidateId || candidate?.userId || '';
     setLoadingManagers(true);
     fetchAssignedCampaignManagersFromAPI(candId)
       .then((mgrs) => {
@@ -64,151 +82,444 @@ export const CreateCandidateTaskModal = ({
           setDbManagers(mgrs);
         } else if (Array.isArray(initialManagers) && initialManagers.length > 0) {
           setDbManagers(initialManagers);
+        } else {
+          setDbManagers([]);
         }
       })
       .catch((err) => {
         console.warn('[CreateCandidateTaskModal] Error loading managers from API:', err);
-        if (Array.isArray(initialManagers) && initialManagers.length > 0) {
-          setDbManagers(initialManagers);
-        }
+        setDbManagers(Array.isArray(initialManagers) ? initialManagers : []);
       })
       .finally(() => {
         setLoadingManagers(false);
       });
   }, [isOpen, candidate?.id, initialManagers]);
 
-  // 2. Fetch Electoral Geography from Universal Electoral Geography Hub & PostgreSQL
+  // 2. Fetch 6-Tier Electoral Geography Hierarchy from Universal Electoral Hub (PostgreSQL)
   useEffect(() => {
     if (!isOpen) return;
 
     let isMounted = true;
+    reqSeqRef.current += 1;
+    const currentSeq = reqSeqRef.current;
+
     setLoadingGeography(true);
 
-    const loadGeography = async () => {
+    const initGeographyHierarchy = async () => {
       try {
-        const acName = candidate?.assemblyConstituency || candidate?.constituencyName || 'Okhla';
-        const pcName = candidate?.parliamentaryConstituency || 'East Delhi';
-        const candState = candidate?.state || 'Delhi';
+        // Fetch States from PostgreSQL
+        const statesRes = await electoralHubService.getStates();
+        if (!isMounted || currentSeq !== reqSeqRef.current) return;
 
-        // Set baseline hierarchy names
-        if (candidate?.state) setGeoState(candidate.state);
-        if (candidate?.district) setGeoDistrict(candidate.district);
-        if (pcName) setGeoPC(pcName);
-        if (acName) setGeoAC(acName);
+        const fetchedStates = (statesRes && statesRes.success && Array.isArray(statesRes.data)) ? statesRes.data : [];
+        setStatesList(fetchedStates);
 
-        // Fetch dynamic wards/zones for this AC from Universal Electoral Geography Hub
-        const wardsRes = await electoralHubService.getWards({ ac: acName });
-        let zonesList = [];
+        // Candidate pre-selected / assigned default values
+        const candState = candidate?.state || candidate?.stateName || candidate?.contact?.state || '';
+        const candDistrict = candidate?.district || candidate?.districtName || candidate?.contact?.district || '';
+        const candPc = candidate?.parliamentaryConstituency || candidate?.pcName || '';
+        const candAcRaw = candidate?.acName || candidate?.assemblyConstituency || candidate?.constituencyName || candidate?.acId || '';
+        const candAcClean = candAcRaw.includes('(') ? candAcRaw.split('(')[0].trim() : candAcRaw.trim();
 
-        if (wardsRes && wardsRes.success && Array.isArray(wardsRes.data) && wardsRes.data.length > 0) {
-          zonesList = wardsRes.data.map((w, idx) => ({
-            id: w.id || `zone-${idx + 1}`,
-            name: w.ward_name || w.name || `Zone ${idx + 1}`,
-            code: w.ward_number ? `Ward ${w.ward_number}` : `Zone ${idx + 1}`,
-            boothsCount: Number(w.total_booths || w.booths_count || 12),
-            coverageArea: w.area_name || w.description || `${w.name || 'Zone'} Sector`
-          }));
-        }
-
-        // If no wards returned from Hub, construct structured operational zones for candidate's constituency
-        if (zonesList.length === 0) {
-          const rawAc = String(acName).toLowerCase();
-          if (rawAc.includes('okhla')) {
-            zonesList = [
-              { id: 'zone-okhla-1', name: 'Zone 1: Batla House & Jamia Nagar Cluster', code: 'Zone 1', boothsCount: 38, coverageArea: 'Batla House, Jamia Nagar, Noor Nagar, Zakir Nagar' },
-              { id: 'zone-okhla-2', name: 'Zone 2: Abul Fazal Enclave & Shaheen Bagh Cluster', code: 'Zone 2', boothsCount: 42, coverageArea: 'Abul Fazal Enclave I & II, Shaheen Bagh, Thokar 3-8' },
-              { id: 'zone-okhla-3', name: 'Zone 3: Okhla Industrial Area & Jasola Vihar', code: 'Zone 3', boothsCount: 34, coverageArea: 'Okhla Phase I-III, Jasola Vihar Pocket 1-12' },
-              { id: 'zone-okhla-4', name: 'Zone 4: Sarita Vihar & Madanpur Khadar Hub', code: 'Zone 4', boothsCount: 46, coverageArea: 'Sarita Vihar Pocket A-L, Madanpur Khadar Extension' }
-            ];
-          } else if (rawAc.includes('varanasi') || rawAc.includes('cantt')) {
-            zonesList = [
-              { id: 'zone-vns-1', name: 'Zone 1: Cantt North & Nadesar Cluster', code: 'Zone 1', boothsCount: 44, coverageArea: 'Varanasi Cantt, Nadesar, Orderly Bazar' },
-              { id: 'zone-vns-2', name: 'Zone 2: Shivpur & Gilat Bazar Operational Area', code: 'Zone 2', boothsCount: 40, coverageArea: 'Shivpur, Central Jail Road, Gilat Bazar' },
-              { id: 'zone-vns-3', name: 'Zone 3: Sigra & Mahmoorganj Urban Sector', code: 'Zone 3', boothsCount: 36, coverageArea: 'Sigra, Vidyapeeth Road, Mahmoorganj' }
-            ];
-          } else {
-            zonesList = [
-              { id: 'zone-1', name: `Zone 1: ${acName} North Operational Sector`, code: 'Zone 1', boothsCount: 35, coverageArea: 'North Sector Booths' },
-              { id: 'zone-2', name: `Zone 2: ${acName} Central Operational Sector`, code: 'Zone 2', boothsCount: 40, coverageArea: 'Central Commercial & Core Booths' },
-              { id: 'zone-3', name: `Zone 3: ${acName} South Operational Sector`, code: 'Zone 3', boothsCount: 38, coverageArea: 'South Extension & Residential Booths' }
-            ];
+        // Step A: Attempt canonical AC lookup from PostgreSQL Universal Electoral Hub
+        let canonicalAc = null;
+        if (candAcClean) {
+          try {
+            const acLookup = await electoralHubService.getACs({ query: candAcClean });
+            if (acLookup?.success && Array.isArray(acLookup.data) && acLookup.data.length > 0) {
+              canonicalAc = acLookup.data.find(a => 
+                String(a.name).toLowerCase() === candAcClean.toLowerCase() ||
+                String(a.ac_code).toLowerCase() === candAcClean.toLowerCase() ||
+                candAcRaw.toLowerCase().includes(String(a.name).toLowerCase())
+              ) || acLookup.data[0];
+            }
+          } catch (e) {
+            console.warn('[CreateCandidateTaskModal] AC lookup fallback:', e);
           }
         }
 
-        if (isMounted) {
-          setAvailableZones(zonesList);
-          const defaultZone = zonesList[0];
-          setSelectedZone(defaultZone.name);
+        // Determine State
+        let matchedState = null;
+        if (canonicalAc?.state_id) {
+          matchedState = fetchedStates.find(s => String(s.id) === String(canonicalAc.state_id));
+        }
+        if (!matchedState && candState) {
+          matchedState = fetchedStates.find(s => 
+            String(s.id) === String(candState) || 
+            String(s.name).toLowerCase() === String(candState).toLowerCase() ||
+            String(candState).toLowerCase().includes(String(s.name).toLowerCase())
+          );
+        }
+        if (!matchedState && fetchedStates.length > 0) {
+          matchedState = fetchedStates[0];
+        }
+
+        if (!matchedState) return;
+
+        setSelectedStateId(String(matchedState.id));
+        setSelectedStateName(matchedState.name);
+
+        // Fetch Districts for matched state
+        const distRes = await electoralHubService.getDistricts({ stateId: matchedState.id });
+        if (!isMounted || currentSeq !== reqSeqRef.current) return;
+
+        const fetchedDistricts = (distRes && distRes.success && Array.isArray(distRes.data)) ? distRes.data : [];
+        setDistrictsList(fetchedDistricts);
+
+        // Determine District
+        let matchedDist = null;
+        if (canonicalAc?.district_id) {
+          matchedDist = fetchedDistricts.find(d => String(d.id) === String(canonicalAc.district_id));
+        }
+        if (!matchedDist && candDistrict) {
+          matchedDist = fetchedDistricts.find(d =>
+            String(d.id) === String(candDistrict) ||
+            String(d.name).toLowerCase() === String(candDistrict).toLowerCase() ||
+            String(candDistrict).toLowerCase().includes(String(d.name).toLowerCase())
+          );
+        }
+        if (!matchedDist && fetchedDistricts.length > 0) {
+          matchedDist = fetchedDistricts[0];
+        }
+
+        if (!matchedDist) return;
+
+        setSelectedDistrictId(String(matchedDist.id));
+        setSelectedDistrictName(matchedDist.name);
+
+        // Fetch PCs for matched state and district
+        const pcRes = await electoralHubService.getPCs({ stateId: matchedState.id, districtId: matchedDist.id });
+        if (!isMounted || currentSeq !== reqSeqRef.current) return;
+
+        const fetchedPcs = (pcRes && pcRes.success && Array.isArray(pcRes.data)) ? pcRes.data : [];
+        setPcsList(fetchedPcs);
+
+        // Determine PC
+        let matchedPc = null;
+        if (canonicalAc?.pc_id) {
+          matchedPc = fetchedPcs.find(p => String(p.id) === String(canonicalAc.pc_id));
+        }
+        if (!matchedPc && candPc) {
+          matchedPc = fetchedPcs.find(p =>
+            String(p.id) === String(candPc) ||
+            String(p.name).toLowerCase() === String(candPc).toLowerCase() ||
+            String(candPc).toLowerCase().includes(String(p.name).toLowerCase())
+          );
+        }
+        if (!matchedPc && fetchedPcs.length > 0) {
+          matchedPc = fetchedPcs[0];
+        }
+
+        if (!matchedPc) return;
+
+        setSelectedPcId(String(matchedPc.id));
+        setSelectedPcName(matchedPc.name);
+
+        // Fetch ACs for matched state, district, and PC
+        const acRes = await electoralHubService.getACs({
+          stateId: matchedState.id,
+          districtId: matchedDist.id,
+          pcId: matchedPc.id
+        });
+        if (!isMounted || currentSeq !== reqSeqRef.current) return;
+
+        const fetchedAcs = (acRes && acRes.success && Array.isArray(acRes.data)) ? acRes.data : [];
+        setAcsList(fetchedAcs);
+
+        // Determine AC
+        let matchedAc = null;
+        if (canonicalAc?.id) {
+          matchedAc = fetchedAcs.find(a => String(a.id) === String(canonicalAc.id));
+        }
+        if (!matchedAc && candAcClean) {
+          matchedAc = fetchedAcs.find(a =>
+            String(a.id) === String(candAcClean) ||
+            String(a.name).toLowerCase() === String(candAcClean).toLowerCase() ||
+            candAcClean.toLowerCase().includes(String(a.name).toLowerCase())
+          );
+        }
+        if (!matchedAc && fetchedAcs.length > 0) {
+          matchedAc = fetchedAcs[0];
+        }
+
+        if (!matchedAc) return;
+
+        setSelectedAcId(String(matchedAc.id));
+        setSelectedAcName(matchedAc.name);
+
+        // Fetch Wards/Zones for matched AC from PostgreSQL
+        const wardsRes = await electoralHubService.getWards({ acId: matchedAc.id, ac: matchedAc.name });
+        if (!isMounted || currentSeq !== reqSeqRef.current) return;
+
+        const rawWards = (wardsRes && wardsRes.success && Array.isArray(wardsRes.data)) ? wardsRes.data : [];
+        const formattedZones = rawWards.map((w, idx) => ({
+          id: String(w.id || `ward-${idx + 1}`),
+          name: w.ward_name || w.name || `Ward ${w.ward_number || idx + 1}`,
+          code: w.ward_number ? `Ward ${w.ward_number}` : `Zone ${idx + 1}`,
+          boothsCount: Number(w.booths_count !== undefined ? w.booths_count : (w.total_booths || 0)),
+          coverageArea: w.area_name || w.description || w.ward_name || w.name || 'Sector Coverage'
+        }));
+
+        setAvailableZones(formattedZones);
+        if (formattedZones.length > 0) {
+          const defaultZone = formattedZones[0];
+          setSelectedZoneId(defaultZone.id);
+          setSelectedZoneName(defaultZone.name);
           setBoothsRelated(`${defaultZone.boothsCount} booths in ${defaultZone.code} (${defaultZone.coverageArea})`);
+        } else {
+          setSelectedZoneId('');
+          setSelectedZoneName('');
+          setBoothsRelated('');
         }
       } catch (err) {
-        console.warn('[CreateCandidateTaskModal] Electoral Geography Hub sync notice:', err);
+        console.warn('[CreateCandidateTaskModal] Error loading electoral hierarchy:', err);
       } finally {
-        if (isMounted) setLoadingGeography(false);
+        if (isMounted && currentSeq === reqSeqRef.current) {
+          setLoadingGeography(false);
+        }
       }
     };
 
-    loadGeography();
+    initGeographyHierarchy();
     return () => { isMounted = false; };
   }, [isOpen, candidate]);
 
-  // 3. Filter and resolve strictly eligible managers
+  // Handle Cascading State Selection
+  const handleStateChange = async (e) => {
+    const newSeq = ++reqSeqRef.current;
+    const stId = e.target.value;
+    const stObj = statesList.find(s => String(s.id) === stId);
+    
+    setSelectedStateId(stId);
+    setSelectedStateName(stObj ? stObj.name : '');
+
+    // Reset downstream hierarchy
+    setSelectedDistrictId(''); setSelectedDistrictName(''); setDistrictsList([]);
+    setSelectedPcId(''); setSelectedPcName(''); setPcsList([]);
+    setSelectedAcId(''); setSelectedAcName(''); setAcsList([]);
+    setSelectedZoneId(''); setSelectedZoneName(''); setAvailableZones([]);
+    setBoothsRelated('');
+
+    if (!stId) return;
+
+    setLoadingGeography(true);
+    try {
+      const distRes = await electoralHubService.getDistricts({ stateId: stId });
+      if (reqSeqRef.current !== newSeq) return;
+
+      const fetchedDistricts = (distRes && distRes.success && Array.isArray(distRes.data)) ? distRes.data : [];
+      setDistrictsList(fetchedDistricts);
+    } catch (err) {
+      console.warn('[CreateCandidateTaskModal] District load error:', err);
+    } finally {
+      if (reqSeqRef.current === newSeq) setLoadingGeography(false);
+    }
+  };
+
+  // Handle Cascading District Selection
+  const handleDistrictChange = async (e) => {
+    const newSeq = ++reqSeqRef.current;
+    const distId = e.target.value;
+    const distObj = districtsList.find(d => String(d.id) === distId);
+
+    setSelectedDistrictId(distId);
+    setSelectedDistrictName(distObj ? distObj.name : '');
+
+    // Reset downstream hierarchy
+    setSelectedPcId(''); setSelectedPcName(''); setPcsList([]);
+    setSelectedAcId(''); setSelectedAcName(''); setAcsList([]);
+    setSelectedZoneId(''); setSelectedZoneName(''); setAvailableZones([]);
+    setBoothsRelated('');
+
+    if (!distId) return;
+
+    setLoadingGeography(true);
+    try {
+      const pcRes = await electoralHubService.getPCs({ stateId: selectedStateId, districtId: distId });
+      if (reqSeqRef.current !== newSeq) return;
+
+      const fetchedPcs = (pcRes && pcRes.success && Array.isArray(pcRes.data)) ? pcRes.data : [];
+      setPcsList(fetchedPcs);
+    } catch (err) {
+      console.warn('[CreateCandidateTaskModal] PC load error:', err);
+    } finally {
+      if (reqSeqRef.current === newSeq) setLoadingGeography(false);
+    }
+  };
+
+  // Handle Cascading PC Selection
+  const handlePcChange = async (e) => {
+    const newSeq = ++reqSeqRef.current;
+    const pcId = e.target.value;
+    const pcObj = pcsList.find(p => String(p.id) === pcId);
+
+    setSelectedPcId(pcId);
+    setSelectedPcName(pcObj ? pcObj.name : '');
+
+    // Reset downstream hierarchy
+    setSelectedAcId(''); setSelectedAcName(''); setAcsList([]);
+    setSelectedZoneId(''); setSelectedZoneName(''); setAvailableZones([]);
+    setBoothsRelated('');
+
+    if (!pcId) return;
+
+    setLoadingGeography(true);
+    try {
+      const acRes = await electoralHubService.getACs({
+        stateId: selectedStateId,
+        districtId: selectedDistrictId,
+        pcId
+      });
+      if (reqSeqRef.current !== newSeq) return;
+
+      const fetchedAcs = (acRes && acRes.success && Array.isArray(acRes.data)) ? acRes.data : [];
+      setAcsList(fetchedAcs);
+    } catch (err) {
+      console.warn('[CreateCandidateTaskModal] AC load error:', err);
+    } finally {
+      if (reqSeqRef.current === newSeq) setLoadingGeography(false);
+    }
+  };
+
+  // Handle Cascading AC Selection
+  const handleAcChange = async (e) => {
+    const newSeq = ++reqSeqRef.current;
+    const acId = e.target.value;
+    const acObj = acsList.find(a => String(a.id) === acId);
+
+    setSelectedAcId(acId);
+    setSelectedAcName(acObj ? acObj.name : '');
+
+    // Reset downstream hierarchy
+    setSelectedZoneId(''); setSelectedZoneName(''); setAvailableZones([]);
+    setBoothsRelated('');
+
+    if (!acId && !acObj) return;
+
+    setLoadingGeography(true);
+    try {
+      const wardsRes = await electoralHubService.getWards({ acId, ac: acObj ? acObj.name : '' });
+      if (reqSeqRef.current !== newSeq) return;
+
+      const rawWards = (wardsRes && wardsRes.success && Array.isArray(wardsRes.data)) ? wardsRes.data : [];
+      const formattedZones = rawWards.map((w, idx) => ({
+        id: String(w.id || `ward-${idx + 1}`),
+        name: w.ward_name || w.name || `Ward ${w.ward_number || idx + 1}`,
+        code: w.ward_number ? `Ward ${w.ward_number}` : `Zone ${idx + 1}`,
+        boothsCount: Number(w.booths_count !== undefined ? w.booths_count : (w.total_booths || 0)),
+        coverageArea: w.area_name || w.description || w.ward_name || w.name || 'Sector Coverage'
+      }));
+
+      setAvailableZones(formattedZones);
+      if (formattedZones.length > 0) {
+        const defaultZone = formattedZones[0];
+        setSelectedZoneId(defaultZone.id);
+        setSelectedZoneName(defaultZone.name);
+        setBoothsRelated(`${defaultZone.boothsCount} booths in ${defaultZone.code} (${defaultZone.coverageArea})`);
+      }
+    } catch (err) {
+      console.warn('[CreateCandidateTaskModal] Zone load error:', err);
+    } finally {
+      if (reqSeqRef.current === newSeq) setLoadingGeography(false);
+    }
+  };
+
+  // Handle Operational Zone Selection
+  const handleZoneSelect = (zoneVal) => {
+    const zObj = availableZones.find(z => String(z.id) === String(zoneVal) || z.name === zoneVal);
+    if (zObj) {
+      setSelectedZoneId(zObj.id);
+      setSelectedZoneName(zObj.name);
+      setBoothsRelated(`${zObj.boothsCount} booths in ${zObj.code} (${zObj.coverageArea})`);
+    } else {
+      setSelectedZoneId('');
+      setSelectedZoneName(zoneVal);
+      setBoothsRelated(zoneVal ? `Scope: ${zoneVal}` : '');
+    }
+  };
+
+  // 3. Filter and resolve strictly eligible active campaign managers
   const eligibleManagers = useMemo(() => {
     const list = Array.isArray(dbManagers) ? dbManagers : [];
     
     // Evaluate eligibility:
     // 1. Status: Active (not inactive/suspended/deleted)
-    // 2. Designation/Role: Manager, Lead, Coordinator, Incharge, Strategist, Director, Pramukh
-    // 3. Candidate Scope: Authorized for candidate's constituency or global campaign
+    // 2. Managerial role: exclude ground volunteers/pramukhs
+    // 3. Scope Matching: Authorized for selected constituency / zone scope
     return list.filter((m) => {
       const statusClean = String(m.status || 'Active').trim().toLowerCase();
       if (statusClean === 'inactive' || statusClean === 'suspended' || statusClean === 'deleted') {
         return false;
       }
+
+      const desig = String(m.designation || m.primaryDesignation || '').toLowerCase();
+      const role = String(m.role || '').toLowerCase();
+      if (desig.includes('pramukh') || desig.includes('panna') || desig.includes('karyakarta') || desig.includes('canvasser') || desig.includes('volunteer')) {
+        return false;
+      }
+      if (role.includes('volunteer') || role.includes('canvasser') || role.includes('pramukh')) {
+        return false;
+      }
+
+      // Check manager's constituency scope alignment if specified
+      const mgrScope = String(m.constituency_name || m.operationalScope || m.assignedArea || m.scopeType || m.scope_level || '').toLowerCase();
+      const acLower = String(selectedAcName || '').toLowerCase();
+      const pcLower = String(selectedPcName || '').toLowerCase();
+      if (mgrScope && (acLower || pcLower)) {
+        const matchesScope = 
+          mgrScope.includes('all') || 
+          mgrScope.includes('global') || 
+          mgrScope.includes('apex') || 
+          mgrScope.includes('pc') ||
+          mgrScope.includes('segment') ||
+          mgrScope.includes('constituency') ||
+          mgrScope.includes('zone') ||
+          (acLower && (mgrScope.includes(acLower) || acLower.includes(mgrScope))) ||
+          (pcLower && (mgrScope.includes(pcLower) || pcLower.includes(mgrScope)));
+        if (!matchesScope) return false;
+      }
+
       return true;
     });
-  }, [dbManagers]);
+  }, [dbManagers, selectedAcName, selectedPcName]);
 
-  // 4. Update assigned manager selection and operational defaults
+  // 4. Update assigned manager selection
   useEffect(() => {
     if (!isOpen) return;
 
     if (preselectedManager) {
-      const pId = preselectedManager.managerId || preselectedManager.id;
+      const pId = String(preselectedManager.managerId || preselectedManager.id);
       setAssignedManagerId(pId);
-    } else if (eligibleManagers.length > 0 && !assignedManagerId) {
-      const firstId = eligibleManagers[0].managerId || eligibleManagers[0].id;
-      setAssignedManagerId(firstId);
+    } else if (eligibleManagers.length > 0) {
+      const currentValid = eligibleManagers.some(m => String(m.managerId || m.id) === String(assignedManagerId));
+      if (!currentValid) {
+        const firstId = String(eligibleManagers[0].managerId || eligibleManagers[0].id);
+        setAssignedManagerId(firstId);
+      }
+    } else {
+      setAssignedManagerId('');
     }
   }, [isOpen, preselectedManager, eligibleManagers, assignedManagerId]);
 
+  // Validate Start Date & Due Date Alignment
+  const isDateInvalid = Boolean(startDate && dueDate && new Date(dueDate) < new Date(startDate));
+
   if (!isOpen) return null;
 
-  const handleZoneSelect = (zoneName) => {
-    setSelectedZone(zoneName);
-    const zObj = availableZones.find(z => z.name === zoneName);
-    if (zObj) {
-      setBoothsRelated(`${zObj.boothsCount} booths in ${zObj.code} (${zObj.coverageArea})`);
-    } else {
-      setBoothsRelated(`Scope: ${zoneName}`);
-    }
-  };
-
   const handleManagerChange = (e) => {
-    const mgrId = e.target.value;
-    setAssignedManagerId(mgrId);
+    setAssignedManagerId(e.target.value);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!assignedManagerId) return;
+    if (!assignedManagerId || isDateInvalid) return;
 
-    const mgr = eligibleManagers.find((m) => (m.managerId === mgrIdMatch(m, assignedManagerId) || m.id === assignedManagerId));
+    const mgr = eligibleManagers.find((m) => String(m.managerId || m.id) === String(assignedManagerId));
     setSubmitting(true);
 
-    const operationalScopeFormatted = selectedZone 
-      ? `${geoAC} → ${selectedZone}` 
-      : `${geoAC} Scope`;
+    const operationalScopeFormatted = selectedZoneName 
+      ? `${selectedAcName || 'Constituency'} → ${selectedZoneName}` 
+      : `${selectedAcName || 'Constituency'} Scope`;
 
     try {
       await onCreateTask({
@@ -219,27 +530,30 @@ export const CreateCandidateTaskModal = ({
         assignedManagerName: mgr?.name || 'Campaign Manager',
         managerDesignation: mgr?.designation || mgr?.primaryDesignation || 'Zonal Operational Manager',
         operationalScope: operationalScopeFormatted,
-        state: geoState,
-        district: geoDistrict,
-        pc: geoPC,
-        ac: geoAC,
-        zone: selectedZone,
+        state: selectedStateName,
+        district: selectedDistrictName,
+        pc: selectedPcName,
+        ac: selectedAcName,
+        acId: selectedAcId,
+        zone: selectedZoneName,
+        zoneId: selectedZoneId,
         priority,
         startDate,
         dueDate,
-        boothsRelated: boothsRelated || `${geoAC} Authorized Booths`,
+        boothsRelated: boothsRelated || `${selectedAcName || 'AC'} Authorized Booths`,
         instructions: instructions.trim()
       });
       onClose();
     } catch (err) {
-      console.error('Failed to create task:', err);
+      console.error('[CreateCandidateTaskModal] Failed to submit task mandate:', err);
     } finally {
       setSubmitting(false);
     }
   };
 
   const hasEligibleManagers = eligibleManagers.length > 0;
-  const activeSelectedManager = eligibleManagers.find(m => (m.managerId === assignedManagerId || m.id === assignedManagerId));
+  const activeSelectedManager = eligibleManagers.find(m => String(m.managerId || m.id) === String(assignedManagerId));
+  const noZonesFound = Boolean(selectedAcId && availableZones.length === 0 && !loadingGeography);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-xs animate-in fade-in duration-150">
@@ -269,12 +583,12 @@ export const CreateCandidateTaskModal = ({
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-5 overflow-y-auto text-xs">
-          {/* Section 1: Authorized Electoral Geography Hub Hierarchy */}
+          {/* Section 1: Dynamic 6-Tier Electoral Geography Hierarchy */}
           <div className="p-4 bg-slate-50/80 border border-slate-200/80 rounded-2xl space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center space-x-2 text-slate-900 font-bold text-xs">
                 <Globe className="w-4 h-4 text-blue-600" />
-                <span>Authorized Electoral Geography Hierarchy</span>
+                <span>Authorized Electoral Geography Hierarchy (PostgreSQL Data Hub)</span>
               </div>
               <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 text-[10px] font-bold rounded-md flex items-center space-x-1">
                 <CheckCircle2 className="w-3 h-3" />
@@ -282,27 +596,85 @@ export const CreateCandidateTaskModal = ({
               </span>
             </div>
 
-            {/* Cascade breadcrumbs: State -> District -> PC -> AC */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-              <div className="p-2.5 bg-white rounded-xl border border-slate-200">
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">State</span>
-                <span className="font-bold text-slate-800 truncate block text-xs" title={geoState}>{geoState}</span>
+            {/* 6-Tier Cascading Selectors: State -> District -> PC -> AC */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              {/* 1. State Dropdown */}
+              <div className="space-y-1">
+                <label className="block text-[11px] font-bold text-slate-600">State / UT *</label>
+                <select
+                  value={selectedStateId}
+                  onChange={handleStateChange}
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl font-bold text-slate-900 focus:ring-2 focus:ring-blue-500 outline-none text-xs"
+                  required
+                >
+                  <option value="">-- Select State --</option>
+                  {statesList.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
               </div>
-              <div className="p-2.5 bg-white rounded-xl border border-slate-200">
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">District</span>
-                <span className="font-bold text-slate-800 truncate block text-xs" title={geoDistrict}>{geoDistrict}</span>
+
+              {/* 2. District Dropdown */}
+              <div className="space-y-1">
+                <label className="block text-[11px] font-bold text-slate-600">District *</label>
+                <select
+                  value={selectedDistrictId}
+                  onChange={handleDistrictChange}
+                  disabled={!selectedStateId || districtsList.length === 0}
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl font-bold text-slate-900 focus:ring-2 focus:ring-blue-500 outline-none text-xs disabled:bg-slate-100 disabled:text-slate-400"
+                  required
+                >
+                  <option value="">-- Select District --</option>
+                  {districtsList.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
               </div>
-              <div className="p-2.5 bg-white rounded-xl border border-slate-200">
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Parliamentary (PC)</span>
-                <span className="font-bold text-slate-800 truncate block text-xs" title={geoPC}>{geoPC}</span>
+
+              {/* 3. Parliamentary Constituency Dropdown */}
+              <div className="space-y-1">
+                <label className="block text-[11px] font-bold text-slate-600">Parliamentary Constituency (PC) *</label>
+                <select
+                  value={selectedPcId}
+                  onChange={handlePcChange}
+                  disabled={!selectedDistrictId || pcsList.length === 0}
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl font-bold text-slate-900 focus:ring-2 focus:ring-blue-500 outline-none text-xs disabled:bg-slate-100 disabled:text-slate-400"
+                  required
+                >
+                  <option value="">-- Select PC --</option>
+                  {pcsList.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
               </div>
-              <div className="p-2.5 bg-white rounded-xl border border-blue-200 bg-blue-50/30">
-                <span className="text-[10px] font-bold text-blue-600 uppercase tracking-wider block">Assembly (AC)</span>
-                <span className="font-bold text-blue-900 truncate block text-xs" title={geoAC}>{geoAC}</span>
+
+              {/* 4. Assembly Constituency Dropdown */}
+              <div className="space-y-1">
+                <label className="block text-[11px] font-bold text-blue-700">Assembly Constituency (AC) *</label>
+                <select
+                  value={selectedAcId}
+                  onChange={handleAcChange}
+                  disabled={!selectedPcId || acsList.length === 0}
+                  className="w-full px-3 py-2 bg-blue-50/40 border border-blue-200 rounded-xl font-bold text-blue-900 focus:ring-2 focus:ring-blue-500 outline-none text-xs disabled:bg-slate-100 disabled:text-slate-400"
+                  required
+                >
+                  <option value="">-- Select AC --</option>
+                  {acsList.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
-            {/* Zone / Area Selector */}
+            {/* 5. Zone / Area Selector */}
             <div className="space-y-1.5 pt-1">
               <label className="block font-bold text-slate-700 flex items-center justify-between">
                 <span className="flex items-center space-x-1.5">
@@ -310,21 +682,31 @@ export const CreateCandidateTaskModal = ({
                   <span>Constituency Area / Operational Zone *</span>
                 </span>
                 <span className="text-[11px] font-normal text-slate-500">
-                  {loadingGeography ? 'Loading zones from Hub...' : `${availableZones.length} Operational Zones loaded`}
+                  {loadingGeography ? 'Querying PostgreSQL Hub...' : `${availableZones.length} Operational Wards/Zones loaded`}
                 </span>
               </label>
-              <select
-                value={selectedZone}
-                onChange={(e) => handleZoneSelect(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl font-bold text-slate-900 focus:ring-2 focus:ring-blue-500 outline-none"
-                required
-              >
-                {availableZones.map((z) => (
-                  <option key={z.id} value={z.name}>
-                    {z.name} ({z.boothsCount} booths)
-                  </option>
-                ))}
-              </select>
+
+              {noZonesFound ? (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-xs flex items-center space-x-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
+                  <span>No operational zones are configured for this Assembly Constituency.</span>
+                </div>
+              ) : (
+                <select
+                  value={selectedZoneId || selectedZoneName}
+                  onChange={(e) => handleZoneSelect(e.target.value)}
+                  disabled={!selectedAcId || availableZones.length === 0}
+                  className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl font-bold text-slate-900 focus:ring-2 focus:ring-blue-500 outline-none disabled:bg-slate-100 disabled:text-slate-400"
+                  required
+                >
+                  <option value="" disabled>-- Select Operational Zone / Ward --</option>
+                  {availableZones.map((z) => (
+                    <option key={z.id} value={z.id}>
+                      {z.name} ({z.boothsCount} booths)
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           </div>
 
@@ -334,9 +716,9 @@ export const CreateCandidateTaskModal = ({
               <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-2xl flex items-start space-x-3 text-amber-900">
                 <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
                 <div className="text-xs space-y-0.5">
-                  <p className="font-bold">No eligible manager available</p>
+                  <p className="font-bold">No authorized manager available for the selected operational scope.</p>
                   <p className="text-amber-700">
-                    There are currently no Campaign Managers or Zonal Operational Managers assigned to your constituency scope in PostgreSQL. Onboard or assign a manager first.
+                    There are currently no active Campaign Managers assigned to "{selectedAcName || 'this constituency'}" in PostgreSQL. Onboard or assign a manager to this scope first.
                   </p>
                 </div>
               </div>
@@ -349,7 +731,7 @@ export const CreateCandidateTaskModal = ({
                   <span>Assign to Manager *</span>
                 </span>
                 <span className="text-[11px] font-normal text-slate-500">
-                  {loadingManagers ? 'Loading PostgreSQL roster...' : `${eligibleManagers.length} Eligible Managers authorized`}
+                  {loadingManagers ? 'Loading PostgreSQL roster...' : `${eligibleManagers.length} Eligible Active Managers authorized`}
                 </span>
               </label>
 
@@ -361,25 +743,24 @@ export const CreateCandidateTaskModal = ({
                 required
               >
                 {!hasEligibleManagers ? (
-                  <option value="" disabled>No eligible manager available in PostgreSQL</option>
+                  <option value="" disabled>No authorized manager available for the selected operational scope.</option>
                 ) : (
                   eligibleManagers.map((m) => {
-                    const id = m.managerId || m.id;
+                    const id = String(m.managerId || m.id);
                     const designation = m.designation || m.primaryDesignation || 'Campaign Manager';
-                    const scopeLabel = m.operationalScope || m.zone || 'Constituency Scope';
-                    const scopeType = m.scopeType || 'Zone';
+                    const scopeLabel = m.operationalScope || m.zone || m.constituency_name || 'Constituency Scope';
                     const status = m.status || 'Active';
 
                     return (
                       <option key={id} value={id}>
-                        {m.name} — {designation} [{scopeType}: {scopeLabel}] • Status: {status}
+                        {m.name} — {designation} [{scopeLabel}] • Status: {status}
                       </option>
                     );
                   })
                 )}
               </select>
 
-              {/* Clean manager metadata pill (no concatenated strings) */}
+              {/* Clean manager metadata pill */}
               {activeSelectedManager && (
                 <div className="mt-2 p-3 bg-blue-50/60 border border-blue-100 rounded-xl flex items-center justify-between text-xs">
                   <div className="flex items-center space-x-2.5">
@@ -393,7 +774,7 @@ export const CreateCandidateTaskModal = ({
                       <div className="font-bold text-slate-900">{activeSelectedManager.name}</div>
                       <div className="text-[11px] text-slate-500 flex items-center space-x-1.5">
                         <Briefcase className="w-3 h-3 text-blue-600" />
-                        <span>{activeSelectedManager.designation || 'Campaign Manager'}</span>
+                        <span>{activeSelectedManager.designation || activeSelectedManager.primaryDesignation || 'Campaign Manager'}</span>
                       </div>
                     </div>
                   </div>
@@ -402,7 +783,7 @@ export const CreateCandidateTaskModal = ({
                       {activeSelectedManager.status || 'Active'}
                     </span>
                     <div className="text-[10px] text-slate-500 mt-0.5">
-                      Scope: {activeSelectedManager.scopeType || 'Zone'}
+                      Scope: {activeSelectedManager.operationalScope || activeSelectedManager.constituency_name || 'AC Authorized'}
                     </div>
                   </div>
                 </div>
@@ -467,9 +848,14 @@ export const CreateCandidateTaskModal = ({
                 type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:ring-2 focus:ring-blue-500 outline-none"
+                className={`w-full px-3 py-2 bg-slate-50 border rounded-xl font-medium focus:ring-2 focus:ring-blue-500 outline-none ${isDateInvalid ? 'border-red-500 text-red-900 bg-red-50' : 'border-slate-200 text-slate-900'}`}
                 required
               />
+              {isDateInvalid && (
+                <p className="text-[10px] text-red-600 font-bold mt-0.5">
+                  Due date cannot precede start date.
+                </p>
+              )}
             </div>
           </div>
 
@@ -478,7 +864,7 @@ export const CreateCandidateTaskModal = ({
             <label className="block font-bold text-slate-700">Target Booth Range & Coverage</label>
             <input
               type="text"
-              placeholder="e.g., Booths #10 to #48 in Jamia Nagar & Zakir Nagar Cluster"
+              placeholder="e.g., Booths #10 to #48 in Ward Sector Cluster"
               value={boothsRelated}
               onChange={(e) => setBoothsRelated(e.target.value)}
               className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:ring-2 focus:ring-blue-500 outline-none"
@@ -507,7 +893,7 @@ export const CreateCandidateTaskModal = ({
             </button>
             <button
               type="submit"
-              disabled={!hasEligibleManagers || !assignedManagerId || submitting}
+              disabled={!hasEligibleManagers || !assignedManagerId || isDateInvalid || submitting || noZonesFound}
               className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold rounded-xl text-xs transition-all shadow-md flex items-center space-x-2 cursor-pointer active:scale-95"
             >
               <CheckSquare className="w-4 h-4" />
@@ -520,6 +906,5 @@ export const CreateCandidateTaskModal = ({
   );
 };
 
-function mgrIdMatch(m, id) {
-  return m.managerId || m.id || id;
-}
+export default CreateCandidateTaskModal;
+

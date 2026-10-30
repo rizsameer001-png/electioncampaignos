@@ -169,6 +169,9 @@ export const electoralHubService = {
       if (params.districtId) query.append('districtId', params.districtId);
       if (params.district) query.append('district', params.district);
       if (params.pcId) query.append('pcId', params.pcId);
+      if (params.pcIds) {
+        query.append('pcIds', Array.isArray(params.pcIds) ? params.pcIds.join(',') : params.pcIds);
+      }
       if (params.pc) query.append('pc', params.pc);
       if (params.query || params.q) query.append('q', params.query || params.q);
     }
@@ -183,6 +186,22 @@ export const electoralHubService = {
   },
   async getAcs(params = {}) {
     return this.getACs(params);
+  },
+
+  // Create Parliamentary Constituency (PC) in Universal Electoral Data Hub
+  async createPc(pcData) {
+    return await fetchJson('/api/electoral/pcs', {
+      method: 'POST',
+      body: JSON.stringify(pcData)
+    });
+  },
+
+  // Create Assembly Constituency (AC) in Universal Electoral Data Hub
+  async createAc(acData) {
+    return await fetchJson('/api/electoral/acs', {
+      method: 'POST',
+      body: JSON.stringify(acData)
+    });
   },
 
   // 8. Wards

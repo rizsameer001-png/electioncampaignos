@@ -443,16 +443,15 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           `SELECT * FROM scoped_team_members 
            WHERE (is_deleted IS NULL OR is_deleted = false)
            AND (
-             role IN ('campaign_manager', 'coordinator', 'manager', 'lead', 'zonal_manager', 'zonal_operational_manager', 'admin')
-             OR tier_level <= 2
-             OR LOWER(designation) LIKE '%manager%'
-             OR LOWER(designation) LIKE '%lead%'
-             OR LOWER(designation) LIKE '%coordinator%'
-             OR LOWER(designation) LIKE '%incharge%'
-             OR LOWER(designation) LIKE '%strategist%'
-             OR LOWER(designation) LIKE '%director%'
-             OR LOWER(designation) LIKE '%pramukh%'
-             OR LOWER(role) LIKE '%manager%'
+             (tier_level <= 2 AND role IN ('campaign_manager', 'coordinator', 'manager', 'zonal_manager', 'zonal_operational_manager', 'admin'))
+             OR (
+               (LOWER(designation) LIKE '%manager%' OR LOWER(designation) LIKE '%coordinator%' OR LOWER(designation) LIKE '%director%' OR LOWER(designation) LIKE '%zonal%')
+               AND LOWER(designation) NOT LIKE '%pramukh%'
+               AND LOWER(designation) NOT LIKE '%panna%'
+               AND LOWER(designation) NOT LIKE '%booth%'
+               AND LOWER(designation) NOT LIKE '%karyakarta%'
+               AND LOWER(designation) NOT LIKE '%volunteer%'
+             )
            )
            ORDER BY created_at DESC;`
         );
@@ -464,16 +463,15 @@ export function registerCampaignGovernanceRoutes(app, pool) {
            AND candidate_id != ''
            AND (is_deleted IS NULL OR is_deleted = false)
            AND (
-             role IN ('campaign_manager', 'coordinator', 'manager', 'lead', 'zonal_manager', 'zonal_operational_manager', 'admin')
-             OR tier_level <= 2
-             OR LOWER(designation) LIKE '%manager%'
-             OR LOWER(designation) LIKE '%lead%'
-             OR LOWER(designation) LIKE '%coordinator%'
-             OR LOWER(designation) LIKE '%incharge%'
-             OR LOWER(designation) LIKE '%strategist%'
-             OR LOWER(designation) LIKE '%director%'
-             OR LOWER(designation) LIKE '%pramukh%'
-             OR LOWER(role) LIKE '%manager%'
+             (tier_level <= 2 AND role IN ('campaign_manager', 'coordinator', 'manager', 'zonal_manager', 'zonal_operational_manager', 'admin'))
+             OR (
+               (LOWER(designation) LIKE '%manager%' OR LOWER(designation) LIKE '%coordinator%' OR LOWER(designation) LIKE '%director%' OR LOWER(designation) LIKE '%zonal%')
+               AND LOWER(designation) NOT LIKE '%pramukh%'
+               AND LOWER(designation) NOT LIKE '%panna%'
+               AND LOWER(designation) NOT LIKE '%booth%'
+               AND LOWER(designation) NOT LIKE '%karyakarta%'
+               AND LOWER(designation) NOT LIKE '%volunteer%'
+             )
            )
            ORDER BY created_at DESC;`,
           [targetCand]
@@ -1364,8 +1362,8 @@ export function registerCampaignGovernanceRoutes(app, pool) {
     if (str === '3' || str === '52' || lower === 'pc-up-52' || lower.includes('allahabad') || lower.includes('prayagraj')) return 'Allahabad';
     if (str === '808' || str === '262' || lower === 'ac-up-262' || lower.includes('allahabad south')) return 'Allahabad South';
     if (str === '1029' || str === '101' || lower === 'ac-up-101' || lower.includes('lucknow central')) return 'Lucknow Central (AC-101)';
-    if (str === '1' || lower === 'pc-delhi-01' || lower.includes('new delhi')) return 'New Delhi';
-    if (str === '2' || lower === 'pc-dl-03' || lower.includes('east delhi')) return 'East Delhi';
+    if (lower === 'pc-delhi-01' || lower.includes('new delhi')) return 'New Delhi';
+    if (lower === 'pc-dl-03' || lower.includes('east delhi')) return 'East Delhi';
     if (str === '77' || lower === 'pc-up-77' || lower.includes('varanasi')) return 'Varanasi';
     if (str === '43' || lower === 'pc-up-kanpur-43' || lower.includes('kanpur')) return 'Kanpur';
     if (str === '31' || lower === 'pc-bihar-pataliputra-31' || lower.includes('pataliputra')) return 'Pataliputra';
@@ -3024,15 +3022,37 @@ export function registerCampaignGovernanceRoutes(app, pool) {
             [targetManagerId]
           );
 
+          let isAssignedToMe = false;
           if (asgCheck.rows && asgCheck.rows.length > 0) {
-            const isAssignedToMe = asgCheck.rows.some(a => isOwnCandidate(user, a.candidate_id) || isOwnConstituency(user, a.constituency_name));
-            if (!isAssignedToMe) {
-              return res.status(403).json({
-                success: false,
-                error: `Forbidden: Campaign Manager (${targetManagerId}) is assigned to another candidate. Multi-tenant isolation enforced.`,
-                code: 'FORBIDDEN_MANAGER_ACCESS'
-              });
+            isAssignedToMe = asgCheck.rows.some(a => 
+              isOwnCandidate(user, a.candidate_id) || 
+              (a.candidate_id && String(a.candidate_id) === String(finalCandId)) ||
+              isOwnConstituency(user, a.constituency_name)
+            );
+          }
+
+          if (!isAssignedToMe) {
+            // Also check scoped_team_members for candidate with tier <= 2
+            const teamCheck = await safeQuery(
+              `SELECT * FROM scoped_team_members
+               WHERE (member_id = $1 OR id = $1)
+               AND candidate_id = $2
+               AND (tier_level <= 2 OR LOWER(designation) LIKE '%manager%' OR LOWER(designation) LIKE '%coordinator%')
+               AND (is_deleted IS NULL OR is_deleted = false)
+               LIMIT 1;`,
+              [targetManagerId, finalCandId]
+            );
+            if (teamCheck.rows && teamCheck.rows.length > 0) {
+              isAssignedToMe = true;
             }
+          }
+
+          if (!isAssignedToMe) {
+            return res.status(403).json({
+              success: false,
+              error: `Forbidden: Campaign Manager (${targetManagerId}) is not authorized for candidate (${finalCandId}). Multi-tenant isolation enforced.`,
+              code: 'FORBIDDEN_MANAGER_ACCESS'
+            });
           }
         }
 
@@ -3051,6 +3071,69 @@ export function registerCampaignGovernanceRoutes(app, pool) {
 
       if (!title) {
         return res.status(400).json({ success: false, error: 'Task title is required' });
+      }
+
+      if (!dueDate) {
+        return res.status(400).json({ success: false, error: 'Due date is mandatory for candidate task mandates.' });
+      }
+
+      if (startDate && dueDate) {
+        const startTs = new Date(startDate).getTime();
+        const dueTs = new Date(dueDate).getTime();
+        if (isNaN(startTs) || isNaN(dueTs) || dueTs < startTs) {
+          return res.status(400).json({ success: false, error: 'Due date cannot precede start date.' });
+        }
+      }
+
+      // Validate Assembly Constituency against PostgreSQL Universal Electoral Hub
+      let resolvedAcObj = null;
+      const reqAcName = req.body.ac || req.body.assemblyConstituency;
+      const reqAcId = req.body.acId;
+      if (reqAcId || reqAcName) {
+        const acCheck = await safeQuery(
+          `SELECT a.*, s.name as state_name, d.name as district_name, p.name as pc_name 
+           FROM electoral_acs a 
+           LEFT JOIN electoral_states s ON a.state_id = s.id 
+           LEFT JOIN electoral_districts d ON a.district_id = d.id 
+           LEFT JOIN electoral_pcs p ON a.pc_id = p.id 
+           WHERE ($1::text IS NOT NULL AND a.id::text = $1::text) 
+              OR ($1::text IS NOT NULL AND a.ac_code ILIKE $1::text)
+              OR ($2::text IS NOT NULL AND LOWER(a.name) = LOWER($2::text)) 
+           LIMIT 1;`,
+          [reqAcId ? String(reqAcId).trim() : null, reqAcName ? String(reqAcName).trim() : null]
+        );
+        if (!acCheck.rows || acCheck.rows.length === 0) {
+          return res.status(400).json({
+            success: false,
+            error: `Assembly Constituency "${reqAcName || reqAcId}" was not found in the Universal Electoral Data Hub in PostgreSQL.`
+          });
+        }
+        resolvedAcObj = acCheck.rows[0];
+      }
+
+      // Validate Operational Zone / Ward against PostgreSQL Universal Electoral Hub
+      const reqZoneId = req.body.zoneId;
+      const reqZoneName = req.body.zone;
+      let resolvedWardObj = null;
+      if ((reqZoneId || reqZoneName) && resolvedAcObj) {
+        const wardCheck = await safeQuery(
+          `SELECT w.*, COALESCE((SELECT COUNT(*) FROM electoral_booths b WHERE b.ward_id = w.id), 0)::int as booths_count
+           FROM electoral_wards w
+           WHERE w.ac_id = $1
+           AND (
+             ($2::text IS NOT NULL AND w.id::text = $2::text)
+             OR ($3::text IS NOT NULL AND (LOWER(w.name) = LOWER($3::text) OR LOWER(w.ward_code) = LOWER($3::text)))
+           )
+           LIMIT 1;`,
+          [resolvedAcObj.id, reqZoneId ? String(reqZoneId).trim() : null, reqZoneName ? String(reqZoneName).trim() : null]
+        );
+        if (!wardCheck.rows || wardCheck.rows.length === 0) {
+          return res.status(400).json({
+            success: false,
+            error: `Operational zone / ward "${reqZoneName || reqZoneId}" was not found in Assembly Constituency "${resolvedAcObj.name}" in PostgreSQL.`
+          });
+        }
+        resolvedWardObj = wardCheck.rows[0];
       }
 
       // Idempotency check: if a task with the same candidate, manager, and title already exists, reuse its ID
@@ -3092,7 +3175,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         managerDesignation: resolvedManagerDesignation || 'Ground Operations Manager',
         title,
         description: description || '',
-        operationalScope: operationalScope || 'Constituency Scope',
+        operationalScope: operationalScope || (resolvedWardObj ? `${resolvedAcObj?.name} → ${resolvedWardObj.name}` : (resolvedAcObj?.name || 'Constituency Scope')),
         priority: finalPriority,
         status: finalStatus,
         progressPercent: finalProgress,
@@ -3112,9 +3195,10 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         `INSERT INTO scoped_tasks (
            id, assignment_id, manager_id, candidate_id, campaign_id, title, description,
            assigned_to, assigned_role, operational_scope, priority, status, progress_pct,
-           total_doors, completed_doors, target_booths, due_date, instructions
+           total_doors, completed_doors, target_booths, due_date, instructions,
+           manager_name, manager_designation, booths_related
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
          ON CONFLICT (id) DO UPDATE SET
            title = EXCLUDED.title,
            description = EXCLUDED.description,
@@ -3127,6 +3211,9 @@ export function registerCampaignGovernanceRoutes(app, pool) {
            completed_doors = EXCLUDED.completed_doors,
            instructions = EXCLUDED.instructions,
            due_date = EXCLUDED.due_date,
+           manager_name = EXCLUDED.manager_name,
+           manager_designation = EXCLUDED.manager_designation,
+           booths_related = EXCLUDED.booths_related,
            updated_at = CURRENT_TIMESTAMP;`,
         [
           taskId,
@@ -3138,7 +3225,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           description || '',
           resolvedManagerName || 'Campaign Manager',
           resolvedManagerDesignation || 'Ground Operations Manager',
-          operationalScope || 'Constituency Scope',
+          operationalScope || (resolvedWardObj ? `${resolvedAcObj?.name} → ${resolvedWardObj.name}` : (resolvedAcObj?.name || 'Constituency Scope')),
           finalPriority,
           finalStatus,
           finalProgress,
@@ -3146,18 +3233,24 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           completedDoors || 0,
           JSON.stringify(targetBooths || []),
           dueDate ? new Date(dueDate) : null,
-          instructions || ''
+          instructions || '',
+          resolvedManagerName || 'Campaign Manager',
+          resolvedManagerDesignation || 'Ground Operations Manager',
+          boothsRelated || (resolvedWardObj ? `${resolvedWardObj.booths_count} booths in ${resolvedWardObj.name}` : '')
         ]
       );
 
-      // Synchronize to tasks table for unified operational task visibility
+      // Synchronize to tasks table with PostgreSQL electoral geography columns
       try {
         await safeQuery(
           `INSERT INTO tasks (
              task_code, candidate_id, campaign_id_str, title, description,
-             assigned_to, priority, status, due_date, instructions, created_at, updated_at
+             assigned_to, priority, status, due_date, deadline, briefing_notes,
+             state_id, state_name, district_id, district_name, pc_id, pc_name,
+             ac_id, ac_name, ward_id, ward,
+             created_at, updated_at
            )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
            ON CONFLICT DO NOTHING;`,
           [
             taskId,
@@ -3168,11 +3261,24 @@ export function registerCampaignGovernanceRoutes(app, pool) {
             resolvedManagerName || 'Campaign Manager',
             finalPriority.toLowerCase(),
             finalStatus.toLowerCase().replace(/\s+/g, '_'),
+            dueDate ? String(dueDate).split('T')[0] : null,
             dueDate ? new Date(dueDate) : null,
-            instructions || ''
+            instructions || '',
+            resolvedAcObj ? resolvedAcObj.state_id : null,
+            resolvedAcObj ? resolvedAcObj.state_name : (req.body.state || null),
+            resolvedAcObj ? resolvedAcObj.district_id : null,
+            resolvedAcObj ? resolvedAcObj.district_name : (req.body.district || null),
+            resolvedAcObj ? resolvedAcObj.pc_id : null,
+            resolvedAcObj ? resolvedAcObj.pc_name : (req.body.pc || null),
+            resolvedAcObj ? resolvedAcObj.id : null,
+            resolvedAcObj ? resolvedAcObj.name : (reqAcName || null),
+            resolvedWardObj ? resolvedWardObj.id : null,
+            resolvedWardObj ? resolvedWardObj.name : (reqZoneName || null)
           ]
         );
-      } catch (_) {}
+      } catch (err) {
+        console.warn('[Tasks Sync Warning]:', err.message);
+      }
 
       // Audit Log for Task Creation / Assignment
       const auditPayload = {

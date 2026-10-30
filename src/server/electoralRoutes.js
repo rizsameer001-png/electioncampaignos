@@ -89,6 +89,22 @@ export function registerElectoralRoutes(app, pool) {
     }
   };
 
+  // Ensure relational junction tables exist for Election Phase PC & AC assignments
+  pool.query(`
+    CREATE TABLE IF NOT EXISTS polling_phase_pcs (
+      phase_id VARCHAR(100) REFERENCES polling_phases(id) ON DELETE CASCADE,
+      pc_id INTEGER REFERENCES electoral_pcs(id) ON DELETE CASCADE,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (phase_id, pc_id)
+    );
+    CREATE TABLE IF NOT EXISTS polling_phase_acs (
+      phase_id VARCHAR(100) REFERENCES polling_phases(id) ON DELETE CASCADE,
+      ac_id INTEGER REFERENCES electoral_acs(id) ON DELETE CASCADE,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (phase_id, ac_id)
+    );
+  `).catch(err => console.warn('[ElectoralRoutes] Polling phase junction table init notice:', err.message));
+
   // =========================================================================
   // 1. NATIONAL & HIERARCHICAL DISCOVERY ENGINE
   // =========================================================================
@@ -1147,7 +1163,7 @@ export function registerElectoralRoutes(app, pool) {
   // Assembly Constituencies (ACs)
   app.get('/api/electoral/acs', async (req, res) => {
     try {
-      const { stateId, state, stateName, districtId, district, districtName, pcId, pc, pcName, query: searchQuery, q } = req.query;
+      const { id, acId, stateId, state, stateName, districtId, district, districtName, pcId, pcIds, pc, pcName, query: searchQuery, q } = req.query;
       const searchStr = (searchQuery || q || '').trim();
       let sql = `
         SELECT a.*, s.name as state_name, s.state_code, d.name as district_name, p.name as pc_name, p.pc_code 
@@ -1158,6 +1174,16 @@ export function registerElectoralRoutes(app, pool) {
         WHERE 1=1
       `;
       const params = [];
+      const targetAcId = id || acId;
+      if (targetAcId) {
+        if (/^\d+$/.test(String(targetAcId).trim())) {
+          params.push(parseInt(targetAcId, 10));
+          sql += ` AND a.id = $${params.length}`;
+        } else {
+          params.push(String(targetAcId).trim());
+          sql += ` AND (a.ac_code ILIKE $${params.length} OR a.id::text = $${params.length} OR a.name ILIKE $${params.length})`;
+        }
+      }
       if (stateId) {
         params.push(parseInt(stateId, 10));
         sql += ` AND a.state_id = $${params.length}`;
@@ -1178,7 +1204,15 @@ export function registerElectoralRoutes(app, pool) {
           sql += ` AND (d.name ILIKE $${params.length} OR d.district_code ILIKE $${params.length})`;
         }
       }
-      if (pcId) {
+      if (pcIds) {
+        const parsedPcIds = Array.isArray(pcIds)
+          ? pcIds.map(x => parseInt(x, 10)).filter(n => !isNaN(n))
+          : String(pcIds).split(',').map(x => parseInt(x.trim(), 10)).filter(n => !isNaN(n));
+        if (parsedPcIds.length > 0) {
+          params.push(parsedPcIds);
+          sql += ` AND a.pc_id = ANY($${params.length})`;
+        }
+      } else if (pcId) {
         params.push(parseInt(pcId, 10));
         sql += ` AND a.pc_id = $${params.length}`;
       } else if (pc || pcName) {
@@ -1198,7 +1232,16 @@ export function registerElectoralRoutes(app, pool) {
         let list = memoryStore.acs;
         if (stateId) list = list.filter(a => a.stateId === parseInt(stateId, 10));
         if (districtId) list = list.filter(a => a.districtId === parseInt(districtId, 10));
-        if (pcId) list = list.filter(a => a.pcId === parseInt(pcId, 10));
+        if (pcIds) {
+          const parsedPcIds = Array.isArray(pcIds)
+            ? pcIds.map(x => parseInt(x, 10)).filter(n => !isNaN(n))
+            : String(pcIds).split(',').map(x => parseInt(x.trim(), 10)).filter(n => !isNaN(n));
+          if (parsedPcIds.length > 0) {
+            list = list.filter(a => parsedPcIds.includes(a.pcId));
+          }
+        } else if (pcId) {
+          list = list.filter(a => a.pcId === parseInt(pcId, 10));
+        }
         if (searchStr) {
           const sLower = searchStr.toLowerCase();
           list = list.filter(a => (a.name || '').toLowerCase().includes(sLower) || (a.acCode || '').toLowerCase().includes(sLower));
@@ -1259,7 +1302,8 @@ export function registerElectoralRoutes(app, pool) {
       const { acId, ac, acName, districtId, district, districtName, municipalBodyId, query: searchQuery, q } = req.query;
       const searchStr = (searchQuery || q || '').trim();
       let sql = `
-        SELECT w.*, a.name as ac_name, a.ac_code, d.name as district_name, w.local_body_type as municipal_body_name
+        SELECT w.*, a.name as ac_name, a.ac_code, d.name as district_name, w.local_body_type as municipal_body_name,
+               COALESCE((SELECT COUNT(*) FROM electoral_booths b WHERE b.ward_id = w.id), 0)::int as booths_count
         FROM electoral_wards w 
         LEFT JOIN electoral_acs a ON w.ac_id = a.id 
         LEFT JOIN electoral_districts d ON (w.district_id = d.id OR a.district_id = d.id)
@@ -3735,6 +3779,17 @@ export function registerElectoralRoutes(app, pool) {
         }
       }
 
+      const cleanPollStart = polling_start_date !== undefined ? cleanDate(polling_start_date) : existing.rows[0].polling_start_date;
+      const cleanCounting = counting_date !== undefined ? cleanDate(counting_date) : existing.rows[0].counting_date;
+      const cleanResult = result_declaration_date !== undefined ? cleanDate(result_declaration_date) : existing.rows[0].result_declaration_date;
+
+      if (cleanPollStart && cleanCounting && cleanCounting < cleanPollStart) {
+        return res.status(400).json({ success: false, error: 'Counting date cannot be earlier than polling start date.' });
+      }
+      if (cleanCounting && cleanResult && cleanResult < cleanCounting) {
+        return res.status(400).json({ success: false, error: 'Result declaration date cannot be earlier than counting date.' });
+      }
+
       await client.query('BEGIN');
 
       await client.query(`
@@ -3754,7 +3809,7 @@ export function registerElectoralRoutes(app, pool) {
           counting_date = $13,
           result_declaration_date = $14,
           code_of_conduct_date = $15,
-          description = COALESCE($16, description),
+          description = $16,
           updated_at = CURRENT_TIMESTAMP
         WHERE id = $17
       `, [
@@ -3773,7 +3828,7 @@ export function registerElectoralRoutes(app, pool) {
         counting_date !== undefined ? cleanDate(counting_date) : existing.rows[0].counting_date,
         result_declaration_date !== undefined ? cleanDate(result_declaration_date) : existing.rows[0].result_declaration_date,
         code_of_conduct_date !== undefined ? cleanDate(code_of_conduct_date) : existing.rows[0].code_of_conduct_date,
-        description !== undefined ? (description ? description.trim() : null) : null,
+        description !== undefined ? (description && description.trim() ? description.trim() : null) : existing.rows[0].description,
         id
       ]);
 
@@ -3907,13 +3962,18 @@ export function registerElectoralRoutes(app, pool) {
 
       let pcsMap = {};
       if (allPcIds.size > 0) {
-        const pcRows = await safeQuery(`SELECT id, pc_code, name FROM electoral_pcs WHERE id = ANY($1)`, [[...allPcIds]]);
+        const pcRows = await safeQuery(`SELECT id, pc_code, pc_number, name, state_id, category, total_electors FROM electoral_pcs WHERE id = ANY($1)`, [[...allPcIds]]);
         pcRows.forEach(pc => { pcsMap[pc.id] = pc; });
       }
 
       let acsMap = {};
       if (allAcIds.size > 0) {
-        const acRows = await safeQuery(`SELECT id, ac_code, name, pc_id FROM electoral_acs WHERE id = ANY($1)`, [[...allAcIds]]);
+        const acRows = await safeQuery(`
+          SELECT a.id, a.ac_code, a.ac_number, a.name, a.pc_id, a.state_id, a.district_id, a.category, a.total_electors, p.name as pc_name, p.pc_code
+          FROM electoral_acs a
+          LEFT JOIN electoral_pcs p ON a.pc_id = p.id
+          WHERE a.id = ANY($1)
+        `, [[...allAcIds]]);
         acRows.forEach(ac => { acsMap[ac.id] = ac; });
       }
 
@@ -3943,7 +4003,10 @@ export function registerElectoralRoutes(app, pool) {
         SELECT 
           p.*,
           e.title as election_title,
-          s.name as state_name
+          e.election_year as election_year,
+          e.election_type_id as election_type_id,
+          s.name as state_name,
+          s.state_code as state_code
         FROM polling_phases p
         LEFT JOIN elections e ON p.election_id = e.id
         LEFT JOIN electoral_states s ON p.state_id = s.id
@@ -3952,7 +4015,51 @@ export function registerElectoralRoutes(app, pool) {
       if (rows.length === 0) {
         return res.status(404).json({ success: false, error: `Phase with ID "${id}" not found.` });
       }
-      res.json({ success: true, data: rows[0] });
+
+      const r = rows[0];
+      let pcIds = Array.isArray(r.assigned_pcs) ? r.assigned_pcs.map(Number).filter(n => !isNaN(n)) : [];
+      let acIds = Array.isArray(r.assigned_acs) ? r.assigned_acs.map(Number).filter(n => !isNaN(n)) : [];
+
+      // Fallback to relational junction tables if JSONB is empty
+      if (pcIds.length === 0) {
+        const jPcs = await safeQuery('SELECT pc_id FROM polling_phase_pcs WHERE phase_id = $1', [id]).catch(() => []);
+        pcIds = jPcs.map(j => j.pc_id);
+      }
+      if (acIds.length === 0) {
+        const jAcs = await safeQuery('SELECT ac_id FROM polling_phase_acs WHERE phase_id = $1', [id]).catch(() => []);
+        acIds = jAcs.map(j => j.ac_id);
+      }
+
+      let pcsMap = {};
+      if (pcIds.length > 0) {
+        const pcRows = await safeQuery(`SELECT id, pc_code, pc_number, name, state_id, category, total_electors FROM electoral_pcs WHERE id = ANY($1)`, [pcIds]);
+        pcRows.forEach(pc => { pcsMap[pc.id] = pc; });
+      }
+
+      let acsMap = {};
+      if (acIds.length > 0) {
+        const acRows = await safeQuery(`
+          SELECT a.id, a.ac_code, a.ac_number, a.name, a.pc_id, a.state_id, a.district_id, a.category, a.total_electors, p.name as pc_name, p.pc_code
+          FROM electoral_acs a
+          LEFT JOIN electoral_pcs p ON a.pc_id = p.id
+          WHERE a.id = ANY($1)
+        `, [acIds]);
+        acRows.forEach(ac => { acsMap[ac.id] = ac; });
+      }
+
+      const pcsResolved = pcIds.map(pid => pcsMap[pid] || { id: pid, name: `Unmapped PC #${pid} (Not in Hub)`, is_unmapped: true });
+      const acsResolved = acIds.map(aid => acsMap[aid] || { id: aid, name: `Unmapped AC #${aid} (Not in Hub)`, is_unmapped: true });
+
+      res.json({
+        success: true,
+        data: {
+          ...r,
+          assigned_pcs: pcIds,
+          assigned_acs: acIds,
+          assigned_pcs_resolved: pcsResolved,
+          assigned_acs_resolved: acsResolved
+        }
+      });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
@@ -4037,35 +4144,59 @@ export function registerElectoralRoutes(app, pool) {
         return res.status(400).json({ success: false, error: 'Counting date cannot be before poll date.' });
       }
 
-      // Validate assigned PCs against Universal Electoral Data Hub
-      const cleanPcs = Array.isArray(assigned_pcs) ? assigned_pcs.map(Number).filter(n => !isNaN(n)) : [];
+      // Validate assigned PCs against Universal Electoral Data Hub (distinct integer array)
+      const cleanPcs = Array.isArray(assigned_pcs)
+        ? [...new Set(assigned_pcs.map(Number).filter(n => !isNaN(n) && n > 0))]
+        : [];
+
       if (cleanPcs.length > 0) {
-        const checkPcs = await client.query('SELECT id, state_id FROM electoral_pcs WHERE id = ANY($1)', [cleanPcs]);
+        const checkPcs = await client.query('SELECT id, state_id, name, pc_code FROM electoral_pcs WHERE id = ANY($1)', [cleanPcs]);
         if (checkPcs.rows.length !== cleanPcs.length) {
-          return res.status(400).json({ success: false, error: 'One or more assigned PC IDs do not exist in Electoral Data Hub.' });
+          return res.status(400).json({ success: false, error: 'One or more assigned PC IDs do not exist in Universal Electoral Data Hub.' });
         }
         if (effectiveStateId) {
           const invalidPc = checkPcs.rows.find(p => p.state_id !== effectiveStateId);
           if (invalidPc) {
-            return res.status(400).json({ success: false, error: `PC ID ${invalidPc.id} does not belong to the selected State (ID: ${effectiveStateId}). Cross-geography assignment is prohibited.` });
+            return res.status(400).json({ success: false, error: `PC "${invalidPc.name}" (${invalidPc.pc_code}) does not belong to the selected State (ID: ${effectiveStateId}). Cross-geography assignment is prohibited.` });
           }
         }
       }
 
-      // Validate assigned ACs against Universal Electoral Data Hub
-      const cleanAcs = Array.isArray(assigned_acs) ? assigned_acs.map(Number).filter(n => !isNaN(n)) : [];
+      // Validate assigned ACs against Universal Electoral Data Hub (distinct integer array)
+      const cleanAcs = Array.isArray(assigned_acs)
+        ? [...new Set(assigned_acs.map(Number).filter(n => !isNaN(n) && n > 0))]
+        : [];
+
       if (cleanAcs.length > 0) {
-        const checkAcs = await client.query('SELECT id, state_id FROM electoral_acs WHERE id = ANY($1)', [cleanAcs]);
+        const checkAcs = await client.query('SELECT id, state_id, pc_id, name, ac_code FROM electoral_acs WHERE id = ANY($1)', [cleanAcs]);
         if (checkAcs.rows.length !== cleanAcs.length) {
-          return res.status(400).json({ success: false, error: 'One or more assigned AC IDs do not exist in Electoral Data Hub.' });
+          return res.status(400).json({ success: false, error: 'One or more assigned AC IDs do not exist in Universal Electoral Data Hub.' });
         }
         if (effectiveStateId) {
           const invalidAc = checkAcs.rows.find(a => a.state_id !== effectiveStateId);
           if (invalidAc) {
-            return res.status(400).json({ success: false, error: `AC ID ${invalidAc.id} does not belong to the selected State (ID: ${effectiveStateId}). Cross-geography assignment is prohibited.` });
+            return res.status(400).json({ success: false, error: `AC "${invalidAc.name}" (${invalidAc.ac_code}) does not belong to the selected State (ID: ${effectiveStateId}). Cross-geography assignment is prohibited.` });
+          }
+        }
+
+        // Canonical Parent-Child Relationship Enforcement:
+        // Every assigned AC must belong to one of the assigned PCs (if PCs are selected for the phase)
+        if (cleanPcs.length > 0) {
+          for (const ac of checkAcs.rows) {
+            if (!ac.pc_id || !cleanPcs.includes(ac.pc_id)) {
+              return res.status(400).json({
+                success: false,
+                error: `Assembly Constituency "${ac.name}" (${ac.ac_code}) belongs to Parliamentary Constituency ID ${ac.pc_id || 'null'}, which is not among the selected PCs for this phase. Canonical parent-child hierarchy must be maintained.`
+              });
+            }
           }
         }
       }
+
+      // Automatic total_constituencies calculation: strictly distinct count of assigned ACs
+      const calculatedTotalConstituencies = cleanAcs.length > 0
+        ? cleanAcs.length
+        : (cleanPcs.length > 0 ? cleanPcs.length : (parseInt(total_constituencies, 10) || 0));
 
       let nextPhaseNumber = phase_number ? parseInt(phase_number, 10) : 1;
       if (!phase_number) {
@@ -4089,6 +4220,7 @@ export function registerElectoralRoutes(app, pool) {
 
       await client.query('BEGIN');
 
+      // Insert primary phase master record
       await client.query(`
         INSERT INTO polling_phases (
           id, election_id, phase_number, phase_name, state_id,
@@ -4110,12 +4242,23 @@ export function registerElectoralRoutes(app, pool) {
         cleanWithdrawal,
         cleanPoll,
         cleanCounting,
-        total_constituencies && !isNaN(parseInt(total_constituencies, 10)) ? parseInt(total_constituencies, 10) : (cleanAcs.length || cleanPcs.length || 0),
+        calculatedTotalConstituencies,
         status || 'Scheduled',
         JSON.stringify(cleanPcs),
         JSON.stringify(cleanAcs),
         description ? description.trim() : null
       ]);
+
+      // Synchronize relational junction tables within the same transaction
+      await client.query('DELETE FROM polling_phase_pcs WHERE phase_id = $1', [generatedId]);
+      for (const pcId of cleanPcs) {
+        await client.query('INSERT INTO polling_phase_pcs (phase_id, pc_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [generatedId, pcId]);
+      }
+
+      await client.query('DELETE FROM polling_phase_acs WHERE phase_id = $1', [generatedId]);
+      for (const acId of cleanAcs) {
+        await client.query('INSERT INTO polling_phase_acs (phase_id, ac_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [generatedId, acId]);
+      }
 
       await client.query('COMMIT');
 
@@ -4124,12 +4267,35 @@ export function registerElectoralRoutes(app, pool) {
         SELECT 
           p.*,
           e.title as election_title,
-          s.name as state_name
+          e.election_year as election_year,
+          e.election_type_id as election_type_id,
+          s.name as state_name,
+          s.state_code as state_code
         FROM polling_phases p
         LEFT JOIN elections e ON p.election_id = e.id
         LEFT JOIN electoral_states s ON p.state_id = s.id
         WHERE p.id = $1
       `, [generatedId]);
+
+      // Resolve assigned PCs and ACs for full response
+      let pcsMap = {};
+      if (cleanPcs.length > 0) {
+        const pcRows = await pool.query('SELECT id, pc_code, pc_number, name, state_id, category, total_electors FROM electoral_pcs WHERE id = ANY($1)', [cleanPcs]);
+        pcRows.rows.forEach(pc => { pcsMap[pc.id] = pc; });
+      }
+      let acsMap = {};
+      if (cleanAcs.length > 0) {
+        const acRows = await pool.query(`
+          SELECT a.id, a.ac_code, a.ac_number, a.name, a.pc_id, a.state_id, a.district_id, a.category, a.total_electors, p.name as pc_name, p.pc_code
+          FROM electoral_acs a
+          LEFT JOIN electoral_pcs p ON a.pc_id = p.id
+          WHERE a.id = ANY($1)
+        `, [cleanAcs]);
+        acRows.rows.forEach(ac => { acsMap[ac.id] = ac; });
+      }
+
+      const pcsResolved = cleanPcs.map(pid => pcsMap[pid] || { id: pid, name: `Unmapped PC #${pid} (Not in Hub)`, is_unmapped: true });
+      const acsResolved = cleanAcs.map(aid => acsMap[aid] || { id: aid, name: `Unmapped AC #${aid} (Not in Hub)`, is_unmapped: true });
 
       await logElectoralAudit({
         userId: req.user?.id,
@@ -4138,10 +4304,19 @@ export function registerElectoralRoutes(app, pool) {
         action: 'CREATE_POLLING_PHASE',
         resource: `polling_phases/${generatedId}`,
         outcome: 'SUCCESS',
-        details: { phaseId: generatedId, phaseName: phase_name, electionId: election_id }
+        details: { phaseId: generatedId, phaseName: phase_name, electionId: election_id, totalConstituencies: calculatedTotalConstituencies, pcsCount: cleanPcs.length, acsCount: cleanAcs.length }
       });
 
-      res.status(201).json({ success: true, data: reRead.rows[0] });
+      res.status(201).json({
+        success: true,
+        data: {
+          ...reRead.rows[0],
+          assigned_pcs: cleanPcs,
+          assigned_acs: cleanAcs,
+          assigned_pcs_resolved: pcsResolved,
+          assigned_acs_resolved: acsResolved
+        }
+      });
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
       res.status(500).json({ success: false, error: err.message });
@@ -4150,7 +4325,7 @@ export function registerElectoralRoutes(app, pool) {
     }
   });
 
-  // PUT update Polling Phase
+  // PUT update Polling Phase (Server validated against Universal Electoral Data Hub, dual relational + JSONB persistence)
   app.put('/api/electoral/phases/:id', requireAuth, async (req, res) => {
     const client = await pool.connect();
     try {
@@ -4162,6 +4337,7 @@ export function registerElectoralRoutes(app, pool) {
       const {
         phase_name,
         phase_number,
+        state_id,
         notification_date,
         nomination_last_date,
         scrutiny_date,
@@ -4183,6 +4359,81 @@ export function registerElectoralRoutes(app, pool) {
 
       const cleanDate = (d) => (d && typeof d === 'string' && d.trim() ? d.trim() : null);
 
+      const effectiveStateId = state_id && !isNaN(parseInt(state_id, 10))
+        ? parseInt(state_id, 10)
+        : prev.state_id;
+
+      if (effectiveStateId) {
+        const stateCheck = await client.query('SELECT id FROM electoral_states WHERE id = $1', [effectiveStateId]);
+        if (stateCheck.rows.length === 0) {
+          return res.status(400).json({ success: false, error: `Invalid state_id "${effectiveStateId}". Must exist in Universal Electoral Data Hub.` });
+        }
+      }
+
+      // Validate assigned PCs against Universal Electoral Data Hub
+      let cleanPcs = prev.assigned_pcs || [];
+      if (assigned_pcs !== undefined) {
+        cleanPcs = Array.isArray(assigned_pcs)
+          ? [...new Set(assigned_pcs.map(Number).filter(n => !isNaN(n) && n > 0))]
+          : [];
+      }
+
+      if (cleanPcs.length > 0) {
+        const checkPcs = await client.query('SELECT id, state_id, name, pc_code FROM electoral_pcs WHERE id = ANY($1)', [cleanPcs]);
+        if (checkPcs.rows.length !== cleanPcs.length) {
+          return res.status(400).json({ success: false, error: 'One or more assigned PC IDs do not exist in Universal Electoral Data Hub.' });
+        }
+        if (effectiveStateId) {
+          const invalidPc = checkPcs.rows.find(p => p.state_id !== effectiveStateId);
+          if (invalidPc) {
+            return res.status(400).json({ success: false, error: `PC "${invalidPc.name}" (${invalidPc.pc_code}) does not belong to the selected State (ID: ${effectiveStateId}). Cross-geography assignment is prohibited.` });
+          }
+        }
+      }
+
+      // Validate assigned ACs against Universal Electoral Data Hub
+      let cleanAcs = prev.assigned_acs || [];
+      if (assigned_acs !== undefined) {
+        cleanAcs = Array.isArray(assigned_acs)
+          ? [...new Set(assigned_acs.map(Number).filter(n => !isNaN(n) && n > 0))]
+          : [];
+      }
+
+      if (cleanAcs.length > 0) {
+        const checkAcs = await client.query('SELECT id, state_id, pc_id, name, ac_code FROM electoral_acs WHERE id = ANY($1)', [cleanAcs]);
+        if (checkAcs.rows.length !== cleanAcs.length) {
+          return res.status(400).json({ success: false, error: 'One or more assigned AC IDs do not exist in Universal Electoral Data Hub.' });
+        }
+        if (effectiveStateId) {
+          const invalidAc = checkAcs.rows.find(a => a.state_id !== effectiveStateId);
+          if (invalidAc) {
+            return res.status(400).json({ success: false, error: `AC "${invalidAc.name}" (${invalidAc.ac_code}) does not belong to the selected State (ID: ${effectiveStateId}). Cross-geography assignment is prohibited.` });
+          }
+        }
+
+        // Canonical Parent-Child Relationship Enforcement:
+        if (cleanPcs.length > 0) {
+          for (const ac of checkAcs.rows) {
+            if (!ac.pc_id || !cleanPcs.includes(ac.pc_id)) {
+              return res.status(400).json({
+                success: false,
+                error: `Assembly Constituency "${ac.name}" (${ac.ac_code}) belongs to Parliamentary Constituency ID ${ac.pc_id || 'null'}, which is not among the selected PCs for this phase. Canonical parent-child hierarchy must be maintained.`
+              });
+            }
+          }
+        }
+      }
+
+      // Automatic total_constituencies calculation: strictly distinct count of assigned ACs
+      let calculatedTotalConstituencies = prev.total_constituencies;
+      if (assigned_acs !== undefined) {
+        calculatedTotalConstituencies = cleanAcs.length > 0
+          ? cleanAcs.length
+          : (cleanPcs.length > 0 ? cleanPcs.length : 0);
+      } else if (total_constituencies !== undefined && !isNaN(parseInt(total_constituencies, 10))) {
+        calculatedTotalConstituencies = parseInt(total_constituencies, 10);
+      }
+
       await client.query('BEGIN');
 
       await client.query(`
@@ -4194,14 +4445,15 @@ export function registerElectoralRoutes(app, pool) {
           withdrawal_last_date = $5,
           poll_date = COALESCE($6, poll_date),
           counting_date = $7,
-          total_constituencies = COALESCE($8, total_constituencies),
+          total_constituencies = $8,
           status = COALESCE($9, status),
-          assigned_pcs = COALESCE($10, assigned_pcs),
-          assigned_acs = COALESCE($11, assigned_acs),
+          assigned_pcs = $10,
+          assigned_acs = $11,
           description = COALESCE($12, description),
           phase_number = COALESCE($13, phase_number),
+          state_id = COALESCE($14, state_id),
           updated_at = CURRENT_TIMESTAMP
-        WHERE id = $14
+        WHERE id = $15
       `, [
         phase_name ? phase_name.trim() : null,
         notification_date !== undefined ? cleanDate(notification_date) : prev.notification_date,
@@ -4210,25 +4462,63 @@ export function registerElectoralRoutes(app, pool) {
         withdrawal_last_date !== undefined ? cleanDate(withdrawal_last_date) : prev.withdrawal_last_date,
         poll_date ? cleanDate(poll_date) : null,
         counting_date !== undefined ? cleanDate(counting_date) : prev.counting_date,
-        total_constituencies !== undefined && !isNaN(parseInt(total_constituencies, 10)) ? parseInt(total_constituencies, 10) : null,
+        calculatedTotalConstituencies,
         status || null,
-        assigned_pcs !== undefined ? JSON.stringify(Array.isArray(assigned_pcs) ? assigned_pcs.map(Number).filter(n => !isNaN(n)) : []) : null,
-        assigned_acs !== undefined ? JSON.stringify(Array.isArray(assigned_acs) ? assigned_acs.map(Number).filter(n => !isNaN(n)) : []) : null,
+        JSON.stringify(cleanPcs),
+        JSON.stringify(cleanAcs),
         description !== undefined ? (description ? description.trim() : null) : null,
         phase_number && !isNaN(parseInt(phase_number, 10)) ? parseInt(phase_number, 10) : null,
+        effectiveStateId,
         id
       ]);
+
+      // Synchronize relational junction tables within the transaction
+      await client.query('DELETE FROM polling_phase_pcs WHERE phase_id = $1', [id]);
+      for (const pcId of cleanPcs) {
+        await client.query('INSERT INTO polling_phase_pcs (phase_id, pc_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [id, pcId]);
+      }
+
+      await client.query('DELETE FROM polling_phase_acs WHERE phase_id = $1', [id]);
+      for (const acId of cleanAcs) {
+        await client.query('INSERT INTO polling_phase_acs (phase_id, ac_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [id, acId]);
+      }
 
       await client.query('COMMIT');
 
       // Re-read row after commit
       const reRead = await pool.query(`
-        SELECT p.*, e.title as election_title, s.name as state_name
+        SELECT 
+          p.*,
+          e.title as election_title,
+          e.election_year as election_year,
+          e.election_type_id as election_type_id,
+          s.name as state_name,
+          s.state_code as state_code
         FROM polling_phases p
         LEFT JOIN elections e ON p.election_id = e.id
         LEFT JOIN electoral_states s ON p.state_id = s.id
         WHERE p.id = $1
       `, [id]);
+
+      // Resolve assigned PCs and ACs for full response
+      let pcsMap = {};
+      if (cleanPcs.length > 0) {
+        const pcRows = await pool.query('SELECT id, pc_code, pc_number, name, state_id, category, total_electors FROM electoral_pcs WHERE id = ANY($1)', [cleanPcs]);
+        pcRows.rows.forEach(pc => { pcsMap[pc.id] = pc; });
+      }
+      let acsMap = {};
+      if (cleanAcs.length > 0) {
+        const acRows = await pool.query(`
+          SELECT a.id, a.ac_code, a.ac_number, a.name, a.pc_id, a.state_id, a.district_id, a.category, a.total_electors, p.name as pc_name, p.pc_code
+          FROM electoral_acs a
+          LEFT JOIN electoral_pcs p ON a.pc_id = p.id
+          WHERE a.id = ANY($1)
+        `, [cleanAcs]);
+        acRows.rows.forEach(ac => { acsMap[ac.id] = ac; });
+      }
+
+      const pcsResolved = cleanPcs.map(pid => pcsMap[pid] || { id: pid, name: `Unmapped PC #${pid} (Not in Hub)`, is_unmapped: true });
+      const acsResolved = cleanAcs.map(aid => acsMap[aid] || { id: aid, name: `Unmapped AC #${aid} (Not in Hub)`, is_unmapped: true });
 
       await logElectoralAudit({
         userId: req.user?.id,
@@ -4237,10 +4527,19 @@ export function registerElectoralRoutes(app, pool) {
         action: 'UPDATE_POLLING_PHASE',
         resource: `polling_phases/${id}`,
         outcome: 'SUCCESS',
-        details: { phaseId: id }
+        details: { phaseId: id, totalConstituencies: calculatedTotalConstituencies, pcsCount: cleanPcs.length, acsCount: cleanAcs.length }
       });
 
-      res.json({ success: true, data: reRead.rows[0] });
+      res.json({
+        success: true,
+        data: {
+          ...reRead.rows[0],
+          assigned_pcs: cleanPcs,
+          assigned_acs: cleanAcs,
+          assigned_pcs_resolved: pcsResolved,
+          assigned_acs_resolved: acsResolved
+        }
+      });
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
       res.status(500).json({ success: false, error: err.message });

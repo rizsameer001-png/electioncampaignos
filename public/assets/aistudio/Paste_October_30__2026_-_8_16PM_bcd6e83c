@@ -1,0 +1,547 @@
+# SMART PROMPT: Expand Candidate Operational User Manual — Field Operations, Geospatial Intelligence & Strategy/AI Operations
+
+**Product:** Voterise — AI Election Campaign OS  
+**Target:** Candidate Operational User Manual  
+**Objective:** Add comprehensive, step-by-step operational documentation for all menu items listed below, including each menu's purpose, functionality, working procedure, permissions, expected results, and realistic sample examples.
+
+## 1. Mandatory Execution Rules
+
+Before editing anything, conduct a **read-only forensic audit** of the existing application and manual.
+
+Inspect the actual implementation, including relevant:
+
+- Candidate dashboard and navigation components.
+- Menu definitions, routes, tabs, buttons, modals, forms, and action handlers.
+- API endpoints, service functions, and backend routes.
+- PostgreSQL/Neon tables, migrations, and data relationships where relevant.
+- Existing Candidate Operational User Manual in `MIGRATION_AND_USER_MANUAL.md`.
+- Canonical in-app manual content managed by `src/server/userManualRoutes.js` and `user_manual_sections`.
+- Existing manual synchronization, default-reset, and PDF-generation mechanisms.
+
+Identify the exact implementation of each requested menu item before documenting it.
+
+**Do not invent functionality.** If a menu is missing, disabled, incomplete, or only partially implemented, explicitly document its verified status. Do not describe a proposed feature as operational.
+
+Additional rules:
+
+1. Preserve existing manual content and all verified workflows.
+2. Make only targeted changes required for this request.
+3. Do not redesign the UI, modify unrelated components, or change authorization rules.
+4. Do not create fake voters, fabricated GPS coordinates, synthetic turnout statistics, fake donations, or dummy operational records in the database.
+5. Use sample examples only as clearly labelled instructional scenarios, not as real application records.
+6. Use the actual database and API as the source of truth.
+7. Respect existing candidate, campaign, constituency, and role-level access restrictions.
+8. Do not expose sensitive voter information, credentials, secrets, or precise personal location data in manual examples.
+9. Do not claim a build, database synchronization, security test, or PDF validation succeeded unless it was actually executed and verified.
+
+---
+
+# 2. Add These Three Categories to the Candidate Operational User Manual
+
+## CATEGORY A — Field Operations & Voters (5 Menu Items)
+
+### A1. Preview Public Site
+
+Document:
+
+- **Purpose:** Explain how a Candidate previews the public-facing campaign website or public candidate profile.
+- **Menu description:** What the menu displays and which public-facing content it controls or previews.
+- **Available functionality:** Verify the actual preview controls, links, profile information, campaign content, and publication status.
+- **Step-by-step workflow:**
+  1. Open the Candidate dashboard.
+  2. Locate and open **Preview Public Site**.
+  3. Explain the actual preview interface.
+  4. Show how to inspect the displayed candidate information and campaign content.
+  5. Explain how to identify missing or outdated content.
+  6. Explain the verified procedure for returning to the dashboard and correcting content, if supported.
+  7. Explain how to verify the public-facing result.
+- **Sample example:** A candidate checks whether their published profile, party affiliation, constituency information, campaign message, and contact details display correctly.
+- **Expected result:** Explain what the user should see after a successful preview.
+- **Troubleshooting:** Explain verified reasons why content might be missing, outdated, unpublished, or inaccessible.
+
+Clearly distinguish previewing the site from publishing or editing it. Do not claim that the preview screen can publish changes unless the code confirms it.
+
+### A2. Action & Task Assignments
+
+Document:
+
+- Purpose of task creation, assignment, delegation, tracking, and review.
+- Available task fields, statuses, priorities, due dates, assignees, and other controls verified in the code.
+- How the Candidate creates a task.
+- How to assign a task to an authorized Campaign Manager or other permitted user.
+- How to specify the task description, deadline, priority, and expected completion evidence when those fields are supported.
+- How to track task progress.
+- How to review submitted work and approve, reject, or request corrections where supported.
+- How to identify overdue, pending, completed, or blocked tasks using actual status definitions.
+- How to resolve common assignment and permission errors.
+
+**Sample instructional scenario:**
+
+A Candidate assigns an authorized Campaign Manager a task to verify the availability of campaign materials at selected polling locations by a specified deadline. The manager reports progress and submits the available completion evidence. The Candidate reviews the result.
+
+Explain every step using the actual interface and supported workflow. Do not create this task in the live database.
+
+### A3. Voter Database & Tags
+
+Document:
+
+- Purpose of the voter database and voter-tagging features.
+- How authorized users access voter records.
+- Available voter search, filtering, sorting, tags, and record-detail features.
+- How to apply, update, or remove a tag if the implementation supports these actions.
+- How tags affect the user's workflow, reporting, or task organization, based on verified code.
+- How to use permitted import, export, and record-management functions, if available.
+- How to recognize incomplete or unavailable voter records.
+- How to handle duplicates and data-quality problems using supported tools.
+- How candidate and constituency scoping is enforced.
+- Privacy and security precautions when viewing, exporting, or sharing voter information.
+
+**Sample instructional scenario:**
+
+An authorized user filters voter records by a supported geographic field and applies an approved administrative tag for record verification. The user then checks whether the tag is displayed correctly.
+
+Use only tags and filtering options confirmed in the application. Clearly label the scenario as illustrative; do not create voter records or imply that a tag indicates political preference unless the application explicitly supports and lawfully permits that use.
+
+Never display real EPIC numbers, personal phone numbers, or other sensitive voter details in the manual.
+
+### A4. Electoral Roadmap & Timeline
+
+Document:
+
+- Purpose of the electoral roadmap and campaign timeline.
+- How to open and interpret roadmap milestones.
+- Available election, phase, constituency, milestone, deadline, and status fields.
+- How to distinguish configured milestones from officially verified election dates.
+- How to review upcoming, completed, delayed, or pending milestones using actual status definitions.
+- How to inspect a milestone and identify its associated deadline or task.
+- How to create, edit, or update milestones only if the current role and interface support those operations.
+- How to identify missing dates, invalid date sequences, and phase-to-constituency mismatches.
+- How to use the roadmap for campaign planning without presenting unverified dates as official Election Commission of India announcements.
+
+**Sample instructional scenario:**
+
+A Candidate opens an election roadmap, reviews an upcoming nomination-related milestone, checks its configured date and status, and verifies that associated preparation tasks have appropriate deadlines.
+
+Use a fictional instructional milestone if necessary and label it clearly as an example. Do not invent official election dates or imply that a sample schedule is an official ECI schedule.
+
+### A5. Volunteer Directory
+
+Document:
+
+- Purpose of the Volunteer Directory.
+- How to access the directory and inspect authorized volunteer profiles.
+- Available search, filters, role, assignment, status, and contact features.
+- How to identify a volunteer's authorized reporting relationship and campaign assignment.
+- How to assign or manage volunteers only where the interface and permissions allow it.
+- How to identify unassigned, unavailable, or inactive volunteers if those statuses exist.
+- How to coordinate volunteer assignments with task-management workflows.
+- How to protect volunteer contact information.
+- How to troubleshoot missing records or unauthorized access.
+
+**Sample instructional scenario:**
+
+A Candidate reviews the authorized volunteer directory, filters volunteers using an available status or assignment field, and identifies the appropriate authorized workflow for assigning a volunteer to an approved operational task.
+
+Do not expose real volunteer phone numbers or create synthetic volunteer records.
+
+---
+
+## CATEGORY B — Geospatial & Field Intelligence (4 Menu Items)
+
+### B1. Booth Map & GIS
+
+Document:
+
+- Purpose of booth mapping and geographic information system functionality.
+- How to open the map and understand its available layers, symbols, filters, and controls.
+- How polling booths or other geographic features are sourced from the actual database.
+- How to filter or locate a booth using supported geographic fields.
+- How to inspect available booth details.
+- How to interpret displayed boundaries, markers, counts, and status indicators.
+- How to distinguish actual geographic data from unavailable or incomplete data.
+- How to handle missing coordinates, invalid geometry, or missing booth records.
+- How to verify that map data corresponds to the selected election and authorized constituency.
+
+**Sample instructional scenario:**
+
+A Candidate opens the booth map, selects an available authorized constituency, filters the displayed booths using a supported field, and opens a booth marker to inspect its available details.
+
+Do not fabricate booth coordinates, polling locations, booth boundaries, or voter counts.
+
+### B2. Volunteer GPS Live
+
+Document:
+
+- Purpose and actual behavior of live volunteer GPS functionality.
+- How authorized users access the GPS view.
+- Which location information is displayed and under what conditions.
+- Required device permissions, location-sharing consent, or configuration, if implemented.
+- How to identify a current location update versus an old or unavailable location.
+- How to interpret timestamps, location status, and refresh behavior where supported.
+- How to troubleshoot unavailable GPS data, device permission errors, network failures, or stale updates.
+- Which roles can view location information and how those permissions are enforced.
+- Privacy protections, retention behavior, and other location-data controls that can be verified from the code or configuration.
+
+**Sample instructional scenario:**
+
+An authorized Candidate opens the GPS view to check the status of a volunteer who has enabled the application's supported location-sharing feature and has permission to share that information.
+
+Explain that location may be unavailable when permission is denied, the device is offline, sharing is disabled, or no recent update exists. Do not invent a live location or claim tracking is active when it is not.
+
+### B3. Turnout Forecast & Canvassing Forecast
+
+Document:
+
+- Purpose of the turnout forecast and canvassing forecast.
+- Whether the implementation uses a statistical model, rules, historical records, user-entered data, or another verified method.
+- Required input data and the source of those inputs.
+- How to open and interpret forecast summaries, charts, percentages, categories, and time periods actually displayed.
+- How to interpret missing or insufficient data.
+- How to identify the difference between observed data, estimated values, and forecasts.
+- How to refresh or recalculate a forecast only if supported.
+- How to avoid interpreting an estimate as a guaranteed outcome.
+- Any limitations and assumptions discoverable in the implementation.
+
+**Sample instructional scenario:**
+
+A Candidate reviews a forecast generated from the data actually available to the application, checks its coverage and reporting period, and identifies areas where additional verified operational data may be needed.
+
+If no real forecast model or valid input data exists, document the feature's actual status and available empty state. Do not generate or insert fabricated turnout numbers.
+
+### B4. Electoral District Heatmap (D3)
+
+Document:
+
+- Purpose of the Electoral District Heatmap.
+- The actual role of D3 or any other visualization library in the implementation.
+- Which geographic units are visualized: district, constituency, ward, booth, or another level.
+- Which underlying metric drives the heatmap.
+- How to select available filters or geographic levels.
+- How to interpret the actual legend, scale, colors, tooltips, and values.
+- How to distinguish missing data from a genuine low or high value.
+- How to identify the source and date of the underlying metric.
+- How to troubleshoot blank maps, missing boundaries, invalid geographic identifiers, or unavailable metrics.
+
+**Sample instructional scenario:**
+
+A Candidate opens the heatmap, selects a supported geographic level, reviews the displayed metric and legend, and opens an available geographic unit to inspect its data.
+
+Do not describe a heatmap as a voter-preference map, political-support map, or predictive electoral model unless that functionality is explicitly implemented, authorized, and documented.
+
+---
+
+## CATEGORY C — Strategy & AI Operations (5 Menu Items)
+
+### C1. AI Campaign Planner
+
+Document:
+
+- Purpose of the AI Campaign Planner.
+- How the user opens the planner and enters supported inputs.
+- Available planning options, goals, date ranges, geographic scope, and constraints verified in the code.
+- What data the planner uses and whether it calls an AI model, backend service, or predefined logic.
+- How to generate, review, revise, save, or export a plan where those actions are supported.
+- How to distinguish AI-generated recommendations from verified facts and existing campaign records.
+- How to check a recommendation before acting on it.
+- Any supported integration with tasks, roadmaps, teams, or other modules.
+- How to handle generation errors, empty responses, or missing inputs.
+
+**Sample instructional scenario:**
+
+A Candidate uses supported planner inputs to request a campaign preparation plan for an authorized constituency and date range, reviews the generated suggestions, and manually verifies deadlines and operational feasibility before acting on them.
+
+Clearly label any illustrative prompt or response as an example. Do not fabricate a successful AI result or claim an integration exists without evidence.
+
+### C2. Readiness Score Engine
+
+Document:
+
+- Purpose of the Readiness Score Engine.
+- Whether a readiness score is calculated and what the score measures.
+- Actual inputs, criteria, weights, formulas, thresholds, and update triggers, if implemented and discoverable.
+- How to open and interpret the score, component indicators, warnings, and missing prerequisites.
+- How to distinguish measured inputs from calculated indicators.
+- How to identify incomplete data and understand its effect on the displayed score.
+- How to resolve warnings using supported application workflows.
+- How to determine when a score was last calculated, if timestamps are available.
+- Limitations: a readiness score is not a guaranteed prediction of election results.
+
+**Sample instructional scenario:**
+
+A Candidate reviews the available readiness indicators, finds that a configured operational prerequisite is incomplete, follows the corresponding supported workflow, and then checks whether the displayed score or indicator updates.
+
+If the calculation formula is not available in the source code, explicitly state that the formula could not be verified. Do not invent weights, thresholds, scores, or calculation methods.
+
+### C3. AI Tools Hub (AIH)
+
+Document:
+
+- Purpose of the AI Tools Hub.
+- The actual tools or AI capabilities listed in the current interface.
+- How to select an available tool and enter its supported inputs.
+- How to review the result, retry, copy, save, or export it if those controls exist.
+- Whether each tool uses a live AI service, a backend workflow, or another implementation.
+- Supported input formats, output formats, and relevant limits.
+- How to handle missing credentials, service outages, timeouts, invalid input, and unavailable AI tools.
+- Data privacy and safe handling of campaign or personal information.
+- How to verify AI-generated material before using it operationally.
+
+**Sample instructional scenario:**
+
+A Candidate opens the AI Tools Hub, selects a tool that is actually available, supplies a non-sensitive illustrative input, reviews the generated output, and verifies it before using it.
+
+Do not invent tools, provider integrations, model capabilities, or successful responses.
+
+### C4. Campaign Financials (Recharts)
+
+Document:
+
+- Purpose of the Campaign Financials menu.
+- Actual financial summaries, totals, tables, and charts displayed.
+- The role of Recharts in visualizing financial information, if confirmed in the code.
+- Available financial categories, reporting periods, filters, and chart interactions.
+- How the underlying financial data is retrieved and scoped.
+- How to interpret the actual chart axes, labels, legends, and totals.
+- How to identify missing data, loading failures, or discrepancies.
+- How to navigate to the underlying financial records when supported.
+- How to distinguish actual recorded transactions from budgets, estimates, and projections.
+- Applicable role permissions and candidate-level financial isolation.
+- How to use available reporting or export features without bypassing authorization controls.
+
+**Sample instructional scenario:**
+
+A Candidate opens Campaign Financials, selects an available reporting period, compares the displayed recorded expenditure categories, and inspects the corresponding authorized records where the interface supports it.
+
+Financial integrity requirements:
+
+- Use real financial records only for actual application operations.
+- Do not create mock donations, fabricated expenses, or synthetic financial balances.
+- Never claim a chart total is accurate unless its underlying query and aggregation have been verified.
+- Campaign Managers and Volunteers must not gain access to restricted financial data through the manual, frontend, API, exports, or direct requests.
+
+### C5. Fundraising & Budget Progress
+
+Document:
+
+- Purpose of fundraising progress and budget monitoring.
+- Actual fundraising targets, received funds, recorded donations, budget allocations, expenditures, balances, or progress indicators displayed by the application.
+- How those figures are calculated and retrieved, if verified.
+- How to select a supported campaign or reporting period.
+- How to interpret actual progress indicators and budget comparisons.
+- How to distinguish a target from money received or a proposed amount from a completed transaction.
+- How to inspect supporting records where supported.
+- How to identify missing transactions, pending payments, failed transactions, or discrepancies using actual statuses.
+- How to review budget utilization and remaining balances without assuming that unrecorded amounts are zero.
+- Available reporting and export workflows.
+- Relevant permissions and candidate-level financial isolation.
+
+**Sample instructional scenario:**
+
+A Candidate reviews the configured fundraising target and the actual recorded fundraising progress, checks the supporting transaction statuses, and compares recorded expenditure against the applicable budget.
+
+Do not insert mock donations or assume that a payment is complete merely because it was initiated. Document the actual payment and transaction-status logic.
+
+---
+
+# 3. Required Documentation Format for Every Menu Item
+
+Use a consistent, professional structure for all 14 menu items.
+
+For each menu item, include:
+
+1. **Menu Name and Navigation Path**
+   - Exact displayed label.
+   - Exact navigation path from the Candidate dashboard.
+   - Identify any prerequisite screen or role requirement.
+
+2. **Purpose**
+   - Explain why a Candidate uses the menu.
+   - Describe the operational problem it helps solve.
+
+3. **Functionality Overview**
+   - Explain the actual available controls, panels, charts, tables, forms, filters, actions, and status indicators.
+   - Describe each important submenu or section where applicable.
+
+4. **Access and Permissions**
+   - Identify the verified authorized roles.
+   - Explain relevant candidate, campaign, constituency, and geographic restrictions.
+   - State when a role cannot access a function.
+   - Do not infer authorization from a hidden button alone; verify backend enforcement where relevant.
+
+5. **Step-by-Step Working Procedure**
+   - Provide numbered steps that match the actual UI.
+   - Explain where the user clicks, what they enter or select, what they review, and how they proceed.
+   - Explain validation messages and confirmation steps where present.
+   - Include save, submit, cancel, refresh, approval, or export actions only when supported.
+
+6. **Sample Practical Example**
+   - Provide a clearly labelled illustrative scenario.
+   - Use fictional names and non-sensitive placeholder values where necessary.
+   - Make the example specific enough that the user can follow the workflow.
+   - Never insert the example into the production database.
+
+7. **Expected Result**
+   - Explain what the user should see after each major action.
+   - Explain how to confirm successful completion.
+
+8. **Common Errors and Troubleshooting**
+   - Include only verified or technically plausible errors that correspond to the implementation.
+   - Explain the likely cause and supported resolution.
+   - Distinguish verified causes from possible causes.
+
+9. **Privacy, Security, and Data Integrity**
+   - Include only safeguards confirmed by implementation or configuration.
+   - Identify any limitations that need attention.
+
+10. **Related Menus and Workflows**
+    - Cross-reference related Candidate manual sections, such as task assignments, the volunteer directory, the electoral roadmap, and financial reporting.
+    - Do not claim integrations that are not implemented.
+
+11. **Feature Verification Status**
+    Assign one of these statuses:
+    - **Verified and Operational**
+    - **Partially Implemented**
+    - **UI Present, Backend Not Verified**
+    - **Unavailable or Not Implemented**
+    - **Unable to Verify**
+
+    Add a concise explanation and the evidence used to determine the status.
+
+12. **Source References for Maintenance**
+    - Record relevant source file paths, route paths, API endpoint names, or database objects in a concise technical note.
+    - Keep technical notes separate from Candidate-facing instructions.
+
+---
+
+# 4. Placement and Navigation Requirements
+
+Add the three categories to the existing Candidate Operational User Manual without removing existing material.
+
+Preserve these category names exactly:
+
+- **Field Operations & Voters**
+- **Geospatial & Field Intelligence**
+- **Strategy & AI Operations**
+
+Preserve all requested menu labels and ordering, with these corrections to numbering:
+
+### Field Operations & Voters
+1. Preview Public Site
+2. Action & Task Assignments
+3. Voter Database & Tags
+4. Electoral Roadmap & Timeline
+5. Volunteer Directory
+
+### Geospatial & Field Intelligence
+1. Booth Map & GIS
+2. Volunteer GPS Live
+3. Turnout Forecast & Canvassing Forecast
+4. Electoral District Heatmap (D3)
+
+### Strategy & AI Operations
+1. AI Campaign Planner
+2. Readiness Score Engine
+3. AI Tools Hub (AIH)
+4. Campaign Financials (Recharts)
+5. Fundraising & Budget Progress
+
+Correct the original duplicated item number under Strategy & AI Operations. Do not omit or merge any of its five items.
+
+The manual must have:
+
+- A clear table of contents.
+- Working in-document navigation links where the existing format supports them.
+- Consistent section numbering and heading levels.
+- A short overview for each category.
+- Cross-references to related existing Candidate manual sections.
+- A consistent visual style matching the current manual.
+- Instructions understandable to a non-technical Candidate.
+
+Do not rename application menus merely to make the manual headings match. If a requested label differs from the actual UI label, preserve the requested manual heading and explicitly record the actual UI label and navigation path.
+
+---
+
+# 5. Canonical Manual and In-App Synchronization
+
+Determine which existing file and database records are the canonical sources for the Candidate manual.
+
+Inspect and update, as appropriate:
+
+- `MIGRATION_AND_USER_MANUAL.md`
+- `src/server/userManualRoutes.js`
+- Relevant `user_manual_sections` database records
+- Existing manual synchronization scripts or endpoints
+- Existing PDF-generation route and templates
+
+Requirements:
+
+1. Preserve existing content outside the required additions.
+2. Keep the Markdown manual and in-app Candidate manual aligned.
+3. Use the existing manual schema and conventions.
+4. Preserve stable section IDs and ordering conventions wherever possible.
+5. Avoid duplicate sections on repeated synchronization.
+6. Do not reset unrelated manual sections merely to publish these additions.
+7. Do not use fabricated database records to demonstrate a feature.
+8. Do not print credentials, access tokens, database URLs, or sensitive production data in logs or the final report.
+9. Verify the final stored text by reading it back from the database, if synchronization is performed.
+10. Generate and inspect the updated PDF if the application supports this.
+
+If the database or deployment environment is inaccessible, report that limitation. Do not claim successful synchronization based only on a successful local build.
+
+---
+
+# 6. Validation and Quality Assurance
+
+After the changes, perform the following checks where the environment permits.
+
+### A. Completeness Audit
+- Confirm all 14 requested menu items are present.
+- Confirm the three category names are exact.
+- Confirm no duplicate or missing numbering.
+- Confirm every item contains the required documentation subsections.
+- Confirm the table of contents and internal links work.
+
+### B. Source-to-Manual Audit
+- Compare the manual against actual menu labels and navigation paths.
+- Verify the described controls and workflow steps exist.
+- Verify referenced API endpoints and database objects.
+- Mark any unsupported or incomplete feature honestly.
+- Remove invented functions, unsupported permissions, and unverified integrations.
+
+### C. Authorization and Privacy Audit
+- Confirm the documented permissions match the actual application.
+- Check candidate and constituency data isolation where applicable.
+- Confirm restricted finance endpoints and data are not exposed to Campaign Managers or Volunteers.
+- Do not change authorization logic as part of this documentation-only task unless separately authorized.
+
+### D. Build and Runtime Checks
+- Run the appropriate build and existing relevant tests.
+- Check for Markdown, HTML, or manual-rendering errors where applicable.
+- Check that the in-app manual renders correctly.
+- Check the generated PDF for missing sections, broken formatting, clipping, or empty pages where possible.
+
+### E. Database Synchronization Checks
+If database synchronization is available:
+- Read back the affected manual records.
+- Confirm all new sections are stored in the correct order.
+- Check that repeated synchronization does not create duplicates.
+- Verify the relevant API responses return the updated content.
+
+### F. Final Report
+Provide a concise but evidence-based report containing:
+
+1. Files inspected.
+2. Files changed.
+3. The 14 menu items and their verification status.
+4. Any features that are missing, partially implemented, or unverifiable.
+5. Database synchronization results, if executed.
+6. PDF-generation and inspection results, if executed.
+7. Build and test results.
+8. Any remaining issues.
+9. Confirmation that unrelated application behavior was not changed.
+
+For every important claim, state the evidence. Separate **verified results**, **unverified claims**, and **remaining limitations**.
+
+## Final Execution Instruction
+
+**First audit, then document, then validate.** Do not start with broad rewrites. Make the smallest targeted changes needed to integrate these 14 menu items into the existing Candidate Operational User Manual. Do not fabricate application functionality or production data. Do not claim success without evidence.

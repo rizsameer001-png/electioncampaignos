@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import UserElectionCountdown from './UserElectionCountdown.jsx';
+import PhaseConstituencyManagerModal from './PhaseConstituencyManagerModal.jsx';
 import {
   Calendar as CalendarIcon,
   Clock,
@@ -97,6 +98,7 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
   const [states, setStates] = useState([]);
   const [pcs, setPcs] = useState([]);
   const [acs, setAcs] = useState([]);
+  const [districts, setDistricts] = useState([]);
 
   // UI State
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -239,12 +241,15 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
       const stRes = await electoralHubService.getStates();
       setStates(normalizeArray(stRes));
 
-      // 3. Fetch PCs & ACs for assignment helpers
+      // 3. Fetch PCs, ACs & Districts for assignment helpers
       const pcsRes = await electoralHubService.getPcs();
       setPcs(normalizeArray(pcsRes));
 
-      const acsRes = await electoralHubService.getAcs({ limit: 100 });
+      const acsRes = await electoralHubService.getAcs();
       setAcs(normalizeArray(acsRes));
+
+      const dstRes = await electoralHubService.getDistricts();
+      setDistricts(normalizeArray(dstRes));
 
       if (targetId) {
         await loadElectionScopedData(targetId);
@@ -512,6 +517,18 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
     setShowAddElectionModal(true);
   };
 
+  // Safe helper to normalize date values to YYYY-MM-DD for HTML5 date inputs
+  const formatDateForInput = (val) => {
+    if (!val) return '';
+    if (typeof val === 'string') {
+      return val.length >= 10 ? val.slice(0, 10) : val;
+    }
+    if (val instanceof Date && !isNaN(val.getTime())) {
+      return val.toISOString().slice(0, 10);
+    }
+    return '';
+  };
+
   // Open Edit Election Modal
   const handleOpenEditElectionModal = (el) => {
     setEditingElection(el);
@@ -519,19 +536,19 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
       id: el.id,
       title: el.title || '',
       election_type_id: el.election_type_id || 'Vidhan Sabha (Assembly)',
-      election_year: el.election_year || 2026,
-      state_id: el.state_id || '',
-      total_seats: el.total_seats || 403,
+      election_year: el.election_year || new Date().getFullYear(),
+      state_id: el.state_id !== null && el.state_id !== undefined ? el.state_id : '',
+      total_seats: el.total_seats !== null && el.total_seats !== undefined ? el.total_seats : 0,
       status: el.status || 'UNDER_PREPARATION',
-      nomination_start_date: el.nomination_start_date || '',
-      nomination_end_date: el.nomination_end_date || '',
-      scrutiny_date: el.scrutiny_date || '',
-      withdrawal_end_date: el.withdrawal_end_date || '',
-      polling_start_date: el.polling_start_date || '',
-      polling_end_date: el.polling_end_date || '',
-      counting_date: el.counting_date || '',
-      result_declaration_date: el.result_declaration_date || '',
-      code_of_conduct_date: el.code_of_conduct_date || '',
+      nomination_start_date: formatDateForInput(el.nomination_start_date),
+      nomination_end_date: formatDateForInput(el.nomination_end_date),
+      scrutiny_date: formatDateForInput(el.scrutiny_date),
+      withdrawal_end_date: formatDateForInput(el.withdrawal_end_date),
+      polling_start_date: formatDateForInput(el.polling_start_date),
+      polling_end_date: formatDateForInput(el.polling_end_date),
+      counting_date: formatDateForInput(el.counting_date),
+      result_declaration_date: formatDateForInput(el.result_declaration_date),
+      code_of_conduct_date: formatDateForInput(el.code_of_conduct_date),
       description: el.description || ''
     });
     setShowEditElectionModal(true);
@@ -590,7 +607,11 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
       const res = await electoralHubService.updateElection(editingElection.id, payload);
       if (res.success) {
         const reRead = await electoralHubService.getElections();
-        setElections(normalizeArray(reRead));
+        const loaded = normalizeArray(reRead);
+        setElections(loaded);
+        if (selectedElectionId === editingElection.id) {
+          await loadElectionScopedData(editingElection.id);
+        }
         setShowEditElectionModal(false);
         showNotification(`Election "${electionForm.title}" successfully updated in PostgreSQL!`);
       }
@@ -645,13 +666,13 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
       phase_number: nextNum,
       phase_name: `Phase ${nextNum}: `,
       state_id: activeElection?.state_id || 1,
-      notification_date: '',
-      nomination_last_date: '',
-      scrutiny_date: '',
-      withdrawal_last_date: '',
-      poll_date: '',
-      counting_date: activeElection?.counting_date || '',
-      total_constituencies: 50,
+      notification_date: formatDateForInput(activeElection?.nomination_start_date),
+      nomination_last_date: formatDateForInput(activeElection?.nomination_end_date),
+      scrutiny_date: formatDateForInput(activeElection?.scrutiny_date),
+      withdrawal_last_date: formatDateForInput(activeElection?.withdrawal_end_date),
+      poll_date: formatDateForInput(activeElection?.polling_start_date),
+      counting_date: formatDateForInput(activeElection?.counting_date),
+      total_constituencies: 0,
       status: 'Scheduled',
       assigned_pcs: [],
       assigned_acs: [],
@@ -663,22 +684,24 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
   // Open Edit Phase Modal
   const handleOpenEditPhaseModal = (ph) => {
     setEditingPhase(ph);
+    const assignedPcs = Array.isArray(ph.assigned_pcs) ? ph.assigned_pcs.map(Number).filter(n => !isNaN(n)) : [];
+    const assignedAcs = Array.isArray(ph.assigned_acs) ? ph.assigned_acs.map(Number).filter(n => !isNaN(n)) : [];
     setPhaseForm({
       id: ph.id,
       election_id: ph.election_id || selectedElectionId,
       phase_number: ph.phase_number || 1,
       phase_name: ph.phase_name || '',
       state_id: ph.state_id || activeElection?.state_id || 1,
-      notification_date: ph.notification_date || '',
-      nomination_last_date: ph.nomination_last_date || '',
-      scrutiny_date: ph.scrutiny_date || '',
-      withdrawal_last_date: ph.withdrawal_last_date || '',
-      poll_date: ph.poll_date || '',
-      counting_date: ph.counting_date || '',
-      total_constituencies: ph.total_constituencies || 0,
+      notification_date: formatDateForInput(ph.notification_date),
+      nomination_last_date: formatDateForInput(ph.nomination_last_date),
+      scrutiny_date: formatDateForInput(ph.scrutiny_date),
+      withdrawal_last_date: formatDateForInput(ph.withdrawal_last_date),
+      poll_date: formatDateForInput(ph.poll_date),
+      counting_date: formatDateForInput(ph.counting_date),
+      total_constituencies: assignedAcs.length,
       status: ph.status || 'Scheduled',
-      assigned_pcs: Array.isArray(ph.assigned_pcs) ? ph.assigned_pcs : [],
-      assigned_acs: Array.isArray(ph.assigned_acs) ? ph.assigned_acs : [],
+      assigned_pcs: assignedPcs,
+      assigned_acs: assignedAcs,
       description: ph.description || ''
     });
     setShowEditPhaseModal(true);
@@ -701,7 +724,9 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
         ...phaseForm,
         election_id: phaseForm.election_id || selectedElectionId,
         state_id: phaseForm.state_id ? parseInt(phaseForm.state_id, 10) : null,
-        total_constituencies: parseInt(phaseForm.total_constituencies, 10) || 0
+        total_constituencies: (phaseForm.assigned_acs?.length || 0),
+        assigned_pcs: phaseForm.assigned_pcs || [],
+        assigned_acs: phaseForm.assigned_acs || []
       };
 
       const res = await electoralHubService.createPollingPhase(payload);
@@ -735,7 +760,9 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
       const payload = {
         ...phaseForm,
         state_id: phaseForm.state_id ? parseInt(phaseForm.state_id, 10) : null,
-        total_constituencies: parseInt(phaseForm.total_constituencies, 10) || 0
+        total_constituencies: (phaseForm.assigned_acs?.length || 0),
+        assigned_pcs: phaseForm.assigned_pcs || [],
+        assigned_acs: phaseForm.assigned_acs || []
       };
 
       const res = await electoralHubService.updatePollingPhase(editingPhase.id, payload);
@@ -2116,181 +2143,23 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
       )}
 
       {/* MODAL: ADD POLLING PHASE SCHEDULE */}
-      {showAddPhaseModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white p-6 rounded-2xl border-2 border-emerald-500 shadow-2xl max-w-2xl w-full space-y-4 animate-fade-in my-8">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <div className="flex items-center space-x-2">
-                <ListOrdered className="w-5 h-5 text-emerald-600" />
-                <h3 className="text-base font-black text-slate-900">Add Polling Phase Schedule</h3>
-              </div>
-              <button
-                onClick={() => setShowAddPhaseModal(false)}
-                className="p-1 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreatePhase} className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Target Election *</label>
-                  <select
-                    value={phaseForm.election_id || selectedElectionId}
-                    onChange={e => setPhaseForm({ ...phaseForm, election_id: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
-                  >
-                    {elections.map(el => (
-                      <option key={el.id} value={el.id}>{el.title}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Phase Number *</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="10"
-                    required
-                    value={phaseForm.phase_number}
-                    onChange={e => setPhaseForm({ ...phaseForm, phase_number: parseInt(e.target.value, 10) })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
-                  />
-                </div>
-
-                <div className="md:col-span-2 space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Phase Name / Description *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g., Phase 1: Western UP (Rohilkhand & Upper Doab)"
-                    value={phaseForm.phase_name}
-                    onChange={e => setPhaseForm({ ...phaseForm, phase_name: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Notification Date</label>
-                  <input
-                    type="date"
-                    value={phaseForm.notification_date}
-                    onChange={e => setPhaseForm({ ...phaseForm, notification_date: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Nomination Deadline</label>
-                  <input
-                    type="date"
-                    value={phaseForm.nomination_last_date}
-                    onChange={e => setPhaseForm({ ...phaseForm, nomination_last_date: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Poll Date (Voting) *</label>
-                  <input
-                    type="date"
-                    required
-                    value={phaseForm.poll_date}
-                    onChange={e => setPhaseForm({ ...phaseForm, poll_date: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Counting Date</label>
-                  <input
-                    type="date"
-                    value={phaseForm.counting_date}
-                    onChange={e => setPhaseForm({ ...phaseForm, counting_date: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Total Constituencies</label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={phaseForm.total_constituencies}
-                    onChange={e => setPhaseForm({ ...phaseForm, total_constituencies: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Canonical State (Electoral Data Hub)</label>
-                  <select
-                    value={phaseForm.state_id}
-                    onChange={e => setPhaseForm({ ...phaseForm, state_id: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
-                  >
-                    {Array.isArray(states) && states.length > 0 ? (
-                      states.map(s => (
-                        <option key={s.id} value={s.id}>{s.name} ({s.state_code})</option>
-                      ))
-                    ) : (
-                      <option value="">No states loaded from database</option>
-                    )}
-                  </select>
-                </div>
-
-                <div className="md:col-span-2 space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Assign Canonical Parliamentary Constituencies (PCs)</label>
-                  <div className="flex flex-wrap gap-2 max-h-32 overflow-y-auto p-2 bg-slate-50 border border-slate-200 rounded-xl">
-                    {pcs
-                      .filter(pc => !phaseForm.state_id || String(pc.state_id) === String(phaseForm.state_id))
-                      .map(pc => {
-                        const isAssigned = Array.isArray(phaseForm.assigned_pcs) && phaseForm.assigned_pcs.includes(pc.id);
-                        return (
-                          <button
-                            key={pc.id}
-                            type="button"
-                            onClick={() => {
-                              const cur = Array.isArray(phaseForm.assigned_pcs) ? [...phaseForm.assigned_pcs] : [];
-                              const next = isAssigned ? cur.filter(x => x !== pc.id) : [...cur, pc.id];
-                              setPhaseForm({ ...phaseForm, assigned_pcs: next });
-                            }}
-                            className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer transition-all ${
-                              isAssigned
-                                ? 'bg-emerald-600 text-white shadow-xs'
-                                : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
-                            }`}
-                          >
-                            {isAssigned ? '✓ ' : '+ '}{pc.name} ({pc.pc_code})
-                          </button>
-                        );
-                      })}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setShowAddPhaseModal(false)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black rounded-xl shadow-md cursor-pointer flex items-center space-x-1.5"
-                >
-                  <Check className="w-4 h-4" />
-                  <span>Commit Phase to Database</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <PhaseConstituencyManagerModal
+        isOpen={showAddPhaseModal}
+        isEdit={false}
+        phaseForm={phaseForm}
+        setPhaseForm={setPhaseForm}
+        onSubmit={handleCreatePhase}
+        onClose={() => setShowAddPhaseModal(false)}
+        elections={elections}
+        states={states}
+        pcs={pcs}
+        acs={acs}
+        districts={districts}
+        onPcCreated={newPc => setPcs(prev => [...prev, newPc])}
+        onAcCreated={newAc => setAcs(prev => [...prev, newAc])}
+        showError={showError}
+        showNotification={showNotification}
+      />
 
       {/* SECTION 7: SCHEDULE AUDIT & CONSISTENCY */}
       {activeTab === 'audit' && (
@@ -2447,6 +2316,7 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
                     onChange={e => setElectionForm({ ...electionForm, state_id: e.target.value })}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
                   >
+                    <option value="">National / Multi-State (None)</option>
                     {states.map(s => (
                       <option key={s.id} value={s.id}>{s.name} ({s.state_code})</option>
                     ))}
@@ -2565,6 +2435,7 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
                   <input
                     type="text"
                     required
+                    placeholder="e.g. Uttar Pradesh Legislative Assembly General Election 2027"
                     value={electionForm.title}
                     onChange={e => setElectionForm({ ...electionForm, title: e.target.value })}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
@@ -2594,6 +2465,20 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
                     onChange={e => setElectionForm({ ...electionForm, election_year: parseInt(e.target.value, 10) })}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
                   />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Canonical State (Electoral Hub)</label>
+                  <select
+                    value={electionForm.state_id}
+                    onChange={e => setElectionForm({ ...electionForm, state_id: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
+                  >
+                    <option value="">National / Multi-State (None)</option>
+                    {states.map(s => (
+                      <option key={s.id} value={s.id}>{s.name} ({s.state_code})</option>
+                    ))}
+                  </select>
                 </div>
 
                 <div className="space-y-1">
@@ -2640,6 +2525,27 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
                   />
                 </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Result Declaration Date</label>
+                  <input
+                    type="date"
+                    value={electionForm.result_declaration_date}
+                    onChange={e => setElectionForm({ ...electionForm, result_declaration_date: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
+                  />
+                </div>
+
+                <div className="md:col-span-2 space-y-1">
+                  <label className="text-xs font-bold text-slate-700">Description / Statutory Notes</label>
+                  <textarea
+                    rows={2}
+                    placeholder="Statutory delimitation notes, gazette notification details..."
+                    value={electionForm.description}
+                    onChange={e => setElectionForm({ ...electionForm, description: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
+                  />
+                </div>
               </div>
 
               <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-200">
@@ -2664,142 +2570,23 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
       )}
 
       {/* MODAL: EDIT POLLING PHASE */}
-      {showEditPhaseModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white p-6 rounded-2xl border-2 border-emerald-500 shadow-2xl max-w-2xl w-full space-y-4 animate-fade-in my-8">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <div className="flex items-center space-x-2">
-                <ListOrdered className="w-5 h-5 text-emerald-600" />
-                <h3 className="text-base font-black text-slate-900">Edit Polling Phase (P{phaseForm.phase_number})</h3>
-              </div>
-              <button
-                onClick={() => setShowEditPhaseModal(false)}
-                className="p-1 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleUpdatePhase} className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Phase Number *</label>
-                  <input
-                    type="number"
-                    min="1"
-                    required
-                    value={phaseForm.phase_number}
-                    onChange={e => setPhaseForm({ ...phaseForm, phase_number: parseInt(e.target.value, 10) })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Status</label>
-                  <select
-                    value={phaseForm.status}
-                    onChange={e => setPhaseForm({ ...phaseForm, status: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
-                  >
-                    <option value="Scheduled">Scheduled</option>
-                    <option value="Active">Active</option>
-                    <option value="Completed">Completed</option>
-                  </select>
-                </div>
-
-                <div className="md:col-span-2 space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Phase Name / Description *</label>
-                  <input
-                    type="text"
-                    required
-                    value={phaseForm.phase_name}
-                    onChange={e => setPhaseForm({ ...phaseForm, phase_name: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Poll Date (Voting) *</label>
-                  <input
-                    type="date"
-                    required
-                    value={phaseForm.poll_date}
-                    onChange={e => setPhaseForm({ ...phaseForm, poll_date: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Counting Date</label>
-                  <input
-                    type="date"
-                    value={phaseForm.counting_date}
-                    onChange={e => setPhaseForm({ ...phaseForm, counting_date: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Total Constituencies</label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={phaseForm.total_constituencies}
-                    onChange={e => setPhaseForm({ ...phaseForm, total_constituencies: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden font-mono"
-                  />
-                </div>
-
-                <div className="md:col-span-2 space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Assign Canonical Parliamentary Constituencies (PCs)</label>
-                  <div className="flex flex-wrap gap-2 max-h-32 overflow-y-auto p-2 bg-slate-50 border border-slate-200 rounded-xl">
-                    {pcs
-                      .filter(pc => !phaseForm.state_id || String(pc.state_id) === String(phaseForm.state_id))
-                      .map(pc => {
-                        const isAssigned = Array.isArray(phaseForm.assigned_pcs) && phaseForm.assigned_pcs.includes(pc.id);
-                        return (
-                          <button
-                            key={pc.id}
-                            type="button"
-                            onClick={() => {
-                              const cur = Array.isArray(phaseForm.assigned_pcs) ? [...phaseForm.assigned_pcs] : [];
-                              const next = isAssigned ? cur.filter(x => x !== pc.id) : [...cur, pc.id];
-                              setPhaseForm({ ...phaseForm, assigned_pcs: next });
-                            }}
-                            className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer transition-all ${
-                              isAssigned
-                                ? 'bg-emerald-600 text-white shadow-xs'
-                                : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
-                            }`}
-                          >
-                            {isAssigned ? '✓ ' : '+ '}{pc.name} ({pc.pc_code})
-                          </button>
-                        );
-                      })}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setShowEditPhaseModal(false)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black rounded-xl shadow-md cursor-pointer flex items-center space-x-1.5"
-                >
-                  <Check className="w-4 h-4" />
-                  <span>Update Phase in Database</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <PhaseConstituencyManagerModal
+        isOpen={showEditPhaseModal}
+        isEdit={true}
+        phaseForm={phaseForm}
+        setPhaseForm={setPhaseForm}
+        onSubmit={handleUpdatePhase}
+        onClose={() => setShowEditPhaseModal(false)}
+        elections={elections}
+        states={states}
+        pcs={pcs}
+        acs={acs}
+        districts={districts}
+        onPcCreated={newPc => setPcs(prev => [...prev, newPc])}
+        onAcCreated={newAc => setAcs(prev => [...prev, newAc])}
+        showError={showError}
+        showNotification={showNotification}
+      />
     </div>
   );
 }

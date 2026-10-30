@@ -81,10 +81,10 @@ export const resolveConstituencyName = (constInput, electionType = 'assembly') =
   if (str === '1029' || str === '101' || lower === 'ac-up-101' || lower.includes('lucknow central')) {
     return 'Lucknow Central (AC-101)';
   }
-  if (str === '1' || lower === 'pc-delhi-01' || lower.includes('new delhi')) {
+  if (lower === 'pc-delhi-01' || lower.includes('new delhi')) {
     return 'New Delhi';
   }
-  if (str === '2' || lower === 'pc-dl-03' || lower.includes('east delhi')) {
+  if (lower === 'pc-dl-03' || lower.includes('east delhi')) {
     return 'East Delhi';
   }
   if (str === '77' || lower === 'pc-up-77' || lower.includes('varanasi')) {
@@ -100,9 +100,6 @@ export const resolveConstituencyName = (constInput, electionType = 'assembly') =
     return 'Ward 14, Mumbai';
   }
   
-  if (/^\d+$/.test(str)) {
-    return 'Allahabad';
-  }
   return str;
 };
 
@@ -184,13 +181,22 @@ export const buildCandidateProfileFromUser = (u) => {
     electionType: electionType,
     electionTypeName: electionTypeName,
     constituencyType: constituencyType,
-    parliamentaryConstituency: u.parliamentaryConstituency || '',
-    assemblyConstituency: u.assemblyConstituency || (electionType === 'assembly' ? constituencyName : ''),
+    parliamentaryConstituency: u.parliamentaryConstituency || u.pc_name || u.pcName || '',
+    pcName: u.parliamentaryConstituency || u.pc_name || u.pcName || '',
+    pcId: u.pc_id || u.pcId || '',
+    assemblyConstituency: u.assemblyConstituency || u.ac_name || u.acName || (electionType === 'assembly' ? constituencyName : ''),
+    acName: u.assemblyConstituency || u.ac_name || u.acName || (electionType === 'assembly' ? constituencyName : ''),
+    acId: u.ac_id || u.acId || '',
+    district: u.district_name || u.districtName || u.district || '',
+    districtName: u.district_name || u.districtName || u.district || '',
+    districtId: u.district_id || u.districtId || '',
     municipalBody: u.municipalBody || u.municipal_body_name || '',
     wardName: u.wardName || u.ward || (electionType === 'municipal' ? constituencyName : ''),
     constituencyId: u.constituencyId || u.ac_id || (constId in CONSTITUENCY_DETAILS_MAP ? constId : ''),
     constituencyName: constituencyName,
     state: state,
+    stateName: state,
+    stateId: u.state_id || u.stateId || '',
     slogan: `Transforming ${constituencyName}: Clean Governance, Modern Infrastructure & Inclusive Public Welfare`,
     biography: `${name} is an active representative and candidate for ${party} in ${constituencyName}, ${state}.`,
     contact: {
@@ -486,9 +492,25 @@ export const fetchAssignedCampaignManagersFromAPI = async (candidateId) => {
       const d = String(designation || '').toLowerCase();
       const r = String(role || '').toLowerCase();
       const t = Number(tier) || 4;
-      if (t <= 2) return true;
-      if (r.includes('manager') || r.includes('lead') || r.includes('coordinator') || r.includes('admin') || r.includes('incharge') || r.includes('zonal')) return true;
-      if (d.includes('manager') || d.includes('lead') || d.includes('coordinator') || d.includes('incharge') || d.includes('strategist') || d.includes('director') || d.includes('pramukh') || d.includes('head') || d.includes('zonal')) return true;
+      
+      // Explicitly reject ground volunteers and booth workers
+      if (d.includes('pramukh') || d.includes('panna') || d.includes('karyakarta') || d.includes('canvasser') || d.includes('volunteer')) {
+        return false;
+      }
+      if (r.includes('volunteer') || r.includes('canvasser') || r.includes('pramukh')) {
+        return false;
+      }
+      
+      // Must be Tier 1 or 2 (Apex / Segment / Zonal Management)
+      if (t <= 2 && (r.includes('manager') || r.includes('coordinator') || d.includes('manager') || d.includes('coordinator') || d.includes('zonal') || d.includes('director'))) {
+        return true;
+      }
+      if (r === 'campaign_manager' || r === 'coordinator' || r === 'zonal_manager' || r === 'zonal_operational_manager') {
+        return true;
+      }
+      if (d.includes('campaign manager') || d.includes('constituency coordinator') || d.includes('zonal operational manager') || d.includes('zonal manager')) {
+        return true;
+      }
       return false;
     };
 
@@ -928,7 +950,7 @@ export const createCandidateTaskForCM = async (candidateId, taskData) => {
 
   // Sync to Backend API & Audit Log
   try {
-    const token = localStorage.getItem('auth_token') || `jwt-candidate-${btoa(JSON.stringify({ userId: candidate?.id || candidateId, role: 'candidate', candidateId: candidate?.id || candidateId, constituency: candidate?.constituencyName || 'Okhla' }))}`;
+    const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || `jwt-candidate-${btoa(JSON.stringify({ userId: candidate?.id || candidateId, role: 'candidate', candidateId: candidate?.id || candidateId, constituency: candidate?.constituencyName || '' }))}`;
     await fetch('/api/candidate/tasks', {
       method: 'POST',
       headers: {
@@ -945,6 +967,14 @@ export const createCandidateTaskForCM = async (candidateId, taskData) => {
         title: taskData.title,
         description: taskData.description,
         operationalScope: taskData.operationalScope,
+        state: taskData.state,
+        district: taskData.district,
+        pc: taskData.pc,
+        ac: taskData.ac,
+        acId: taskData.acId,
+        zone: taskData.zone,
+        zoneId: taskData.zoneId,
+        boothsRelated: taskData.boothsRelated,
         priority: taskData.priority,
         status: newTask.status,
         dueDate: taskData.dueDate,
