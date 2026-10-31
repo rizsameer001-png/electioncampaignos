@@ -177,7 +177,7 @@ async function runDryRunEndpointTests() {
   }, token);
 
   assert('Safe commit endpoint succeeds with HTTP 200', commitRes.status === 200, `Status: ${commitRes.status}, Body: ${JSON.stringify(commitRes.body)}`);
-  assert('Commit persisted voter record', commitRes.body?.insertedCount === 1 || commitRes.body?.updatedCount === 1, `Body: ${JSON.stringify(commitRes.body)}`);
+  assert('Commit persisted voter record', commitRes.body?.insertedCount === 1 || commitRes.body?.created === 1 || commitRes.body?.updatedCount === 1 || commitRes.body?.updated === 1, `Body: ${JSON.stringify(commitRes.body)}`);
 
   // Verify directly in PostgreSQL
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });

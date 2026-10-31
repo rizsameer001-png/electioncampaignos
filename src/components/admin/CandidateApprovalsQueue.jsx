@@ -51,6 +51,7 @@ import {
   reactivateCandidateApi,
   deleteCandidateApi
 } from '../../services/api.js';
+import { electoralHubService } from '../../services/electoralHubService.js';
 import SymbolUploadPicker from '../common/SymbolUploadPicker.jsx';
 import { DEFAULT_INDEPENDENT_SYMBOL } from '../../data/eciSymbols.js';
 
@@ -96,26 +97,157 @@ export function CandidateApprovalsQueue({ onNavigateUserMgmt }) {
   const [bulkUploadLoading, setBulkUploadLoading] = useState(false);
   const [bulkApprovingLoading, setBulkApprovingLoading] = useState(false);
 
+  // Master Registry & Geography States for Candidate Dossier
+  const [partiesList, setPartiesList] = useState([]);
+  const [electionSymbolsList, setElectionSymbolsList] = useState([]);
+  const [partySymbolMappingsList, setPartySymbolMappingsList] = useState([]);
+  const [statesList, setStatesList] = useState([]);
+  const [districtsList, setDistrictsList] = useState([]);
+  const [pcsList, setPcsList] = useState([]);
+  const [acsList, setAcsList] = useState([]);
+
   // Symbol & Party Editing States in Dossier
   const [editingSymbol, setEditingSymbol] = useState(false);
   const [savingSymbol, setSavingSymbol] = useState(false);
   const [symbolFormData, setSymbolFormData] = useState({
     party: '',
+    partyId: null,
     symbolName: '',
     symbolUrl: '',
-    isIndependent: false
+    isIndependent: false,
+    stateId: null,
+    state: '',
+    districtId: null,
+    district: '',
+    pcId: null,
+    parliamentaryConstituency: '',
+    acId: null,
+    assemblyConstituency: '',
+    wardId: null,
+    ward: ''
   });
+
+  // Fetch Master Registries on Mount
+  useEffect(() => {
+    let mounted = true;
+    const loadRegistries = async () => {
+      try {
+        const [pRes, sRes, mRes, stRes] = await Promise.all([
+          electoralHubService.getParties().catch(() => ({ success: false, data: [] })),
+          electoralHubService.getElectionSymbols().catch(() => ({ success: false, data: [] })),
+          electoralHubService.getPartySymbolMappings().catch(() => ({ success: false, data: [] })),
+          electoralHubService.getStates().catch(() => ({ success: false, data: [] }))
+        ]);
+        if (!mounted) return;
+        setPartiesList(Array.isArray(pRes) ? pRes : (pRes?.data || pRes?.parties || []));
+        setElectionSymbolsList(Array.isArray(sRes) ? sRes : (sRes?.data || sRes?.symbols || []));
+        setPartySymbolMappingsList(Array.isArray(mRes) ? mRes : (mRes?.data || mRes?.mappings || []));
+        setStatesList(Array.isArray(stRes) ? stRes : (stRes?.data || stRes?.states || []));
+      } catch (err) {
+        console.warn('Could not load master registry data in Candidate Queue:', err);
+      }
+    };
+    loadRegistries();
+    return () => { mounted = false; };
+  }, []);
+
+  // Cascading Geography Effects
+  useEffect(() => {
+    if (!symbolFormData.stateId) return;
+    let mounted = true;
+    electoralHubService.getDistricts({ stateId: symbolFormData.stateId })
+      .then(res => mounted && setDistrictsList(res?.data || []))
+      .catch(() => {});
+    electoralHubService.getPCs({ stateId: symbolFormData.stateId })
+      .then(res => mounted && setPcsList(res?.data || []))
+      .catch(() => {});
+    return () => { mounted = false; };
+  }, [symbolFormData.stateId]);
+
+  useEffect(() => {
+    if (!symbolFormData.pcId) return;
+    let mounted = true;
+    electoralHubService.getACs({ pcId: symbolFormData.pcId })
+      .then(res => mounted && setAcsList(res?.data || []))
+      .catch(() => {});
+    return () => { mounted = false; };
+  }, [symbolFormData.pcId]);
+
+  // Dynamically computed symbols based on Party vs Independent selection
+  const filteredAvailableSymbols = React.useMemo(() => {
+    if (symbolFormData.isIndependent) {
+      const freeSyms = electionSymbolsList.filter(s => (s.classification || '').toLowerCase() === 'free' || (s.classification || '').toLowerCase() === 'unreserved');
+      return freeSyms.length > 0 ? freeSyms : electionSymbolsList;
+    } else if (symbolFormData.partyId) {
+      const mappedIds = partySymbolMappingsList
+        .filter(m => Number(m.party_id) === Number(symbolFormData.partyId))
+        .map(m => Number(m.symbol_id));
+      const matched = electionSymbolsList.filter(s => mappedIds.includes(Number(s.id)));
+      if (matched.length > 0) return matched;
+
+      const selParty = partiesList.find(p => Number(p.id) === Number(symbolFormData.partyId));
+      if (selParty && selParty.symbol_name) {
+        const pSym = electionSymbolsList.filter(s => (s.symbol_name || '').toLowerCase() === selParty.symbol_name.toLowerCase());
+        if (pSym.length > 0) return pSym;
+      }
+    }
+    return electionSymbolsList;
+  }, [symbolFormData.isIndependent, symbolFormData.partyId, electionSymbolsList, partySymbolMappingsList, partiesList]);
 
   const openInspectModal = (cand) => {
     setInspectCandidate(cand);
-    const isInd = Boolean(cand.isIndependent || (cand.party && cand.party.toLowerCase() === 'independent') || cand.affiliationType === 'independent');
-    const defaultSym = cand.symbolName || cand.symbol || (isInd ? DEFAULT_INDEPENDENT_SYMBOL.name : 'Hand');
-    const defaultUrl = cand.symbolUrl || (isInd ? DEFAULT_INDEPENDENT_SYMBOL.symbolUrl : '');
+    const isInd = Boolean(
+      cand.isIndependent ||
+      (cand.party && cand.party.toLowerCase() === 'independent') ||
+      cand.affiliationType === 'independent' ||
+      cand.dossierData?.isIndependent
+    );
+    const defaultSym = cand.symbolName || cand.symbol || cand.dossierData?.symbolName || (isInd ? DEFAULT_INDEPENDENT_SYMBOL.name : 'Hand');
+    const defaultUrl = cand.symbolUrl || cand.dossierData?.symbolUrl || (isInd ? DEFAULT_INDEPENDENT_SYMBOL.symbolUrl : '');
+    
+    // Robust Party matching (by ID, Name, or Abbreviation)
+    const partyIdCandidate = cand.partyId || cand.party_id || cand.dossierData?.partyId;
+    let foundParty = null;
+    if (partyIdCandidate) {
+      foundParty = partiesList.find(p => Number(p.id) === Number(partyIdCandidate));
+    }
+    if (!foundParty && (cand.party || cand.partyName)) {
+      const pStr = (cand.party || cand.partyName || '').toLowerCase().trim();
+      foundParty = partiesList.find(p => 
+        p.name.toLowerCase() === pStr ||
+        (p.abbr && (pStr === p.abbr.toLowerCase() || pStr.includes(`(${p.abbr.toLowerCase()})`) || pStr.includes(p.abbr.toLowerCase()))) ||
+        p.name.toLowerCase().includes(pStr) ||
+        pStr.includes(p.name.toLowerCase())
+      );
+    }
+
+    // Robust State resolution
+    let sId = cand.stateId || cand.state_id || cand.dossierData?.stateId || null;
+    let sName = cand.state || cand.dossierData?.state || 'Uttar Pradesh';
+    if (!sId && sName && statesList.length > 0) {
+      const matchedState = statesList.find(s => s.name.toLowerCase() === sName.toLowerCase());
+      if (matchedState) {
+        sId = matchedState.id;
+        sName = matchedState.name;
+      }
+    }
+
     setSymbolFormData({
-      party: cand.party || cand.partyName || (isInd ? 'Independent' : ''),
+      party: isInd ? 'Independent' : (foundParty ? foundParty.name : (cand.party || cand.partyName || '')),
+      partyId: isInd ? null : (foundParty ? foundParty.id : (partyIdCandidate || null)),
       symbolName: defaultSym,
       symbolUrl: defaultUrl,
-      isIndependent: isInd
+      isIndependent: isInd,
+      stateId: sId,
+      state: sName,
+      districtId: cand.districtId || cand.district_id || cand.dossierData?.districtId || null,
+      district: cand.district || cand.dossierData?.district || '',
+      pcId: cand.pcId || cand.pc_id || cand.dossierData?.pcId || null,
+      parliamentaryConstituency: cand.parliamentaryConstituency || cand.pc || cand.dossierData?.parliamentaryConstituency || '',
+      acId: cand.acId || cand.ac_id || cand.dossierData?.acId || null,
+      assemblyConstituency: cand.assemblyConstituency || cand.constituency || cand.dossierData?.assemblyConstituency || '',
+      wardId: cand.wardId || cand.ward_id || null,
+      ward: cand.ward || ''
     });
     setEditingSymbol(false);
   };
@@ -124,24 +256,132 @@ export function CandidateApprovalsQueue({ onNavigateUserMgmt }) {
     if (!inspectCandidate) return;
     setSavingSymbol(true);
     try {
-      await updateCandidateSymbolApi({
-        id: inspectCandidate.id || inspectCandidate.email,
+      const candidateKey = inspectCandidate.id || inspectCandidate.email || inspectCandidate.leadId;
+      const res = await updateCandidateSymbolApi({
+        id: candidateKey,
+        candidateId: inspectCandidate.id,
+        email: inspectCandidate.email,
         party: symbolFormData.party,
+        partyId: symbolFormData.partyId,
         symbolName: symbolFormData.symbolName,
         symbolUrl: symbolFormData.symbolUrl,
-        isIndependent: symbolFormData.isIndependent
+        isIndependent: symbolFormData.isIndependent,
+        stateId: symbolFormData.stateId,
+        state: symbolFormData.state,
+        pcId: symbolFormData.pcId,
+        parliamentaryConstituency: symbolFormData.parliamentaryConstituency,
+        acId: symbolFormData.acId,
+        assemblyConstituency: symbolFormData.assemblyConstituency
       });
-      setInspectCandidate(prev => ({
-        ...prev,
-        party: symbolFormData.party,
-        partyName: symbolFormData.party,
-        symbol: symbolFormData.symbolName,
-        symbolName: symbolFormData.symbolName,
-        symbolUrl: symbolFormData.symbolUrl,
-        isIndependent: symbolFormData.isIndependent
-      }));
+
+      const updatedCandidateData = res?.candidate || {};
+
+      // 1. Update inspectCandidate state with all persistent fields
+      const updatedCand = {
+        ...inspectCandidate,
+        party: updatedCandidateData.party || symbolFormData.party,
+        partyName: updatedCandidateData.party || symbolFormData.party,
+        partyId: updatedCandidateData.partyId !== undefined ? updatedCandidateData.partyId : symbolFormData.partyId,
+        party_id: updatedCandidateData.partyId !== undefined ? updatedCandidateData.partyId : symbolFormData.partyId,
+        symbol: updatedCandidateData.symbolName || symbolFormData.symbolName,
+        symbolName: updatedCandidateData.symbolName || symbolFormData.symbolName,
+        symbolUrl: updatedCandidateData.symbolUrl || symbolFormData.symbolUrl,
+        isIndependent: updatedCandidateData.isIndependent !== undefined ? updatedCandidateData.isIndependent : symbolFormData.isIndependent,
+        state: updatedCandidateData.state || symbolFormData.state,
+        stateId: updatedCandidateData.stateId || symbolFormData.stateId,
+        state_id: updatedCandidateData.stateId || symbolFormData.stateId,
+        pcId: updatedCandidateData.pcId || symbolFormData.pcId,
+        pc_id: updatedCandidateData.pcId || symbolFormData.pcId,
+        parliamentaryConstituency: updatedCandidateData.parliamentaryConstituency || symbolFormData.parliamentaryConstituency,
+        acId: updatedCandidateData.acId || symbolFormData.acId,
+        ac_id: updatedCandidateData.acId || symbolFormData.acId,
+        assemblyConstituency: updatedCandidateData.assemblyConstituency || symbolFormData.assemblyConstituency,
+        constituency: updatedCandidateData.assemblyConstituency || symbolFormData.assemblyConstituency || inspectCandidate.constituency
+      };
+      setInspectCandidate(updatedCand);
+
+      // 2. Refresh AuthContext.allUsers so global directory has latest PostgreSQL state
+      if (typeof refreshUsers === 'function') {
+        await refreshUsers().catch(e => console.warn('refreshUsers non-blocking error:', e));
+      }
+
+      // 3. Update localStorage 'campaign_os_crm_leads' and localLeadsList state
+      try {
+        const storedLeads = JSON.parse(localStorage.getItem('campaign_os_crm_leads') || '[]');
+        if (Array.isArray(storedLeads)) {
+          const matchTarget = (inspectCandidate.email || inspectCandidate.id || '').toLowerCase();
+          const updatedLeads = storedLeads.map(l => {
+            const lKey = (l.email || l.id || '').toLowerCase();
+            if (lKey === matchTarget || l.id === inspectCandidate.id) {
+              return {
+                ...l,
+                party: updatedCand.party,
+                partyId: updatedCand.partyId,
+                symbol: updatedCand.symbolName,
+                symbolName: updatedCand.symbolName,
+                symbolUrl: updatedCand.symbolUrl,
+                isIndependent: updatedCand.isIndependent,
+                state: updatedCand.state,
+                stateId: updatedCand.stateId,
+                pcId: updatedCand.pcId,
+                parliamentaryConstituency: updatedCand.parliamentaryConstituency,
+                acId: updatedCand.acId,
+                assemblyConstituency: updatedCand.assemblyConstituency,
+                constituency: updatedCand.constituency
+              };
+            }
+            return l;
+          });
+          localStorage.setItem('campaign_os_crm_leads', JSON.stringify(updatedLeads));
+          setLocalLeadsList(updatedLeads);
+        }
+      } catch (lErr) {
+        console.warn('Could not update CRM storage leads:', lErr);
+      }
+
+      // 4. Update localStorage 'campaign_os_users' if present
+      try {
+        const storedUsers = JSON.parse(localStorage.getItem('campaign_os_users') || '[]');
+        if (Array.isArray(storedUsers)) {
+          const matchTarget = (inspectCandidate.email || inspectCandidate.id || '').toLowerCase();
+          const updatedUsers = storedUsers.map(u => {
+            const uKey = (u.email || u.id || u.user_code || '').toLowerCase();
+            if (uKey === matchTarget || u.id === inspectCandidate.id) {
+              return {
+                ...u,
+                party: updatedCand.party,
+                party_affiliation: updatedCand.party,
+                partyId: updatedCand.partyId,
+                symbol: updatedCand.symbolName,
+                symbol_name: updatedCand.symbolName,
+                symbolUrl: updatedCand.symbolUrl,
+                symbol_url: updatedCand.symbolUrl,
+                isIndependent: updatedCand.isIndependent,
+                is_independent: updatedCand.isIndependent,
+                state: updatedCand.state,
+                stateId: updatedCand.stateId,
+                pcId: updatedCand.pcId,
+                parliamentaryConstituency: updatedCand.parliamentaryConstituency,
+                acId: updatedCand.acId,
+                assemblyConstituency: updatedCand.assemblyConstituency,
+                constituency: updatedCand.constituency,
+                constituency_name: updatedCand.constituency
+              };
+            }
+            return u;
+          });
+          localStorage.setItem('campaign_os_users', JSON.stringify(updatedUsers));
+        }
+      } catch (uErr) {
+        console.warn('Could not update users storage:', uErr);
+      }
+
+      // 5. Notify listening components
+      window.dispatchEvent(new Event('campaign_os_candidate_submitted'));
+      window.dispatchEvent(new Event('campaign_os_users_updated'));
+
       setEditingSymbol(false);
-      showToast('Candidate symbol, party credentials, and logo updated in PostgreSQL.', 'success');
+      showToast('Candidate symbol, party credentials, and electoral geography committed to PostgreSQL.', 'success');
     } catch (err) {
       showToast(`Failed to update candidate symbol: ${err.message}`, 'error');
     } finally {
@@ -1435,27 +1675,67 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
                       </span>
                     </div>
                   ) : (
-                    <div className="p-3 bg-blue-50/50 rounded-lg border border-blue-200 space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="p-3.5 bg-blue-50/50 rounded-2xl border border-blue-200 space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {/* Party Selector */}
                         <div>
-                          <label className="block font-bold text-slate-700 text-[10px] mb-0.5">Political Party / Affiliation</label>
-                          <input
-                            type="text"
-                            value={symbolFormData.party}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setSymbolFormData(prev => ({
-                                ...prev,
-                                party: val,
-                                isIndependent: val.toLowerCase() === 'independent'
-                              }));
-                            }}
-                            placeholder="e.g. Indian National Congress (INC) or Independent"
-                            className="w-full p-1.5 bg-white border border-slate-300 rounded text-xs font-semibold focus:ring-2 focus:ring-blue-500 outline-hidden"
-                          />
+                          <label className="block font-bold text-slate-700 text-[10px] mb-1">
+                            Registered Political Party *
+                          </label>
+                          {!symbolFormData.isIndependent ? (
+                            <select
+                              value={symbolFormData.partyId || ''}
+                              onChange={(e) => {
+                                const selectedId = e.target.value ? parseInt(e.target.value, 10) : null;
+                                const selParty = partiesList.find(p => Number(p.id) === selectedId);
+                                const pName = selParty ? selParty.name : '';
+                                
+                                const mapped = partySymbolMappingsList.find(m => Number(m.party_id) === selectedId);
+                                let pSymName = symbolFormData.symbolName;
+                                let pSymUrl = symbolFormData.symbolUrl;
+
+                                if (selParty && selParty.symbol_name) {
+                                  pSymName = selParty.symbol_name;
+                                  pSymUrl = selParty.symbol_url || pSymUrl;
+                                } else if (mapped) {
+                                  const foundSym = electionSymbolsList.find(s => Number(s.id) === Number(mapped.symbol_id));
+                                  if (foundSym) {
+                                    pSymName = foundSym.symbol_name;
+                                    pSymUrl = foundSym.symbol_icon_url || pSymUrl;
+                                  }
+                                }
+
+                                setSymbolFormData(prev => ({
+                                  ...prev,
+                                  partyId: selectedId,
+                                  party: pName,
+                                  symbolName: pSymName,
+                                  symbolUrl: pSymUrl,
+                                  isIndependent: false
+                                }));
+                              }}
+                              className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 shadow-2xs outline-hidden"
+                            >
+                              <option value="">-- Select Registered Political Party --</option>
+                              {partiesList.map(p => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name} ({p.abbr || 'PARTY'}) {p.symbol_name ? `- Symbol: ${p.symbol_name}` : ''}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              type="text"
+                              disabled
+                              value="Independent Candidate (ECI Free Symbol)"
+                              className="w-full p-2 bg-slate-100 border border-slate-200 rounded-xl text-xs font-bold text-slate-500 cursor-not-allowed"
+                            />
+                          )}
                         </div>
-                        <div className="flex items-center pt-3">
-                          <label className="flex items-center space-x-2 text-xs font-bold text-slate-700 cursor-pointer">
+
+                        {/* Independent Checkbox */}
+                        <div className="flex items-center pt-3 sm:pt-4">
+                          <label className="flex items-center space-x-2 text-xs font-bold text-slate-800 cursor-pointer">
                             <input
                               type="checkbox"
                               checked={symbolFormData.isIndependent}
@@ -1464,18 +1744,47 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
                                 setSymbolFormData(prev => ({
                                   ...prev,
                                   isIndependent: checked,
+                                  partyId: checked ? null : prev.partyId,
                                   party: checked ? 'Independent' : (prev.party === 'Independent' ? '' : prev.party),
-                                  symbolName: checked && (!prev.symbolName || prev.symbolName === 'Hand') ? DEFAULT_INDEPENDENT_SYMBOL.name : prev.symbolName,
-                                  symbolUrl: checked && !prev.symbolUrl ? DEFAULT_INDEPENDENT_SYMBOL.symbolUrl : prev.symbolUrl
+                                  symbolName: checked ? DEFAULT_INDEPENDENT_SYMBOL.name : prev.symbolName,
+                                  symbolUrl: checked ? DEFAULT_INDEPENDENT_SYMBOL.symbolUrl : prev.symbolUrl
                                 }));
                               }}
-                              className="rounded text-blue-600 focus:ring-blue-500"
+                              className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4"
                             />
-                            <span>Independent Contestant (ECI Free Symbol)</span>
+                            <span>Independent Contestant (ECI Free Symbol Pool)</span>
                           </label>
                         </div>
                       </div>
 
+                      {/* Searchable Symbol Dropdown */}
+                      <div>
+                        <label className="block font-bold text-slate-700 text-[10px] mb-1">
+                          Allotted Election Symbol * {symbolFormData.isIndependent ? '(ECI Free Symbol Roster)' : '(Party Designated Symbol)'}
+                        </label>
+                        <select
+                          value={symbolFormData.symbolName || ''}
+                          onChange={(e) => {
+                            const sName = e.target.value;
+                            const matchedSym = electionSymbolsList.find(s => s.symbol_name === sName);
+                            setSymbolFormData(prev => ({
+                              ...prev,
+                              symbolName: sName,
+                              symbolUrl: matchedSym?.symbol_icon_url || prev.symbolUrl
+                            }));
+                          }}
+                          className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 shadow-2xs outline-hidden"
+                        >
+                          <option value="">-- Select Election Symbol --</option>
+                          {filteredAvailableSymbols.map(s => (
+                            <option key={s.id || s.symbol_name} value={s.symbol_name}>
+                              {s.symbol_name} ({s.classification || 'ECI Verified'})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Symbol Image Upload Picker (Cloudinary & Local Preview) */}
                       <SymbolUploadPicker
                         symbolName={symbolFormData.symbolName}
                         symbolUrl={symbolFormData.symbolUrl}
@@ -1494,11 +1803,91 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
                         label="Election Symbol Selection & Device Upload (Cloudinary)"
                       />
 
+                      {/* Dependent Universal Electoral Data Hub Geography Assignment */}
+                      <div className="p-3 bg-white rounded-2xl border border-blue-200/80 space-y-2 mt-2">
+                        <span className="text-[10px] font-bold text-blue-900 uppercase tracking-wider block">
+                          Universal Electoral Data Hub Geography Assignment
+                        </span>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          {/* State */}
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">State / UT</label>
+                            <select
+                              value={symbolFormData.stateId || ''}
+                              onChange={(e) => {
+                                const stId = e.target.value ? parseInt(e.target.value, 10) : null;
+                                const stObj = statesList.find(s => s.id === stId);
+                                setSymbolFormData(prev => ({
+                                  ...prev,
+                                  stateId: stId,
+                                  state: stObj ? stObj.name : prev.state,
+                                  pcId: null, parliamentaryConstituency: '',
+                                  acId: null, assemblyConstituency: ''
+                                }));
+                              }}
+                              className="w-full p-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold focus:bg-white"
+                            >
+                              <option value="">-- Select State --</option>
+                              {statesList.map(s => (
+                                <option key={s.id} value={s.id}>{s.name}</option>
+                              ))}
+                            </select>
+                          </div>
+
+                          {/* PC */}
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Parliamentary Constituency (PC)</label>
+                            <select
+                              value={symbolFormData.pcId || ''}
+                              onChange={(e) => {
+                                const pId = e.target.value ? parseInt(e.target.value, 10) : null;
+                                const pcObj = pcsList.find(p => p.id === pId);
+                                setSymbolFormData(prev => ({
+                                  ...prev,
+                                  pcId: pId,
+                                  parliamentaryConstituency: pcObj ? pcObj.name : prev.parliamentaryConstituency,
+                                  acId: null, assemblyConstituency: ''
+                                }));
+                              }}
+                              className="w-full p-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold focus:bg-white"
+                            >
+                              <option value="">-- Select PC --</option>
+                              {pcsList.map(p => (
+                                <option key={p.id} value={p.id}>{p.name} ({p.pc_code || `PC #${p.id}`})</option>
+                              ))}
+                            </select>
+                          </div>
+
+                          {/* AC */}
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Assembly Constituency (AC)</label>
+                            <select
+                              value={symbolFormData.acId || ''}
+                              onChange={(e) => {
+                                const aId = e.target.value ? parseInt(e.target.value, 10) : null;
+                                const acObj = acsList.find(a => a.id === aId);
+                                setSymbolFormData(prev => ({
+                                  ...prev,
+                                  acId: aId,
+                                  assemblyConstituency: acObj ? acObj.name : prev.assemblyConstituency
+                                }));
+                              }}
+                              className="w-full p-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold focus:bg-white"
+                            >
+                              <option value="">-- Select AC --</option>
+                              {acsList.map(a => (
+                                <option key={a.id} value={a.id}>{a.name} ({a.ac_code || `AC #${a.id}`})</option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                      </div>
+
                       <div className="flex justify-end space-x-2 pt-2 border-t border-blue-200/60">
                         <button
                           type="button"
                           onClick={() => setEditingSymbol(false)}
-                          className="px-2.5 py-1 bg-white border border-slate-300 text-slate-600 rounded text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+                          className="px-2.5 py-1 bg-white border border-slate-300 text-slate-600 rounded-xl text-xs font-semibold hover:bg-slate-50 cursor-pointer"
                         >
                           Cancel
                         </button>
@@ -1506,7 +1895,7 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
                           type="button"
                           onClick={handleSaveCandidateSymbol}
                           disabled={savingSymbol}
-                          className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-bold shadow-xs flex items-center space-x-1 cursor-pointer disabled:opacity-50"
+                          className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs flex items-center space-x-1 cursor-pointer disabled:opacity-50"
                         >
                           {savingSymbol ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
                           <span>{savingSymbol ? 'Saving...' : 'Save to PostgreSQL & Sync'}</span>

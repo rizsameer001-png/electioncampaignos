@@ -1931,6 +1931,458 @@ async function startServer() {
     }
   });
 
+  // --------------------------------------------------------------------------
+  // CANDIDATE PARTY, SYMBOL, CLOUDINARY LOGO & GEOGRAPHY PERSISTENCE (ACID)
+  // --------------------------------------------------------------------------
+  const handleCandidateSymbolUpdate = async (req, res) => {
+    const pool = getDbPool();
+    if (!pool) {
+      return res.status(503).json({ success: false, error: 'Database not connected.' });
+    }
+
+    try {
+      // Ensure columns exist across candidate-related tables
+      await pool.query(`
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS symbol_name VARCHAR(255);
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS symbol_url TEXT;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS is_independent BOOLEAN DEFAULT false;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS party_id INTEGER;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS state_id INTEGER;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS pc_id INTEGER;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS ac_id INTEGER;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS parliamentary_constituency VARCHAR(255);
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS assembly_constituency VARCHAR(255);
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS dossier_data JSONB DEFAULT '{}'::jsonb;
+
+        ALTER TABLE candidates ADD COLUMN IF NOT EXISTS symbol_name VARCHAR(255);
+        ALTER TABLE candidates ADD COLUMN IF NOT EXISTS symbol_url TEXT;
+        ALTER TABLE candidates ADD COLUMN IF NOT EXISTS is_independent BOOLEAN DEFAULT false;
+        ALTER TABLE candidates ADD COLUMN IF NOT EXISTS party_id INTEGER;
+        ALTER TABLE candidates ADD COLUMN IF NOT EXISTS state_id INTEGER;
+        ALTER TABLE candidates ADD COLUMN IF NOT EXISTS pc_id INTEGER;
+        ALTER TABLE candidates ADD COLUMN IF NOT EXISTS ac_id INTEGER;
+        ALTER TABLE candidates ADD COLUMN IF NOT EXISTS parliamentary_constituency VARCHAR(255);
+        ALTER TABLE candidates ADD COLUMN IF NOT EXISTS assembly_constituency VARCHAR(255);
+
+        ALTER TABLE candidate_profiles ADD COLUMN IF NOT EXISTS symbol_name VARCHAR(255);
+        ALTER TABLE candidate_profiles ADD COLUMN IF NOT EXISTS symbol_url TEXT;
+        ALTER TABLE candidate_profiles ADD COLUMN IF NOT EXISTS party_symbol_url TEXT;
+        ALTER TABLE candidate_profiles ADD COLUMN IF NOT EXISTS is_independent BOOLEAN DEFAULT false;
+        ALTER TABLE candidate_profiles ADD COLUMN IF NOT EXISTS party_id INTEGER;
+        ALTER TABLE candidate_profiles ADD COLUMN IF NOT EXISTS state_id INTEGER;
+        ALTER TABLE candidate_profiles ADD COLUMN IF NOT EXISTS pc_id INTEGER;
+        ALTER TABLE candidate_profiles ADD COLUMN IF NOT EXISTS ac_id INTEGER;
+        ALTER TABLE candidate_profiles ADD COLUMN IF NOT EXISTS parliamentary_constituency VARCHAR(255);
+        ALTER TABLE candidate_profiles ADD COLUMN IF NOT EXISTS assembly_constituency VARCHAR(255);
+      `);
+    } catch (colErr) {
+      console.warn('Column add warning in symbol update:', colErr.message);
+    }
+
+    const candidateIdentifier = (req.params.id || req.body.id || req.body.candidateId || req.body.email || '').trim();
+    if (!candidateIdentifier) {
+      return res.status(400).json({ success: false, error: 'Candidate ID or identifier is required.' });
+    }
+
+    const {
+      party, partyId, party_id,
+      symbolName, symbol_name, symbol,
+      symbolUrl, symbol_url, symbol_icon_url,
+      isIndependent, is_independent,
+      state, stateId, state_id,
+      district, districtId, district_id,
+      pc, pcName, pcId, pc_id, parliamentaryConstituency,
+      ac, acName, acId, ac_id, assemblyConstituency, constituency, constituencyName,
+      ward, wardId, ward_id,
+      booth, boothId, booth_id
+    } = req.body || {};
+
+    const cleanIsInd = Boolean(
+      isIndependent !== undefined ? isIndependent :
+      is_independent !== undefined ? is_independent :
+      (party && party.toLowerCase() === 'independent')
+    );
+
+    let cleanParty = 'Independent';
+    let cleanPartyId = null;
+    let cleanPartyAbbr = 'IND';
+
+    if (cleanIsInd) {
+      cleanParty = 'Independent';
+      cleanPartyId = null;
+      cleanPartyAbbr = 'IND';
+    } else {
+      let matchedParty = null;
+      if (partyId || party_id) {
+        const pId = parseInt(partyId || party_id, 10);
+        const pRes = await pool.query('SELECT * FROM political_parties WHERE id = $1 LIMIT 1;', [pId]);
+        if (pRes.rows.length > 0) matchedParty = pRes.rows[0];
+      }
+      if (!matchedParty && party) {
+        const pStr = party.trim();
+        const pRes = await pool.query(`
+          SELECT * FROM political_parties 
+          WHERE LOWER(name) = LOWER($1) 
+             OR LOWER(abbr) = LOWER($1)
+             OR LOWER(name || ' (' || abbr || ')') = LOWER($1)
+             OR LOWER($1) LIKE '%' || LOWER(abbr) || '%'
+             OR LOWER($1) LIKE '%' || LOWER(name) || '%'
+          LIMIT 1;
+        `, [pStr]);
+        if (pRes.rows.length > 0) matchedParty = pRes.rows[0];
+      }
+      if (matchedParty) {
+        cleanParty = matchedParty.name;
+        cleanPartyId = matchedParty.id;
+        cleanPartyAbbr = matchedParty.abbr || 'PARTY';
+      } else if (party && party.trim() && party.toLowerCase() !== 'independent') {
+        cleanParty = party.trim();
+        cleanPartyAbbr = 'PARTY';
+      }
+    }
+
+    let cleanSymbolName = (symbolName || symbol_name || symbol || '').trim();
+    const cleanSymbolUrl = (symbolUrl || symbol_url || symbol_icon_url || '').trim();
+
+    if (!cleanSymbolName) {
+      if (cleanIsInd) {
+        cleanSymbolName = 'Gas Cylinder';
+      } else if (cleanPartyId) {
+        const pRow = await pool.query('SELECT symbol_name FROM political_parties WHERE id = $1', [cleanPartyId]);
+        cleanSymbolName = pRow.rows[0]?.symbol_name || 'Hand';
+      } else {
+        cleanSymbolName = 'Hand';
+      }
+    }
+
+    // RESERVATION RULES:
+    // 1) Independent candidate cannot use any reserved party symbol
+    if (cleanIsInd) {
+      const reservedCheck = await pool.query(`
+        SELECT p.name as party_name, s.symbol_name 
+        FROM election_symbols s
+        JOIN party_symbol_mappings m ON m.symbol_id = s.id
+        JOIN political_parties p ON p.id = m.party_id
+        WHERE LOWER(s.symbol_name) = LOWER($1)
+        UNION
+        SELECT p.name as party_name, p.symbol_name
+        FROM political_parties p
+        WHERE LOWER(p.symbol_name) = LOWER($1) AND LOWER(p.name) NOT LIKE '%independent%'
+      `, [cleanSymbolName]);
+
+      if (reservedCheck.rows.length > 0) {
+        const reservedParty = reservedCheck.rows[0].party_name;
+        return res.status(400).json({
+          success: false,
+          error: `Symbol "${cleanSymbolName}" is reserved for "${reservedParty}". Independent candidates cannot use reserved party symbols and must select an ECI Free Symbol.`
+        });
+      }
+    } else {
+      // 2) Party candidate cannot use a symbol reserved for another party
+      const conflictCheck = await pool.query(`
+        SELECT p.id as party_id, p.name as party_name, s.symbol_name 
+        FROM election_symbols s
+        JOIN party_symbol_mappings m ON m.symbol_id = s.id
+        JOIN political_parties p ON p.id = m.party_id
+        WHERE LOWER(s.symbol_name) = LOWER($1)
+          ${cleanPartyId ? 'AND p.id != ' + cleanPartyId : "AND LOWER(p.name) != LOWER('" + cleanParty.replace(/'/g, "''") + "') AND LOWER(p.abbr) != LOWER('" + cleanPartyAbbr.replace(/'/g, "''") + "')"}
+        UNION
+        SELECT p.id as party_id, p.name as party_name, p.symbol_name
+        FROM political_parties p
+        WHERE LOWER(p.symbol_name) = LOWER($1)
+          ${cleanPartyId ? 'AND p.id != ' + cleanPartyId : "AND LOWER(p.name) != LOWER('" + cleanParty.replace(/'/g, "''") + "') AND LOWER(p.abbr) != LOWER('" + cleanPartyAbbr.replace(/'/g, "''") + "')"}
+      `, [cleanSymbolName]);
+
+      if (conflictCheck.rows.length > 0) {
+        const conflictingParty = conflictCheck.rows[0].party_name;
+        return res.status(400).json({
+          success: false,
+          error: `Symbol "${cleanSymbolName}" is reserved for "${conflictingParty}" and cannot be assigned to "${cleanParty}".`
+        });
+      }
+    }
+
+    // Electoral Geography Validation (State -> PC -> AC)
+    let cleanStateId = stateId || state_id ? parseInt(stateId || state_id, 10) : null;
+    let cleanState = (state || '').trim();
+    let cleanPcId = pcId || pc_id ? parseInt(pcId || pc_id, 10) : null;
+    let cleanPcName = (parliamentaryConstituency || pc || pcName || '').trim();
+    let cleanAcId = acId || ac_id ? parseInt(acId || ac_id, 10) : null;
+    let cleanAcName = (assemblyConstituency || ac || acName || constituency || constituencyName || '').trim();
+
+    // Resolve state if stateId provided or vice versa
+    if (cleanStateId) {
+      const stRes = await pool.query('SELECT name FROM electoral_states WHERE id = $1', [cleanStateId]);
+      if (stRes.rows.length > 0) cleanState = stRes.rows[0].name;
+    } else if (cleanState) {
+      const stRes = await pool.query('SELECT id, name FROM electoral_states WHERE LOWER(name) = LOWER($1) LIMIT 1', [cleanState]);
+      if (stRes.rows.length > 0) {
+        cleanStateId = stRes.rows[0].id;
+        cleanState = stRes.rows[0].name;
+      }
+    }
+
+    // Validate PC parent-child relationship with State
+    if (cleanPcId) {
+      const pcRes = await pool.query('SELECT id, name, state_id, pc_code FROM electoral_pcs WHERE id = $1', [cleanPcId]);
+      if (pcRes.rows.length > 0) {
+        const pcRow = pcRes.rows[0];
+        cleanPcName = pcRow.name;
+        if (cleanStateId && pcRow.state_id !== cleanStateId) {
+          return res.status(400).json({
+            success: false,
+            error: `Parliamentary Constituency "${pcRow.name}" belongs to State ID ${pcRow.state_id}, not the selected State ID ${cleanStateId}.`
+          });
+        }
+        if (!cleanStateId) cleanStateId = pcRow.state_id;
+      }
+    }
+
+    // Validate AC parent-child relationship with PC
+    if (cleanAcId) {
+      const acRes = await pool.query('SELECT id, name, pc_id, state_id, ac_code FROM electoral_acs WHERE id = $1', [cleanAcId]);
+      if (acRes.rows.length > 0) {
+        const acRow = acRes.rows[0];
+        cleanAcName = acRow.name;
+        if (cleanPcId && acRow.pc_id !== cleanPcId) {
+          return res.status(400).json({
+            success: false,
+            error: `Assembly Constituency "${acRow.name}" belongs to PC ID ${acRow.pc_id}, not the selected PC ID ${cleanPcId}.`
+          });
+        }
+      }
+    }
+
+    // Candidate lookup across tables
+    const candidateLookup = await pool.query(`
+      SELECT * FROM users 
+      WHERE LOWER(email) = LOWER($1) 
+         OR LOWER(user_code) = LOWER($1) 
+         OR CAST(id AS TEXT) = $1 
+         OR LOWER(name) = LOWER($1)
+         OR assigned_candidate_id = $1
+      LIMIT 1;
+    `, [candidateIdentifier]);
+
+    let targetUser = candidateLookup.rows[0] || null;
+
+    const nomLookup = await pool.query(`
+      SELECT * FROM candidate_nominations
+      WHERE CAST(id AS TEXT) = $1
+         OR LOWER(nomination_number) = LOWER($1)
+         OR CAST(candidate_user_id AS TEXT) = $1
+         OR LOWER(candidate_name) = LOWER($1)
+      LIMIT 1;
+    `, [candidateIdentifier]);
+
+    let targetNom = nomLookup.rows[0] || null;
+    const targetName = targetUser?.name || targetNom?.candidate_name || req.body.name || candidateIdentifier;
+    const targetEmail = targetUser?.email || req.body.email || (targetNom ? `nom_${targetNom.id}@voteris.in` : null);
+    const targetUserCode = targetUser?.user_code || targetNom?.candidate_user_id || (targetUser ? `usr_${targetUser.id}` : candidateIdentifier);
+    const targetNomId = targetNom?.id || null;
+
+    // Execute in a single ACID Transaction
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      const newDossierPatch = {
+        party: cleanParty,
+        partyId: cleanPartyId,
+        partyAbbr: cleanPartyAbbr,
+        symbolName: cleanSymbolName,
+        symbolUrl: cleanSymbolUrl,
+        isIndependent: cleanIsInd,
+        state: cleanState,
+        stateId: cleanStateId,
+        pcId: cleanPcId,
+        parliamentaryConstituency: cleanPcName,
+        acId: cleanAcId,
+        assemblyConstituency: cleanAcName,
+        lastUpdatedBy: 'SuperAdmin',
+        updatedAt: new Date().toISOString()
+      };
+
+      const cleanConst = cleanAcName || cleanPcName || 'Constituency Scope';
+
+      // 1. Update or upsert users table
+      if (targetUser) {
+        await client.query(`
+          UPDATE users 
+          SET party_affiliation = $1,
+              party_id = $2,
+              symbol_name = $3,
+              symbol_url = $4,
+              is_independent = $5,
+              state = COALESCE(NULLIF($6, ''), state),
+              state_id = COALESCE($7, state_id),
+              pc_id = COALESCE($8, pc_id),
+              ac_id = COALESCE($9, ac_id),
+              parliamentary_constituency = COALESCE(NULLIF($10, ''), parliamentary_constituency),
+              assembly_constituency = COALESCE(NULLIF($11, ''), assembly_constituency),
+              constituency_name = COALESCE(NULLIF($12, ''), constituency_name),
+              dossier_data = COALESCE(dossier_data, '{}'::jsonb) || $13::jsonb,
+              updated_at = CURRENT_TIMESTAMP
+          WHERE id = $14;
+        `, [
+          cleanParty, cleanPartyId, cleanSymbolName, cleanSymbolUrl, cleanIsInd,
+          cleanState, cleanStateId, cleanPcId, cleanAcId, cleanPcName, cleanAcName,
+          cleanConst, JSON.stringify(newDossierPatch), targetUser.id
+        ]);
+      } else {
+        await client.query(`
+          INSERT INTO users (
+            name, email, phone, role, status, user_code,
+            party_affiliation, party_id, symbol_name, symbol_url, is_independent,
+            state, state_id, pc_id, ac_id, parliamentary_constituency, assembly_constituency,
+            constituency_name, assigned_candidate_id, assigned_candidate_name,
+            dossier_data, password_hash, created_at, updated_at
+          )
+          VALUES (
+            $1, $2, '+91 90000 00000', 'candidate', 'active', $3,
+            $4, $5, $6, $7, $8,
+            $9, $10, $11, $12, $13, $14,
+            $15, $3, $1, $16::jsonb,
+            '$2b$10$7v2oTRDlxrLJN/IknRQEweR25LkLzb3pXHoiPuNXWtJ73ryA7.YJm', NOW(), NOW()
+          )
+          ON CONFLICT (email) DO UPDATE SET
+            party_affiliation = EXCLUDED.party_affiliation,
+            party_id = EXCLUDED.party_id,
+            symbol_name = EXCLUDED.symbol_name,
+            symbol_url = EXCLUDED.symbol_url,
+            is_independent = EXCLUDED.is_independent,
+            state = EXCLUDED.state,
+            state_id = EXCLUDED.state_id,
+            pc_id = EXCLUDED.pc_id,
+            ac_id = EXCLUDED.ac_id,
+            parliamentary_constituency = EXCLUDED.parliamentary_constituency,
+            assembly_constituency = EXCLUDED.assembly_constituency,
+            constituency_name = EXCLUDED.constituency_name,
+            dossier_data = COALESCE(users.dossier_data, '{}'::jsonb) || EXCLUDED.dossier_data,
+            updated_at = CURRENT_TIMESTAMP;
+        `, [
+          targetName,
+          targetEmail || `${targetUserCode}@voteris.in`,
+          targetUserCode,
+          cleanParty, cleanPartyId, cleanSymbolName, cleanSymbolUrl, cleanIsInd,
+          cleanState, cleanStateId, cleanPcId, cleanAcId, cleanPcName, cleanAcName,
+          cleanConst, JSON.stringify(newDossierPatch)
+        ]);
+      }
+
+      // 2. Update candidate_nominations table strictly by candidate identity
+      await client.query(`
+        UPDATE candidate_nominations 
+        SET party_id = $1,
+            party_name = $2,
+            party_abbr = $3,
+            symbol_allocated = $4,
+            symbol_icon_url = $5,
+            is_independent = $6,
+            state_id = COALESCE($7, state_id),
+            pc_id = COALESCE($8, pc_id),
+            ac_id = COALESCE($9, ac_id),
+            updated_at = CURRENT_TIMESTAMP
+        WHERE (id IS NOT NULL AND id = $10)
+           OR LOWER(candidate_name) = LOWER($11)
+           OR CAST(candidate_user_id AS TEXT) = $12
+           OR LOWER(nomination_number) = LOWER($13);
+      `, [
+        cleanPartyId, cleanParty, cleanPartyAbbr, cleanSymbolName, cleanSymbolUrl, cleanIsInd,
+        cleanStateId, cleanPcId, cleanAcId,
+        targetNomId || -1,
+        targetName,
+        targetUserCode,
+        candidateIdentifier
+      ]);
+
+      // 3. Update candidates table
+      await client.query(`
+        UPDATE candidates 
+        SET party_name = $1,
+            party_id = $2,
+            symbol_name = $3,
+            symbol_url = $4,
+            is_independent = $5,
+            state = COALESCE(NULLIF($6, ''), state),
+            state_id = COALESCE($7, state_id),
+            pc_id = COALESCE($8, pc_id),
+            ac_id = COALESCE($9, ac_id),
+            parliamentary_constituency = COALESCE(NULLIF($10, ''), parliamentary_constituency),
+            assembly_constituency = COALESCE(NULLIF($11, ''), assembly_constituency),
+            constituency_name = COALESCE(NULLIF($11, ''), NULLIF($10, ''), constituency_name),
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = $12 
+           OR candidate_code = $12 
+           OR user_id = $12 
+           OR LOWER(candidate_name) = LOWER($13);
+      `, [
+        cleanParty, cleanPartyId, cleanSymbolName, cleanSymbolUrl, cleanIsInd,
+        cleanState, cleanStateId, cleanPcId, cleanAcId, cleanPcName, cleanAcName,
+        targetUserCode, targetName
+      ]);
+
+      // 4. Update candidate_profiles table
+      await client.query(`
+        UPDATE candidate_profiles 
+        SET party = $1,
+            party_id = $2,
+            symbol_name = $3,
+            symbol_url = $4,
+            party_symbol_url = $4,
+            is_independent = $5,
+            state = COALESCE(NULLIF($6, ''), state),
+            state_id = COALESCE($7, state_id),
+            pc_id = COALESCE($8, pc_id),
+            ac_id = COALESCE($9, ac_id),
+            parliamentary_constituency = COALESCE(NULLIF($10, ''), parliamentary_constituency),
+            assembly_constituency = COALESCE(NULLIF($11, ''), assembly_constituency),
+            constituency_name = COALESCE(NULLIF($11, ''), NULLIF($10, ''), constituency_name),
+            updated_at = CURRENT_TIMESTAMP
+        WHERE user_id = $12 
+           OR id = $12 
+           OR LOWER(name) = LOWER($13);
+      `, [
+        cleanParty, cleanPartyId, cleanSymbolName, cleanSymbolUrl, cleanIsInd,
+        cleanState, cleanStateId, cleanPcId, cleanAcId, cleanPcName, cleanAcName,
+        targetUserCode, targetName
+      ]);
+
+      await client.query('COMMIT');
+
+      return res.json({
+        success: true,
+        message: 'Candidate party, symbol, and electoral geography successfully committed to PostgreSQL database.',
+        candidate: {
+          id: targetUserCode,
+          name: targetName,
+          party: cleanParty,
+          partyId: cleanPartyId,
+          partyAbbr: cleanPartyAbbr,
+          symbolName: cleanSymbolName,
+          symbolUrl: cleanSymbolUrl,
+          isIndependent: cleanIsInd,
+          state: cleanState,
+          stateId: cleanStateId,
+          pcId: cleanPcId,
+          parliamentaryConstituency: cleanPcName,
+          acId: cleanAcId,
+          assemblyConstituency: cleanAcName,
+          constituency: cleanAcName || cleanPcName
+        }
+      });
+    } catch (txErr) {
+      await client.query('ROLLBACK');
+      throw txErr;
+    } finally {
+      client.release();
+    }
+  };
+
+  app.post('/api/candidates/:id/symbol', handleCandidateSymbolUpdate);
+  app.put('/api/candidates/:id/symbol', handleCandidateSymbolUpdate);
+
+
   // GET /api/diagnostics/sync-manifest - Returns database state manifest for client-to-DB sync comparison
   app.get('/api/diagnostics/sync-manifest', async (req, res) => {
     try {
@@ -11099,6 +11551,81 @@ Respond strictly in JSON matching:
     try {
       const pool = getDbPool();
       if (pool) {
+        // Ensure candidates and nominations are synchronized into users table
+        try {
+          await pool.query(`
+            INSERT INTO users (
+              name, email, phone, role, status, user_code,
+              party_affiliation, state, constituency_name,
+              assigned_candidate_id, assigned_candidate_name,
+              password_hash, created_at, updated_at
+            )
+            SELECT 
+              c.candidate_name,
+              LOWER(TRIM(COALESCE(NULLIF(c.user_id, ''), c.candidate_code, c.id) || '@voteris.in')),
+              '+91 90000 00000',
+              'candidate',
+              CASE 
+                WHEN LOWER(COALESCE(c.approval_status, 'approved')) = 'approved' AND LOWER(COALESCE(c.profile_status, 'active')) = 'active' THEN 'active'
+                WHEN LOWER(COALESCE(c.approval_status, '')) = 'rejected' OR LOWER(COALESCE(c.profile_status, '')) = 'rejected' THEN 'rejected'
+                WHEN LOWER(COALESCE(c.approval_status, '')) = 'suspended' OR LOWER(COALESCE(c.profile_status, '')) = 'suspended' THEN 'suspended'
+                ELSE 'pending_approval'
+              END,
+              c.id,
+              c.party_name,
+              COALESCE(c.state, 'Uttar Pradesh'),
+              COALESCE(c.constituency_name, 'Constituency Scope'),
+              c.id,
+              c.candidate_name,
+              '$2b$10$7v2oTRDlxrLJN/IknRQEweR25LkLzb3pXHoiPuNXWtJ73ryA7.YJm',
+              COALESCE(c.created_at, NOW()),
+              NOW()
+            FROM candidates c
+            WHERE c.candidate_name IS NOT NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM users u 
+                WHERE u.user_code = c.id 
+                   OR u.user_code = c.candidate_code 
+                   OR CAST(u.id AS TEXT) = c.user_id
+                   OR (u.name = c.candidate_name AND u.role = 'candidate')
+              )
+            ON CONFLICT DO NOTHING;
+          `);
+
+          await pool.query(`
+            INSERT INTO users (
+              name, email, phone, role, status, user_code,
+              party_affiliation, state, constituency_name,
+              assigned_candidate_id, assigned_candidate_name,
+              symbol_name, is_independent, password_hash, created_at, updated_at
+            )
+            SELECT 
+              n.candidate_name,
+              LOWER(TRIM('nom_' || n.id || '@voteris.in')),
+              '+91 90000 00000',
+              'candidate',
+              'active',
+              'cand_nom_' || n.id,
+              n.party_name,
+              'Uttar Pradesh',
+              COALESCE(n.nomination_number, 'Constituency Scope'),
+              'cand_nom_' || n.id,
+              n.candidate_name,
+              n.symbol_allocated,
+              n.is_independent,
+              '$2b$10$7v2oTRDlxrLJN/IknRQEweR25LkLzb3pXHoiPuNXWtJ73ryA7.YJm',
+              COALESCE(n.created_at, NOW()),
+              NOW()
+            FROM candidate_nominations n
+            WHERE n.candidate_name IS NOT NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM users u 
+                WHERE u.name = n.candidate_name AND u.role = 'candidate'
+              )
+            ON CONFLICT DO NOTHING;
+          `);
+        } catch (_) {}
+
         const dbRes = await pool.query('SELECT * FROM users ORDER BY id ASC;');
         let users = [];
         if (dbRes.rows && dbRes.rows.length > 0) {
@@ -11110,12 +11637,22 @@ Respond strictly in JSON matching:
             phone: r.phone || '+91 90000 00000',
             role: r.role,
             status: r.status,
-            constituency: r.constituency_name || 'System Wide',
-            constituencyName: r.constituency_name || 'System Wide',
+            constituency: r.assembly_constituency || r.constituency_name || 'System Wide',
+            constituencyName: r.assembly_constituency || r.constituency_name || 'System Wide',
             state: r.state || 'Uttar Pradesh',
+            stateId: r.state_id || r.dossier_data?.stateId || null,
+            state_id: r.state_id || r.dossier_data?.stateId || null,
+            pcId: r.pc_id || r.dossier_data?.pcId || null,
+            pc_id: r.pc_id || r.dossier_data?.pcId || null,
+            acId: r.ac_id || r.dossier_data?.acId || null,
+            ac_id: r.ac_id || r.dossier_data?.acId || null,
+            parliamentaryConstituency: r.parliamentary_constituency || r.dossier_data?.parliamentaryConstituency || '',
+            assemblyConstituency: r.assembly_constituency || r.dossier_data?.assemblyConstituency || r.constituency_name || '',
             assignedCandidateId: r.assigned_candidate_id || 'none',
             assignedCandidateName: r.assigned_candidate_name || 'General Campaign Admin (Unassigned)',
             party: r.party_affiliation || (r.is_independent ? 'Independent' : 'Indian National Congress (INC)'),
+            partyId: r.party_id || r.dossier_data?.partyId || null,
+            party_id: r.party_id || r.dossier_data?.partyId || null,
             party_affiliation: r.party_affiliation,
             partyName: r.party_affiliation || (r.is_independent ? 'Independent' : 'Indian National Congress (INC)'),
             symbol: r.symbol_name,
@@ -11688,81 +12225,9 @@ Respond strictly in JSON matching:
     }
   });
 
-  // POST or PUT /api/candidates/:id/symbol - SuperAdmin update candidate symbol & logo & party
-  const handleUpdateCandidateSymbol = async (req, res) => {
-    try {
-      const candidateId = req.params.id || req.body.id || req.body.candidateId;
-      const { symbolName, symbolUrl, party, isIndependent } = req.body;
-      const pool = getDbPool();
-      if (!pool) {
-        return res.status(500).json({ success: false, error: 'Database pool unavailable' });
-      }
+  // POST / PUT /api/candidates/:id/symbol - Master alias
+  app.post('/api/diagnostics/update-candidate-symbol', handleCandidateSymbolUpdate);
 
-      const sName = symbolName ? String(symbolName).trim() : null;
-      const sUrl = symbolUrl ? String(symbolUrl).trim() : null;
-      const pName = party ? String(party).trim() : null;
-      const isInd = isIndependent !== undefined ? Boolean(isIndependent) : (pName && pName.toLowerCase() === 'independent' ? true : null);
-
-      // 1. Update users table
-      const userUpdateRes = await pool.query(`
-        UPDATE users
-        SET 
-          symbol_name = COALESCE($1, symbol_name),
-          symbol_url = COALESCE($2, symbol_url),
-          party_affiliation = COALESCE($3, party_affiliation),
-          is_independent = COALESCE($4, is_independent),
-          updated_at = CURRENT_TIMESTAMP
-        WHERE user_code = $5 OR email = $5 OR CAST(id AS TEXT) = $5 OR assigned_candidate_id = $5
-        RETURNING *;
-      `, [sName, sUrl, pName, isInd, candidateId]);
-
-      // 2. Update candidates table
-      await pool.query(`
-        UPDATE candidates
-        SET 
-          symbol_name = COALESCE($1, symbol_name),
-          symbol_url = COALESCE($2, symbol_url),
-          party_name = COALESCE($3, party_name),
-          is_independent = COALESCE($4, is_independent),
-          updated_at = CURRENT_TIMESTAMP
-        WHERE user_id = $5 OR candidate_code = $5 OR id = $5;
-      `, [sName, sUrl, pName, isInd, candidateId]);
-
-      // 3. Update candidate_profiles table
-      await pool.query(`
-        UPDATE candidate_profiles
-        SET 
-          symbol_name = COALESCE($1, symbol_name),
-          symbol_url = COALESCE($2, symbol_url),
-          party_symbol_url = COALESCE($2, party_symbol_url),
-          party = COALESCE($3, party),
-          is_independent = COALESCE($4, is_independent),
-          updated_at = CURRENT_TIMESTAMP
-        WHERE user_id = $5 OR id = $5 OR id = $6;
-      `, [sName, sUrl, pName, isInd, candidateId, `cand-${candidateId}`]);
-
-      const updatedUser = userUpdateRes.rows[0] || null;
-
-      return res.json({
-        success: true,
-        message: 'Candidate symbol, logo, and party affiliation saved directly to Neon PostgreSQL database.',
-        data: {
-          id: candidateId,
-          symbolName: sName || updatedUser?.symbol_name,
-          symbolUrl: sUrl || updatedUser?.symbol_url,
-          party: pName || updatedUser?.party_affiliation,
-          isIndependent: isInd !== null ? isInd : updatedUser?.is_independent
-        }
-      });
-    } catch (err) {
-      console.error('Error updating candidate symbol in PostgreSQL:', err);
-      return res.status(500).json({ success: false, error: err.message });
-    }
-  };
-
-  app.put('/api/candidates/:id/symbol', handleUpdateCandidateSymbol);
-  app.post('/api/candidates/:id/symbol', handleUpdateCandidateSymbol);
-  app.post('/api/diagnostics/update-candidate-symbol', handleUpdateCandidateSymbol);
 
   // POST /api/candidates/:id/suspend - SuperAdmin explicitly suspend candidate & cascade to team
   app.post('/api/candidates/:id/suspend', requireAuth, async (req, res) => {

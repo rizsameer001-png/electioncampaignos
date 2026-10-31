@@ -23,6 +23,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import electoralHubService from '../../services/electoralHubService';
+import PartySymbolManagementModule from '../admin/PartySymbolManagementModule.jsx';
 
 const LIFECYCLE_STAGES = [
   { id: 'ASPIRANT_ENROLLED', label: '1. Aspirant Enrolled', color: 'bg-slate-100 text-slate-700 border-slate-300' },
@@ -455,52 +456,7 @@ export const PartyLifecycleBoard = ({ onNavigateToModule }) => {
       {/* 2. ECI RECOGNIZED PARTIES DIRECTORY VIEW */}
       {/* ========================================================================= */}
       {activeTab === 'parties' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {parties.map(p => (
-              <div key={p.id} className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4">
-                <div className="flex justify-between items-start">
-                  <span className="px-2.5 py-1 bg-purple-50 text-purple-700 text-[10px] font-extrabold rounded-lg uppercase">
-                    {p.eci_recognition_type}
-                  </span>
-                  <span className="text-xs font-mono font-bold text-slate-400">Est. {p.founded_year || 1980}</span>
-                </div>
-
-                <div>
-                  <h3 className="text-lg font-black text-slate-900">{p.name}</h3>
-                  <div className="text-xs font-bold text-purple-600">{p.abbr} • Official Symbol: {p.symbol_name}</div>
-                </div>
-
-                <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100 space-y-1.5 text-xs text-slate-600">
-                  <div className="flex justify-between">
-                    <span>Party President:</span>
-                    <strong className="text-slate-900">{p.party_president || 'National President'}</strong>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Gen. Secretary:</span>
-                    <strong className="text-slate-900">{p.general_secretary || 'General Secretary'}</strong>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Headquarters:</span>
-                    <span className="text-slate-900 font-medium truncate max-w-[160px]">{p.headquarters_address || 'New Delhi'}</span>
-                  </div>
-                </div>
-
-                {p.official_website && (
-                  <a
-                    href={p.official_website}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-800"
-                  >
-                    <span>Visit Party Portal</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
+        <PartySymbolManagementModule />
       )}
 
       {/* ========================================================================= */}

@@ -89,7 +89,7 @@ export function registerElectoralRoutes(app, pool) {
     }
   };
 
-  // Ensure relational junction tables exist for Election Phase PC & AC assignments
+  // Ensure relational junction and registry tables exist for election phases, symbols, and party mappings
   pool.query(`
     CREATE TABLE IF NOT EXISTS polling_phase_pcs (
       phase_id VARCHAR(100) REFERENCES polling_phases(id) ON DELETE CASCADE,
@@ -103,7 +103,30 @@ export function registerElectoralRoutes(app, pool) {
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY (phase_id, ac_id)
     );
-  `).catch(err => console.warn('[ElectoralRoutes] Polling phase junction table init notice:', err.message));
+    CREATE TABLE IF NOT EXISTS election_symbols (
+      id SERIAL PRIMARY KEY,
+      symbol_name VARCHAR(255) UNIQUE NOT NULL,
+      symbol_icon_url TEXT,
+      classification VARCHAR(50) DEFAULT 'Reserved',
+      default_status VARCHAR(50) DEFAULT 'Active',
+      eci_verification_status VARCHAR(50) DEFAULT 'Verified',
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS party_symbol_mappings (
+      id SERIAL PRIMARY KEY,
+      party_id INTEGER REFERENCES political_parties(id) ON DELETE CASCADE,
+      symbol_id INTEGER REFERENCES election_symbols(id) ON DELETE CASCADE,
+      election_type VARCHAR(100) DEFAULT 'Lok Sabha',
+      election_year INTEGER DEFAULT 2026,
+      eci_verification_status VARCHAR(50) DEFAULT 'Verified',
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT unique_party_symbol_mapping UNIQUE (party_id, symbol_id)
+    );
+    ALTER TABLE political_parties ADD COLUMN IF NOT EXISTS archived_at TIMESTAMP;
+    ALTER TABLE political_parties ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'Active';
+  `).catch(err => console.warn('[ElectoralRoutes] Registry & polling phase table init notice:', err.message));
 
   // =========================================================================
   // 1. NATIONAL & HIERARCHICAL DISCOVERY ENGINE
@@ -3157,7 +3180,7 @@ export function registerElectoralRoutes(app, pool) {
           headquarters_address, party_president, general_secretary, founded_year, official_website, status
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'Active')
         ON CONFLICT (party_code) DO UPDATE 
-        SET name = EXCLUDED.name, abbr = EXCLUDED.abbr, symbol_name = EXCLUDED.symbol_name, party_president = EXCLUDED.party_president
+        SET name = EXCLUDED.name, abbr = EXCLUDED.abbr, symbol_name = EXCLUDED.symbol_name, symbol_url = EXCLUDED.symbol_url, party_president = EXCLUDED.party_president
         RETURNING *;
       `, [partyCode, name, abbr, recognitionType, symbolName, symbolUrl, flagUrl, hq, president, secretary, foundedYear, website]);
 
@@ -3180,17 +3203,209 @@ export function registerElectoralRoutes(app, pool) {
         SET name = COALESCE($1, name),
             party_president = COALESCE($2, party_president),
             symbol_name = COALESCE($3, symbol_name),
-            headquarters_address = COALESCE($4, headquarters_address),
-            official_website = COALESCE($5, official_website)
-        WHERE id = $6
+            symbol_url = COALESCE($4, symbol_url),
+            headquarters_address = COALESCE($5, headquarters_address),
+            official_website = COALESCE($6, official_website)
+        WHERE id = $7
         RETURNING *;
-      `, [body.name, body.party_president || body.partyPresident, body.symbol_name || body.symbolName, body.headquarters_address || body.headquartersAddress, body.official_website || body.officialWebsite, pId]);
+      `, [body.name, body.party_president || body.partyPresident, body.symbol_name || body.symbolName, body.symbol_url || body.symbolUrl, body.headquarters_address || body.headquartersAddress, body.official_website || body.officialWebsite, pId]);
 
       if (!updateRes || updateRes.length === 0) {
         return res.status(404).json({ success: false, error: 'Party not found' });
       }
 
       res.json({ success: true, data: updateRes[0] });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Archive Political Party
+  app.post('/api/parties/:id/archive', requireAuth, requirePermission('electoral_data_admin'), async (req, res) => {
+    try {
+      const pId = parseInt(req.params.id, 10);
+      const updateRes = await safeQuery(
+        'UPDATE political_parties SET archived_at = CURRENT_TIMESTAMP, status = \'Archived\', updated_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING *;',
+        [pId]
+      );
+      if (!updateRes || updateRes.length === 0) {
+        return res.status(404).json({ success: false, error: 'Party not found' });
+      }
+      res.json({ success: true, data: updateRes[0] });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Restore Political Party
+  app.post('/api/parties/:id/restore', requireAuth, requirePermission('electoral_data_admin'), async (req, res) => {
+    try {
+      const pId = parseInt(req.params.id, 10);
+      const updateRes = await safeQuery(
+        'UPDATE political_parties SET archived_at = NULL, status = \'Active\', updated_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING *;',
+        [pId]
+      );
+      if (!updateRes || updateRes.length === 0) {
+        return res.status(404).json({ success: false, error: 'Party not found' });
+      }
+      res.json({ success: true, data: updateRes[0] });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // =========================================================================
+  // ELECTION SYMBOLS & PARTY-SYMBOL MAPPING REGISTRY API
+  // =========================================================================
+
+  // GET /api/election-symbols
+  app.get('/api/election-symbols', async (req, res) => {
+    try {
+      const rows = await safeQuery('SELECT * FROM election_symbols ORDER BY classification DESC, symbol_name ASC', [], () => []);
+      res.json({ success: true, data: rows });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/election-symbols
+  app.post('/api/election-symbols', requireAuth, requirePermission('electoral_data_admin'), async (req, res) => {
+    try {
+      const { symbol_name, symbol_icon_url, classification, default_status } = req.body;
+      if (!symbol_name) {
+        return res.status(400).json({ success: false, error: 'symbol_name is required' });
+      }
+      const insertRes = await safeQuery(`
+        INSERT INTO election_symbols (symbol_name, symbol_icon_url, classification, default_status)
+        VALUES ($1, $2, $3, $4)
+        ON CONFLICT (symbol_name) DO UPDATE 
+        SET symbol_icon_url = EXCLUDED.symbol_icon_url,
+            classification = EXCLUDED.classification,
+            default_status = EXCLUDED.default_status,
+            updated_at = CURRENT_TIMESTAMP
+        RETURNING *;
+      `, [symbol_name.trim(), symbol_icon_url || '', classification || 'Reserved', default_status || 'Active']);
+
+      res.status(201).json({ success: true, data: insertRes[0] || req.body });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // PUT /api/election-symbols/:id
+  app.put('/api/election-symbols/:id', requireAuth, requirePermission('electoral_data_admin'), async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { symbol_name, symbol_icon_url, classification, default_status } = req.body;
+      const sId = parseInt(id, 10);
+
+      const updateRes = await safeQuery(`
+        UPDATE election_symbols
+        SET symbol_name = COALESCE($1, symbol_name),
+            symbol_icon_url = COALESCE($2, symbol_icon_url),
+            classification = COALESCE($3, classification),
+            default_status = COALESCE($4, default_status),
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = $5
+        RETURNING *;
+      `, [symbol_name, symbol_icon_url, classification, default_status, sId]);
+
+      if (!updateRes || updateRes.length === 0) {
+        return res.status(404).json({ success: false, error: 'Election symbol not found' });
+      }
+
+      res.json({ success: true, data: updateRes[0] });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // GET /api/party-symbol-mappings
+  app.get('/api/party-symbol-mappings', async (req, res) => {
+    try {
+      const rows = await safeQuery(`
+        SELECT m.*, p.name as party_name, p.abbr as party_abbr, s.symbol_name, s.symbol_icon_url, s.classification
+        FROM party_symbol_mappings m
+        LEFT JOIN political_parties p ON m.party_id = p.id
+        LEFT JOIN election_symbols s ON m.symbol_id = s.id
+        ORDER BY m.created_at DESC
+      `, [], () => []);
+      res.json({ success: true, data: rows });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/party-symbol-mappings
+  app.post('/api/party-symbol-mappings', requireAuth, requirePermission('electoral_data_admin'), async (req, res) => {
+    try {
+      const { party_id, symbol_id, election_type, election_year, eci_verification_status } = req.body;
+      if (!party_id || !symbol_id) {
+        return res.status(400).json({ success: false, error: 'party_id and symbol_id are required' });
+      }
+
+      const pId = parseInt(party_id, 10);
+      const sId = parseInt(symbol_id, 10);
+
+      // Check if symbol is Reserved and already assigned to another party
+      const symRes = await safeQuery('SELECT * FROM election_symbols WHERE id = $1', [sId]);
+      const symbolRecord = symRes[0];
+      if (symbolRecord && symbolRecord.classification === 'Reserved') {
+        const conflictRes = await safeQuery(
+          'SELECT * FROM party_symbol_mappings WHERE symbol_id = $1 AND party_id != $2',
+          [sId, pId]
+        );
+        if (conflictRes.length > 0) {
+          return res.status(400).json({
+            success: false,
+            error: `Reserved symbol "${symbolRecord.symbol_name}" is already assigned to another party.`
+          });
+        }
+      }
+
+      const client = pool ? await pool.connect() : null;
+      try {
+        if (client) await client.query('BEGIN');
+
+        const mapQuery = `
+          INSERT INTO party_symbol_mappings (party_id, symbol_id, election_type, election_year, eci_verification_status)
+          VALUES ($1, $2, $3, $4, $5)
+          ON CONFLICT (party_id, symbol_id) DO UPDATE
+          SET election_type = EXCLUDED.election_type,
+              election_year = EXCLUDED.election_year,
+              eci_verification_status = EXCLUDED.eci_verification_status,
+              updated_at = CURRENT_TIMESTAMP
+          RETURNING *;
+        `;
+        const mapValues = [pId, sId, election_type || 'Lok Sabha', parseInt(election_year, 10) || 2026, eci_verification_status || 'Verified'];
+        
+        let mappingResult;
+        if (client) {
+          const resMap = await client.query(mapQuery, mapValues);
+          mappingResult = resMap.rows[0];
+
+          await client.query(
+            'UPDATE political_parties SET symbol_name = $1, symbol_url = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3',
+            [symbolRecord?.symbol_name || 'Official Symbol', symbolRecord?.symbol_icon_url || '', pId]
+          );
+
+          await client.query('COMMIT');
+        } else {
+          const resMap = await safeQuery(mapQuery, mapValues);
+          mappingResult = resMap[0];
+          await safeQuery(
+            'UPDATE political_parties SET symbol_name = $1, symbol_url = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3',
+            [symbolRecord?.symbol_name || 'Official Symbol', symbolRecord?.symbol_icon_url || '', pId]
+          );
+        }
+
+        res.status(201).json({ success: true, data: mappingResult });
+      } catch (txErr) {
+        if (client) await client.query('ROLLBACK');
+        throw txErr;
+      } finally {
+        if (client) client.release();
+      }
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
@@ -5648,29 +5863,101 @@ export function registerElectoralRoutes(app, pool) {
         return res.status(400).json({ success: false, error: 'candidateName is required' });
       }
 
-      const partyId = b.party_id || b.partyId ? parseInt(b.party_id || b.partyId, 10) : null;
-      const partyName = b.party_name || b.partyName || (b.is_independent || b.isIndependent ? 'Independent Candidate' : 'Registered Party');
-      const partyAbbr = b.party_abbr || b.partyAbbr || (b.is_independent || b.isIndependent ? 'IND' : 'PARTY');
-      const isIndependent = Boolean(b.is_independent || b.isIndependent);
-      const electionType = b.election_type || b.electionType || 'Lok Sabha 2026';
-      const electionYear = parseInt(b.election_year || b.electionYear, 10) || 2026;
-      const stateId = parseInt(b.state_id || b.stateId, 10) || 1;
+      let isIndependent = Boolean(b.is_independent || b.isIndependent);
+      let partyId = b.party_id || b.partyId ? parseInt(b.party_id || b.partyId, 10) : null;
+      let partyName = b.party_name || b.partyName || (isIndependent ? 'Independent Candidate' : 'Registered Party');
+      let partyAbbr = b.party_abbr || b.partyAbbr || (isIndependent ? 'IND' : 'PARTY');
+      let symbolAllocated = (b.symbol_allocated || b.symbolAllocated || '').trim();
+
+      if (isIndependent) {
+        partyId = null;
+        partyName = 'Independent Candidate';
+        partyAbbr = 'IND';
+        if (!symbolAllocated) symbolAllocated = 'Free Symbol Roster';
+      } else if (partyId) {
+        const partyRes = await safeQuery('SELECT * FROM political_parties WHERE id = $1', [partyId]);
+        if (!partyRes || partyRes.length === 0) {
+          return res.status(400).json({ success: false, error: `Invalid party_id ${partyId}: Political party not found in database.` });
+        }
+        const pRec = partyRes[0];
+        partyName = pRec.name;
+        partyAbbr = pRec.abbr;
+        if (!symbolAllocated && pRec.symbol_name) {
+          symbolAllocated = pRec.symbol_name;
+        }
+      }
+
+      if (!symbolAllocated) {
+        symbolAllocated = isIndependent ? 'Free Symbol Roster' : 'Party Symbol';
+      }
+
+      const electionType = b.election_type || b.electionType || 'Vidhan Sabha';
+      const electionYear = parseInt(b.election_year || b.electionYear, 10) || 2027;
+      const stateId = b.state_id || b.stateId ? parseInt(b.state_id || b.stateId, 10) : 1;
       const pcId = b.pc_id || b.pcId ? parseInt(b.pc_id || b.pcId, 10) : null;
       const acId = b.ac_id || b.acId ? parseInt(b.ac_id || b.acId, 10) : null;
       const wardId = b.ward_id || b.wardId ? parseInt(b.ward_id || b.wardId, 10) : null;
-      const nominationNumber = b.nomination_number || b.nominationNumber || `NOM-${Date.now().toString().slice(-6)}`;
+
+      // Authoritative geography validation against Universal Electoral Data Hub
+      if (stateId) {
+        const stateCheck = await safeQuery('SELECT id, name FROM electoral_states WHERE id = $1', [stateId]);
+        if (!stateCheck || stateCheck.length === 0) {
+          return res.status(400).json({ success: false, error: `Invalid state_id "${stateId}": State does not exist in Universal Electoral Data Hub.` });
+        }
+      }
+
+      if (pcId) {
+        const pcCheck = await safeQuery('SELECT id, state_id, name, pc_code FROM electoral_pcs WHERE id = $1', [pcId]);
+        if (!pcCheck || pcCheck.length === 0) {
+          return res.status(400).json({ success: false, error: `Invalid pc_id "${pcId}": Parliamentary Constituency does not exist in Universal Electoral Data Hub.` });
+        }
+        if (stateId && pcCheck[0].state_id !== stateId) {
+          return res.status(400).json({
+            success: false,
+            error: `Parliamentary Constituency "${pcCheck[0].name}" (${pcCheck[0].pc_code || `PC #${pcId}`}) does not belong to State ID ${stateId}. Cross-state geography assignment is prohibited.`
+          });
+        }
+      }
+
+      if (acId) {
+        const acCheck = await safeQuery('SELECT id, state_id, pc_id, name, ac_code FROM electoral_acs WHERE id = $1', [acId]);
+        if (!acCheck || acCheck.length === 0) {
+          return res.status(400).json({ success: false, error: `Invalid ac_id "${acId}": Assembly Constituency does not exist in Universal Electoral Data Hub.` });
+        }
+        if (stateId && acCheck[0].state_id !== stateId) {
+          return res.status(400).json({
+            success: false,
+            error: `Assembly Constituency "${acCheck[0].name}" (${acCheck[0].ac_code || `AC #${acId}`}) does not belong to State ID ${stateId}. Cross-state geography assignment is prohibited.`
+          });
+        }
+        if (pcId && acCheck[0].pc_id && acCheck[0].pc_id !== pcId) {
+          return res.status(400).json({
+            success: false,
+            error: `Assembly Constituency "${acCheck[0].name}" (${acCheck[0].ac_code || `AC #${acId}`}) belongs to Parliamentary Constituency ID ${acCheck[0].pc_id}, which does not match the selected PC (ID ${pcId}).`
+          });
+        }
+      }
+
+      const nominationNumber = b.nomination_number || b.nominationNumber || `NOM-${electionYear}-${Date.now().toString().slice(-6)}`;
       const affidavitUrl = b.affidavit_url || b.affidavitUrl || '';
-      const symbolAllocated = b.symbol_allocated || b.symbolAllocated || (isIndependent ? 'Free Symbol Roster' : 'Party Symbol');
-      const lifecycleStage = b.lifecycle_stage || b.lifecycleStage || 'ASPIRANT_ENROLLED';
+      const filingDate = b.nomination_filing_date || b.nominationFilingDate || new Date().toISOString().slice(0, 10);
+      const lifecycleStage = b.lifecycle_stage || b.lifecycleStage || 'NOMINATION_FILED';
+      const scrutinyStatus = b.scrutiny_status || b.scrutinyStatus || 'Accepted';
+      const scrutinyNotes = b.scrutiny_notes || b.scrutinyNotes || '';
+      const resultOutcome = b.result_outcome || b.resultOutcome || 'Under Contest';
 
       const insertRes = await safeQuery(`
         INSERT INTO candidate_nominations (
           candidate_name, party_id, party_name, party_abbr, is_independent, election_type, election_year,
           state_id, pc_id, ac_id, ward_id, nomination_number, nomination_filing_date, affidavit_url,
-          symbol_allocated, lifecycle_stage, scrutiny_status, result_outcome
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CURRENT_DATE, $13, $14, $15, 'Pending', 'Under Contest')
+          symbol_allocated, lifecycle_stage, scrutiny_status, scrutiny_notes, result_outcome, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
         RETURNING *;
-      `, [candidateName, partyId, partyName, partyAbbr, isIndependent, electionType, electionYear, stateId, pcId, acId, wardId, nominationNumber, affidavitUrl, symbolAllocated, lifecycleStage]);
+      `, [
+        candidateName, partyId, partyName, partyAbbr, isIndependent, electionType, electionYear,
+        stateId, pcId, acId, wardId, nominationNumber, filingDate, affidavitUrl,
+        symbolAllocated, lifecycleStage, scrutinyStatus, scrutinyNotes, resultOutcome
+      ]);
 
       res.status(201).json({ success: true, data: insertRes[0] || b });
     } catch (err) {
@@ -5716,44 +6003,171 @@ export function registerElectoralRoutes(app, pool) {
       const nId = parseInt(id, 10);
       const b = req.body;
 
+      const existingRes = await safeQuery('SELECT * FROM candidate_nominations WHERE id = $1', [nId]);
+      if (!existingRes || existingRes.length === 0) {
+        return res.status(404).json({ success: false, error: 'Candidate nomination record not found' });
+      }
+      const existing = existingRes[0];
+
+      let isIndependent = b.is_independent !== undefined 
+        ? Boolean(b.is_independent) 
+        : (b.isIndependent !== undefined ? Boolean(b.isIndependent) : existing.is_independent);
+
+      let partyId = b.party_id !== undefined ? (b.party_id ? parseInt(b.party_id, 10) : null) : (b.partyId !== undefined ? (b.partyId ? parseInt(b.partyId, 10) : null) : existing.party_id);
+      let partyName = b.party_name || b.partyName || existing.party_name;
+      let partyAbbr = b.party_abbr || b.partyAbbr || existing.party_abbr;
+      let symbolAllocated = b.symbol_allocated || b.symbolAllocated || existing.symbol_allocated;
+
+      if (isIndependent) {
+        partyId = null;
+        partyName = 'Independent Candidate';
+        partyAbbr = 'IND';
+      } else if (partyId && partyId !== existing.party_id) {
+        const partyRes = await safeQuery('SELECT * FROM political_parties WHERE id = $1', [partyId]);
+        if (!partyRes || partyRes.length === 0) {
+          return res.status(400).json({ success: false, error: `Invalid party_id ${partyId}: Political party not found.` });
+        }
+        const pRec = partyRes[0];
+        partyName = pRec.name;
+        partyAbbr = pRec.abbr;
+        if (b.symbol_allocated === undefined && b.symbolAllocated === undefined && pRec.symbol_name) {
+          symbolAllocated = pRec.symbol_name;
+        }
+      }
+
+      const finalStateId = b.state_id !== undefined ? (b.state_id ? parseInt(b.state_id, 10) : null) : (b.stateId !== undefined ? (b.stateId ? parseInt(b.stateId, 10) : null) : existing.state_id);
+      const finalPcId = b.pc_id !== undefined ? (b.pc_id ? parseInt(b.pc_id, 10) : null) : (b.pcId !== undefined ? (b.pcId ? parseInt(b.pcId, 10) : null) : existing.pc_id);
+      const finalAcId = b.ac_id !== undefined ? (b.ac_id ? parseInt(b.ac_id, 10) : null) : (b.acId !== undefined ? (b.acId ? parseInt(b.acId, 10) : null) : existing.ac_id);
+
+      // Geography Validation
+      if (finalStateId) {
+        const stateCheck = await safeQuery('SELECT id, name FROM electoral_states WHERE id = $1', [finalStateId]);
+        if (!stateCheck || stateCheck.length === 0) {
+          return res.status(400).json({ success: false, error: `Invalid state_id "${finalStateId}": State does not exist in Universal Electoral Data Hub.` });
+        }
+      }
+
+      if (finalPcId) {
+        const pcCheck = await safeQuery('SELECT id, state_id, name, pc_code FROM electoral_pcs WHERE id = $1', [finalPcId]);
+        if (!pcCheck || pcCheck.length === 0) {
+          return res.status(400).json({ success: false, error: `Invalid pc_id "${finalPcId}": Parliamentary Constituency does not exist in Universal Electoral Data Hub.` });
+        }
+        if (finalStateId && pcCheck[0].state_id !== finalStateId) {
+          return res.status(400).json({
+            success: false,
+            error: `Parliamentary Constituency "${pcCheck[0].name}" (${pcCheck[0].pc_code || `PC #${finalPcId}`}) does not belong to State ID ${finalStateId}. Cross-state geography assignment is prohibited.`
+          });
+        }
+      }
+
+      if (finalAcId) {
+        const acCheck = await safeQuery('SELECT id, state_id, pc_id, name, ac_code FROM electoral_acs WHERE id = $1', [finalAcId]);
+        if (!acCheck || acCheck.length === 0) {
+          return res.status(400).json({ success: false, error: `Invalid ac_id "${finalAcId}": Assembly Constituency does not exist in Universal Electoral Data Hub.` });
+        }
+        if (finalStateId && acCheck[0].state_id !== finalStateId) {
+          return res.status(400).json({
+            success: false,
+            error: `Assembly Constituency "${acCheck[0].name}" (${acCheck[0].ac_code || `AC #${finalAcId}`}) does not belong to State ID ${finalStateId}. Cross-state geography assignment is prohibited.`
+          });
+        }
+        if (finalPcId && acCheck[0].pc_id && acCheck[0].pc_id !== finalPcId) {
+          return res.status(400).json({
+            success: false,
+            error: `Assembly Constituency "${acCheck[0].name}" (${acCheck[0].ac_code || `AC #${finalAcId}`}) belongs to Parliamentary Constituency ID ${acCheck[0].pc_id}, which does not match the selected PC (ID ${finalPcId}).`
+          });
+        }
+      }
+
+      // Party-Symbol Compatibility Validation
+      if (symbolAllocated && !isIndependent && partyId) {
+        const mappingCheck = await safeQuery(
+          `SELECT name as party_name FROM political_parties WHERE LOWER(symbol_name) = LOWER($1) AND id != $2
+           UNION
+           SELECT p.name as party_name 
+           FROM party_symbol_mappings m 
+           JOIN election_symbols s ON s.id = m.symbol_id 
+           JOIN political_parties p ON p.id = m.party_id 
+           WHERE LOWER(s.symbol_name) = LOWER($1) AND m.party_id != $2`,
+          [symbolAllocated, partyId]
+        );
+        if (mappingCheck && mappingCheck.length > 0) {
+          const conflictingParty = mappingCheck[0].party_name;
+          return res.status(400).json({
+            success: false,
+            error: `Symbol "${symbolAllocated}" is reserved for "${conflictingParty}" and cannot be assigned to "${partyName}".`
+          });
+        }
+      }
+
       const updateRes = await safeQuery(`
         UPDATE candidate_nominations 
         SET candidate_name = COALESCE($1, candidate_name),
-            party_name = COALESCE($2, party_name),
-            party_abbr = COALESCE($3, party_abbr),
-            symbol_allocated = COALESCE($4, symbol_allocated),
-            lifecycle_stage = COALESCE($5, lifecycle_stage),
-            scrutiny_status = COALESCE($6, scrutiny_status),
-            result_outcome = COALESCE($7, result_outcome),
-            election_type = COALESCE($8, election_type),
-            ac_id = COALESCE($9, ac_id),
-            pc_id = COALESCE($10, pc_id),
-            state_id = COALESCE($11, state_id),
-            nomination_number = COALESCE($12, nomination_number),
+            party_id = $2,
+            party_name = COALESCE($3, party_name),
+            party_abbr = COALESCE($4, party_abbr),
+            is_independent = COALESCE($5, is_independent),
+            symbol_allocated = COALESCE($6, symbol_allocated),
+            lifecycle_stage = COALESCE($7, lifecycle_stage),
+            scrutiny_status = COALESCE($8, scrutiny_status),
+            scrutiny_notes = COALESCE($9, scrutiny_notes),
+            result_outcome = COALESCE($10, result_outcome),
+            election_type = COALESCE($11, election_type),
+            election_year = COALESCE($12, election_year),
+            ac_id = $13,
+            pc_id = $14,
+            state_id = $15,
+            ward_id = COALESCE($16, ward_id),
+            nomination_number = COALESCE($17, nomination_number),
+            nomination_filing_date = COALESCE($18, nomination_filing_date),
+            affidavit_url = COALESCE($19, affidavit_url),
             updated_at = CURRENT_TIMESTAMP
-        WHERE id = $13
+        WHERE id = $20
         RETURNING *;
       `, [
         b.candidate_name || b.candidateName || null,
-        b.party_name || b.partyName || null,
-        b.party_abbr || b.partyAbbr || null,
-        b.symbol_allocated || b.symbolAllocated || null,
+        partyId,
+        partyName,
+        partyAbbr,
+        isIndependent,
+        symbolAllocated,
         b.lifecycle_stage || b.lifecycleStage || null,
         b.scrutiny_status || b.scrutinyStatus || null,
+        b.scrutiny_notes || b.scrutinyNotes || null,
         b.result_outcome || b.resultOutcome || null,
         b.election_type || b.electionType || null,
-        b.ac_id || b.acId || null,
-        b.pc_id || b.pcId || null,
-        b.state_id || b.stateId || null,
+        b.election_year || b.electionYear ? parseInt(b.election_year || b.electionYear, 10) : null,
+        finalAcId,
+        finalPcId,
+        finalStateId,
+        b.ward_id || b.wardId ? parseInt(b.ward_id || b.wardId, 10) : null,
         b.nomination_number || b.nominationNumber || null,
+        b.nomination_filing_date || b.nominationFilingDate || null,
+        b.affidavit_url || b.affidavitUrl || null,
         nId
       ]);
 
-      if (!updateRes || updateRes.length === 0) {
-        return res.status(404).json({ success: false, error: 'Candidate nomination record not found' });
+      const updatedNom = updateRes[0];
+
+      // Synchronize across candidates and users table
+      if (updatedNom) {
+        const candName = updatedNom.candidate_name;
+        await safeQuery(
+          `UPDATE candidates 
+           SET party_name = $1, symbol_name = $2, is_independent = $3, updated_at = CURRENT_TIMESTAMP 
+           WHERE LOWER(candidate_name) = LOWER($4)`,
+          [partyName, symbolAllocated, isIndependent, candName]
+        );
+
+        await safeQuery(
+          `UPDATE users 
+           SET party_affiliation = $1, symbol_name = $2, is_independent = $3, updated_at = CURRENT_TIMESTAMP 
+           WHERE LOWER(name) = LOWER($4) AND role = 'candidate'`,
+          [partyName, symbolAllocated, isIndependent, candName]
+        );
       }
 
-      res.json({ success: true, data: updateRes[0], message: 'Candidate details updated successfully' });
+      res.json({ success: true, data: updatedNom, message: 'Candidate details updated successfully' });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }

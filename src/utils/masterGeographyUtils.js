@@ -19,6 +19,7 @@ export function cleanComparableName(str) {
   if (!str) return '';
   return String(str)
     .toLowerCase()
+    .replace(/^\s*booth\s*#?\s*\d+\s*[-:\s]*/i, '')
     .replace(/\s*\(ac[-_\s]*\d+\)/i, '')
     .replace(/\s*\(pc[-_\s]*\d+\)/i, '')
     .replace(/\s*(vidhan sabha|assembly constituency|assembly segment|assembly)/i, '')
@@ -791,7 +792,7 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
         const matchingWards = (index.wards || []).filter(w => {
           const wNorm = normalizeName(w.name || w.ward_name).toLowerCase();
           const wClean = cleanComparableName(w.name || w.ward_name);
-          return wNorm === normW || wClean === cleanW || wNorm.includes(cleanW) || cleanW.includes(wNorm);
+          return wNorm === normW || (cleanW && wClean === cleanW);
         });
 
         const acWard = matchingWards.find(w => w.ac_id === resolvedAc.id);
@@ -858,7 +859,7 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
         const matchingWards = index.wards.filter(w => {
           const wNorm = normalizeName(w.name || w.ward_name).toLowerCase();
           const wClean = cleanComparableName(w.name || w.ward_name);
-          return wNorm === normW || wClean === cleanW || wNorm.includes(cleanW) || cleanW.includes(wNorm);
+          return wNorm === normW || (cleanW && wClean === cleanW);
         });
 
         if (resolvedAc) {
@@ -953,7 +954,12 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
           if (rawBoothName) {
             const normRawB = normalizeName(rawBoothName).toLowerCase();
             const cleanRawB = cleanComparableName(rawBoothName);
-            acBooth = matchingBooths.find(b => b.ac_id === resolvedAc.id && (normalizeName(b.name).toLowerCase() === normRawB || cleanComparableName(b.name) === cleanRawB));
+            if (resolvedWard && resolvedWard.id) {
+              acBooth = matchingBooths.find(b => b.ac_id === resolvedAc.id && b.ward_id === resolvedWard.id && (normalizeName(b.name).toLowerCase() === normRawB || cleanComparableName(b.name) === cleanRawB));
+            }
+            if (!acBooth) {
+              acBooth = matchingBooths.find(b => b.ac_id === resolvedAc.id && (normalizeName(b.name).toLowerCase() === normRawB || cleanComparableName(b.name) === cleanRawB));
+            }
           }
           if (!acBooth && resolvedWard && resolvedWard.id) {
             acBooth = matchingBooths.find(b => b.ac_id === resolvedAc.id && b.ward_id === resolvedWard.id);
@@ -992,12 +998,17 @@ export function resolveAndValidateGeography(record, indexOrMapping, options = {}
           };
         }
         if (resolvedWard && resolvedWard.id && resolvedBooth.ward_id && resolvedBooth.ward_id !== resolvedWard.id) {
-          return {
-            isValid: false,
-            isAmbiguous: false,
-            error: `Ward/Booth mismatch: Booth "${resolvedBooth.name || resolvedBooth.booth_code}" does not belong to Ward "${resolvedWard.name}"`,
-            canonical: null
-          };
+          if (isVoterImport && rawWardName) {
+            // Descriptive ward string in voter import: preserve descriptive ward string without synthetic ward_id
+            resolvedWard = { name: rawWardName, ac_id: resolvedAc ? resolvedAc.id : null };
+          } else {
+            return {
+              isValid: false,
+              isAmbiguous: false,
+              error: `Ward/Booth mismatch: Booth "${resolvedBooth.name || resolvedBooth.booth_code}" does not belong to Ward "${resolvedWard.name}"`,
+              canonical: null
+            };
+          }
         }
         if (isVoterImport && resolvedBooth && resolvedBooth.ward_id == null && rawWardName) {
           // Rural / non-municipal booth: preserve descriptive ward string without synthetic ward_id

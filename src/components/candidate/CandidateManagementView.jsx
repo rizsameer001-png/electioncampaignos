@@ -80,8 +80,15 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
   const [candidates, setCandidates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+
+  // Database Reference Masters
   const [parties, setParties] = useState([]);
   const [states, setStates] = useState([]);
+  const [electionSymbols, setElectionSymbols] = useState([]);
+  const [partySymbolMappings, setPartySymbolMappings] = useState([]);
+  const [acs, setAcs] = useState([]);
+  const [pcs, setPcs] = useState([]);
+  const [loadingPcs, setLoadingPcs] = useState(false);
 
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
@@ -123,13 +130,16 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
 
   // Modal / Drawer state
   const [inspectCandidate, setInspectCandidate] = useState(null);
-  const [updateCandidateModal, setUpdateCandidateModal] = useState(null);
+  const [editCandidateModal, setEditCandidateModal] = useState(null);
   const [isEnrollModalOpen, setIsEnrollModalOpen] = useState(false);
   const [updatingStage, setUpdatingStage] = useState(false);
+  const [submittingEnroll, setSubmittingEnroll] = useState(false);
+  const [submittingEdit, setSubmittingEdit] = useState(false);
 
-  // New Candidate Form
+  // New Candidate Form State
   const [newCandidateForm, setNewCandidateForm] = useState({
     candidateName: '',
+    partyId: '',
     partyName: '',
     partyAbbr: '',
     isIndependent: false,
@@ -137,41 +147,94 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
     electionType: 'Vidhan Sabha',
     electionYear: 2027,
     nominationNumber: '',
+    stateId: 1,
+    acId: '',
+    pcId: '',
+    wardId: '',
+    nominationFilingDate: new Date().toISOString().slice(0, 10),
+    affidavitUrl: '',
     lifecycleStage: 'NOMINATION_FILED',
     scrutinyStatus: 'Accepted',
-    stateId: 1
+    scrutinyNotes: '',
+    resultOutcome: 'Under Contest'
   });
-  const [submittingEnroll, setSubmittingEnroll] = useState(false);
 
   // Debounce search query
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchQuery);
-      setCurrentPage(1); // Reset to page 1 on new search
+      setCurrentPage(1);
     }, 300);
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  // Load Reference Parties and States
+  // Load Reference Masters from Database APIs
   useEffect(() => {
     async function loadReferences() {
+      setLoadingPcs(true);
       try {
-        const [pRes, sRes] = await Promise.all([
+        const [pRes, sRes, symRes, mapRes, acRes, pcRes] = await Promise.all([
           electoralHubService.getParties(),
-          electoralHubService.getStates()
+          electoralHubService.getStates(),
+          electoralHubService.getElectionSymbols(),
+          electoralHubService.getPartySymbolMappings(),
+          electoralHubService.getACs(),
+          electoralHubService.getPCs()
         ]);
-        if (pRes?.success && Array.isArray(pRes.data)) {
-          setParties(pRes.data);
-        }
-        if (sRes?.success && Array.isArray(sRes.data)) {
-          setStates(sRes.data);
-        }
+
+        if (pRes?.success && Array.isArray(pRes.data)) setParties(pRes.data);
+        if (sRes?.success && Array.isArray(sRes.data)) setStates(sRes.data);
+        if (symRes?.success && Array.isArray(symRes.data)) setElectionSymbols(symRes.data);
+        if (mapRes?.success && Array.isArray(mapRes.data)) setPartySymbolMappings(mapRes.data);
+        if (acRes?.success && Array.isArray(acRes.data)) setAcs(acRes.data);
+        if (pcRes?.success && Array.isArray(pcRes.data)) setPcs(pcRes.data);
       } catch (err) {
-        console.warn('Could not load party/state references:', err.message);
+        console.warn('Could not load database references:', err.message);
+      } finally {
+        setLoadingPcs(false);
       }
     }
     loadReferences();
   }, []);
+
+  // Helper: Retrieve symbol options for selected party or independent status
+  const getSymbolsForParty = useCallback((partyId, isIndependent) => {
+    if (isIndependent) {
+      const freeInDb = electionSymbols.filter(s => (s.classification || '').toLowerCase() === 'free');
+      if (freeInDb.length > 0) return freeInDb;
+      return [
+        { symbol_name: 'Torch', symbol_icon_url: '' },
+        { symbol_name: 'Bat', symbol_icon_url: '' },
+        { symbol_name: 'Kite', symbol_icon_url: '' },
+        { symbol_name: 'Almirah', symbol_icon_url: '' },
+        { symbol_name: 'Bucket', symbol_icon_url: '' },
+        { symbol_name: 'Whistle', symbol_icon_url: '' },
+        { symbol_name: 'Free Symbol Roster', symbol_icon_url: '' }
+      ];
+    }
+
+    if (!partyId) return [];
+
+    const pIdNum = parseInt(partyId, 10);
+    const partyObj = parties.find(p => p.id === pIdNum);
+    const mappings = partySymbolMappings.filter(m => parseInt(m.party_id, 10) === pIdNum);
+
+    const symbols = [];
+    mappings.forEach(m => {
+      const sym = electionSymbols.find(s => s.id === parseInt(m.symbol_id, 10) || s.symbol_name === m.symbol_name);
+      if (sym) {
+        symbols.push(sym);
+      } else if (m.symbol_name) {
+        symbols.push({ symbol_name: m.symbol_name, symbol_icon_url: m.symbol_icon_url || '', classification: 'Reserved' });
+      }
+    });
+
+    if (symbols.length === 0 && partyObj?.symbol_name) {
+      symbols.push({ symbol_name: partyObj.symbol_name, symbol_icon_url: partyObj.symbol_url || '', classification: 'Reserved' });
+    }
+
+    return symbols;
+  }, [parties, electionSymbols, partySymbolMappings]);
 
   // Fetch Candidates with active filters & pagination
   const fetchCandidates = useCallback(async (isRefresh = false) => {
@@ -281,7 +344,7 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
     selectedElectionType !== 'ALL'
   );
 
-  // Update Candidate Status / Lifecycle Stage
+  // Quick Stage Update
   const handleUpdateStage = async (candidateId, newStage, newScrutinyStatus) => {
     setUpdatingStage(true);
     try {
@@ -291,7 +354,7 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
 
       const res = await electoralHubService.updateNominationStage(candidateId, payload);
       if (res && res.success) {
-        showSuccess('Candidate lifecycle status updated successfully');
+        showSuccess('Candidate status updated successfully');
         if (inspectCandidate && inspectCandidate.id === candidateId) {
           setInspectCandidate(prev => ({
             ...prev,
@@ -299,7 +362,6 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
             scrutiny_status: newScrutinyStatus || prev.scrutiny_status
           }));
         }
-        setUpdateCandidateModal(null);
         fetchCandidates(true);
       } else {
         showError(res?.error || 'Failed to update candidate status');
@@ -311,35 +373,127 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
     }
   };
 
-  // Submit Enroll Form
+  // Enroll Form Handlers
+  const handleEnrollStateChange = (newStateId) => {
+    setNewCandidateForm(prev => ({
+      ...prev,
+      stateId: newStateId,
+      pcId: '',
+      acId: ''
+    }));
+  };
+
+  const handleEnrollPcChange = (newPcId) => {
+    setNewCandidateForm(prev => {
+      let nextAcId = prev.acId;
+      if (newPcId && prev.acId) {
+        const currentAc = acs.find(a => String(a.id) === String(prev.acId));
+        if (currentAc && (currentAc.pc_id || currentAc.pcId) && String(currentAc.pc_id || currentAc.pcId) !== String(newPcId)) {
+          nextAcId = '';
+        }
+      }
+      return {
+        ...prev,
+        pcId: newPcId,
+        acId: nextAcId
+      };
+    });
+  };
+
+  const handleEnrollPartyChange = (selectedPartyId) => {
+    if (!selectedPartyId) {
+      setNewCandidateForm(prev => ({
+        ...prev,
+        partyId: '',
+        partyName: '',
+        partyAbbr: '',
+        symbolAllocated: ''
+      }));
+      return;
+    }
+
+    const party = parties.find(p => String(p.id) === String(selectedPartyId));
+    if (party) {
+      const mapping = partySymbolMappings.find(m => String(m.party_id) === String(party.id));
+      const symName = mapping?.symbol_name || party.symbol_name || '';
+
+      setNewCandidateForm(prev => ({
+        ...prev,
+        partyId: party.id,
+        partyName: party.name,
+        partyAbbr: party.abbr,
+        isIndependent: false,
+        symbolAllocated: symName
+      }));
+    }
+  };
+
+  const handleEnrollIndependentToggle = (checked) => {
+    setNewCandidateForm(prev => {
+      if (checked) {
+        return {
+          ...prev,
+          isIndependent: true,
+          partyId: '',
+          partyName: 'Independent Candidate',
+          partyAbbr: 'IND',
+          symbolAllocated: 'Free Symbol Roster'
+        };
+      } else {
+        return {
+          ...prev,
+          isIndependent: false,
+          partyId: '',
+          partyName: '',
+          partyAbbr: '',
+          symbolAllocated: ''
+        };
+      }
+    });
+  };
+
   const handleEnrollSubmit = async (e) => {
     e.preventDefault();
     if (!newCandidateForm.candidateName.trim()) {
       showError('Please enter candidate full name');
       return;
     }
+    if (!newCandidateForm.isIndependent && !newCandidateForm.partyId) {
+      showError('Please select a registered political party or register as an Independent candidate.');
+      return;
+    }
+
     setSubmittingEnroll(true);
     try {
       const payload = {
         candidateName: newCandidateForm.candidateName.trim(),
-        partyName: newCandidateForm.partyName.trim() || (newCandidateForm.isIndependent ? 'Independent Candidate' : 'Independent'),
-        partyAbbr: newCandidateForm.partyAbbr.trim() || (newCandidateForm.isIndependent ? 'IND' : 'IND'),
+        partyId: newCandidateForm.partyId ? parseInt(newCandidateForm.partyId, 10) : null,
+        partyName: newCandidateForm.partyName,
+        partyAbbr: newCandidateForm.partyAbbr,
         isIndependent: newCandidateForm.isIndependent,
-        symbolAllocated: newCandidateForm.symbolAllocated.trim() || 'Torch',
+        symbolAllocated: newCandidateForm.symbolAllocated || (newCandidateForm.isIndependent ? 'Free Symbol Roster' : 'Party Symbol'),
         electionType: newCandidateForm.electionType,
         electionYear: parseInt(newCandidateForm.electionYear, 10) || 2027,
         nominationNumber: newCandidateForm.nominationNumber.trim() || `NOM-${newCandidateForm.electionYear}-${Date.now().toString().slice(-4)}`,
+        stateId: newCandidateForm.stateId ? parseInt(newCandidateForm.stateId, 10) : 1,
+        acId: newCandidateForm.acId ? parseInt(newCandidateForm.acId, 10) : null,
+        pcId: newCandidateForm.pcId ? parseInt(newCandidateForm.pcId, 10) : null,
+        wardId: newCandidateForm.wardId ? parseInt(newCandidateForm.wardId, 10) : null,
+        nominationFilingDate: newCandidateForm.nominationFilingDate,
+        affidavitUrl: newCandidateForm.affidavitUrl,
         lifecycleStage: newCandidateForm.lifecycleStage,
         scrutinyStatus: newCandidateForm.scrutinyStatus,
-        stateId: newCandidateForm.stateId || 1
+        scrutinyNotes: newCandidateForm.scrutinyNotes,
+        resultOutcome: newCandidateForm.resultOutcome
       };
 
       const res = await electoralHubService.createNomination(payload);
       if (res && res.success) {
-        showSuccess(`Candidate ${payload.candidateName} enrolled with nomination ${payload.nominationNumber}`);
+        showSuccess(`Candidate ${payload.candidateName} enrolled successfully`);
         setIsEnrollModalOpen(false);
         setNewCandidateForm({
           candidateName: '',
+          partyId: '',
           partyName: '',
           partyAbbr: '',
           isIndependent: false,
@@ -347,9 +501,16 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
           electionType: 'Vidhan Sabha',
           electionYear: 2027,
           nominationNumber: '',
+          stateId: 1,
+          acId: '',
+          pcId: '',
+          wardId: '',
+          nominationFilingDate: new Date().toISOString().slice(0, 10),
+          affidavitUrl: '',
           lifecycleStage: 'NOMINATION_FILED',
           scrutinyStatus: 'Accepted',
-          stateId: 1
+          scrutinyNotes: '',
+          resultOutcome: 'Under Contest'
         });
         fetchCandidates(true);
       } else {
@@ -362,11 +523,169 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
     }
   };
 
+  // Edit Candidate Modal Handlers
+  const handleOpenEditModal = (candidate) => {
+    setEditCandidateModal({
+      id: candidate.id,
+      candidateName: candidate.candidate_name || candidate.candidateName || '',
+      partyId: candidate.party_id || candidate.partyId || '',
+      partyName: candidate.party_name || candidate.partyName || '',
+      partyAbbr: candidate.party_abbr || candidate.partyAbbr || '',
+      isIndependent: Boolean(candidate.is_independent || candidate.isIndependent),
+      symbolAllocated: candidate.symbol_allocated || candidate.symbolAllocated || '',
+      electionType: candidate.election_type || candidate.electionType || 'Vidhan Sabha',
+      electionYear: candidate.election_year || candidate.electionYear || 2027,
+      nominationNumber: candidate.nomination_number || candidate.nominationNumber || '',
+      stateId: candidate.state_id || candidate.stateId || 1,
+      acId: candidate.ac_id || candidate.acId || '',
+      pcId: candidate.pc_id || candidate.pcId || '',
+      wardId: candidate.ward_id || candidate.wardId || '',
+      nominationFilingDate: candidate.nomination_filing_date 
+        ? String(candidate.nomination_filing_date).slice(0, 10) 
+        : new Date().toISOString().slice(0, 10),
+      affidavitUrl: candidate.affidavit_url || candidate.affidavitUrl || '',
+      lifecycleStage: candidate.lifecycle_stage || candidate.lifecycleStage || 'NOMINATION_FILED',
+      scrutinyStatus: candidate.scrutiny_status || candidate.scrutinyStatus || 'Accepted',
+      scrutinyNotes: candidate.scrutiny_notes || candidate.scrutinyNotes || '',
+      resultOutcome: candidate.result_outcome || candidate.resultOutcome || 'Under Contest'
+    });
+  };
+
+  const handleEditStateChange = (newStateId) => {
+    setEditCandidateModal(prev => ({
+      ...prev,
+      stateId: newStateId,
+      pcId: '',
+      acId: ''
+    }));
+  };
+
+  const handleEditPcChange = (newPcId) => {
+    setEditCandidateModal(prev => {
+      let nextAcId = prev.acId;
+      if (newPcId && prev.acId) {
+        const currentAc = acs.find(a => String(a.id) === String(prev.acId));
+        if (currentAc && (currentAc.pc_id || currentAc.pcId) && String(currentAc.pc_id || currentAc.pcId) !== String(newPcId)) {
+          nextAcId = '';
+        }
+      }
+      return {
+        ...prev,
+        pcId: newPcId,
+        acId: nextAcId
+      };
+    });
+  };
+
+  const handleEditPartyChange = (selectedPartyId) => {
+    if (!selectedPartyId) {
+      setEditCandidateModal(prev => ({
+        ...prev,
+        partyId: '',
+        partyName: '',
+        partyAbbr: '',
+        symbolAllocated: ''
+      }));
+      return;
+    }
+
+    const party = parties.find(p => String(p.id) === String(selectedPartyId));
+    if (party) {
+      const mapping = partySymbolMappings.find(m => String(m.party_id) === String(party.id));
+      const symName = mapping?.symbol_name || party.symbol_name || '';
+
+      setEditCandidateModal(prev => ({
+        ...prev,
+        partyId: party.id,
+        partyName: party.name,
+        partyAbbr: party.abbr,
+        isIndependent: false,
+        symbolAllocated: symName || prev.symbolAllocated
+      }));
+    }
+  };
+
+  const handleEditIndependentToggle = (checked) => {
+    setEditCandidateModal(prev => {
+      if (checked) {
+        return {
+          ...prev,
+          isIndependent: true,
+          partyId: '',
+          partyName: 'Independent Candidate',
+          partyAbbr: 'IND',
+          symbolAllocated: 'Free Symbol Roster'
+        };
+      } else {
+        return {
+          ...prev,
+          isIndependent: false,
+          partyId: '',
+          partyName: '',
+          partyAbbr: '',
+          symbolAllocated: ''
+        };
+      }
+    });
+  };
+
+  const handleEditSubmit = async (e) => {
+    e.preventDefault();
+    if (!editCandidateModal.candidateName.trim()) {
+      showError('Please enter candidate full name');
+      return;
+    }
+    if (!editCandidateModal.isIndependent && !editCandidateModal.partyId) {
+      showError('Please select a registered political party or register as an Independent candidate.');
+      return;
+    }
+
+    setSubmittingEdit(true);
+    try {
+      const payload = {
+        candidateName: editCandidateModal.candidateName.trim(),
+        partyId: editCandidateModal.partyId ? parseInt(editCandidateModal.partyId, 10) : null,
+        partyName: editCandidateModal.partyName,
+        partyAbbr: editCandidateModal.partyAbbr,
+        isIndependent: editCandidateModal.isIndependent,
+        symbolAllocated: editCandidateModal.symbolAllocated,
+        electionType: editCandidateModal.electionType,
+        electionYear: parseInt(editCandidateModal.electionYear, 10) || 2027,
+        nominationNumber: editCandidateModal.nominationNumber.trim(),
+        stateId: editCandidateModal.stateId ? parseInt(editCandidateModal.stateId, 10) : 1,
+        acId: editCandidateModal.acId ? parseInt(editCandidateModal.acId, 10) : null,
+        pcId: editCandidateModal.pcId ? parseInt(editCandidateModal.pcId, 10) : null,
+        wardId: editCandidateModal.wardId ? parseInt(editCandidateModal.wardId, 10) : null,
+        nominationFilingDate: editCandidateModal.nominationFilingDate,
+        affidavitUrl: editCandidateModal.affidavitUrl,
+        lifecycleStage: editCandidateModal.lifecycleStage,
+        scrutinyStatus: editCandidateModal.scrutinyStatus,
+        scrutinyNotes: editCandidateModal.scrutinyNotes,
+        resultOutcome: editCandidateModal.resultOutcome
+      };
+
+      const res = await electoralHubService.updateCandidate(editCandidateModal.id, payload);
+      if (res && res.success) {
+        showSuccess(`Candidate ${payload.candidateName} updated successfully`);
+        setEditCandidateModal(null);
+        if (inspectCandidate && inspectCandidate.id === editCandidateModal.id) {
+          setInspectCandidate(null);
+        }
+        fetchCandidates(true);
+      } else {
+        showError(res?.error || 'Failed to update candidate');
+      }
+    } catch (err) {
+      showError('Error updating candidate: ' + err.message);
+    } finally {
+      setSubmittingEdit(false);
+    }
+  };
+
   // Export CSV
   const handleExportCSV = async () => {
     try {
       showInfo('Preparing candidate export data...');
-      // Fetch full filtered list without pagination
       const fullRes = await electoralHubService.getNominations({
         limit: 1000,
         search: debouncedSearch,
@@ -431,7 +750,7 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
         ...rows.map(row => row.map(val => `"${String(val).replace(/"/g, '""')}"`).join(','))
       ].join('\n');
 
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const blob = new Blob([csvContent], { type: 'type: text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -473,6 +792,36 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
       </span>
     );
   };
+
+  const enrollSymbols = getSymbolsForParty(newCandidateForm.partyId, newCandidateForm.isIndependent);
+  const editSymbols = editCandidateModal ? getSymbolsForParty(editCandidateModal.partyId, editCandidateModal.isIndependent) : [];
+
+  const enrollStatePcs = useMemo(() => {
+    if (!newCandidateForm.stateId) return pcs;
+    return pcs.filter(p => String(p.stateId || p.state_id) === String(newCandidateForm.stateId));
+  }, [pcs, newCandidateForm.stateId]);
+
+  const enrollPcAcs = useMemo(() => {
+    return acs.filter(a => {
+      const matchesState = !newCandidateForm.stateId || String(a.stateId || a.state_id) === String(newCandidateForm.stateId);
+      const matchesPc = !newCandidateForm.pcId || String(a.pcId || a.pc_id) === String(newCandidateForm.pcId);
+      return matchesState && matchesPc;
+    });
+  }, [acs, newCandidateForm.stateId, newCandidateForm.pcId]);
+
+  const editStatePcs = useMemo(() => {
+    if (!editCandidateModal?.stateId) return pcs;
+    return pcs.filter(p => String(p.stateId || p.state_id) === String(editCandidateModal.stateId));
+  }, [pcs, editCandidateModal?.stateId]);
+
+  const editPcAcs = useMemo(() => {
+    if (!editCandidateModal) return [];
+    return acs.filter(a => {
+      const matchesState = !editCandidateModal.stateId || String(a.stateId || a.state_id) === String(editCandidateModal.stateId);
+      const matchesPc = !editCandidateModal.pcId || String(a.pcId || a.pc_id) === String(editCandidateModal.pcId);
+      return matchesState && matchesPc;
+    });
+  }, [acs, editCandidateModal?.stateId, editCandidateModal?.pcId]);
 
   return (
     <div id="candidate-management-view" className="space-y-6 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
@@ -752,51 +1101,19 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
           >
             Accepted
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedStatus('Under Scrutiny');
-              setSelectedStage('ALL');
-              setSelectedScrutiny('Under Scrutiny');
-              setCurrentPage(1);
-            }}
-            className={`px-3 py-1 rounded-full font-bold whitespace-nowrap transition ${
-              selectedStatus === 'Under Scrutiny' || selectedScrutiny === 'Under Scrutiny'
-                ? 'bg-amber-500 text-white shadow-xs'
-                : 'bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200'
-            }`}
-          >
-            Under Scrutiny
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedStatus('Rejected');
-              setSelectedStage('ALL');
-              setSelectedScrutiny('Rejected');
-              setCurrentPage(1);
-            }}
-            className={`px-3 py-1 rounded-full font-bold whitespace-nowrap transition ${
-              selectedStatus === 'Rejected' || selectedScrutiny === 'Rejected'
-                ? 'bg-rose-600 text-white shadow-xs'
-                : 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200'
-            }`}
-          >
-            Rejected
-          </button>
         </div>
 
-        <div className="flex flex-col lg:flex-row gap-4 justify-between items-stretch lg:items-center">
+        {/* Search Input & Select Controls */}
+        <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3">
           {/* Search Box */}
           <div className="relative flex-1">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
-              id="candidate-search-input"
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search candidate name, nomination number, party, AC, symbol..."
-              className="w-full pl-10 pr-10 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition"
+              placeholder="Search candidate name, nomination #, party, symbol, AC..."
+              className="w-full pl-10 pr-9 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
             />
             {searchQuery && (
               <button
@@ -899,7 +1216,9 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
                 className="px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs sm:text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               >
                 <option value="ALL">All Parties</option>
-                {COMMON_PARTIES.map(p => (
+                {parties.length > 0 ? parties.map(p => (
+                  <option key={p.id} value={p.abbr}>{p.abbr} ({p.name})</option>
+                )) : COMMON_PARTIES.map(p => (
                   <option key={p.abbr} value={p.abbr}>{p.abbr} ({p.name})</option>
                 ))}
               </select>
@@ -1100,7 +1419,7 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
                             <div className="font-bold text-slate-900 group-hover:text-indigo-600 transition flex items-center gap-1.5">
                               {cand.candidate_name}
                               {cand.is_independent && (
-                                <span className="px-1.5 py-0.2 rounded text-[10px] bg-slate-100 text-slate-600 font-mono">
+                                <span className="px-1.5 py-0.2 rounded text-[10px] bg-slate-100 text-slate-600 font-mono font-bold">
                                   IND
                                 </span>
                               )}
@@ -1167,11 +1486,11 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
                             <Eye className="w-4 h-4" />
                           </button>
                           <button
-                            onClick={() => setUpdateCandidateModal(cand)}
-                            className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-500 hover:text-emerald-600 transition"
-                            title="Update Status / Lifecycle"
+                            onClick={() => handleOpenEditModal(cand)}
+                            className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-500 hover:text-emerald-600 transition flex items-center gap-1"
+                            title="Edit Candidate Details"
                           >
-                            <Edit3 className="w-4 h-4" />
+                            <Edit3 className="w-4 h-4 text-emerald-600" />
                           </button>
                         </div>
                       </td>
@@ -1215,7 +1534,7 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
                     <div className="flex justify-between items-center text-slate-600">
                       <span>Political Party:</span>
                       <span className="font-bold text-slate-800 flex items-center gap-1.5">
-                        <span className="px-1.5 py-0.5 rounded text-[10px] bg-slate-100 font-mono">
+                        <span className="px-1.5 py-0.5 rounded text-[10px] bg-slate-100 font-mono font-bold">
                           {cand.party_abbr || 'IND'}
                         </span>
                         {cand.party_name || 'Independent'}
@@ -1250,10 +1569,10 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
 
                     <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                       <button
-                        onClick={() => setUpdateCandidateModal(cand)}
+                        onClick={() => handleOpenEditModal(cand)}
                         className="px-3 py-1.5 text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg transition"
                       >
-                        Update
+                        Edit Details
                       </button>
                     </div>
                   </div>
@@ -1393,7 +1712,7 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
                   <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
                     <div className="text-[11px] text-slate-500">Affiliation</div>
                     <div className="font-bold text-slate-800 text-sm mt-0.5 flex items-center gap-1.5">
-                      <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-xs">
+                      <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-xs font-bold">
                         {inspectCandidate.party_abbr || 'IND'}
                       </span>
                       {inspectCandidate.party_name || 'Independent'}
@@ -1490,7 +1809,7 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
             <div className="p-4 border-t border-slate-200 bg-slate-50 flex justify-between items-center">
               <button
                 onClick={() => {
-                  setUpdateCandidateModal(inspectCandidate);
+                  handleOpenEditModal(inspectCandidate);
                   setInspectCandidate(null);
                 }}
                 className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow transition"
@@ -1508,92 +1827,305 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
         </div>
       )}
 
-      {/* 6. UPDATE CANDIDATE STATUS MODAL */}
-      {updateCandidateModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in zoom-in-95 duration-150">
-            <div className="flex justify-between items-start">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">Update Candidate Status</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Modifying {updateCandidateModal.candidate_name} ({updateCandidateModal.nomination_number})
-                </p>
+      {/* 6. COMPLETE EDIT CANDIDATE MODAL */}
+      {editCandidateModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in zoom-in-95 duration-150 my-8">
+            <div className="flex justify-between items-start border-b border-slate-100 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold">
+                  <Edit3 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900">Edit Candidate Nomination</h3>
+                  <p className="text-xs text-slate-500">
+                    Modifying #{editCandidateModal.id}: {editCandidateModal.candidateName}
+                  </p>
+                </div>
               </div>
               <button
-                onClick={() => setUpdateCandidateModal(null)}
+                onClick={() => setEditCandidateModal(null)}
                 className="p-1 text-slate-400 hover:text-slate-600"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="space-y-4 text-xs">
-              <div>
-                <label className="block font-bold text-slate-700 mb-1.5">Lifecycle Stage</label>
-                <select
-                  id="modal-update-stage-select"
-                  defaultValue={updateCandidateModal.lifecycle_stage}
-                  onChange={(e) => {
-                    updateCandidateModal._newStage = e.target.value;
-                  }}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500"
+            <form onSubmit={handleEditSubmit} className="space-y-4 text-xs max-h-[75vh] overflow-y-auto pr-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Candidate Name */}
+                <div className="sm:col-span-2">
+                  <label className="block font-bold text-slate-700 mb-1">Full Candidate Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editCandidateModal.candidateName}
+                    onChange={(e) => setEditCandidateModal(prev => ({ ...prev, candidateName: e.target.value }))}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                {/* Independent Toggle */}
+                <div className="sm:col-span-2 flex items-center gap-2 py-1">
+                  <input
+                    id="edit-independent-checkbox"
+                    type="checkbox"
+                    checked={editCandidateModal.isIndependent}
+                    onChange={(e) => handleEditIndependentToggle(e.target.checked)}
+                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-4 h-4"
+                  />
+                  <label htmlFor="edit-independent-checkbox" className="font-semibold text-slate-800">
+                    Register as an Independent (Non-Party) Candidate
+                  </label>
+                </div>
+
+                {/* Database-Backed Party Dropdown */}
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Political Party *</label>
+                  <select
+                    disabled={editCandidateModal.isIndependent}
+                    value={editCandidateModal.partyId || ''}
+                    onChange={(e) => handleEditPartyChange(e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
+                  >
+                    <option value="">{editCandidateModal.isIndependent ? '-- Independent Candidate --' : '-- Select Party --'}</option>
+                    {parties.map(p => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.abbr})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Party Abbreviation */}
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Party Abbreviation</label>
+                  <input
+                    type="text"
+                    readOnly
+                    value={editCandidateModal.partyAbbr}
+                    className="w-full p-2.5 bg-slate-100 border border-slate-300 rounded-xl text-xs font-mono font-bold text-slate-700 uppercase"
+                  />
+                </div>
+
+                {/* Dependent Symbol Dropdown */}
+                <div className="sm:col-span-2">
+                  <label className="block font-bold text-slate-700 mb-1">Allocated Ballot Symbol *</label>
+                  {!editCandidateModal.isIndependent && editCandidateModal.partyId && editSymbols.length === 0 ? (
+                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-xs">
+                      No registered reserved symbol is available for this party.
+                    </div>
+                  ) : (
+                    <select
+                      value={editCandidateModal.symbolAllocated}
+                      onChange={(e) => setEditCandidateModal(prev => ({ ...prev, symbolAllocated: e.target.value }))}
+                      className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500"
+                    >
+                      <option value="">-- Select Allocated Symbol --</option>
+                      {editSymbols.map((s, idx) => (
+                        <option key={idx} value={s.symbol_name}>
+                          {s.symbol_name} {s.classification ? `(${s.classification})` : ''}
+                        </option>
+                      ))}
+                      {editCandidateModal.symbolAllocated && !editSymbols.some(s => s.symbol_name === editCandidateModal.symbolAllocated) && (
+                        <option value={editCandidateModal.symbolAllocated}>{editCandidateModal.symbolAllocated}</option>
+                      )}
+                    </select>
+                  )}
+                </div>
+
+                {/* Nomination Number */}
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Nomination Number</label>
+                  <input
+                    type="text"
+                    value={editCandidateModal.nominationNumber}
+                    onChange={(e) => setEditCandidateModal(prev => ({ ...prev, nominationNumber: e.target.value }))}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                {/* Election Type */}
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Election Type</label>
+                  <select
+                    value={editCandidateModal.electionType}
+                    onChange={(e) => setEditCandidateModal(prev => ({ ...prev, electionType: e.target.value }))}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value="Vidhan Sabha">Vidhan Sabha (Assembly)</option>
+                    <option value="Lok Sabha">Lok Sabha (Parliamentary)</option>
+                  </select>
+                </div>
+
+                {/* Election Year */}
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Election Year</label>
+                  <input
+                    type="number"
+                    value={editCandidateModal.electionYear}
+                    onChange={(e) => setEditCandidateModal(prev => ({ ...prev, electionYear: e.target.value }))}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                {/* State */}
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">State / UT *</label>
+                  <select
+                    value={editCandidateModal.stateId}
+                    onChange={(e) => handleEditStateChange(e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500"
+                  >
+                    {states.map(s => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Parliamentary Constituency (PC) */}
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Parliamentary Constituency (PC)</label>
+                  <select
+                    value={editCandidateModal.pcId || ''}
+                    onChange={(e) => handleEditPcChange(e.target.value)}
+                    disabled={loadingPcs}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
+                  >
+                    <option value="">{loadingPcs ? 'Loading PCs...' : '-- Select PC (Optional) --'}</option>
+                    {editStatePcs.map(p => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.pcCode || p.pc_code || `PC #${p.id}`})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Assembly Constituency (AC) */}
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Assembly Constituency (AC)</label>
+                  <select
+                    value={editCandidateModal.acId || ''}
+                    onChange={(e) => setEditCandidateModal(prev => ({ ...prev, acId: e.target.value }))}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value="">-- Select AC --</option>
+                    {editPcAcs.map(a => (
+                      <option key={a.id} value={a.id}>
+                        {a.name} ({a.acCode || a.ac_code || `AC #${a.acNumber || a.ac_number || a.id}`})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Nomination Filing Date */}
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Filing Date</label>
+                  <input
+                    type="date"
+                    value={editCandidateModal.nominationFilingDate}
+                    onChange={(e) => setEditCandidateModal(prev => ({ ...prev, nominationFilingDate: e.target.value }))}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                {/* Affidavit URL */}
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Affidavit URL</label>
+                  <input
+                    type="text"
+                    value={editCandidateModal.affidavitUrl}
+                    onChange={(e) => setEditCandidateModal(prev => ({ ...prev, affidavitUrl: e.target.value }))}
+                    placeholder="https://..."
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                {/* Lifecycle Stage */}
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Lifecycle Stage</label>
+                  <select
+                    value={editCandidateModal.lifecycleStage}
+                    onChange={(e) => setEditCandidateModal(prev => ({ ...prev, lifecycleStage: e.target.value }))}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500"
+                  >
+                    {LIFECYCLE_STAGES.map(s => (
+                      <option key={s.id} value={s.id}>{s.label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Scrutiny Status */}
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Scrutiny Status</label>
+                  <select
+                    value={editCandidateModal.scrutinyStatus}
+                    onChange={(e) => setEditCandidateModal(prev => ({ ...prev, scrutinyStatus: e.target.value }))}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value="Accepted">Accepted</option>
+                    <option value="Under Scrutiny">Under Scrutiny</option>
+                    <option value="Pending">Pending</option>
+                    <option value="Rejected">Rejected</option>
+                  </select>
+                </div>
+
+                {/* Result Outcome */}
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Result Outcome</label>
+                  <select
+                    value={editCandidateModal.resultOutcome}
+                    onChange={(e) => setEditCandidateModal(prev => ({ ...prev, resultOutcome: e.target.value }))}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value="Under Contest">Under Contest</option>
+                    <option value="Elected">Elected</option>
+                    <option value="Defeated">Defeated</option>
+                    <option value="Withdrawn">Withdrawn</option>
+                    <option value="Rejected">Rejected</option>
+                  </select>
+                </div>
+
+                {/* Scrutiny Notes */}
+                <div className="sm:col-span-2">
+                  <label className="block font-bold text-slate-700 mb-1">Scrutiny Notes</label>
+                  <textarea
+                    rows={2}
+                    value={editCandidateModal.scrutinyNotes}
+                    onChange={(e) => setEditCandidateModal(prev => ({ ...prev, scrutinyNotes: e.target.value }))}
+                    placeholder="Enter official legal scrutiny remarks..."
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setEditCandidateModal(null)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition"
                 >
-                  {LIFECYCLE_STAGES.map(s => (
-                    <option key={s.id} value={s.id}>{s.label}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1.5">Scrutiny Status</label>
-                <select
-                  id="modal-update-scrutiny-select"
-                  defaultValue={updateCandidateModal.scrutiny_status}
-                  onChange={(e) => {
-                    updateCandidateModal._newScrutiny = e.target.value;
-                  }}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500"
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingEdit}
+                  className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow transition flex items-center gap-2"
                 >
-                  <option value="Accepted">Accepted</option>
-                  <option value="Under Scrutiny">Under Scrutiny</option>
-                  <option value="Pending">Pending</option>
-                  <option value="Rejected">Rejected</option>
-                </select>
+                  {submittingEdit && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{submittingEdit ? 'Saving Changes...' : 'Save All Changes'}</span>
+                </button>
               </div>
-
-              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-[11px] leading-relaxed">
-                Changes will be saved directly into the authoritative PostgreSQL database table <span className="font-mono font-bold">candidate_nominations</span> and synchronized across the electoral system.
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-3 pt-2">
-              <button
-                onClick={() => setUpdateCandidateModal(null)}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition"
-              >
-                Cancel
-              </button>
-              <button
-                disabled={updatingStage}
-                onClick={() => {
-                  const s = updateCandidateModal._newStage || updateCandidateModal.lifecycle_stage;
-                  const sc = updateCandidateModal._newScrutiny || updateCandidateModal.scrutiny_status;
-                  handleUpdateStage(updateCandidateModal.id, s, sc);
-                }}
-                className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow transition"
-              >
-                {updatingStage ? 'Saving to Database...' : 'Confirm Update'}
-              </button>
-            </div>
+            </form>
           </div>
         </div>
       )}
 
       {/* 7. ENROLL NEW CANDIDATE MODAL */}
       {isEnrollModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in zoom-in-95 duration-150">
-            <div className="flex justify-between items-start">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in zoom-in-95 duration-150 my-8">
+            <div className="flex justify-between items-start border-b border-slate-100 pb-3">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center">
                   <Plus className="w-5 h-5" />
@@ -1611,8 +2143,9 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
               </button>
             </div>
 
-            <form onSubmit={handleEnrollSubmit} className="space-y-4 text-xs">
+            <form onSubmit={handleEnrollSubmit} className="space-y-4 text-xs max-h-[75vh] overflow-y-auto pr-2">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Full Candidate Name */}
                 <div className="sm:col-span-2">
                   <label className="block font-bold text-slate-700 mb-1">Full Candidate Name *</label>
                   <input
@@ -1625,39 +2158,77 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
                   />
                 </div>
 
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Party Name</label>
+                {/* Independent Candidate Checkbox */}
+                <div className="sm:col-span-2 flex items-center gap-2 py-1">
                   <input
-                    type="text"
-                    value={newCandidateForm.partyName}
-                    onChange={(e) => setNewCandidateForm(prev => ({ ...prev, partyName: e.target.value }))}
-                    placeholder="e.g. Bharatiya Janata Party"
-                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500"
+                    id="enroll-independent-checkbox"
+                    type="checkbox"
+                    checked={newCandidateForm.isIndependent}
+                    onChange={(e) => handleEnrollIndependentToggle(e.target.checked)}
+                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-4 h-4"
                   />
+                  <label htmlFor="enroll-independent-checkbox" className="font-semibold text-slate-800">
+                    Register as an Independent (Non-Party) Candidate
+                  </label>
                 </div>
 
+                {/* Database-Backed Party Dropdown */}
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Political Party *</label>
+                  <select
+                    disabled={newCandidateForm.isIndependent}
+                    value={newCandidateForm.partyId || ''}
+                    onChange={(e) => handleEnrollPartyChange(e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
+                  >
+                    <option value="">{newCandidateForm.isIndependent ? '-- Independent Candidate --' : '-- Select Registered Party --'}</option>
+                    {parties.map(p => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.abbr})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Party Abbreviation */}
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Party Abbreviation</label>
                   <input
                     type="text"
+                    readOnly
                     value={newCandidateForm.partyAbbr}
-                    onChange={(e) => setNewCandidateForm(prev => ({ ...prev, partyAbbr: e.target.value.toUpperCase() }))}
-                    placeholder="e.g. BJP"
-                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium uppercase focus:ring-2 focus:ring-indigo-500"
+                    placeholder="Auto-synchronized"
+                    className="w-full p-2.5 bg-slate-100 border border-slate-300 rounded-xl text-xs font-mono font-bold text-slate-700 uppercase"
                   />
                 </div>
 
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Allocated Ballot Symbol</label>
-                  <input
-                    type="text"
-                    value={newCandidateForm.symbolAllocated}
-                    onChange={(e) => setNewCandidateForm(prev => ({ ...prev, symbolAllocated: e.target.value }))}
-                    placeholder="e.g. Lotus / Torch / Hand"
-                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500"
-                  />
+                {/* Dependent Ballot Symbol Dropdown */}
+                <div className="sm:col-span-2">
+                  <label className="block font-bold text-slate-700 mb-1">Allocated Ballot Symbol *</label>
+                  {!newCandidateForm.isIndependent && newCandidateForm.partyId && enrollSymbols.length === 0 ? (
+                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-xs">
+                      No registered reserved symbol is available for this party.
+                    </div>
+                  ) : (
+                    <select
+                      value={newCandidateForm.symbolAllocated}
+                      onChange={(e) => setNewCandidateForm(prev => ({ ...prev, symbolAllocated: e.target.value }))}
+                      className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500"
+                    >
+                      <option value="">-- Select Allocated Symbol --</option>
+                      {enrollSymbols.map((s, idx) => (
+                        <option key={idx} value={s.symbol_name}>
+                          {s.symbol_name} {s.classification ? `(${s.classification})` : ''}
+                        </option>
+                      ))}
+                      {newCandidateForm.symbolAllocated && !enrollSymbols.some(s => s.symbol_name === newCandidateForm.symbolAllocated) && (
+                        <option value={newCandidateForm.symbolAllocated}>{newCandidateForm.symbolAllocated}</option>
+                      )}
+                    </select>
+                  )}
                 </div>
 
+                {/* Nomination Number */}
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Nomination Number</label>
                   <input
@@ -1669,6 +2240,7 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
                   />
                 </div>
 
+                {/* Election Type */}
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Election Type</label>
                   <select
@@ -1681,6 +2253,7 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
                   </select>
                 </div>
 
+                {/* Initial Lifecycle Stage */}
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Initial Lifecycle Stage</label>
                   <select
@@ -1693,24 +2266,55 @@ export const CandidateManagementView = ({ onNavigateToModule }) => {
                     ))}
                   </select>
                 </div>
-              </div>
 
-              <div className="flex items-center gap-2 pt-1">
-                <input
-                  id="independent-checkbox"
-                  type="checkbox"
-                  checked={newCandidateForm.isIndependent}
-                  onChange={(e) => setNewCandidateForm(prev => ({
-                    ...prev,
-                    isIndependent: e.target.checked,
-                    partyAbbr: e.target.checked ? 'IND' : prev.partyAbbr,
-                    partyName: e.target.checked ? 'Independent' : prev.partyName
-                  }))}
-                  className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-4 h-4"
-                />
-                <label htmlFor="independent-checkbox" className="font-semibold text-slate-700">
-                  Register as an Independent (Non-Party) Candidate
-                </label>
+                {/* State */}
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">State / UT *</label>
+                  <select
+                    value={newCandidateForm.stateId}
+                    onChange={(e) => handleEnrollStateChange(e.target.value)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500"
+                  >
+                    {states.map(s => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Parliamentary Constituency (PC) */}
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Parliamentary Constituency (PC)</label>
+                  <select
+                    value={newCandidateForm.pcId || ''}
+                    onChange={(e) => handleEnrollPcChange(e.target.value)}
+                    disabled={loadingPcs}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
+                  >
+                    <option value="">{loadingPcs ? 'Loading PCs...' : '-- Select PC (Optional) --'}</option>
+                    {enrollStatePcs.map(p => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.pcCode || p.pc_code || `PC #${p.id}`})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Assembly Constituency (AC) */}
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Assembly Constituency (AC)</label>
+                  <select
+                    value={newCandidateForm.acId || ''}
+                    onChange={(e) => setNewCandidateForm(prev => ({ ...prev, acId: e.target.value }))}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value="">-- Select AC --</option>
+                    {enrollPcAcs.map(a => (
+                      <option key={a.id} value={a.id}>
+                        {a.name} ({a.acCode || a.ac_code || `AC #${a.acNumber || a.ac_number || a.id}`})
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">

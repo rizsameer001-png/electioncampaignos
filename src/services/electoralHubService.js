@@ -403,6 +403,14 @@ export const electoralHubService = {
     return await fetchJson(url);
   },
 
+  async getElectionSymbols() {
+    return await fetchJson('/api/election-symbols');
+  },
+
+  async getPartySymbolMappings() {
+    return await fetchJson('/api/party-symbol-mappings');
+  },
+
   async createParty(partyData) {
     return await fetchJson('/api/parties', {
       method: 'POST',

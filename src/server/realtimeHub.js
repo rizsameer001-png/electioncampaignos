@@ -84,19 +84,42 @@ class RealtimeHub {
   }
 
   /**
-   * Attach WebSocket Server to Node.js HTTP Server
+   * Attach WebSocket Server to Node.js HTTP Server safely
    */
   attach(server) {
-    this.wss = new WebSocketServer({
-      server,
-      path: '/ws'
-    });
+    if (this.wss) return;
+    try {
+      this.wss = new WebSocketServer({
+        noServer: true
+      });
 
-    this.wss.on('connection', (ws, req) => {
-      this.handleWsConnection(ws, req);
-    });
+      this.wss.on('connection', (ws, req) => {
+        this.handleWsConnection(ws, req);
+      });
 
-    console.log('📡 [RealtimeHub] WebSocket Server mounted on /ws');
+      this.wss.on('error', (err) => {
+        console.warn('📡 [RealtimeHub] WebSocket warning:', err.message);
+      });
+
+      if (server && typeof server.on === 'function') {
+        server.on('upgrade', (request, socket, head) => {
+          try {
+            const url = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
+            if (url.pathname === '/ws' || url.pathname.startsWith('/ws/')) {
+              this.wss.handleUpgrade(request, socket, head, (ws) => {
+                this.wss.emit('connection', ws, request);
+              });
+            }
+          } catch (e) {
+            socket.destroy();
+          }
+        });
+      }
+
+      console.log('📡 [RealtimeHub] WebSocket Server mounted safely on /ws');
+    } catch (wsErr) {
+      console.warn('📡 [RealtimeHub] WebSocket attach fallback:', wsErr.message);
+    }
   }
 
   /**
