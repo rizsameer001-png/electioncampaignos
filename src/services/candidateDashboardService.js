@@ -288,8 +288,106 @@ export const getCandidateById = (candidateId, currentUser = null) => {
   return null;
 };
 
-// Update Candidate Profile (Direct allowed fields)
-export const updateCandidateDirectFields = (candidateId, updatedFields) => {
+// Helper to get auth headers
+const getAuthHeaders = () => {
+  const token = localStorage.getItem('auth_token') || localStorage.getItem('token');
+  return {
+    'Content-Type': 'application/json',
+    ...(token ? { 'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}` } : {})
+  };
+};
+
+// Fetch full candidate profile from PostgreSQL
+export const fetchCandidateProfileFromBackend = async (candidateId) => {
+  if (!candidateId) return null;
+  try {
+    const res = await fetch(`/api/candidates/${candidateId}`, {
+      headers: getAuthHeaders()
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.success && data?.data) {
+      return data.data;
+    }
+  } catch (err) {
+    console.warn('Error fetching candidate profile from backend:', err);
+  }
+  return null;
+};
+
+// Fetch Candidate Photo Gallery from PostgreSQL
+export const fetchCandidatePhotosApi = async (candidateId) => {
+  if (!candidateId) return [];
+  try {
+    const res = await fetch(`/api/candidates/${candidateId}/photos`, {
+      headers: getAuthHeaders()
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.success && Array.isArray(data?.data)) {
+      return data.data;
+    }
+  } catch (err) {
+    console.warn('Error fetching candidate photos:', err);
+  }
+  return [];
+};
+
+// Add photograph to gallery in PostgreSQL
+export const addCandidatePhotoApi = async (candidateId, photoPayload) => {
+  try {
+    const res = await fetch(`/api/candidates/${candidateId}/photos`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(photoPayload)
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.success) {
+      throw new Error(data?.error || 'Failed to save photograph to database');
+    }
+    return data;
+  } catch (err) {
+    console.error('Error adding candidate photo:', err);
+    throw err;
+  }
+};
+
+// Set photo as primary in PostgreSQL
+export const setPrimaryCandidatePhotoApi = async (candidateId, photoId) => {
+  try {
+    const res = await fetch(`/api/candidates/${candidateId}/photos/${photoId}/primary`, {
+      method: 'PUT',
+      headers: getAuthHeaders()
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.success) {
+      throw new Error(data?.error || 'Failed to set primary photograph');
+    }
+    return data;
+  } catch (err) {
+    console.error('Error setting primary photo:', err);
+    throw err;
+  }
+};
+
+// Delete photo from gallery in PostgreSQL
+export const deleteCandidatePhotoApi = async (candidateId, photoId) => {
+  try {
+    const res = await fetch(`/api/candidates/${candidateId}/photos/${photoId}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders()
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.success) {
+      throw new Error(data?.error || 'Failed to delete photograph');
+    }
+    return data;
+  } catch (err) {
+    console.error('Error deleting photo:', err);
+    throw err;
+  }
+};
+
+// Update Candidate Profile in PostgreSQL (Direct allowed fields: contact, bio, slogan, officialInfo)
+export const updateCandidateDirectFields = async (candidateId, updatedFields) => {
   const candidates = getStoredCandidates();
   const index = candidates.findIndex((c) => c.id === candidateId);
   if (index !== -1) {
@@ -302,56 +400,107 @@ export const updateCandidateDirectFields = (candidateId, updatedFields) => {
       }
     };
     localStorage.setItem(STORAGE_KEYS.CANDIDATES, JSON.stringify(candidates));
-    return candidates[index];
   }
-  return null;
+
+  // Persist directly to PostgreSQL
+  try {
+    const res = await fetch(`/api/candidates/${candidateId}`, {
+      method: 'PUT',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(updatedFields)
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.success) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('campaign_os_candidate_submitted', { detail: { candidateId } }));
+      }
+      return candidates[index] || updatedFields;
+    } else {
+      throw new Error(data?.error || `Failed to update candidate profile in PostgreSQL (HTTP ${res.status})`);
+    }
+  } catch (err) {
+    console.error('Could not persist direct profile fields to PostgreSQL:', err);
+    throw err;
+  }
 };
 
-// Cloudinary Photo Upload Handler
-export const uploadCandidatePhotoToCloudinary = async (candidateId, file) => {
+// Cloudinary Photo Upload Handler with PostgreSQL Persistence
+export const uploadCandidatePhotoToCloudinary = async (candidateId, file, options = {}) => {
   try {
     const uploadRes = await uploadToCloudinary(file, { folder: 'election_os/candidates' });
     const photoUrl = uploadRes.url || uploadRes.secure_url;
     const publicId = uploadRes.public_id || `cloudinary_v2/candidate_${candidateId}_${Date.now()}`;
-    
-    // Update stored profile with Cloudinary URL
-    updateCandidateDirectFields(candidateId, {
-      profilePhotoUrl: photoUrl,
-      cloudinaryPublicId: publicId
+    const isPrimary = options.isPrimary !== undefined ? options.isPrimary : true;
+    const category = options.category || 'campaign';
+    const caption = options.caption || (isPrimary ? 'Official Campaign Portrait' : 'Campaign Photograph');
+
+    // 1. Persist photo in candidate_photos table in PostgreSQL
+    await addCandidatePhotoApi(candidateId, {
+      url: photoUrl,
+      cloudinary_public_id: publicId,
+      category,
+      caption,
+      is_primary: isPrimary
     });
+
+    // 2. If primary, also update candidate_profiles table
+    if (isPrimary) {
+      await updateCandidateDirectFields(candidateId, {
+        profilePhotoUrl: photoUrl,
+        cloudinaryPublicId: publicId
+      });
+    }
 
     return {
       success: true,
       photo_url: photoUrl,
       cloudinary_public_id: publicId,
-      message: 'Photograph uploaded to Cloudinary CDN and stored in candidate profile.'
+      message: 'Photograph uploaded to Cloudinary CDN and permanently saved in PostgreSQL.'
     };
   } catch (err) {
     console.error('Candidate Cloudinary upload error:', err);
-    // Fallback to local data URL if network issue
-    return new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const photoUrl = e.target.result;
-        const publicId = `cloudinary_fallback/cand_${candidateId}_${Date.now()}`;
-        updateCandidateDirectFields(candidateId, {
-          profilePhotoUrl: photoUrl,
-          cloudinaryPublicId: publicId
-        });
-        resolve({
-          success: true,
-          photo_url: photoUrl,
-          cloudinary_public_id: publicId,
-          message: 'Photograph processed and updated in profile.'
-        });
-      };
-      reader.readAsDataURL(file);
-    });
+    throw err;
   }
 };
 
 // Profile Change Requests for Sensitive Edits (Admin Approval Workflow)
-export const getProfileChangeRequests = (candidateId) => {
+export const getProfileChangeRequests = async (candidateId) => {
+  // Query authoritative PostgreSQL change requests
+  try {
+    const url = candidateId ? `/api/candidates/change-requests?candidateId=${candidateId}` : '/api/candidates/change-requests';
+    const res = await fetch(url, { headers: getAuthHeaders() });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.success && Array.isArray(data?.data)) {
+      // Map PostgreSQL rows to frontend format
+      return data.data.map(r => ({
+        id: r.id,
+        candidateId: r.candidate_id,
+        candidateName: r.candidate_name,
+        submittedAt: r.submitted_at,
+        reviewedAt: r.reviewed_at,
+        status: (r.status || 'pending').toLowerCase().replace(/\s+/g, '_'),
+        rawStatus: r.status,
+        fieldsChanged: r.fields_changed || {
+          [r.field_name || 'profile']: {
+            oldValue: r.old_value,
+            newValue: r.new_value
+          }
+        },
+        fieldName: r.field_name,
+        fieldLabel: r.field_label,
+        oldValue: r.old_value,
+        newValue: r.new_value,
+        submittedNotes: r.reason,
+        reviewedBy: r.reviewed_by,
+        rejectionReason: r.review_notes,
+        reviewNotes: r.review_notes
+      }));
+    }
+  } catch (err) {
+    console.warn('Error fetching change requests from PostgreSQL, using local cache:', err);
+  }
+
+  // Fallback to localStorage cache
   const data = localStorage.getItem(STORAGE_KEYS.CHANGE_REQUESTS);
   let requests = INITIAL_PROFILE_CHANGE_REQUESTS;
   if (data) {
@@ -360,73 +509,85 @@ export const getProfileChangeRequests = (candidateId) => {
     } catch (e) {
       console.error(e);
     }
-  } else {
-    localStorage.setItem(STORAGE_KEYS.CHANGE_REQUESTS, JSON.stringify(INITIAL_PROFILE_CHANGE_REQUESTS));
   }
   return requests.filter((r) => !candidateId || r.candidateId === candidateId);
 };
 
-export const submitProfileChangeRequest = (candidateId, changePayload) => {
-  const currentRequests = getProfileChangeRequests();
-  const candidate = getCandidateById(candidateId);
+export const submitProfileChangeRequest = async (candidateId, changePayload) => {
+  const submitter = changePayload.submittedBy || 'Candidate';
+  const notes = changePayload.notes || 'Routine profile refresh submitted by candidate.';
 
-  const newRequest = {
-    id: `pcr-${Date.now()}`,
-    candidateId,
-    candidateName: candidate?.name || 'Candidate',
-    submittedAt: new Date().toISOString(),
-    reviewedAt: null,
-    status: 'pending',
-    fieldsChanged: changePayload.fieldsChanged,
-    submittedNotes: changePayload.notes || 'Routine profile refresh submitted by candidate.',
-    reviewedBy: null,
-    rejectionReason: null
-  };
+  // 1. Submit directly to PostgreSQL endpoint
+  try {
+    const res = await fetch(`/api/candidates/${candidateId}/change-requests`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({
+        fieldsChanged: changePayload.fieldsChanged,
+        notes: notes,
+        reason: notes,
+        submittedBy: submitter
+      })
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.success) {
+      // Refresh notifications/alerts
+      addCandidateAlert({
+        id: `alt-${Date.now()}`,
+        category: 'approval',
+        severity: 'info',
+        title: 'Profile Change Request Submitted for Admin Review',
+        message: 'Your requested changes to sensitive fields have been queued for System Admin clearance in PostgreSQL.',
+        time: 'Just now',
+        unread: true,
+        actionLabel: 'View Profile',
+        actionRoute: 'profile'
+      });
 
-  const updated = [newRequest, ...currentRequests];
-  localStorage.setItem(STORAGE_KEYS.CHANGE_REQUESTS, JSON.stringify(updated));
+      // Dispatch event for instant UI and SuperAdmin queue sync
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('campaign_os_change_request_submitted', {
+          detail: { candidateId, requestIds: data.request_ids }
+        }));
+      }
 
-  // Also add notification for candidate
-  addCandidateAlert({
-    id: `alt-${Date.now()}`,
-    category: 'approval',
-    severity: 'info',
-    title: 'Profile Change Request Submitted for Admin Review',
-    message: 'Your requested changes to sensitive fields have been queued for System Admin clearance.',
-    time: 'Just now',
-    unread: true,
-    actionLabel: 'View Profile',
-    actionRoute: 'profile'
-  });
-
-  return newRequest;
+      return {
+        id: data.request_ids?.[0] || `pcr-${Date.now()}`,
+        status: 'pending',
+        fieldsChanged: changePayload.fieldsChanged,
+        submittedAt: new Date().toISOString()
+      };
+    } else {
+      const errorMsg = data?.error || `Server responded with HTTP ${res.status} when creating change request`;
+      throw new Error(errorMsg);
+    }
+  } catch (err) {
+    console.error('Error submitting change request to PostgreSQL:', err);
+    throw err;
+  }
 };
 
-// Admin Simulation for reviewing profile change request
-export const processProfileChangeRequest = (requestId, decision, rejectionReason = null) => {
-  const requests = getProfileChangeRequests();
-  const index = requests.findIndex((r) => r.id === requestId);
-  if (index === -1) return null;
-
-  requests[index].status = decision; // 'approved' or 'rejected'
-  requests[index].reviewedAt = new Date().toISOString();
-  requests[index].reviewedBy = 'Rajesh Sharma (System Admin)';
-  requests[index].rejectionReason = rejectionReason;
-
-  localStorage.setItem(STORAGE_KEYS.CHANGE_REQUESTS, JSON.stringify(requests));
-
-  // If approved, apply changes directly to Candidate profile
-  if (decision === 'approved') {
-    const targetCandidateId = requests[index].candidateId;
-    const directUpdates = {};
-    const changed = requests[index].fieldsChanged;
-    for (const key of Object.keys(changed)) {
-      directUpdates[key] = changed[key].newValue;
+// SuperAdmin review action for profile change request
+export const processProfileChangeRequest = async (requestId, decision, reviewNotes = null) => {
+  const statusStr = decision === 'approved' ? 'Approved' : decision === 'rejected' ? 'Rejected' : 'Revision Requested';
+  try {
+    const res = await fetch(`/api/candidates/change-requests/${requestId}`, {
+      method: 'PUT',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({
+        status: statusStr,
+        reviewNotes: reviewNotes || (statusStr === 'Approved' ? 'Approved by SuperAdmin HQ' : 'Rejected')
+      })
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.success) {
+      throw new Error(data?.error || 'Failed to update change request in PostgreSQL');
     }
-    updateCandidateDirectFields(targetCandidateId, directUpdates);
+    return data;
+  } catch (err) {
+    console.error('Error processing change request in backend:', err);
+    throw err;
   }
-
-  return requests[index];
 };
 
 // Constituency Details for Candidate (Locked to Candidate's PC/AC)

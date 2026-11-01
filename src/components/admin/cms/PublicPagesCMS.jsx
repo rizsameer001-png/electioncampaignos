@@ -89,6 +89,8 @@ import {
   getStoryCategoryLabel
 } from '../../../services/cmsService.js';
 import { AboutPageBuilderCMS } from './AboutPageBuilderCMS.jsx';
+import { MediaPartnersCMS } from './MediaPartnersCMS.jsx';
+import { MediaLogoCMS } from './MediaLogoCMS.jsx';
 
 export function PublicPagesCMS({ onOpenPublicTab }) {
   const { role, platformBranding } = useAuth();
@@ -1227,6 +1229,18 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
           </button>
 
           <button
+            onClick={() => setActiveCmsTab('media-logo')}
+            className={`px-4 py-2.5 rounded-xl transition-all flex items-center space-x-2 cursor-pointer ${
+              activeCmsTab === 'media-logo'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+            }`}
+          >
+            <ImageIcon className="w-4 h-4" />
+            <span>Media Logo</span>
+          </button>
+
+          <button
             onClick={() => setActiveCmsTab('testimonials')}
             className={`px-4 py-2.5 rounded-xl transition-all flex items-center space-x-2 cursor-pointer ${
               activeCmsTab === 'testimonials'
@@ -2019,128 +2033,17 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
       )}
 
       {/* ======================================================================== */}
-      {/* TAB 6: MEDIA PARTNERS CMS                                                */}
+      {/* TAB 6: MEDIA PARTNERS CMS (EXCLUSIVELY OPERATES ON media_partners TABLE)  */}
       {/* ======================================================================== */}
       {activeCmsTab === 'media' && (
-        <div className="space-y-6">
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row items-center justify-between gap-4">
-            <div className="relative w-full md:w-80">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-              <input
-                type="text"
-                value={mediaSearch}
-                onChange={(e) => setMediaSearch(e.target.value)}
-                placeholder="Search by partner name or coverage description..."
-                className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all outline-hidden"
-              />
-            </div>
+        <MediaPartnersCMS />
+      )}
 
-            <div className="flex items-center space-x-2 w-full md:w-auto justify-end">
-              <div className="flex items-center space-x-1.5 bg-slate-100 p-1 rounded-xl text-xs font-bold">
-                {['All', 'Active', 'Inactive'].map((st) => (
-                  <button
-                    key={st}
-                    onClick={() => setMediaStatusFilter(st)}
-                    className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                      mediaStatusFilter === st ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {st}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {filteredMediaPartners.length === 0 ? (
-            <div className="bg-white p-12 rounded-3xl border border-slate-200 text-center space-y-3 shadow-xs">
-              <Newspaper className="w-10 h-10 text-slate-300 mx-auto" />
-              <h3 className="text-base font-black text-slate-800">No Media Partners Found</h3>
-              <p className="text-xs text-slate-500 max-w-sm mx-auto">No media partners match your current search or status filter.</p>
-              <button
-                onClick={handleOpenNewMedia}
-                className="px-4 py-2 bg-blue-600 text-white font-bold text-xs rounded-xl shadow-xs hover:bg-blue-700 transition-all cursor-pointer inline-flex items-center space-x-1.5"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Add Media Partner</span>
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredMediaPartners.map((m) => (
-                <div key={m.id} className="bg-white rounded-3xl border border-slate-200 shadow-xs hover:shadow-md transition-all p-5 flex flex-col justify-between space-y-4">
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center space-x-3">
-                        <div className="w-14 h-14 rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 shrink-0 p-1 flex items-center justify-center">
-                          <img
-                            src={m.logoUrl || 'https://images.unsplash.com/photo-1585829365295-ab7cd400c167?auto=format&fit=crop&w=300&q=80'}
-                            alt={m.partnerName || m.name}
-                            className="max-h-full max-w-full object-contain"
-                            referrerPolicy="no-referrer"
-                          />
-                        </div>
-                        <div>
-                          <h4 className="font-black text-slate-900 text-sm">{m.partnerName || m.name}</h4>
-                          {m.websiteUrl && (
-                            <a
-                              href={m.websiteUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-xs text-blue-600 hover:underline flex items-center space-x-1 font-bold"
-                            >
-                              <span>Visit Publication</span>
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
-                          )}
-                        </div>
-                      </div>
-                      <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shrink-0 ${
-                        m.status === 'active' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                      }`}>
-                        {m.status}
-                      </span>
-                    </div>
-
-                    <p className="text-xs text-slate-600 leading-relaxed line-clamp-3 font-medium">{m.description}</p>
-                  </div>
-
-                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-slate-500">
-                    <span className="flex items-center space-x-1 text-slate-400">
-                      <span>Order:</span>
-                      <span className="text-slate-800 font-black">#{m.displayOrder}</span>
-                    </span>
-
-                    <div className="flex items-center space-x-2">
-                      <button
-                        onClick={() => handleToggleMediaStatus(m)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                          m.status === 'active' ? 'bg-amber-50 text-amber-700 hover:bg-amber-100' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                        }`}
-                      >
-                        {m.status === 'active' ? 'Deactivate' : 'Activate'}
-                      </button>
-                      <button
-                        onClick={() => handleEditMedia(m)}
-                        className="p-1.5 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all cursor-pointer"
-                        title="Edit Partner"
-                      >
-                        <Edit3 className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => setDeleteMediaConfirm(m)}
-                        className="p-1.5 text-slate-600 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all cursor-pointer"
-                        title="Delete Partner"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+      {/* ======================================================================== */}
+      {/* TAB 6.5: MEDIA LOGO CMS (SUPERADMIN HOME PAGE STRIP MANAGEMENT)           */}
+      {/* ======================================================================== */}
+      {activeCmsTab === 'media-logo' && (
+        <MediaLogoCMS />
       )}
 
       {/* ======================================================================== */}

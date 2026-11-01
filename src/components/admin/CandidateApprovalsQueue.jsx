@@ -89,6 +89,13 @@ export function CandidateApprovalsQueue({ onNavigateUserMgmt }) {
   const [emailPreviewModal, setEmailPreviewModal] = useState(null);
   const [localLeadsList, setLocalLeadsList] = useState([]);
 
+  // Change Requests States for SuperAdmin Review
+  const [changeRequestsList, setChangeRequestsList] = useState([]);
+  const [loadingChangeRequests, setLoadingChangeRequests] = useState(false);
+  const [reviewModalData, setReviewModalData] = useState(null); // { request, action }
+  const [reviewRemarks, setReviewRemarks] = useState('');
+  const [processingReview, setProcessingReview] = useState(false);
+
   // Batch Selection & Bulk Upload States
   const [selectedCandidateIds, setSelectedCandidateIds] = useState([]);
   const [showBulkUploadModal, setShowBulkUploadModal] = useState(false);
@@ -408,16 +415,72 @@ export function CandidateApprovalsQueue({ onNavigateUserMgmt }) {
     }
   };
 
+  const fetchChangeRequests = async () => {
+    setLoadingChangeRequests(true);
+    try {
+      const token = localStorage.getItem('auth_token') || localStorage.getItem('token');
+      const res = await fetch('/api/candidates/change-requests', {
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}` } : {})
+        }
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && Array.isArray(data?.data)) {
+        setChangeRequestsList(data.data);
+      }
+    } catch (err) {
+      console.warn('Error fetching change requests for SuperAdmin:', err);
+    } finally {
+      setLoadingChangeRequests(false);
+    }
+  };
+
+  const handleProcessChangeRequest = async (requestId, action, remarks) => {
+    setProcessingReview(true);
+    try {
+      const token = localStorage.getItem('auth_token') || localStorage.getItem('token');
+      const res = await fetch(`/api/candidates/change-requests/${requestId}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          status: action,
+          reviewNotes: remarks || (action === 'Approved' ? 'Approved by SuperAdmin HQ' : '')
+        })
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || `Failed to ${action} change request`);
+      }
+      setToastMessage({ type: 'success', text: `Profile change request successfully updated to ${action}.` });
+      setReviewModalData(null);
+      setReviewRemarks('');
+      await fetchChangeRequests();
+      await refreshUsers();
+    } catch (err) {
+      alert(`Error processing change request: ${err.message}`);
+    } finally {
+      setProcessingReview(false);
+    }
+  };
+
   useEffect(() => {
     loadStoredLeads();
+    fetchChangeRequests();
     const handleUpdate = () => {
       loadStoredLeads();
+      fetchChangeRequests();
     };
     window.addEventListener('campaign_os_candidate_submitted', handleUpdate);
+    window.addEventListener('campaign_os_change_request_submitted', handleUpdate);
     window.addEventListener('campaign_os_users_updated', handleUpdate);
     window.addEventListener('storage', handleUpdate);
     return () => {
       window.removeEventListener('campaign_os_candidate_submitted', handleUpdate);
+      window.removeEventListener('campaign_os_change_request_submitted', handleUpdate);
       window.removeEventListener('campaign_os_users_updated', handleUpdate);
       window.removeEventListener('storage', handleUpdate);
     };
@@ -939,7 +1002,7 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
       </div>
 
       {/* Overview Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {/* Pending Card */}
         <div
           onClick={() => setActiveTab('pending')}
@@ -1037,6 +1100,33 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
           </div>
           <p className="text-[11px] text-slate-500 mt-2 font-medium">
             Candidate accounts with rejected onboarding registration.
+          </p>
+        </div>
+
+        {/* Change Requests Card */}
+        <div
+          onClick={() => setActiveTab('change_requests')}
+          className={`p-5 rounded-2xl border transition-all cursor-pointer ${
+            activeTab === 'change_requests'
+              ? 'bg-amber-50/90 border-amber-400 ring-2 ring-amber-500 shadow-xs'
+              : 'bg-white border-slate-200 hover:border-amber-300'
+          }`}
+        >
+          <div className="flex justify-between items-start">
+            <div className="space-y-1">
+              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                Profile Changes
+              </span>
+              <p className="text-3xl font-black text-amber-700">
+                {changeRequestsList.filter(r => (r.status || '').toLowerCase().includes('pend')).length}
+              </p>
+            </div>
+            <div className="p-2.5 bg-amber-100 text-amber-800 rounded-xl">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+          </div>
+          <p className="text-[11px] text-slate-500 mt-2 font-medium">
+            Candidate field edit requests awaiting SuperAdmin review.
           </p>
         </div>
       </div>
@@ -1160,6 +1250,20 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
                 {rejectedCandidates.length}
               </span>
             </button>
+
+            <button
+              onClick={() => setActiveTab('change_requests')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${
+                activeTab === 'change_requests'
+                  ? 'bg-amber-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-200/60'
+              }`}
+            >
+              <span>Profile Change Requests</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${activeTab === 'change_requests' ? 'bg-amber-800 text-white' : 'bg-slate-200 text-slate-700'}`}>
+                {changeRequestsList.filter(r => (r.status || '').toLowerCase().includes('pend')).length}
+              </span>
+            </button>
           </div>
 
           <div className="flex items-center space-x-3">
@@ -1218,7 +1322,161 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
         )}
 
         {/* Content Body */}
-        {currentList.length === 0 ? (
+        {activeTab === 'change_requests' ? (
+          <div className="p-6 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="text-sm font-black text-slate-900 flex items-center space-x-2">
+                  <ShieldCheck className="w-4 h-4 text-amber-600" />
+                  <span>Candidate Profile Change Requests ({changeRequestsList.length})</span>
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Review proposed candidate modifications to sensitive fields. Approvals directly persist to PostgreSQL.
+                </p>
+              </div>
+              <button
+                onClick={fetchChangeRequests}
+                disabled={loadingChangeRequests}
+                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl flex items-center space-x-1.5 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingChangeRequests ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </button>
+            </div>
+
+            {changeRequestsList.length === 0 ? (
+              <div className="p-12 text-center space-y-2 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                <ShieldCheck className="w-8 h-8 text-slate-300 mx-auto" />
+                <p className="text-xs font-bold text-slate-600">No profile change requests in queue.</p>
+                <p className="text-[11px] text-slate-400">When candidates submit sensitive field updates, they will appear here for review.</p>
+              </div>
+            ) : (
+              <div className="space-y-3.5">
+                {changeRequestsList.map((req) => {
+                  const isPending = (req.status || '').toLowerCase().includes('pend');
+                  const isApproved = (req.status || '').toLowerCase().includes('approv');
+                  const isRejected = (req.status || '').toLowerCase().includes('reject');
+                  const isRevision = (req.status || '').toLowerCase().includes('revis');
+
+                  return (
+                    <div
+                      key={req.id}
+                      className="p-5 bg-white rounded-xl border border-slate-200 shadow-2xs space-y-3.5 text-xs hover:border-amber-200 transition-colors"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <div className="flex items-center space-x-3">
+                          {req.candidate_photo ? (
+                            <img src={req.candidate_photo} alt="" className="w-10 h-10 rounded-xl object-cover border border-slate-200" />
+                          ) : (
+                            <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 font-black flex items-center justify-center text-sm">
+                              {(req.candidate_name || 'C')[0]}
+                            </div>
+                          )}
+                          <div>
+                            <div className="flex items-center space-x-2">
+                              <h4 className="text-sm font-black text-slate-900">{req.candidate_name || req.candidate_id}</h4>
+                              <span className="text-[11px] font-bold text-slate-500">({req.candidate_party || 'Party'})</span>
+                            </div>
+                            <p className="text-[11px] text-slate-500">{req.candidate_constituency || 'Constituency'} • Submitted: {new Date(req.submitted_at || Date.now()).toLocaleString()}</p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center space-x-2 self-start sm:self-auto">
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                              isApproved
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                : isPending
+                                ? 'bg-amber-100 text-amber-800 border border-amber-300 animate-pulse'
+                                : isRevision
+                                ? 'bg-purple-100 text-purple-800 border border-purple-300'
+                                : 'bg-rose-100 text-rose-800 border border-rose-300'
+                            }`}
+                          >
+                            {req.status}
+                          </span>
+
+                          {isPending && (
+                            <div className="flex items-center space-x-1.5 ml-2">
+                              <button
+                                onClick={() => handleProcessChangeRequest(req.id, 'Approved')}
+                                disabled={processingReview}
+                                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center space-x-1 cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>Approve</span>
+                              </button>
+                              <button
+                                onClick={() => {
+                                  setReviewModalData({ request: req, action: 'Rejected' });
+                                  setReviewRemarks('');
+                                }}
+                                disabled={processingReview}
+                                className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors cursor-pointer"
+                              >
+                                Reject
+                              </button>
+                              <button
+                                onClick={() => {
+                                  setReviewModalData({ request: req, action: 'Revision Requested' });
+                                  setReviewRemarks('');
+                                }}
+                                disabled={processingReview}
+                                className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-colors cursor-pointer"
+                              >
+                                Request Revision
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Field Changes Side-by-Side Diffs */}
+                      <div className="p-3 bg-slate-50/80 rounded-xl border border-slate-200 space-y-2">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">Field-Level Changes:</span>
+                        {req.fields_changed ? (
+                          Object.entries(req.fields_changed).map(([fKey, diff]) => (
+                            <div key={fKey} className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs py-1 border-b border-slate-100 last:border-0">
+                              <span className="font-bold text-slate-700 capitalize">{fKey}:</span>
+                              <span className="text-rose-600 line-through bg-rose-50 px-2 py-0.5 rounded text-[11px]">
+                                {diff?.oldValue || 'None'}
+                              </span>
+                              <span className="text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded text-[11px]">
+                                → {diff?.newValue}
+                              </span>
+                            </div>
+                          ))
+                        ) : (
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                            <span className="font-bold text-slate-700 capitalize">{req.field_label || req.field_name}:</span>
+                            <span className="text-rose-600 line-through bg-rose-50 px-2 py-0.5 rounded text-[11px]">
+                              {req.old_value || 'None'}
+                            </span>
+                            <span className="text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded text-[11px]">
+                              → {req.new_value}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      {req.reason && (
+                        <div className="text-[11px] text-slate-600">
+                          <strong className="text-slate-800">Candidate Justification:</strong> {req.reason}
+                        </div>
+                      )}
+
+                      {req.review_notes && (
+                        <div className="p-2.5 bg-amber-50/80 border border-amber-200 rounded-lg text-[11px] text-amber-900">
+                          <strong>Admin Remarks ({req.reviewed_by || 'SuperAdmin'}):</strong> {req.review_notes}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : currentList.length === 0 ? (
           <div className="p-12 text-center space-y-3">
             <div className="w-14 h-14 bg-slate-100 text-slate-400 rounded-2xl flex items-center justify-center mx-auto">
               <CheckCircle2 className="w-8 h-8" />
@@ -2718,6 +2976,88 @@ Ananya Banerjee,ananya.banerjee.mayor@kolkatacampaign.in,+91 9822334455,Kolkata 
                 )}
                 <span>Confirm Bulk Import ({parsedBulkCandidates.length} Candidates)</span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Profile Change Request Review Modal */}
+      {reviewModalData && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl border border-slate-200 animate-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-black text-slate-900 flex items-center space-x-2">
+                <ShieldCheck className="w-4 h-4 text-amber-600" />
+                <span>{reviewModalData.action === 'Rejected' ? 'Reject Profile Changes' : 'Request Revision'}</span>
+              </h3>
+              <button
+                onClick={() => {
+                  setReviewModalData(null);
+                  setReviewRemarks('');
+                }}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <p className="text-slate-600">
+                You are about to mark request <strong>#{reviewModalData.request?.id}</strong> for candidate <strong>{reviewModalData.request?.candidate_name}</strong> as <span className="font-bold uppercase text-amber-700">{reviewModalData.action}</span>.
+              </p>
+
+              <div>
+                <label className="block text-slate-700 font-bold mb-1.5">
+                  Administrative Review Remarks (Mandatory) *
+                </label>
+                <textarea
+                  rows={3}
+                  value={reviewRemarks}
+                  onChange={(e) => setReviewRemarks(e.target.value)}
+                  placeholder={
+                    reviewModalData.action === 'Rejected'
+                      ? 'State the reason for rejecting the change (e.g. EC nomination letter required, inconsistent with party registry)...'
+                      : 'Provide explicit revision guidance for the candidate...'
+                  }
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-amber-500 outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReviewModalData(null);
+                    setReviewRemarks('');
+                  }}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!reviewRemarks.trim()) {
+                      alert('Please provide review remarks before proceeding.');
+                      return;
+                    }
+                    handleProcessChangeRequest(reviewModalData.request?.id, reviewModalData.action, reviewRemarks);
+                  }}
+                  disabled={processingReview || !reviewRemarks.trim()}
+                  className={`px-4 py-2 text-white font-bold text-xs rounded-xl shadow-xs disabled:opacity-50 flex items-center space-x-1.5 ${
+                    reviewModalData.action === 'Rejected' ? 'bg-rose-600 hover:bg-rose-700' : 'bg-purple-600 hover:bg-purple-700'
+                  }`}
+                >
+                  {processingReview ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <span>Confirm {reviewModalData.action}</span>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
         </div>

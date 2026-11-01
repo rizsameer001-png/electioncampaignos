@@ -77,11 +77,12 @@ export function MediaPartnersSection({ mediaPartners = [] }) {
               <span>Media Coverage & Press Partners</span>
             </div>
             <h2 className="text-3xl sm:text-4xl font-black text-white tracking-tight leading-tight">
-              Media Coverage & Press Partners
+              Our Media Partners
             </h2>
             <p className="text-sm sm:text-base text-blue-100 font-medium leading-relaxed">
-              Leading news organizations, electoral bureaus, and political journalism desks
+              Trusted media and communication partners supporting the future of intelligent political campaigning.
             </p>
+
           </div>
 
           {/* Carousel Navigation Arrows */}

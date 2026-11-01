@@ -48,6 +48,7 @@ import { ElectoralDataHub } from './components/electoral/ElectoralDataHub.jsx';
 import { PartyLifecycleBoard } from './components/electoral/PartyLifecycleBoard.jsx';
 import { ElectoralImportCenter } from './components/electoral/ElectoralImportCenter.jsx';
 import { CandidateManagementView } from './components/candidate/CandidateManagementView.jsx';
+import { CandidatePublicProfile } from './components/public/CandidatePublicProfile.jsx';
 import PublicCitizenBoothFinder from './components/voters/PublicCitizenBoothFinder.jsx';
 import { PermissionGuard } from './components/auth/PermissionGuard.jsx';
 import {
@@ -1189,6 +1190,21 @@ function MainApp() {
           <PermissionGuard module="party_lifecycle" allowedRoles={['super_admin', 'admin', 'candidate']}>
             <CandidateManagementView onNavigateToModule={(view) => setActiveView(view)} />
           </PermissionGuard>
+        );
+      case 'candidate-public-profile':
+      case 'candidate-public':
+        return (
+          <div className="p-4 sm:p-6 lg:p-8">
+            <div className="max-w-4xl mx-auto mb-4 flex items-center justify-between">
+              <button
+                onClick={() => setActiveView(role === 'candidate' ? 'dashboard' : 'live-command')}
+                className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center space-x-1.5 shadow-xs transition-colors cursor-pointer"
+              >
+                <span>← Back to Dashboard</span>
+              </button>
+            </div>
+            <CandidatePublicProfile isPreview={false} />
+          </div>
         );
       case 'electoral-import':
       case 'electoral_import':

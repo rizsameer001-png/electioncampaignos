@@ -13,6 +13,7 @@ import { ElectionReadinessCalculator } from './ElectionReadinessCalculator.jsx';
 import { AdvisersSection } from './AdvisersSection.jsx';
 import { MediaPartnersSection } from './MediaPartnersSection.jsx';
 import { TestimonialsSection } from './TestimonialsSection.jsx';
+import { MediaLogosStrip } from './MediaLogosStrip.jsx';
 import { SiteContactTopbar } from './SiteContactTopbar.jsx';
 import { PublicElectionCalendar } from './PublicElectionCalendar.jsx';
 import { fetchVotersPaginated } from '../../services/voterService.js';
@@ -1705,6 +1706,11 @@ export const PublicLandingPage = ({
             {/* CLIENT ENDORSEMENTS & VICTORY STORIES SECTION                        */}
             {/* -------------------------------------------------------------------- */}
             <TestimonialsSection testimonials={cmsTestimonials} />
+
+            {/* -------------------------------------------------------------------- */}
+            {/* INDEPENDENT MEDIA LOGO SLIDING STRIP                                 */}
+            {/* -------------------------------------------------------------------- */}
+            <MediaLogosStrip />
           </div>
         )}
 

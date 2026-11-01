@@ -940,13 +940,33 @@ export function saveStoredMediaPartners(partners) {
   }
 }
 
-export async function fetchMediaPartnersApi(params = {}) {
+export async function fetchPublicMediaPartnersApi() {
   try {
-    const queryStr = params.status ? `?status=${params.status}` : '';
-    const res = await fetch(`/api/cms/media-partners${queryStr}`);
+    const res = await fetch('/api/public/media-partners');
     if (res.ok) {
       const data = await res.json();
-      if (data.success && Array.isArray(data.data) && data.data.length > 0) {
+      if (data.success && Array.isArray(data.data)) {
+        return data.data;
+      }
+    }
+  } catch (e) {
+    console.warn('Could not fetch public media partners from API:', e);
+  }
+  return getStoredMediaPartners().filter(m => m.status === 'active');
+}
+
+export async function fetchMediaPartnersApi(params = {}) {
+  try {
+    const token = localStorage.getItem('auth_token') || localStorage.getItem('token');
+    const queryStr = params.status ? `?status=${params.status}` : '';
+    const res = await fetch(`/api/admin/media-partners${queryStr}`, {
+      headers: {
+        ...(token ? { 'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}` } : {})
+      }
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data)) {
         saveStoredMediaPartners(data.data);
         return data.data;
       }
@@ -958,6 +978,7 @@ export async function fetchMediaPartnersApi(params = {}) {
 }
 
 export async function createOrUpdateMediaPartnerApi(partner) {
+  const token = localStorage.getItem('auth_token') || localStorage.getItem('token');
   const current = getStoredMediaPartners();
   const isEditing = current.some(p => p.id === partner.id);
   const id = partner.id || `partner-${Date.now()}`;
@@ -973,11 +994,24 @@ export async function createOrUpdateMediaPartnerApi(partner) {
   saveStoredMediaPartners(updatedList);
 
   try {
-    await fetch('/api/cms/media-partners', {
+    const res = await fetch('/api/admin/media-partners', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { 'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}` } : {})
+      },
       body: JSON.stringify(updatedObj)
     });
+    if (res.ok) {
+      const json = await res.json();
+      if (json.success && json.data) {
+        const refreshedList = current.some(p => p.id === json.data.id)
+          ? current.map(p => p.id === json.data.id ? { ...p, ...json.data } : p)
+          : [...current, json.data];
+        saveStoredMediaPartners(refreshedList);
+        return refreshedList;
+      }
+    }
   } catch (e) {
     console.warn('Could not sync media partner to API:', e);
   }
@@ -985,17 +1019,112 @@ export async function createOrUpdateMediaPartnerApi(partner) {
 }
 
 export async function deleteMediaPartnerApi(id) {
+  const token = localStorage.getItem('auth_token') || localStorage.getItem('token');
   const current = getStoredMediaPartners();
   const filtered = current.filter(p => p.id !== id);
   saveStoredMediaPartners(filtered);
 
   try {
-    await fetch(`/api/cms/media-partners/${id}`, { method: 'DELETE' });
+    await fetch(`/api/admin/media-partners/${id}`, {
+      method: 'DELETE',
+      headers: {
+        ...(token ? { 'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}` } : {})
+      }
+    });
   } catch (e) {
     console.warn('Could not delete media partner on API:', e);
   }
   return filtered;
 }
+
+// ============================================================================
+// MEDIA LOGO CMS APIS (OPERATES EXCLUSIVELY ON media_logos TABLE)
+// ============================================================================
+
+export async function fetchPublicMediaLogosApi() {
+  try {
+    const res = await fetch('/api/public/media-logos');
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data)) {
+        return data.data;
+      }
+    }
+  } catch (e) {
+    console.warn('Could not fetch public media logos from API:', e);
+  }
+  return [];
+}
+
+export async function fetchMediaLogosApi(params = {}) {
+  try {
+    const token = localStorage.getItem('auth_token') || localStorage.getItem('token');
+    const queryStr = params.status ? `?status=${params.status}` : '';
+    const res = await fetch(`/api/admin/media-logos${queryStr}`, {
+      headers: {
+        ...(token ? { 'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}` } : {})
+      }
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data)) {
+        return data.data;
+      }
+    }
+  } catch (e) {
+    console.warn('Could not fetch media logos from API:', e);
+  }
+  return [];
+}
+
+export async function createOrUpdateMediaLogoApi(logo) {
+  const token = localStorage.getItem('auth_token') || localStorage.getItem('token');
+  const id = logo.id || `logo-${Date.now()}`;
+  const updatedObj = { ...logo, id, displayOrder: parseInt(logo.displayOrder || 1, 10), status: logo.status || 'active' };
+
+  try {
+    const method = logo.id ? 'PUT' : 'POST';
+    const url = logo.id ? `/api/admin/media-logos/${logo.id}` : '/api/admin/media-logos';
+    const res = await fetch(url, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { 'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}` } : {})
+      },
+      body: JSON.stringify(updatedObj)
+    });
+    if (res.ok) {
+      const json = await res.json();
+      if (json.success && json.data) {
+        return json.data;
+      }
+    }
+  } catch (e) {
+    console.warn('Could not sync media logo to API:', e);
+  }
+  return updatedObj;
+}
+
+export async function deleteMediaLogoApi(id) {
+  const token = localStorage.getItem('auth_token') || localStorage.getItem('token');
+  try {
+    const res = await fetch(`/api/admin/media-logos/${id}`, {
+      method: 'DELETE',
+      headers: {
+        ...(token ? { 'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}` } : {})
+      }
+    });
+    if (res.ok) {
+      const json = await res.json();
+      return json;
+    }
+  } catch (e) {
+    console.warn('Could not delete media logo on API:', e);
+  }
+  return { success: false };
+}
+
+
 
 // ----------------------------------------------------------------------------
 // TESTIMONIALS CONSTANTS & API HELPERS

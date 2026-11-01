@@ -286,6 +286,23 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
       ALTER TABLE tasks ADD COLUMN IF NOT EXISTS photos JSONB DEFAULT '[]'::jsonb;
       ALTER TABLE tasks ADD COLUMN IF NOT EXISTS history JSONB DEFAULT '[]'::jsonb;
 
+      CREATE TABLE IF NOT EXISTS media_partners (
+        id VARCHAR(100) PRIMARY KEY,
+        partner_name VARCHAR(255) NOT NULL,
+        logo_url TEXT NOT NULL,
+        cloudinary_public_id VARCHAR(255),
+        website_url VARCHAR(255),
+        description TEXT,
+        display_order INTEGER DEFAULT 0,
+        is_active BOOLEAN DEFAULT true,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        created_by VARCHAR(255),
+        updated_by VARCHAR(255)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_media_partners_active_order ON media_partners(is_active, display_order);
+
       CREATE TABLE IF NOT EXISTS campaign_action_types (
         id VARCHAR(100) PRIMARY KEY,
         name VARCHAR(255) NOT NULL,

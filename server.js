@@ -16134,7 +16134,8 @@ Respond strictly in JSON matching:
   // Cloudinary Upload API Route (Authenticated, Signed Server-Side with Cloudinary Secret)
   app.post('/api/upload/cloudinary', requireAuth, async (req, res) => {
     try {
-      const { dataUrl, fileName, folder = 'election_os/banners', tags = ['election_campaign_os'] } = req.body;
+      const dataUrl = req.body.dataUrl || req.body.file || req.body.image;
+      const { fileName, folder = 'election_os/candidates', tags = ['election_campaign_os'] } = req.body;
 
       if (!dataUrl) {
         return res.status(400).json({ success: false, error: 'No image data provided for upload.' });
@@ -18654,6 +18655,707 @@ Respond strictly in JSON matching:
       return res.status(500).json({ success: false, error: err.message });
     }
   });
+
+  // --------------------------------------------------------------------------
+  // MEDIA PARTNERS MANAGEMENT REST API (SUPERADMIN + PUBLIC ENDPOINTS)
+  // --------------------------------------------------------------------------
+
+  // Ensure table exists helper for media partners
+  const ensureMediaPartnersTable = async (pool) => {
+    if (!pool) return;
+    try {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS media_partners (
+          id VARCHAR(100) PRIMARY KEY,
+          partner_name VARCHAR(255) NOT NULL,
+          logo_url TEXT NOT NULL,
+          cloudinary_public_id VARCHAR(255),
+          website_url VARCHAR(255),
+          description TEXT,
+          display_order INTEGER DEFAULT 0,
+          is_active BOOLEAN DEFAULT true,
+          created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          created_by VARCHAR(255),
+          updated_by VARCHAR(255)
+        );
+        CREATE INDEX IF NOT EXISTS idx_media_partners_active_order ON media_partners(is_active, display_order);
+      `);
+    } catch (e) {
+      console.warn('Error creating media_partners table:', e.message);
+    }
+  };
+
+  // GET /api/public/media-partners - Public endpoint returning active media partners
+  app.get('/api/public/media-partners', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (pool) {
+        await ensureMediaPartnersTable(pool);
+        const result = await pool.query(`
+          SELECT 
+            id,
+            partner_name AS "partnerName",
+            partner_name AS "name",
+            logo_url AS "logoUrl",
+            cloudinary_public_id AS "cloudinaryPublicId",
+            website_url AS "websiteUrl",
+            description,
+            display_order AS "displayOrder",
+            'active' AS status,
+            is_active AS "isActive",
+            created_at AS "createdAt",
+            updated_at AS "updatedAt"
+          FROM media_partners
+          WHERE is_active = true
+          ORDER BY display_order ASC, id ASC;
+        `);
+        return res.json({ success: true, count: result.rows.length, data: result.rows });
+      }
+      return res.json({ success: true, count: 0, data: [] });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // GET /api/admin/media-partners & /api/cms/media-partners - Admin retrieval endpoint
+  app.get(['/api/admin/media-partners', '/api/cms/media-partners'], async (req, res) => {
+    try {
+      const pool = getDbPool();
+      const { status } = req.query;
+      if (pool) {
+        await ensureMediaPartnersTable(pool);
+        let query = `
+          SELECT 
+            id,
+            partner_name AS "partnerName",
+            partner_name AS "name",
+            logo_url AS "logoUrl",
+            cloudinary_public_id AS "cloudinaryPublicId",
+            website_url AS "websiteUrl",
+            description,
+            display_order AS "displayOrder",
+            CASE WHEN is_active THEN 'active' ELSE 'inactive' END AS status,
+            is_active AS "isActive",
+            created_at AS "createdAt",
+            updated_at AS "updatedAt"
+          FROM media_partners
+        `;
+        const params = [];
+        if (status && status !== 'All' && status !== 'all') {
+          const isActiveVal = status.toLowerCase() === 'active';
+          query += ` WHERE is_active = $1`;
+          params.push(isActiveVal);
+        }
+        query += ` ORDER BY display_order ASC, created_at DESC;`;
+
+        const result = await pool.query(query, params);
+        return res.json({ success: true, count: result.rows.length, data: result.rows });
+      }
+      return res.json({ success: true, count: 0, data: [] });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/admin/media-partners & /api/cms/media-partners - Create / Update Partner (SuperAdmin protected)
+  app.post(['/api/admin/media-partners', '/api/cms/media-partners'], requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      if (!isSuperAdmin(user)) {
+        return res.status(403).json({ success: false, error: 'Forbidden: SuperAdmin privilege required.' });
+      }
+
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      await ensureMediaPartnersTable(pool);
+
+      const {
+        id,
+        partnerName,
+        name,
+        logoUrl,
+        cloudinaryPublicId,
+        websiteUrl,
+        description,
+        displayOrder = 1,
+        status = 'active'
+      } = req.body;
+
+      const pName = (partnerName || name || '').trim();
+      const pLogo = (logoUrl || '').trim();
+
+      if (!pName) {
+        return res.status(400).json({ success: false, error: 'Partner Name is required.' });
+      }
+      if (!pLogo) {
+        return res.status(400).json({ success: false, error: 'Logo URL is required.' });
+      }
+
+      const isActive = status === 'active' || status === true;
+      const partnerId = id || `partner-${Date.now()}`;
+      const userEmail = user.email || 'super_admin';
+
+      // Check existing record for Cloudinary asset replacement safeguard
+      const existingRes = await pool.query('SELECT logo_url, cloudinary_public_id FROM media_partners WHERE id = $1 LIMIT 1;', [partnerId]);
+      const existing = existingRes.rows[0];
+
+      const upsertQuery = `
+        INSERT INTO media_partners (
+          id, partner_name, logo_url, cloudinary_public_id, website_url, description, display_order, is_active, created_by, updated_by, created_at, updated_at
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $9, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+        )
+        ON CONFLICT (id) DO UPDATE SET
+          partner_name = EXCLUDED.partner_name,
+          logo_url = EXCLUDED.logo_url,
+          cloudinary_public_id = COALESCE(EXCLUDED.cloudinary_public_id, media_partners.cloudinary_public_id),
+          website_url = EXCLUDED.website_url,
+          description = EXCLUDED.description,
+          display_order = EXCLUDED.display_order,
+          is_active = EXCLUDED.is_active,
+          updated_by = EXCLUDED.updated_by,
+          updated_at = CURRENT_TIMESTAMP
+        RETURNING 
+          id,
+          partner_name AS "partnerName",
+          partner_name AS "name",
+          logo_url AS "logoUrl",
+          cloudinary_public_id AS "cloudinaryPublicId",
+          website_url AS "websiteUrl",
+          description,
+          display_order AS "displayOrder",
+          CASE WHEN is_active THEN 'active' ELSE 'inactive' END AS status,
+          is_active AS "isActive",
+          created_at AS "createdAt",
+          updated_at AS "updatedAt";
+      `;
+
+      const values = [
+        partnerId,
+        pName,
+        pLogo,
+        cloudinaryPublicId || null,
+        (websiteUrl || '').trim(),
+        (description || '').trim(),
+        parseInt(displayOrder || 1, 10),
+        isActive,
+        userEmail
+      ];
+
+      const result = await pool.query(upsertQuery, values);
+      const savedRow = result.rows[0];
+
+      // Safe Cloudinary lifecycle cleanup: If logo changed and old public_id exists, delete old Cloudinary asset
+      if (existing && existing.cloudinary_public_id && cloudinaryPublicId && existing.cloudinary_public_id !== cloudinaryPublicId) {
+        try {
+          const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+          const apiKey = process.env.CLOUDINARY_API_KEY;
+          const apiSecret = process.env.CLOUDINARY_API_SECRET;
+          if (cloudName && apiKey && apiSecret) {
+            const authStr = Buffer.from(`${apiKey}:${apiSecret}`).toString('base64');
+            fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/destroy`, {
+              method: 'POST',
+              headers: {
+                'Authorization': `Basic ${authStr}`,
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({ public_id: existing.cloudinary_public_id })
+            }).catch(e => console.warn('[Cloudinary Cleanup Warning]', e.message));
+          }
+        } catch (cErr) {
+          console.warn('[Cloudinary Cleanup Warning]', cErr.message);
+        }
+      }
+
+      await logSecurityAudit(pool, {
+        userId: user.userId || user.id,
+        userEmail: user.email,
+        role: user.role,
+        action: existing ? 'MEDIA_PARTNER_UPDATE' : 'MEDIA_PARTNER_CREATE',
+        resource: `/api/admin/media-partners/${partnerId}`,
+        outcome: 'ALLOWED',
+        details: { partnerId, partnerName: pName, status },
+        ip: req.ip
+      });
+
+      return res.json({ success: true, message: 'Media partner saved successfully', data: savedRow });
+    } catch (err) {
+      console.error('Error saving media partner:', err);
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // DELETE /api/admin/media-partners/:id & /api/cms/media-partners/:id (SuperAdmin protected)
+  app.delete(['/api/admin/media-partners/:id', '/api/cms/media-partners/:id'], requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      if (!isSuperAdmin(user)) {
+        return res.status(403).json({ success: false, error: 'Forbidden: SuperAdmin privilege required.' });
+      }
+
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      const { id } = req.params;
+
+      const checkRes = await pool.query('SELECT cloudinary_public_id, partner_name FROM media_partners WHERE id = $1 LIMIT 1;', [id]);
+      if (checkRes.rows.length === 0) {
+        return res.status(404).json({ success: false, error: 'Media partner not found.' });
+      }
+
+      const target = checkRes.rows[0];
+
+      await pool.query('DELETE FROM media_partners WHERE id = $1;', [id]);
+
+      // Safe Cloudinary cleanup if public_id present
+      if (target.cloudinary_public_id) {
+        try {
+          const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+          const apiKey = process.env.CLOUDINARY_API_KEY;
+          const apiSecret = process.env.CLOUDINARY_API_SECRET;
+          if (cloudName && apiKey && apiSecret) {
+            const authStr = Buffer.from(`${apiKey}:${apiSecret}`).toString('base64');
+            fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/destroy`, {
+              method: 'POST',
+              headers: {
+                'Authorization': `Basic ${authStr}`,
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({ public_id: target.cloudinary_public_id })
+            }).catch(e => console.warn('[Cloudinary Cleanup Warning]', e.message));
+          }
+        } catch (cErr) {
+          console.warn('[Cloudinary Cleanup Warning]', cErr.message);
+        }
+      }
+
+      await logSecurityAudit(pool, {
+        userId: user.userId || user.id,
+        userEmail: user.email,
+        role: user.role,
+        action: 'MEDIA_PARTNER_DELETE',
+        resource: `/api/admin/media-partners/${id}`,
+        outcome: 'ALLOWED',
+        details: { partnerId: id, partnerName: target.partner_name },
+        ip: req.ip
+      });
+
+      return res.json({ success: true, message: 'Media partner deleted successfully' });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // PATCH /api/admin/media-partners/:id/status (SuperAdmin protected)
+  app.patch('/api/admin/media-partners/:id/status', requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      if (!isSuperAdmin(user)) {
+        return res.status(403).json({ success: false, error: 'Forbidden: SuperAdmin privilege required.' });
+      }
+
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      const { id } = req.params;
+      const { status, isActive } = req.body;
+
+      const activeBool = status !== undefined ? (status === 'active' || status === true) : Boolean(isActive);
+
+      const result = await pool.query(`
+        UPDATE media_partners
+        SET is_active = $1, updated_at = CURRENT_TIMESTAMP, updated_by = $2
+        WHERE id = $3
+        RETURNING id, partner_name AS "partnerName", is_active AS "isActive", CASE WHEN is_active THEN 'active' ELSE 'inactive' END AS status;
+      `, [activeBool, user.email || 'super_admin', id]);
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({ success: false, error: 'Media partner not found.' });
+      }
+
+      return res.json({ success: true, message: 'Status updated successfully', data: result.rows[0] });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // PATCH /api/admin/media-partners/reorder (SuperAdmin protected)
+  app.patch('/api/admin/media-partners/reorder', requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      if (!isSuperAdmin(user)) {
+        return res.status(403).json({ success: false, error: 'Forbidden: SuperAdmin privilege required.' });
+      }
+
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      const { items } = req.body;
+      if (!Array.isArray(items) || items.length === 0) {
+        return res.status(400).json({ success: false, error: 'Array of items with id and displayOrder is required.' });
+      }
+
+      for (const item of items) {
+        if (item.id && item.displayOrder !== undefined) {
+          await pool.query('UPDATE media_partners SET display_order = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2;', [parseInt(item.displayOrder, 10), item.id]);
+        }
+      }
+
+      return res.json({ success: true, message: 'Display order updated successfully' });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // MEDIA LOGO MANAGEMENT REST API (SUPERADMIN + PUBLIC ENDPOINTS)
+  // Table: media_logos (Completely independent from media_partners)
+  // Folder: voterise/media-logos/
+  // --------------------------------------------------------------------------
+
+  const ensureMediaLogosTable = async (pool) => {
+    if (!pool) return;
+    try {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS media_logos (
+          id VARCHAR(100) PRIMARY KEY,
+          partner_name VARCHAR(255),
+          partner_logo_url TEXT,
+          partner_logo_public_id TEXT,
+          website_url TEXT,
+          is_active BOOLEAN NOT NULL DEFAULT true,
+          display_order INTEGER NOT NULL DEFAULT 0,
+          created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+        );
+        ALTER TABLE media_logos ADD COLUMN IF NOT EXISTS partner_name VARCHAR(255);
+        ALTER TABLE media_logos ADD COLUMN IF NOT EXISTS partner_logo_url TEXT;
+        ALTER TABLE media_logos ADD COLUMN IF NOT EXISTS partner_logo_public_id TEXT;
+        CREATE INDEX IF NOT EXISTS idx_media_logos_active_order ON media_logos(is_active, display_order);
+      `);
+    } catch (e) {
+      console.warn('Error creating media_logos table:', e.message);
+    }
+  };
+
+  // GET /api/public/media-logos - Public endpoint returning active media logos
+  app.get('/api/public/media-logos', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (pool) {
+        await ensureMediaLogosTable(pool);
+        const result = await pool.query(`
+          SELECT 
+            id,
+            COALESCE(partner_name, logo_name, '') AS "partnerName",
+            COALESCE(partner_logo_url, logo_url, '') AS "partnerLogoUrl",
+            COALESCE(partner_logo_public_id, cloudinary_public_id, '') AS "partnerLogoPublicId",
+            website_url AS "websiteUrl",
+            is_active AS "isActive",
+            display_order AS "displayOrder",
+            created_at AS "createdAt",
+            updated_at AS "updatedAt"
+          FROM media_logos
+          WHERE is_active = true
+          ORDER BY display_order ASC, id ASC;
+        `);
+        return res.json({ success: true, count: result.rows.length, data: result.rows });
+      }
+      return res.json({ success: true, count: 0, data: [] });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // GET /api/admin/media-logos - Admin retrieval endpoint (SuperAdmin protected)
+  app.get('/api/admin/media-logos', requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      if (!isSuperAdmin(user)) {
+        return res.status(403).json({ success: false, error: 'Forbidden: SuperAdmin privilege required.' });
+      }
+
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      await ensureMediaLogosTable(pool);
+      const { status } = req.query;
+
+      let query = `
+        SELECT 
+          id,
+          COALESCE(partner_name, logo_name, '') AS "partnerName",
+          COALESCE(partner_logo_url, logo_url, '') AS "partnerLogoUrl",
+          COALESCE(partner_logo_public_id, cloudinary_public_id, '') AS "partnerLogoPublicId",
+          website_url AS "websiteUrl",
+          is_active AS "isActive",
+          display_order AS "displayOrder",
+          created_at AS "createdAt",
+          updated_at AS "updatedAt"
+        FROM media_logos
+      `;
+      const params = [];
+      if (status && status !== 'All' && status !== 'all') {
+        const isActiveVal = status.toLowerCase() === 'active';
+        query += ` WHERE is_active = $1`;
+        params.push(isActiveVal);
+      }
+      query += ` ORDER BY display_order ASC, id ASC;`;
+
+      const result = await pool.query(query, params);
+      return res.json({ success: true, count: result.rows.length, data: result.rows });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Helper for saving/upserting media logo record
+  const handleSaveMediaLogo = async (req, res, targetId = null) => {
+    try {
+      const user = req.user;
+      if (!isSuperAdmin(user)) {
+        return res.status(403).json({ success: false, error: 'Forbidden: SuperAdmin privilege required.' });
+      }
+
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      await ensureMediaLogosTable(pool);
+
+      const {
+        id: bodyId,
+        partnerName,
+        partnerLogoUrl,
+        partnerLogoPublicId,
+        websiteUrl,
+        displayOrder = 0,
+        isActive = true
+      } = req.body;
+
+      const recordId = targetId || bodyId || `logo-${Date.now()}`;
+      const pName = (partnerName || '').trim();
+      const pLogoUrl = (partnerLogoUrl || '').trim();
+      const pPublicId = (partnerLogoPublicId || '').trim();
+
+      if (!pName) {
+        return res.status(400).json({ success: false, error: 'Partner Name is required.' });
+      }
+      if (!pLogoUrl) {
+        return res.status(400).json({ success: false, error: 'Partner Logo Image (Cloudinary CDN) is required.' });
+      }
+
+      // Validate URL format if websiteUrl provided
+      let pWebUrl = null;
+      if (websiteUrl && websiteUrl.trim()) {
+        const trimmedUrl = websiteUrl.trim();
+        if (!/^https?:\/\/.+/i.test(trimmedUrl)) {
+          pWebUrl = `https://${trimmedUrl}`;
+        } else {
+          pWebUrl = trimmedUrl;
+        }
+      }
+
+      const activeBool = isActive === true || isActive === 'true' || isActive === 'active';
+
+      // Check existing record for Cloudinary asset replacement
+      const existingRes = await pool.query('SELECT partner_logo_url, partner_logo_public_id FROM media_logos WHERE id = $1 LIMIT 1;', [recordId]);
+      const existing = existingRes.rows[0];
+
+      const upsertQuery = `
+        INSERT INTO media_logos (
+          id, partner_name, logo_name, partner_logo_url, logo_url, partner_logo_public_id, cloudinary_public_id, website_url, display_order, is_active, created_at, updated_at
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+        )
+        ON CONFLICT (id) DO UPDATE SET
+          partner_name = EXCLUDED.partner_name,
+          logo_name = EXCLUDED.partner_name,
+          partner_logo_url = EXCLUDED.partner_logo_url,
+          logo_url = EXCLUDED.partner_logo_url,
+          partner_logo_public_id = COALESCE(EXCLUDED.partner_logo_public_id, media_logos.partner_logo_public_id),
+          cloudinary_public_id = COALESCE(EXCLUDED.partner_logo_public_id, media_logos.cloudinary_public_id),
+          website_url = EXCLUDED.website_url,
+          display_order = EXCLUDED.display_order,
+          is_active = EXCLUDED.is_active,
+          updated_at = CURRENT_TIMESTAMP
+        RETURNING 
+          id,
+          COALESCE(partner_name, logo_name, '') AS "partnerName",
+          COALESCE(partner_logo_url, logo_url, '') AS "partnerLogoUrl",
+          COALESCE(partner_logo_public_id, cloudinary_public_id, '') AS "partnerLogoPublicId",
+          website_url AS "websiteUrl",
+          is_active AS "isActive",
+          display_order AS "displayOrder",
+          created_at AS "createdAt",
+          updated_at AS "updatedAt";
+      `;
+
+      const resolvedPublicId = pPublicId || (existing ? existing.partner_logo_public_id : `voterise/media-logos/${recordId}`);
+
+      const values = [
+        recordId,
+        pName,
+        pName,
+        pLogoUrl,
+        pLogoUrl,
+        resolvedPublicId,
+        resolvedPublicId,
+        pWebUrl,
+        parseInt(displayOrder || 0, 10),
+        activeBool
+      ];
+
+      const result = await pool.query(upsertQuery, values);
+      const savedRow = result.rows[0];
+
+      // Safe Cloudinary lifecycle cleanup: If logo changed and old public_id exists, delete old Cloudinary asset
+      if (existing && existing.partner_logo_public_id && pPublicId && existing.partner_logo_public_id !== pPublicId) {
+        try {
+          const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+          const apiKey = process.env.CLOUDINARY_API_KEY;
+          const apiSecret = process.env.CLOUDINARY_API_SECRET;
+          if (cloudName && apiKey && apiSecret) {
+            const authStr = Buffer.from(`${apiKey}:${apiSecret}`).toString('base64');
+            fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/destroy`, {
+              method: 'POST',
+              headers: {
+                'Authorization': `Basic ${authStr}`,
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({ public_id: existing.partner_logo_public_id })
+            }).catch(e => console.warn('[Cloudinary Cleanup Warning]', e.message));
+          }
+        } catch (cErr) {
+          console.warn('[Cloudinary Cleanup Warning]', cErr.message);
+        }
+      }
+
+      return res.json({ success: true, message: 'Media logo saved successfully', data: savedRow });
+    } catch (err) {
+      console.error('Error saving media logo:', err);
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  };
+
+  // POST /api/admin/media-logos (SuperAdmin protected)
+  app.post('/api/admin/media-logos', requireAuth, (req, res) => handleSaveMediaLogo(req, res));
+
+  // PUT /api/admin/media-logos/:id (SuperAdmin protected)
+  app.put('/api/admin/media-logos/:id', requireAuth, (req, res) => handleSaveMediaLogo(req, res, req.params.id));
+
+  // DELETE /api/admin/media-logos/:id (SuperAdmin protected)
+  app.delete('/api/admin/media-logos/:id', requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      if (!isSuperAdmin(user)) {
+        return res.status(403).json({ success: false, error: 'Forbidden: SuperAdmin privilege required.' });
+      }
+
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      const { id } = req.params;
+
+      const checkRes = await pool.query('SELECT partner_logo_public_id, partner_name FROM media_logos WHERE id = $1 LIMIT 1;', [id]);
+      if (checkRes.rows.length === 0) {
+        return res.status(404).json({ success: false, error: 'Media logo not found.' });
+      }
+
+      const target = checkRes.rows[0];
+
+      await pool.query('DELETE FROM media_logos WHERE id = $1;', [id]);
+
+      // Safe Cloudinary cleanup if public_id present
+      if (target.partner_logo_public_id) {
+        try {
+          const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+          const apiKey = process.env.CLOUDINARY_API_KEY;
+          const apiSecret = process.env.CLOUDINARY_API_SECRET;
+          if (cloudName && apiKey && apiSecret) {
+            const authStr = Buffer.from(`${apiKey}:${apiSecret}`).toString('base64');
+            fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/destroy`, {
+              method: 'POST',
+              headers: {
+                'Authorization': `Basic ${authStr}`,
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({ public_id: target.partner_logo_public_id })
+            }).catch(e => console.warn('[Cloudinary Cleanup Warning]', e.message));
+          }
+        } catch (cErr) {
+          console.warn('[Cloudinary Cleanup Warning]', cErr.message);
+        }
+      }
+
+      return res.json({ success: true, message: 'Media logo deleted successfully' });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // PATCH /api/admin/media-logos/:id/status (SuperAdmin protected)
+  app.patch('/api/admin/media-logos/:id/status', requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      if (!isSuperAdmin(user)) {
+        return res.status(403).json({ success: false, error: 'Forbidden: SuperAdmin privilege required.' });
+      }
+
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      const { id } = req.params;
+      const { status, isActive } = req.body;
+
+      const activeBool = isActive !== undefined ? Boolean(isActive) : (status === 'active' || status === true);
+
+      const result = await pool.query(`
+        UPDATE media_logos
+        SET is_active = $1, updated_at = CURRENT_TIMESTAMP
+        WHERE id = $2
+        RETURNING id, partner_name AS "partnerName", is_active AS "isActive";
+      `, [activeBool, id]);
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({ success: false, error: 'Media logo not found.' });
+      }
+
+      return res.json({ success: true, message: 'Status updated successfully', data: result.rows[0] });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // PATCH /api/admin/media-logos/reorder (SuperAdmin protected)
+  app.patch('/api/admin/media-logos/reorder', requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      if (!isSuperAdmin(user)) {
+        return res.status(403).json({ success: false, error: 'Forbidden: SuperAdmin privilege required.' });
+      }
+
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      const { items } = req.body;
+      if (!Array.isArray(items) || items.length === 0) {
+        return res.status(400).json({ success: false, error: 'Array of items with id and displayOrder is required.' });
+      }
+
+      for (const item of items) {
+        if (item.id && item.displayOrder !== undefined) {
+          await pool.query('UPDATE media_logos SET display_order = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2;', [parseInt(item.displayOrder, 10), item.id]);
+        }
+      }
+
+      return res.json({ success: true, message: 'Display order updated successfully' });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
 
   // 3. Database Status & Table Inventory
   app.get('/api/config/database-status', async (req, res) => {

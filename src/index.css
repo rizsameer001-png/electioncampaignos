@@ -243,4 +243,25 @@ body {
 .animation-delay-525 { animation-delay: 525ms; }
 .animation-delay-600 { animation-delay: 600ms; }
 
+/* Continuous Horizontal Marquee Animation */
+@keyframes marqueeScroll {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-marquee {
+  animation: marqueeScroll 28s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee {
+    animation: none;
+  }
+}
+
+
 

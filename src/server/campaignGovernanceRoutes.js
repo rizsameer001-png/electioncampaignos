@@ -3685,14 +3685,24 @@ export function registerCampaignGovernanceRoutes(app, pool) {
   });
 
   // GET /api/candidates/:id
-  app.get('/api/candidates/:id', requireAuth, async (req, res) => {
+  app.get('/api/candidates/:id', requireAuth, async (req, res, next) => {
     try {
       const { id } = req.params;
+      if (id === 'change-requests') {
+        return next();
+      }
       const user = req.user;
       const isSuper = isSuperAdmin(user);
 
       // Multi-tenant isolation check: Candidate or Manager requesting unauthorized Candidate -> 403 Forbidden
-      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager')) {
+      if (!isSuper) {
+        if (user.role !== 'candidate' && user.role !== 'campaign_manager') {
+          return res.status(403).json({
+            success: false,
+            error: `Forbidden: Access denied to candidate profile (${id}). Multi-tenant isolation enforced.`,
+            code: 'FORBIDDEN_CANDIDATE_ACCESS'
+          });
+        }
         if (!isOwnCandidate(user, id)) {
           return res.status(403).json({
             success: false,
@@ -3713,6 +3723,33 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       const tasksRes = await safeQuery('SELECT * FROM candidate_tasks WHERE candidate_id = $1 ORDER BY created_at DESC;', [candId]);
       const actRes = await safeQuery('SELECT * FROM candidate_activities WHERE candidate_id = $1 ORDER BY scheduled_time ASC;', [candId]);
       const reqRes = await safeQuery('SELECT * FROM candidate_change_requests WHERE candidate_id = $1 ORDER BY submitted_at DESC;', [candId]);
+      const photosRes = await safeQuery('SELECT * FROM candidate_photos WHERE candidate_id = $1 ORDER BY order_index ASC, created_at DESC;', [candId]);
+
+      // If candidate has profile_photo_url but candidate_photos has 0 records, create an initial primary photo
+      let candidatePhotos = photosRes.rows || [];
+      if (candidatePhotos.length === 0 && candidateRecord.profile_photo_url) {
+        try {
+          const initPhotoId = `photo-${Date.now()}`;
+          await safeQuery(
+            `INSERT INTO candidate_photos (id, candidate_id, url, cloudinary_public_id, category, caption, is_primary, order_index)
+             VALUES ($1, $2, $3, $4, 'portrait', 'Official Portrait', true, 0)
+             ON CONFLICT (id) DO NOTHING;`,
+            [initPhotoId, candId, candidateRecord.profile_photo_url, candidateRecord.cloudinary_public_id || '']
+          );
+          candidatePhotos = [{
+            id: initPhotoId,
+            candidate_id: candId,
+            url: candidateRecord.profile_photo_url,
+            cloudinary_public_id: candidateRecord.cloudinary_public_id || '',
+            category: 'portrait',
+            caption: 'Official Portrait',
+            is_primary: true,
+            order_index: 0
+          }];
+        } catch (phErr) {
+          console.warn('Initial photo sync notice:', phErr.message);
+        }
+      }
 
       res.json({
         success: true,
@@ -3720,7 +3757,8 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           ...candidateRecord,
           tasks: tasksRes.rows || [],
           activities: actRes.rows || [],
-          changeRequests: reqRes.rows || []
+          changeRequests: reqRes.rows || [],
+          photos: candidatePhotos
         }
       });
     } catch (err) {
@@ -3728,7 +3766,267 @@ export function registerCampaignGovernanceRoutes(app, pool) {
     }
   });
 
-  // PUT /api/candidates/:id
+  // GET /api/candidates/:id/photos - Dedicated endpoint for candidate photo gallery
+  app.get('/api/candidates/:id/photos', requireAuth, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
+      if (!isSuper) {
+        if (user.role !== 'candidate' && user.role !== 'campaign_manager') {
+          return res.status(403).json({ success: false, error: 'Forbidden: Access denied to candidate photos.' });
+        }
+        if (!isOwnCandidate(user, id)) {
+          return res.status(403).json({ success: false, error: 'Forbidden: Access denied to candidate photos.' });
+        }
+      }
+
+      const photosRes = await safeQuery(
+        'SELECT * FROM candidate_photos WHERE candidate_id = $1 ORDER BY is_primary DESC, order_index ASC, created_at DESC;',
+        [id]
+      );
+      res.json({ success: true, data: photosRes.rows || [] });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/candidates/:id/photos - Add photograph to candidate gallery backed by Cloudinary + PostgreSQL
+  app.post('/api/candidates/:id/photos', requireAuth, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
+      if (!isSuper) {
+        if (user.role !== 'candidate' && user.role !== 'campaign_manager') {
+          return res.status(403).json({ success: false, error: 'Forbidden: Cannot upload photos for other candidates.' });
+        }
+        if (!isOwnCandidate(user, id)) {
+          return res.status(403).json({ success: false, error: 'Forbidden: Cannot upload photos for other candidates.' });
+        }
+      }
+
+      const { url, cloudinary_public_id, category = 'campaign', caption = '', is_primary = false, order_index = 0 } = req.body;
+      if (!url) {
+        return res.status(400).json({ success: false, error: 'Photo URL is required.' });
+      }
+
+      const photoId = `photo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+      // If designating as primary, clear any previous primary flag
+      if (is_primary) {
+        await safeQuery('UPDATE candidate_photos SET is_primary = false WHERE candidate_id = $1;', [id]);
+      }
+
+      // Check if this is the first photo; if so, make it primary automatically
+      const existingCountRes = await safeQuery('SELECT COUNT(*) as count FROM candidate_photos WHERE candidate_id = $1;', [id]);
+      const isFirstPhoto = parseInt(existingCountRes.rows[0]?.count || '0', 10) === 0;
+      const shouldBePrimary = is_primary || isFirstPhoto;
+
+      await safeQuery(
+        `INSERT INTO candidate_photos (id, candidate_id, url, cloudinary_public_id, category, caption, is_primary, order_index, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW());`,
+        [photoId, id, url, cloudinary_public_id || '', category, caption, shouldBePrimary, order_index]
+      );
+
+      // If primary, atomically sync candidate_profiles and users tables
+      if (shouldBePrimary) {
+        await safeQuery(
+          `UPDATE candidate_profiles
+           SET profile_photo_url = $1,
+               cloudinary_public_id = $2,
+               updated_at = NOW()
+           WHERE id = $3 OR user_id = $3;`,
+          [url, cloudinary_public_id || '', id]
+        );
+
+        await safeQuery(
+          `UPDATE users
+           SET profile_photo_url = $1,
+               avatar = $1,
+               updated_at = NOW()
+           WHERE id = $2 OR candidate_id = $2;`,
+          [url, id]
+        );
+
+        await safeQuery(
+          `UPDATE candidates
+           SET profile_photo_url = $1,
+               updated_at = NOW()
+           WHERE id = $2 OR user_id = $2;`,
+          [url, id]
+        );
+      }
+
+      // Refresh cache in candidate_profiles.photos JSONB
+      const allPhotosRes = await safeQuery(
+        'SELECT id, url, cloudinary_public_id, category, caption, is_primary, order_index FROM candidate_photos WHERE candidate_id = $1 ORDER BY is_primary DESC, order_index ASC;',
+        [id]
+      );
+      await safeQuery(
+        'UPDATE candidate_profiles SET photos = $1 WHERE id = $2 OR user_id = $2;',
+        [JSON.stringify(allPhotosRes.rows || []), id]
+      );
+
+      res.json({
+        success: true,
+        message: 'Photograph uploaded and persisted to PostgreSQL.',
+        photo: {
+          id: photoId,
+          candidate_id: id,
+          url,
+          cloudinary_public_id,
+          category,
+          caption,
+          is_primary: shouldBePrimary,
+          order_index
+        }
+      });
+    } catch (err) {
+      console.error('Error adding candidate photo:', err);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // PUT /api/candidates/:id/photos/:photoId/primary - Set photograph as primary
+  app.put('/api/candidates/:id/photos/:photoId/primary', requireAuth, async (req, res) => {
+    try {
+      const { id, photoId } = req.params;
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
+      if (!isSuper) {
+        if (user.role !== 'candidate' && user.role !== 'campaign_manager') {
+          return res.status(403).json({ success: false, error: 'Forbidden: Cannot change primary photo for other candidates.' });
+        }
+        if (!isOwnCandidate(user, id)) {
+          return res.status(403).json({ success: false, error: 'Forbidden: Cannot change primary photo for other candidates.' });
+        }
+      }
+
+      const photoRes = await safeQuery('SELECT * FROM candidate_photos WHERE id = $1 AND candidate_id = $2;', [photoId, id]);
+      if (photoRes.rows.length === 0) {
+        return res.status(404).json({ success: false, error: 'Photograph record not found.' });
+      }
+
+      const targetPhoto = photoRes.rows[0];
+
+      // Reset all other photos to non-primary
+      await safeQuery('UPDATE candidate_photos SET is_primary = false, updated_at = NOW() WHERE candidate_id = $1;', [id]);
+      // Set this photo as primary
+      await safeQuery('UPDATE candidate_photos SET is_primary = true, updated_at = NOW() WHERE id = $1;', [photoId]);
+
+      // Atomically update candidate_profiles and users
+      await safeQuery(
+        `UPDATE candidate_profiles
+         SET profile_photo_url = $1,
+             cloudinary_public_id = $2,
+             updated_at = NOW()
+         WHERE id = $3 OR user_id = $3;`,
+        [targetPhoto.url, targetPhoto.cloudinary_public_id || '', id]
+      );
+
+      await safeQuery(
+        `UPDATE users
+         SET profile_photo_url = $1,
+             avatar = $1,
+             updated_at = NOW()
+         WHERE id = $2 OR candidate_id = $2;`,
+        [targetPhoto.url, id]
+      );
+
+      // Refresh cache in candidate_profiles.photos JSONB
+      const allPhotosRes = await safeQuery(
+        'SELECT id, url, cloudinary_public_id, category, caption, is_primary, order_index FROM candidate_photos WHERE candidate_id = $1 ORDER BY is_primary DESC, order_index ASC;',
+        [id]
+      );
+      await safeQuery(
+        'UPDATE candidate_profiles SET photos = $1 WHERE id = $2 OR user_id = $2;',
+        [JSON.stringify(allPhotosRes.rows || []), id]
+      );
+
+      res.json({
+        success: true,
+        message: 'Primary photograph designated and persisted across database records.',
+        primaryPhotoUrl: targetPhoto.url
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // DELETE /api/candidates/:id/photos/:photoId - Delete photograph from gallery
+  app.delete('/api/candidates/:id/photos/:photoId', requireAuth, async (req, res) => {
+    try {
+      const { id, photoId } = req.params;
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+
+      if (!isSuper) {
+        if (user.role !== 'candidate' && user.role !== 'campaign_manager') {
+          return res.status(403).json({ success: false, error: 'Forbidden: Cannot delete photo of another candidate.' });
+        }
+        if (!isOwnCandidate(user, id)) {
+          return res.status(403).json({ success: false, error: 'Forbidden: Cannot delete photo of another candidate.' });
+        }
+      }
+
+      const photoRes = await safeQuery('SELECT * FROM candidate_photos WHERE id = $1 AND candidate_id = $2;', [photoId, id]);
+      if (photoRes.rows.length === 0) {
+        return res.status(404).json({ success: false, error: 'Photograph record not found.' });
+      }
+
+      const wasPrimary = photoRes.rows[0].is_primary;
+      await safeQuery('DELETE FROM candidate_photos WHERE id = $1 AND candidate_id = $2;', [photoId, id]);
+
+      // If the deleted photo was primary, elect the next available photo as primary
+      if (wasPrimary) {
+        const remainingRes = await safeQuery(
+          'SELECT * FROM candidate_photos WHERE candidate_id = $1 ORDER BY order_index ASC, created_at DESC LIMIT 1;',
+          [id]
+        );
+        if (remainingRes.rows.length > 0) {
+          const nextPrimary = remainingRes.rows[0];
+          await safeQuery('UPDATE candidate_photos SET is_primary = true WHERE id = $1;', [nextPrimary.id]);
+          await safeQuery(
+            `UPDATE candidate_profiles
+             SET profile_photo_url = $1,
+                 cloudinary_public_id = $2,
+                 updated_at = NOW()
+             WHERE id = $3 OR user_id = $3;`,
+            [nextPrimary.url, nextPrimary.cloudinary_public_id || '', id]
+          );
+        } else {
+          await safeQuery(
+            `UPDATE candidate_profiles
+             SET profile_photo_url = NULL,
+                 cloudinary_public_id = NULL,
+                 updated_at = NOW()
+             WHERE id = $1 OR user_id = $1;`,
+            [id]
+          );
+        }
+      }
+
+      // Refresh cache in candidate_profiles.photos JSONB
+      const allPhotosRes = await safeQuery(
+        'SELECT id, url, cloudinary_public_id, category, caption, is_primary, order_index FROM candidate_photos WHERE candidate_id = $1 ORDER BY is_primary DESC, order_index ASC;',
+        [id]
+      );
+      await safeQuery(
+        'UPDATE candidate_profiles SET photos = $1 WHERE id = $2 OR user_id = $2;',
+        [JSON.stringify(allPhotosRes.rows || []), id]
+      );
+
+      res.json({ success: true, message: 'Photograph removed from gallery.' });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // PUT /api/candidates/:id - Direct profile update (contact channels, bio, slogan, officialInfo, photo)
   app.put('/api/candidates/:id', requireAuth, async (req, res) => {
     try {
       const { id } = req.params;
@@ -3736,7 +4034,14 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       const isSuper = isSuperAdmin(user);
 
       // Multi-tenant isolation check
-      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager')) {
+      if (!isSuper) {
+        if (user.role !== 'candidate' && user.role !== 'campaign_manager') {
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Access denied to candidate profile update.',
+            code: 'FORBIDDEN_CANDIDATE_ACCESS'
+          });
+        }
         if (!isOwnCandidate(user, id)) {
           return res.status(403).json({
             success: false,
@@ -3746,7 +4051,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         }
       }
 
-      const { name, slogan, biography, contact, profilePhotoUrl, status } = req.body;
+      const { name, slogan, biography, contact, profilePhotoUrl, cloudinaryPublicId, officialInfo, photos, status } = req.body;
       if (status && isSuper) {
         if (status === 'suspended') {
           await suspendCandidateCascade(pool, id, user.email || 'super_admin', req.body.reason || 'Suspended by SuperAdmin HQ', req.ip || '127.0.0.1');
@@ -3762,10 +4067,36 @@ export function registerCampaignGovernanceRoutes(app, pool) {
              biography = COALESCE($3, biography),
              contact = COALESCE($4, contact),
              profile_photo_url = COALESCE($5, profile_photo_url),
+             cloudinary_public_id = COALESCE($6, cloudinary_public_id),
+             official_info = COALESCE($7, official_info),
+             photos = COALESCE($8, photos),
              updated_at = NOW()
-         WHERE id = $6 OR user_id = $6;`,
-        [name || null, slogan || null, biography || null, contact ? JSON.stringify(contact) : null, profilePhotoUrl || null, id]
+         WHERE id = $9 OR user_id = $9;`,
+        [
+          name || null,
+          slogan || null,
+          biography || null,
+          contact ? JSON.stringify(contact) : null,
+          profilePhotoUrl || null,
+          cloudinaryPublicId || null,
+          officialInfo ? JSON.stringify(officialInfo) : null,
+          photos ? JSON.stringify(photos) : null,
+          id
+        ]
       );
+
+      // Also sync user record for session continuity
+      if (profilePhotoUrl || contact?.email || contact?.phone) {
+        await safeQuery(
+          `UPDATE users
+           SET profile_photo_url = COALESCE($1, profile_photo_url),
+               avatar = COALESCE($1, avatar),
+               phone = COALESCE($2, phone),
+               updated_at = NOW()
+           WHERE id = $3 OR candidate_id = $3;`,
+          [profilePhotoUrl || null, contact?.phone || null, id]
+        );
+      }
 
       res.json({ success: true, message: 'Candidate profile updated successfully.' });
     } catch (err) {
@@ -4345,11 +4676,63 @@ export function registerCampaignGovernanceRoutes(app, pool) {
   });
 
 
-  // POST /api/candidates/:id/change-requests
+  // GET /api/candidates/change-requests - Retrieve change requests (SuperAdmin sees all, Candidate sees own)
+  app.get('/api/candidates/change-requests', requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+      const { candidateId, status } = req.query;
+
+      let query = `
+        SELECT cr.*, 
+               cp.name as candidate_name, 
+               cp.party as candidate_party, 
+               cp.constituency_name as candidate_constituency,
+               cp.profile_photo_url as candidate_photo
+        FROM candidate_change_requests cr
+        LEFT JOIN candidate_profiles cp ON cp.id = cr.candidate_id OR cp.user_id = cr.candidate_id
+      `;
+      const conditions = [];
+      const params = [];
+
+      if (!isSuper) {
+        if (user.role !== 'candidate' && user.role !== 'campaign_manager') {
+          return res.status(403).json({ success: false, error: 'Forbidden: Access denied to change requests.' });
+        }
+        const possibleIds = [user.candidateId, user.assignedCandidateId, user.id, user.userId].filter(Boolean);
+        if (candidateId && isOwnCandidate(user, candidateId)) {
+          possibleIds.push(candidateId);
+        }
+        conditions.push(`(cr.candidate_id = ANY($${params.length + 1}::text[]) OR cp.user_id = ANY($${params.length + 1}::text[]))`);
+        params.push(possibleIds);
+      } else if (candidateId && candidateId !== 'all') {
+        conditions.push(`(cr.candidate_id = $${params.length + 1} OR cp.user_id = $${params.length + 1})`);
+        params.push(candidateId);
+      }
+
+      if (status && status !== 'all') {
+        conditions.push(`LOWER(cr.status) = LOWER($${params.length + 1})`);
+        params.push(status);
+      }
+
+      if (conditions.length > 0) {
+        query += ' WHERE ' + conditions.join(' AND ');
+      }
+
+      query += ' ORDER BY cr.submitted_at DESC;';
+
+      const result = await safeQuery(query, params);
+      res.json({ success: true, data: result.rows || [] });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/candidates/:id/change-requests - Submit field-level profile change request
   app.post('/api/candidates/:id/change-requests', requireAuth, async (req, res) => {
     try {
       const { id: candidateId } = req.params;
-      const { fieldName, fieldLabel, oldValue, newValue, reason, submittedBy } = req.body;
+      const { fieldName, fieldLabel, oldValue, newValue, reason, submittedBy, fieldsChanged, notes } = req.body;
       const user = req.user;
 
       if (!isSuperAdmin(user) && user.role === 'candidate') {
@@ -4358,20 +4741,56 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         }
       }
 
-      const requestId = `req-${Date.now()}`;
-      await safeQuery(
-        `INSERT INTO candidate_change_requests (id, candidate_id, field_name, field_label, old_value, new_value, reason, status, submitted_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);`,
-        [requestId, candidateId, fieldName, fieldLabel || fieldName, oldValue || '', newValue || '', reason || 'Candidate update request', 'Pending Approval', submittedBy || 'Candidate']
-      );
+      const submitter = submittedBy || user.name || user.email || 'Candidate';
+      const requestReason = notes || reason || 'Candidate requested profile modification';
+      const groupId = `grp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const insertedIds = [];
 
-      res.json({ success: true, message: 'Change request submitted for admin review', id: requestId });
+      if (fieldsChanged && typeof fieldsChanged === 'object' && Object.keys(fieldsChanged).length > 0) {
+        for (const [key, diff] of Object.entries(fieldsChanged)) {
+          const reqId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          const fOld = diff.oldValue !== undefined ? String(diff.oldValue || '') : '';
+          const fNew = diff.newValue !== undefined ? String(diff.newValue || '') : '';
+          const label = key.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase());
+
+          await safeQuery(
+            `INSERT INTO candidate_change_requests (
+               id, candidate_id, field_name, field_label, old_value, new_value, 
+               reason, status, submitted_by, submitted_at, request_group_id, fields_changed
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW(), $10, $11);`,
+            [reqId, candidateId, key, label, fOld, fNew, requestReason, 'Pending Review', submitter, groupId, JSON.stringify(fieldsChanged)]
+          );
+          insertedIds.push(reqId);
+        }
+      } else {
+        const reqId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        await safeQuery(
+          `INSERT INTO candidate_change_requests (
+             id, candidate_id, field_name, field_label, old_value, new_value, 
+             reason, status, submitted_by, submitted_at, request_group_id, fields_changed
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW(), $10, $11);`,
+          [
+            reqId, candidateId, fieldName || 'profile', fieldLabel || fieldName || 'Profile Details',
+            oldValue || '', newValue || '', requestReason, 'Pending Review', submitter, groupId,
+            JSON.stringify({ [fieldName || 'profile']: { oldValue: oldValue || '', newValue: newValue || '' } })
+          ]
+        );
+        insertedIds.push(reqId);
+      }
+
+      res.json({
+        success: true,
+        message: 'Change request submitted for administrative review',
+        request_ids: insertedIds,
+        request_group_id: groupId
+      });
     } catch (err) {
+      console.error('Error submitting change request:', err);
       res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  // PUT /api/candidates/change-requests/:requestId
+  // PUT /api/candidates/change-requests/:requestId - SuperAdmin review (Approve / Reject / Revision)
   app.put('/api/candidates/change-requests/:requestId', requireAuth, async (req, res) => {
     try {
       const { requestId } = req.params;
@@ -4381,15 +4800,99 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         return res.status(403).json({ success: false, error: 'Forbidden: Only Super Admin can approve/reject change requests' });
       }
 
-      await safeQuery(
-        `UPDATE candidate_change_requests
-         SET status = $1, reviewed_by = $2, reviewed_at = CURRENT_TIMESTAMP, review_notes = $3
-         WHERE id = $4;`,
-        [status || 'Approved', reviewedBy || 'Super Admin', reviewNotes || '', requestId]
-      );
+      if ((status === 'Rejected' || status === 'Revision Requested') && (!reviewNotes || !reviewNotes.trim())) {
+        return res.status(400).json({ success: false, error: 'Review remarks/reason are mandatory when rejecting or requesting revisions.' });
+      }
 
-      res.json({ success: true, message: `Change request status updated to ${status}` });
+      // Fetch the target change request record
+      const reqRes = await safeQuery('SELECT * FROM candidate_change_requests WHERE id = $1;', [requestId]);
+      if (reqRes.rows.length === 0) {
+        return res.status(404).json({ success: false, error: 'Change request record not found.' });
+      }
+
+      const changeReq = reqRes.rows[0];
+      const reviewer = reviewedBy || req.user.name || req.user.email || 'SuperAdmin HQ';
+      const remarks = reviewNotes ? reviewNotes.trim() : (status === 'Approved' ? 'Approved by SuperAdmin HQ' : '');
+
+      // If approved, apply the modifications to the candidate profile in PostgreSQL
+      if (status === 'Approved') {
+        const candId = changeReq.candidate_id;
+        let diffsToApply = {};
+
+        if (changeReq.fields_changed && typeof changeReq.fields_changed === 'object') {
+          diffsToApply = changeReq.fields_changed;
+        } else if (changeReq.field_name) {
+          diffsToApply = { [changeReq.field_name]: { newValue: changeReq.new_value } };
+        }
+
+        // Apply field updates to candidate_profiles
+        for (const [field, diff] of Object.entries(diffsToApply)) {
+          const val = typeof diff === 'object' && diff !== null ? diff.newValue : diff;
+
+          if (field === 'name') {
+            await safeQuery('UPDATE candidate_profiles SET name = $1, updated_at = NOW() WHERE id = $2 OR user_id = $2;', [val, candId]);
+            await safeQuery('UPDATE users SET name = $1, updated_at = NOW() WHERE id = $2 OR candidate_id = $2;', [val, candId]);
+          } else if (field === 'party') {
+            await safeQuery('UPDATE candidate_profiles SET party = $1, updated_at = NOW() WHERE id = $2 OR user_id = $2;', [val, candId]);
+          } else if (field === 'slogan') {
+            await safeQuery('UPDATE candidate_profiles SET slogan = $1, updated_at = NOW() WHERE id = $2 OR user_id = $2;', [val, candId]);
+          } else if (field === 'biography') {
+            await safeQuery('UPDATE candidate_profiles SET biography = $1, updated_at = NOW() WHERE id = $2 OR user_id = $2;', [val, candId]);
+          } else if (field === 'officeAddress') {
+            await safeQuery(
+              `UPDATE candidate_profiles 
+               SET contact = jsonb_set(COALESCE(contact, '{}'::jsonb), '{officeAddress}', to_jsonb($1::text)), 
+                   updated_at = NOW() 
+               WHERE id = $2 OR user_id = $2;`,
+              [val, candId]
+            );
+          }
+        }
+
+        // Update all related requests in the same group or single request
+        if (changeReq.request_group_id) {
+          await safeQuery(
+            `UPDATE candidate_change_requests
+             SET status = 'Approved', reviewed_by = $1, reviewed_at = NOW(), review_notes = $2
+             WHERE request_group_id = $3;`,
+            [reviewer, remarks, changeReq.request_group_id]
+          );
+        } else {
+          await safeQuery(
+            `UPDATE candidate_change_requests
+             SET status = 'Approved', reviewed_by = $1, reviewed_at = NOW(), review_notes = $2
+             WHERE id = $3;`,
+            [reviewer, remarks, requestId]
+          );
+        }
+      } else {
+        // Rejection or Revision Requested
+        if (changeReq.request_group_id) {
+          await safeQuery(
+            `UPDATE candidate_change_requests
+             SET status = $1, reviewed_by = $2, reviewed_at = NOW(), review_notes = $3
+             WHERE request_group_id = $4;`,
+            [status, reviewer, remarks, changeReq.request_group_id]
+          );
+        } else {
+          await safeQuery(
+            `UPDATE candidate_change_requests
+             SET status = $1, reviewed_by = $2, reviewed_at = NOW(), review_notes = $3
+             WHERE id = $4;`,
+            [status, reviewer, remarks, requestId]
+          );
+        }
+      }
+
+      res.json({
+        success: true,
+        message: `Change request status updated to ${status}.`,
+        status,
+        requestId,
+        reviewedBy: reviewer
+      });
     } catch (err) {
+      console.error('Error updating change request:', err);
       res.status(500).json({ success: false, error: err.message });
     }
   });

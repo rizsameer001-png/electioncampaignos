@@ -21,6 +21,10 @@ import {
   uploadCandidatePhotoToCloudinary,
   getProfileChangeRequests,
   submitProfileChangeRequest,
+  fetchCandidateProfileFromBackend,
+  fetchCandidatePhotosApi,
+  setPrimaryCandidatePhotoApi,
+  deleteCandidatePhotoApi,
   getConstituencyDetails,
   getAssignedCampaignManagers,
   fetchAssignedCampaignManagersFromAPI,
@@ -101,7 +105,7 @@ export const CandidateDashboardRoot = () => {
   const [managers, setManagers] = useState(getAssignedCampaignManagers(authorizedCandidateId));
   const [personalTasks, setPersonalTasks] = useState(getCandidatePersonalTasks(authorizedCandidateId));
   const [cmTasks, setCmTasks] = useState(getCandidateCMTasks(authorizedCandidateId));
-  const [changeRequests, setChangeRequests] = useState(getProfileChangeRequests(authorizedCandidateId));
+  const [changeRequests, setChangeRequests] = useState([]);
   const [publicIssues, setPublicIssues] = useState(getPublicIssues(authorizedCandidateId));
   const [alerts, setAlerts] = useState(getCandidateAlerts(authorizedCandidateId));
   const [budgetData, setBudgetData] = useState(null);
@@ -188,10 +192,46 @@ export const CandidateDashboardRoot = () => {
     }
 
     const baseConst = getConstituencyDetails(candId, activeCand);
+
+    // Fetch authoritative profile, photos, and change requests from PostgreSQL
+    try {
+      const [backendProfile, liveChangeRequests, livePhotos] = await Promise.all([
+        fetchCandidateProfileFromBackend(candId),
+        getProfileChangeRequests(candId),
+        fetchCandidatePhotosApi(candId)
+      ]);
+
+      if (backendProfile) {
+        activeCand = {
+          ...activeCand,
+          ...backendProfile,
+          name: backendProfile.name || activeCand.name,
+          party: backendProfile.party || activeCand.party,
+          profilePhotoUrl: backendProfile.profile_photo_url || activeCand.profilePhotoUrl,
+          cloudinaryPublicId: backendProfile.cloudinary_public_id || activeCand.cloudinaryPublicId,
+          slogan: backendProfile.slogan || activeCand.slogan,
+          biography: backendProfile.biography || activeCand.biography,
+          officialInfo: backendProfile.official_info || activeCand.officialInfo || {},
+          contact: {
+            ...activeCand.contact,
+            ...(backendProfile.contact || {})
+          },
+          photos: (livePhotos && livePhotos.length > 0) ? livePhotos : (backendProfile.photos || [])
+        };
+      } else if (livePhotos && livePhotos.length > 0) {
+        activeCand.photos = livePhotos;
+      }
+
+      if (Array.isArray(liveChangeRequests)) {
+        setChangeRequests(liveChangeRequests);
+      }
+    } catch (profErr) {
+      console.warn('Authoritative candidate profile sync notice:', profErr.message);
+    }
+
     setCandidate(activeCand);
     setConstituency(baseConst);
     setPersonalTasks(getCandidatePersonalTasks(candId));
-    setChangeRequests(getProfileChangeRequests(candId));
     setPublicIssues(getPublicIssues(candId));
     setAlerts(getCandidateAlerts(candId));
 
@@ -451,6 +491,19 @@ export const CandidateDashboardRoot = () => {
 
   useEffect(() => {
     refreshAllData(authorizedCandidateId);
+
+    const handleUpdate = () => {
+      if (authorizedCandidateId) {
+        refreshAllData(authorizedCandidateId);
+      }
+    };
+
+    window.addEventListener('campaign_os_change_request_submitted', handleUpdate);
+    window.addEventListener('campaign_os_candidate_submitted', handleUpdate);
+    return () => {
+      window.removeEventListener('campaign_os_change_request_submitted', handleUpdate);
+      window.removeEventListener('campaign_os_candidate_submitted', handleUpdate);
+    };
   }, [currentUser, authorizedCandidateId]);
 
   const handleSelectCandidacy = (candScopeId) => {
@@ -460,20 +513,34 @@ export const CandidateDashboardRoot = () => {
 
 
   // Handler functions
-  const handlePhotoUpload = async (file) => {
-    const res = await uploadCandidatePhotoToCloudinary(candidate.id, file);
-    refreshAllData(candidate.id);
+  const handlePhotoUpload = async (file, options = {}) => {
+    const res = await uploadCandidatePhotoToCloudinary(candidate.id, file, options);
+    await refreshAllData(candidate.id);
     return res;
   };
 
-  const handleUpdateDirectProfile = (fields) => {
-    updateCandidateDirectFields(candidate.id, fields);
-    refreshAllData(candidate.id);
+  const handleSetPrimaryPhoto = async (photoId) => {
+    const res = await setPrimaryCandidatePhotoApi(candidate.id, photoId);
+    await refreshAllData(candidate.id);
+    return res;
   };
 
-  const handleSubmitChangeRequest = (payload) => {
-    submitProfileChangeRequest(candidate.id, payload);
-    refreshAllData(candidate.id);
+  const handleDeletePhoto = async (photoId) => {
+    const res = await deleteCandidatePhotoApi(candidate.id, photoId);
+    await refreshAllData(candidate.id);
+    return res;
+  };
+
+  const handleUpdateDirectProfile = async (fields) => {
+    const res = await updateCandidateDirectFields(candidate.id, fields);
+    await refreshAllData(candidate.id);
+    return res;
+  };
+
+  const handleSubmitChangeRequest = async (payload) => {
+    const res = await submitProfileChangeRequest(candidate.id, payload);
+    await refreshAllData(candidate.id);
+    return res;
   };
 
   const handleAssignManager = async (assignmentData) => {
@@ -718,8 +785,11 @@ export const CandidateDashboardRoot = () => {
           candidate={candidate}
           changeRequests={changeRequests}
           onUploadPhoto={handlePhotoUpload}
+          onSetPrimaryPhoto={handleSetPrimaryPhoto}
+          onDeletePhoto={handleDeletePhoto}
           onSubmitChangeRequest={handleSubmitChangeRequest}
           onUpdateDirectFields={handleUpdateDirectProfile}
+          onRefresh={() => refreshAllData(authorizedCandidateId)}
         />
       )}
 
