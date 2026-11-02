@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Candidate Dashboard — Complete Step-by-Step Operating Sequence</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <!-- Google Font: Inter -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap">
+  
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            cream: {
+              50: '#FAF9F6',
+              100: '#F4F1EA',
+              200: '#E8E3D7',
+            },
+            emeraldBrand: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              600: '#059669',
+              700: '#047857',
+              800: '#065f46',
+            },
+            amberBrand: {
+              50: '#fffbeb',
+              100: '#fef3c7',
+              600: '#d97706',
+              700: '#b45309',
+              800: '#92400e',
+            },
+            purpleBrand: {
+              50: '#f5f3ff',
+              100: '#ede9fe',
+              600: '#7c3aed',
+              700: '#6d28d9',
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    body {
+      background-color: #FAF9F6;
+      color: #1E293B;
+    }
+    
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #F4F1EA;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #CBD5E1;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94A3B8;
+    }
+
+    /* Print styling rules */
+    @media print {
+      body {
+        background: #FFFFFF !important;
+        color: #0F172A !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      .step-card {
+        break-inside: avoid;
+        border: 1px solid #CBD5E1 !important;
+        background: #FFFFFF !important;
+        box-shadow: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="font-sans min-h-screen flex flex-col antialiased selection:bg-amberBrand-100 selection:text-slate-900">
+
+  <!-- TOP HEADER NAV -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-40 no-print shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div class="flex items-center space-x-3">
+        <div class="w-10 h-10 rounded-xl bg-emeraldBrand-600 flex items-center justify-center shadow-sm text-white font-bold">
+          <i class="fa-solid fa-table-columns text-lg"></i>
+        </div>
+        <div>
+          <span class="text-[11px] font-extrabold tracking-widest text-emeraldBrand-700 uppercase block">AI ELECTION CAMPAIGN OS</span>
+          <h1 class="text-xs sm:text-sm font-bold text-slate-800">Candidate Command & Delegation Operations</h1>
+        </div>
+      </div>
+
+      <!-- Controls & Actions -->
+      <div class="flex items-center space-x-2 sm:space-x-4">
+        <!-- Search Input -->
+        <div class="relative hidden md:block w-48 lg:w-64">
+          <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+          <input type="text" id="searchInput" placeholder="Search 8 steps..." 
+                 class="w-full bg-cream-50 border border-slate-300 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-emeraldBrand-600 focus:bg-white focus:ring-1 focus:ring-emeraldBrand-600 transition-all">
+        </div>
+
+        <!-- View Mode Toggle -->
+        <button id="toggleViewBtn" onclick="toggleViewMode()" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 transition-colors flex items-center gap-1.5 shadow-sm">
+          <i class="fa-solid fa-list-ul text-emeraldBrand-600"></i>
+          <span id="viewModeLabel" class="hidden sm:inline">Compact View</span>
+        </button>
+
+        <!-- Print Button -->
+        <button onclick="window.print()" class="px-3.5 py-1.5 text-xs font-bold rounded-lg bg-emeraldBrand-600 hover:bg-emeraldBrand-700 text-white transition-all shadow-sm flex items-center gap-2">
+          <i class="fa-solid fa-print"></i>
+          <span class="hidden sm:inline">Print Manual</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN WRAPPER -->
+  <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- TITLE & METADATA SECTION -->
+    <div class="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm space-y-4">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div class="space-y-3">
+          <!-- Category & Target Roles Badges -->
+          <div class="flex flex-wrap items-center gap-2 text-xs font-semibold">
+            <span class="bg-amberBrand-100 border border-amberBrand-600/30 text-amberBrand-800 px-3 py-1 rounded-full flex items-center gap-1.5">
+              <i class="fa-solid fa-folder-open text-amberBrand-700"></i> Category: Candidate Command & Delegation
+            </span>
+            <span class="bg-purpleBrand-100 border border-purpleBrand-600/30 text-purpleBrand-700 px-3 py-1 rounded-full flex items-center gap-1.5">
+              <i class="fa-solid fa-users-gear text-purpleBrand-600"></i> Target Roles: candidate, super_admin, party
+            </span>
+          </div>
+
+          <!-- Title -->
+          <h2 class="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight leading-tight">
+            📋 Candidate Dashboard — Complete Step-by-Step Operating Sequence
+          </h2>
+          <p class="text-slate-600 text-xs sm:text-sm font-medium leading-relaxed max-w-4xl">
+            Master operating sequence for Candidates. Step-by-step navigation through all 9 Candidate dashboard areas: Live Command Center, Tasks & Assignments, Campaign Team, Campaign Activities, Reports & Review, Performance, Constituency, My Profile, and Alerts.
+          </p>
+        </div>
+
+        <!-- Progress Widget -->
+        <div class="no-print bg-cream-50 border border-slate-200 rounded-xl p-4 flex items-center justify-between lg:justify-start gap-4 shrink-0 shadow-inner">
+          <div class="relative w-16 h-16 flex items-center justify-center">
+            <svg class="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
+              <path class="text-slate-200" stroke-width="3.5" stroke="currentColor" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+              <path id="progressCircle" class="text-emeraldBrand-600 transition-all duration-500" stroke-dasharray="0, 100" stroke-width="3.5" stroke-linecap="round" stroke="currentColor" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+            </svg>
+            <span id="progressPercent" class="absolute text-xs font-black text-emeraldBrand-800">0%</span>
+          </div>
+          <div>
+            <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Completion Progress</div>
+            <div class="text-xl font-black text-slate-900"><span id="completedCount">0</span> / 8 Modules</div>
+            <div class="flex items-center gap-2 mt-0.5">
+              <button onclick="checkAllSteps()" class="text-[11px] text-emeraldBrand-700 hover:text-emeraldBrand-800 font-bold underline">Mark All</button>
+              <span class="text-slate-300">•</span>
+              <button onclick="resetAllSteps()" class="text-[11px] text-slate-500 hover:text-slate-700 font-bold underline">Reset</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MAIN STEP-BY-STEP WORKFLOW SECTION -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- LEFT SIDEBAR STEPPER NAV -->
+      <aside class="lg:col-span-4 bg-white border border-slate-200 rounded-2xl p-4 sticky top-20 no-print space-y-3 shadow-sm">
+        <div class="flex items-center justify-between px-1 pb-2 border-b border-slate-200">
+          <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+            <i class="fa-solid fa-compass text-emeraldBrand-600"></i> Areas & Navigation
+          </h3>
+          <span class="text-[11px] font-bold text-slate-500 font-mono">8 Steps</span>
+        </div>
+
+        <div class="space-y-1 max-h-[calc(100vh-230px)] overflow-y-auto pr-1" id="stepperNav">
+          <!-- Populated via JS -->
+        </div>
+      </aside>
+
+      <!-- RIGHT STEP CARDS CONTAINER -->
+      <section class="lg:col-span-8 space-y-4" id="stepsContainer">
+        <!-- Populated via JS -->
+      </section>
+
+    </div>
+
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="bg-white border-t border-slate-200 mt-12 py-6 text-center text-xs text-slate-500 font-medium">
+    <div class="max-w-7xl mx-auto px-4 space-y-1">
+      <p class="text-slate-700 font-bold">Generated via AI Election Campaign OS</p>
+      <p>Candidate Command & Delegation Directory &bull; Target Roles: candidate, super_admin, party</p>
+    </div>
+  </footer>
+
+  <!-- SCRIPT LOGIC -->
+  <script>
+    const sequenceList = [
+      { num: 1, route: "/candidate-command", name: "Live Command Center", purpose: "High-level war room telemetry & headline metrics", action: "Review pending alerts", next: "Tasks & Assignments" },
+      { num: 2, route: "action-task-assignments", name: "Tasks & Assignments", purpose: "Create, delegate & manage tasks", action: "Create new candidate directive", next: "Campaign Team" },
+      { num: 3, route: "campaign-managers, volunteers", name: "Campaign Team", purpose: "Appoint managers & set operational scope", action: "Confirm manager assignments", next: "Campaign Activities" },
+      { num: 4, route: "Campaign Activities", name: "Campaign Activities", purpose: "Live ground activity & check-in feed", action: "Monitor active field runs", next: "Reports & Review" },
+      { num: 5, route: "Reports & Review", name: "Reports & Review", purpose: "Verify submitted field proofs & completion notes", action: "Approve or request rework", next: "Performance Analytics" },
+      { num: 6, route: "Performance Analytics", name: "Performance Analytics", purpose: "Analyze voter reach, booth coverage & volunteer velocity", action: "Identify low-contact booths", next: "Constituency Intel" },
+      { num: 7, route: "constituency-intel", name: "Constituency Intel", purpose: "Boundary maps, booth demographics & swing booths", action: "Inspect swing booth clusters", next: "My Profile" },
+      { num: 8, route: "candidate-profile", name: "My Profile", purpose: "Statutory KYC, affidavit data & symbol settings", action: "Verify legal disclosures", next: "Alerts & Notifications" },
+      { num: 9, route: "Alerts & Notifications", name: "Alerts & Notifications", purpose: "Priority broadcast alerts & system warnings", action: "Clear verified alerts", next: "Live Command Center (Cycle)" }
+    ];
+
+    const stepsData = [
+      {
+        step: 1,
+        title: "Candidate Dashboard Sequence Reference Table",
+        action: "Review the master operating order for Candidate post-login navigation.",
+        detail: "Follow this exact learning and operating sequence across all Candidate war room screens to maintain full visibility and delegation efficiency.",
+        isSequenceTable: true,
+        items: sequenceList
+      },
+      {
+        step: 2,
+        title: "Area 1 — Live Command Center",
+        action: "Open Live Command Center to review campaign health.",
+        detail: "Purpose: Real-time war room monitoring dashboard displaying active tasks, volunteer count, and urgent alerts. Entry Point: /candidate-command or Live Command Center tab.",
+        subtasks: [
+          "When to open: Immediately after login every morning and evening.",
+          "What to check first: Total active tasks, overdue warnings, and active volunteer check-ins.",
+          "Available actions: View headline metrics, click \"+ New Candidate Task\", or jump to pending reviews.",
+          "Verification: Confirm headline metrics match PostgreSQL database counts.",
+          "Where to go next: Proceed to Area 2 — Tasks & Assignments."
+        ]
+      },
+      {
+        step: 3,
+        title: "Area 2 — Tasks & Assignments",
+        action: "Open Tasks & Assignments to create and delegate campaign directives.",
+        detail: "Purpose: Kanban and list board for defining, assigning, and tracking field directives. Entry Point: Tasks & Assignments tab.",
+        subtasks: [
+          "When to open: When issuing new instructions or reallocating delayed tasks.",
+          "Available actions: Click \"+ New Candidate Task\", fill Title/Description/Priority/Deadline, assign Campaign Manager, and click \"Save & Dispatch\".",
+          "Verification: Verify task card appears in \"Assigned\" column with blue badge.",
+          "Where to go next: Proceed to Area 3 — Campaign Team."
+        ]
+      },
+      {
+        step: 4,
+        title: "Area 3 — Campaign Team",
+        action: "Open Campaign Team to manage managers and volunteer leads.",
+        detail: "Purpose: Appoint Campaign Managers, set operational scope (Ward/Booth cluster), and manage team permissions. Entry Point: Campaign Team tab.",
+        subtasks: [
+          "When to open: When onboarding new managers or assigning ward scopes.",
+          "Available actions: Click \"+ Assign Manager\", enter contact details, select Ward/Sector scope, and click \"Confirm Appointment\".",
+          "Verification: Verify manager card displays \"Active\" green badge and assigned scope.",
+          "Where to go next: Proceed to Area 4 — Campaign Activities."
+        ]
+      },
+      {
+        step: 5,
+        title: "Area 4 — Campaign Activities",
+        action: "Open Campaign Activities to inspect live ground execution.",
+        detail: "Purpose: Real-time stream of field check-ins, voter interaction notes, and photo uploads. Entry Point: Campaign Activities tab.",
+        subtasks: [
+          "When to open: Throughout the day during active canvassing runs.",
+          "Available actions: Filter feed by Ward, Category, or Urgency; click check-in card to view geotagged details.",
+          "Verification: Confirm timestamps and GPS locations match assigned task parameters.",
+          "Where to go next: Proceed to Area 5 — Reports & Review."
+        ]
+      },
+      {
+        step: 6,
+        title: "Area 5 — Reports & Review",
+        action: "Open Reports & Review to inspect submitted field work.",
+        detail: "Purpose: Verification queue for reviewing submitted task proofs, voter slip tallies, and photo evidence. Entry Point: Reports & Review tab.",
+        subtasks: [
+          "When to open: When tasks move to \"Submitted\" or \"Review Pending\" status.",
+          "Available actions: Click submitted task card, review photo proof & notes, click \"Approve & Mark Completed\" or \"Request Rework\".",
+          "Verification: Task status transitions to \"Completed\" (green checkmark) in database.",
+          "Where to go next: Proceed to Area 6 — Performance Analytics."
+        ]
+      },
+      {
+        step: 7,
+        title: "Area 7 — Constituency Intel",
+        action: "Open Constituency Intel to inspect polling booth boundaries and demographics.",
+        detail: "Purpose: GIS mapping of Assembly/Parliamentary Constituency boundaries, booth locations, and victory margin analysis. Entry Point: Constituency Intel tab.",
+        subtasks: [
+          "When to open: When planning rally locations or targeting swing voter booths.",
+          "Available actions: Filter by Ward/AC, click booth marker, inspect total voters and gender ratio.",
+          "Verification: Confirm booth markers render color-coded contact status.",
+          "Where to go next: Proceed to Area 8 — My Profile."
+        ]
+      },
+      {
+        step: 8,
+        title: "Area 8 & 9 — My Profile & Alerts",
+        action: "Verify account disclosures and review notification center.",
+        detail: "Purpose: Statutory KYC data, ECI Form 26 affidavit records, party symbol, and alert notifications. Entry Point: My Profile and Alerts tabs.",
+        subtasks: [
+          "When to open: Weekly or when receiving priority system alerts.",
+          "Available actions: Verify Form 26 filing details, update contact mobile, and clear read alerts.",
+          "Where to go next: Return to Area 1 — Live Command Center for daily cycle."
+        ]
+      }
+    ];
+
+    let completedSteps = new Set();
+    let isCompact = false;
+    let currentSearch = "";
+
+    window.addEventListener('DOMContentLoaded', () => {
+      renderNav();
+      renderSteps();
+      updateProgress();
+
+      document.getElementById('searchInput').addEventListener('input', (e) => {
+        currentSearch = e.target.value.toLowerCase();
+        renderNav();
+        renderSteps();
+      });
+    });
+
+    function renderNav() {
+      const navContainer = document.getElementById('stepperNav');
+      navContainer.innerHTML = '';
+
+      stepsData.forEach(s => {
+        const isCompleted = completedSteps.has(s.step);
+        const matchesSearch = s.title.toLowerCase().includes(currentSearch) || s.detail.toLowerCase().includes(currentSearch);
+
+        if (currentSearch && !matchesSearch) return;
+
+        const btn = document.createElement('button');
+        btn.onclick = () => scrollToStep(s.step);
+        btn.className = `w-full text-left p-2 rounded-xl text-xs font-semibold transition-all flex items-center justify-between border ${
+          isCompleted 
+            ? 'bg-emeraldBrand-50 border-emeraldBrand-600/40 text-emeraldBrand-800' 
+            : 'bg-cream-50 border-slate-200 hover:bg-slate-100 text-slate-700'
+        }`;
+
+        btn.innerHTML = `
+          <div class="flex items-center space-x-2 truncate">
+            <span class="w-5 h-5 rounded flex items-center justify-center text-[10px] font-bold shrink-0 ${
+              isCompleted ? 'bg-emeraldBrand-600 text-white' : 'bg-slate-200 text-slate-700'
+            }">
+              ${isCompleted ? '<i class="fa-solid fa-check"></i>' : s.step}
+            </span>
+            <span class="truncate">${s.title}</span>
+          </div>
+          <i class="fa-solid fa-chevron-right text-[9px] ${isCompleted ? 'text-emeraldBrand-700' : 'text-slate-400'}"></i>
+        `;
+        navContainer.appendChild(btn);
+      });
+    }
+
+    function renderSteps() {
+      const container = document.getElementById('stepsContainer');
+      container.innerHTML = '';
+
+      const filtered = stepsData.filter(s => 
+        !currentSearch || 
+        s.title.toLowerCase().includes(currentSearch) || 
+        s.detail.toLowerCase().includes(currentSearch) ||
+        (s.subtasks && s.subtasks.some(st => st.toLowerCase().includes(currentSearch)))
+      );
+
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="bg-white border border-slate-200 rounded-2xl p-8 text-center text-slate-500 font-medium">
+            <i class="fa-solid fa-magnifying-glass text-2xl mb-2 text-slate-300"></i>
+            <p>No operating sequence steps match "${currentSearch}".</p>
+          </div>
+        `;
+        return;
+      }
+
+      filtered.forEach(s => {
+        const isCompleted = completedSteps.has(s.step);
+        const card = document.createElement('div');
+        card.id = `step-${s.step}`;
+        card.className = `step-card bg-white border ${
+          isCompleted ? 'border-emeraldBrand-600/40 shadow-sm' : 'border-slate-200'
+        } rounded-2xl p-5 transition-all`;
+
+        if (isCompact) {
+          card.innerHTML = `
+            <div class="flex items-center justify-between gap-3">
+              <div class="flex items-center space-x-3">
+                <button onclick="toggleStep(${s.step})" class="w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs transition-colors ${
+                  isCompleted ? 'bg-emeraldBrand-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }">
+                  ${isCompleted ? '<i class="fa-solid fa-check"></i>' : s.step}
+                </button>
+                <div>
+                  <h4 class="text-xs font-bold text-slate-900">${s.title}</h4>
+                  <p class="text-[11px] text-slate-500 font-medium truncate max-w-md">${s.action}</p>
+                </div>
+              </div>
+              <span class="text-[10px] font-mono bg-cream-50 text-slate-600 px-2 py-1 rounded border border-slate-200 font-bold shrink-0">
+                Step ${s.step}
+              </span>
+            </div>
+          `;
+        } else {
+          let extraContent = '';
+
+          if (s.isSequenceTable) {
+            let rows = s.items.map(item => `
+              <tr class="border-b border-slate-100 hover:bg-cream-50/60 transition-colors">
+                <td class="py-2.5 px-3 font-bold text-emeraldBrand-800 text-[11px] whitespace-nowrap">Seq ${item.num}</td>
+                <td class="py-2.5 px-3 font-bold text-slate-900 text-xs">${item.name}</td>
+                <td class="py-2.5 px-3 text-slate-600 text-xs font-medium">${item.purpose}</td>
+                <td class="py-2.5 px-3 text-amberBrand-800 font-semibold text-xs">${item.action}</td>
+                <td class="py-2.5 px-3 text-purpleBrand-700 font-bold text-xs">${item.next}</td>
+              </tr>
+            `).join('');
+
+            extraContent = `
+              <div class="overflow-x-auto mt-3 border border-slate-200 rounded-xl">
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="bg-cream-100 text-[10px] font-extrabold uppercase text-slate-600 border-b border-slate-200">
+                      <th class="py-2 px-3">Seq</th>
+                      <th class="py-2 px-3">Area / Module</th>
+                      <th class="py-2 px-3">Operational Purpose</th>
+                      <th class="py-2 px-3">Required Action</th>
+                      <th class="py-2 px-3">Next Step</th>
+                    </tr>
+                  </thead>
+                  <tbody>${rows}</tbody>
+                </table>
+              </div>
+            `;
+          } else if (s.subtasks) {
+            let list = s.subtasks.map(st => `
+              <li class="flex items-start gap-2 text-xs text-slate-700 font-medium">
+                <i class="fa-solid fa-angle-right text-emeraldBrand-600 mt-0.5 shrink-0 text-[11px]"></i>
+                <span>${st}</span>
+              </li>
+            `).join('');
+
+            extraContent = `
+              <div class="mt-3 bg-cream-50 p-3.5 rounded-xl border border-slate-200 space-y-2">
+                <div class="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Operational Sequence Checklist</div>
+                <ul class="space-y-1.5">${list}</ul>
+              </div>
+            `;
+          }
+
+          card.innerHTML = `
+            <div class="space-y-3.5">
+              <!-- Header -->
+              <div class="flex items-start justify-between border-b border-slate-100 pb-3">
+                <div class="flex items-center space-x-3">
+                  <div class="w-9 h-9 rounded-xl flex items-center justify-center text-xs font-black shrink-0 ${
+                    isCompleted ? 'bg-emeraldBrand-600 text-white' : 'bg-cream-100 text-slate-800 border border-slate-300'
+                  }">
+                    ${isCompleted ? '<i class="fa-solid fa-check"></i>' : `Step ${s.step}`}
+                  </div>
+                  <div>
+                    <span class="text-[10px] font-extrabold uppercase tracking-wider text-emeraldBrand-700">Sequence Directive</span>
+                    <h3 class="text-sm font-bold text-slate-900">${s.title}</h3>
+                  </div>
+                </div>
+
+                <button onclick="toggleStep(${s.step})" class="no-print px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+                  isCompleted 
+                    ? 'bg-emeraldBrand-100 text-emeraldBrand-800 border border-emeraldBrand-600/30' 
+                    : 'bg-slate-100 text-slate-700 border border-slate-300 hover:bg-slate-200'
+                }">
+                  <i class="fa-solid ${isCompleted ? 'fa-circle-check text-emeraldBrand-600' : 'fa-circle text-slate-300'}"></i>
+                  <span>${isCompleted ? 'Completed' : 'Mark Step Complete'}</span>
+                </button>
+              </div>
+
+              <!-- Action -->
+              <div class="bg-cream-50 p-3 rounded-xl border border-slate-200">
+                <div class="text-[10px] font-bold text-amberBrand-800 uppercase tracking-wider mb-0.5">
+                  <i class="fa-solid fa-play text-xs mr-1"></i> Core Action
+                </div>
+                <div class="text-xs font-bold text-slate-900">${s.action}</div>
+              </div>
+
+              <!-- Detail Text -->
+              <div>
+                <div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Operational Context</div>
+                <p class="text-xs text-slate-700 leading-relaxed font-medium">
+                  ${s.detail}
+                </p>
+              </div>
+
+              <!-- Subtasks or Table -->
+              ${extraContent}
+            </div>
+          `;
+        }
+
+        container.appendChild(card);
+      });
+    }
+
+    function toggleStep(stepNum) {
+      if (completedSteps.has(stepNum)) {
+        completedSteps.delete(stepNum);
+      } else {
+        completedSteps.add(stepNum);
+      }
+      updateProgress();
+      renderSteps();
+      renderNav();
+    }
+
+    function updateProgress() {
+      const count = completedSteps.size;
+      const total = stepsData.length;
+      const pct = Math.round((count / total) * 100);
+
+      document.getElementById('completedCount').innerText = count;
+      document.getElementById('progressPercent').innerText = `${pct}%`;
+
+      const circle = document.getElementById('progressCircle');
+      circle.setAttribute('stroke-dasharray', `${pct}, 100`);
+    }
+
+    function resetAllSteps() {
+      completedSteps.clear();
+      updateProgress();
+      renderSteps();
+      renderNav();
+    }
+
+    function checkAllSteps() {
+      stepsData.forEach(s => completedSteps.add(s.step));
+      updateProgress();
+      renderSteps();
+      renderNav();
+    }
+
+    function toggleViewMode() {
+      isCompact = !isCompact;
+      document.getElementById('viewModeLabel').innerText = isCompact ? 'Detailed View' : 'Compact View';
+      renderSteps();
+    }
+
+    function scrollToStep(stepNum) {
+      const el = document.getElementById(`step-${stepNum}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
+  </script>
+</body>
+</html>
