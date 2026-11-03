@@ -178,6 +178,11 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
 
   // Modal & Form States
   const [showInviteModal, setShowInviteModal] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteUrl, setInviteUrl] = useState('');
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [isInviting, setIsInviting] = useState(false);
+  const [inviteError, setInviteError] = useState(null);
   const [showSignupModal, setShowSignupModal] = useState(false);
   const [signupForm, setSignupForm] = useState({
     name: '',
@@ -1211,6 +1216,92 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
       setImportError(err.message || 'Error occurred while saving imported volunteers.');
     } finally {
       setIsImporting(false);
+    }
+  };
+ 
+  // VMS-O-001 & VMS-O-002: Generate Authoritative Volunteer Invitation via Backend API
+  const handleCloseInviteModal = () => {
+    setShowInviteModal(false);
+    setInviteEmail('');
+    setInviteUrl('');
+    setCopiedLink(false);
+    setInviteError(null);
+  };
+
+  const copyToClipboard = async () => {
+    if (!inviteUrl) return;
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(inviteUrl);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = inviteUrl;
+        textarea.style.position = 'fixed';
+        textarea.style.left = '-9999px';
+        document.body.appendChild(textarea);
+        textarea.focus();
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      }
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2500);
+      showToast('📋 Copied single-use invitation link!');
+    } catch (err) {
+      console.error('Failed to copy to clipboard:', err);
+      showToast('⚠️ Unable to copy link to clipboard automatically. Please copy manually.');
+    }
+  };
+
+  const handleGenerateInvite = async (e) => {
+    e.preventDefault();
+    setInviteError(null);
+
+    if (isInviting) return;
+
+    const emailValidation = validateEmail(inviteEmail, true);
+    if (!emailValidation.isValid) {
+      setInviteError(emailValidation.error);
+      showToast(`⚠️ ${emailValidation.error}`);
+      return;
+    }
+
+    const cleanEmail = emailValidation.normalized;
+    const cleanName = cleanEmail.split('@')[0];
+
+    setIsInviting(true);
+    try {
+      const response = await fetch(`/api/campaign/team/${encodeURIComponent(candidateScopeId)}/invite`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          role: 'volunteer',
+          name: cleanName,
+          email: cleanEmail,
+          designation: 'Booth Field Volunteer & Canvasser'
+        })
+      });
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        const errorMsg = result.error || 'Failed to generate invitation on server.';
+        setInviteError(errorMsg);
+        showToast(`❌ ${errorMsg}`);
+        return;
+      }
+
+      const returnedToken = result.invitationToken;
+      const canonicalUrl = result.invitationUrl || `${window.location.origin}/volunteer-invite?token=${encodeURIComponent(returnedToken)}&candidate=${encodeURIComponent(candidateScopeName)}`;
+      setInviteUrl(canonicalUrl);
+      showToast(`📩 Invitation token generated & dispatched to ${cleanEmail}!`);
+    } catch (err) {
+      console.error('Error generating invite:', err);
+      const errMsg = err.message || 'Network error while contacting invitation service.';
+      setInviteError(errMsg);
+      showToast(`❌ ${errMsg}`);
+    } finally {
+      setIsInviting(false);
     }
   };
 
@@ -2711,10 +2802,21 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
                 <Mail className="w-5 h-5 text-blue-600" />
                 <span>Invite Volunteer via Link (VMS-O-001, VMS-O-002)</span>
               </h3>
-              <button onClick={() => setShowInviteModal(false)} className="text-slate-400 hover:text-slate-600">
+              <button
+                type="button"
+                onClick={handleCloseInviteModal}
+                className="text-slate-400 hover:text-slate-600 cursor-pointer p-1 rounded-lg"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {inviteError && (
+              <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs font-semibold text-red-700 flex items-center space-x-2">
+                <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
+                <span>{inviteError}</span>
+              </div>
+            )}
 
             <form onSubmit={handleGenerateInvite} className="space-y-4">
               <div>
@@ -2725,7 +2827,7 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
                   value={inviteEmail}
                   onChange={(e) => setInviteEmail(e.target.value)}
                   placeholder="e.g. volunteer@campaign.in"
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium"
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900"
                 />
               </div>
 
@@ -2738,12 +2840,19 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
                     type="text"
                     readOnly
                     value={inviteUrl}
-                    className="w-full p-2 bg-white border border-blue-300 rounded-xl font-mono text-[11px]"
+                    placeholder="Submit email to generate authoritative link..."
+                    className="w-full p-2 bg-white border border-blue-300 rounded-xl font-mono text-[11px] text-slate-800"
                   />
                   <button
                     type="button"
                     onClick={copyToClipboard}
-                    className="p-2 bg-blue-600 text-white rounded-xl font-bold flex items-center space-x-1 shrink-0"
+                    disabled={!inviteUrl}
+                    className={`p-2 rounded-xl font-bold flex items-center space-x-1 shrink-0 transition-colors ${
+                      inviteUrl
+                        ? 'bg-blue-600 hover:bg-blue-700 text-white cursor-pointer'
+                        : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                    }`}
+                    title={inviteUrl ? 'Copy invitation link' : 'Generate invitation link first'}
                   >
                     {copiedLink ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                   </button>
@@ -2753,16 +2862,24 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
               <div className="pt-2 flex justify-end space-x-2">
                 <button
                   type="button"
-                  onClick={() => setShowInviteModal(false)}
-                  className="px-4 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl"
+                  onClick={handleCloseInviteModal}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl cursor-pointer transition-colors"
                 >
                   Close
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-blue-600 text-white font-bold rounded-xl shadow-xs"
+                  disabled={isInviting || !inviteEmail}
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold rounded-xl shadow-xs transition-colors flex items-center space-x-1.5 cursor-pointer"
                 >
-                  Send Email Invite
+                  {isInviting ? (
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                      <span>Generating...</span>
+                    </>
+                  ) : (
+                    <span>Send Email Invite</span>
+                  )}
                 </button>
               </div>
             </form>

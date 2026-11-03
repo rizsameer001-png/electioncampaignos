@@ -659,6 +659,10 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
 
   // Open Create Phase Modal with clean defaults
   const handleOpenCreatePhaseModal = () => {
+    if (!isSuperAdmin) {
+      showError('Unauthorized: Only SuperAdmin can create polling phases.');
+      return;
+    }
     const nextNum = phases.length > 0 ? Math.max(...phases.map(p => p.phase_number || 0)) + 1 : 1;
     setPhaseForm({
       id: '',
@@ -683,6 +687,10 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
 
   // Open Edit Phase Modal
   const handleOpenEditPhaseModal = (ph) => {
+    if (!isSuperAdmin) {
+      showError('Unauthorized: Only SuperAdmin can edit polling phases.');
+      return;
+    }
     setEditingPhase(ph);
     const assignedPcs = Array.isArray(ph.assigned_pcs) ? ph.assigned_pcs.map(Number).filter(n => !isNaN(n)) : [];
     const assignedAcs = Array.isArray(ph.assigned_acs) ? ph.assigned_acs.map(Number).filter(n => !isNaN(n)) : [];
@@ -710,6 +718,10 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
   // Polling Phase Creation Handler
   const handleCreatePhase = async (e) => {
     e.preventDefault();
+    if (!isSuperAdmin) {
+      showError('Unauthorized: Only SuperAdmin can create polling phases.');
+      return;
+    }
     if (!phaseForm.phase_name.trim()) {
       showError('Please enter a phase name.');
       return;
@@ -743,6 +755,10 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
   // Polling Phase Update Handler
   const handleUpdatePhase = async (e) => {
     e.preventDefault();
+    if (!isSuperAdmin) {
+      showError('Unauthorized: Only SuperAdmin can edit polling phases.');
+      return;
+    }
     if (!phaseForm.phase_name.trim()) {
       showError('Please enter a phase name.');
       return;
@@ -778,6 +794,10 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
 
   // Polling Phase Delete Handler
   const handleDeletePhase = async (ph) => {
+    if (!isSuperAdmin) {
+      showError('Unauthorized: Only SuperAdmin can delete polling phases.');
+      return;
+    }
     if (!window.confirm(`Are you sure you want to delete phase "${ph.phase_name}" (Phase ${ph.phase_number}) from PostgreSQL?`)) {
       return;
     }
@@ -1125,13 +1145,15 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
 
-          <button
-            onClick={handleOpenCreatePhaseModal}
-            className="ml-auto px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black flex items-center space-x-1.5 transition-all shadow-sm cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>+ Add Polling Phase</span>
-          </button>
+          {isSuperAdmin && (
+            <button
+              onClick={handleOpenCreatePhaseModal}
+              className="ml-auto px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black flex items-center space-x-1.5 transition-all shadow-sm cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>+ Add Polling Phase</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -2144,7 +2166,7 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
 
       {/* MODAL: ADD POLLING PHASE SCHEDULE */}
       <PhaseConstituencyManagerModal
-        isOpen={showAddPhaseModal}
+        isOpen={Boolean(isSuperAdmin && showAddPhaseModal)}
         isEdit={false}
         phaseForm={phaseForm}
         setPhaseForm={setPhaseForm}
@@ -2571,7 +2593,7 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
 
       {/* MODAL: EDIT POLLING PHASE */}
       <PhaseConstituencyManagerModal
-        isOpen={showEditPhaseModal}
+        isOpen={Boolean(isSuperAdmin && showEditPhaseModal)}
         isEdit={true}
         phaseForm={phaseForm}
         setPhaseForm={setPhaseForm}
