@@ -1010,9 +1010,20 @@ export const CandidateMyTeamTab = ({ candidate }) => {
                     const isActive = m.status === 'Active';
                     const isSuspended = m.status === 'Suspended';
                     const isInvited = m.status === 'Invited' || m.status === 'Pending Invitation';
-                    const directSubs = (teamData.all || []).filter(
-                      member => (member.reportingManagerId === m.id || member.assignedManagerId === m.id || member.assignedManagerName === m.name) && (member.id !== m.id)
-                    );
+                    const mgrKeys = [m.id, m.memberId, m.member_id, m.managerId, m.manager_id].filter(Boolean);
+                    const mgrNameClean = (m.name || m.fullName || '').toLowerCase().trim();
+                    const directSubs = (teamData.all || []).filter(member => {
+                      if (member.id === m.id || member.memberId === m.id || member.id === m.memberId || member.id === m.member_id) return false;
+                      const memberRepId = String(member.reportingManagerId || member.reporting_manager_id || member.assignedManagerId || member.assigned_manager_id || member.manager_id || '').toLowerCase().trim();
+                      const memberRepName = String(member.reportingManagerName || member.reporting_manager_name || member.assignedManagerName || member.assigned_manager_name || '').toLowerCase().trim();
+                      if (!memberRepId && !memberRepName) return false;
+                      const matchId = memberRepId && mgrKeys.some(k => {
+                        const kStr = String(k).toLowerCase().trim();
+                        return kStr === memberRepId || kStr.includes(memberRepId) || memberRepId.includes(kStr);
+                      });
+                      const matchName = memberRepName && mgrNameClean && (memberRepName.includes(mgrNameClean) || mgrNameClean.includes(memberRepName));
+                      return Boolean(matchId || matchName);
+                    });
 
                     return (
                       <tr key={mId} className={`transition-colors ${isSelected ? 'bg-blue-50/70 ring-1 ring-inset ring-blue-500/20' : 'hover:bg-slate-50/60'}`}>
@@ -1510,9 +1521,20 @@ export const CandidateMyTeamTab = ({ candidate }) => {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {(teamData.managers || []).map((manager) => {
-                const subordinates = (teamData.all || []).filter(
-                  m => (m.reportingManagerId === manager.id || m.assignedManagerId === manager.id || m.assignedManagerName === manager.name) && (m.id !== manager.id)
-                );
+                const mgrKeys = [manager.id, manager.memberId, manager.member_id, manager.managerId, manager.manager_id].filter(Boolean);
+                const mgrNameClean = (manager.name || manager.fullName || '').toLowerCase().trim();
+                const subordinates = (teamData.all || []).filter(m => {
+                  if (m.id === manager.id || m.memberId === manager.id || m.id === manager.memberId || m.id === manager.member_id) return false;
+                  const memberRepId = String(m.reportingManagerId || m.reporting_manager_id || m.assignedManagerId || m.assigned_manager_id || m.manager_id || '').toLowerCase().trim();
+                  const memberRepName = String(m.reportingManagerName || m.reporting_manager_name || m.assignedManagerName || m.assigned_manager_name || '').toLowerCase().trim();
+                  if (!memberRepId && !memberRepName) return false;
+                  const matchId = memberRepId && mgrKeys.some(k => {
+                    const kStr = String(k).toLowerCase().trim();
+                    return kStr === memberRepId || kStr.includes(memberRepId) || memberRepId.includes(kStr);
+                  });
+                  const matchName = memberRepName && mgrNameClean && (memberRepName.includes(mgrNameClean) || mgrNameClean.includes(memberRepName));
+                  return Boolean(matchId || matchName);
+                });
 
                 return (
                   <div
@@ -1891,6 +1913,7 @@ export const CandidateMyTeamTab = ({ candidate }) => {
         isOpen={!!selectedMemberForEdit}
         onClose={() => setSelectedMemberForEdit(null)}
         member={selectedMemberForEdit}
+        candidate={candidate}
         activeManagers={teamData.managers?.filter(m => m.status === 'Active') || []}
         onSave={handleSaveScope}
       />

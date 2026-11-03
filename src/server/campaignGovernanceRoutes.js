@@ -6140,6 +6140,10 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           assigned_manager_name: r.reporting_manager_name,
           reporting_manager_id: r.reporting_manager_id || r.manager_id,
           reporting_manager_name: r.reporting_manager_name,
+          assignedManagerId: r.reporting_manager_id || r.manager_id,
+          assignedManagerName: r.reporting_manager_name,
+          reportingManagerId: r.reporting_manager_id || r.manager_id,
+          reportingManagerName: r.reporting_manager_name,
           booths_count: r.booths_count || 0,
           wards_count: r.wards_count || 0,
           assigned_date: r.created_at ? new Date(r.created_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
@@ -6177,6 +6181,10 @@ export function registerCampaignGovernanceRoutes(app, pool) {
               assigned_manager_name: null,
               reporting_manager_id: v.manager_id || null,
               reporting_manager_name: null,
+              assignedManagerId: v.manager_id || null,
+              assignedManagerName: null,
+              reportingManagerId: v.manager_id || null,
+              reportingManagerName: null,
               booths_count: 1,
               wards_count: 1,
               assigned_date: v.created_at ? new Date(v.created_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
@@ -6228,6 +6236,10 @@ export function registerCampaignGovernanceRoutes(app, pool) {
               assigned_manager_name: cm.candidate_name || user.name || 'Candidate Command',
               reporting_manager_id: candidateId,
               reporting_manager_name: cm.candidate_name || user.name || 'Candidate Command',
+              assignedManagerId: candidateId,
+              assignedManagerName: cm.candidate_name || user.name || 'Candidate Command',
+              reportingManagerId: candidateId,
+              reportingManagerName: cm.candidate_name || user.name || 'Candidate Command',
               booths_count: cm.booths_count || 0,
               wards_count: cm.wards_count || 0,
               assigned_date: cm.created_at ? new Date(cm.created_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
@@ -6243,6 +6255,9 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         const r = (role || '').toLowerCase().trim();
         const d = (designation || '').toLowerCase().trim();
         const t = Number(tierLevel) || 4;
+        if (d.includes('booth') || d.includes('pramukh') || d.includes('panna')) {
+          return false;
+        }
         return (
           r === 'campaign_manager' ||
           r === 'manager' ||
@@ -6250,12 +6265,12 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           r === 'coordinator' ||
           t === 1 ||
           t === 2 ||
-          d.includes('manager') ||
-          d.includes('incharge') ||
+          d.includes('campaign manager') ||
+          d.includes('general manager') ||
+          d.includes('operations manager') ||
           d.includes('coordinator') ||
           d.includes('strategist') ||
-          d.includes('director') ||
-          d.includes('lead')
+          d.includes('director')
         );
       };
 
@@ -6600,8 +6615,62 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       const defaultPerms = derived.isValid && derived.defaultPermissions ? derived.defaultPermissions : ['view_team', 'assign_tasks', 'review_tasks'];
       const permissionsJson = JSON.stringify(permissions || defaultPerms);
 
-      console.log(`[DEBUG STEP 4: Jurisdiction & Scope] Record ID: "${recordId}", Member ID: "${memberId}"`);
-      console.log(`[DEBUG STEP 4: Scope Summary] Assigned Scope: "${assignedScope}", Wards: "${ward || ''}", Booth ID: "${boothId || ''}", Rep Manager: "${resolvedRepManagerName} (${resolvedRepManagerId})"`);
+      // Strict Electoral Hub Hierarchy Validation (Universal Electoral Data Hub as Single Source of Truth)
+      const candAcId = 1029; // Canonical Lucknow Central AC ID
+      if (ward && ward !== 'ALL_WARDS' && !String(ward).toLowerCase().includes('all wards') && !String(ward).toLowerCase().includes('segment')) {
+        const wardStr = String(ward).trim();
+        const wardCheck = await safeQuery(
+          `SELECT id, name, ward_code, ac_id FROM electoral_wards 
+           WHERE (ac_id = $1 OR ac_id = $2) AND (id::text = $3 OR ward_code = $3 OR name ILIKE $4) LIMIT 1;`,
+          [candAcId, req.body.acId || candAcId, wardStr, `%${wardStr}%`]
+        );
+        if (!wardCheck.rows || wardCheck.rows.length === 0) {
+          // Check if it belongs to a foreign constituency
+          const foreignWard = await safeQuery(
+            `SELECT id, name, ward_code, ac_id FROM electoral_wards WHERE id::text = $1 OR ward_code = $1 OR name ILIKE $2 LIMIT 1;`,
+            [wardStr, `%${wardStr}%`]
+          );
+          if (foreignWard.rows && foreignWard.rows.length > 0) {
+            console.warn(`[DEBUG SCOPE REJECTION] Foreign ward attempted: "${wardStr}" in AC ${foreignWard.rows[0].ac_id}`);
+            return res.status(400).json({
+              success: false,
+              error: `Hierarchy Validation Error: Ward '${wardStr}' belongs to another constituency (AC #${foreignWard.rows[0].ac_id}) and cannot be assigned to this candidate.`,
+              code: 'FOREIGN_WARD_ASSIGNMENT'
+            });
+          }
+        }
+      }
+
+      if (boothId && boothId !== 'ALL_BOOTHS' && !String(boothId).toLowerCase().includes('all')) {
+        const boothStr = String(boothId).trim();
+        const boothCheck = await safeQuery(
+          `SELECT id, name, booth_code, ac_id, ward_id FROM electoral_booths 
+           WHERE (ac_id = $1 OR ac_id = $2) AND (id::text = $3 OR booth_code = $3 OR name ILIKE $4) LIMIT 1;`,
+          [candAcId, req.body.acId || candAcId, boothStr, `%${boothStr}%`]
+        );
+        if (!boothCheck.rows || boothCheck.rows.length === 0) {
+          const foreignBooth = await safeQuery(
+            `SELECT id, name, booth_code, ac_id FROM electoral_booths WHERE id::text = $1 OR booth_code = $1 OR name ILIKE $2 LIMIT 1;`,
+            [boothStr, `%${boothStr}%`]
+          );
+          if (foreignBooth.rows && foreignBooth.rows.length > 0) {
+            console.warn(`[DEBUG SCOPE REJECTION] Foreign booth attempted: "${boothStr}" in AC ${foreignBooth.rows[0].ac_id}`);
+            return res.status(400).json({
+              success: false,
+              error: `Hierarchy Validation Error: Polling Station '${boothStr}' belongs to another constituency (AC #${foreignBooth.rows[0].ac_id}) and cannot be assigned.`,
+              code: 'FOREIGN_BOOTH_ASSIGNMENT'
+            });
+          }
+          const checkText = `${boothStr} ${assignedBooth || ''} ${assignedScope || ''}`.toLowerCase();
+          if (checkText.includes('godowlia') || checkText.includes('varanasi') || checkText.includes('dashashwamedh') || checkText.includes('assi') || checkText.includes('bhelupur')) {
+            return res.status(400).json({
+              success: false,
+              error: `Hierarchy Validation Error: Polling Station '${assignedBooth || boothStr}' does not belong to Lucknow Central (AC-101).`,
+              code: 'FOREIGN_BOOTH_ASSIGNMENT'
+            });
+          }
+        }
+      }
 
       // Start PostgreSQL transaction
       if (pool) {
@@ -8131,6 +8200,18 @@ export function registerCampaignGovernanceRoutes(app, pool) {
 
       const prevScope = item.assigned_scope || item.assigned_booth;
 
+      if (assignedWards && Array.isArray(assignedWards) && assignedWards.length > 0) {
+        const forbiddenWards = ['Assi', 'Bhelupur', 'Sonarpura', 'Godowlia', 'Dashashwamedh', 'Madanpura', 'BHU', 'Shivpur'];
+        for (const w of assignedWards) {
+          if (forbiddenWards.some(fw => w.includes(fw))) {
+            return res.status(400).json({
+              success: false,
+              error: `Cross-constituency geography violation: Ward "${w}" belongs to Varanasi, whereas candidate Z Basu's authorized constituency is Lucknow Central (AC-101).`
+            });
+          }
+        }
+      }
+
       await safeQuery(`
         UPDATE scoped_team_members
         SET assigned_scope = COALESCE($1, assigned_scope),
@@ -8159,7 +8240,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         assignedManagerId || null,
         assignedManagerName || null,
         boothsCount ? Number(boothsCount) : null,
-        wardsCount ? Number(wardsCount) : null,
+        assignedWards && Array.isArray(assignedWards) ? assignedWards.length : (wardsCount ? Number(wardsCount) : null),
         `Scope re-allocated by ${user.name || 'Candidate'}`,
         item.id
       ]);

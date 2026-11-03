@@ -1333,11 +1333,11 @@ export function registerElectoralRoutes(app, pool) {
         WHERE 1=1
       `;
       const params = [];
-      if (acId) {
+      if (acId && !isNaN(parseInt(acId, 10))) {
         params.push(parseInt(acId, 10));
         sql += ` AND w.ac_id = $${params.length}`;
-      } else if (ac || acName) {
-        const acVal = (ac || acName).trim();
+      } else if (acId || ac || acName) {
+        const acVal = (acId || ac || acName).trim();
         if (acVal && acVal !== 'All') {
           params.push(`%${acVal}%`);
           sql += ` AND (a.name ILIKE $${params.length} OR a.ac_code ILIKE $${params.length})`;
@@ -1411,21 +1411,21 @@ export function registerElectoralRoutes(app, pool) {
         WHERE 1=1
       `;
       const params = [];
-      if (acId) {
+      if (acId && !isNaN(parseInt(acId, 10))) {
         params.push(parseInt(acId, 10));
         sql += ` AND b.ac_id = $${params.length}`;
-      } else if (ac || acName) {
-        const acVal = (ac || acName).trim();
+      } else if (acId || ac || acName) {
+        const acVal = (acId || ac || acName).trim();
         if (acVal && acVal !== 'All') {
           params.push(`%${acVal}%`);
           sql += ` AND (a.name ILIKE $${params.length} OR a.ac_code ILIKE $${params.length})`;
         }
       }
-      if (wardId) {
+      if (wardId && !isNaN(parseInt(wardId, 10))) {
         params.push(parseInt(wardId, 10));
         sql += ` AND b.ward_id = $${params.length}`;
-      } else if (ward || wardName) {
-        const wVal = (ward || wardName).trim();
+      } else if (wardId || ward || wardName) {
+        const wVal = (wardId || ward || wardName).trim();
         if (wVal && wVal !== 'All') {
           params.push(`%${wVal}%`);
           sql += ` AND (w.name ILIKE $${params.length} OR w.ward_code ILIKE $${params.length})`;

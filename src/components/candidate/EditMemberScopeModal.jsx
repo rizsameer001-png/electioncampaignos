@@ -13,62 +13,121 @@ import {
 } from 'lucide-react';
 import { MANAGER_DESIGNATIONS } from '../../data/campaignManagerData.js';
 
-const AVAILABLE_WARDS = [
-  'Ward #01 - Assi',
-  'Ward #02 - Bhelupur',
-  'Ward #05 - Sonarpura',
-  'Ward #12 - Godowlia',
-  'Ward #13 - Dashashwamedh',
-  'Ward #14 - Madanpura',
-  'Ward #18 - BHU / Lanka',
-  'Ward #22 - Cantt / Nadesar',
-  'Ward #24 - Shivpur'
-];
-
-const AVAILABLE_BOOTHS = [
-  { id: 'BTH-101', name: 'Booth #101 (Town Hall Godowlia)' },
-  { id: 'BTH-102', name: 'Booth #102 (Sanatan Dharma Inter College)' },
-  { id: 'BTH-103', name: 'Booth #103 (Primary School Godowlia)' },
-  { id: 'BTH-104', name: 'Booth #104 (Godowlia Girls School)' },
-  { id: 'BTH-108', name: 'Booth #108 (Assi Inter College)' },
-  { id: 'BTH-112', name: 'Booth #112 (Madanpura Primary Center)' },
-  { id: 'BTH-114', name: 'Booth #114 (Handloom Weavers Center)' },
-  { id: 'BTH-120', name: 'Booth #120 (BHU Trauma Center Zone)' }
-];
-
 export const EditMemberScopeModal = ({
   isOpen,
   onClose,
   member,
+  candidate,
   activeManagers = [],
   onSave
 }) => {
   if (!isOpen || !member) return null;
 
-  const isManager = member.role === 'campaign_manager';
+  const desigTitle = (member.designation || '').toLowerCase();
+  const isManager = member.role === 'campaign_manager' || member.role === 'coordinator' || member.role === 'manager' || desigTitle.includes('coordinator') || desigTitle.includes('manager') || Number(member.tierLevel || member.tier_level) <= 2;
+
+  const rawAcId = member.acId || member.ac_id || candidate?.acId || candidate?.ac_id || 1029;
+  const effectiveAcId = parseInt(rawAcId, 10) || 1029;
+  const effectiveAcName = candidate?.constituencyName || candidate?.constituency || member.constituencyName || 'Lucknow Central';
+
+  const [availableWards, setAvailableWards] = useState([]);
+  const [availableBooths, setAvailableBooths] = useState([]);
+  const [isLoadingGeography, setIsLoadingGeography] = useState(false);
 
   const [designation, setDesignation] = useState(member.designation || (isManager ? 'Ground Operations Manager' : 'Booth Field Volunteer & Canvasser'));
   const [scopeLabel, setScopeLabel] = useState(member.assignedScope || member.assigned_scope || 'Operational Territory');
   const [assignedWards, setAssignedWards] = useState(
     Array.isArray(member.assignedWards || member.assigned_wards) && (member.assignedWards || member.assigned_wards).length > 0
       ? member.assignedWards || member.assigned_wards
-      : [member.ward || 'Ward #12 - Godowlia']
+      : member.ward ? [member.ward] : []
   );
-  const [selectedBooth, setSelectedBooth] = useState(member.assignedBoothId || member.assigned_booth_id || 'BTH-104');
-  const [selectedManagerId, setSelectedManagerId] = useState(member.assignedManagerId || member.assigned_manager_id || (activeManagers[0]?.id || ''));
-  const [boothsCount, setBoothsCount] = useState(member.boothsCount || member.booths_count || 15);
-  const [wardsCount, setWardsCount] = useState(member.wardsCount || member.wards_count || 2);
+  const [selectedBooth, setSelectedBooth] = useState(member.assignedBoothId || member.assigned_booth_id || '');
+  const [selectedManagerId, setSelectedManagerId] = useState(member.assignedManagerId || member.assigned_manager_id || member.reportingManagerId || member.reporting_manager_id || (activeManagers[0]?.id || ''));
+  const [boothsCount, setBoothsCount] = useState(member.boothsCount || member.booths_count || 0);
+  const [wardsCount, setWardsCount] = useState(
+    Array.isArray(member.assignedWards || member.assigned_wards) && (member.assignedWards || member.assigned_wards).length > 0
+      ? (member.assignedWards || member.assigned_wards).length
+      : 1
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const handleToggleWard = (ward) => {
-    if (assignedWards.includes(ward)) {
+  // Fetch canonical wards for authorized AC territory from Universal Electoral Data Hub
+  React.useEffect(() => {
+    let isMounted = true;
+    const fetchWards = async () => {
+      setIsLoadingGeography(true);
+      try {
+        const url = `/api/electoral/wards?acId=${effectiveAcId}&acName=${encodeURIComponent(effectiveAcName)}`;
+        const wardsRes = await fetch(url);
+        const wardsRaw = wardsRes.ok ? await wardsRes.json() : [];
+
+        if (isMounted) {
+          const canonicalWards = Array.isArray(wardsRaw) ? wardsRaw : (wardsRaw.data || []);
+          setAvailableWards(canonicalWards);
+
+          // If no assigned wards yet, initialize with first canonical ward
+          if (assignedWards.length === 0 && canonicalWards.length > 0) {
+            setAssignedWards([canonicalWards[0].name]);
+            setWardsCount(1);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to load electoral wards for scope modal:', err);
+      } finally {
+        if (isMounted) setIsLoadingGeography(false);
+      }
+    };
+
+    fetchWards();
+    return () => { isMounted = false; };
+  }, [effectiveAcId, effectiveAcName]);
+
+  // Make Booth options dependent on the selected Ward
+  React.useEffect(() => {
+    let isMounted = true;
+    const fetchBoothsForWard = async () => {
+      try {
+        const activeWardName = assignedWards[0] || '';
+        const url = `/api/electoral/booths?acId=${effectiveAcId}&acName=${encodeURIComponent(effectiveAcName)}${activeWardName ? `&wardName=${encodeURIComponent(activeWardName)}` : ''}`;
+        const boothsRes = await fetch(url);
+        const boothsRaw = boothsRes.ok ? await boothsRes.json() : [];
+
+        if (isMounted) {
+          const canonicalBooths = Array.isArray(boothsRaw) ? boothsRaw : (boothsRaw.data || []);
+          setAvailableBooths(canonicalBooths);
+
+          if (canonicalBooths.length > 0) {
+            const matchesExisting = canonicalBooths.some(b =>
+              (b.booth_code || `BTH-${b.booth_number || b.id}`) === selectedBooth || String(b.id) === String(selectedBooth)
+            );
+            if (!selectedBooth || !matchesExisting) {
+              setSelectedBooth(canonicalBooths[0].booth_code || `BTH-${canonicalBooths[0].booth_number || canonicalBooths[0].id}`);
+            }
+          }
+        }
+      } catch (err) {
+        console.error('Failed to load electoral booths for scope modal:', err);
+      }
+    };
+
+    fetchBoothsForWard();
+    return () => { isMounted = false; };
+  }, [assignedWards, effectiveAcId, effectiveAcName]);
+
+  const handleToggleWard = (wardName) => {
+    let updatedWards;
+    if (assignedWards.includes(wardName)) {
       if (assignedWards.length > 1) {
-        setAssignedWards(assignedWards.filter(w => w !== ward));
+        updatedWards = assignedWards.filter(w => w !== wardName);
+      } else {
+        updatedWards = assignedWards;
       }
     } else {
-      setAssignedWards([...assignedWards, ward]);
+      updatedWards = [...assignedWards, wardName];
     }
+    setAssignedWards(updatedWards);
+    setWardsCount(updatedWards.length);
   };
 
   const handleSave = async (e) => {
@@ -77,20 +136,23 @@ export const EditMemberScopeModal = ({
     setIsSubmitting(true);
 
     try {
-      const boothObj = AVAILABLE_BOOTHS.find(b => b.id === selectedBooth) || AVAILABLE_BOOTHS[0];
+      const boothObj = availableBooths.find(b => (b.booth_code || `BTH-${b.booth_number || b.id}`) === selectedBooth || String(b.id) === String(selectedBooth)) || availableBooths[0];
       const managerObj = activeManagers.find(m => m.id === selectedManagerId || m.memberId === selectedManagerId) || activeManagers[0];
+
+      const boothCode = boothObj ? (boothObj.booth_code || `BTH-${boothObj.booth_number || boothObj.id}`) : selectedBooth;
+      const boothName = boothObj ? (boothObj.name || `Booth #${boothObj.booth_number}`) : selectedBooth;
 
       const payload = {
         designation,
-        assignedScope: isManager ? scopeLabel : `${boothObj.name} (${assignedWards[0]})`,
+        assignedScope: isManager ? scopeLabel : `${boothName} (${assignedWards[0] || 'Constituency'})`,
         assignedWards,
-        assignedBooths: [boothObj.id],
-        ward: assignedWards[0],
-        assignedBoothId: boothObj.id,
-        assignedBooth: boothObj.name,
+        assignedBooths: boothCode ? [boothCode] : [],
+        ward: assignedWards[0] || '',
+        assignedBoothId: boothCode,
+        assignedBooth: boothName,
         assignedManagerId: managerObj?.id || managerObj?.memberId,
         assignedManagerName: managerObj?.name,
-        boothsCount: Number(boothsCount) || 10,
+        boothsCount: Number(boothsCount) || (assignedWards.length * 15),
         wardsCount: assignedWards.length || 1
       };
 
@@ -187,28 +249,39 @@ export const EditMemberScopeModal = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                  Assigned Wards
-                </label>
-                <div className="grid grid-cols-2 gap-1.5 max-h-32 overflow-y-auto p-2 bg-white rounded-lg border border-slate-200">
-                  {AVAILABLE_WARDS.map((w) => {
-                    const isSelected = assignedWards.includes(w);
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-600">
+                    Assigned Wards ({assignedWards.length} selected)
+                  </label>
+                  {isLoadingGeography && (
+                    <span className="text-[10px] text-blue-600 animate-pulse">Loading electoral data...</span>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 max-h-36 overflow-y-auto p-2 bg-white rounded-lg border border-slate-200">
+                  {availableWards.map((w) => {
+                    const wardName = w.name;
+                    const isSelected = assignedWards.includes(wardName);
                     return (
                       <button
-                        key={w}
+                        key={w.id || wardName}
                         type="button"
-                        onClick={() => handleToggleWard(w)}
+                        onClick={() => handleToggleWard(wardName)}
                         className={`text-left px-2.5 py-1.5 rounded text-xs font-medium transition-colors flex items-center justify-between ${
                           isSelected
                             ? 'bg-blue-100 text-blue-800 border border-blue-200'
                             : 'text-slate-600 hover:bg-slate-50'
                         }`}
                       >
-                        <span className="truncate">{w}</span>
+                        <span className="truncate">{wardName}</span>
                         {isSelected && <Check className="w-3.5 h-3.5 text-blue-700 ml-1 shrink-0" />}
                       </button>
                     );
                   })}
+                  {availableWards.length === 0 && !isLoadingGeography && (
+                    <div className="col-span-2 text-center text-xs text-slate-400 py-2">
+                      No wards found for this constituency
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -237,15 +310,18 @@ export const EditMemberScopeModal = ({
                     Assigned Ward
                   </label>
                   <select
-                    value={assignedWards[0]}
+                    value={assignedWards[0] || ''}
                     onChange={(e) => setAssignedWards([e.target.value])}
                     className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
                   >
-                    {AVAILABLE_WARDS.map((w) => (
-                      <option key={w} value={w}>
-                        {w}
+                    {availableWards.map((w) => (
+                      <option key={w.id || w.name} value={w.name}>
+                        {w.name}
                       </option>
                     ))}
+                    {availableWards.length === 0 && (
+                      <option value="">No wards available</option>
+                    )}
                   </select>
                 </div>
 
@@ -258,11 +334,18 @@ export const EditMemberScopeModal = ({
                     onChange={(e) => setSelectedBooth(e.target.value)}
                     className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800"
                   >
-                    {AVAILABLE_BOOTHS.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
+                    {availableBooths.map((b) => {
+                      const code = b.booth_code || `BTH-${b.booth_number || b.id}`;
+                      const name = b.name || `Booth #${b.booth_number}`;
+                      return (
+                        <option key={b.id || code} value={code}>
+                          {name}
+                        </option>
+                      );
+                    })}
+                    {availableBooths.length === 0 && (
+                      <option value="">No booths available</option>
+                    )}
                   </select>
                 </div>
               </div>

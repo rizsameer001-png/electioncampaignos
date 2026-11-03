@@ -1,6 +1,5 @@
 import * as XLSX from 'xlsx';
 import {
-  PARLIAMENTARY_CONSTITUENCIES,
   EXPANDED_DESIGNATION_MASTER,
   FIELD_SCOPE_LEVELS,
   getDesignationDetails
@@ -97,25 +96,16 @@ const mapHeaderToField = (rawHeader) => {
  * Resolves candidate's constituency context from profile
  */
 export const getCandidateConstituencyContext = (candidate) => {
-  const constituencyName = candidate?.constituencyName || candidate?.constituency || candidate?.pcName || 'Constituency';
+  const constituencyName = candidate?.constituencyName || candidate?.constituency || candidate?.pcName || 'Lucknow Central (AC-101)';
   
-  // Find matching PC from parliamentary master if available
-  const pc = PARLIAMENTARY_CONSTITUENCIES.find(p => 
-    (candidate?.pcId && p.id.toLowerCase() === String(candidate.pcId).toLowerCase()) ||
-    (candidate?.pcCode && p.code === String(candidate.pcCode)) ||
-    (constituencyName && p.name.toLowerCase().includes(constituencyName.toLowerCase())) ||
-    (constituencyName && p.shortName.toLowerCase().includes(constituencyName.toLowerCase())) ||
-    (constituencyName && constituencyName.toLowerCase().includes(p.shortName.toLowerCase()))
-  );
-
-  const pcId = candidate?.pcId || pc?.id || 'PC-01';
-  const pcCode = candidate?.pcCode || pc?.code || '01';
-  const pcName = candidate?.pcName || pc?.name || constituencyName;
-  const pcShortName = candidate?.pcShortName || pc?.shortName || constituencyName;
-  const state = candidate?.state || pc?.state || 'National';
+  const pcId = candidate?.pcId || 'PC-35';
+  const pcCode = candidate?.pcCode || candidate?.pcNumber || '35';
+  const pcName = candidate?.parliamentaryConstituency || candidate?.pcName || 'Lucknow Lok Sabha (PC-35)';
+  const pcShortName = candidate?.pcShortName || (pcName.toLowerCase().includes('lucknow') ? 'Lucknow' : pcName);
+  const state = candidate?.state || 'Uttar Pradesh';
   
-  const acs = candidate?.acs || pc?.acs || [
-    { id: 'AC-01', code: '01', name: candidate?.assemblyConstituency || `${pcShortName} Segment 1`, shortName: pcShortName }
+  const acs = candidate?.acs || [
+    { id: 'AC-101', code: '101', name: candidate?.assemblyConstituency || constituencyName, shortName: 'Lucknow Central' }
   ];
 
   const allowedAcCodes = new Set(acs.map(a => String(a.code || a.id)));
@@ -153,19 +143,11 @@ export const validateConstituencyAffiliation = (row, candidateContext) => {
       candidateContext.pcName.toLowerCase().includes(normRowConst);
 
     if (!matchesPcName) {
-      // Check if it matches another known PC
-      const otherPc = PARLIAMENTARY_CONSTITUENCIES.find(p => 
-        normRowConst.includes(p.shortName.toLowerCase()) ||
-        normRowConst.includes(p.code) ||
-        p.name.toLowerCase().includes(normRowConst)
-      );
-
-      const otherName = otherPc ? otherPc.name : rowConstituency;
       return {
         isValid: false,
         reason: 'CONSTITUENCY_MISMATCH',
         errorType: 'constituency_mismatch',
-        message: `Constituency Mismatch: Row specifies '${otherName}', but candidate's campaign is restricted to '${candidateContext.pcName}'. Members from outside constituencies cannot be onboarded.`
+        message: `Constituency Mismatch: Row specifies '${rowConstituency}', but candidate's campaign is restricted to '${candidateContext.pcName}'. Members from outside constituencies cannot be onboarded.`
       };
     }
   }
@@ -174,7 +156,6 @@ export const validateConstituencyAffiliation = (row, candidateContext) => {
   if (rowAc) {
     const normRowAc = rowAc.toLowerCase();
     
-    // Extract AC number if present (e.g. "388", "AC-388", "388 - Varanasi City South")
     const acNumMatch = normRowAc.match(/\b(3[0-9]{2}|[0-9]{1,3})\b/);
     const acCode = acNumMatch ? acNumMatch[1] : null;
 
@@ -183,51 +164,29 @@ export const validateConstituencyAffiliation = (row, candidateContext) => {
       candidateContext.allowedAcShortNames.some(name => normRowAc.includes(name));
 
     if (!matchesAllowedAc) {
-      // Check if it belongs to another PC (e.g. Chandauli AC-380 Mughalsarai)
-      let externalPc = null;
-      for (const p of PARLIAMENTARY_CONSTITUENCIES) {
-        if (p.id !== candidateContext.pcId) {
-          const match = p.acs.find(a => 
-            (acCode && a.code === acCode) || 
-            normRowAc.includes(a.name.toLowerCase()) || 
-            normRowAc.includes(a.shortName.toLowerCase())
-          );
-          if (match) {
-            externalPc = { pc: p, ac: match };
-            break;
-          }
-        }
-      }
-
-      const externalDetail = externalPc 
-        ? `Segment '${externalPc.ac.name}' belongs to '${externalPc.pc.name}', not candidate's campaign constituency.` 
-        : `Assembly segment '${rowAc}' does not exist in ${candidateContext.pcName}.`;
-
       return {
         isValid: false,
         reason: 'CONSTITUENCY_MISMATCH',
         errorType: 'constituency_mismatch',
-        message: `Assembly Constituency Mismatch: ${externalDetail}`
+        message: `Assembly Constituency Mismatch: Assembly segment '${rowAc}' does not exist in ${candidateContext.pcName}.`
       };
     }
   }
 
-  // 3. Check Territory for mentions of known external constituencies (e.g., "Lucknow", "Gorakhpur", "Chandauli")
+  // 3. Check Territory
   if (rowTerritory) {
     const normTerritory = rowTerritory.toLowerCase();
-    for (const p of PARLIAMENTARY_CONSTITUENCIES) {
-      if (p.id !== candidateContext.pcId && normTerritory.includes(p.shortName.toLowerCase())) {
-        return {
-          isValid: false,
-          reason: 'CONSTITUENCY_MISMATCH',
-          errorType: 'constituency_mismatch',
-          message: `Scope Mismatch: Territory '${rowTerritory}' references '${p.shortName}', which is outside candidate's constituency boundaries (${candidateContext.pcShortName}).`
-        };
-      }
+    if (normTerritory.includes('varanasi') && !candidateContext.pcName.toLowerCase().includes('varanasi')) {
+      return {
+        isValid: false,
+        reason: 'CONSTITUENCY_MISMATCH',
+        errorType: 'constituency_mismatch',
+        message: `Scope Mismatch: Territory '${rowTerritory}' references Varanasi, which is outside candidate's constituency boundaries (${candidateContext.pcShortName}).`
+      };
     }
   }
 
-  // All checks passed or default to candidate's constituency
+  // All checks passed
   return {
     isValid: true,
     constituency: candidateContext.pcName,

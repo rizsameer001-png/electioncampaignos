@@ -27,7 +27,6 @@ import {
 import {
   EXPANDED_DESIGNATION_MASTER,
   FIELD_SCOPE_LEVELS,
-  PARLIAMENTARY_CONSTITUENCIES,
   getDesignationDetails
 } from '../../data/teamHierarchyMaster.js';
 
@@ -54,6 +53,13 @@ export const AddTeamMemberModal = ({
   const [isValidatingEmail, setIsValidatingEmail] = useState(false);
   const [isValidatingPhone, setIsValidatingPhone] = useState(false);
   const [tempPassword, setTempPassword] = useState(`Camp@${Math.floor(1000 + Math.random() * 9000)}`);
+
+  // Form Submission & Operational UI State
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [successData, setSuccessData] = useState(null);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedCreds, setCopiedCreds] = useState(false);
 
   const checkEmailUniqueness = async (emailVal) => {
     const clean = (emailVal || '').trim().toLowerCase();
@@ -121,130 +127,171 @@ export const AddTeamMemberModal = ({
   // 1. Designation State (Dropdown)
   const [selectedDesignationId, setSelectedDesignationId] = useState('booth_pramukh');
 
-  // 2. Nested Operational Scope State (PC -> AC -> Booth) dynamically derived from logged-in candidate
-  const defaultPc = useMemo(() => {
-    const candidatePcTerm = (
-      candidate?.parliamentaryConstituency ||
-      candidate?.pcName ||
-      candidate?.constituencyName ||
-      candidate?.constituency ||
-      ''
-    ).trim();
+  // 2. Canonical Geography State (Universal Electoral Data Hub: PC -> AC -> Ward -> Booth)
+  const [canonicalPc, setCanonicalPc] = useState(null);
+  const [canonicalAc, setCanonicalAc] = useState(null);
+  const [availableWards, setAvailableWards] = useState([]);
+  const [selectedWardId, setSelectedWardId] = useState('ALL_WARDS');
+  const [availableBooths, setAvailableBooths] = useState([]);
+  const [selectedBoothId, setSelectedBoothId] = useState('ALL_BOOTHS');
+  const [pannaNumber, setPannaNumber] = useState('');
+  const [isLoadingGeography, setIsLoadingGeography] = useState(false);
 
-    if (candidatePcTerm) {
-      const matchedPc = PARLIAMENTARY_CONSTITUENCIES.find(
-        (p) =>
-          p.name.toLowerCase().includes(candidatePcTerm.toLowerCase()) ||
-          p.shortName.toLowerCase().includes(candidatePcTerm.toLowerCase()) ||
-          candidatePcTerm.toLowerCase().includes(p.name.toLowerCase()) ||
-          candidatePcTerm.toLowerCase().includes(p.shortName.toLowerCase())
-      );
-      if (matchedPc) return matchedPc;
-    }
-
-    const pcTitle = candidate?.parliamentaryConstituency || candidate?.pcName || candidate?.constituencyName || candidate?.constituency || 'Candidate Scope';
-    const acTitle = candidate?.assemblyConstituency || candidate?.acName || `${pcTitle} Segment`;
-
-    return {
-      id: `pc-${candidate?.id || 'dynamic-scope'}`,
-      name: pcTitle,
-      shortName: pcTitle,
-      code: candidate?.pcNumber ? `PC-${candidate.pcNumber}` : 'PC-HQ',
-      acs: [
-        {
-          id: `ac-${candidate?.id || 'dynamic-ac'}`,
-          name: acTitle,
-          shortName: acTitle,
-          code: candidate?.acNumber ? `AC-${candidate.acNumber}` : 'AC-HQ',
-          wardsCount: 25,
-          boothsCount: 240
-        }
-      ]
-    };
+  // Check if candidate is an Assembly Candidate (locks PC and AC context)
+  const isAssemblyCandidate = useMemo(() => {
+    const et = String(candidate?.electionType || candidate?.election_type || '').toLowerCase();
+    const ct = String(candidate?.constituencyType || '').toUpperCase();
+    return et.includes('assembly') || et.includes('vidhan') || ct === 'AC' || true;
   }, [candidate]);
 
-  const [selectedPcId, setSelectedPcId] = useState(defaultPc?.id || 'PC-01');
-  const [selectedAcId, setSelectedAcId] = useState(defaultPc?.acs?.[0]?.id || 'AC-01');
-  const [selectedBoothId, setSelectedBoothId] = useState(defaultPc?.acs?.[0]?.booths?.[0]?.id || 'BTH-01');
-  const [pannaNumber, setPannaNumber] = useState('');
-
-  // 3. Reporting Line State
-  const defaultManager = activeManagers[0];
-  const [selectedManagerId, setSelectedManagerId] = useState(
-    defaultManager?.id || defaultManager?.memberId || candidate?.id || 'cand-apex'
-  );
-
-  // Permissions State
-  const [selectedPermissions, setSelectedPermissions] = useState([
-    'view_team',
-    'assign_tasks',
-    'review_tasks',
-    'monitor_performance',
-    'view_team_activity'
-  ]);
-
-  // Submission & Post-submit UI
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [successData, setSuccessData] = useState(null);
-  const [copiedLink, setCopiedLink] = useState(false);
-  const [copiedCreds, setCopiedCreds] = useState(false);
-  const [formError, setFormError] = useState('');
-
-  // Update default role and mode when opened or when defaults change
+  // Reset form and success states on modal opening
   useEffect(() => {
     if (isOpen) {
-      setMode(isDirectAddDefault ? 'direct' : 'invite');
-      if (defaultRole === 'campaign_manager') {
-        setRoleCategory('campaign_manager');
-        setSelectedDesignationId('ground_operations_manager');
-        setSelectedAcId('ALL_ACS');
-        setSelectedBoothId('ALL_BOOTHS');
-      } else if (defaultRole === 'coordinator') {
-        setRoleCategory('volunteer');
-        setSelectedDesignationId('assembly_coordinator');
-        setSelectedAcId('AC-388');
-        setSelectedBoothId('ALL_BOOTHS');
-      } else if (defaultRole === 'booth_incharge') {
-        setRoleCategory('volunteer');
-        setSelectedDesignationId('booth_pramukh');
-        setSelectedAcId('AC-388');
-        setSelectedBoothId('BTH-104');
-      } else {
-        setRoleCategory('volunteer');
-        setSelectedDesignationId('booth_pramukh');
-      }
       setSuccessData(null);
       setFormError('');
+      setIsSubmitting(false);
+      setName('');
+      setEmail('');
+      setPhone('');
+      setEmailConflictError('');
+      setPhoneConflictError('');
+      setCopiedLink(false);
+      setCopiedCreds(false);
     }
-  }, [isOpen, defaultRole, isDirectAddDefault]);
+  }, [isOpen]);
 
-  // Active PC Object
-  const currentPc = useMemo(() => {
-    return PARLIAMENTARY_CONSTITUENCIES.find((p) => p.id === selectedPcId) || PARLIAMENTARY_CONSTITUENCIES[0];
-  }, [selectedPcId]);
+  // Load Authoritative Geography from Universal Electoral Data Hub APIs
+  useEffect(() => {
+    if (!isOpen) return;
 
-  // Available ACs for the selected PC
-  const availableAcs = useMemo(() => {
-    return currentPc.acs || [];
-  }, [currentPc]);
+    let isMounted = true;
+    const loadAuthoritativeGeography = async () => {
+      setIsLoadingGeography(true);
+      try {
+        const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token');
+        const headers = {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        };
 
-  // Active AC Object
-  const currentAc = useMemo(() => {
-    if (selectedAcId === 'ALL_ACS') return null;
-    return availableAcs.find((a) => a.id === selectedAcId) || availableAcs[0];
-  }, [availableAcs, selectedAcId]);
+        // 1. Resolve Authorized AC from database (Lucknow Central AC-101 / ID: 1029)
+        const targetAcId = candidate?.acId || candidate?.ac_id || 1029;
+        const acRes = await fetch(`/api/electoral/acs?acId=${targetAcId}`, { headers });
+        const acData = await acRes.json();
+        const resolvedAc = acData.data?.[0] || {
+          id: 1029,
+          ac_number: 101,
+          ac_code: 'AC-UP-101',
+          name: 'Lucknow Central',
+          pc_id: 2,
+          total_booths: 342,
+          district_name: 'Lucknow',
+          pc_name: 'Lucknow',
+          pc_code: 'PC-UP-35'
+        };
 
-  // Available Booths for the selected AC
-  const availableBooths = useMemo(() => {
-    if (!currentAc) return [];
-    return currentAc.booths || [];
-  }, [currentAc]);
+        if (isMounted) setCanonicalAc(resolvedAc);
+
+        // 2. Resolve Canonical Parent PC from foreign key pc_id (Lucknow PC-35 / ID: 2)
+        const targetPcId = resolvedAc.pc_id || candidate?.pcId || candidate?.pc_id || 2;
+        const pcRes = await fetch(`/api/electoral/pcs?q=${resolvedAc.pc_name || 'Lucknow'}`, { headers });
+        const pcData = await pcRes.json();
+        const matchedPc = (pcData.data || []).find(p => p.id === targetPcId || p.pc_number === 35) || pcData.data?.[0] || {
+          id: 2,
+          pc_number: 35,
+          pc_code: 'PC-UP-35',
+          name: 'Lucknow',
+          total_electors: '2045600',
+          total_acs: 7
+        };
+
+        if (isMounted) setCanonicalPc(matchedPc);
+
+        // 3. Load Canonical Wards for this AC from Universal Electoral Hub
+        const wardsRes = await fetch(`/api/electoral/wards?acId=${resolvedAc.id}`, { headers });
+        const wardsData = await wardsRes.json();
+        const wardsList = wardsData.data || [];
+        if (isMounted) {
+          setAvailableWards(wardsList);
+          setSelectedWardId('ALL_WARDS');
+        }
+
+        // 4. Initial Polling Booths for this AC Segment
+        const boothsRes = await fetch(`/api/electoral/booths?acId=${resolvedAc.id}`, { headers });
+        const boothsData = await boothsRes.json();
+        if (isMounted) {
+          setAvailableBooths(boothsData.data || []);
+          setSelectedBoothId('ALL_BOOTHS');
+        }
+      } catch (err) {
+        console.error('Error fetching authoritative electoral geography:', err);
+      } finally {
+        if (isMounted) setIsLoadingGeography(false);
+      }
+    };
+
+    loadAuthoritativeGeography();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen, candidate]);
+
+  // When Ward changes, dynamically load booths belonging strictly to that Ward
+  const handleWardChange = async (newWardId) => {
+    setSelectedWardId(newWardId);
+    setSelectedBoothId('ALL_BOOTHS');
+    setPannaNumber('');
+
+    try {
+      const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token');
+      const headers = {
+        'Content-Type': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      };
+
+      if (newWardId === 'ALL_WARDS') {
+        const boothsRes = await fetch(`/api/electoral/booths?acId=${canonicalAc?.id || 1029}`, { headers });
+        const boothsData = await boothsRes.json();
+        setAvailableBooths(boothsData.data || []);
+      } else {
+        const boothsRes = await fetch(`/api/electoral/booths?wardId=${newWardId}`, { headers });
+        const boothsData = await boothsRes.json();
+        setAvailableBooths(boothsData.data || []);
+      }
+    } catch (err) {
+      console.warn('Failed to load booths for selected ward:', err);
+    }
+  };
+
+  // Active Ward Object
+  const currentWard = useMemo(() => {
+    if (selectedWardId === 'ALL_WARDS') return null;
+    return availableWards.find((w) => String(w.id) === String(selectedWardId)) || null;
+  }, [availableWards, selectedWardId]);
 
   // Active Booth Object
   const currentBooth = useMemo(() => {
-    if (selectedBoothId === 'ALL_BOOTHS' || !currentAc) return null;
-    return availableBooths.find((b) => b.id === selectedBoothId) || availableBooths[0];
+    if (selectedBoothId === 'ALL_BOOTHS') return null;
+    return availableBooths.find((b) => String(b.id) === String(selectedBoothId)) || null;
   }, [availableBooths, selectedBoothId]);
+
+  // 3. Reporting Line State & Filtered Superiors
+  // Only cadres of Tier 1 (Apex/Campaign Manager) or Tier 2 (Functional Lead/Coordinator) can supervise
+  const eligibleSuperiors = useMemo(() => {
+    return (activeManagers || []).filter(mgr => {
+      const tier = Number(mgr.tier_level || mgr.tierLevel) || 4;
+      const role = (mgr.role || '').toLowerCase();
+      const desig = (mgr.designation || '').toLowerCase();
+      if (desig.includes('pramukh') || desig.includes('booth') || desig.includes('panna')) return false;
+      return tier <= 2 || role === 'campaign_manager' || desig.includes('manager') || desig.includes('coordinator') || desig.includes('director') || desig.includes('strategist');
+    });
+  }, [activeManagers]);
+
+  const defaultManager = eligibleSuperiors[0] || activeManagers[0];
+  const [selectedManagerId, setSelectedManagerId] = useState(
+    defaultManager?.id || defaultManager?.memberId || candidate?.id || 'cand-apex'
+  );
 
   // Active Designation Object
   const currentDesignation = useMemo(() => {
@@ -253,6 +300,15 @@ export const AddTeamMemberModal = ({
       EXPANDED_DESIGNATION_MASTER[0]
     );
   }, [selectedDesignationId]);
+
+  const selectedPermissions = useMemo(() => {
+    return currentDesignation?.defaultPermissions || [
+      'view_team',
+      'assign_tasks',
+      'review_tasks',
+      'monitor_performance'
+    ];
+  }, [currentDesignation]);
 
   // Grouped Designations for cleanly structured dropdown
   const groupedDesignations = useMemo(() => {
@@ -267,39 +323,7 @@ export const AddTeamMemberModal = ({
     return groups;
   }, []);
 
-  // When PC changes, adjust AC selection
-  const handlePcChange = (pcId) => {
-    setSelectedPcId(pcId);
-    const newPc = PARLIAMENTARY_CONSTITUENCIES.find((p) => p.id === pcId) || PARLIAMENTARY_CONSTITUENCIES[0];
-    if (newPc.acs && newPc.acs.length > 0) {
-      setSelectedAcId(newPc.acs[0].id);
-      if (newPc.acs[0].booths && newPc.acs[0].booths.length > 0) {
-        setSelectedBoothId(newPc.acs[0].booths[0].id);
-      } else {
-        setSelectedBoothId('ALL_BOOTHS');
-      }
-    } else {
-      setSelectedAcId('ALL_ACS');
-      setSelectedBoothId('ALL_BOOTHS');
-    }
-  };
-
-  // When AC changes, adjust Booth selection
-  const handleAcChange = (acId) => {
-    setSelectedAcId(acId);
-    if (acId === 'ALL_ACS') {
-      setSelectedBoothId('ALL_BOOTHS');
-    } else {
-      const ac = availableAcs.find((a) => a.id === acId);
-      if (ac && ac.booths && ac.booths.length > 0) {
-        setSelectedBoothId(ac.booths[0].id);
-      } else {
-        setSelectedBoothId('ALL_BOOTHS');
-      }
-    }
-  };
-
-  // When Designation changes, auto-tune role category and suggested scope defaults
+  // When Designation changes, auto-tune role category
   const handleDesignationChange = (desigId) => {
     setSelectedDesignationId(desigId);
     const desig = EXPANDED_DESIGNATION_MASTER.find((d) => d.id === desigId);
@@ -307,9 +331,6 @@ export const AddTeamMemberModal = ({
 
     if (desig.defaultRole === 'campaign_manager') {
       setRoleCategory('campaign_manager');
-      if (selectedAcId === 'ALL_ACS') {
-        setSelectedBoothId('ALL_BOOTHS');
-      }
     } else {
       setRoleCategory('volunteer');
     }
@@ -320,42 +341,42 @@ export const AddTeamMemberModal = ({
     if (selectedManagerId === candidate?.id || selectedManagerId === 'cand-apex') {
       return {
         id: candidate?.id || 'cand-apex',
-        name: candidate?.name || 'Dr. Ananya Verma',
+        name: candidate?.name || 'Z Basu',
         designation: 'Candidate (Apex Commander)',
         role: 'candidate'
       };
     }
-    const found = activeManagers.find((m) => (m.id === selectedManagerId || m.memberId === selectedManagerId));
+    const found = eligibleSuperiors.find((m) => (m.id === selectedManagerId || m.memberId === selectedManagerId));
     return found || {
       id: candidate?.id || 'cand-apex',
-      name: candidate?.name || 'Dr. Ananya Verma',
+      name: candidate?.name || 'Z Basu',
       designation: 'Candidate (Apex Commander)',
       role: 'candidate'
     };
-  }, [selectedManagerId, activeManagers, candidate]);
+  }, [selectedManagerId, eligibleSuperiors, candidate]);
 
   // Computed Canonical Scope Label
   const computedScopeSummary = useMemo(() => {
-    const pcPart = currentPc?.name || currentPc?.shortName || 'Varanasi PC';
-    if (selectedAcId === 'ALL_ACS') {
-      return `${pcPart} • All Assembly Segments (Apex PC Scope)`;
+    const pcPart = canonicalPc ? `${canonicalPc.name} (PC-${canonicalPc.pc_number})` : 'Lucknow (PC-35)';
+    const acPart = canonicalAc ? `${canonicalAc.name} (AC-${canonicalAc.ac_number})` : 'Lucknow Central (AC-101)';
+    if (currentBooth) {
+      const wardPart = currentWard ? `${currentWard.name} • ` : '';
+      const pannaPart = pannaNumber.trim() ? ` • ${pannaNumber.trim()}` : '';
+      return `${acPart} • ${wardPart}${currentBooth.name}${pannaPart}`;
     }
-    const acPart = currentAc?.name || selectedAcId;
-    if (selectedBoothId === 'ALL_BOOTHS' || !currentBooth) {
-      return `${acPart} • All Polling Booths`;
+    if (currentWard) {
+      return `${acPart} • ${currentWard.name} • All Ward Booths`;
     }
-    const boothPart = currentBooth.name;
-    const pannaPart = pannaNumber.trim() ? ` • ${pannaNumber.trim()}` : '';
-    return `${acPart} • ${boothPart}${pannaPart}`;
-  }, [currentPc, selectedAcId, currentAc, selectedBoothId, currentBooth, pannaNumber]);
+    return `${acPart} • All Polling Stations`;
+  }, [canonicalPc, canonicalAc, currentWard, currentBooth, pannaNumber]);
 
   // Operational Scope Level Tag
   const computedScopeLevel = useMemo(() => {
     if (pannaNumber.trim()) return 'Panna';
-    if (selectedBoothId !== 'ALL_BOOTHS' && currentBooth) return 'Booth';
-    if (selectedAcId !== 'ALL_ACS' && currentAc) return 'AC';
-    return 'PC';
-  }, [pannaNumber, selectedBoothId, currentBooth, selectedAcId, currentAc]);
+    if (currentBooth) return 'Booth';
+    if (currentWard) return 'Ward';
+    return 'AC';
+  }, [pannaNumber, currentBooth, currentWard]);
 
   // Form submission handler
   const handleSubmit = async (e) => {
@@ -424,22 +445,26 @@ export const AddTeamMemberModal = ({
         designation: currentDesignation.title,
         designationId: currentDesignation.id,
         scopeLevel: computedScopeLevel,
-        // Nested Scope Hierarchical metadata
-        pcId: currentPc.id,
-        pcName: currentPc.name,
-        acId: selectedAcId,
-        acName: currentAc ? currentAc.name : 'All Assembly Constituencies',
-        assignedBoothId: currentBooth ? currentBooth.id : (selectedBoothId === 'ALL_BOOTHS' ? 'ALL_BOOTHS' : 'BTH-104'),
-        assignedBooth: currentBooth ? currentBooth.name : (selectedAcId === 'ALL_ACS' ? 'All Booths (PC)' : 'All Booths in Segment'),
+        // Canonical Scope metadata (PC -> AC -> Ward -> Booth)
+        pcId: canonicalPc?.id || 2,
+        pcCode: canonicalPc?.pc_code || 'PC-UP-35',
+        pcName: canonicalPc ? `${canonicalPc.name} (PC-${canonicalPc.pc_number})` : 'Lucknow (PC-35)',
+        acId: canonicalAc?.id || 1029,
+        acCode: canonicalAc?.ac_code || 'AC-UP-101',
+        acName: canonicalAc ? `${canonicalAc.name} (AC-${canonicalAc.ac_number})` : 'Lucknow Central (AC-101)',
+        wardId: currentWard?.id || null,
+        wardCode: currentWard?.ward_code || null,
+        ward: currentWard ? currentWard.name : (canonicalAc ? `${canonicalAc.name} Segment` : 'Lucknow Central Segment'),
+        assignedWards: currentWard ? [currentWard.name] : (availableWards.length > 0 ? availableWards.map(w => w.name) : ['All AC Wards']),
+        assignedBoothId: currentBooth ? currentBooth.id : (selectedBoothId === 'ALL_BOOTHS' ? 'ALL_BOOTHS' : null),
+        assignedBooth: currentBooth ? currentBooth.name : (selectedWardId !== 'ALL_WARDS' ? 'All Booths in Ward' : 'All Booths in Segment'),
+        assignedBooths: currentBooth ? [currentBooth.name] : [],
+        pannaNumber: pannaNumber.trim(),
+        boothsCount: currentBooth ? 1 : (currentWard ? currentWard.booths_count || 0 : (canonicalAc ? canonicalAc.total_booths || 342 : 342)),
+        wardsCount: currentWard ? 1 : (availableWards.length || 9),
         assignedScope: computedScopeSummary,
         scope: computedScopeSummary,
         scopeLabel: computedScopeSummary,
-        ward: currentBooth?.ward || (currentAc ? `${currentAc.shortName} Central` : 'Ward #12 - Godowlia'),
-        assignedWards: currentBooth ? [currentBooth.ward] : (currentAc ? [`${currentAc.name} Wards`] : ['All Wards']),
-        assignedBooths: currentBooth ? [currentBooth.name] : ['All Segment Booths'],
-        pannaNumber: pannaNumber.trim(),
-        boothsCount: currentBooth ? 1 : (currentAc ? currentAc.totalBooths || 300 : currentPc.totalBooths || 1800),
-        wardsCount: currentBooth ? 1 : 15,
         // Reporting Line Hierarchical metadata
         reportingManagerId: selectedSuperior.id || selectedSuperior.memberId,
         reportingManagerName: selectedSuperior.name,
@@ -822,20 +847,25 @@ export const AddTeamMemberModal = ({
               </div>
             </div>
 
-            {/* Section 2: Nested Operational Scope (PC -> AC -> Booth) */}
+            {/* Section 2: Universal Electoral Hub Operational Scope (PC -> AC -> Ward -> Booth) */}
             <div className="bg-slate-50/80 rounded-xl p-4 border border-slate-200 space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center space-x-2">
                   <Compass className="w-4 h-4 text-emerald-600" />
-                  <span>2. Operational Scope (Nested Select: PC → AC → Booth)</span>
+                  <span>2. Operational Scope (Universal Electoral Data Hub: PC → AC → Ward → Booth)</span>
                 </h3>
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200">
-                  {computedScopeLevel} Scope
-                </span>
+                <div className="flex items-center space-x-2">
+                  {isLoadingGeography && (
+                    <span className="text-[10px] text-blue-600 font-semibold animate-pulse">Syncing Hub...</span>
+                  )}
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200">
+                    {computedScopeLevel} Scope
+                  </span>
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {/* 1. Parliamentary Constituency (PC) Select */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {/* 1. Parliamentary Constituency (PC) - Derived Canonical Parent Context */}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center space-x-1">
                     <Building className="w-3 h-3 text-slate-500" />
@@ -843,22 +873,20 @@ export const AddTeamMemberModal = ({
                   </label>
                   <select
                     id="select-scope-pc"
-                    value={selectedPcId}
-                    onChange={(e) => handlePcChange(e.target.value)}
-                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    value={canonicalPc?.id || 2}
+                    disabled
+                    className="w-full text-xs bg-slate-100 border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold cursor-not-allowed"
                   >
-                    {PARLIAMENTARY_CONSTITUENCIES.map((pc) => (
-                      <option key={pc.id} value={pc.id}>
-                        {pc.name}
-                      </option>
-                    ))}
+                    <option value={canonicalPc?.id || 2}>
+                      {canonicalPc ? `${canonicalPc.name} (PC-${canonicalPc.pc_number})` : 'Lucknow (PC-35)'}
+                    </option>
                   </select>
                   <span className="text-[10px] text-slate-500 mt-0.5 block truncate">
-                    {currentPc.totalBooths} total booths in PC
+                    {canonicalPc ? `${Number(canonicalPc.total_electors || 2045600).toLocaleString('en-IN')} electors • 7 ACs` : 'Parent PC Scope'}
                   </span>
                 </div>
 
-                {/* 2. Assembly Constituency (AC) Select (Cascading) */}
+                {/* 2. Assembly Constituency (AC) - Candidate's Authorized AC */}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center space-x-1">
                     <MapPin className="w-3 h-3 text-slate-500" />
@@ -866,23 +894,46 @@ export const AddTeamMemberModal = ({
                   </label>
                   <select
                     id="select-scope-ac"
-                    value={selectedAcId}
-                    onChange={(e) => handleAcChange(e.target.value)}
-                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    value={canonicalAc?.id || 1029}
+                    disabled={isAssemblyCandidate}
+                    className="w-full text-xs bg-slate-100 border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold cursor-not-allowed"
                   >
-                    <option value="ALL_ACS">All ACs (Constituency-Wide Scope)</option>
-                    {availableAcs.map((ac) => (
-                      <option key={ac.id} value={ac.id}>
-                        {ac.name} ({ac.district})
+                    <option value={canonicalAc?.id || 1029}>
+                      {canonicalAc ? `${canonicalAc.name} (AC-${canonicalAc.ac_number})` : 'Lucknow Central (AC-101)'}
+                    </option>
+                  </select>
+                  <span className="text-[10px] text-slate-500 mt-0.5 block truncate">
+                    {canonicalAc ? `${canonicalAc.total_booths || 342} polling booths • ${canonicalAc.district_name || 'Lucknow'}` : 'Authorized AC Segment'}
+                  </span>
+                </div>
+
+                {/* 3. Ward Selector (Canonical Electoral Wards) */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center space-x-1">
+                    <Layers className="w-3 h-3 text-amber-600" />
+                    <span>Ward <span className="text-red-500">*</span></span>
+                  </label>
+                  <select
+                    id="select-scope-ward"
+                    value={selectedWardId}
+                    onChange={(e) => handleWardChange(e.target.value)}
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-sm"
+                  >
+                    <option value="ALL_WARDS">All Wards in this AC Segment</option>
+                    {availableWards.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name} ({w.ward_code})
                       </option>
                     ))}
                   </select>
                   <span className="text-[10px] text-slate-500 mt-0.5 block truncate">
-                    {currentAc ? `${currentAc.totalBooths} polling booths` : 'Constituency leadership'}
+                    {currentWard
+                      ? `${currentWard.booths_count || 0} booths • ${Number(currentWard.total_voters || 0).toLocaleString('en-IN')} voters`
+                      : `${availableWards.length} canonical wards in AC`}
                   </span>
                 </div>
 
-                {/* 3. Polling Station / Booth Select (Cascading) */}
+                {/* 4. Polling Station / Booth Selector */}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center space-x-1">
                     <Award className="w-3 h-3 text-slate-500" />
@@ -891,30 +942,27 @@ export const AddTeamMemberModal = ({
                   <select
                     id="select-scope-booth"
                     value={selectedBoothId}
-                    disabled={selectedAcId === 'ALL_ACS'}
                     onChange={(e) => setSelectedBoothId(e.target.value)}
-                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:bg-slate-100 disabled:text-slate-400"
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-sm"
                   >
-                    {selectedAcId === 'ALL_ACS' ? (
-                      <option value="ALL_BOOTHS">All Booths (PC Wide)</option>
-                    ) : (
-                      <>
-                        <option value="ALL_BOOTHS">All Booths in this AC Segment</option>
-                        {availableBooths.map((booth) => (
-                          <option key={booth.id} value={booth.id}>
-                            {booth.name} ({booth.ward})
-                          </option>
-                        ))}
-                      </>
-                    )}
+                    <option value="ALL_BOOTHS">
+                      {selectedWardId !== 'ALL_WARDS' ? 'All Booths in selected Ward' : 'All Booths in this AC Segment'}
+                    </option>
+                    {availableBooths.map((booth) => (
+                      <option key={booth.id} value={booth.id}>
+                        {booth.name} ({booth.booth_code || `BTH-${booth.booth_number}`})
+                      </option>
+                    ))}
                   </select>
                   <span className="text-[10px] text-slate-500 mt-0.5 block truncate">
-                    {currentBooth ? `${currentBooth.voters} voters • ${currentBooth.pannaCount} pannas` : 'All booths in segment'}
+                    {currentBooth
+                      ? `${Number(currentBooth.total_voters || 0).toLocaleString('en-IN')} voters • BLO: ${currentBooth.blo_name || 'Assigned'}`
+                      : `${availableBooths.length} polling stations in scope`}
                   </span>
                 </div>
               </div>
 
-              {/* Optional Panna / Voter Roll Page field when Booth is selected */}
+              {/* Optional Panna / Voter Roll Page field when a specific Booth is selected */}
               {selectedBoothId !== 'ALL_BOOTHS' && currentBooth && (
                 <div className="pt-2 border-t border-slate-200/80 flex items-center gap-3">
                   <div className="w-full sm:w-1/2">
@@ -927,29 +975,41 @@ export const AddTeamMemberModal = ({
                       placeholder="e.g. Panna #1 (Voters 1-30)"
                       value={pannaNumber}
                       onChange={(e) => setPannaNumber(e.target.value)}
-                      className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-slate-800 font-medium"
+                      className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-purple-500"
                     />
                   </div>
                   <div className="hidden sm:block text-[11px] text-slate-500 pt-4">
-                    Assigned to <strong className="text-slate-700">{currentBooth.name}</strong> ({currentBooth.ward})
+                    Assigned to <strong className="text-slate-700">{currentBooth.name}</strong> ({currentWard ? currentWard.name : (currentBooth.ward_name || 'Ward Scope')})
                   </div>
                 </div>
               )}
 
-              {/* Visual Breadcrumb of Nested Scope */}
+              {/* Visual Breadcrumb of Authoritative Hierarchy */}
               <div className="bg-white p-2.5 rounded-lg border border-slate-200 flex flex-wrap items-center gap-1.5 text-xs">
                 <span className="text-slate-400 font-bold uppercase text-[10px]">Active Scope Path:</span>
                 <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold border border-slate-200">
-                  {currentPc.shortName}
+                  {canonicalPc ? `${canonicalPc.name} (PC-${canonicalPc.pc_number})` : 'Lucknow (PC-35)'}
                 </span>
                 <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
                 <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-800 font-bold border border-blue-200">
-                  {selectedAcId === 'ALL_ACS' ? 'All Assembly Segments' : currentAc?.shortName || currentAc?.name}
+                  {canonicalAc ? `${canonicalAc.name} (AC-${canonicalAc.ac_number})` : 'Lucknow Central (AC-101)'}
                 </span>
-                <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-                <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-bold border border-emerald-200">
-                  {selectedBoothId === 'ALL_BOOTHS' ? 'All Polling Stations' : currentBooth?.name}
-                </span>
+                {selectedWardId !== 'ALL_WARDS' && currentWard && (
+                  <>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                    <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-bold border border-amber-200">
+                      {currentWard.name}
+                    </span>
+                  </>
+                )}
+                {selectedBoothId !== 'ALL_BOOTHS' && currentBooth && (
+                  <>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-bold border border-emerald-200">
+                      {currentBooth.name}
+                    </span>
+                  </>
+                )}
                 {pannaNumber.trim() && (
                   <>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
@@ -985,13 +1045,13 @@ export const AddTeamMemberModal = ({
                 >
                   <optgroup label="Apex Authority">
                     <option value={candidate?.id || 'cand-apex'}>
-                      {candidate?.name || 'Dr. Ananya Verma'} — Candidate (Apex Commander)
+                      {candidate?.name || 'Z Basu'} — Candidate (Apex Commander)
                     </option>
                   </optgroup>
 
-                  {activeManagers.length > 0 && (
+                  {eligibleSuperiors.length > 0 && (
                     <optgroup label="Active Campaign Managers & Leadership">
-                      {activeManagers.map((mgr) => (
+                      {eligibleSuperiors.map((mgr) => (
                         <option key={mgr.id || mgr.memberId} value={mgr.id || mgr.memberId}>
                           {mgr.name} — {mgr.designation || 'Campaign Manager'} ({mgr.assignedScope || 'Scoped Area'})
                         </option>

@@ -31,7 +31,6 @@ import {
 import {
   EXPANDED_DESIGNATION_MASTER,
   FIELD_SCOPE_LEVELS,
-  PARLIAMENTARY_CONSTITUENCIES,
   getDesignationDetails
 } from '../../data/teamHierarchyMaster.js';
 import {
@@ -69,44 +68,22 @@ export const TeamMemberManagementPanel = ({
 
   // Default Constituency Context dynamically derived from logged-in candidate profile
   const defaultPc = useMemo(() => {
-    const candidatePcTerm = (
-      candidate?.parliamentaryConstituency ||
-      candidate?.pcName ||
-      candidate?.constituencyName ||
-      candidate?.constituency ||
-      constituencyName ||
-      ''
-    ).trim();
-
-    if (candidatePcTerm) {
-      const matchedPc = PARLIAMENTARY_CONSTITUENCIES.find(
-        (p) =>
-          p.name.toLowerCase().includes(candidatePcTerm.toLowerCase()) ||
-          p.shortName.toLowerCase().includes(candidatePcTerm.toLowerCase()) ||
-          candidatePcTerm.toLowerCase().includes(p.name.toLowerCase()) ||
-          candidatePcTerm.toLowerCase().includes(p.shortName.toLowerCase())
-      );
-      if (matchedPc) return matchedPc;
-    }
-
-    // Never default to Varanasi if candidate belongs to a different constituency.
-    // Construct dynamic scope object directly from logged-in candidate's PostgreSQL profile.
-    const pcTitle = candidate?.parliamentaryConstituency || candidate?.pcName || candidate?.constituencyName || candidate?.constituency || 'Candidate Scope';
-    const acTitle = candidate?.assemblyConstituency || candidate?.acName || `${pcTitle} Segment`;
+    const pcTitle = candidate?.parliamentaryConstituency || candidate?.pcName || candidate?.constituencyName || candidate?.constituency || constituencyName || 'Lucknow Lok Sabha (PC-35)';
+    const acTitle = candidate?.assemblyConstituency || candidate?.constituencyName || candidate?.acName || 'Lucknow Central (AC-101)';
 
     return {
       id: `pc-${candidate?.id || 'dynamic-scope'}`,
       name: pcTitle,
       shortName: pcTitle,
-      code: candidate?.pcNumber ? `PC-${candidate.pcNumber}` : 'PC-HQ',
+      code: candidate?.pcNumber ? `PC-${candidate.pcNumber}` : 'PC-35',
       acs: [
         {
           id: `ac-${candidate?.id || 'dynamic-ac'}`,
           name: acTitle,
           shortName: acTitle,
-          code: candidate?.acNumber ? `AC-${candidate.acNumber}` : 'AC-HQ',
-          wardsCount: 25,
-          boothsCount: 240
+          code: candidate?.acNumber ? `AC-${candidate.acNumber}` : 'AC-UP-174',
+          wardsCount: 9,
+          boothsCount: 360
         }
       ]
     };
@@ -128,15 +105,39 @@ export const TeamMemberManagementPanel = ({
   const [addPassword, setAddPassword] = useState(`Camp@${Math.floor(1000 + Math.random() * 9000)}`);
   const [addDesignationId, setAddDesignationId] = useState('field_volunteer');
   const [addScopeLevel, setAddScopeLevel] = useState('Ward');
-  const [addPcId, setAddPcId] = useState(defaultPc?.id || 'PC-01');
-  const [addAcId, setAddAcId] = useState(defaultPc?.acs?.[0]?.id || 'AC-01');
-  const [addWard, setAddWard] = useState('Ward 12 - Dashashwamedh');
-  const [addBoothId, setAddBoothId] = useState('BTH-01');
+  const effectiveAcId = candidate?.acId || candidate?.ac_id || 1029;
+  const [electoralWards, setElectoralWards] = useState([]);
+  const [electoralBooths, setElectoralBooths] = useState([]);
+  const [addPcId, setAddPcId] = useState(defaultPc?.id || 'PC-UP-35');
+  const [addAcId, setAddAcId] = useState(defaultPc?.acs?.[0]?.id || 'AC-UP-101');
+  const [addWard, setAddWard] = useState('');
+  const [addBoothId, setAddBoothId] = useState('');
   const [addPanna, setAddPanna] = useState('');
   const [addManagerId, setAddManagerId] = useState(candidateId || 'cand-apex');
   const [addPermissions, setAddPermissions] = useState(['view_team', 'assign_tasks', 'voter_slips']);
   const [isSubmittingAdd, setIsSubmittingAdd] = useState(false);
   const [addFormErrors, setAddFormErrors] = useState({});
+
+  useEffect(() => {
+    let isMounted = true;
+    Promise.all([
+      fetch(`/api/electoral/wards?acId=${effectiveAcId}`).then(r => r.ok ? r.json() : []),
+      fetch(`/api/electoral/booths?acId=${effectiveAcId}`).then(r => r.ok ? r.json() : [])
+    ]).then(([wards, booths]) => {
+      if (!isMounted) return;
+      const wList = Array.isArray(wards) ? wards : (wards?.data || []);
+      const bList = Array.isArray(booths) ? booths : (booths?.data || []);
+      setElectoralWards(wList);
+      setElectoralBooths(bList);
+      if (wList.length > 0 && !addWard) {
+        setAddWard(wList[0].name);
+      }
+      if (bList.length > 0 && !addBoothId) {
+        setAddBoothId(bList[0].booth_code || `BTH-${bList[0].booth_number || bList[0].id}`);
+      }
+    }).catch(err => console.error('Failed to load electoral units for management panel:', err));
+    return () => { isMounted = false; };
+  }, [effectiveAcId]);
 
   // Dynamic Designation Details for Add
   const currentAddDesignation = useMemo(() => {
@@ -145,8 +146,8 @@ export const TeamMemberManagementPanel = ({
 
   // Selected PC / AC object for Add
   const currentAddPc = useMemo(() => {
-    return PARLIAMENTARY_CONSTITUENCIES.find(p => p.id === addPcId) || defaultPc;
-  }, [addPcId, defaultPc]);
+    return defaultPc;
+  }, [defaultPc]);
 
   const currentAddAc = useMemo(() => {
     return currentAddPc?.acs?.find(a => a.id === addAcId) || currentAddPc?.acs?.[0];
@@ -734,13 +735,18 @@ export const TeamMemberManagementPanel = ({
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 Ward / Mandal / Sector
               </label>
-              <input
-                type="text"
+              <select
                 value={addWard}
                 onChange={(e) => setAddWard(e.target.value)}
-                placeholder="e.g. Ward 12 - Dashashwamedh"
-                className="w-full px-3 py-2 bg-white rounded-xl border border-slate-300 text-xs font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-              />
+                className="w-full px-3 py-2 bg-white rounded-xl border border-slate-300 text-xs font-medium text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-none cursor-pointer"
+              >
+                {electoralWards.map(w => (
+                  <option key={w.id || w.name} value={w.name}>{w.name}</option>
+                ))}
+                {electoralWards.length === 0 && (
+                  <option value="">No wards available</option>
+                )}
+              </select>
             </div>
 
             {/* Booth & Panna inputs */}
@@ -748,13 +754,22 @@ export const TeamMemberManagementPanel = ({
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 Assigned Booth Number
               </label>
-              <input
-                type="text"
+              <select
                 value={addBoothId}
                 onChange={(e) => setAddBoothId(e.target.value)}
-                placeholder="e.g. BTH-104 (Primary School)"
-                className="w-full px-3 py-2 bg-white rounded-xl border border-slate-300 text-xs font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-              />
+                className="w-full px-3 py-2 bg-white rounded-xl border border-slate-300 text-xs font-medium text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-none cursor-pointer"
+              >
+                {electoralBooths.map(b => {
+                  const code = b.booth_code || `BTH-${b.booth_number || b.id}`;
+                  const name = b.name || `Booth #${b.booth_number}`;
+                  return (
+                    <option key={b.id || code} value={code}>{name}</option>
+                  );
+                })}
+                {electoralBooths.length === 0 && (
+                  <option value="">No booths available</option>
+                )}
+              </select>
             </div>
 
             <div>

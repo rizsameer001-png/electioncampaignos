@@ -95,11 +95,57 @@ export const fetchCandidateTeamFromAPI = async (candidateId) => {
     if (res.ok) {
       const json = await res.json();
       if (json.success && json.data) {
-        const teamMembers = json.data.all || [];
+        const rawMembers = json.data.all || [];
+        const teamMembers = rawMembers.map(m => {
+          const repId = m.reportingManagerId || m.reporting_manager_id || m.assignedManagerId || m.assigned_manager_id || m.manager_id || '';
+          const repName = m.reportingManagerName || m.reporting_manager_name || m.assignedManagerName || m.assigned_manager_name || '';
+          return {
+            ...m,
+            reportingManagerId: repId,
+            reporting_manager_id: repId,
+            assignedManagerId: repId,
+            assigned_manager_id: repId,
+            reportingManagerName: repName,
+            reporting_manager_name: repName,
+            assignedManagerName: repName,
+            assigned_manager_name: repName
+          };
+        });
         teamCache.set(candidateId, teamMembers);
         
-        const managers = json.data.managers || [];
-        const volunteers = json.data.volunteers || [];
+        const rawManagers = json.data.managers || [];
+        const managers = rawManagers.map(m => {
+          const repId = m.reportingManagerId || m.reporting_manager_id || m.assignedManagerId || m.assigned_manager_id || m.manager_id || '';
+          const repName = m.reportingManagerName || m.reporting_manager_name || m.assignedManagerName || m.assigned_manager_name || '';
+          return {
+            ...m,
+            reportingManagerId: repId,
+            reporting_manager_id: repId,
+            assignedManagerId: repId,
+            assigned_manager_id: repId,
+            reportingManagerName: repName,
+            reporting_manager_name: repName,
+            assignedManagerName: repName,
+            assigned_manager_name: repName
+          };
+        });
+
+        const rawVolunteers = json.data.volunteers || [];
+        const volunteers = rawVolunteers.map(v => {
+          const repId = v.reportingManagerId || v.reporting_manager_id || v.assignedManagerId || v.assigned_manager_id || v.manager_id || '';
+          const repName = v.reportingManagerName || v.reporting_manager_name || v.assignedManagerName || v.assigned_manager_name || '';
+          return {
+            ...v,
+            reportingManagerId: repId,
+            reporting_manager_id: repId,
+            assignedManagerId: repId,
+            assigned_manager_id: repId,
+            reportingManagerName: repName,
+            reporting_manager_name: repName,
+            assignedManagerName: repName,
+            assigned_manager_name: repName
+          };
+        });
         
         return {
           all: teamMembers,
