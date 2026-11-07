@@ -69,8 +69,14 @@ export const CampaignAdminRoot = ({ onNavigateGlobal }) => {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const res = await getCampaignAdminDataApi(targetCandId || undefined);
-      if (res && res.success && res.data) {
+      // For ordinary candidates, strictly rely on backend session scope (pass undefined);
+      // for superadmin, allow passing target candidate scope
+      const candScope = isSuper ? (targetCandId || undefined) : undefined;
+      const res = await getCampaignAdminDataApi(candScope);
+      if (res && res.code === 'CAMPAIGN_MISSING') {
+        setCampaignData(null);
+        setLoadError('CAMPAIGN_MISSING');
+      } else if (res && res.success && res.data) {
         setCampaignData(res.data);
         setAvailableCandidates(res.availableCandidates || []);
         if (res.data.candidate?.id) {
@@ -81,15 +87,20 @@ export const CampaignAdminRoot = ({ onNavigateGlobal }) => {
       }
     } catch (err) {
       console.error('[CampaignAdminRoot] Error loading authoritative data:', err);
-      setLoadError(err.message || 'Error loading campaign admin data');
+      if (err.status === 409 || err.code === 'CAMPAIGN_MISSING' || (err.message && err.message.includes('CAMPAIGN_MISSING'))) {
+        setCampaignData(null);
+        setLoadError('CAMPAIGN_MISSING');
+      } else {
+        setLoadError(err.message || 'Error loading campaign admin data');
+      }
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    loadDashboardData(authorizedCandidateId);
-  }, [authorizedCandidateId]);
+    loadDashboardData(isSuper ? authorizedCandidateId : undefined);
+  }, [authorizedCandidateId, isSuper]);
 
   // Synchronize when campaign candidate changes (SuperAdmin only)
   const handleSelectCandidate = (candidateId) => {
@@ -141,6 +152,27 @@ export const CampaignAdminRoot = ({ onNavigateGlobal }) => {
         <div className="w-12 h-12 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto" />
         <h3 className="font-bold text-slate-900 text-lg">Loading Authoritative Campaign Operations...</h3>
         <p className="text-slate-500 text-xs">Querying PostgreSQL scoped campaign, candidate & constituency records</p>
+      </div>
+    );
+  }
+
+  if (loadError === 'CAMPAIGN_MISSING' || (loadError && String(loadError).includes('CAMPAIGN_MISSING'))) {
+    return (
+      <div className="p-8 max-w-2xl mx-auto my-12 bg-amber-50 border border-amber-200 rounded-2xl text-center shadow-sm">
+        <div className="w-16 h-16 bg-amber-100 text-amber-600 rounded-full flex items-center justify-center mx-auto mb-4">
+          <AlertTriangle className="w-8 h-8" />
+        </div>
+        <h2 className="text-xl font-bold text-amber-900 mb-2 tracking-wide uppercase">MISSING CAMPAIGN</h2>
+        <p className="text-amber-800 text-sm max-w-md mx-auto mb-4 leading-relaxed font-medium">
+          No campaign is assigned to this candidate. Please contact your administrator to verify campaign assignment.
+        </p>
+        <button
+          onClick={() => loadDashboardData(authorizedCandidateId)}
+          className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl transition-colors cursor-pointer shadow-xs inline-flex items-center gap-2"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          Retry Verification
+        </button>
       </div>
     );
   }
@@ -367,11 +399,11 @@ export const CampaignAdminRoot = ({ onNavigateGlobal }) => {
         )}
 
         {activeTab === 'team' && (
-          <CampaignAdminTeamView campaign={campaignData} />
+          <CampaignAdminTeamView campaign={campaignData} onNavigateGlobal={onNavigateGlobal} />
         )}
 
         {activeTab === 'booths' && (
-          <CampaignAdminBoothsView campaign={campaignData} />
+          <CampaignAdminBoothsView campaign={campaignData} onNavigateGlobal={onNavigateGlobal} />
         )}
 
         {activeTab === 'tasks' && (

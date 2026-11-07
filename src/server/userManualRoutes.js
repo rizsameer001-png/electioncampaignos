@@ -1142,6 +1142,253 @@ export const CANONICAL_MANUAL_SECTIONS = [
     ]
   },
   {
+    id: 'candidate-campaign-team-management',
+    slug: 'candidate-campaign-team-management-guide',
+    category: 'Candidate Campaign Operations',
+    title: 'Candidate Dashboard — My Campaign Team Command Center, Roster & Hierarchy',
+    short_description: 'Authoritative operational user manual for Candidate Dashboard → Campaign Team → My Campaign Team Command Center. Covers complete workforce governance, direct member addition, official invitations, 24-designation master across 4 Tiers, 10-level geographic scope master, 3 core concepts distinction, CSV/XLSX import/export, reporting hierarchy, and assignment audit logging.',
+    roles: ['candidate', 'super_admin', 'admin', 'campaign_manager'],
+    order_index: 14,
+    is_published: true,
+    image_url: 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=1200&q=80',
+    related_modules: [
+      { id: 'campaign-managers', label: 'My Campaign Team' },
+      { id: 'volunteers', label: 'Volunteer Directory' },
+      { id: 'volunteer-tasks', label: 'Task Assignments Board' },
+      { id: 'constituency-intel', label: 'Booth Map & GIS' }
+    ],
+    tips: [
+      'Understand the 4 distinct administrative attributes: Personnel Identity, System Access Role, Operational Designation, and Authorized Geographic Scope.',
+      'Always verify email and phone uniqueness before adding or inviting new cadres to prevent duplicate campaign accounts.',
+      'Use the XLSX / CSV Bulk Import template for onboarding multi-booth canvassing teams efficiently across municipal wards.'
+    ],
+    important_notes: [
+      'SOLE CANDIDATE AUTHORITY: All campaign manager and volunteer assignments for candidate Z Basu (Lucknow Central AC-101 / PC-35) are governed exclusively by authorized command.',
+      'POSTGRESQL SINGLE SOURCE OF TRUTH: All roster updates, reporting manager links, and territory allocations persist directly in PostgreSQL tables (scoped_team_members, campaign_managers, volunteers, security_audit_logs).'
+    ],
+    warnings: [
+      'CROSS-CONSTITUENCY GEOGRAPHY VIOLATION: Assigning wards or booths outside candidate Z Basu\'s authorized Lucknow Central (AC-101) territory (e.g. Varanasi wards) will be rejected by backend validation with HTTP 400 Bad Request.',
+      'DESIGNATION IS NOT PERMISSION: Granting a senior designation title (e.g. Senior Campaign Strategist) does NOT automatically grant administrative financial or profile editing privileges unless explicitly assigned by SuperAdmin.'
+    ],
+    steps: [
+      {
+        stepNumber: 1,
+        title: 'Topic 1 — Campaign Team Command Center Overview',
+        action: 'Navigate to Candidate Dashboard → Campaign Team → My Campaign Team Command Center.',
+        detail: 'Comprehensive overview of the candidate\'s primary command interface for building, managing, supervising, and auditing the campaign workforce.',
+        subSteps: [
+          '1. Menu Name & Navigation Path: Campaign Team Command Center (`campaign-managers`) | Candidate Dashboard → Campaign Team → My Campaign Team Command Center.',
+          '2. Purpose: Command interface for Candidate Z Basu (Lucknow Central AC-101) to exercise sole assignment authority over campaign managers, coordinators, booth captains, and field volunteers.',
+          '3. Dashboard Indicators: Displays live dynamic counters: (a) PostgreSQL Cadre Registry Active, (b) Campaign Managers, (c) Field Volunteers, (d) Pending Invites & Approvals, (e) Audit Logged Assignment Actions.',
+          '4. Team Role Distribution Widget: Provides visual breakdown charts: By Role, By Status, Role Proportions, Active Volunteers, Administrative Staff, Candidates & Leaders, and Active Capacity.',
+          '5. Dashboard Controls: Features real-time search bar (by Name, Phone, Email, Designation, Scope), All Field Scopes dropdown filter, All Statuses dropdown filter, and rows-per-page selector (10 / 25 / 50 / 100 rows per page).'
+        ]
+      },
+      {
+        stepNumber: 2,
+        title: 'Topic 2 — Campaign Team Organizational Structure',
+        action: 'Inspect the 13-Level Campaign Organizational Hierarchy.',
+        detail: 'Defines the full political and grassroots organizational chain of command.',
+        subSteps: [
+          '1. Hierarchy Pyramid: Candidate / Campaign Owner (Apex) → Campaign Manager → Central Campaign Incharge → Ground Operations Manager → Constituency Coordinator → Zone Coordinator → Ward Coordinator → Mandal Coordinator → Sector Coordinator → Booth Captain / Pramukh → Specialized Wing Coordinators → Field Volunteers → Panna Pramukh / Karyakarta.',
+          '2. Command Delegation: Candidates possess sole authority to appoint Campaign Managers and Coordinators; Campaign Managers supervise assigned Ward and Booth Coordinators; Booth Captains direct Panna Pramukhs and Ground Canvassers.',
+          '3. Constituency Scope Boundaries: Reporting relationships and delegable authority are bounded by Candidate Z Basu\'s authorized Lucknow Central (AC-101 / PC-35) electoral perimeter.'
+        ]
+      },
+      {
+        stepNumber: 3,
+        title: 'Topic 3 — Campaign Team Roster Management',
+        action: 'Operate the Centralized Campaign Roster Table.',
+        detail: 'Detailed operational procedures for filtering, searching, viewing, and managing personnel records.',
+        subSteps: [
+          '1. Roster Table Columns: Manager Name & Avatar, Email & Phone, Status (Active, Inactive, On-Leave, Suspended, Invited), Designation & Role, Scope Level & Territory, Subordinates (Cadres count), Assigned Date, Actions.',
+          '2. Search & Filter: Filter by keyword string, All Field Scopes dropdown (PC, AC, Zone, Ward, Booth), or Status dropdown (Active, Invited, Suspended).',
+          '3. Row Operations: Click "Eye" icon to view personnel details, "Edit" icon to modify operational scope, "Reassign" icon to update reporting superior, or "Status" dropdown to suspend/activate.'
+        ]
+      },
+      {
+        stepNumber: 4,
+        title: 'Topic 4 — Add Team Member Directly',
+        action: 'Click "+ Add Team Member Directly" to onboard personnel instantly.',
+        detail: 'Step-by-step procedure for instant active personnel onboarding.',
+        subSteps: [
+          '1. Open Modal: Click "+ Add Team Member Directly" in the Command Center header.',
+          '2. Complete Personal Info: Enter Full Name, Email Address, Mobile Phone Number, and Temporary Password (auto-generated Camp@XXXX).',
+          '3. Uniqueness Check: System performs real-time backend check (`POST /api/volunteers/check-uniqueness`) to prevent duplicate email or phone registrations across campaigns.',
+          '4. Select Designation & Role: Choose from the 24 Designation Master entries. System automatically maps default access role (`campaign_manager`, `coordinator`, `booth_incharge`, `volunteer`).',
+          '5. Assign Geographic Scope: Select hierarchy path (PC: Lucknow PC-35 → AC: Lucknow Central AC-101 → Ward: Ward 1 to 9 → Booth: Booth #1 to #342 → Panna Number).',
+          '6. Select Reporting Manager: Select direct superior from active leadership dropdown (Defaults to Candidate Z Basu or assigned Campaign Manager).',
+          '7. Save & Persist: Click "+ Add & Activate Member Directly" to insert record into PostgreSQL `scoped_team_members` table with status `Active`.'
+        ]
+      },
+      {
+        stepNumber: 5,
+        title: 'Topic 5 — Import / Export (CSV/XLSX)',
+        action: 'Operate Bulk Data Ingestion and Roster Export.',
+        detail: 'Complete mechanics for XLSX/CSV export and batch roster import.',
+        subSteps: [
+          '1. Roster Export: Click "Export Roster (XLSX / CSV)". System generates timestamped Excel spreadsheet containing filtered roster records with digital security watermarking.',
+          '2. Template Download: Click "Import / Export (CSV/XLSX) → Download Official Sample Template" to obtain pre-formatted template with canonical column headers.',
+          '3. Required Import Headers: Full Name, Email, Temp Password, Mobile Phone, Role, Constituency, Ward / Region, Assigned Booth, Designation, Reporting Manager ID/Email.',
+          '4. Batch Validation: Upload populated file. Ingestion engine validates candidate constituency scope (Lucknow Central AC-101), checks duplicate emails/phones, and displays validation summary (Accepted vs Rejected rows).',
+          '5. Execution: Click "Execute Bulk Import" to commit valid rows transactionally into PostgreSQL `scoped_team_members` table.'
+        ]
+      },
+      {
+        stepNumber: 6,
+        title: 'Topic 6 — Campaign Manager Management',
+        action: 'Appoint and Supervise Campaign Managers (+ Manager Workflow).',
+        detail: 'Procedure for appointing executive leads and assigning scoped managerial authority.',
+        subSteps: [
+          '1. Click "+ Manager": Select "+ Manager" button to open executive appointment drawer.',
+          '2. Select Designation: Choose Tier 1 Executive title (Campaign Manager, Central Campaign Incharge, Ground Operations Manager, Senior Campaign Strategist).',
+          '3. Assign Territory: Assign PC, AC, or Zonal operational scope details and booth/ward counts.',
+          '4. Scope Modification: To update existing manager scope, click "Edit Scope" on manager row to open `EditMemberScopeModal.jsx`.'
+        ]
+      },
+      {
+        stepNumber: 7,
+        title: 'Topic 7 — Official Invitations',
+        action: 'Dispatch Official Campaign Joining Invitations.',
+        detail: 'Procedure for invitation token generation, link sharing, and verification.',
+        subSteps: [
+          '1. Select Invite Mode: In Add Team Member modal, select "Send Official Invitation".',
+          '2. Generate Token: Enter recipient email and scope. System generates single-use cryptographic token (`POST /api/campaign/team/:candidateId/invite`).',
+          '3. Copy Link: Copy invitation URL (`/join-campaign?token=...&candidate=...`) and dispatch via email/SMS.',
+          '4. Acceptance & Activation: Recipient opens link, completes password setup and KYC verification. Record updates to `Active` upon completion.'
+        ]
+      },
+      {
+        stepNumber: 8,
+        title: 'Topic 8 — Import History & Reports',
+        action: 'Review Import Batches and Audit Ingestion Failure Logs.',
+        detail: 'Procedure for reviewing bulk import history and resolving failed records.',
+        subSteps: [
+          '1. Open Import History: Click "Import History & Reports" button.',
+          '2. Inspect Batches: Review historical import batches (Batch ID, Upload Date, File Name, Accepted Rows, Rejected Rows).',
+          '3. Resolve Failures: Click "View Rejection Log" to identify row-level errors (e.g. cross-constituency ward, invalid phone format) and re-upload corrected rows.'
+        ]
+      },
+      {
+        stepNumber: 9,
+        title: 'Topic 9 — Reporting Hierarchy',
+        action: 'Inspect and Manage the Chain of Command.',
+        detail: 'Procedure for managing direct reporting relationships and subordinate counts.',
+        subSteps: [
+          '1. Open Hierarchy View: Click "Reporting Hierarchy" sub-tab to view visual organization tree.',
+          '2. Direct Subordinates Count: Direct reports count (`Cadres`) calculates active subordinates whose `reporting_manager_id` matches manager ID.',
+          '3. Reassign Manager: Click "Reassign Manager" on any member card to re-link reporting superior without recreating records.'
+        ]
+      },
+      {
+        stepNumber: 10,
+        title: 'Topic 10 — Pending Approvals & Invites',
+        action: 'Review and Approve Pending Onboarding Requests.',
+        detail: 'Procedure for approving or rejecting pending team member requests.',
+        subSteps: [
+          '1. Open Pending Tab: Navigate to "Pending Invites & Approvals" tab.',
+          '2. Review Requests: Inspect applicant details, self-selected ward/booth, and background skills.',
+          '3. Approve / Reject: Click "Approve & Assign Scope" (`PUT /api/campaign/team/:candidateId/members/:memberId/approve`) to activate record, or "Reject" to decline application.'
+        ]
+      },
+      {
+        stepNumber: 11,
+        title: 'Topic 11 — Assignment Audit Trail',
+        action: 'Audit Immutable Assignment Mutation Logs.',
+        detail: 'Procedure for tracking assignment changes and maintaining campaign accountability.',
+        subSteps: [
+          '1. Open Audit Trail: Navigate to "Assignment Audit Trail" tab.',
+          '2. Review Event Logs: Inspect immutable audit entries: Actor Name/Role, Action Type (e.g. `UPDATE_MEMBER_SCOPE`, `REASSIGN_MANAGER`), Target Member, Timestamp, Previous Scope vs New Scope.',
+          '3. Verification: Audit logs persist permanently in PostgreSQL `security_audit_logs` table.'
+        ]
+      },
+      {
+        stepNumber: 12,
+        title: 'PART 4 — Comprehensive Designation Master (24 Designations across 4 Tiers)',
+        action: 'Review the 24 Canonical Campaign Designations.',
+        detail: 'Complete catalogue of campaign positions grouped by Tier Level and Category.',
+        subSteps: [
+          'TIER 1 — EXECUTIVE COMMAND (4 Designations): 1. Campaign Manager (Role: campaign_manager | Scope: PC, AC, District | Overall operations co-lead). 2. Central Campaign Incharge (Role: campaign_manager | Scope: PC, AC | War room & HQ lead). 3. Ground Operations Manager (Role: campaign_manager | Scope: PC, AC, Zone | Ground forces & fleet lead). 4. Senior Campaign Strategist (Role: campaign_manager | Scope: PC, AC | Strategy & polling advisory).',
+          'TIER 2 — COORDINATION & GOVERNANCE (6 Designations): 5. Constituency Coordinator (Role: coordinator | Scope: PC, AC | AC segment coordinator). 6. Zone Coordinator (Role: coordinator | Scope: Zone, Mandal | Zonal cluster supervisor). 7. Area Coordinator (Role: coordinator | Scope: Area, Ward | Neighborhood lead). 8. Ward Coordinator (Role: coordinator | Scope: Ward | Ward operations lead). 9. Mandal Coordinator / Mandal Karyakarta (Role: coordinator | Scope: Mandal, Sector | Mandal organizational lead). 10. Sector Coordinator / Sector Karyakarta (Role: coordinator | Scope: Sector, Ward | Sector cluster coordinator).',
+          'TIER 3 — BOOTH & FIELD COMMAND / SPECIALIZED WINGS (7 Designations): 11. Booth Pramukh / Captain (Role: booth_incharge | Scope: Booth | Booth station lead). 12. Youth Mobilization Lead / Youth Volunteer (Role: coordinator | Scope: PC, AC, Zone, Ward | Youth wing lead). 13. Women Outreach Coordinator / Women Volunteer (Role: coordinator | Scope: PC, AC, Ward | Women wing lead). 14. Social Media & Digital Outreach Lead / Volunteer (Role: coordinator | Scope: PC, AC | Digital media lead). 15. Data & Analytics Volunteer / Poll Analyst (Role: coordinator | Scope: PC, AC | Polling analytics lead). 16. Voter Turnout / Slip Distribution Incharge (Role: coordinator | Scope: Ward, Zone, AC | Voter slip & GOTV lead). 17. Event & Rally Management Coordinator (Role: coordinator | Scope: PC, AC, Ward | Rally logistics lead).',
+          'TIER 4 — FIELD & GRASSROOTS CADRES (7 Designations): 18. Panna Pramukh / Karyakarta (Role: volunteer | Scope: Panna, Booth | Voter list page lead). 19. Ground Canvasser (Role: volunteer | Scope: Booth, Ward, Area | Door-to-door canvasser). 20. Jansampark Karyakarta (Role: volunteer | Scope: Ward, Area, Booth | Grassroots public outreach). 21. Field Volunteer (Role: volunteer | Scope: Booth, Ward | General field helper). 22. Booth Volunteer (Role: volunteer | Scope: Booth | Booth day helper). 23. Community / Religious / Samajik Outreach Volunteer (Role: volunteer | Scope: Area, Ward, Zone | Civic community helper). 24. Survey & Tele-calling Incharge / Agent (Role: volunteer | Scope: AC, PC | Calling & survey agent).'
+        ]
+      },
+      {
+        stepNumber: 13,
+        title: 'PART 5 — Geographic Scope Master (10 Assignment Levels)',
+        action: 'Review the 10 Geographic Assignment Levels.',
+        detail: 'Defines canonical electoral and operational territory assignment boundaries.',
+        subSteps: [
+          'CANONICAL ELECTORAL & OPERATIONAL SCOPE LEVELS: 1. PC (Parliamentary Constituency) — Lok Sabha constituency. 2. AC (Assembly Constituency) — Vidhan Sabha constituency (Lucknow Central AC-101). 3. District — Administrative district (Lucknow). 4. Zone — Operational cluster of 5-10 wards. 5. Mandal — Political organizational block. 6. Sector — Cluster of 10-15 polling stations. 7. Area — Locality or mohalla perimeter. 8. Ward — Municipal ward division (Ward 1 to 9). 9. Booth — Individual polling station (Booth #1 to #342). 10. Panna — Single page of electoral roll (~30 voters / 10 households).',
+          'ELECTORAL HIERARCHY RELATIONSHIP: India → Uttar Pradesh → Lucknow District → Lucknow Lok Sabha (PC-35) → Lucknow Central (AC-101) → Municipal Wards (1-9) → Polling Booths (1-342) → Electors.',
+          'SCOPE ENFORCEMENT RULE: Subordinates cannot receive geographical authority exceeding the delegable scope of their reporting superior or candidate.'
+        ]
+      },
+      {
+        stepNumber: 14,
+        title: 'PART 6 — Three Concepts That Must Never Be Confused',
+        action: 'Understand the Distinctions: Designation vs System Role vs Geographic Scope.',
+        detail: 'Crucial conceptual framework preventing common administrative misconfigurations.',
+        subSteps: [
+          '1. Designation (Organizational Position): Human-readable position title (e.g. "Senior Campaign Strategist", "Ward Coordinator"). Determines operational role in campaign hierarchy.',
+          '2. System Access Role (Technical Permission Category): System RBAC access level (`campaign_manager` | `coordinator` | `booth_incharge` | `volunteer`). Controls API endpoint authorization and UI tab access.',
+          '3. Geographic Scope (Authorized Territory): Permitted geographic perimeter (e.g. "Lucknow Central AC-101", "Ward 5", "Booth #42"). Limits data visibility and task dispatch perimeter.',
+          '4. Reporting Manager (Chain of Command): Direct superior ID (e.g. "Sameer Mangan"). Determines supervisory evaluation line.',
+          'CRITICAL RULE: Changing a designation title does NOT automatically alter system access permissions or authorized constituency boundaries.'
+        ]
+      },
+      {
+        stepNumber: 15,
+        title: 'PART 7 — Candidate Assignment Authority',
+        action: 'Understand Candidate Command Boundaries.',
+        detail: 'Defines the exclusive assignment authority of candidate Z Basu.',
+        subSteps: [
+          '1. Apex Command Authority: Candidate Z Basu possesses sole assignment authority for campaign managers, coordinators, and volunteers in Lucknow Central (AC-101).',
+          '2. Multi-Tenant Campaign Isolation: Backend middleware (`verifyCampaignTeamAccess`) strictly blocks cross-campaign data access and unauthorized member assignments.',
+          '3. Least-Privilege Delegation: Candidate can delegate task dispatch and field supervision to Campaign Managers without transferring candidate profile editing or financial settings access.'
+        ]
+      },
+      {
+        stepNumber: 16,
+        title: 'PART 8 — Recommended Operational Sequence',
+        action: 'Follow the 18-Step Team Building Sequence.',
+        detail: 'Practical step-by-step operating sequence from Candidate Command to Booth-Level workforce.',
+        subSteps: [
+          'Step 1: Review Candidate Z Basu\'s authorized AC-101 scope. Step 2: Open My Campaign Team Command Center. Step 3: Review existing roster counters. Step 4: Consult Designation Master. Step 5: Identify executive needs. Step 6: Appoint Campaign Managers (+ Manager). Step 7: Define manager territory scopes. Step 8: Appoint Ward & Sector Coordinators. Step 9: Appoint Booth Captains. Step 10: Onboard field volunteers via direct add or invitation links. Step 11: Map volunteers to specific Wards and Booths. Step 12: Review Pending Invites & Approvals. Step 13: Verify Reporting Hierarchy tree. Step 14: Inspect Direct Reporting Cadre counts. Step 15: Review Assignment Audit Trail. Step 16: Export team roster (XLSX) for offline war room briefings. Step 17: Issue task directives to managers. Step 18: Monitor live field execution.'
+        ]
+      },
+      {
+        stepNumber: 17,
+        title: 'PART 9 — Comprehensive Troubleshooting Guide',
+        action: 'Resolve Common Campaign Team Issues.',
+        detail: 'Step-by-step resolution procedures for 15 common operational failure modes.',
+        subSteps: [
+          '1. "Duplicate email or mobile number detected" -> Verify if member is already registered in roster or search by phone; use unique contact numbers.',
+          '2. "No Wards Available" or "No Booths Available" in scope modal -> Ensure candidate AC ID is set to 1029 (Lucknow Central); system loads authoritative wards from PostgreSQL.',
+          '3. Manager displays "0 Cadres" -> Ensure subordinate\'s `reporting_manager_id` matches manager ID exactly; refresh roster.',
+          '4. "Cross-constituency geography violation" -> Ensure selected ward belongs to Lucknow Central (AC-101); Varanasi wards (e.g. Assi, Godowlia) are blocked.',
+          '5. Import rejected -> Download official XLSX sample template, ensure constituency column is "Lucknow Central", and verify phone numbers contain 10 digits.',
+          '6. Invitation link expired -> Re-open member record and click "Resend Invitation" to generate a fresh token.',
+          '7. Member cannot see assigned tasks -> Verify that reporting manager has dispatched task to member\'s assigned ward/booth.',
+          '8. Roster count differs from summary card -> Summary cards reflect active/approved members; check Pending tab for unapproved recruits.'
+        ]
+      },
+      {
+        stepNumber: 18,
+        title: 'PART 10 — Security, Privacy and Data Integrity',
+        action: 'Review Security, Isolation & Audit Safeguards.',
+        detail: 'Protections guaranteeing candidate data isolation and compliance.',
+        subSteps: [
+          '1. PostgreSQL Single Source of Truth: All roster records, reporting relationships, and scope allocations persist in PostgreSQL database tables (`scoped_team_members`, `volunteers`, `campaign_managers`).',
+          '2. Multi-Tenant Candidate Isolation: Candidate records are strictly isolated by `candidate_id` and `constituency_name`.',
+          '3. Contact Information Protection: Phone numbers and email addresses carry privacy masking options for non-admin viewers.',
+          '4. Immutable Audit Logging: All assignment additions, scope modifications, manager reassignments, and status changes are permanently logged in PostgreSQL `security_audit_logs`.'
+        ]
+      }
+    ]
+  },
+  {
     id: 'candidate-geospatial-intelligence-guide',
     slug: 'candidate-geospatial-intelligence-guide',
     category: 'Geospatial & Field Intelligence',

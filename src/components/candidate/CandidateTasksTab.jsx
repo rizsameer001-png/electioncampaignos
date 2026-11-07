@@ -222,18 +222,22 @@ export const CandidateTasksTab = ({
 
   // Filtered lists based on 4 primary buckets
   const filteredPersonal = personalTasks.filter((t) => {
-    const matchSearch = t.title.toLowerCase().includes(searchQuery.toLowerCase());
+    const searchLower = String(searchQuery || '').toLowerCase();
+    const matchSearch = String(t.title || '').toLowerCase().includes(searchLower);
     return matchSearch;
   });
 
   const filteredCM = useMemo(() => {
+    const searchLower = String(searchQuery || '').toLowerCase();
+    const prioLower = String(priorityFilter || '').toLowerCase();
+
     return cmTasks.filter((t) => {
       const matchSearch =
-        t.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (t.assignedManagerName && t.assignedManagerName.toLowerCase().includes(searchQuery.toLowerCase())) ||
-        (t.operationalScope && t.operationalScope.toLowerCase().includes(searchQuery.toLowerCase()));
+        String(t.title || '').toLowerCase().includes(searchLower) ||
+        (t.assignedManagerName && String(t.assignedManagerName).toLowerCase().includes(searchLower)) ||
+        (t.operationalScope && String(t.operationalScope).toLowerCase().includes(searchLower));
 
-      const matchPriority = priorityFilter === 'all' || t.priority.toLowerCase() === priorityFilter.toLowerCase();
+      const matchPriority = priorityFilter === 'all' || String(t.priority || '').toLowerCase() === prioLower;
       const matchManager = managerFilter === 'all' || t.assignedManagerId === managerFilter || t.managerId === managerFilter;
 
       // 4 Primary Bucket filtering

@@ -703,9 +703,12 @@ export async function getCampaignAdminDataApi(candidateId) {
     method: 'GET',
     headers: getAuthHeaders()
   });
-  const data = await res.json();
+  const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.success) {
-    throw new Error(data.error || 'Failed to fetch authoritative Campaign Admin Dashboard data');
+    const err = new Error(data.message || data.error || data.code || 'Failed to fetch authoritative Campaign Admin Dashboard data');
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
   }
   return data;
 }

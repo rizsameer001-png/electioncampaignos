@@ -2327,6 +2327,33 @@ export async function masterDatabaseSyncAndSeed(providedPool = null) {
       `);
     }
 
+    // 15B. Seed Candidate A (Lucknow Central AAP) and Candidate B (Agra South INC)
+    await client.query(`
+      ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS candidate_id VARCHAR(100);
+      ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS campaign_code VARCHAR(100);
+      ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS ac_id VARCHAR(100);
+      ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS campaign_status VARCHAR(50);
+      ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS budget NUMERIC(12,2);
+
+      INSERT INTO users (id, name, email, phone, role, status, party_affiliation, state, constituency_name, user_code)
+      VALUES
+      (563, 'Z Basu', '563@voteris.in', '+91 98776 65540', 'candidate', 'active', 'Aam Aadmi Party', 'Uttar Pradesh', 'Lucknow Central (AC-101)', 'usr-cand-1789852392965'),
+      (540, 'Z Basu', '540@voteris.in', '+91 98776 65541', 'candidate', 'active', 'Indian National Congress', 'Uttar Pradesh', 'Agra South', 'usr-cand-1789853241511')
+      ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, party_affiliation = EXCLUDED.party_affiliation, constituency_name = EXCLUDED.constituency_name;
+
+      INSERT INTO candidates (id, user_id, candidate_code, name, party, constituency_name, state)
+      VALUES
+      ('usr-cand-1789852392965', '563', 'CAND-LKO-101', 'Z Basu', 'Aam Aadmi Party', 'Lucknow Central (AC-101)', 'Uttar Pradesh'),
+      ('usr-cand-1789853241511', '540', 'CAND-AGR-087', 'Z Basu', 'Indian National Congress', 'Agra South', 'Uttar Pradesh')
+      ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, party = EXCLUDED.party, constituency_name = EXCLUDED.constituency_name;
+
+      INSERT INTO campaigns (id, campaign_code, candidate_id, title, campaign_name, candidate_name, party_name, constituency_name, state_name, election_year, target_voters, budget_allocated, budget, status, campaign_status, ac_id)
+      VALUES
+      (101, 'camp-lko-174', 'usr-cand-1789852392965', '[ASSEMBLY] Lucknow Central (AC-101) Assembly Campaign', '[ASSEMBLY] Lucknow Central (AC-101) Assembly Campaign', 'Z Basu', 'Aam Aadmi Party', 'Lucknow Central (AC-101)', 'Uttar Pradesh', 2026, 240000, 1500000.00, 1500000.00, 'active', 'active', 'AC-UP-174'),
+      (102, 'camp-agr-087', 'usr-cand-1789853241511', '[ASSEMBLY] Agra South Campaign', '[ASSEMBLY] Agra South Campaign', 'Z Basu', 'Indian National Congress', 'Agra South', 'Uttar Pradesh', 2026, 220000, 1500000.00, 1500000.00, 'active', 'active', 'AC-UP-087')
+      ON CONFLICT (id) DO UPDATE SET candidate_id = EXCLUDED.candidate_id, title = EXCLUDED.title, party_name = EXCLUDED.party_name, constituency_name = EXCLUDED.constituency_name, ac_id = EXCLUDED.ac_id;
+    `);
+
     // 16. Seed Campaign Managers & Assignments if empty
     const cmCount = await client.query('SELECT COUNT(*) FROM campaign_managers;');
     if (parseInt(cmCount.rows[0].count, 10) === 0) {
