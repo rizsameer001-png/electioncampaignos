@@ -147,6 +147,8 @@ export async function syncAuthoritativeVolunteer(pool, payload) {
 
     // 5. Upsert / Update in `users` table
     let userId = null;
+    const normCand = (c) => (c || '').replace(/^usr[_-]/, '').replace(/^cand[_-]/, '').trim().toLowerCase();
+
     if (email || id) {
       const userCheck = await client.query(
         `SELECT id, user_code, email, assigned_candidate_id FROM users WHERE (email IS NOT NULL AND LOWER(email) = $1) OR user_code = $2 OR CAST(id AS TEXT) = $2 LIMIT 1;`,
@@ -156,7 +158,7 @@ export async function syncAuthoritativeVolunteer(pool, payload) {
       if (userCheck.rows.length > 0) {
         userId = userCheck.rows[0].id;
         const existingUser = userCheck.rows[0];
-        if (existingUser.assigned_candidate_id && existingUser.assigned_candidate_id !== candidateId && existingUser.assigned_candidate_id !== 'usr-cand-1789853241511') {
+        if (existingUser.assigned_candidate_id && normCand(existingUser.assigned_candidate_id) !== normCand(candidateId) && existingUser.assigned_candidate_id !== 'usr-cand-1789853241511') {
           // Verify candidate isolation
           throw new Error(`Candidate Isolation Error: User ${id} belongs to candidate "${existingUser.assigned_candidate_id}", cannot modify under candidate "${candidateId}".`);
         }
@@ -195,7 +197,7 @@ export async function syncAuthoritativeVolunteer(pool, payload) {
 
     if (volCheck.rows.length > 0) {
       const existingVol = volCheck.rows[0];
-      if (existingVol.candidate_id && existingVol.candidate_id !== candidateId) {
+      if (existingVol.candidate_id && normCand(existingVol.candidate_id) !== normCand(candidateId)) {
         throw new Error(`Candidate Isolation Error: Volunteer ${id} belongs to candidate "${existingVol.candidate_id}", cannot modify under candidate "${candidateId}".`);
       }
 
@@ -269,7 +271,7 @@ export async function syncAuthoritativeVolunteer(pool, payload) {
 
     if (tmCheck.rows.length > 0) {
       const existingTm = tmCheck.rows[0];
-      if (existingTm.candidate_id && existingTm.candidate_id !== candidateId) {
+      if (existingTm.candidate_id && normCand(existingTm.candidate_id) !== normCand(candidateId)) {
         throw new Error(`Candidate Isolation Error: Team member belongs to candidate "${existingTm.candidate_id}", cannot modify under candidate "${candidateId}".`);
       }
 

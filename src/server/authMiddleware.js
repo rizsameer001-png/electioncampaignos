@@ -818,13 +818,16 @@ export function resolveCanonicalCandidateId(rawId, email = null) {
   const str = String(rawId || '').trim().toLowerCase();
   const emailStr = String(email || '').trim().toLowerCase();
 
-  if (emailStr === '563@voteris.in' || str === '563@voteris.in' || str === 'usr-cand-z-basu' || str === 'cand-z-basu' || str === 'z-basu' || str === 'zbasu' || str === '563' || str === 'usr-cand-1789852392965') {
+  if (emailStr === '563@voteris.in' || str === '563@voteris.in' || str === 'usr-cand-z-basu' || str === 'cand-z-basu' || str === 'z-basu' || str === 'zbasu' || str === '563' || str === 'usr-cand-1789852392965' || str === 'cand-1789852392965') {
     return 'usr-cand-1789852392965';
   }
-  if (emailStr === '540@voteris.in' || str === '540@voteris.in' || str === '540' || str === 'usr-cand-1789853241511') {
+  if (emailStr === '540@voteris.in' || str === '540@voteris.in' || str === '540' || str === 'usr-cand-1789853241511' || str === 'cand-1789853241511') {
     return 'usr-cand-1789853241511';
   }
-  return str || null;
+  
+  // Normalize candidate / user IDs by stripping prefixes like usr_cand_, cand_, usr-cand-, etc.
+  const coreId = str.replace(/^(usr[_-])?cand[_-]?/i, '').replace(/^usr[_-]/i, '');
+  return coreId || str || null;
 }
 
 /**
@@ -839,17 +842,23 @@ export function isOwnCandidate(user, targetCandidateId) {
   const canonicalTarget = resolveCanonicalCandidateId(target);
   const canonicalUser = resolveCanonicalCandidateId(user.candidateId || user.assignedCandidateId || user.userId || user.dbId || user.id || '');
 
-  // If both IDs resolve to canonical candidates, strictly enforce equality
-  if (canonicalTarget && canonicalUser) {
-    return canonicalTarget.toLowerCase() === canonicalUser.toLowerCase();
+  if (canonicalTarget && canonicalUser && canonicalTarget === canonicalUser) {
+    return true;
   }
 
-  // Check primary candidateId, assignedCandidateId, userId, dbId, and id
-  if (user.candidateId && user.candidateId.toString().toLowerCase() === target) return true;
-  if (user.assignedCandidateId && user.assignedCandidateId.toString().toLowerCase() === target) return true;
-  if (user.userId && user.userId.toString().toLowerCase() === target) return true;
-  if (user.dbId && user.dbId.toString().toLowerCase() === target) return true;
-  if (user.id && user.id.toString().toLowerCase() === target) return true;
+  // Check user identifiers with raw and core normalization
+  const userIds = [
+    user.candidateId,
+    user.assignedCandidateId,
+    user.userId,
+    user.dbId,
+    user.id
+  ].filter(Boolean).map(id => id.toString().trim().toLowerCase());
+
+  for (const uid of userIds) {
+    if (uid === target) return true;
+    if (resolveCanonicalCandidateId(uid) === canonicalTarget) return true;
+  }
 
   return false;
 }

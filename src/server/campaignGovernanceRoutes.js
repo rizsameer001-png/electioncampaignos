@@ -17,6 +17,7 @@ import { deriveServerTierAndRole, lookupDesignation, fetchDesignationsFromDb, CA
 import { auditVolunteerBatchImport } from './database_monitor.js';
 import { syncAuthoritativeVolunteer } from './volunteerHierarchyAuthority.js';
 import { suspendCandidateCascade, reactivateCandidateCascade } from './candidateSuspensionService.js';
+import { checkTeamMemberUniqueness } from './teamMemberUniquenessService.js';
 
 export function registerCampaignGovernanceRoutes(app, pool) {
   initializeDesignationsTable(pool).catch(console.warn);
@@ -2949,14 +2950,21 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         params.push(myCandId);
         sql += ` AND (candidate_id = $${params.length} OR candidate_id = (SELECT id FROM candidates WHERE id = $${params.length} OR user_id = $${params.length} OR candidate_code = $${params.length} LIMIT 1) OR assignment_id IN (SELECT id FROM campaign_manager_assignments WHERE candidate_id = $${params.length}))`;
       } else if (!isSuper && user.role === 'campaign_manager') {
-        const myMgrId = user.userId || user.dbId;
+        const sessionUserId = user.id || user.dbId || user.userId;
+        const sessionEmail = (user.email || '').toLowerCase().trim();
+        const cmQ = await safeQuery(
+          `SELECT id FROM campaign_managers WHERE CAST(id AS TEXT) = $1 OR LOWER(email) = $2 LIMIT 1;`,
+          [String(sessionUserId || ''), sessionEmail]
+        );
+        const canonicalMgrId = cmQ.rows[0]?.id || user.userCode || String(sessionUserId);
         const myCandId = user.candidateId;
-        params.push(myMgrId);
+        params.push(canonicalMgrId);
+        params.push(String(sessionUserId));
         if (myCandId) {
           params.push(myCandId);
-          sql += ` AND (manager_id = $${params.length - 1} OR (candidate_id IS NOT NULL AND candidate_id != '' AND candidate_id = $${params.length}) OR assignment_id IN (SELECT id FROM campaign_manager_assignments WHERE manager_id = $${params.length - 1}))`;
+          sql += ` AND (manager_id = $${params.length - 2} OR manager_id = $${params.length - 1} OR (candidate_id IS NOT NULL AND candidate_id != '' AND candidate_id = $${params.length}) OR assignment_id IN (SELECT id FROM campaign_manager_assignments WHERE manager_id = $${params.length - 2} OR manager_id = $${params.length - 1}))`;
         } else {
-          sql += ` AND (manager_id = $${params.length} OR assignment_id IN (SELECT id FROM campaign_manager_assignments WHERE manager_id = $${params.length}))`;
+          sql += ` AND (manager_id = $${params.length - 1} OR manager_id = $${params.length} OR assignment_id IN (SELECT id FROM campaign_manager_assignments WHERE manager_id = $${params.length - 1} OR manager_id = $${params.length}))`;
         }
       }
 
@@ -3015,19 +3023,24 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         description: t.description || '',
         location: t.location,
         assignedTo: t.assigned_to,
+        assignedToName: t.assigned_to,
         assignedRole: t.assigned_role,
+        assignedToRole: t.assigned_role,
         operationalScope: t.operational_scope || 'Constituency Scope',
+        area: t.operational_scope || 'Constituency Scope',
         boothsRelated: t.booths_related || (t.target_booths ? `${JSON.parse(typeof t.target_booths === 'string' ? t.target_booths : '[]').length} Booths` : ''),
         priority: t.priority || 'Medium',
         status: t.status || 'In Progress',
         progressPercent: t.progress_pct !== null && t.progress_pct !== undefined ? Number(t.progress_pct) : 0,
         progressPct: t.progress_pct !== null && t.progress_pct !== undefined ? Number(t.progress_pct) : 0,
         totalDoors: t.total_doors || 0,
+        targetDoors: t.total_doors || 0,
         completedDoors: t.completed_doors || 0,
         targetBooths: typeof t.target_booths === 'string' ? JSON.parse(t.target_booths || '[]') : (t.target_booths || []),
         startDate: t.start_date,
         dueDate: t.due_date,
         instructions: t.instructions || '',
+        notes: t.instructions || t.description || '',
         submissionNotes: t.submission_notes || null,
         attachmentUrl: t.attachment_url || null,
         completionEvidence: t.completion_evidence ? (typeof t.completion_evidence === 'string' ? JSON.parse(t.completion_evidence) : t.completion_evidence) : null,
@@ -3100,8 +3113,13 @@ export function registerCampaignGovernanceRoutes(app, pool) {
 
       const user = req.user;
       const isSuper = isSuperAdmin(user);
-      const targetManagerId = managerId || assignedManagerId;
-      const finalCandId = candidateId || user.candidateId || user.id;
+      let targetManagerId = managerId || assignedManagerId;
+      let finalCandId = candidateId || user.candidateId || user.id;
+      let activeAsgObj = null;
+      let finalManagerName = null;
+      let finalManagerDesignation = null;
+      let finalAssignedTo = assignedTo || null;
+      let finalAssignedRole = assignedRole || null;
 
       // 1. Multi-tenant Candidate Boundary Validation
       if (!isSuper && user.role === 'candidate') {
@@ -3182,6 +3200,202 @@ export function registerCampaignGovernanceRoutes(app, pool) {
             });
           }
         }
+      } else if (!isSuper && user.role === 'campaign_manager') {
+        // Multi-tenant Campaign Manager Authorization & Identity Hardening
+        const sessionUserId = user.id || user.dbId || user.userId;
+        const sessionEmail = (user.email || '').toLowerCase().trim();
+        const sessionUserCode = user.userCode || (typeof user.userId === 'string' && user.userId.startsWith('cm-') ? user.userId : null);
+
+        // A. Authoritative user lookup from PostgreSQL users table
+        const dbUserRes = await safeQuery(
+          `SELECT id, name, email, phone, role, user_code, assigned_candidate_id, assigned_candidate_name, constituency_name 
+           FROM users 
+           WHERE CAST(id AS TEXT) = $1 OR user_code = $1 OR (user_code IS NOT NULL AND user_code = $2) OR (email IS NOT NULL AND LOWER(email) = $3) 
+           LIMIT 1;`,
+          [String(sessionUserId || ''), String(sessionUserCode || ''), sessionEmail]
+        );
+        if (dbUserRes.rows.length === 0) {
+          return res.status(401).json({
+            success: false,
+            error: 'Unauthorized: Authenticated manager record not found in PostgreSQL users table',
+            code: 'AUTH_USER_NOT_FOUND'
+          });
+        }
+        const dbUser = dbUserRes.rows[0];
+
+        // B. Authoritative lookup from campaign_managers table
+        const cmRes = await safeQuery(
+          `SELECT id, name, email, primary_designation, status 
+           FROM campaign_managers 
+           WHERE CAST(id AS TEXT) = $1 OR CAST(id AS TEXT) = $2 OR (email IS NOT NULL AND LOWER(email) = $3) 
+           LIMIT 1;`,
+          [String(dbUser.id), dbUser.user_code || '', sessionEmail]
+        );
+        const cmRecord = cmRes.rows[0];
+
+        // C. Lookup scoped_team_members record for this user
+        const tmRes = await safeQuery(
+          `SELECT id, member_id, name, designation, candidate_id, assignment_id 
+           FROM scoped_team_members 
+           WHERE (email IS NOT NULL AND LOWER(email) = $1) OR member_id = $2 OR member_id = $3 OR CAST(id AS TEXT) = $4 
+           LIMIT 1;`,
+          [sessionEmail, cmRecord?.id || '', dbUser.user_code || '', String(dbUser.id)]
+        );
+        const tmRecord = tmRes.rows[0];
+
+        // D. Resolve active assignment authoritatively from campaign_manager_assignments
+        const possibleManagerIds = [
+          cmRecord?.id,
+          dbUser.user_code,
+          tmRecord?.member_id,
+          tmRecord?.id,
+          String(dbUser.id),
+          String(sessionUserId)
+        ].filter(Boolean);
+
+        let asgQuery = `
+          SELECT * FROM campaign_manager_assignments 
+          WHERE manager_id = ANY($1) 
+          AND (is_active = true OR is_active IS NULL OR status = 'active')
+        `;
+        const asgParams = [possibleManagerIds];
+
+        if (assignmentId) {
+          asgParams.push(assignmentId);
+          asgQuery += ` AND id = $${asgParams.length}`;
+        }
+        asgQuery += ` ORDER BY created_at DESC LIMIT 1;`;
+
+        let asgRes = await safeQuery(asgQuery, asgParams);
+        let activeAsg = asgRes.rows[0];
+
+        if (!activeAsg && tmRecord?.assignment_id) {
+          const tmAsgRes = await safeQuery(
+            `SELECT * FROM campaign_manager_assignments 
+             WHERE id = $1 AND (is_active = true OR is_active IS NULL OR status = 'active') 
+             LIMIT 1;`,
+            [tmRecord.assignment_id]
+          );
+          activeAsg = tmAsgRes.rows[0];
+        }
+
+        if (!activeAsg) {
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: No active Campaign Manager assignment found for authenticated user.',
+            code: 'FORBIDDEN_NO_ACTIVE_ASSIGNMENT'
+          });
+        }
+        activeAsgObj = activeAsg;
+
+        // E. Derive canonical trusted manager ID and reject tampering
+        const trustedCanonicalManagerId = activeAsg.manager_id || cmRecord?.id || dbUser.user_code || `cm-${dbUser.id}`;
+        const trustedManagerName = dbUser.name || cmRecord?.name || 'Campaign Manager';
+        const trustedManagerDesignation = cmRecord?.primary_designation || tmRecord?.designation || activeAsg.designation || 'Campaign Manager';
+
+        const suppliedManagerId = managerId || assignedManagerId;
+        if (suppliedManagerId) {
+          const cleanSupplied = String(suppliedManagerId).trim();
+          if (cleanSupplied !== String(trustedCanonicalManagerId).trim() && !possibleManagerIds.includes(cleanSupplied)) {
+            return res.status(403).json({
+              success: false,
+              error: `Forbidden: Mismatched or unauthorized manager ID (${suppliedManagerId}). Session is authorized for canonical manager (${trustedCanonicalManagerId}).`,
+              code: 'FORBIDDEN_MANAGER_MISMATCH'
+            });
+          }
+        }
+
+        targetManagerId = trustedCanonicalManagerId;
+        finalManagerName = trustedManagerName;
+        finalManagerDesignation = trustedManagerDesignation;
+
+        // F. Validate candidate ID & campaign ID against manager's authorized assignment
+        const trustedCandidateId = activeAsg.candidate_id || dbUser.assigned_candidate_id || tmRecord?.candidate_id;
+
+        if (candidateId && String(candidateId).trim() !== String(trustedCandidateId).trim()) {
+          const candMatchRes = await safeQuery(
+            `SELECT id, user_id, candidate_code FROM candidates
+             WHERE (id = $1 OR user_id = $1 OR candidate_code = $1)
+             AND (id = $2 OR user_id = $2 OR candidate_code = $2)
+             LIMIT 1;`,
+            [String(candidateId).trim(), String(trustedCandidateId).trim()]
+          );
+          if (candMatchRes.rows.length === 0) {
+            return res.status(403).json({
+              success: false,
+              error: `Forbidden: Cannot create tasks for unauthorized candidate (${candidateId}). Active assignment belongs to candidate (${trustedCandidateId}).`,
+              code: 'FORBIDDEN_CANDIDATE_ACCESS'
+            });
+          }
+        }
+        finalCandId = trustedCandidateId;
+
+        const expectedCampId = activeAsg.campaign_id || `camp-${trustedCandidateId}`;
+        if (campaignId) {
+          const cleanCampId = String(campaignId).trim();
+          let isCampValid = (cleanCampId === String(expectedCampId).trim() || cleanCampId === `camp-${trustedCandidateId}` || cleanCampId === `cmp-${trustedCandidateId}`);
+          if (!isCampValid) {
+            const candCampRes = await safeQuery(
+              `SELECT campaign_id FROM candidates WHERE id = $1 OR user_id = $1 OR candidate_code = $1 LIMIT 1;`,
+              [trustedCandidateId]
+            );
+            if (candCampRes.rows[0]?.campaign_id && String(candCampRes.rows[0].campaign_id).trim() === cleanCampId) {
+              isCampValid = true;
+            }
+          }
+          if (!isCampValid) {
+            return res.status(403).json({
+              success: false,
+              error: `Forbidden: Access denied to other campaign (${campaignId}). Multi-tenant isolation enforced.`,
+              code: 'FORBIDDEN_CAMPAIGN_ACCESS'
+            });
+          }
+        }
+
+        if (constituencyName && activeAsg.constituency_name && String(constituencyName).trim().toLowerCase() !== 'constituency scope' && String(constituencyName).trim().toLowerCase() !== String(activeAsg.constituency_name).trim().toLowerCase()) {
+          return res.status(403).json({
+            success: false,
+            error: `Forbidden: Cannot assign tasks outside authorized constituency (${activeAsg.constituency_name}). Multi-tenant isolation enforced.`,
+            code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+          });
+        }
+
+        // G. Validate selected assignee against manager's authorized hierarchy
+        const rawAssigneeId = req.body.assignedToMemberId || req.body.assignedToId;
+        const rawAssigneeName = assignedTo || assignedManagerName;
+
+        if (!rawAssigneeId && !rawAssigneeName) {
+          return res.status(400).json({
+            success: false,
+            error: 'Task assignee is required for scoped task creation.',
+            code: 'ASSIGNEE_REQUIRED'
+          });
+        }
+
+        const assigneeCheck = await safeQuery(
+          `SELECT id, member_id, name, designation, role, ward, assigned_scope, candidate_id, is_active, is_deleted 
+           FROM scoped_team_members 
+           WHERE candidate_id = $1 
+           AND (
+             ($2::text IS NOT NULL AND (id = $2 OR member_id = $2))
+             OR ($3::text IS NOT NULL AND LOWER(TRIM(name)) = LOWER(TRIM($3)))
+           )
+           AND (is_deleted IS NULL OR is_deleted = false)
+           LIMIT 1;`,
+          [trustedCandidateId, rawAssigneeId ? String(rawAssigneeId).trim() : null, rawAssigneeName ? String(rawAssigneeName).trim() : null]
+        );
+
+        if (assigneeCheck.rows.length === 0) {
+          return res.status(403).json({
+            success: false,
+            error: `Forbidden: Assignee (${rawAssigneeName || rawAssigneeId}) is not a member of authorized candidate hierarchy (${trustedCandidateId}).`,
+            code: 'FORBIDDEN_ASSIGNEE_ACCESS'
+          });
+        }
+
+        const validatedAssignee = assigneeCheck.rows[0];
+        finalAssignedTo = validatedAssignee.name;
+        finalAssignedRole = validatedAssignee.designation || validatedAssignee.role || 'Field Team Member';
       }
 
       if (!title) {
@@ -3261,33 +3475,42 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       const finalStatus = status || 'In Progress';
       const finalProgress = progressPct !== undefined ? progressPct : (progressPercent !== undefined ? progressPercent : 0);
 
-      // Lookup manager metadata if present
-      let resolvedManagerName = assignedManagerName || assignedTo || '';
-      let resolvedManagerDesignation = managerDesignation || assignedRole || 'Field Lead';
+      // Lookup manager metadata if candidate flow or not yet resolved
+      let resolvedManagerName = finalManagerName || assignedManagerName || assignedTo || 'Campaign Manager';
+      let resolvedManagerDesignation = finalManagerDesignation || managerDesignation || assignedRole || 'Ground Operations Manager';
 
-      if (targetManagerId && !resolvedManagerName) {
-        const mgrRes = await safeQuery('SELECT name, primary_designation FROM campaign_managers WHERE id = $1;', [targetManagerId]);
-        if (mgrRes.rows && mgrRes.rows.length > 0) {
-          resolvedManagerName = mgrRes.rows[0].name;
-          resolvedManagerDesignation = mgrRes.rows[0].primary_designation || 'Campaign Manager';
-        } else {
-          const tmRes = await safeQuery('SELECT name, designation FROM scoped_team_members WHERE id = $1 OR member_id = $1;', [targetManagerId]);
-          if (tmRes.rows && tmRes.rows.length > 0) {
-            resolvedManagerName = tmRes.rows[0].name;
-            resolvedManagerDesignation = tmRes.rows[0].designation || 'Campaign Manager';
+      if (!finalManagerName) {
+        if (targetManagerId && (!assignedManagerName || assignedManagerName === 'Campaign Manager')) {
+          const mgrRes = await safeQuery('SELECT name, primary_designation FROM campaign_managers WHERE id = $1;', [targetManagerId]);
+          if (mgrRes.rows && mgrRes.rows.length > 0) {
+            resolvedManagerName = mgrRes.rows[0].name;
+            resolvedManagerDesignation = mgrRes.rows[0].primary_designation || 'Campaign Manager';
+          } else {
+            const tmRes = await safeQuery('SELECT name, designation FROM scoped_team_members WHERE id = $1 OR member_id = $1;', [targetManagerId]);
+            if (tmRes.rows && tmRes.rows.length > 0) {
+              resolvedManagerName = tmRes.rows[0].name;
+              resolvedManagerDesignation = tmRes.rows[0].designation || 'Campaign Manager';
+            }
           }
         }
+        finalManagerName = resolvedManagerName || 'Campaign Manager';
+        finalManagerDesignation = resolvedManagerDesignation || 'Ground Operations Manager';
+        if (!finalAssignedTo) finalAssignedTo = resolvedManagerName || 'Campaign Manager';
+        if (!finalAssignedRole) finalAssignedRole = resolvedManagerDesignation || 'Ground Operations Manager';
       }
 
       const taskRecord = {
         id: taskId,
         candidateId: finalCandId,
-        campaignId: campaignId || `camp-${finalCandId}`,
-        assignmentId: assignmentId || null,
+        campaignId: campaignId || (activeAsgObj?.campaign_id || `camp-${finalCandId}`),
+        assignmentId: activeAsgObj?.id || assignmentId || null,
         managerId: targetManagerId || null,
         assignedManagerId: targetManagerId || null,
-        assignedManagerName: resolvedManagerName || 'Campaign Manager',
-        managerDesignation: resolvedManagerDesignation || 'Ground Operations Manager',
+        assignedManagerName: finalManagerName || 'Campaign Manager',
+        managerName: finalManagerName || 'Campaign Manager',
+        managerDesignation: finalManagerDesignation || 'Ground Operations Manager',
+        assignedTo: finalAssignedTo,
+        assignedRole: finalAssignedRole,
         title,
         description: description || '',
         operationalScope: operationalScope || (resolvedWardObj ? `${resolvedAcObj?.name} → ${resolvedWardObj.name}` : (resolvedAcObj?.name || 'Constituency Scope')),
@@ -3332,14 +3555,14 @@ export function registerCampaignGovernanceRoutes(app, pool) {
            updated_at = CURRENT_TIMESTAMP;`,
         [
           taskId,
-          assignmentId || null,
+          activeAsgObj?.id || assignmentId || null,
           targetManagerId || null,
           finalCandId,
-          campaignId || `camp-${finalCandId}`,
+          campaignId || (activeAsgObj?.campaign_id || `camp-${finalCandId}`),
           title,
           description || '',
-          resolvedManagerName || 'Campaign Manager',
-          resolvedManagerDesignation || 'Ground Operations Manager',
+          finalAssignedTo || 'Field Member',
+          finalAssignedRole || 'Field Lead',
           operationalScope || (resolvedWardObj ? `${resolvedAcObj?.name} → ${resolvedWardObj.name}` : (resolvedAcObj?.name || 'Constituency Scope')),
           finalPriority,
           finalStatus,
@@ -3349,8 +3572,8 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           JSON.stringify(targetBooths || []),
           dueDate ? new Date(dueDate) : null,
           instructions || '',
-          resolvedManagerName || 'Campaign Manager',
-          resolvedManagerDesignation || 'Ground Operations Manager',
+          finalManagerName || 'Campaign Manager',
+          finalManagerDesignation || 'Ground Operations Manager',
           boothsRelated || (resolvedWardObj ? `${resolvedWardObj.booths_count} booths in ${resolvedWardObj.name}` : '')
         ]
       );
@@ -3396,45 +3619,49 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       }
 
       // Audit Log for Task Creation / Assignment
-      const auditPayload = {
-        taskId,
-        taskTitle: title,
-        candidateId: finalCandId,
-        managerId: targetManagerId,
-        managerName: resolvedManagerName,
-        operationalScope: operationalScope || 'Constituency Scope',
-        priority: finalPriority,
-        dueDate: dueDate || null,
-        action: 'CREATE_TASK',
-        timestamp: new Date().toISOString(),
-        actor: {
-          id: user.id || user.userId,
-          name: user.name,
-          role: user.role,
-          ip: req.ip || req.headers['x-forwarded-for'] || '127.0.0.1'
-        }
-      };
+      try {
+        const auditPayload = {
+          taskId,
+          taskTitle: title,
+          candidateId: finalCandId,
+          managerId: targetManagerId,
+          managerName: resolvedManagerName || finalManagerName || 'Campaign Manager',
+          operationalScope: operationalScope || 'Constituency Scope',
+          priority: finalPriority,
+          dueDate: dueDate || null,
+          action: 'CREATE_TASK',
+          timestamp: new Date().toISOString(),
+          actor: {
+            id: user.id || user.userId,
+            name: user.name,
+            role: user.role,
+            ip: req.ip || req.headers['x-forwarded-for'] || '127.0.0.1'
+          }
+        };
 
-      await safeQuery(
-        `INSERT INTO permissions_audit_logs (performed_by, target_user, action_type, details)
-         VALUES ($1, $2, $3, $4);`,
-        [user.name || user.id || 'Candidate', targetManagerId || finalCandId, 'CREATE_TASK', JSON.stringify(auditPayload)]
-      );
+        await safeQuery(
+          `INSERT INTO permissions_audit_logs (performed_by, target_user, action_type, details)
+           VALUES ($1, $2, $3, $4);`,
+          [user.name || user.id || 'Candidate', targetManagerId || finalCandId, 'CREATE_TASK', JSON.stringify(auditPayload)]
+        );
 
-      await safeQuery(
-        `INSERT INTO audit_logs (id, action, performed_by, role, target, ip_address, status, details, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP);`,
-        [
-          `log_tsk_${Date.now()}`,
-          'CREATE_TASK',
-          user.name || user.id || 'Candidate',
-          user.role || 'candidate',
-          `Task: ${title} (Assigned to: ${resolvedManagerName || targetManagerId || 'Self'})`,
-          req.ip || '127.0.0.1',
-          'SUCCESS',
-          JSON.stringify(auditPayload)
-        ]
-      );
+        await safeQuery(
+          `INSERT INTO audit_logs (id, action, performed_by, role, target, ip_address, status, details, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP);`,
+          [
+            `log_tsk_${Date.now()}`,
+            'CREATE_TASK',
+            user.name || user.id || 'Candidate',
+            user.role || 'candidate',
+            `Task: ${title} (Assigned to: ${resolvedManagerName || targetManagerId || 'Self'})`,
+            req.ip || '127.0.0.1',
+            'SUCCESS',
+            JSON.stringify(auditPayload)
+          ]
+        );
+      } catch (auditErr) {
+        console.warn('[Audit Log Notice]:', auditErr.message);
+      }
 
       // Phase 4A: Broadcast TASK_CREATED event to authorized candidate channel
       if (finalCandId) {
@@ -5930,75 +6157,30 @@ export function registerCampaignGovernanceRoutes(app, pool) {
   });
 
   // POST /api/volunteers/check-uniqueness - Validate email & phone uniqueness in PostgreSQL
-  app.post('/api/volunteers/check-uniqueness', requireAuth, async (req, res) => {
+  app.post('/api/volunteers/check-uniqueness', async (req, res) => {
     try {
-      const { email, phone, candidateId, excludeId } = req.body;
-      const cleanEmail = email ? email.trim().toLowerCase() : '';
-      const cleanPhone = phone ? phone.trim() : '';
-
-      console.log(`[DEBUG check-uniqueness] Checking email: "${cleanEmail}", phone: "${cleanPhone}", candidateId: "${candidateId}"`);
-
-      if (!cleanEmail && !cleanPhone) {
-        return res.json({ isUnique: true });
+      const activePool = typeof pool === 'function' ? pool() : pool;
+      let body = req.body || {};
+      if (typeof body === 'string') {
+        try { body = JSON.parse(body); } catch (e) {}
       }
+      const query = req.query || {};
+      const email = (body.email || query.email || '').trim();
+      const phone = (body.phone || query.phone || '').trim();
+      const excludeId = body.excludeId || query.excludeId;
 
-      // Ignore placeholder generated emails ending in @campaign.in
-      if (cleanEmail && cleanEmail.endsWith('@campaign.in')) {
-        return res.json({ isUnique: true });
+      const result = await checkTeamMemberUniqueness(activePool, { email, phone, excludeId });
+      if (!result.isUnique) {
+        return res.status(409).json({
+          success: false,
+          isUnique: false,
+          error: result.error,
+          code: 'DUPLICATE_TEAM_MEMBER_CROSS_CAMPAIGN',
+          field: result.field,
+          conflict: result.conflict
+        });
       }
-
-      if (cleanEmail) {
-        let sql = `SELECT id, name, candidate_id FROM scoped_team_members WHERE LOWER(email) = $1 AND (is_deleted IS NULL OR is_deleted = false)`;
-        const params = [cleanEmail];
-        if (candidateId) {
-          sql += ` AND candidate_id = $2`;
-          params.push(candidateId);
-        }
-        if (excludeId) {
-          sql += ` AND id != $${params.length + 1} AND member_id != $${params.length + 1}`;
-          params.push(excludeId);
-        }
-        sql += ` LIMIT 1;`;
-        const dupRes = await safeQuery(sql, params);
-        if (dupRes.rows && dupRes.rows.length > 0) {
-          const match = dupRes.rows[0];
-          console.log(`[DEBUG check-uniqueness] Email conflict found with member: ${match.name}`);
-          return res.status(200).json({
-            isUnique: false,
-            field: 'email',
-            error: `Email address "${cleanEmail}" is already registered to "${match.name}".`,
-            conflict: { field: 'email', existingMemberName: match.name }
-          });
-        }
-      }
-
-      if (cleanPhone) {
-        let sql = `SELECT id, name, candidate_id FROM scoped_team_members WHERE phone = $1 AND (is_deleted IS NULL OR is_deleted = false)`;
-        const params = [cleanPhone];
-        if (candidateId) {
-          sql += ` AND candidate_id = $2`;
-          params.push(candidateId);
-        }
-        if (excludeId) {
-          sql += ` AND id != $${params.length + 1} AND member_id != $${params.length + 1}`;
-          params.push(excludeId);
-        }
-        sql += ` LIMIT 1;`;
-        const dupRes = await safeQuery(sql, params);
-        if (dupRes.rows && dupRes.rows.length > 0) {
-          const match = dupRes.rows[0];
-          console.log(`[DEBUG check-uniqueness] Phone conflict found with member: ${match.name}`);
-          return res.status(200).json({
-            isUnique: false,
-            field: 'phone',
-            error: `Phone number "${cleanPhone}" is already registered to "${match.name}".`,
-            conflict: { field: 'phone', existingMemberName: match.name }
-          });
-        }
-      }
-
-      console.log(`[DEBUG check-uniqueness] Credentials unique.`);
-      return res.json({ isUnique: true });
+      return res.json(result);
     } catch (err) {
       console.warn('[check-uniqueness Notice]', err.message);
       return res.json({ isUnique: true });
@@ -6075,6 +6257,31 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           error: `Forbidden: Candidate A cannot access or manage Candidate B's team (candidateId mismatch).`,
           code: 'CANDIDATE_SCOPE_DENIED'
         });
+      }
+
+      // Hardening: Verify actual PostgreSQL ownership matching between authenticated user and requested candidate record
+      try {
+        const ownerCheck = await safeQuery(
+          `SELECT 1 FROM candidates WHERE (id = $1 OR user_id = $1 OR candidate_code = $1) AND (id = $2 OR user_id = $2 OR candidate_code = $2 OR id = (SELECT assigned_candidate_id FROM users WHERE id = $2 OR user_code = $2 LIMIT 1)) LIMIT 1;`,
+          [requestedCandidateId, userId]
+        );
+        const canonicalReq = resolveCanonicalCandidateId(requestedCandidateId);
+        const canonicalUser = resolveCanonicalCandidateId(userId || user.candidateId);
+        const isCanonicalMatch = canonicalReq && canonicalUser && canonicalReq === canonicalUser;
+
+        if ((!ownerCheck || !ownerCheck.rows || ownerCheck.rows.length === 0) && !isCanonicalMatch && !isSuperAdmin(user)) {
+          authResult = '403 CANDIDATE_SCOPE_DENIED';
+          console.log(`[CAMPAIGN-AUTH] endpoint: ${endpoint} | userId: ${userId} | resolved candidateId: ${resolvedCandidateId} | requested candidateId: ${requestedCandidateId} | role: ${role} | token present: ${tokenPresent} | JWT valid: ${jwtValid} | team permission: false | authorization result: ${authResult}`);
+          return res.status(403).json({
+            success: false,
+            committed: false,
+            verified: false,
+            error: `Forbidden: PostgreSQL candidate ownership verification failed for requested candidate.`,
+            code: 'CANDIDATE_SCOPE_DENIED'
+          });
+        }
+      } catch (dbErr) {
+        console.warn('[CAMPAIGN-AUTH] Ownership DB check warning:', dbErr.message);
       }
 
       // Check Super Admin enabled campaign team permission in database

@@ -42,6 +42,7 @@ import { setupSystemHealthRoutes } from './src/server/systemHealthRoutes.js';
 import { registerUserManualRoutes } from './src/server/userManualRoutes.js';
 import { registerVolunteerDashboardRoutes } from './src/server/volunteerDashboardRoutes.js';
 import { syncAuthoritativeVolunteer } from './src/server/volunteerHierarchyAuthority.js';
+import { checkTeamMemberUniqueness as checkTeamMemberUniquenessService, ensureVolunteersTable, sharedMemoryVolunteers } from './src/server/teamMemberUniquenessService.js';
 import { BackgroundJobManager } from './src/server/backgroundJobs.js';
 import { suspendCandidateCascade, reactivateCandidateCascade } from './src/server/candidateSuspensionService.js';
 import { fetchAuthoritativeGeographyMapping, buildGeographyIndex, resolveAndValidateGeography } from './src/server/masterGeographyReconciliationService.js';
@@ -13007,7 +13008,7 @@ Respond strictly in JSON matching:
   // --------------------------------------------------------------------------
   // VOLUNTEERS REST API (PostgreSQL DB Backed)
   // --------------------------------------------------------------------------
-  const serverMemoryVolunteers = [];
+  const serverMemoryVolunteers = sharedMemoryVolunteers;
 
   const ensureVolunteersTable = async (pool) => {
     if (!pool) return;
@@ -13446,192 +13447,20 @@ Respond strictly in JSON matching:
    * Ensures team members cannot register with an email or phone number already used in any campaign.
    */
   const checkTeamMemberUniqueness = async (pool, { email, phone, excludeId = null }) => {
-    const normEmail = (email || '').trim().toLowerCase();
-    const cleanDigits = (phone || '').replace(/\D/g, '');
-    const cleanPhone10 = cleanDigits.length >= 10 ? cleanDigits.slice(-10) : '';
-
-    if (!normEmail && !cleanPhone10) {
-      return { isUnique: true };
-    }
-
-    // 1. PostgreSQL DB Validation (Volunteers table across ALL campaigns)
-    if (pool) {
-      try {
-        await ensureVolunteersTable(pool);
-        const volCheckQuery = `
-          SELECT id, name, email, phone, candidate_id, candidate_name, designation, role
-          FROM volunteers
-          WHERE (is_deleted IS NULL OR is_deleted = false)
-            AND (
-              ($1 != '' AND LOWER(TRIM(email)) = $1)
-              OR
-              ($2 != '' AND (
-                TRIM(phone) = $3 
-                OR REGEXP_REPLACE(phone, '[^0-9]', '', 'g') LIKE '%' || $2
-              ))
-            )
-            AND ($4::text IS NULL OR id != $4::text)
-          LIMIT 1;
-        `;
-        const volRes = await pool.query(volCheckQuery, [
-          normEmail,
-          cleanPhone10,
-          phone ? phone.trim() : '',
-          excludeId ? String(excludeId) : null
-        ]);
-
-        if (volRes.rows && volRes.rows.length > 0) {
-          const conflict = volRes.rows[0];
-          const conflictEmail = (conflict.email || '').trim().toLowerCase();
-          const rawConflictPhone = (conflict.phone || '').replace(/\D/g, '');
-          const conflictPhone10 = rawConflictPhone.length >= 10 ? rawConflictPhone.slice(-10) : '';
-          const campaignName = conflict.candidate_name || conflict.candidate_id || 'Another Campaign';
-
-          if (normEmail && conflictEmail === normEmail) {
-            return {
-              isUnique: false,
-              field: 'email',
-              error: `Email "${normEmail}" is already registered with team member "${conflict.name}" (${conflict.designation || conflict.role || 'Team Member'}) under campaign "${campaignName}". Email addresses must be unique across all campaigns.`,
-              conflict: {
-                field: 'email',
-                existingId: conflict.id,
-                existingName: conflict.name,
-                existingDesignation: conflict.designation || conflict.role,
-                existingCandidateId: conflict.candidate_id,
-                existingCandidateName: campaignName
-              }
-            };
-          }
-
-          if (cleanPhone10 && conflictPhone10 === cleanPhone10) {
-            return {
-              isUnique: false,
-              field: 'phone',
-              error: `Mobile number "${phone}" is already registered with team member "${conflict.name}" (${conflict.designation || conflict.role || 'Team Member'}) under campaign "${campaignName}". Phone numbers must be unique across all campaigns.`,
-              conflict: {
-                field: 'phone',
-                existingId: conflict.id,
-                existingName: conflict.name,
-                existingDesignation: conflict.designation || conflict.role,
-                existingCandidateId: conflict.candidate_id,
-                existingCandidateName: campaignName
-              }
-            };
-          }
-        }
-
-        // 2. PostgreSQL DB Validation (Users table across all roles/accounts)
-        const userCheckQuery = `
-          SELECT id, user_code, email, phone, name, role
-          FROM users
-          WHERE (
-            ($1 != '' AND LOWER(TRIM(email)) = $1)
-            OR
-            ($2 != '' AND (
-              TRIM(phone) = $3
-              OR REGEXP_REPLACE(phone, '[^0-9]', '', 'g') LIKE '%' || $2
-            ))
-          )
-          AND ($4::text IS NULL OR user_code != $4::text AND CAST(id AS TEXT) != $4::text)
-          LIMIT 1;
-        `;
-        const userRes = await pool.query(userCheckQuery, [
-          normEmail,
-          cleanPhone10,
-          phone ? phone.trim() : '',
-          excludeId ? String(excludeId) : null
-        ]);
-
-        if (userRes.rows && userRes.rows.length > 0) {
-          const conflictUser = userRes.rows[0];
-          const uEmail = (conflictUser.email || '').trim().toLowerCase();
-          const rawUPhone = (conflictUser.phone || '').replace(/\D/g, '');
-          const uPhone10 = rawUPhone.length >= 10 ? rawUPhone.slice(-10) : '';
-
-          if (normEmail && uEmail === normEmail) {
-            return {
-              isUnique: false,
-              field: 'email',
-              error: `Email "${normEmail}" is already registered with an existing ${conflictUser.role.toUpperCase()} account (${conflictUser.name || 'User'}). Email addresses must be unique across all campaigns and system accounts.`,
-              conflict: {
-                field: 'email',
-                existingId: conflictUser.user_code || conflictUser.id,
-                existingName: conflictUser.name,
-                existingRole: conflictUser.role
-              }
-            };
-          }
-
-          if (cleanPhone10 && uPhone10 === cleanPhone10) {
-            return {
-              isUnique: false,
-              field: 'phone',
-              error: `Mobile number "${phone}" is already registered with an existing ${conflictUser.role.toUpperCase()} account (${conflictUser.name || 'User'}). Phone numbers must be unique across all campaigns and system accounts.`,
-              conflict: {
-                field: 'phone',
-                existingId: conflictUser.user_code || conflictUser.id,
-                existingName: conflictUser.name,
-                existingRole: conflictUser.role
-              }
-            };
-          }
-        }
-      } catch (errDb) {
-        console.warn('DB team member uniqueness check warning:', errDb.message);
-      }
-    }
-
-    // 3. Fallback: In-memory store (serverMemoryVolunteers) across all campaigns
-    for (const mem of serverMemoryVolunteers) {
-      if (mem.is_deleted || mem.isDeleted) continue;
-      if (excludeId && (mem.id === excludeId || mem.userId === excludeId)) continue;
-
-      const memEmail = (mem.email || '').trim().toLowerCase();
-      const rawMemPhone = (mem.phone || '').replace(/\D/g, '');
-      const memPhone10 = rawMemPhone.length >= 10 ? rawMemPhone.slice(-10) : '';
-      const memCampaign = mem.candidateName || mem.candidateId || 'Another Campaign';
-
-      if (normEmail && memEmail === normEmail) {
-        return {
-          isUnique: false,
-          field: 'email',
-          error: `Email "${normEmail}" is already registered with team member "${mem.name}" (${mem.designation || mem.role || 'Team Member'}) under campaign "${memCampaign}". Email addresses must be unique across all campaigns.`,
-          conflict: {
-            field: 'email',
-            existingId: mem.id,
-            existingName: mem.name,
-            existingDesignation: mem.designation || mem.role,
-            existingCandidateName: memCampaign
-          }
-        };
-      }
-
-      if (cleanPhone10 && memPhone10 === cleanPhone10) {
-        return {
-          isUnique: false,
-          field: 'phone',
-          error: `Mobile number "${phone}" is already registered with team member "${mem.name}" (${mem.designation || mem.role || 'Team Member'}) under campaign "${memCampaign}". Phone numbers must be unique across all campaigns.`,
-          conflict: {
-            field: 'phone',
-            existingId: mem.id,
-            existingName: mem.name,
-            existingDesignation: mem.designation || mem.role,
-            existingCandidateName: memCampaign
-          }
-        };
-      }
-    }
-
-    return { isUnique: true };
+    return checkTeamMemberUniquenessService(pool, { email, phone, excludeId }, serverMemoryVolunteers);
   };
 
   // Dedicated endpoint to check email and phone uniqueness across all campaigns
   app.all('/api/volunteers/check-uniqueness', async (req, res) => {
     try {
       const pool = getDbPool();
-      const email = req.query.email || req.body?.email;
-      const phone = req.query.phone || req.body?.phone;
-      const excludeId = req.query.excludeId || req.body?.excludeId;
+      let body = req.body || {};
+      if (typeof body === 'string') {
+        try { body = JSON.parse(body); } catch (e) {}
+      }
+      const email = req.query.email || body.email;
+      const phone = req.query.phone || body.phone;
+      const excludeId = req.query.excludeId || body.excludeId;
 
       const result = await checkTeamMemberUniqueness(pool, { email, phone, excludeId });
       if (!result.isUnique) {
@@ -13645,11 +13474,7 @@ Respond strictly in JSON matching:
         });
       }
 
-      return res.json({
-        success: true,
-        isUnique: true,
-        message: 'Credentials are valid and globally unique across all campaigns.'
-      });
+      return res.json(result);
     } catch (err) {
       console.error('Error validating team member uniqueness:', err);
       return res.status(500).json({ success: false, error: err.message });

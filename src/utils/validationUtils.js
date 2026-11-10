@@ -198,12 +198,61 @@ export function getRegisteredUsersAndLeads(passedUsers = []) {
   return pool;
 }
 
+export function isAccountExcluded(account, excludeTarget) {
+  if (!account || !excludeTarget) return false;
+
+  const excludeSet = new Set();
+  const addVal = (v) => {
+    if (v !== null && v !== undefined && String(v).trim() !== '') {
+      excludeSet.add(String(v).trim().toLowerCase());
+    }
+  };
+
+  if (Array.isArray(excludeTarget)) {
+    excludeTarget.forEach(item => {
+      if (typeof item === 'object' && item !== null) {
+        Object.values(item).forEach(addVal);
+      } else {
+        addVal(item);
+      }
+    });
+  } else if (typeof excludeTarget === 'object' && excludeTarget !== null) {
+    Object.values(excludeTarget).forEach(addVal);
+  } else {
+    addVal(excludeTarget);
+  }
+
+  if (excludeSet.size === 0) return false;
+
+  const accountIds = [
+    account.id,
+    account.dbId,
+    account.user_id,
+    account.userId,
+    account.member_id,
+    account.memberId,
+    account.user_code,
+    account.userCode,
+    account.leadId
+  ];
+
+  for (const aid of accountIds) {
+    if (aid !== null && aid !== undefined && String(aid).trim() !== '') {
+      if (excludeSet.has(String(aid).trim().toLowerCase())) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
 /**
  * Checks if an email is already registered in the system (Uniqueness Check across ALL roles)
  * @param {string} email - Email to check
  * @param {Array} userPool - Array of existing user objects
- * @param {string|number} excludeUserId - Optional user ID to exclude (for editing current user)
- * @param {string|number} ignoreUserId - Alias for excludeUserId
+ * @param {string|number|Array|object} excludeUserId - Optional user ID or identity object/array to exclude (for editing current user)
+ * @param {string|number|Array|object} ignoreUserId - Alias for excludeUserId
  * @returns {{ isUnique: boolean, error?: string, matchingUser?: object }}
  */
 export function checkEmailUniqueness(email, userPool = [], excludeUserId = null, ignoreUserId = null) {
@@ -219,13 +268,7 @@ export function checkEmailUniqueness(email, userPool = [], excludeUserId = null,
   const allAccounts = getRegisteredUsersAndLeads(userPool);
 
   const duplicate = allAccounts.find(u => {
-    if (effectiveExcludeId && (
-      u.id === effectiveExcludeId ||
-      u.dbId === effectiveExcludeId ||
-      u.leadId === effectiveExcludeId ||
-      u.user_code === effectiveExcludeId ||
-      u.memberId === effectiveExcludeId
-    )) {
+    if (isAccountExcluded(u, effectiveExcludeId)) {
       return false;
     }
     const otherEmail = (u.email || '').trim().toLowerCase();
@@ -250,8 +293,8 @@ export function checkEmailUniqueness(email, userPool = [], excludeUserId = null,
  * Checks if a mobile number is already registered in the system (Uniqueness Check across ALL roles)
  * @param {string|number} phone - Mobile number to check
  * @param {Array} userPool - Array of existing user objects
- * @param {string|number} excludeUserId - Optional user ID to exclude (for editing current user)
- * @param {string|number} ignoreUserId - Alias for excludeUserId
+ * @param {string|number|Array|object} excludeUserId - Optional user ID or identity object/array to exclude (for editing current user)
+ * @param {string|number|Array|object} ignoreUserId - Alias for excludeUserId
  * @returns {{ isUnique: boolean, error?: string, matchingUser?: object }}
  */
 export function checkMobileUniqueness(phone, userPool = [], excludeUserId = null, ignoreUserId = null) {
@@ -267,13 +310,7 @@ export function checkMobileUniqueness(phone, userPool = [], excludeUserId = null
   const allAccounts = getRegisteredUsersAndLeads(userPool);
 
   const duplicate = allAccounts.find(u => {
-    if (effectiveExcludeId && (
-      u.id === effectiveExcludeId ||
-      u.dbId === effectiveExcludeId ||
-      u.leadId === effectiveExcludeId ||
-      u.user_code === effectiveExcludeId ||
-      u.memberId === effectiveExcludeId
-    )) {
+    if (isAccountExcluded(u, effectiveExcludeId)) {
       return false;
     }
     const otherPhone = normalizeIndianMobile(u.phone || u.mobile || u.whatsapp || u.contact);

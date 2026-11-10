@@ -113,18 +113,126 @@ export function updateScopedTask(updatedTask) {
   return allTasks;
 }
 
-// Create a new task within authorized scope
-export function createScopedTask(taskData) {
-  const newTask = {
-    id: `tsk_cm_${Date.now()}`,
-    createdAt: new Date().toISOString(),
-    status: 'In Progress',
-    completedDoors: 0,
-    surveysDone: 0,
-    completionPercent: 0,
-    ...taskData
+// Helper to resolve authenticated headers with standard token fallbacks
+function getAuthHeaders() {
+  let token = '';
+  let user = null;
+  if (typeof localStorage !== 'undefined') {
+    token = localStorage.getItem('campaign_os_token') ||
+      localStorage.getItem('auth_token') ||
+      localStorage.getItem('token') ||
+      localStorage.getItem('access_token') ||
+      localStorage.getItem('jwt') ||
+      '';
+    try {
+      const uStr = localStorage.getItem('campaign_os_current_user') || localStorage.getItem('user');
+      if (uStr) user = JSON.parse(uStr);
+    } catch (_) {}
+  }
+  const headers = {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json'
   };
-  return updateScopedTask(newTask);
+  if (token) {
+    headers['Authorization'] = token.startsWith('Bearer ') ? token : `Bearer ${token}`;
+  }
+  if (user) {
+    if (user.role) headers['x-user-role'] = user.role;
+    if (user.email) headers['x-user-email'] = user.email;
+    if (user.id || user.userId) headers['x-user-id'] = String(user.id || user.userId);
+    if (user.candidateId) headers['x-candidate-id'] = String(user.candidateId);
+  }
+  return headers;
+}
+
+// Create a new task within authorized scope via authenticated PostgreSQL API
+export async function createScopedTask(taskData) {
+  if (!taskData) {
+    throw new Error('Task payload is required');
+  }
+
+  const finalTitle = (taskData.title || taskData.taskTitle || '').trim();
+  if (!finalTitle) {
+    throw new Error('Task title is required');
+  }
+
+  // Validate and format dueDate / deadline
+  const rawDate = taskData.dueDate || taskData.deadline;
+  let finalDueDate = null;
+  if (rawDate) {
+    try {
+      finalDueDate = new Date(rawDate).toISOString();
+    } catch (_) {
+      finalDueDate = rawDate;
+    }
+  }
+  if (!finalDueDate) {
+    // Default to 2 days from now if not supplied
+    finalDueDate = new Date(Date.now() + 86400000 * 2).toISOString();
+  }
+
+  // Combine instructions, notes, and description safely
+  const instructionParts = [taskData.instructions, taskData.notes, taskData.description]
+    .filter(Boolean)
+    .map(s => String(s).trim())
+    .filter((v, i, a) => a.indexOf(v) === i);
+  const finalInstructions = instructionParts.join('\n\n');
+  const finalDescription = taskData.description || taskData.notes || finalInstructions;
+
+  const totalDoors = parseInt(taskData.totalDoors ?? taskData.targetDoors, 10) || 0;
+
+  // Resolve scope: Ward / Booth / Operational Scope
+  const scopeVal = String(taskData.scopeValue || taskData.area || taskData.operationalScope || '').trim();
+  const isWard = /ward/i.test(scopeVal) || /zone/i.test(scopeVal) || taskData.scopeType === 'ward';
+  const isBooth = /booth/i.test(scopeVal) || taskData.scopeType === 'booth';
+  const targetWard = taskData.targetWard || (isWard ? scopeVal : undefined);
+  const targetBooth = taskData.targetBooth || (isBooth ? scopeVal : undefined);
+
+  // Exact request contract for POST /api/campaign-managers/scoped-tasks
+  const payload = {
+    title: finalTitle,
+    taskTitle: finalTitle,
+    candidateId: taskData.candidateId || undefined,
+    campaignId: taskData.campaignId || undefined,
+    assignmentId: taskData.assignmentId || undefined,
+    managerId: taskData.managerId || undefined,
+    assignedManagerId: taskData.managerId || undefined,
+    assignedToMemberId: taskData.assignedToMemberId || taskData.assignedToId || undefined,
+    assignedTo: taskData.assignedToName || taskData.assignedTo || undefined,
+    assignedRole: taskData.assignedToRole || taskData.assignedRole || undefined,
+    priority: taskData.priority || 'High',
+    dueDate: finalDueDate,
+    deadline: finalDueDate,
+    totalDoors: totalDoors,
+    targetDoors: totalDoors,
+    instructions: finalInstructions,
+    description: finalDescription,
+    notes: taskData.notes || undefined,
+    operationalScope: scopeVal || 'Constituency Scope',
+    targetWard: targetWard,
+    targetBooth: targetBooth,
+    zone: targetWard,
+    status: taskData.status || 'In Progress'
+  };
+
+  const headers = getAuthHeaders();
+  const res = await fetch('/api/campaign-managers/scoped-tasks', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload)
+  });
+
+  const json = await res.json().catch(() => ({}));
+
+  if (!res.ok || !json.success) {
+    const errorMsg = json.error || `Failed to create scoped task (HTTP ${res.status})`;
+    console.error('[CampaignManagerService] POST /api/campaign-managers/scoped-tasks failed:', errorMsg);
+    throw new Error(errorMsg);
+  }
+
+  // Return server-created task record and ID (Never fallback silently to localStorage)
+  const serverTask = json.data || { id: json.id, ...payload };
+  return serverTask;
 }
 
 // Get Hierarchy Tree for an assignment
@@ -506,13 +614,11 @@ export async function fetchScopedTeamsFromAPI(assignmentId) {
 // Fetch scoped tasks by assignmentId
 export async function fetchScopedTasksFromAPI(assignmentId) {
   try {
-    const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token');
+    const headers = getAuthHeaders();
     const url = assignmentId ? `/api/campaign-managers/scoped-tasks?assignmentId=${assignmentId}` : '/api/campaign-managers/scoped-tasks';
     const res = await fetch(url, {
-      headers: {
-        'Accept': 'application/json',
-        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-      }
+      method: 'GET',
+      headers
     });
     if (res.ok) {
       const json = await res.json();

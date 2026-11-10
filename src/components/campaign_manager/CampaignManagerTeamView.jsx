@@ -37,6 +37,7 @@ export const CampaignManagerTeamView = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('ALL');
+  const [scopeFilter, setScopeFilter] = useState('ALL');
   const [selectedMember, setSelectedMember] = useState(null);
   const [activeDrawerTab, setActiveDrawerTab] = useState('profile'); // 'profile', 'work', 'performance'
   
@@ -44,24 +45,115 @@ export const CampaignManagerTeamView = ({
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
-  // Filter team members based on search and role
+  // Safe counter normalization helper (Requirements 1-7)
+  const getSafeCounters = (m) => {
+    if (!m) return { assigned: 0, completed: 0, pending: 0, rejected: 0, rate: 0 };
+    const assigned = Math.max(0, Number(m.assignedTasksCount ?? 0));
+    const completed = Math.min(assigned, Math.max(0, Number(m.completedTasksCount ?? 0)));
+    const pending = Math.max(0, Number(m.pendingTasksCount ?? Math.max(0, assigned - completed)));
+    const rejected = Math.max(0, Number(m.rejectedTasksCount ?? 0));
+    const rate = assigned > 0 ? Math.min(100, Math.max(0, Math.round((completed / assigned) * 100))) : 0;
+    return { assigned, completed, pending, rejected, rate };
+  };
+
+  const selectedSafeCounters = getSafeCounters(selectedMember);
+
+  // Filter team members based on search, independent role, and field scope
+  const totalEnrolled = team.length;
+  const activeMembersCount = useMemo(() => {
+    return team.filter((m) => (m.status || '').toLowerCase() === 'active' || m.isActive === true).length;
+  }, [team]);
+
+  // Extract available field scopes dynamically from roster assignment data
+  const availableScopes = useMemo(() => {
+    const scopesSet = new Set();
+    team.forEach((m) => {
+      if (m.ward) scopesSet.add(m.ward);
+      if (m.assigned_scope) scopesSet.add(m.assigned_scope);
+      if (m.booth) scopesSet.add(m.booth);
+    });
+    return Array.from(scopesSet).filter(Boolean).sort();
+  }, [team]);
+
+  // Normalize case, whitespace, underscores, hyphens, and slashes for exact cadre matching
+  const normalizeCadre = (str) => {
+    if (!str) return '';
+    return String(str).toLowerCase().trim().replace(/[-_\s/]+/g, ' ');
+  };
+
   const filteredTeam = useMemo(() => {
     return team.filter((member) => {
-      const matchesSearch =
-        member.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        member.designation?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        member.booth?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        member.ward?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        member.phone?.includes(searchQuery);
+      const q = (searchQuery || '').trim().toLowerCase();
+      const matchesSearch = !q ||
+        (member.name && member.name.toLowerCase().includes(q)) ||
+        (member.designation && member.designation.toLowerCase().includes(q)) ||
+        (member.booth && String(member.booth).toLowerCase().includes(q)) ||
+        (member.ward && String(member.ward).toLowerCase().includes(q)) ||
+        (member.phone && String(member.phone).includes(q));
 
-      const matchesRole =
-        roleFilter === 'ALL' ||
-        member.role?.toLowerCase() === roleFilter.toLowerCase() ||
-        member.designation?.toLowerCase().includes(roleFilter.toLowerCase());
+      const rf = normalizeCadre(roleFilter);
+      const mRole = normalizeCadre(member.role);
+      const mDes = normalizeCadre(member.designation);
 
-      return matchesSearch && matchesRole;
+      let matchesRole = !rf || rf === 'all';
+      if (!matchesRole) {
+        if (rf === 'campaign managers') {
+          matchesRole = (
+            mRole === 'campaign manager' ||
+            mDes.includes('campaign manager') ||
+            mDes.includes('manager')
+          );
+        } else if (rf === 'booth captain') {
+          if (mRole === 'volunteer' || mDes.includes('volunteer')) {
+            matchesRole = false;
+          } else {
+            matchesRole = (
+              mRole === 'booth incharge' ||
+              mRole === 'booth captain' ||
+              mRole === 'booth pramukh' ||
+              mRole === 'booth adhyaksh' ||
+              mDes === 'booth pramukh captain' ||
+              mDes === 'booth captain' ||
+              mDes === 'booth pramukh' ||
+              mDes === 'booth incharge' ||
+              mDes === 'booth adhyaksh' ||
+              (mDes.includes('booth') && (mDes.includes('captain') || mDes.includes('pramukh') || mDes.includes('adhyaksh') || mDes.includes('incharge')))
+            );
+          }
+        } else if (rf === 'volunteer' || rf === 'field volunteers') {
+          if (mRole === 'booth incharge' || mRole === 'booth captain' || mRole === 'campaign manager' || mRole === 'coordinator') {
+            matchesRole = false;
+          } else {
+            matchesRole = (
+              mRole === 'volunteer' ||
+              mDes.includes('volunteer') ||
+              mDes.includes('canvasser') ||
+              mDes.includes('karyakarta')
+            );
+          }
+        } else if (rf === 'coordinator') {
+          if (mRole === 'campaign manager' || mRole === 'booth incharge') {
+            matchesRole = false;
+          } else {
+            matchesRole = (
+              mRole === 'coordinator' ||
+              mDes.includes('coordinator') ||
+              mDes.includes('lead')
+            );
+          }
+        } else {
+          matchesRole = mRole === rf || mDes === rf || mDes.includes(rf);
+        }
+      }
+
+      const matchesScope = !scopeFilter || scopeFilter === 'ALL' ||
+        member.ward === scopeFilter ||
+        member.assigned_scope === scopeFilter ||
+        member.booth === scopeFilter;
+
+      return matchesSearch && matchesRole && matchesScope;
     });
-  }, [team, searchQuery, roleFilter]);
+  }, [team, searchQuery, roleFilter, scopeFilter]);
 
   // Pagination calculations
   const totalItems = filteredTeam.length;
@@ -148,7 +240,7 @@ export const CampaignManagerTeamView = ({
         <div>
           <h2 className="text-lg font-black text-slate-900 flex items-center space-x-2">
             <Users className="w-5 h-5 text-blue-600" />
-            <span>My Authorized Hierarchy Team ({filteredTeam.length})</span>
+            <span>My Authorized Hierarchy Team — Active: <strong className="text-slate-900">{activeMembersCount}</strong> (Total Enrolled: <strong className="text-slate-900">{totalEnrolled}</strong>)</span>
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
             Scoped to: <strong className="text-slate-800">{activeAssignment?.operationalScopeLabel}</strong> — Zero cross-ward leakage
@@ -176,9 +268,24 @@ export const CampaignManagerTeamView = ({
             )}
           </div>
 
+          {/* Field Scope Dropdown */}
+          <div className="flex items-center space-x-1.5">
+            <span className="text-[11px] text-slate-500 font-bold hidden sm:inline">Scope:</span>
+            <select
+              value={scopeFilter}
+              onChange={(e) => { setScopeFilter(e.target.value); setCurrentPage(1); }}
+              className="bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-800 font-bold focus:ring-2 focus:ring-blue-500 focus:outline-hidden cursor-pointer"
+            >
+              <option value="ALL">All Field Scopes</option>
+              {availableScopes.map((scope) => (
+                <option key={scope} value={scope}>{scope}</option>
+              ))}
+            </select>
+          </div>
+
           {/* Role Filter Tabs */}
           <div className="flex items-center bg-slate-100 p-1 rounded-xl">
-            {['ALL', 'Coordinator', 'Booth Captain', 'Volunteer'].map((rf) => (
+            {['ALL', 'Campaign Managers', 'Coordinator', 'Booth Captain', 'Volunteer'].map((rf) => (
               <button
                 key={rf}
                 onClick={() => handleRoleFilterChange(rf)}
@@ -239,9 +346,7 @@ export const CampaignManagerTeamView = ({
               </tr>
             ) : (
               paginatedTeam.map((member) => {
-                const rate = member.assignedTasksCount > 0
-                  ? Math.round((member.completedTasksCount / member.assignedTasksCount) * 100)
-                  : 0;
+                const { assigned, completed, pending, rejected, rate } = getSafeCounters(member);
 
                 return (
                   <tr
@@ -292,12 +397,12 @@ export const CampaignManagerTeamView = ({
 
                     {/* Tasks */}
                     <td className="py-3.5 px-4 text-center font-bold text-slate-800">
-                      {member.assignedTasksCount}
+                      {assigned}
                     </td>
 
                     {/* Completed */}
                     <td className="py-3.5 px-4 text-center font-black text-emerald-700">
-                      {member.completedTasksCount}
+                      {completed}
                     </td>
 
                     {/* Completion Rate Bar */}
@@ -505,7 +610,7 @@ export const CampaignManagerTeamView = ({
                     : 'border-transparent text-slate-500 hover:text-slate-800'
                 }`}
               >
-                2. Work & Tasks ({selectedMember.assignedTasksCount})
+                2. Work & Tasks ({selectedSafeCounters.assigned})
               </button>
               <button
                 onClick={() => setActiveDrawerTab('performance')}
@@ -585,19 +690,19 @@ export const CampaignManagerTeamView = ({
                   <div className="grid grid-cols-4 gap-2 text-center">
                     <div className="p-3 bg-slate-100 rounded-xl">
                       <span className="text-[10px] text-slate-500 font-bold block">Assigned</span>
-                      <span className="text-lg font-black text-slate-900">{selectedMember.assignedTasksCount}</span>
+                      <span className="text-lg font-black text-slate-900">{selectedSafeCounters.assigned}</span>
                     </div>
                     <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200">
                       <span className="text-[10px] text-emerald-700 font-bold block">Completed</span>
-                      <span className="text-lg font-black text-emerald-700">{selectedMember.completedTasksCount}</span>
+                      <span className="text-lg font-black text-emerald-700">{selectedSafeCounters.completed}</span>
                     </div>
                     <div className="p-3 bg-amber-50 rounded-xl border border-amber-200">
                       <span className="text-[10px] text-amber-700 font-bold block">Pending</span>
-                      <span className="text-lg font-black text-amber-700">{selectedMember.pendingTasksCount}</span>
+                      <span className="text-lg font-black text-amber-700">{selectedSafeCounters.pending}</span>
                     </div>
                     <div className="p-3 bg-rose-50 rounded-xl border border-rose-200">
                       <span className="text-[10px] text-rose-700 font-bold block">Rejected</span>
-                      <span className="text-lg font-black text-rose-700">{selectedMember.rejectedTasksCount}</span>
+                      <span className="text-lg font-black text-rose-700">{selectedSafeCounters.rejected}</span>
                     </div>
                   </div>
 
@@ -605,14 +710,14 @@ export const CampaignManagerTeamView = ({
                     <div className="flex items-center justify-between font-bold text-slate-900">
                       <span>Task Completion Rate</span>
                       <span className="text-emerald-700 font-black">
-                        {Math.round((selectedMember.completedTasksCount / selectedMember.assignedTasksCount) * 100)}%
+                        {selectedSafeCounters.rate}%
                       </span>
                     </div>
                     <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
                       <div
                         className="bg-emerald-500 h-2 rounded-full"
                         style={{
-                          width: `${Math.round((selectedMember.completedTasksCount / selectedMember.assignedTasksCount) * 100)}%`
+                          width: `${selectedSafeCounters.rate}%`
                         }}
                       />
                     </div>
@@ -627,7 +732,7 @@ export const CampaignManagerTeamView = ({
                     <div className="p-3 bg-white border border-slate-200 rounded-xl">
                       <span className="text-[10px] text-slate-500 font-bold block">Attendance Rate</span>
                       <div className="text-lg font-black text-slate-900 mt-1">
-                        {selectedMember.performance.attendanceRate}%
+                        {selectedMember.performance?.attendanceRate !== undefined ? `${selectedMember.performance.attendanceRate}%` : 'Not Yet Available'}
                       </div>
                     </div>
 
@@ -635,7 +740,7 @@ export const CampaignManagerTeamView = ({
                       <span className="text-[10px] text-slate-500 font-bold block">Door Visits</span>
                       <div className="text-lg font-black text-amber-800 mt-1 flex items-center space-x-1">
                         <DoorOpen className="w-4 h-4 text-amber-500" />
-                        <span>{selectedMember.performance.doorVisits}</span>
+                        <span>{selectedMember.performance?.doorVisits ?? 0}</span>
                       </div>
                     </div>
 
@@ -643,14 +748,14 @@ export const CampaignManagerTeamView = ({
                       <span className="text-[10px] text-slate-500 font-bold block">Surveys Done</span>
                       <div className="text-lg font-black text-indigo-800 mt-1 flex items-center space-x-1">
                         <ClipboardList className="w-4 h-4 text-indigo-500" />
-                        <span>{selectedMember.performance.surveysCount}</span>
+                        <span>{selectedMember.performance?.surveysCount ?? 0}</span>
                       </div>
                     </div>
 
                     <div className="p-3 bg-white border border-slate-200 rounded-xl">
                       <span className="text-[10px] text-slate-500 font-bold block">Booth Coverage</span>
                       <div className="text-lg font-black text-emerald-800 mt-1">
-                        {selectedMember.performance.boothCoverage}%
+                        {selectedMember.performance?.boothCoverage !== undefined ? `${selectedMember.performance.boothCoverage}%` : '0%'}
                       </div>
                     </div>
 
@@ -658,10 +763,10 @@ export const CampaignManagerTeamView = ({
                       <span className="text-[10px] text-slate-500 font-bold block">Field Activity Level</span>
                       <div className="text-sm font-black text-slate-900 mt-1 flex items-center space-x-2">
                         <Activity className="w-4 h-4 text-blue-600" />
-                        <span>{selectedMember.performance.fieldActivityLevel} Active Status</span>
+                        <span>{selectedMember.performance?.fieldActivityLevel || 'Standard'} Active Status</span>
                       </div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
-                        Last Active: {selectedMember.performance.lastActivity}
+                        Last Active: {selectedMember.performance?.lastActivity || 'No recent activity'}
                       </div>
                     </div>
                   </div>

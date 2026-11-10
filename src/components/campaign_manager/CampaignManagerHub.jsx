@@ -13,7 +13,9 @@ import {
   MapPin,
   User,
   AlertCircle,
-  CheckCircle2
+  CheckCircle2,
+  Plus,
+  X
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import {
@@ -59,6 +61,9 @@ export const CampaignManagerHub = () => {
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [showInspectorModal, setShowInspectorModal] = useState(false);
   const [showCreateTaskModal, setShowCreateTaskModal] = useState(false);
+  const [selectedMemberForTask, setSelectedMemberForTask] = useState(null);
+  const [taskCreateError, setTaskCreateError] = useState(null);
+  const [isSubmittingTask, setIsSubmittingTask] = useState(false);
 
   // Authoritative data loading anchored to authenticated session
   const loadData = async () => {
@@ -178,18 +183,18 @@ export const CampaignManagerHub = () => {
     }
   };
 
-  // Handle creating task
-  const handleCreateTask = (taskData) => {
-    createScopedTask(taskData);
+  // Handle creating task via PostgreSQL API
+  const handleCreateTask = async (taskData) => {
+    const created = await createScopedTask(taskData);
     if (activeAssignment?.id) {
-      fetchScopedTasksFromAPI(activeAssignment.id).then((tasks) => {
-        if (tasks && tasks.length > 0) {
-          setScopedTasks(tasks);
-        } else {
-          setScopedTasks((prev) => [...prev, taskData]);
-        }
-      });
+      const liveTasks = await fetchScopedTasksFromAPI(activeAssignment.id);
+      if (Array.isArray(liveTasks) && liveTasks.length > 0) {
+        setScopedTasks(liveTasks);
+      } else if (created) {
+        setScopedTasks((prev) => [created, ...prev]);
+      }
     }
+    return created;
   };
 
   // Handle new assignment save (Candidate / Admin flow)
@@ -406,6 +411,7 @@ export const CampaignManagerHub = () => {
           team={scopedTeam}
           activeAssignment={activeAssignment}
           onAssignTaskToMember={(member) => {
+            setSelectedMemberForTask(member);
             setShowCreateTaskModal(true);
           }}
         />
@@ -509,6 +515,166 @@ export const CampaignManagerHub = () => {
         currentManager={currentManager}
         activeAssignment={activeAssignment}
       />
+
+      {/* Create New Scoped Task Modal (Workstream 1) */}
+      {showCreateTaskModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 p-5 space-y-4 text-xs">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <h3 className="text-base font-black text-slate-900 flex items-center space-x-2">
+                <Plus className="w-5 h-5 text-blue-600" />
+                <span>Assign Scoped Field Task to {selectedMemberForTask?.name || 'Team Member'}</span>
+              </h3>
+              <button
+                onClick={() => { setShowCreateTaskModal(false); setSelectedMemberForTask(null); setTaskCreateError(null); }}
+                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {taskCreateError && (
+              <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs font-semibold flex items-start space-x-2">
+                <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <span>{taskCreateError}</span>
+              </div>
+            )}
+
+            <form onSubmit={async (e) => {
+              e.preventDefault();
+              setTaskCreateError(null);
+              setIsSubmittingTask(true);
+              try {
+                const formData = new FormData(e.target);
+                const title = formData.get('title');
+                const priority = formData.get('priority');
+                const targetDoors = formData.get('targetDoors');
+                const notes = formData.get('notes');
+
+                await handleCreateTask({
+                  candidateId: activeAssignment?.candidateId,
+                  campaignId: activeAssignment?.campaignId || (activeAssignment?.candidateId ? `camp-${activeAssignment.candidateId}` : undefined),
+                  assignmentId: activeAssignment?.id,
+                  managerId: activeAssignment?.managerId || currentManager?.id,
+                  title: title.trim(),
+                  scopeValue: selectedMemberForTask?.ward || activeAssignment?.operationalScopeLabel || 'Assigned Territory',
+                  area: selectedMemberForTask?.ward || activeAssignment?.operationalScopeLabel || 'Assigned Territory',
+                  assignedToMemberId: selectedMemberForTask?.id || selectedMemberForTask?.memberId,
+                  assignedToId: selectedMemberForTask?.id || selectedMemberForTask?.memberId,
+                  assignedToName: selectedMemberForTask?.name || 'Field Member',
+                  assignedToRole: selectedMemberForTask?.designation || selectedMemberForTask?.role || 'Field Volunteer',
+                  priority: priority || 'High',
+                  deadline: new Date(Date.now() + 86400000 * 2).toISOString(),
+                  dueDate: new Date(Date.now() + 86400000 * 2).toISOString(),
+                  deadlineFormatted: 'In 2 days',
+                  status: 'In Progress',
+                  targetDoors: parseInt(targetDoors, 10) || 120,
+                  totalDoors: parseInt(targetDoors, 10) || 120,
+                  completedDoors: 0,
+                  surveysDone: 0,
+                  completionPercent: 0,
+                  notes: notes,
+                  description: notes,
+                  instructions: notes
+                });
+                setShowCreateTaskModal(false);
+                setSelectedMemberForTask(null);
+              } catch (err) {
+                console.error('[CampaignManagerHub] Error dispatching scoped task:', err);
+                setTaskCreateError(err.message || 'Failed to dispatch task to server');
+              } finally {
+                setIsSubmittingTask(false);
+              }
+            }} className="space-y-3.5">
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Task Title *</label>
+                <input
+                  type="text"
+                  name="title"
+                  required
+                  defaultValue={`Voter Slip Verification & Booth Canvassing — ${selectedMemberForTask?.name || ''}`}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 font-bold focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Assigned Member</label>
+                  <input
+                    type="text"
+                    disabled
+                    value={`${selectedMemberForTask?.name || ''} (${selectedMemberForTask?.designation || ''})`}
+                    className="w-full bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-700 font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Priority Level</label>
+                  <select
+                    name="priority"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 font-bold focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
+                  >
+                    <option value="Urgent">Urgent</option>
+                    <option value="High">High</option>
+                    <option value="Medium">Medium</option>
+                    <option value="Low">Low</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Target Door Count</label>
+                  <input
+                    type="number"
+                    name="targetDoors"
+                    min="1"
+                    defaultValue="120"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 font-bold focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Assigned Territory</label>
+                  <input
+                    type="text"
+                    disabled
+                    value={selectedMemberForTask?.ward || activeAssignment?.operationalScopeLabel || 'Assigned Territory'}
+                    className="w-full bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-700 font-bold"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Instructions & Objectives</label>
+                <textarea
+                  name="notes"
+                  rows={2}
+                  defaultValue="Distribute voter slips and verify demographic updates across assigned polling booths."
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
+                />
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-end space-x-2">
+                <button
+                  type="button"
+                  onClick={() => { setShowCreateTaskModal(false); setSelectedMemberForTask(null); setTaskCreateError(null); }}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingTask}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer flex items-center space-x-1.5"
+                >
+                  {isSubmittingTask && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{isSubmittingTask ? 'Dispatching...' : 'Dispatch Scoped Task'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -34,6 +34,8 @@ export const CampaignManagerTasksView = ({
   const [selectedTaskForReview, setSelectedTaskForReview] = useState(null);
   const [reviewNote, setReviewNote] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [isSubmittingTask, setIsSubmittingTask] = useState(false);
+  const [taskCreateError, setTaskCreateError] = useState(null);
 
   // New task form state
   const [newTask, setNewTask] = useState({
@@ -47,18 +49,20 @@ export const CampaignManagerTasksView = ({
   });
 
   const filteredTasks = tasks.filter((task) => {
+    const taskAssignee = task.assignedToName || task.assignedTo || '';
+    const taskScope = task.area || task.operationalScope || '';
     const matchesSearch =
-      task.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      task.assignedToName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      task.area?.toLowerCase().includes(searchQuery.toLowerCase());
+      task.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      taskAssignee.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      taskScope.toLowerCase().includes(searchQuery.toLowerCase());
 
     const matchesStatus =
       statusFilter === 'ALL' ||
-      task.status.toLowerCase().replace(' ', '_') === statusFilter.toLowerCase().replace(' ', '_');
+      task.status?.toLowerCase().replace(' ', '_') === statusFilter.toLowerCase().replace(' ', '_');
 
     const matchesPriority =
       priorityFilter === 'ALL' ||
-      task.priority.toLowerCase() === priorityFilter.toLowerCase();
+      task.priority?.toLowerCase() === priorityFilter.toLowerCase();
 
     return matchesSearch && matchesStatus && matchesPriority;
   });
@@ -83,40 +87,58 @@ export const CampaignManagerTasksView = ({
     setReviewNote('');
   };
 
-  const handleCreateSubmit = (e) => {
+  const handleCreateSubmit = async (e) => {
     e.preventDefault();
     if (!newTask.title.trim()) return;
 
-    const assignedMember = team.find((m) => m.id === newTask.assignedToId) || team[0];
+    setTaskCreateError(null);
+    setIsSubmittingTask(true);
 
-    onCreateTask({
-      assignmentId: activeAssignment.id,
-      title: newTask.title.trim(),
-      area: newTask.area || activeAssignment.operationalScopeLabel,
-      assignedToId: assignedMember?.id || 'tm-101',
-      assignedToName: assignedMember?.name || 'Assigned Field Member',
-      assignedToRole: assignedMember?.designation || 'Field Volunteer',
-      priority: newTask.priority,
-      deadline: newTask.deadline || new Date(Date.now() + 86400000 * 2).toISOString(),
-      deadlineFormatted: 'In 2 days',
-      status: 'In Progress',
-      targetDoors: parseInt(newTask.targetDoors, 10) || 100,
-      completedDoors: 0,
-      surveysDone: 0,
-      completionPercent: 0,
-      notes: newTask.notes
-    });
+    try {
+      const assignedMember = team.find((m) => m.id === newTask.assignedToId || m.memberId === newTask.assignedToId) || team[0];
 
-    setShowCreateModal(false);
-    setNewTask({
-      title: '',
-      area: '',
-      assignedToId: team[0]?.id || '',
-      priority: 'High',
-      deadline: '',
-      targetDoors: 100,
-      notes: ''
-    });
+      await onCreateTask({
+        candidateId: activeAssignment?.candidateId,
+        campaignId: activeAssignment?.campaignId || (activeAssignment?.candidateId ? `camp-${activeAssignment.candidateId}` : undefined),
+        assignmentId: activeAssignment?.id,
+        managerId: activeAssignment?.managerId,
+        title: newTask.title.trim(),
+        scopeValue: newTask.area || assignedMember?.ward || activeAssignment?.operationalScopeLabel || 'Assigned Territory',
+        area: newTask.area || assignedMember?.ward || activeAssignment?.operationalScopeLabel || 'Assigned Territory',
+        assignedToMemberId: assignedMember?.id || assignedMember?.memberId || 'tm-101',
+        assignedToId: assignedMember?.id || assignedMember?.memberId || 'tm-101',
+        assignedToName: assignedMember?.name || 'Assigned Field Member',
+        assignedToRole: assignedMember?.designation || assignedMember?.role || 'Field Volunteer',
+        priority: newTask.priority || 'High',
+        deadline: newTask.deadline || new Date(Date.now() + 86400000 * 2).toISOString(),
+        dueDate: newTask.deadline || new Date(Date.now() + 86400000 * 2).toISOString(),
+        deadlineFormatted: 'In 2 days',
+        status: 'In Progress',
+        targetDoors: parseInt(newTask.targetDoors, 10) || 100,
+        totalDoors: parseInt(newTask.targetDoors, 10) || 100,
+        completedDoors: 0,
+        surveysDone: 0,
+        completionPercent: 0,
+        notes: newTask.notes,
+        instructions: newTask.notes
+      });
+
+      setShowCreateModal(false);
+      setNewTask({
+        title: '',
+        area: '',
+        assignedToId: team[0]?.id || '',
+        priority: 'High',
+        deadline: '',
+        targetDoors: 100,
+        notes: ''
+      });
+    } catch (err) {
+      console.error('[CampaignManagerTasksView] Error submitting task:', err);
+      setTaskCreateError(err.message || 'Failed to dispatch scoped task');
+    } finally {
+      setIsSubmittingTask(false);
+    }
   };
 
   const getPriorityBadge = (priority) => {
@@ -376,12 +398,19 @@ export const CampaignManagerTasksView = ({
                 <span>Create New Field Task in Authorized Scope</span>
               </h3>
               <button
-                onClick={() => setShowCreateModal(false)}
+                onClick={() => { setShowCreateModal(false); setTaskCreateError(null); }}
                 className="p-1 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {taskCreateError && (
+              <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs font-semibold flex items-start space-x-2">
+                <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <span>{taskCreateError}</span>
+              </div>
+            )}
 
             <form onSubmit={handleCreateSubmit} className="space-y-3.5 text-xs">
               <div>
@@ -465,16 +494,18 @@ export const CampaignManagerTasksView = ({
               <div className="pt-3 border-t border-slate-100 flex items-center justify-end space-x-2">
                 <button
                   type="button"
-                  onClick={() => setShowCreateModal(false)}
+                  onClick={() => { setShowCreateModal(false); setTaskCreateError(null); }}
                   className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer"
+                  disabled={isSubmittingTask}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer flex items-center space-x-1.5"
                 >
-                  Dispatch Task
+                  {isSubmittingTask && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{isSubmittingTask ? 'Dispatching...' : 'Dispatch Task'}</span>
                 </button>
               </div>
             </form>

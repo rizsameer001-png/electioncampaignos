@@ -798,11 +798,23 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
     }
 
     const pool = [...volunteers, ...allUsers];
+    const excludeIds = [
+      editVolunteerForm.id,
+      editingVolunteer?.id,
+      editingVolunteer?.user_id,
+      editingVolunteer?.userId,
+      editingVolunteer?.member_id,
+      editingVolunteer?.memberId,
+      editingVolunteer?.user_code,
+      editingVolunteer?.userCode,
+      editingVolunteer?.dbId
+    ].filter(Boolean);
+
     const valRes = validateContactAndUniqueness({
       email: editVolunteerForm.email,
       phone: editVolunteerForm.phone,
       userPool: pool,
-      excludeUserId: editVolunteerForm.id,
+      excludeUserId: excludeIds,
       isEmailRequired: true,
       isPhoneRequired: true
     });
