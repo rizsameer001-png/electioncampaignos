@@ -68,20 +68,20 @@ export const TeamMemberManagementPanel = ({
 
   // Default Constituency Context dynamically derived from logged-in candidate profile
   const defaultPc = useMemo(() => {
-    const pcTitle = candidate?.parliamentaryConstituency || candidate?.pcName || candidate?.constituencyName || candidate?.constituency || constituencyName || 'Lucknow Lok Sabha (PC-35)';
-    const acTitle = candidate?.assemblyConstituency || candidate?.constituencyName || candidate?.acName || 'Lucknow Central (AC-101)';
+    const pcTitle = candidate?.parliamentaryConstituency || candidate?.pcName || candidate?.constituencyName || candidate?.constituency || constituencyName || 'Parliamentary Scope';
+    const acTitle = candidate?.assemblyConstituency || candidate?.acName || candidate?.constituencyName || constituencyName || 'Assembly Constituency';
 
     return {
       id: `pc-${candidate?.id || 'dynamic-scope'}`,
       name: pcTitle,
       shortName: pcTitle,
-      code: candidate?.pcNumber ? `PC-${candidate.pcNumber}` : 'PC-35',
+      code: candidate?.pcNumber ? `PC-${candidate.pcNumber}` : (candidate?.pcId ? `PC-${candidate.pcId}` : 'PC'),
       acs: [
         {
           id: `ac-${candidate?.id || 'dynamic-ac'}`,
           name: acTitle,
           shortName: acTitle,
-          code: candidate?.acNumber ? `AC-${candidate.acNumber}` : 'AC-UP-174',
+          code: candidate?.acNumber ? `AC-${candidate.acNumber}` : (candidate?.acId ? `AC-${candidate.acId}` : 'AC'),
           wardsCount: 9,
           boothsCount: 360
         }
@@ -105,11 +105,11 @@ export const TeamMemberManagementPanel = ({
   const [addPassword, setAddPassword] = useState(`Camp@${Math.floor(1000 + Math.random() * 9000)}`);
   const [addDesignationId, setAddDesignationId] = useState('field_volunteer');
   const [addScopeLevel, setAddScopeLevel] = useState('Ward');
-  const effectiveAcId = candidate?.acId || candidate?.ac_id || 1029;
+  const effectiveAcId = candidate?.acId || candidate?.ac_id || (/^\d+$/.test(String(candidate?.constituencyId || '')) ? candidate.constituencyId : '');
   const [electoralWards, setElectoralWards] = useState([]);
   const [electoralBooths, setElectoralBooths] = useState([]);
-  const [addPcId, setAddPcId] = useState(defaultPc?.id || 'PC-UP-35');
-  const [addAcId, setAddAcId] = useState(defaultPc?.acs?.[0]?.id || 'AC-UP-101');
+  const [addPcId, setAddPcId] = useState(defaultPc?.id || '');
+  const [addAcId, setAddAcId] = useState(defaultPc?.acs?.[0]?.id || '');
   const [addWard, setAddWard] = useState('');
   const [addBoothId, setAddBoothId] = useState('');
   const [addPanna, setAddPanna] = useState('');
@@ -120,9 +120,12 @@ export const TeamMemberManagementPanel = ({
 
   useEffect(() => {
     let isMounted = true;
+    const acQuery = effectiveAcId
+      ? `acId=${encodeURIComponent(effectiveAcId)}`
+      : `acName=${encodeURIComponent(constituencyName)}`;
     Promise.all([
-      fetch(`/api/electoral/wards?acId=${effectiveAcId}`).then(r => r.ok ? r.json() : []),
-      fetch(`/api/electoral/booths?acId=${effectiveAcId}`).then(r => r.ok ? r.json() : [])
+      fetch(`/api/electoral/wards?${acQuery}`).then(r => r.ok ? r.json() : []),
+      fetch(`/api/electoral/booths?${acQuery}`).then(r => r.ok ? r.json() : [])
     ]).then(([wards, booths]) => {
       if (!isMounted) return;
       const wList = Array.isArray(wards) ? wards : (wards?.data || []);

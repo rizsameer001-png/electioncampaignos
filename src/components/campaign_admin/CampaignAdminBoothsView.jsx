@@ -23,8 +23,9 @@ export const CampaignAdminBoothsView = ({ campaign, onNavigateGlobal }) => {
   const [boothLoadError, setBoothLoadError] = useState(null);
 
   const { constituency, boothBreakdown } = campaign;
-  const acCode = constituency?.acCode || '101';
-  const acName = constituency?.name || 'Lucknow Central (AC-101)';
+  const acId = constituency?.acId || (/^\d+$/.test(String(constituency?.id || '')) ? constituency.id : '');
+  const acCode = constituency?.acCode || '';
+  const acName = constituency?.name || 'Authorized Constituency';
 
   useEffect(() => {
     let isMounted = true;
@@ -32,7 +33,12 @@ export const CampaignAdminBoothsView = ({ campaign, onNavigateGlobal }) => {
       setIsLoadingBooths(true);
       setBoothLoadError(null);
       try {
-        const res = await getConstituenciesApi({ type: 'booth', ac_code: acCode });
+        const res = await getConstituenciesApi({
+          type: 'booth',
+          ...(acId ? { acId } : {}),
+          ...(acCode ? { ac_code: acCode } : {}),
+          ...(acName ? { acName } : {})
+        });
         if (isMounted) {
           if (res && res.data && Array.isArray(res.data)) {
             setCanonicalBooths(res.data);

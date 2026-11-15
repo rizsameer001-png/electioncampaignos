@@ -174,54 +174,61 @@ export const AddTeamMemberModal = ({
           ...(token ? { 'Authorization': `Bearer ${token}` } : {})
         };
 
-        // 1. Resolve Authorized AC from database (Lucknow Central AC-101 / ID: 1029)
-        const targetAcId = candidate?.acId || candidate?.ac_id || 1029;
-        const acRes = await fetch(`/api/electoral/acs?acId=${targetAcId}`, { headers });
+        // 1. Resolve Authorized AC from database using candidate's verified acId or constituencyName
+        const rawCandAcId = candidate?.acId || candidate?.ac_id || (/^\d+$/.test(String(candidate?.constituencyId || '')) ? candidate.constituencyId : '');
+        const cleanConstQuery = (candidate?.acName || candidate?.assemblyConstituency || candidate?.constituencyName || '')
+          .replace(/\s*\((AC|PC)-[^)]+\)\s*/gi, ' ')
+          .replace(/\b(Assembly|Parliamentary|Constituency)\b/gi, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+
+        const acQueryUrl = rawCandAcId
+          ? `/api/electoral/acs?acId=${encodeURIComponent(rawCandAcId)}`
+          : (cleanConstQuery ? `/api/electoral/acs?q=${encodeURIComponent(cleanConstQuery)}` : '/api/electoral/acs');
+        const acRes = await fetch(acQueryUrl, { headers });
         const acData = await acRes.json();
-        const resolvedAc = acData.data?.[0] || {
-          id: 1029,
-          ac_number: 101,
-          ac_code: 'AC-UP-101',
-          name: 'Lucknow Central',
-          pc_id: 2,
-          total_booths: 342,
-          district_name: 'Lucknow',
-          pc_name: 'Lucknow',
-          pc_code: 'PC-UP-35'
-        };
+        const resolvedAc = acData.data?.[0] || (rawCandAcId ? {
+          id: parseInt(rawCandAcId, 10) || rawCandAcId,
+          ac_number: candidate?.acNumber || '',
+          ac_code: candidate?.constituencyId || '',
+          name: cleanConstQuery || candidate?.constituencyName || 'Authorized Constituency',
+          pc_id: candidate?.pcId || '',
+          total_booths: 0,
+          district_name: candidate?.districtName || '',
+          pc_name: candidate?.pcName || ''
+        } : null);
 
         if (isMounted) setCanonicalAc(resolvedAc);
 
-        // 2. Resolve Canonical Parent PC from foreign key pc_id (Lucknow PC-35 / ID: 2)
-        const targetPcId = resolvedAc.pc_id || candidate?.pcId || candidate?.pc_id || 2;
-        const pcRes = await fetch(`/api/electoral/pcs?q=${resolvedAc.pc_name || 'Lucknow'}`, { headers });
+        // 2. Resolve Canonical Parent PC from foreign key pc_id
+        const targetPcId = resolvedAc?.pc_id || candidate?.pcId || candidate?.pc_id || '';
+        const pcQuery = resolvedAc?.pc_name || candidate?.pcName || '';
+        const pcRes = await fetch(pcQuery ? `/api/electoral/pcs?q=${encodeURIComponent(pcQuery)}` : '/api/electoral/pcs', { headers });
         const pcData = await pcRes.json();
-        const matchedPc = (pcData.data || []).find(p => p.id === targetPcId || p.pc_number === 35) || pcData.data?.[0] || {
-          id: 2,
-          pc_number: 35,
-          pc_code: 'PC-UP-35',
-          name: 'Lucknow',
-          total_electors: '2045600',
-          total_acs: 7
-        };
+        const matchedPc = (pcData.data || []).find(p => String(p.id) === String(targetPcId)) || pcData.data?.[0] || null;
 
         if (isMounted) setCanonicalPc(matchedPc);
 
         // 3. Load Canonical Wards for this AC from Universal Electoral Hub
-        const wardsRes = await fetch(`/api/electoral/wards?acId=${resolvedAc.id}`, { headers });
-        const wardsData = await wardsRes.json();
-        const wardsList = wardsData.data || [];
-        if (isMounted) {
-          setAvailableWards(wardsList);
-          setSelectedWardId('ALL_WARDS');
-        }
+        if (resolvedAc?.id) {
+          const wardsRes = await fetch(`/api/electoral/wards?acId=${resolvedAc.id}`, { headers });
+          const wardsData = await wardsRes.json();
+          const wardsList = wardsData.data || [];
+          if (isMounted) {
+            setAvailableWards(wardsList);
+            setSelectedWardId('ALL_WARDS');
+          }
 
-        // 4. Initial Polling Booths for this AC Segment
-        const boothsRes = await fetch(`/api/electoral/booths?acId=${resolvedAc.id}`, { headers });
-        const boothsData = await boothsRes.json();
-        if (isMounted) {
-          setAvailableBooths(boothsData.data || []);
-          setSelectedBoothId('ALL_BOOTHS');
+          // 4. Initial Polling Booths for this AC Segment
+          const boothsRes = await fetch(`/api/electoral/booths?acId=${resolvedAc.id}`, { headers });
+          const boothsData = await boothsRes.json();
+          if (isMounted) {
+            setAvailableBooths(boothsData.data || []);
+            setSelectedBoothId('ALL_BOOTHS');
+          }
+        } else if (isMounted) {
+          setAvailableWards([]);
+          setAvailableBooths([]);
         }
       } catch (err) {
         console.error('Error fetching authoritative electoral geography:', err);
@@ -251,9 +258,13 @@ export const AddTeamMemberModal = ({
       };
 
       if (newWardId === 'ALL_WARDS') {
-        const boothsRes = await fetch(`/api/electoral/booths?acId=${canonicalAc?.id || 1029}`, { headers });
-        const boothsData = await boothsRes.json();
-        setAvailableBooths(boothsData.data || []);
+        if (canonicalAc?.id) {
+          const boothsRes = await fetch(`/api/electoral/booths?acId=${canonicalAc.id}`, { headers });
+          const boothsData = await boothsRes.json();
+          setAvailableBooths(boothsData.data || []);
+        } else {
+          setAvailableBooths([]);
+        }
       } else {
         const boothsRes = await fetch(`/api/electoral/booths?wardId=${newWardId}`, { headers });
         const boothsData = await boothsRes.json();
@@ -357,8 +368,8 @@ export const AddTeamMemberModal = ({
 
   // Computed Canonical Scope Label
   const computedScopeSummary = useMemo(() => {
-    const pcPart = canonicalPc ? `${canonicalPc.name} (PC-${canonicalPc.pc_number})` : 'Lucknow (PC-35)';
-    const acPart = canonicalAc ? `${canonicalAc.name} (AC-${canonicalAc.ac_number})` : 'Lucknow Central (AC-101)';
+    const pcPart = canonicalPc ? `${canonicalPc.name} (PC-${canonicalPc.pc_number})` : (candidate?.pcName || 'Parliamentary Scope');
+    const acPart = canonicalAc ? `${canonicalAc.name}${canonicalAc.ac_number ? ` (AC-${canonicalAc.ac_number})` : ''}` : (candidate?.constituencyName || 'Authorized Constituency');
     if (currentBooth) {
       const wardPart = currentWard ? `${currentWard.name} • ` : '';
       const pannaPart = pannaNumber.trim() ? ` • ${pannaNumber.trim()}` : '';
@@ -446,22 +457,22 @@ export const AddTeamMemberModal = ({
         designationId: currentDesignation.id,
         scopeLevel: computedScopeLevel,
         // Canonical Scope metadata (PC -> AC -> Ward -> Booth)
-        pcId: canonicalPc?.id || 2,
-        pcCode: canonicalPc?.pc_code || 'PC-UP-35',
-        pcName: canonicalPc ? `${canonicalPc.name} (PC-${canonicalPc.pc_number})` : 'Lucknow (PC-35)',
-        acId: canonicalAc?.id || 1029,
-        acCode: canonicalAc?.ac_code || 'AC-UP-101',
-        acName: canonicalAc ? `${canonicalAc.name} (AC-${canonicalAc.ac_number})` : 'Lucknow Central (AC-101)',
+        pcId: canonicalPc?.id || candidate?.pcId || null,
+        pcCode: canonicalPc?.pc_code || null,
+        pcName: canonicalPc ? `${canonicalPc.name} (PC-${canonicalPc.pc_number})` : (candidate?.pcName || ''),
+        acId: canonicalAc?.id || candidate?.acId || null,
+        acCode: canonicalAc?.ac_code || candidate?.constituencyId || null,
+        acName: canonicalAc ? `${canonicalAc.name}${canonicalAc.ac_number ? ` (AC-${canonicalAc.ac_number})` : ''}` : (candidate?.constituencyName || ''),
         wardId: currentWard?.id || null,
         wardCode: currentWard?.ward_code || null,
-        ward: currentWard ? currentWard.name : (canonicalAc ? `${canonicalAc.name} Segment` : 'Lucknow Central Segment'),
+        ward: currentWard ? currentWard.name : (canonicalAc ? `${canonicalAc.name} Segment` : `${candidate?.constituencyName || 'Constituency'} Segment`),
         assignedWards: currentWard ? [currentWard.name] : (availableWards.length > 0 ? availableWards.map(w => w.name) : ['All AC Wards']),
         assignedBoothId: currentBooth ? currentBooth.id : (selectedBoothId === 'ALL_BOOTHS' ? 'ALL_BOOTHS' : null),
         assignedBooth: currentBooth ? currentBooth.name : (selectedWardId !== 'ALL_WARDS' ? 'All Booths in Ward' : 'All Booths in Segment'),
         assignedBooths: currentBooth ? [currentBooth.name] : [],
         pannaNumber: pannaNumber.trim(),
-        boothsCount: currentBooth ? 1 : (currentWard ? currentWard.booths_count || 0 : (canonicalAc ? canonicalAc.total_booths || 342 : 342)),
-        wardsCount: currentWard ? 1 : (availableWards.length || 9),
+        boothsCount: currentBooth ? 1 : (currentWard ? currentWard.booths_count || 0 : (canonicalAc?.total_booths || availableBooths.length || 0)),
+        wardsCount: currentWard ? 1 : (availableWards.length || 0),
         assignedScope: computedScopeSummary,
         scope: computedScopeSummary,
         scopeLabel: computedScopeSummary,
@@ -873,16 +884,16 @@ export const AddTeamMemberModal = ({
                   </label>
                   <select
                     id="select-scope-pc"
-                    value={canonicalPc?.id || 2}
+                    value={canonicalPc?.id || ''}
                     disabled
                     className="w-full text-xs bg-slate-100 border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold cursor-not-allowed"
                   >
-                    <option value={canonicalPc?.id || 2}>
-                      {canonicalPc ? `${canonicalPc.name} (PC-${canonicalPc.pc_number})` : 'Lucknow (PC-35)'}
+                    <option value={canonicalPc?.id || ''}>
+                      {canonicalPc ? `${canonicalPc.name} (PC-${canonicalPc.pc_number})` : (candidate?.pcName || 'Parliamentary Scope')}
                     </option>
                   </select>
                   <span className="text-[10px] text-slate-500 mt-0.5 block truncate">
-                    {canonicalPc ? `${Number(canonicalPc.total_electors || 2045600).toLocaleString('en-IN')} electors • 7 ACs` : 'Parent PC Scope'}
+                    {canonicalPc ? `${Number(canonicalPc.total_electors || 0).toLocaleString('en-IN')} electors • ${canonicalPc.total_acs || 1} ACs` : 'Parent PC Scope'}
                   </span>
                 </div>
 
@@ -894,16 +905,16 @@ export const AddTeamMemberModal = ({
                   </label>
                   <select
                     id="select-scope-ac"
-                    value={canonicalAc?.id || 1029}
+                    value={canonicalAc?.id || ''}
                     disabled={isAssemblyCandidate}
                     className="w-full text-xs bg-slate-100 border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-semibold cursor-not-allowed"
                   >
-                    <option value={canonicalAc?.id || 1029}>
-                      {canonicalAc ? `${canonicalAc.name} (AC-${canonicalAc.ac_number})` : 'Lucknow Central (AC-101)'}
+                    <option value={canonicalAc?.id || ''}>
+                      {canonicalAc ? `${canonicalAc.name}${canonicalAc.ac_number ? ` (AC-${canonicalAc.ac_number})` : ''}` : (candidate?.constituencyName || 'Authorized Constituency')}
                     </option>
                   </select>
                   <span className="text-[10px] text-slate-500 mt-0.5 block truncate">
-                    {canonicalAc ? `${canonicalAc.total_booths || 342} polling booths • ${canonicalAc.district_name || 'Lucknow'}` : 'Authorized AC Segment'}
+                    {canonicalAc ? `${canonicalAc.total_booths || availableBooths.length || 0} polling booths • ${canonicalAc.district_name || candidate?.districtName || 'Constituency District'}` : 'Authorized AC Segment'}
                   </span>
                 </div>
 
@@ -988,11 +999,11 @@ export const AddTeamMemberModal = ({
               <div className="bg-white p-2.5 rounded-lg border border-slate-200 flex flex-wrap items-center gap-1.5 text-xs">
                 <span className="text-slate-400 font-bold uppercase text-[10px]">Active Scope Path:</span>
                 <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold border border-slate-200">
-                  {canonicalPc ? `${canonicalPc.name} (PC-${canonicalPc.pc_number})` : 'Lucknow (PC-35)'}
+                  {canonicalPc ? `${canonicalPc.name} (PC-${canonicalPc.pc_number})` : (candidate?.pcName || 'Parliamentary Scope')}
                 </span>
                 <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
                 <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-800 font-bold border border-blue-200">
-                  {canonicalAc ? `${canonicalAc.name} (AC-${canonicalAc.ac_number})` : 'Lucknow Central (AC-101)'}
+                  {canonicalAc ? `${canonicalAc.name}${canonicalAc.ac_number ? ` (AC-${canonicalAc.ac_number})` : ''}` : (candidate?.constituencyName || 'Authorized Constituency')}
                 </span>
                 {selectedWardId !== 'ALL_WARDS' && currentWard && (
                   <>

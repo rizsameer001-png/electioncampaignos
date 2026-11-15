@@ -11,7 +11,15 @@ export const PublicPolicyPage = ({ slug, onNavigateHome }) => {
     const loaded = getStoredPolicies();
     setPolicies(loaded);
     setLoading(false);
-  }, []);
+
+    if (typeof window !== 'undefined') {
+      const canonicalUrl = `https://voterise.in/${slug}`;
+      const canonicalLink = document.querySelector('link[rel="canonical"]');
+      if (canonicalLink) canonicalLink.setAttribute('href', canonicalUrl);
+      const ogUrlMeta = document.querySelector('meta[property="og:url"]');
+      if (ogUrlMeta) ogUrlMeta.setAttribute('content', canonicalUrl);
+    }
+  }, [slug]);
 
   // Find matching policy by slug or id
   const currentPolicy = policies.find(p => p.slug === slug || p.id === slug || (slug === 'privacy-policy' && p.id === 'privacy') || (slug === 'cookies-policy' && p.id === 'cookies') || (slug === 'terms-and-conditions' && p.id === 'terms'));
@@ -108,7 +116,7 @@ export const PublicPolicyPage = ({ slug, onNavigateHome }) => {
             </div>
 
             <div className="pt-4 flex justify-between items-center border-t border-slate-800">
-              <span className="text-xs text-slate-500">© 2026 www.voterise.in — All rights reserved.</span>
+              <span className="text-xs text-slate-500">© 2026 voterise.in — All rights reserved.</span>
               <button
                 onClick={onNavigateHome}
                 className="px-5 py-2 bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs rounded-xl transition-colors cursor-pointer"

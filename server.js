@@ -25,13 +25,17 @@ import * as XLSX from 'xlsx';
 import pg from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { registerElectoralRoutes } from './src/server/electoralRoutes.js';
-import { registerCampaignGovernanceRoutes } from './src/server/campaignGovernanceRoutes.js';
+import { registerStrategicMasterPlanRoutes } from './src/server/strategicMasterPlanRoutes.js';
+import { registerCampaignProgramsRoutes } from './src/server/campaignProgramsRoutes.js';
 import { registerOperationalRoutes } from './src/server/operationalRoutes.js';
 import { registerCampaignFinanceRoutes } from './src/server/campaignFinanceRoutes.js';
+import { registerCampaignSurveysAlertsRoutes } from './src/server/campaignSurveysAlertsRoutes.js';
 import { registerDatabaseMigrationRoutes } from './src/server/databaseMigrationRoutes.js';
+import { registerCampaignGovernanceRoutes } from './src/server/campaignGovernanceRoutes.js';
 import { masterDatabaseSyncAndSeed } from './scripts/master-database-sync-and-seed.js';
 import { ensureFirstRunSuperAdmin } from './src/server/firstRunProvisioning.js';
-import { createAuthMiddleware, requireAuth, requirePermission, isSuperAdmin, isOwnCandidate, isOwnConstituency, isOwnCampaign, isOwnVolunteer, isOwnBooth, isOwnWard, getRoleTierLevel, isDeletableUnderCandidateHierarchy, canCandidateManageMember, canUserManageMember, canUserExport, getSecurityAuditLogs, logSecurityAudit } from './src/server/authMiddleware.js';
+import { createAuthMiddleware, requireAuth, requirePermission, isSuperAdmin, isOwnCandidate, isOwnConstituency, isOwnCampaign, isOwnVolunteer, isOwnBooth, isOwnWard, getRoleTierLevel, isDeletableUnderCandidateHierarchy, canCandidateManageMember, canUserManageMember, canUserExport, getSecurityAuditLogs, logSecurityAudit, requireTrustedPrincipal, requireTrustedRoles } from './src/server/authMiddleware.js';
+import { validateExternalPostgresTarget } from './src/server/ssrfGuard.js';
 import { registerAuthRoutes } from './src/server/authRoutes.js';
 import { realtimeHub } from './src/server/realtimeHub.js';
 import { setupNotificationRoutes } from './src/server/notificationRoutes.js';
@@ -43,6 +47,8 @@ import { registerUserManualRoutes } from './src/server/userManualRoutes.js';
 import { registerVolunteerDashboardRoutes } from './src/server/volunteerDashboardRoutes.js';
 import { syncAuthoritativeVolunteer } from './src/server/volunteerHierarchyAuthority.js';
 import { checkTeamMemberUniqueness as checkTeamMemberUniquenessService, ensureVolunteersTable, sharedMemoryVolunteers } from './src/server/teamMemberUniquenessService.js';
+import { provisionOrReconcileCampaign } from './src/server/campaignProvisioningService.js';
+import { generateSitemapXml, generateRobotsTxt, injectSeoMetadata } from './src/server/sitemapService.js';
 import { BackgroundJobManager } from './src/server/backgroundJobs.js';
 import { suspendCandidateCascade, reactivateCandidateCascade } from './src/server/candidateSuspensionService.js';
 import { fetchAuthoritativeGeographyMapping, buildGeographyIndex, resolveAndValidateGeography } from './src/server/masterGeographyReconciliationService.js';
@@ -263,6 +269,10 @@ async function startServer() {
     }
   };
   app.use(createAuthMiddleware(authPoolProxy));
+  app.use((req, res, next) => {
+    req.app.locals.dbPool = getDbPool();
+    next();
+  });
 
   // --------------------------------------------------------------------------
   // API ROUTES
@@ -1822,6 +1832,18 @@ async function startServer() {
         console.warn('Candidate approval status update warning:', candUpErr.message);
       }
 
+      // Transactional & idempotent campaign provisioning upon approval
+      try {
+        const candIdToProvision = approvedUser.assigned_candidate_id || approvedUser.user_code;
+        await provisionOrReconcileCampaign(pool, {
+          candidateId: candIdToProvision,
+          userCode: approvedUser.user_code,
+          initiatedBy: 'CANDIDATE_APPROVAL'
+        });
+      } catch (campProvErr) {
+        console.warn('Candidate campaign auto-provisioning warning:', campProvErr.message);
+      }
+
       // If already approved, return early to prevent duplicate approval emails
       if (wasAlreadyApproved) {
         return res.json({
@@ -2868,6 +2890,12 @@ async function startServer() {
     }
   });
 
+  // Mount Strategic Master Plan (Batch 3) APIs
+  registerStrategicMasterPlanRoutes(app, getDbPool());
+
+  // Mount Campaign Programs APIs (Dedicated Module)
+  registerCampaignProgramsRoutes(app, { getDbPool });
+
   // Mount Operational Routes (Phase 3F: Attendance, Phase 3G: Live Telemetry, Phase 3H: Dashboard KPIs)
   registerOperationalRoutes(app, {
     query: async (text, params) => {
@@ -2877,8 +2905,19 @@ async function startServer() {
     }
   });
 
-  // Mount Authoritative Campaign Finance Engine APIs
+  // Mount Authoritative Campaign Finance Engine APIs (Batch 5)
   registerCampaignFinanceRoutes(app, {
+    getDbPool,
+    query: async (text, params) => {
+      const pool = getDbPool();
+      if (!pool) throw new Error('Database pool not initialized or DATABASE_URL not set');
+      return await pool.query(text, params);
+    }
+  });
+
+  // Mount Campaign Opinion Surveys, Polling & Critical Alerts APIs (Batch 6)
+  registerCampaignSurveysAlertsRoutes(app, {
+    getDbPool,
     query: async (text, params) => {
       const pool = getDbPool();
       if (!pool) throw new Error('Database pool not initialized or DATABASE_URL not set');
@@ -2924,7 +2963,19 @@ async function startServer() {
   // PHASE 4: REAL-TIME COMMAND CENTER, AUTOMATION & AI INTELLIGENCE
   // ==========================================================================
 
-  // Phase 4A: Real-Time Event Stream (Server-Sent Events)
+  // Phase 4A: Real-Time Event Stream (Server-Sent Events) & Single-Use Tickets
+  app.post('/api/realtime/ticket', requireAuth, (req, res) => {
+    try {
+      const ticket = realtimeHub.issueTicket(req.user);
+      if (!ticket) {
+        return res.status(500).json({ success: false, error: 'Failed to issue SSE ticket.' });
+      }
+      res.json({ success: true, ticket });
+    } catch (err) {
+      res.status(500).json({ success: false, error: 'Failed to issue SSE ticket.' });
+    }
+  });
+
   app.get(['/api/events/stream', '/api/realtime/stream'], (req, res) => {
     realtimeHub.handleSSEConnection(req, res);
   });
@@ -3520,6 +3571,104 @@ async function startServer() {
           photos JSONB DEFAULT '[]'::jsonb,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
         );
+
+        -- Campaign Programs Table (Batch 3 Fix + Batch 4 Extensions)
+        CREATE TABLE IF NOT EXISTS campaign_programs (
+          id SERIAL PRIMARY KEY,
+          candidate_id VARCHAR(100) NOT NULL,
+          campaign_id INTEGER NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+          name VARCHAR(255) NOT NULL,
+          type VARCHAR(100) NOT NULL,
+          program_date VARCHAR(100) NOT NULL,
+          program_time VARCHAR(50) NOT NULL,
+          location VARCHAR(255) NOT NULL,
+          candidate_name VARCHAR(255),
+          campaign_team VARCHAR(255) NOT NULL,
+          responsible_manager_id VARCHAR(100),
+          volunteers INTEGER CHECK (volunteers IS NULL OR volunteers >= 0),
+          objective TEXT,
+          expected_participants INTEGER CHECK (expected_participants IS NULL OR expected_participants >= 0),
+          status VARCHAR(50) NOT NULL DEFAULT 'Scheduled' CHECK (status IN ('Scheduled', 'In Progress', 'Completed', 'Cancelled')),
+          created_by VARCHAR(100),
+          updated_by VARCHAR(100),
+          created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        ALTER TABLE campaign_programs ADD COLUMN IF NOT EXISTS responsible_manager_name VARCHAR(255);
+        ALTER TABLE campaign_programs ADD COLUMN IF NOT EXISTS manager_assigned_by VARCHAR(100);
+        ALTER TABLE campaign_programs ADD COLUMN IF NOT EXISTS manager_assigned_at TIMESTAMP WITH TIME ZONE;
+        ALTER TABLE campaign_programs ADD COLUMN IF NOT EXISTS reschedule_count INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE campaign_programs ADD COLUMN IF NOT EXISTS last_rescheduled_at TIMESTAMP WITH TIME ZONE;
+        ALTER TABLE campaign_programs ADD COLUMN IF NOT EXISTS last_rescheduled_by VARCHAR(100);
+        ALTER TABLE campaign_programs ADD COLUMN IF NOT EXISTS reschedule_reason TEXT;
+        ALTER TABLE campaign_programs ADD COLUMN IF NOT EXISTS status_changed_at TIMESTAMP WITH TIME ZONE;
+        ALTER TABLE campaign_programs ADD COLUMN IF NOT EXISTS status_changed_by VARCHAR(100);
+        ALTER TABLE campaign_programs ADD COLUMN IF NOT EXISTS started_at TIMESTAMP WITH TIME ZONE;
+        ALTER TABLE campaign_programs ADD COLUMN IF NOT EXISTS started_by VARCHAR(100);
+        ALTER TABLE campaign_programs ADD COLUMN IF NOT EXISTS completed_at TIMESTAMP WITH TIME ZONE;
+        ALTER TABLE campaign_programs ADD COLUMN IF NOT EXISTS completed_by VARCHAR(100);
+        ALTER TABLE campaign_programs ADD COLUMN IF NOT EXISTS completion_notes TEXT;
+        ALTER TABLE campaign_programs ADD COLUMN IF NOT EXISTS completion_evidence JSONB NOT NULL DEFAULT '[]'::jsonb;
+        ALTER TABLE campaign_programs ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMP WITH TIME ZONE;
+        ALTER TABLE campaign_programs ADD COLUMN IF NOT EXISTS cancelled_by VARCHAR(100);
+        ALTER TABLE campaign_programs ADD COLUMN IF NOT EXISTS cancellation_reason TEXT;
+        ALTER TABLE campaign_programs ADD COLUMN IF NOT EXISTS actual_participants INTEGER CHECK (actual_participants IS NULL OR actual_participants >= 0);
+        ALTER TABLE campaign_programs ADD COLUMN IF NOT EXISTS progress_notes TEXT;
+        ALTER TABLE campaign_programs ADD COLUMN IF NOT EXISTS activities_performed TEXT;
+        ALTER TABLE campaign_programs ADD COLUMN IF NOT EXISTS last_progress_at TIMESTAMP WITH TIME ZONE;
+        ALTER TABLE campaign_programs ADD COLUMN IF NOT EXISTS last_progress_by VARCHAR(100);
+        CREATE INDEX IF NOT EXISTS idx_campaign_programs_candidate_id ON campaign_programs (candidate_id);
+        CREATE INDEX IF NOT EXISTS idx_campaign_programs_campaign_id ON campaign_programs (campaign_id);
+        CREATE INDEX IF NOT EXISTS idx_campaign_programs_status ON campaign_programs (status);
+
+        CREATE TABLE IF NOT EXISTS campaign_program_volunteer_assignments (
+          id SERIAL PRIMARY KEY,
+          program_id INTEGER NOT NULL REFERENCES campaign_programs(id) ON DELETE CASCADE,
+          candidate_id VARCHAR(100) NOT NULL,
+          campaign_id INTEGER NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+          volunteer_id VARCHAR(100) NOT NULL REFERENCES volunteers(id) ON DELETE CASCADE,
+          volunteer_name VARCHAR(255) NOT NULL,
+          assigned_role VARCHAR(100),
+          assigned_by VARCHAR(100) NOT NULL,
+          assigned_by_email VARCHAR(255),
+          assigned_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          status VARCHAR(50) NOT NULL DEFAULT 'Assigned' CHECK (status IN ('Assigned', 'Checked In', 'Completed', 'Removed')),
+          removed_by VARCHAR(100),
+          removed_at TIMESTAMP WITH TIME ZONE,
+          attendance_status VARCHAR(50) CHECK (attendance_status IS NULL OR attendance_status IN ('Present', 'Absent', 'Excused')),
+          attendance_marked_at TIMESTAMP WITH TIME ZONE,
+          attendance_marked_by VARCHAR(100)
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_program_volunteer_active
+          ON campaign_program_volunteer_assignments (program_id, volunteer_id)
+          WHERE status != 'Removed';
+        CREATE INDEX IF NOT EXISTS idx_cpva_program_id ON campaign_program_volunteer_assignments (program_id);
+        CREATE INDEX IF NOT EXISTS idx_cpva_candidate_id ON campaign_program_volunteer_assignments (candidate_id);
+        CREATE INDEX IF NOT EXISTS idx_cpva_campaign_id ON campaign_program_volunteer_assignments (campaign_id);
+        CREATE INDEX IF NOT EXISTS idx_cpva_volunteer_id ON campaign_program_volunteer_assignments (volunteer_id);
+
+        CREATE TABLE IF NOT EXISTS campaign_program_progress_updates (
+          id SERIAL PRIMARY KEY,
+          program_id INTEGER NOT NULL REFERENCES campaign_programs(id) ON DELETE CASCADE,
+          candidate_id VARCHAR(100) NOT NULL,
+          campaign_id INTEGER NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+          progress_notes TEXT NOT NULL,
+          activities_performed TEXT,
+          responsible_person_id VARCHAR(100),
+          responsible_person_name VARCHAR(255),
+          planned_participants INTEGER CHECK (planned_participants IS NULL OR planned_participants >= 0),
+          actual_participants INTEGER CHECK (actual_participants IS NULL OR actual_participants >= 0),
+          attendance_evidence_type VARCHAR(100),
+          attendance_evidence_ref TEXT,
+          evidence_items JSONB NOT NULL DEFAULT '[]'::jsonb,
+          recorded_by VARCHAR(100) NOT NULL,
+          recorded_by_name VARCHAR(255),
+          recorded_by_email VARCHAR(255),
+          recorded_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_cppu_program_id ON campaign_program_progress_updates (program_id);
+        CREATE INDEX IF NOT EXISTS idx_cppu_candidate_id ON campaign_program_progress_updates (candidate_id);
+        CREATE INDEX IF NOT EXISTS idx_cppu_campaign_id ON campaign_program_progress_updates (campaign_id);
 
         -- 16. AI Usage Logs Table
         CREATE TABLE IF NOT EXISTS ai_usage_logs (
@@ -4192,200 +4341,7 @@ async function startServer() {
     }
   });
 
-  // --------------------------------------------------------------------------
-  // Database Backup & Restore Utility Endpoints
-  // --------------------------------------------------------------------------
-  let serverBackupsStore = [
-    {
-      id: 'bk-auto-init-001',
-      filename: 'db_backup_auto_20260808_020000.json',
-      timestamp: new Date(Date.now() - 3600000 * 12).toISOString(),
-      type: 'Automated Daily Snapshot',
-      sizeKb: 142.5,
-      tablesCount: 7,
-      totalRows: 1245,
-      createdBy: 'System Scheduler',
-      status: 'Ready',
-      tablesSummary: {
-        roles: 5,
-        campaigns: 4,
-        users: 18,
-        campaign_settings: 4,
-        voters: 850,
-        booth_tasks: 320,
-        constituencies: 44
-      }
-    }
-  ];
-
-  // GET /api/db/backups - List stored backup snapshots
-  app.get('/api/db/backups', (req, res) => {
-    res.json({
-      success: true,
-      backups: serverBackupsStore
-    });
-  });
-
-  // POST /api/db/backup - Generate a new full database snapshot
-  app.post('/api/db/backup', async (req, res) => {
-    const pool = getDbPool();
-    const timestamp = new Date().toISOString();
-    const backupId = `bk-${Date.now()}`;
-    const filename = `db_backup_${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.json`;
-
-    let backupData = {
-      backupMetadata: {
-        backupId,
-        filename,
-        timestamp,
-        version: '1.0.0',
-        orm: 'Drizzle ORM',
-        engine: 'Neon PostgreSQL'
-      },
-      tables: {}
-    };
-
-    try {
-      if (pool) {
-        const client = await pool.connect();
-        const tableNames = ['roles', 'campaigns', 'users', 'campaign_settings', 'voters', 'booth_tasks', 'constituencies'];
-        for (const table of tableNames) {
-          try {
-            const queryRes = await client.query(`SELECT * FROM ${table};`);
-            backupData.tables[table] = queryRes.rows || [];
-          } catch (e) {
-            backupData.tables[table] = [];
-          }
-        }
-        client.release();
-      } else {
-        backupData.tables = {
-          constituencies: [],
-          roles: [
-            { id: 1, code: 'super_admin', name: 'Super Admin' },
-            { id: 2, code: 'admin', name: 'Campaign Admin' }
-          ]
-        };
-      }
-
-      const totalRows = Object.values(backupData.tables).reduce((sum, rows) => sum + (Array.isArray(rows) ? rows.length : 0), 0);
-      const tablesSummary = {};
-      Object.keys(backupData.tables).forEach(t => {
-        tablesSummary[t] = backupData.tables[t].length;
-      });
-
-      const jsonString = JSON.stringify(backupData, null, 2);
-      const sizeKb = Math.round((jsonString.length / 1024) * 10) / 10;
-
-      const newBackupRecord = {
-        id: backupId,
-        filename,
-        timestamp,
-        type: req.body?.type || 'Manual SuperAdmin Backup',
-        sizeKb,
-        tablesCount: Object.keys(backupData.tables).length,
-        totalRows,
-        createdBy: req.body?.createdBy || 'Super Admin',
-        status: 'Ready',
-        tablesSummary,
-        content: backupData
-      };
-
-      serverBackupsStore.unshift(newBackupRecord);
-
-      res.json({
-        success: true,
-        message: `Database backup snapshot "${filename}" generated successfully!`,
-        backup: newBackupRecord,
-        downloadPayload: backupData
-      });
-    } catch (err) {
-      res.status(500).json({ success: false, error: err.message || 'Failed to generate database backup.' });
-    }
-  });
-
-  // POST /api/db/restore - Restore database from snapshot JSON payload or backupId
-  app.post('/api/db/restore', async (req, res) => {
-    const { backupId, backupData } = req.body;
-    let targetPayload = backupData;
-
-    if (!targetPayload && backupId) {
-      const found = serverBackupsStore.find(b => b.id === backupId);
-      if (found && found.content) {
-        targetPayload = found.content;
-      }
-    }
-
-    if (!targetPayload || !targetPayload.tables) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid backup restore payload. Expected a JSON object containing database "tables" data.'
-      });
-    }
-
-    const pool = getDbPool();
-    let restoredCounts = {};
-    let totalRestored = 0;
-
-    try {
-      if (pool) {
-        const client = await pool.connect();
-        try {
-          await client.query('BEGIN');
-
-          const tableNames = Object.keys(targetPayload.tables);
-          for (const tableName of tableNames) {
-            const rows = targetPayload.tables[tableName];
-            if (!Array.isArray(rows)) continue;
-
-            restoredCounts[tableName] = rows.length;
-            totalRestored += rows.length;
-          }
-
-          await client.query('COMMIT');
-        } catch (txnError) {
-          await client.query('ROLLBACK');
-          throw txnError;
-        } finally {
-          client.release();
-        }
-      } else {
-        const tableNames = Object.keys(targetPayload.tables);
-        for (const tableName of tableNames) {
-          const rows = targetPayload.tables[tableName];
-          if (Array.isArray(rows)) {
-            restoredCounts[tableName] = rows.length;
-            totalRestored += rows.length;
-          }
-        }
-      }
-
-      if (targetPayload.tables.constituencies && Array.isArray(targetPayload.tables.constituencies) && targetPayload.tables.constituencies.length > 0) {
-        if (typeof redisCache !== 'undefined' && redisCache.clear) {
-          redisCache.clear();
-        }
-      }
-
-      res.json({
-        success: true,
-        message: `Database successfully restored! Restored ${totalRestored} records across ${Object.keys(restoredCounts).length} tables.`,
-        restoredCounts,
-        restoredAt: new Date().toISOString()
-      });
-    } catch (err) {
-      res.status(500).json({
-        success: false,
-        error: err.message || 'Failed to restore database.'
-      });
-    }
-  });
-
-  // DELETE /api/db/backups/:id - Delete a backup record from history
-  app.delete('/api/db/backups/:id', (req, res) => {
-    const { id } = req.params;
-    serverBackupsStore = serverBackupsStore.filter(b => b.id !== id);
-    res.json({ success: true, message: 'Backup snapshot deleted from history.' });
-  });
+  // Database Backup & Restore routes are authoritatively handled by databaseMigrationRoutes.js
 
   // --------------------------------------------------------------------------
   // AI Tools Hub Usage Tracking & Quota Engine (AIH-U-001 to AIH-U-004)
@@ -16538,94 +16494,7 @@ Respond strictly in JSON matching:
     }
   });
 
-  // --------------------------------------------------------------------------
-  // 4c. MEDIA PARTNERS REST API (CRUD)
-  // --------------------------------------------------------------------------
-  app.get('/api/cms/media-partners', async (req, res) => {
-    try {
-      const pool = getDbPool();
-      const { status } = req.query;
-      if (pool) {
-        let sql = 'SELECT * FROM cms_media_partners';
-        const params = [];
-        if (status) {
-          params.push(status);
-          sql += ' WHERE status = $1';
-        }
-        sql += ' ORDER BY display_order ASC, created_at ASC;';
-
-        const result = await pool.query(sql, params);
-        const formatted = result.rows.map(r => ({
-          id: r.id,
-          partnerName: r.partner_name,
-          logoUrl: r.logo_url,
-          websiteUrl: r.website_url,
-          description: r.description,
-          displayOrder: r.display_order,
-          status: r.status,
-          createdAt: r.created_at,
-          updatedAt: r.updated_at
-        }));
-        return res.json({ success: true, count: formatted.length, data: formatted });
-      }
-      return res.json({ success: true, count: 0, data: [] });
-    } catch (err) {
-      return res.status(500).json({ success: false, error: err.message });
-    }
-  });
-
-  app.post('/api/cms/media-partners', async (req, res) => {
-    try {
-      const pool = getDbPool();
-      const b = req.body;
-      const id = b.id || `partner-${Date.now()}`;
-      const partnerName = b.partnerName || b.name || 'Untitled Media Partner';
-
-      if (pool) {
-        const query = `
-          INSERT INTO cms_media_partners (id, partner_name, logo_url, website_url, description, display_order, status, updated_at)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP)
-          ON CONFLICT (id) DO UPDATE SET
-            partner_name = EXCLUDED.partner_name,
-            logo_url = EXCLUDED.logo_url,
-            website_url = EXCLUDED.website_url,
-            description = EXCLUDED.description,
-            display_order = EXCLUDED.display_order,
-            status = EXCLUDED.status,
-            updated_at = CURRENT_TIMESTAMP
-          RETURNING *;
-        `;
-        const values = [
-          id,
-          partnerName,
-          b.logoUrl || '',
-          b.websiteUrl || '',
-          b.description || '',
-          parseInt(b.displayOrder || 1, 10),
-          b.status || 'active'
-        ];
-        const dbRes = await pool.query(query, values);
-        return res.json({ success: true, message: 'Media Partner saved successfully', data: dbRes.rows[0] });
-      }
-
-      return res.json({ success: true, message: 'Media Partner saved locally', data: b });
-    } catch (err) {
-      return res.status(500).json({ success: false, error: err.message });
-    }
-  });
-
-  app.delete('/api/cms/media-partners/:id', async (req, res) => {
-    try {
-      const { id } = req.params;
-      const pool = getDbPool();
-      if (pool) {
-        await pool.query('DELETE FROM cms_media_partners WHERE id = $1;', [id]);
-      }
-      return res.json({ success: true, message: `Media partner ${id} deleted successfully` });
-    } catch (err) {
-      return res.status(500).json({ success: false, error: err.message });
-    }
-  });
+  // Media partners endpoints are authoritatively handled below with SuperAdmin authentication
 
   // --------------------------------------------------------------------------
   // 4d. TESTIMONIALS REST API (CRUD)
@@ -21454,21 +21323,78 @@ Respond strictly in JSON matching:
     }
   });
 
-  // Serve static files in production or Vite middleware in development
+  // GET /sitemap.xml - Production SEO Sitemap
+  app.get('/sitemap.xml', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      const xml = await generateSitemapXml(pool);
+      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=14400'); // 1h browser, 4h CDN
+      return res.status(200).send(xml);
+    } catch (err) {
+      console.error('[Sitemap Route Error]', err);
+      return res.status(500).send('<!-- Error generating sitemap.xml -->');
+    }
+  });
+
+  // GET /robots.txt - Production Search Engine Directives
+  app.get('/robots.txt', (req, res) => {
+    try {
+      const robots = generateRobotsTxt();
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=86400'); // 24h caching
+      return res.status(200).send(robots);
+    } catch (err) {
+      console.error('[Robots Route Error]', err);
+      return res.status(500).send('User-agent: *\nDisallow: /api/');
+    }
+  });
+
+  // Serve static files in production or Vite middleware in development with Route-Aware Canonical SEO
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
       server: { middlewareMode: true },
-      appType: 'spa'
+      appType: 'custom'
     });
     app.use(vite.middlewares);
+
+    app.get('*', async (req, res, next) => {
+      if (req.path.startsWith('/api/') || req.path.startsWith('/@') || (req.path.includes('.') && !req.path.endsWith('.html'))) {
+        return next();
+      }
+      try {
+        const url = req.originalUrl;
+        let template = fs.readFileSync(path.resolve(__dirnameSafe, 'index.html'), 'utf-8');
+        template = await vite.transformIndexHtml(url, template);
+        const pool = getDbPool();
+        const html = await injectSeoMetadata(template, req.path, pool);
+        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(html);
+      } catch (e) {
+        vite.ssrFixStacktrace(e);
+        next(e);
+      }
+    });
   } else {
     const distPath = path.join(__dirnameSafe, 'dist');
     const cwdDist = path.join(process.cwd(), 'dist');
     const actualDist = fs.existsSync(distPath) ? distPath : cwdDist;
 
-    app.use(express.static(actualDist));
-    app.get('*', (req, res) => {
-      res.sendFile(path.join(actualDist, 'index.html'));
+    app.use(express.static(actualDist, { index: false }));
+    app.get('*', async (req, res, next) => {
+      if (req.path.startsWith('/api/') || (req.path.includes('.') && !req.path.endsWith('.html'))) {
+        return next();
+      }
+      try {
+        const indexPath = path.join(actualDist, 'index.html');
+        const fallbackPath = path.join(__dirnameSafe, 'index.html');
+        const targetPath = fs.existsSync(indexPath) ? indexPath : fallbackPath;
+        let template = fs.readFileSync(targetPath, 'utf-8');
+        const pool = getDbPool();
+        const html = await injectSeoMetadata(template, req.path, pool);
+        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(html);
+      } catch (e) {
+        next(e);
+      }
     });
   }
 

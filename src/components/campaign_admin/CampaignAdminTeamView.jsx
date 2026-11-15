@@ -15,13 +15,13 @@ import {
   ExternalLink
 } from 'lucide-react';
 
-export const CampaignAdminTeamView = ({ campaign, onNavigateGlobal }) => {
+export const CampaignAdminTeamView = ({ campaign, onNavigateGlobal, onOpenMyCampaignTeam }) => {
   const [activeTab, setActiveTab] = useState('managers'); // 'managers' | 'volunteers'
   const [searchQuery, setSearchQuery] = useState('');
 
   const managers = campaign.managersList || [];
   const volunteersList = campaign.volunteersList || [];
-  const volunteersCount = volunteersList.length || campaign.metrics?.volunteersCount || 0;
+  const volunteersCount = campaign.metrics?.volunteersCount ?? volunteersList.length ?? 0;
 
   const filteredVolunteers = volunteersList.filter((vol) => {
     if (!searchQuery) return true;
@@ -35,10 +35,10 @@ export const CampaignAdminTeamView = ({ campaign, onNavigateGlobal }) => {
   });
 
   const handleOpenMyTeamWorkspace = () => {
-    if (typeof onNavigateGlobal === 'function') {
-      onNavigateGlobal('team');
-    } else {
-      window.location.hash = '#team';
+    if (typeof onOpenMyCampaignTeam === 'function') {
+      onOpenMyCampaignTeam();
+    } else if (typeof onNavigateGlobal === 'function') {
+      onNavigateGlobal('dashboard');
     }
   };
 

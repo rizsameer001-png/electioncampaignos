@@ -80,7 +80,7 @@ import {
   Lock
 } from 'lucide-react';
 
-export const CandidateDashboardRoot = () => {
+export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearRequestedTab }) => {
   const { currentUser, updateUserProfile } = useAuth();
 
   // Determine active candidate id strictly from authenticated user / session
@@ -88,8 +88,21 @@ export const CandidateDashboardRoot = () => {
     ? (currentUser?.id || currentUser?.candidateId || currentUser?.userId || currentUser?.dbId || '')
     : (currentUser?.candidateId || currentUser?.id || '');
 
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState(requestedTab?.tab || 'overview');
+  const [cameFromCampaignAdmin, setCameFromCampaignAdmin] = useState(Boolean(requestedTab?.fromCampaignAdmin));
   const [isLoaded, setIsLoaded] = useState(false);
+
+  useEffect(() => {
+    if (requestedTab?.tab) {
+      setActiveTab(requestedTab.tab);
+      if (requestedTab.fromCampaignAdmin) {
+        setCameFromCampaignAdmin(true);
+      }
+      if (typeof onClearRequestedTab === 'function') {
+        onClearRequestedTab();
+      }
+    }
+  }, [requestedTab?.nonce, requestedTab?.tab]);
   const [isAlertsModalOpen, setIsAlertsModalOpen] = useState(false);
   const [isCreateTaskModalOpen, setIsCreateTaskModalOpen] = useState(false);
   const [taskPreselectedManager, setTaskPreselectedManager] = useState(null);
@@ -302,6 +315,16 @@ export const CandidateDashboardRoot = () => {
           if (matchedAc) {
             const electors = Number(matchedAc.total_electors) || 0;
             const booths = Number(matchedAc.total_booths || matchedAc.booth_count) || 0;
+            setCandidate(prev => ({
+              ...prev,
+              acId: matchedAc.id || prev?.acId,
+              ac_id: matchedAc.id || prev?.ac_id,
+              acNumber: matchedAc.ac_number || prev?.acNumber,
+              acName: matchedAc.name || prev?.acName,
+              pcId: matchedAc.pc_id || prev?.pcId,
+              districtId: matchedAc.district_id || prev?.districtId,
+              stateId: matchedAc.state_id || prev?.stateId
+            }));
             setConstituency(prev => ({
               ...prev,
               id: matchedAc.id || prev?.id,
@@ -693,6 +716,18 @@ export const CandidateDashboardRoot = () => {
 
         {/* Active Candidacy Switcher & Scope Manager */}
         <div className="flex items-center space-x-3 flex-wrap gap-y-2">
+          {typeof setActiveView === 'function' && (cameFromCampaignAdmin || activeTab === 'team') && (
+            <button
+              onClick={() => {
+                setCameFromCampaignAdmin(false);
+                setActiveView('campaign-admin');
+              }}
+              className="px-3.5 py-2 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-xl font-bold text-xs flex items-center space-x-1.5 transition-colors cursor-pointer shrink-0"
+            >
+              <span>← Back to Campaign Admin Dashboard</span>
+            </button>
+          )}
+
           {candidacies && candidacies.length > 0 && (
             <div className="flex items-center space-x-2 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
               <Layers className="w-4 h-4 text-blue-600 shrink-0" />

@@ -3,6 +3,7 @@
 
 import express from 'express';
 import { requireAuth, isSuperAdmin, isOwnCandidate, isOwnCampaign } from './authMiddleware.js';
+import { resolveCanonicalCandidate } from './canonicalCandidateResolver.js';
 
 export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
   const router = express.Router();
@@ -245,17 +246,45 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
           }));
         }
 
-        // For legacy scoped_tasks: strictly verify unique relationship via verified email or user_code.
-        // If only a loose display name exists without a verified unique identifier, deny access (Phase 2).
+        // For legacy scoped_tasks: support verified email, user code, and active team member name within authorized candidate scope.
         try {
-          const scopedRes = await pool.query(
-            `SELECT * FROM scoped_tasks 
-             WHERE ($1 <> '' AND assigned_to IS NOT NULL AND LOWER(TRIM(assigned_to)) = $1)
-                OR ($2 <> '' AND assigned_to IS NOT NULL AND assigned_to = $2)
-             ORDER BY created_at DESC 
-             LIMIT 20;`,
-            [uEmail, uCode]
-          );
+          const canonicalCand = candidateId ? await resolveCanonicalCandidate(pool, candidateId) : null;
+          const candIdentifiers = canonicalCand?.allIdentifiers || (candidateId ? [candidateId] : []);
+          const userName = dbUser.name || '';
+
+          let isAuthorizedMember = false;
+          if (candIdentifiers.length > 0 && userName) {
+            const memberCheck = await pool.query(
+              `SELECT 1 FROM scoped_team_members 
+               WHERE candidate_id = ANY($1) 
+                 AND LOWER(TRIM(name)) = LOWER(TRIM($2))
+                 AND is_active = true 
+                 AND (is_deleted IS NULL OR is_deleted = false)
+               LIMIT 1;`,
+              [candIdentifiers, userName]
+            );
+            if (memberCheck.rows.length > 0) {
+              isAuthorizedMember = true;
+            }
+          }
+
+          let scopedQuery = `
+            SELECT DISTINCT * FROM scoped_tasks 
+            WHERE (
+              ($1 <> '' AND assigned_to IS NOT NULL AND LOWER(TRIM(assigned_to)) = LOWER(TRIM($1)))
+              OR ($2 <> '' AND assigned_to IS NOT NULL AND assigned_to = $2)
+          `;
+          const scopedParams = [uEmail, uCode];
+
+          if (isAuthorizedMember && candIdentifiers.length > 0 && userName) {
+            scopedParams.push(userName);
+            scopedParams.push(candIdentifiers);
+            scopedQuery += ` OR (assigned_to IS NOT NULL AND LOWER(TRIM(assigned_to)) = LOWER(TRIM($${scopedParams.length - 1})) AND candidate_id = ANY($${scopedParams.length}))`;
+          }
+
+          scopedQuery += `) ORDER BY created_at DESC LIMIT 20;`;
+
+          const scopedRes = await pool.query(scopedQuery, scopedParams);
           if (scopedRes.rows && scopedRes.rows.length > 0) {
             const mappedScoped = scopedRes.rows.map((t) => ({
               id: t.id,
@@ -270,7 +299,9 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
               completedMetric: t.completed_doors || 0,
               metricUnit: 'Doors'
             }));
-            tasks = [...tasks, ...mappedScoped];
+            const existingIds = new Set(tasks.map(t => t.id));
+            const uniqueScoped = mappedScoped.filter(t => !existingIds.has(t.id));
+            tasks = [...tasks, ...uniqueScoped];
           }
         } catch (_) {}
       } catch (tErr) {

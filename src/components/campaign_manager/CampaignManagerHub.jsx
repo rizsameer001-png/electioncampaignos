@@ -185,7 +185,19 @@ export const CampaignManagerHub = () => {
 
   // Handle creating task via PostgreSQL API
   const handleCreateTask = async (taskData) => {
-    const created = await createScopedTask(taskData);
+    if (!activeAssignment || !activeAssignment.candidateId || !activeAssignment.managerId) {
+      throw new Error('No authorized active campaign assignment found for authenticated user. Task creation is disabled.');
+    }
+
+    const payload = {
+      ...taskData,
+      candidateId: activeAssignment.candidateId,
+      managerId: activeAssignment.managerId,
+      campaignId: activeAssignment.campaignId || (activeAssignment.candidateId ? `camp-${activeAssignment.candidateId}` : undefined),
+      assignmentId: activeAssignment.id
+    };
+
+    const created = await createScopedTask(payload);
     if (activeAssignment?.id) {
       const liveTasks = await fetchScopedTasksFromAPI(activeAssignment.id);
       if (Array.isArray(liveTasks) && liveTasks.length > 0) {

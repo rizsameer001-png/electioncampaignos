@@ -61,7 +61,11 @@ export async function generateOppositionApi(payload) {
 }
 
 function getAuthHeaders() {
-  const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || '';
+  const token =
+    localStorage.getItem('campaign_os_token') ||
+    localStorage.getItem('auth_token') ||
+    localStorage.getItem('token') ||
+    '';
   const headers = { 'Content-Type': 'application/json' };
   if (token) headers['Authorization'] = `Bearer ${token}`;
   return headers;
@@ -697,17 +701,51 @@ export async function deleteCandidateApi(candidateId, reason) {
   return data;
 }
 
-export async function getCampaignAdminDataApi(candidateId) {
+export async function getCampaignAdminDataApi(candidateId, { signal } = {}) {
   const url = candidateId ? `/api/campaign-admin/data?candidateId=${encodeURIComponent(candidateId)}` : '/api/campaign-admin/data';
   const res = await fetch(url, {
     method: 'GET',
-    headers: getAuthHeaders()
+    headers: getAuthHeaders(),
+    signal
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.success) {
     const err = new Error(data.message || data.error || data.code || 'Failed to fetch authoritative Campaign Admin Dashboard data');
     err.status = res.status;
     err.code = data.code;
+    err.availableCandidates = data.availableCandidates || [];
+    err.candidate = data.candidate || null;
+    throw err;
+  }
+  return data;
+}
+
+export async function verifyCampaignApi(candidateId) {
+  const url = candidateId ? `/api/campaign-admin/verify?candidateId=${encodeURIComponent(candidateId)}` : '/api/campaign-admin/verify';
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.message || data.error || 'Verification request failed');
+    err.status = res.status;
+    err.code = data.code || data.state;
+    throw err;
+  }
+  return data;
+}
+
+export async function provisionCampaignApi(candidateId) {
+  const res = await fetch('/api/campaigns/provision', {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ candidateId })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) {
+    const err = new Error(data.error || data.message || 'Failed to provision campaign');
+    err.status = res.status;
     throw err;
   }
   return data;
@@ -719,9 +757,264 @@ export async function updateCampaignAdminDataApi(payload) {
     headers: getAuthHeaders(),
     body: JSON.stringify(payload)
   });
-  const data = await res.json();
-  if (!res.ok || !data.success) {
-    throw new Error(data.error || 'Failed to update campaign data');
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success !== true) {
+    const err = new Error(data.error || data.message || `Failed to update campaign data (HTTP ${res.status})`);
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
+  }
+  return data;
+}
+
+export async function getCampaignProgramsApi(candidateId, { signal } = {}) {
+  const res = await fetch(`/api/campaigns/${encodeURIComponent(candidateId)}/programs`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    signal
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success !== true) {
+    const err = new Error(data.error || data.message || `Failed to load campaign programs (HTTP ${res.status})`);
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
+  }
+  return data;
+}
+
+export async function createCampaignProgramApi(candidateId, payload) {
+  const res = await fetch(`/api/campaigns/${encodeURIComponent(candidateId)}/programs`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success !== true || !data.program) {
+    const err = new Error(data.error || data.message || `Failed to save campaign program (HTTP ${res.status})`);
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
+  }
+  return data;
+}
+
+export async function updateCampaignProgramApi(programId, payload) {
+  const res = await fetch(`/api/campaigns/programs/${encodeURIComponent(programId)}`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success !== true || !data.program) {
+    const err = new Error(data.error || data.message || `Failed to update campaign program (HTTP ${res.status})`);
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
+  }
+  return data;
+}
+
+export async function getEligibleProgramAssigneesApi(candidateId, { signal } = {}) {
+  const res = await fetch(`/api/campaigns/${encodeURIComponent(candidateId)}/programs/eligible-assignees`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    signal
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success !== true) {
+    const err = new Error(data.error || data.message || `Failed to load eligible assignees (HTTP ${res.status})`);
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
+  }
+  return data;
+}
+
+export async function rescheduleCampaignProgramApi(programId, payload) {
+  const res = await fetch(`/api/campaigns/programs/${encodeURIComponent(programId)}/reschedule`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success !== true || !data.program) {
+    const err = new Error(data.error || data.message || `Failed to reschedule program (HTTP ${res.status})`);
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
+  }
+  return data;
+}
+
+export async function assignProgramManagerApi(programId, responsibleManagerId) {
+  const res = await fetch(`/api/campaigns/programs/${encodeURIComponent(programId)}/manager`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ responsibleManagerId })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success !== true || !data.program) {
+    const err = new Error(data.error || data.message || `Failed to assign manager (HTTP ${res.status})`);
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
+  }
+  return data;
+}
+
+export async function getProgramVolunteersApi(programId) {
+  const res = await fetch(`/api/campaigns/programs/${encodeURIComponent(programId)}/volunteers`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success !== true) {
+    const err = new Error(data.error || data.message || `Failed to load program volunteers (HTTP ${res.status})`);
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
+  }
+  return data;
+}
+
+export async function assignProgramVolunteerApi(programId, payload) {
+  const res = await fetch(`/api/campaigns/programs/${encodeURIComponent(programId)}/volunteers`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success !== true || !data.program) {
+    const err = new Error(data.error || data.message || `Failed to assign volunteer (HTTP ${res.status})`);
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
+  }
+  return data;
+}
+
+export async function removeProgramVolunteerApi(programId, volunteerId) {
+  const res = await fetch(`/api/campaigns/programs/${encodeURIComponent(programId)}/volunteers/${encodeURIComponent(volunteerId)}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders()
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success !== true || !data.program) {
+    const err = new Error(data.error || data.message || `Failed to remove volunteer (HTTP ${res.status})`);
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
+  }
+  return data;
+}
+
+export async function markProgramVolunteerAttendanceApi(programId, volunteerId, attendanceStatus) {
+  const res = await fetch(`/api/campaigns/programs/${encodeURIComponent(programId)}/volunteers/${encodeURIComponent(volunteerId)}/attendance`, {
+    method: 'PATCH',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ attendanceStatus })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success !== true || !data.program) {
+    const err = new Error(data.error || data.message || `Failed to record attendance (HTTP ${res.status})`);
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
+  }
+  return data;
+}
+
+export async function getProgramProgressApi(programId) {
+  const res = await fetch(`/api/campaigns/programs/${encodeURIComponent(programId)}/progress`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success !== true) {
+    const err = new Error(data.error || data.message || `Failed to load progress updates (HTTP ${res.status})`);
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
+  }
+  return data;
+}
+
+export async function recordProgramProgressApi(programId, payload) {
+  const res = await fetch(`/api/campaigns/programs/${encodeURIComponent(programId)}/progress`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success !== true || !data.program) {
+    const err = new Error(data.error || data.message || `Failed to record progress update (HTTP ${res.status})`);
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
+  }
+  return data;
+}
+
+export async function startCampaignProgramApi(programId) {
+  const res = await fetch(`/api/campaigns/programs/${encodeURIComponent(programId)}/start`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({})
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success !== true || !data.program) {
+    const err = new Error(data.error || data.message || `Failed to start program (HTTP ${res.status})`);
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
+  }
+  return data;
+}
+
+export async function completeCampaignProgramApi(programId, payload = {}) {
+  const res = await fetch(`/api/campaigns/programs/${encodeURIComponent(programId)}/complete`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success !== true || !data.program) {
+    const err = new Error(data.error || data.message || `Failed to complete program (HTTP ${res.status})`);
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
+  }
+  return data;
+}
+
+export async function cancelCampaignProgramApi(programId, cancellationReason) {
+  const res = await fetch(`/api/campaigns/programs/${encodeURIComponent(programId)}/cancel`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ cancellationReason })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success !== true || !data.program) {
+    const err = new Error(data.error || data.message || `Failed to cancel program (HTTP ${res.status})`);
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
+  }
+  return data;
+}
+
+export async function getProgramAuditApi(programId) {
+  const res = await fetch(`/api/campaigns/programs/${encodeURIComponent(programId)}/audit`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success !== true) {
+    const err = new Error(data.error || data.message || `Failed to load program audit trail (HTTP ${res.status})`);
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
   }
   return data;
 }

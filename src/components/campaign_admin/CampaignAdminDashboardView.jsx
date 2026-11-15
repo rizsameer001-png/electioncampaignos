@@ -396,19 +396,19 @@ export const CampaignAdminDashboardView = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div className="p-3.5 bg-slate-50 border border-slate-200/70 rounded-xl text-center">
-              <div className="text-xs text-slate-500 font-medium">Completed</div>
+              <div className="text-xs text-slate-500 font-medium">Collected Responses</div>
               <div className="text-xl sm:text-2xl font-black text-emerald-600 mt-1">
-                {metrics?.surveysCompleted?.toLocaleString()}
+                {(metrics?.surveysCompleted ?? 0).toLocaleString()}
               </div>
-              <div className="text-[10px] text-slate-400 mt-0.5">Verified household forms</div>
+              <div className="text-[10px] text-slate-400 mt-0.5">Persisted survey submissions</div>
             </div>
 
             <div className="p-3.5 bg-slate-50 border border-slate-200/70 rounded-xl text-center">
-              <div className="text-xs text-slate-500 font-medium">Pending</div>
-              <div className="text-xl sm:text-2xl font-black text-amber-600 mt-1">
-                {metrics?.surveysPending?.toLocaleString()}
+              <div className="text-xs text-slate-500 font-medium">Active / Total Polls</div>
+              <div className="text-xl sm:text-2xl font-black text-slate-900 mt-1">
+                {(metrics?.surveysTotal ?? 0).toLocaleString()}
               </div>
-              <div className="text-[10px] text-slate-400 mt-0.5">Allocated to field teams</div>
+              <div className="text-[10px] text-slate-400 mt-0.5">Target sample: {(metrics?.surveysTarget ?? 0).toLocaleString()}</div>
             </div>
           </div>
         </div>
@@ -424,7 +424,7 @@ export const CampaignAdminDashboardView = ({
               onClick={() => onNavigateTab('programs')}
               className="text-xs text-blue-600 hover:text-blue-800 font-bold flex items-center space-x-1 cursor-pointer"
             >
-              <span>View All {metrics?.programsTotal || 23}</span>
+              <span>View All {metrics?.programsTotal ?? 0}</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -450,27 +450,42 @@ export const CampaignAdminDashboardView = ({
         <div className="flex items-center justify-between">
           <h3 className="font-black text-amber-950 text-sm sm:text-base flex items-center space-x-2">
             <AlertTriangle className="w-4 h-4 text-amber-600" />
-            <span>Issues & Alerts</span>
+            <span>Critical Alerts</span>
           </h3>
-          <span className="text-xs font-bold text-amber-800 bg-amber-100/80 px-2.5 py-0.5 rounded-full">
-            {issuesAndAlerts.length} Action Items
-          </span>
+          <button
+            onClick={() => onNavigateTab('alerts')}
+            className="text-xs font-bold text-amber-800 bg-amber-100/80 hover:bg-amber-200/80 px-2.5 py-0.5 rounded-full cursor-pointer"
+          >
+            {issuesAndAlerts.length} Active Alert{issuesAndAlerts.length === 1 ? '' : 's'}
+          </button>
         </div>
 
         <div className="space-y-2">
-          {issuesAndAlerts.map((alert) => (
-            <div
-              key={alert.id}
-              onClick={() => onNavigateTab(alert.linkTab || 'issues')}
-              className="flex items-start justify-between p-2.5 bg-white/90 rounded-xl border border-amber-100 hover:border-amber-300 transition-colors cursor-pointer"
-            >
-              <div className="flex items-start space-x-2.5 text-xs text-slate-800 font-medium">
-                <span className="text-amber-600 font-bold text-sm shrink-0">⚠</span>
-                <span>{alert.text}</span>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0 ml-2" />
+          {issuesAndAlerts.length === 0 ? (
+            <div className="p-3 bg-white/90 rounded-xl border border-amber-100 text-xs text-slate-600 flex items-center justify-between">
+              <span>No active critical operational alerts for this campaign.</span>
+              <button
+                onClick={() => onNavigateTab('alerts')}
+                className="text-amber-800 font-bold hover:underline cursor-pointer"
+              >
+                Open Alerts Center
+              </button>
             </div>
-          ))}
+          ) : (
+            issuesAndAlerts.map((alert) => (
+              <div
+                key={alert.id}
+                onClick={() => onNavigateTab(alert.linkTab || 'alerts')}
+                className="flex items-start justify-between p-2.5 bg-white/90 rounded-xl border border-amber-100 hover:border-amber-300 transition-colors cursor-pointer"
+              >
+                <div className="flex items-start space-x-2.5 text-xs text-slate-800 font-medium">
+                  <span className="text-amber-600 font-bold text-sm shrink-0">⚠</span>
+                  <span>{alert.title || alert.text}</span>
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0 ml-2" />
+              </div>
+            ))
+          )}
         </div>
       </div>
 

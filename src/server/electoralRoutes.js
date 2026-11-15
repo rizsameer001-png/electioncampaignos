@@ -6,7 +6,7 @@
  */
 
 import { MASTER_ELECTORAL_DATA } from './electoralMasterData.js';
-import { requireAuth, requirePermission, isSuperAdmin, isOwnCandidate, isOwnConstituency, canUserExport } from './authMiddleware.js';
+import { requireAuth, requirePermission, isSuperAdmin, isOwnCandidate, isOwnConstituency, canUserExport, requireTrustedPrincipal, requireTrustedRoles } from './authMiddleware.js';
 import { resolveAuthoritativeCandidateElectoralScope } from './electoralScopeAuthority.js';
 import {
   auditMasterGeographyDatabase,
@@ -1499,7 +1499,7 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Create new Booth (Direct DB Insertion)
-  app.post('/api/electoral/booths', async (req, res) => {
+  app.post('/api/electoral/booths', requireAuth, requirePermission('electoral_data_admin'), async (req, res) => {
     try {
       const b = req.body;
       const boothCode = b.booth_code || b.boothCode || `BTH-${b.ac_id || b.acId || 390}-${b.booth_number || b.boothNumber || Date.now().toString().slice(-4)}`;
@@ -1547,7 +1547,7 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Update existing Booth
-  app.put('/api/electoral/booths/:id', async (req, res) => {
+  app.put('/api/electoral/booths/:id', requireAuth, requirePermission('electoral_data_admin'), async (req, res) => {
     try {
       const { id } = req.params;
       const b = req.body;
@@ -1587,7 +1587,7 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Delete Booth
-  app.delete('/api/electoral/booths/:id', async (req, res) => {
+  app.delete('/api/electoral/booths/:id', requireAuth, requirePermission('electoral_data_admin'), async (req, res) => {
     try {
       const { id } = req.params;
       const deleteRes = await safeQuery('DELETE FROM electoral_booths WHERE id = $1 RETURNING id;', [parseInt(id, 10)]);
@@ -1602,7 +1602,7 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Create new Assembly Constituency (AC)
-  app.post('/api/electoral/acs', async (req, res) => {
+  app.post('/api/electoral/acs', requireAuth, requirePermission('electoral_data_admin'), async (req, res) => {
     try {
       const a = req.body;
       const acNumber = parseInt(a.ac_number || a.acNumber, 10) || 1;
@@ -1636,7 +1636,7 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Create new Ward
-  app.post('/api/electoral/wards', async (req, res) => {
+  app.post('/api/electoral/wards', requireAuth, requirePermission('electoral_data_admin'), async (req, res) => {
     try {
       const w = req.body;
       const wardNumber = parseInt(w.ward_number || w.wardNumber, 10) || 1;
@@ -1664,7 +1664,7 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Create new District
-  app.post('/api/electoral/districts', async (req, res) => {
+  app.post('/api/electoral/districts', requireAuth, requirePermission('electoral_data_admin'), async (req, res) => {
     try {
       const d = req.body;
       const districtCode = d.district_code || d.districtCode || `DST-${Date.now().toString().slice(-4)}`;
@@ -1691,7 +1691,7 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Create new Parliamentary Constituency (PC)
-  app.post('/api/electoral/pcs', async (req, res) => {
+  app.post('/api/electoral/pcs', requireAuth, requirePermission('electoral_data_admin'), async (req, res) => {
     try {
       const p = req.body;
       const pcNumber = parseInt(p.pc_number || p.pcNumber, 10) || 1;
@@ -1722,8 +1722,12 @@ export function registerElectoralRoutes(app, pool) {
   // =========================================================================
 
   // Get voters from database with full hierarchical filtering and pagination
-  app.get('/api/electoral/voters', async (req, res) => {
+  app.get('/api/electoral/voters', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const isSuper = isSuperAdmin(user);
+      const isVol = user && (user.role === 'volunteer' || user.role === 'survey' || user.role === 'public');
+
       const {
         stateId, state,
         districtId, district,
@@ -1750,6 +1754,27 @@ export function registerElectoralRoutes(app, pool) {
 
       const params = [];
       const countParams = [];
+
+      // Multi-tenant Candidate / Manager Scope Enforcement
+      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager')) {
+        const candScope = await resolveAuthoritativeCandidateElectoralScope(pool, user.candidateId || user.userId).catch(() => null);
+        if (candScope && candScope.acId) {
+          params.push(candScope.acId);
+          countParams.push(candScope.acId);
+          const scopeClause = ` AND (
+            assembly_name ILIKE '%' || (SELECT name FROM electoral_acs WHERE id = $${params.length}) || '%'
+            OR assembly_name ILIKE '%' || (SELECT 'AC-' || ac_number::text FROM electoral_acs WHERE id = $${params.length}) || '%'
+            OR assembly_name ILIKE '%' || (SELECT ac_code FROM electoral_acs WHERE id = $${params.length}) || '%'
+          )`;
+          sql += scopeClause;
+          countSql += scopeClause;
+        } else if (user.constituency) {
+          params.push(`%${user.constituency.replace(/\(.*?\)/g, '').trim()}%`);
+          countParams.push(`%${user.constituency.replace(/\(.*?\)/g, '').trim()}%`);
+          sql += ` AND (assembly_name ILIKE $${params.length} OR constituency_name ILIKE $${params.length})`;
+          countSql += ` AND (assembly_name ILIKE $${countParams.length} OR constituency_name ILIKE $${countParams.length})`;
+        }
+      }
 
       // 1. State Filter
       if (stateId) {
@@ -1981,6 +2006,8 @@ export function registerElectoralRoutes(app, pool) {
         },
         data: (voterRows || []).map(v => ({
           ...v,
+          phone: isVol ? (v.phone ? v.phone.replace(/(\d{2})\d{4}(\d{4})/, '$1****$2') : '') : v.phone,
+          email: isVol ? (v.email ? v.email.replace(/(.{2})(.*)(@.*)/, '$1***$3') : '') : v.email,
           epic_number: v.epic_no || v.epic_card_no || '',
           epicNumber: v.epic_no || v.epic_card_no || ''
         }))
@@ -1992,8 +2019,13 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Create single Voter in PostgreSQL
-  app.post('/api/electoral/voters', async (req, res) => {
+  app.post('/api/electoral/voters', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      if (user.role === 'volunteer' || user.role === 'survey' || user.role === 'public') {
+        return res.status(403).json({ success: false, error: 'Forbidden: Insufficient privileges to create voter records.' });
+      }
+
       const v = req.body;
       if (!v.name || !v.name.trim()) {
         return res.status(400).json({ success: false, error: 'Voter name is required.' });
@@ -2063,8 +2095,13 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Update existing Voter in PostgreSQL
-  app.put('/api/electoral/voters/:id', async (req, res) => {
+  app.put('/api/electoral/voters/:id', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      if (user.role === 'volunteer' || user.role === 'survey' || user.role === 'public') {
+        return res.status(403).json({ success: false, error: 'Forbidden: Insufficient privileges to modify voter records.' });
+      }
+
       const { id } = req.params;
       const v = req.body;
       const setClauses = [];
@@ -2131,9 +2168,14 @@ export function registerElectoralRoutes(app, pool) {
     }
   });
 
-  // Delete Voter from PostgreSQL
-  app.delete('/api/electoral/voters/:id', async (req, res) => {
+  // Delete Voter from PostgreSQL (Restricted to SuperAdmin and Admin)
+  app.delete('/api/electoral/voters/:id', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      if (!isSuperAdmin(user) && user.role !== 'admin') {
+        return res.status(403).json({ success: false, error: 'Forbidden: Only Super Admin and Admin can delete voter records.' });
+      }
+
       const { id } = req.params;
       const deleteRes = await safeQuery('DELETE FROM voters WHERE id = $1 RETURNING id;', [parseInt(id, 10)]);
       if (!deleteRes || deleteRes.length === 0) {
@@ -2464,8 +2506,13 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Bulk Update Voters Status / Geography / Tagging in PostgreSQL
-  app.post(['/api/electoral/voters/bulk-update', '/api/voters/bulk-update'], async (req, res) => {
+  app.post(['/api/electoral/voters/bulk-update', '/api/voters/bulk-update'], requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      if (user.role === 'volunteer' || user.role === 'survey' || user.role === 'public') {
+        return res.status(403).json({ success: false, error: 'Forbidden: Insufficient privileges for bulk voter updates.' });
+      }
+
       const { voterIds, ids, updates = {} } = req.body;
       const targetIds = (voterIds || ids || []).map(id => parseInt(id, 10)).filter(id => !isNaN(id));
 
@@ -2702,15 +2749,14 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Voter Checksum & EPIC Verification Lookup
-  app.get('/api/electoral/voters/verify/:epic', async (req, res) => {
+  app.get('/api/electoral/voters/verify/:epic', requireAuth, async (req, res) => {
     try {
       const { epic } = req.params;
       const cleanEpic = epic.trim();
 
       const voterRows = await safeQuery(
         'SELECT * FROM voters WHERE epic_no ILIKE $1 OR epic_card_no ILIKE $1 LIMIT 1',
-        [cleanEpic],
-        () => [memoryStore.voters.find(v => (v.epicNumber || v.epic_no || '').toLowerCase() === cleanEpic.toLowerCase())]
+        [cleanEpic]
       );
 
       const voter = voterRows[0];
@@ -3192,7 +3238,7 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Update Political Party
-  app.put('/api/parties/:id', async (req, res) => {
+  app.put('/api/parties/:id', requireAuth, requirePermission('electoral_data_admin'), async (req, res) => {
     try {
       const { id } = req.params;
       const body = req.body;
@@ -5855,7 +5901,7 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Create Candidate Nomination
-  app.post('/api/nominations', async (req, res) => {
+  app.post('/api/nominations', requireAuth, requirePermission('electoral_data_admin'), async (req, res) => {
     try {
       const b = req.body;
       const candidateName = (b.candidate_name || b.candidateName || '').trim();
@@ -5967,7 +6013,7 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Update Candidate Lifecycle Stage & Scrutiny
-  app.patch('/api/nominations/:id/stage', async (req, res) => {
+  app.patch('/api/nominations/:id/stage', requireAuth, requirePermission('electoral_data_admin'), async (req, res) => {
     try {
       const { id } = req.params;
       const { lifecycleStage, lifecycle_stage, scrutinyStatus, scrutiny_status, scrutinyNotes, scrutiny_notes } = req.body;
@@ -5997,7 +6043,7 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Update Full Candidate Details
-  app.patch('/api/nominations/:id', async (req, res) => {
+  app.patch('/api/nominations/:id', requireAuth, requirePermission('electoral_data_admin'), async (req, res) => {
     try {
       const { id } = req.params;
       const nId = parseInt(id, 10);
@@ -6178,7 +6224,7 @@ export function registerElectoralRoutes(app, pool) {
   // =========================================================================
 
   // Read-only pre-import audit of master geography database state
-  app.get('/api/electoral/master-reconciliation/audit', async (req, res) => {
+  app.get('/api/electoral/master-reconciliation/audit', requireAuth, async (req, res) => {
     try {
       const auditResult = await auditMasterGeographyDatabase(pool);
       res.json({ success: true, data: auditResult });
@@ -6188,11 +6234,11 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Reconcile uploaded master dataset (supports dryRun=true preview & transactional commit)
-  app.post('/api/electoral/master-reconciliation/reconcile', async (req, res) => {
+  app.post('/api/electoral/master-reconciliation/reconcile', requireTrustedPrincipal, requireTrustedRoles(['super_admin', 'admin']), async (req, res) => {
     try {
       const payload = req.body || {};
       const dryRun = req.query.dryRun !== 'false' && req.body.dryRun !== false;
-      const user = req.user || { id: 'super_admin_api', email: 'admin@eci-campaign-os.gov.in', role: 'super_admin' };
+      const user = req.user;
       const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
 
       const result = await reconcileMasterGeographyDataset(pool, payload, {
@@ -6213,11 +6259,11 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Master CSV Import Endpoint (supports CSV text or records, dry-run by default, explicit confirmation)
-  app.post('/api/electoral/master-reconciliation/import', async (req, res) => {
+  app.post('/api/electoral/master-reconciliation/import', requireTrustedPrincipal, requireTrustedRoles(['super_admin', 'admin']), async (req, res) => {
     try {
       const payload = req.body || {};
       const dryRun = req.query.dryRun !== 'false' && req.body.dryRun !== false && req.body.confirm !== true;
-      const user = req.user || { id: 'super_admin_api', email: 'admin@eci-campaign-os.gov.in', role: 'super_admin' };
+      const user = req.user;
       const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
 
       const result = await reconcileMasterGeographyDataset(pool, payload, {
@@ -6255,7 +6301,7 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Download official CSV or XLSX template derived directly from PostgreSQL schema
-  app.get('/api/electoral/master-reconciliation/templates/:level', (req, res) => {
+  app.get('/api/electoral/master-reconciliation/templates/:level', requireAuth, (req, res) => {
     try {
       const level = req.params.level;
       const format = String(req.query.format || 'csv').toLowerCase();
@@ -6277,7 +6323,7 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Export PostgreSQL master geography records as CSV or XLSX with canonical geography fields
-  app.get('/api/electoral/master-reconciliation/export/:level', async (req, res) => {
+  app.get('/api/electoral/master-reconciliation/export/:level', requireAuth, async (req, res) => {
     try {
       const level = req.params.level;
       const format = String(req.query.format || 'csv').toLowerCase();
@@ -6330,7 +6376,7 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Dedicated Pre-Commit Geography Validation Endpoint
-  app.post('/api/electoral/master-reconciliation/validate-geography', async (req, res) => {
+  app.post('/api/electoral/master-reconciliation/validate-geography', requireAuth, async (req, res) => {
     try {
       const records = req.body.records || (req.body.record ? [req.body.record] : []);
       if (!Array.isArray(records)) {
@@ -6395,9 +6441,9 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Add State
-  app.post('/api/electoral/master-reconciliation/states', async (req, res) => {
+  app.post('/api/electoral/master-reconciliation/states', requireTrustedPrincipal, requireTrustedRoles(['super_admin', 'admin']), async (req, res) => {
     try {
-      const user = req.user || { id: 'super_admin_ui', email: 'admin@eci-campaign-os.gov.in', role: 'super_admin' };
+      const user = req.user;
       const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
       const record = await createGeographyRecord(pool, 'states', req.body, user, actorIp);
       res.json({ success: true, message: 'State created successfully', data: record });
@@ -6407,9 +6453,9 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Edit State
-  app.put('/api/electoral/master-reconciliation/states/:id', async (req, res) => {
+  app.put('/api/electoral/master-reconciliation/states/:id', requireTrustedPrincipal, requireTrustedRoles(['super_admin', 'admin']), async (req, res) => {
     try {
-      const user = req.user || { id: 'super_admin_ui', email: 'admin@eci-campaign-os.gov.in', role: 'super_admin' };
+      const user = req.user;
       const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
       const record = await updateGeographyRecord(pool, 'states', req.params.id, req.body, user, actorIp);
       res.json({ success: true, message: 'State updated successfully', data: record });
@@ -6447,9 +6493,9 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Add District
-  app.post('/api/electoral/master-reconciliation/districts', async (req, res) => {
+  app.post('/api/electoral/master-reconciliation/districts', requireTrustedPrincipal, requireTrustedRoles(['super_admin', 'admin']), async (req, res) => {
     try {
-      const user = req.user || { id: 'super_admin_ui', email: 'admin@eci-campaign-os.gov.in', role: 'super_admin' };
+      const user = req.user;
       const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
       const record = await createGeographyRecord(pool, 'districts', req.body, user, actorIp);
       res.json({ success: true, message: 'District created successfully', data: record });
@@ -6459,9 +6505,9 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Edit District
-  app.put('/api/electoral/master-reconciliation/districts/:id', async (req, res) => {
+  app.put('/api/electoral/master-reconciliation/districts/:id', requireTrustedPrincipal, requireTrustedRoles(['super_admin', 'admin']), async (req, res) => {
     try {
-      const user = req.user || { id: 'super_admin_ui', email: 'admin@eci-campaign-os.gov.in', role: 'super_admin' };
+      const user = req.user;
       const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
       const record = await updateGeographyRecord(pool, 'districts', req.params.id, req.body, user, actorIp);
       res.json({ success: true, message: 'District updated successfully', data: record });
@@ -6471,7 +6517,7 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // List PCs
-  app.get('/api/electoral/master-reconciliation/pcs', async (req, res) => {
+  app.get('/api/electoral/master-reconciliation/pcs', requireAuth, async (req, res) => {
     try {
       const page = req.query.page ? parseInt(req.query.page, 10) : 1;
       const limit = req.query.limit ? parseInt(req.query.limit, 10) : 25;
@@ -6499,9 +6545,9 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Add PC
-  app.post('/api/electoral/master-reconciliation/pcs', async (req, res) => {
+  app.post('/api/electoral/master-reconciliation/pcs', requireTrustedPrincipal, requireTrustedRoles(['super_admin', 'admin']), async (req, res) => {
     try {
-      const user = req.user || { id: 'super_admin_ui', email: 'admin@eci-campaign-os.gov.in', role: 'super_admin' };
+      const user = req.user;
       const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
       const record = await createGeographyRecord(pool, 'pcs', req.body, user, actorIp);
       res.json({ success: true, message: 'Parliamentary Constituency created successfully', data: record });
@@ -6511,9 +6557,9 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Edit PC
-  app.put('/api/electoral/master-reconciliation/pcs/:id', async (req, res) => {
+  app.put('/api/electoral/master-reconciliation/pcs/:id', requireTrustedPrincipal, requireTrustedRoles(['super_admin', 'admin']), async (req, res) => {
     try {
-      const user = req.user || { id: 'super_admin_ui', email: 'admin@eci-campaign-os.gov.in', role: 'super_admin' };
+      const user = req.user;
       const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
       const record = await updateGeographyRecord(pool, 'pcs', req.params.id, req.body, user, actorIp);
       res.json({ success: true, message: 'Parliamentary Constituency updated successfully', data: record });
@@ -6523,7 +6569,7 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // List ACs
-  app.get('/api/electoral/master-reconciliation/acs', async (req, res) => {
+  app.get('/api/electoral/master-reconciliation/acs', requireAuth, async (req, res) => {
     try {
       const page = req.query.page ? parseInt(req.query.page, 10) : 1;
       const limit = req.query.limit ? parseInt(req.query.limit, 10) : 25;
@@ -6553,9 +6599,9 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Add AC
-  app.post('/api/electoral/master-reconciliation/acs', async (req, res) => {
+  app.post('/api/electoral/master-reconciliation/acs', requireTrustedPrincipal, requireTrustedRoles(['super_admin', 'admin']), async (req, res) => {
     try {
-      const user = req.user || { id: 'super_admin_ui', email: 'admin@eci-campaign-os.gov.in', role: 'super_admin' };
+      const user = req.user;
       const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
       const record = await createGeographyRecord(pool, 'acs', req.body, user, actorIp);
       res.json({ success: true, message: 'Assembly Constituency created successfully', data: record });
@@ -6565,9 +6611,9 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Edit AC
-  app.put('/api/electoral/master-reconciliation/acs/:id', async (req, res) => {
+  app.put('/api/electoral/master-reconciliation/acs/:id', requireTrustedPrincipal, requireTrustedRoles(['super_admin', 'admin']), async (req, res) => {
     try {
-      const user = req.user || { id: 'super_admin_ui', email: 'admin@eci-campaign-os.gov.in', role: 'super_admin' };
+      const user = req.user;
       const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
       const record = await updateGeographyRecord(pool, 'acs', req.params.id, req.body, user, actorIp);
       res.json({ success: true, message: 'Assembly Constituency updated successfully', data: record });
@@ -6577,7 +6623,7 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Check Dependency Preflight API
-  app.get('/api/electoral/master-reconciliation/check-dependency', async (req, res) => {
+  app.get('/api/electoral/master-reconciliation/check-dependency', requireAuth, async (req, res) => {
     try {
       const level = req.query.level;
       const id = req.query.id;
@@ -6592,9 +6638,9 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Delete State
-  app.delete('/api/electoral/master-reconciliation/states/:id', async (req, res) => {
+  app.delete('/api/electoral/master-reconciliation/states/:id', requireTrustedPrincipal, requireTrustedRoles(['super_admin', 'admin']), async (req, res) => {
     try {
-      const user = req.user || { id: 'super_admin_ui', role: 'super_admin' };
+      const user = req.user;
       const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
       const result = await deleteGeographyRecord(pool, 'states', req.params.id, user, actorIp);
       res.json(result);
@@ -6604,9 +6650,9 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Delete District
-  app.delete('/api/electoral/master-reconciliation/districts/:id', async (req, res) => {
+  app.delete('/api/electoral/master-reconciliation/districts/:id', requireTrustedPrincipal, requireTrustedRoles(['super_admin', 'admin']), async (req, res) => {
     try {
-      const user = req.user || { id: 'super_admin_ui', role: 'super_admin' };
+      const user = req.user;
       const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
       const result = await deleteGeographyRecord(pool, 'districts', req.params.id, user, actorIp);
       res.json(result);
@@ -6616,9 +6662,9 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Delete PC
-  app.delete('/api/electoral/master-reconciliation/pcs/:id', async (req, res) => {
+  app.delete('/api/electoral/master-reconciliation/pcs/:id', requireTrustedPrincipal, requireTrustedRoles(['super_admin', 'admin']), async (req, res) => {
     try {
-      const user = req.user || { id: 'super_admin_ui', role: 'super_admin' };
+      const user = req.user;
       const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
       const result = await deleteGeographyRecord(pool, 'pcs', req.params.id, user, actorIp);
       res.json(result);
@@ -6628,9 +6674,9 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Delete AC
-  app.delete('/api/electoral/master-reconciliation/acs/:id', async (req, res) => {
+  app.delete('/api/electoral/master-reconciliation/acs/:id', requireTrustedPrincipal, requireTrustedRoles(['super_admin', 'admin']), async (req, res) => {
     try {
-      const user = req.user || { id: 'super_admin_ui', role: 'super_admin' };
+      const user = req.user;
       const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
       const result = await deleteGeographyRecord(pool, 'acs', req.params.id, user, actorIp);
       res.json(result);
@@ -6640,9 +6686,9 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Delete Ward
-  app.delete('/api/electoral/master-reconciliation/wards/:id', async (req, res) => {
+  app.delete('/api/electoral/master-reconciliation/wards/:id', requireTrustedPrincipal, requireTrustedRoles(['super_admin', 'admin']), async (req, res) => {
     try {
-      const user = req.user || { id: 'super_admin_ui', role: 'super_admin' };
+      const user = req.user;
       const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
       const result = await deleteGeographyRecord(pool, 'wards', req.params.id, user, actorIp);
       res.json(result);
@@ -6652,9 +6698,9 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Delete Booth
-  app.delete('/api/electoral/master-reconciliation/booths/:id', async (req, res) => {
+  app.delete('/api/electoral/master-reconciliation/booths/:id', requireTrustedPrincipal, requireTrustedRoles(['super_admin', 'admin']), async (req, res) => {
     try {
-      const user = req.user || { id: 'super_admin_ui', role: 'super_admin' };
+      const user = req.user;
       const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
       const result = await deleteGeographyRecord(pool, 'booths', req.params.id, user, actorIp);
       res.json(result);
@@ -6664,9 +6710,9 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Generic Level Delete
-  app.delete('/api/electoral/master-reconciliation/:level/:id', async (req, res) => {
+  app.delete('/api/electoral/master-reconciliation/:level/:id', requireTrustedPrincipal, requireTrustedRoles(['super_admin', 'admin']), async (req, res) => {
     try {
-      const user = req.user || { id: 'super_admin_ui', role: 'super_admin' };
+      const user = req.user;
       const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
       const result = await deleteGeographyRecord(pool, req.params.level, req.params.id, user, actorIp);
       res.json(result);
@@ -6676,11 +6722,11 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Bulk Delete
-  app.post('/api/electoral/master-reconciliation/bulk-delete', async (req, res) => {
+  app.post('/api/electoral/master-reconciliation/bulk-delete', requireTrustedPrincipal, requireTrustedRoles(['super_admin', 'admin']), async (req, res) => {
     try {
       const level = req.body.level || req.body.entity;
       const ids = req.body.ids || req.body.records;
-      const user = req.user || { id: 'super_admin_ui', role: 'super_admin' };
+      const user = req.user;
       const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
       const result = await bulkDeleteGeographyRecords(pool, level, ids, user, actorIp);
       res.json(result);
@@ -6697,13 +6743,13 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Force Delete (Single, Selected, Filtered)
-  app.post('/api/electoral/master-reconciliation/force-delete', async (req, res) => {
+  app.post('/api/electoral/master-reconciliation/force-delete', requireTrustedPrincipal, requireTrustedRoles(['super_admin', 'admin']), async (req, res) => {
     try {
       const { level, mode, ids, filters, preflightOnly } = req.body;
       if (!level || !mode) {
         return res.status(400).json({ success: false, error: 'level and mode are required' });
       }
-      const user = req.user || { id: 'super_admin_ui', email: 'admin@eci-campaign-os.gov.in', role: 'super_admin' };
+      const user = req.user;
       const actorIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
 
       const result = await executeForceDeleteGeography(
@@ -8213,8 +8259,11 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Dedicated Database Commitment & Data Verification Engine
-  app.get('/api/electoral/verification/committed-data', async (req, res) => {
+  app.get('/api/electoral/verification/committed-data', requireAuth, async (req, res) => {
     try {
+      const user = req.user;
+      const canViewPii = isSuperAdmin(user) || (user && user.role === 'admin');
+
       const entity = String(req.query.entity || 'voters').toLowerCase().trim();
       const search = String(req.query.search || req.query.q || '').trim();
       const page = Math.max(1, parseInt(req.query.page, 10) || 1);
@@ -8227,142 +8276,46 @@ export function registerElectoralRoutes(app, pool) {
 
       if (entity === 'volunteers' || entity === 'volunteer') {
         targetTable = 'volunteers';
-        await safeQuery(`
-          CREATE TABLE IF NOT EXISTS volunteers (
-            id VARCHAR(100) PRIMARY KEY,
-            user_id VARCHAR(100),
-            candidate_id VARCHAR(100),
-            candidate_name VARCHAR(255) DEFAULT 'Rajesh Sharma',
-            name VARCHAR(255) NOT NULL,
-            phone VARCHAR(50),
-            email VARCHAR(255),
-            address TEXT,
-            role VARCHAR(100) DEFAULT 'volunteer',
-            designation VARCHAR(100) DEFAULT 'Booth Captain',
-            region VARCHAR(255) DEFAULT 'Ward #12 - Godowlia',
-            assigned_booth_id VARCHAR(100) DEFAULT 'BTH-104',
-            assigned_booth VARCHAR(255) DEFAULT 'Booth #104 (Godowlia Girls School)',
-            booth_preference VARCHAR(255),
-            skills JSONB DEFAULT '["Door Canvassing", "Community Outreach"]'::jsonb,
-            total_hours NUMERIC(10, 2) DEFAULT 0,
-            tasks_completed INTEGER DEFAULT 0,
-            tasks_total INTEGER DEFAULT 0,
-            attendance_rate INTEGER DEFAULT 95,
-            status VARCHAR(50) DEFAULT 'Approved',
-            joined_at VARCHAR(50) DEFAULT CURRENT_DATE::text,
-            avatar TEXT,
-            recent_logs JSONB DEFAULT '[]'::jsonb,
-            is_verified BOOLEAN DEFAULT false,
-            kyc_status VARCHAR(50) DEFAULT 'unverified',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-          );
-        `);
-
-        // Check if database has rows; if empty, seed default volunteers for immediate inspection
-        const countRes = await safeQuery('SELECT COUNT(*) as cnt FROM volunteers;');
+        const countRes = await safeQuery('SELECT COUNT(*) as cnt FROM volunteers;').catch(() => [{ cnt: 0 }]);
         totalDbCount = parseInt(countRes[0]?.cnt || 0, 10);
-        if (totalDbCount === 0) {
-          const sampleVols = [
-            { id: 'vol-101', name: 'Amit Kumar Pandey', phone: '+91 98390 12345', email: 'amit.pandey@campaign.in', role: 'volunteer', designation: 'Ward Coordinator', region: 'Ward #12 - Godowlia', assigned_booth: 'Booth #104 (Godowlia Girls School)', total_hours: 48, tasks_completed: 32, status: 'Approved' },
-            { id: 'vol-102', name: 'Pooja Verma', phone: '+91 94500 23456', email: 'pooja.verma@campaign.in', role: 'volunteer', designation: 'Booth Captain', region: 'Ward #08 - Sigra', assigned_booth: 'Booth #82 (Sigra Primary School)', total_hours: 36, tasks_completed: 28, status: 'Approved' },
-            { id: 'vol-103', name: 'Rajendra Prasad Yadav', phone: '+91 91250 34567', email: 'rajendra.yadav@campaign.in', role: 'volunteer', designation: 'Youth Wing Lead', region: 'Ward #15 - Dashashwamedh', assigned_booth: 'Booth #112 (Dashashwamedh Community Center)', total_hours: 52, tasks_completed: 40, status: 'Approved' },
-            { id: 'vol-104', name: 'Sneha Srivastava', phone: '+91 98890 45678', email: 'sneha.s@campaign.in', role: 'volunteer', designation: 'Digital Outreach Vol', region: 'Ward #04 - Bhelupur', assigned_booth: 'Booth #45 (Bhelupur Town Hall)', total_hours: 24, tasks_completed: 18, status: 'Approved' },
-            { id: 'vol-105', name: 'Mohammad Tariq', phone: '+91 97920 56789', email: 'm.tariq@campaign.in', role: 'volunteer', designation: 'Field Canvasser', region: 'Ward #22 - Madanpura', assigned_booth: 'Booth #130 (Madanpura Islamia School)', total_hours: 60, tasks_completed: 45, status: 'Approved' }
-          ];
-          for (const sv of sampleVols) {
-            await safeQuery(`
-              INSERT INTO volunteers (id, name, phone, email, role, designation, region, assigned_booth, total_hours, tasks_completed, status)
-              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-              ON CONFLICT (id) DO NOTHING;
-            `, [sv.id, sv.name, sv.phone, sv.email, sv.role, sv.designation, sv.region, sv.assigned_booth, sv.total_hours, sv.tasks_completed, sv.status]);
-          }
-        }
-
         rawRows = await safeQuery(`
           SELECT * FROM volunteers 
           ORDER BY created_at DESC, id ASC;
-        `);
+        `).catch(() => []);
+        if (rawRows.length === 0 && memoryStore.volunteers?.length > 0) {
+          rawRows = memoryStore.volunteers;
+        }
       } else if (entity === 'managers' || entity === 'campaign_managers' || entity === 'manager') {
         targetTable = 'campaign_managers';
-        await safeQuery(`
-          CREATE TABLE IF NOT EXISTS campaign_managers (
-            id VARCHAR(100) PRIMARY KEY,
-            name VARCHAR(255) NOT NULL,
-            email VARCHAR(255),
-            phone VARCHAR(50),
-            avatar TEXT,
-            primary_designation VARCHAR(150) DEFAULT 'Campaign Operations Manager',
-            status VARCHAR(50) DEFAULT 'active',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-          );
-        `);
-
-        const countRes = await safeQuery('SELECT COUNT(*) as cnt FROM campaign_managers;');
+        const countRes = await safeQuery('SELECT COUNT(*) as cnt FROM campaign_managers;').catch(() => [{ cnt: 0 }]);
         totalDbCount = parseInt(countRes[0]?.cnt || 0, 10);
-        if (totalDbCount === 0) {
-          const sampleManagers = [
-            { id: 'cm-01', name: 'Vikramaditya Rao', email: 'vikram.rao@campaign.in', phone: '+91 98100 11223', primary_designation: 'Campaign Director & Chief Strategist', status: 'active' },
-            { id: 'cm-02', name: 'Dr. Sunita Deshmukh', email: 'sunita.deshmukh@campaign.in', phone: '+91 98200 22334', primary_designation: 'Ground Operations & Booth Incharge', status: 'active' },
-            { id: 'cm-03', name: 'Arjun Mehta', email: 'arjun.mehta@campaign.in', phone: '+91 98300 33445', primary_designation: 'Media, PR & Digital Communications Head', status: 'active' },
-            { id: 'cm-04', name: 'Kavita Chawla', email: 'kavita.chawla@campaign.in', phone: '+91 98400 44556', primary_designation: 'Finance, Compliance & ECI Liaison', status: 'active' },
-            { id: 'cm-05', name: 'Naveen Upadhyay', email: 'naveen.u@campaign.in', phone: '+91 98500 55667', primary_designation: 'Data Analytics & Voter Intelligence Lead', status: 'active' }
-          ];
-          for (const sm of sampleManagers) {
-            await safeQuery(`
-              INSERT INTO campaign_managers (id, name, email, phone, primary_designation, status)
-              VALUES ($1, $2, $3, $4, $5, $6)
-              ON CONFLICT (id) DO NOTHING;
-            `, [sm.id, sm.name, sm.email, sm.phone, sm.primary_designation, sm.status]);
-          }
+        rawRows = await safeQuery('SELECT * FROM campaign_managers ORDER BY created_at DESC, id ASC;').catch(() => []);
+        if (rawRows.length === 0 && memoryStore.managers?.length > 0) {
+          rawRows = memoryStore.managers;
         }
-
-        rawRows = await safeQuery('SELECT * FROM campaign_managers ORDER BY created_at DESC, id ASC;');
       } else if (entity === 'candidates' || entity === 'nominations' || entity === 'candidate_nominations') {
         targetTable = 'candidate_nominations';
-        const countRes = await safeQuery('SELECT COUNT(*) as cnt FROM candidate_nominations;');
+        const countRes = await safeQuery('SELECT COUNT(*) as cnt FROM candidate_nominations;').catch(() => [{ cnt: 0 }]);
         totalDbCount = parseInt(countRes[0]?.cnt || 0, 10);
-        if (totalDbCount === 0) {
-          const sampleCands = [
-            { candidate_name: 'Rajesh Sharma', party_name: 'Bhartiya Janhit Party', party_abbr: 'BJP', is_independent: false, election_type: 'Lok Sabha 2024', nomination_number: 'NOM-2024-UP-001', symbol_allocated: 'Lotus', lifecycle_stage: 'CONTESTING_CANDIDATE', scrutiny_status: 'Accepted' },
-            { candidate_name: 'Anand Prakash Rai', party_name: 'Indian National Progressive Congress', party_abbr: 'INPC', is_independent: false, election_type: 'Lok Sabha 2024', nomination_number: 'NOM-2024-UP-002', symbol_allocated: 'Hand', lifecycle_stage: 'CONTESTING_CANDIDATE', scrutiny_status: 'Accepted' },
-            { candidate_name: 'Surya Pratap Singh', party_name: 'Samajik Vikas Dal', party_abbr: 'SVD', is_independent: false, election_type: 'Lok Sabha 2024', nomination_number: 'NOM-2024-UP-003', symbol_allocated: 'Bicycle', lifecycle_stage: 'CONTESTING_CANDIDATE', scrutiny_status: 'Accepted' },
-            { candidate_name: 'Mohini Devi Tripathi', party_name: 'Independent', party_abbr: 'IND', is_independent: true, election_type: 'Lok Sabha 2024', nomination_number: 'NOM-2024-UP-004', symbol_allocated: 'Kite', lifecycle_stage: 'NOMINATION_SCRUTINIZED', scrutiny_status: 'Accepted' }
-          ];
-          for (const sc of sampleCands) {
-            await safeQuery(`
-              INSERT INTO candidate_nominations (candidate_name, party_name, party_abbr, is_independent, election_type, nomination_number, symbol_allocated, lifecycle_stage, scrutiny_status, result_outcome)
-              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'Under Contest')
-              ON CONFLICT DO NOTHING;
-            `, [sc.candidate_name, sc.party_name, sc.party_abbr, sc.is_independent, sc.election_type, sc.nomination_number, sc.symbol_allocated, sc.lifecycle_stage, sc.scrutiny_status]);
-          }
+        rawRows = await safeQuery('SELECT * FROM candidate_nominations ORDER BY created_at DESC, id ASC;').catch(() => []);
+        if (rawRows.length === 0 && memoryStore.nominations?.length > 0) {
+          rawRows = memoryStore.nominations;
         }
-
-        rawRows = await safeQuery('SELECT * FROM candidate_nominations ORDER BY created_at DESC, id ASC;');
       } else if (entity === 'acs' || entity === 'assembly' || entity === 'assembly_constituencies') {
         targetTable = 'electoral_acs';
-        rawRows = await safeQuery('SELECT * FROM electoral_acs ORDER BY ac_number ASC, id ASC;');
-        if (rawRows.length === 0 && memoryStore.acs.length > 0) {
+        const countRes = await safeQuery('SELECT COUNT(*) as cnt FROM electoral_acs;').catch(() => [{ cnt: 0 }]);
+        totalDbCount = parseInt(countRes[0]?.cnt || 0, 10);
+        rawRows = await safeQuery('SELECT * FROM electoral_acs ORDER BY ac_number ASC, id ASC;').catch(() => []);
+        if (rawRows.length === 0 && memoryStore.acs?.length > 0) {
           rawRows = memoryStore.acs;
         }
       } else {
         // Default: Voters
         targetTable = 'voters';
-        const countRes = await safeQuery('SELECT COUNT(*) as cnt FROM voters;');
+        const countRes = await safeQuery('SELECT COUNT(*) as cnt FROM voters;').catch(() => [{ cnt: 0 }]);
         totalDbCount = parseInt(countRes[0]?.cnt || 0, 10);
-        if (totalDbCount === 0) {
-          // Seed sample voters into PostgreSQL if table is currently empty
-          for (const mv of memoryStore.voters) {
-            await safeQuery(`
-              INSERT INTO voters (epic_no, name, gender, age, phone, booth_number, assembly_name, address, ward, support_status, status_tag)
-              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-              ON CONFLICT (epic_no) DO NOTHING;
-            `, [mv.epicNumber || mv.epic_no, mv.name, mv.gender, mv.age, mv.phone || '', mv.boothNumber || 101, mv.assemblyName || 'Varanasi Cantt', mv.address || '', mv.ward || 'Ward #01', mv.status_tag || 'Supporter', mv.status_tag || 'Supporter']);
-          }
-        }
-
-        rawRows = await safeQuery('SELECT * FROM voters ORDER BY updated_at DESC, id ASC;');
-        if (rawRows.length === 0 && memoryStore.voters.length > 0) {
+        rawRows = await safeQuery('SELECT * FROM voters ORDER BY updated_at DESC, id ASC;').catch(() => []);
+        if (rawRows.length === 0 && memoryStore.voters?.length > 0) {
           rawRows = memoryStore.voters;
         }
       }
@@ -8439,6 +8392,8 @@ export function registerElectoralRoutes(app, pool) {
 
         return {
           ...row,
+          phone: canViewPii ? row.phone : (row.phone ? String(row.phone).replace(/(\d{2})\d{4}(\d{4})/, '$1****$2') : ''),
+          email: canViewPii ? row.email : (row.email ? String(row.email).replace(/(.{2})(.*)(@.*)/, '$1***$3') : ''),
           epic_number: row.epic_no || row.epic_card_no || '',
           epicNumber: row.epic_no || row.epic_card_no || '',
           _dbRecordId: row.id || `rec-${idx + 1}`,
@@ -8531,7 +8486,7 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // DB Health & Instant Table Commit Verification Ping
-  app.get('/api/electoral/verification/db-health', async (req, res) => {
+  app.get('/api/electoral/verification/db-health', requireAuth, async (req, res) => {
     try {
       const [votersCount, volCount, mgrCount, candCount, acsCount] = await Promise.all([
         safeQuery('SELECT COUNT(*) as cnt FROM voters;').catch(() => [{ cnt: memoryStore.voters.length }]),
@@ -8660,7 +8615,7 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Get all import batches
-  app.get('/api/electoral/imports', async (req, res) => {
+  app.get('/api/electoral/imports', requireAuth, async (req, res) => {
     try {
       let batches = [];
       try {
@@ -8677,7 +8632,7 @@ export function registerElectoralRoutes(app, pool) {
   });
 
   // Dedicated Data Ingestion Status & Database Persistence Verification Engine
-  app.get('/api/electoral/ingestion/status', async (req, res) => {
+  app.get('/api/electoral/ingestion/status', requireAuth, async (req, res) => {
     const startTime = Date.now();
     try {
       // 1. Ensure representative batches exist in memoryStore

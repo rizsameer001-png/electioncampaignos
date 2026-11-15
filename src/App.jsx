@@ -1094,10 +1094,20 @@ const SettingsView = () => {
 function MainApp() {
   const { switchRole, role } = useAuth();
   const { activeView, setActiveView, isTransitioning } = useNavigationState('public-landing', role);
+  const [candidateDashboardTabRequest, setCandidateDashboardTabRequest] = useState(null);
 
   const handleStartCampaign = () => {
     switchRole('candidate');
     setActiveView('dashboard');
+  };
+
+  const handleOpenMyCampaignTeam = () => {
+    if ((role || '').toLowerCase() === 'candidate') {
+      setCandidateDashboardTabRequest({ tab: 'team', fromCampaignAdmin: true, nonce: Date.now() });
+      setActiveView('dashboard');
+    } else {
+      setActiveView('candidate-management');
+    }
   };
 
   const renderCurrentView = () => {
@@ -1123,7 +1133,13 @@ function MainApp() {
           return <LiveCommandCenter setActiveView={setActiveView} />;
         }
         if (role === 'candidate') {
-          return <CandidateDashboard setActiveView={setActiveView} />;
+          return (
+            <CandidateDashboard
+              setActiveView={setActiveView}
+              requestedTab={candidateDashboardTabRequest}
+              onClearRequestedTab={() => setCandidateDashboardTabRequest(null)}
+            />
+          );
         }
         return <LiveCommandCenter setActiveView={setActiveView} />;
       case 'campaign-kpis':
@@ -1160,7 +1176,10 @@ function MainApp() {
       case 'campaign-admin-dashboard':
         return (
           <PermissionGuard module="campaign_admin_dashboard" allowedRoles={['super_admin', 'admin', 'candidate']}>
-            <CampaignAdminRoot onNavigateGlobal={(view) => setActiveView(view)} />
+            <CampaignAdminRoot
+              onNavigateGlobal={(view) => setActiveView(view)}
+              onOpenMyCampaignTeam={handleOpenMyCampaignTeam}
+            />
           </PermissionGuard>
         );
       case 'electoral-data-hub':

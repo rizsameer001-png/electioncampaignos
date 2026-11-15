@@ -46,7 +46,7 @@ import {
 } from '../../utils/validationUtils.js';
 
 export function UserManagement() {
-  const { allUsers, approveCandidate, role: currentRole, switchRole, user: currentUser } = useAuth();
+  const { allUsers, approveCandidate, role: currentRole, switchRole, impersonateUser, user: currentUser } = useAuth();
 
   const isSuperAdmin = currentRole === 'super_admin';
 
@@ -795,7 +795,11 @@ export function UserManagement() {
   // Impersonate User
   const handleImpersonate = (user) => {
     showNotification(`Impersonating ${user.name} (${user.role}). Audit trail logged.`, 'warning');
-    switchRole(user.role);
+    if (typeof impersonateUser === 'function') {
+      impersonateUser(user);
+    } else {
+      switchRole(user.role);
+    }
   };
 
   // Export Filtered Directory to CSV

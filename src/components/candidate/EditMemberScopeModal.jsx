@@ -26,9 +26,9 @@ export const EditMemberScopeModal = ({
   const desigTitle = (member.designation || '').toLowerCase();
   const isManager = member.role === 'campaign_manager' || member.role === 'coordinator' || member.role === 'manager' || desigTitle.includes('coordinator') || desigTitle.includes('manager') || Number(member.tierLevel || member.tier_level) <= 2;
 
-  const rawAcId = member.acId || member.ac_id || candidate?.acId || candidate?.ac_id || 1029;
-  const effectiveAcId = parseInt(rawAcId, 10) || 1029;
-  const effectiveAcName = candidate?.constituencyName || candidate?.constituency || member.constituencyName || 'Lucknow Central';
+  const rawAcId = member.acId || member.ac_id || candidate?.acId || candidate?.ac_id || (/^\d+$/.test(String(candidate?.constituencyId || '')) ? candidate.constituencyId : '');
+  const effectiveAcId = parseInt(rawAcId, 10) || '';
+  const effectiveAcName = candidate?.acName || candidate?.constituencyName || candidate?.constituency || member.constituencyName || '';
 
   const [availableWards, setAvailableWards] = useState([]);
   const [availableBooths, setAvailableBooths] = useState([]);

@@ -81,6 +81,37 @@ class RealtimeHub {
     this.sseClients = new Map();
     // Telemetry throttle cache: volunteerId -> lastTimestamp
     this.telemetryThrottle = new Map();
+    // Short-lived single-use SSE tickets map: ticket -> { user, expiresAt }
+    this.sseTickets = new Map();
+  }
+
+  /**
+   * Issue a short-lived single-use SSE ticket (30s TTL) for authenticated users
+   */
+  issueTicket(user) {
+    if (!user) return null;
+    const ticket = crypto.randomBytes(24).toString('hex');
+    const expiresAt = Date.now() + 30000; // 30 seconds
+    this.sseTickets.set(ticket, { user, expiresAt });
+    if (this.sseTickets.size > 200) {
+      const now = Date.now();
+      for (const [t, info] of this.sseTickets.entries()) {
+        if (info.expiresAt < now) this.sseTickets.delete(t);
+      }
+    }
+    return ticket;
+  }
+
+  /**
+   * Consume an SSE ticket (single-use)
+   */
+  consumeTicket(ticket) {
+    if (!ticket || typeof ticket !== 'string') return null;
+    const entry = this.sseTickets.get(ticket.trim());
+    if (!entry) return null;
+    this.sseTickets.delete(ticket.trim());
+    if (entry.expiresAt < Date.now()) return null;
+    return entry.user;
   }
 
   /**
@@ -123,10 +154,11 @@ class RealtimeHub {
   }
 
   /**
-   * Authenticate and authorize a user session from token or dev headers
+   * Authenticate and authorize a user session from cryptographic JWT or single-use SSE ticket
    */
   authenticateUser(req) {
     let token = null;
+    let ticket = null;
 
     // Check Authorization header
     const authHeader = req.headers?.['authorization'] || req.headers?.['Authorization'];
@@ -134,23 +166,22 @@ class RealtimeHub {
       token = authHeader.substring(7);
     }
 
-    // Check URL query parameters (common for WebSocket / SSE)
+    // Check URL query parameters
     if (!token && req.url) {
       try {
         const parsedUrl = new URL(req.url, 'http://localhost:3000');
         token = parsedUrl.searchParams.get('token');
+        ticket = parsedUrl.searchParams.get('ticket');
       } catch (e) {}
     }
 
-    // Check dev/test headers
-    const devUserId = req.headers?.['x-user-id'];
-    const devRole = req.headers?.['x-user-role'];
-    const devCandId = req.headers?.['x-candidate-id'];
-    const devCampId = req.headers?.['x-campaign-id'];
-    const devConstituency = req.headers?.['x-constituency'];
+    if (ticket) {
+      const consumedUser = this.consumeTicket(ticket);
+      if (consumedUser) return consumedUser;
+    }
 
     if (token) {
-      // Decode or verify JWT
+      // Decode or verify JWT cryptographically
       const decoded = verifyToken(token);
       if (decoded) {
         return {
@@ -163,46 +194,6 @@ class RealtimeHub {
           isSuperAdmin: decoded.role === 'superadmin' || decoded.role === 'super_admin'
         };
       }
-
-      // Fallback for mocked tokens in test suite (e.g. cand-token-a)
-      if (token === 'cand-token-a') {
-        return {
-          id: 'usr-cand-1787300039192',
-          role: 'candidate',
-          candidateId: 'usr-cand-1787300039192',
-          campaignId: 'camp-delhi-okhla-2025',
-          constituency: 'Okhla',
-          isSuperAdmin: false
-        };
-      } else if (token === 'cand-token-b') {
-        return {
-          id: 'usr-cand1',
-          role: 'candidate',
-          candidateId: 'cand-002',
-          campaignId: 'camp-vns-cantt-2024',
-          constituency: 'Varanasi',
-          isSuperAdmin: false
-        };
-      } else if (token === 'superadmin-token') {
-        return {
-          id: 'usr-super-001',
-          role: 'superadmin',
-          candidateId: null,
-          campaignId: null,
-          isSuperAdmin: true
-        };
-      }
-    }
-
-    if (devUserId && devRole) {
-      return {
-        id: devUserId,
-        role: devRole,
-        candidateId: devCandId || (devRole === 'candidate' ? devUserId : null),
-        campaignId: devCampId || null,
-        constituency: devConstituency || null,
-        isSuperAdmin: devRole === 'superadmin' || devRole === 'super_admin'
-      };
     }
 
     return null;
@@ -219,7 +210,7 @@ class RealtimeHub {
    */
   canSubscribeToChannel(user, channel) {
     if (!user) return false;
-    if (user.isSuperAdmin) return true;
+    if (user.isSuperAdmin) return channel === 'system:superadmin' || channel.startsWith('system:');
 
     const parts = channel.split(':');
     const type = parts[0];
@@ -233,6 +224,10 @@ class RealtimeHub {
       return user.id === targetId;
     }
 
+    if (['volunteer', 'survey'].includes(user.role)) {
+      return false;
+    }
+
     if (type === 'candidate') {
       return isOwnCandidate(user, targetId);
     }
@@ -242,8 +237,7 @@ class RealtimeHub {
     }
 
     if (type === 'team') {
-      // Candidate and their manager can access their teams
-      return true;
+      return user.role === 'candidate' || user.role === 'campaign_manager' || user.role === 'admin';
     }
 
     return false;
@@ -458,10 +452,16 @@ class RealtimeHub {
     };
 
     const jsonStr = JSON.stringify(message);
+    const isAlert = eventType === EVENT_TYPES.CAMPAIGN_ALERT;
+    const alertCategory = payload?.alert?.category || payload?.category;
 
     // Deliver to WebSocket clients
     for (const [clientId, session] of this.wsClients.entries()) {
       if (session.channels.has(channel) || (session.user.isSuperAdmin && channel.startsWith('system:'))) {
+        if (isAlert) {
+          if (['volunteer', 'survey'].includes(session.user.role)) continue;
+          if (session.user.role === 'campaign_manager' && (alertCategory === 'Budget' || alertCategory === 'Expense')) continue;
+        }
         if (session.ws.readyState === WebSocket.OPEN) {
           session.ws.send(jsonStr);
         }
@@ -471,6 +471,10 @@ class RealtimeHub {
     // Deliver to SSE clients
     for (const [clientId, session] of this.sseClients.entries()) {
       if (session.channels.has(channel) || (session.user.isSuperAdmin && channel.startsWith('system:'))) {
+        if (isAlert) {
+          if (['volunteer', 'survey'].includes(session.user.role)) continue;
+          if (session.user.role === 'campaign_manager' && (alertCategory === 'Budget' || alertCategory === 'Expense')) continue;
+        }
         session.res.write(`event: ${eventType}\ndata: ${jsonStr}\n\n`);
       }
     }

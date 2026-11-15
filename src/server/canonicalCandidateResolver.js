@@ -1,0 +1,182 @@
+/**
+ * Authoritative Canonical Candidate Identity & Hierarchy Resolver
+ * Resolves candidate records, aliases, campaigns, and team member relationships
+ * through verified PostgreSQL database relationships.
+ */
+
+/**
+ * Resolve canonical candidate record and all verified database identifiers.
+ * 
+ * @param {import('pg').Pool | Object} db - PostgreSQL Pool or safeQuery interface
+ * @param {string | number} rawIdentifier - Candidate ID, user_id, candidate_code, or email
+ * @returns {Promise<Object | null>} Canonical candidate details or null
+ */
+export async function resolveCanonicalCandidate(db, rawIdentifier) {
+  if (!rawIdentifier && rawIdentifier !== 0) return null;
+  const target = String(rawIdentifier).trim();
+  if (!target) return null;
+
+  const queryFn = typeof db.query === 'function' ? db.query.bind(db) : db;
+
+  // 1. Query candidates table
+  const cRes = await queryFn(
+    `SELECT id, user_id, candidate_code, candidate_name, constituency_name, campaign_id, approval_status, profile_status 
+     FROM candidates 
+     WHERE id = $1 OR user_id = $1 OR candidate_code = $1;`,
+    [target]
+  );
+
+  let candRow = null;
+  if (cRes.rows && cRes.rows.length === 1) {
+    candRow = cRes.rows[0];
+  } else if (cRes.rows && cRes.rows.length > 1) {
+    // Check for ambiguity across distinct candidate names
+    const distinctNames = Array.from(new Set(cRes.rows.map(r => (r.candidate_name || '').trim().toLowerCase())));
+    if (distinctNames.length > 1) {
+      const err = new Error(`Ambiguous candidate mapping: multiple distinct candidates match identifier "${target}"`);
+      err.code = 'AMBIGUOUS_CANDIDATE_MAPPING';
+      throw err;
+    }
+    // Prefer exact ID match if present, else primary row
+    candRow = cRes.rows.find(r => r.id === target) || cRes.rows[0];
+  }
+
+  // 2. If not found in candidates, query users table
+  if (!candRow) {
+    const uRes = await queryFn(
+      `SELECT id, name, email, user_code, assigned_candidate_id, assigned_candidate_name, constituency_name, role 
+       FROM users 
+       WHERE (role = 'candidate' AND (user_code = $1 OR CAST(id AS TEXT) = $1 OR LOWER(email) = LOWER($1)))
+          OR user_code = $1 
+          OR CAST(id AS TEXT) = $1 
+          OR LOWER(email) = LOWER($1);`,
+      [target]
+    );
+
+    if (uRes.rows && uRes.rows.length > 0) {
+      const u = uRes.rows[0];
+      const linkTarget = u.user_code || u.assigned_candidate_id || String(u.id);
+
+      // Re-check candidates table using linked identifiers
+      const cLinkRes = await queryFn(
+        `SELECT id, user_id, candidate_code, candidate_name, constituency_name, campaign_id, approval_status, profile_status 
+         FROM candidates 
+         WHERE id = $1 OR user_id = $1 OR candidate_code = $1 
+         LIMIT 1;`,
+        [linkTarget]
+      );
+
+      if (cLinkRes.rows && cLinkRes.rows.length > 0) {
+        candRow = cLinkRes.rows[0];
+      } else {
+        // Construct canonical record from user profile
+        const idList = Array.from(new Set([u.user_code, String(u.id), u.assigned_candidate_id].filter(Boolean)));
+        return {
+          candidateId: u.user_code || `usr-cand-${u.id}`,
+          userId: String(u.id),
+          candidateCode: u.user_code || String(u.id),
+          candidateName: u.name,
+          constituencyName: u.constituency_name,
+          campaignId: u.assigned_candidate_id ? `camp-${u.assigned_candidate_id}` : `camp-usr-${u.id}`,
+          approvalStatus: 'approved',
+          allIdentifiers: idList
+        };
+      }
+    }
+  }
+
+  if (!candRow) return null;
+
+  // Collect verified database identifiers
+  const identifiers = Array.from(
+    new Set([candRow.id, candRow.user_id, candRow.candidate_code].filter(Boolean).map(String))
+  );
+
+  return {
+    candidateId: candRow.id,
+    userId: candRow.user_id,
+    candidateCode: candRow.candidate_code,
+    candidateName: candRow.candidate_name,
+    constituencyName: candRow.constituency_name,
+    campaignId: candRow.campaign_id || (candRow.id ? `camp-${candRow.id}` : null),
+    approvalStatus: candRow.approval_status,
+    allIdentifiers: identifiers
+  };
+}
+
+/**
+ * Verify whether an assignee belongs to the candidate's authorized hierarchy.
+ * Enforces active and undeleted member status.
+ * 
+ * @param {import('pg').Pool | Object} db - PostgreSQL pool or safeQuery
+ * @param {Object} canonicalCandidate - Result from resolveCanonicalCandidate
+ * @param {string} rawAssigneeId - Team member ID or member_id
+ * @param {string} rawAssigneeName - Team member name
+ * @returns {Promise<{ authorized: boolean, assignee?: Object, code?: string, error?: string }>}
+ */
+export async function verifyAssigneeOwnership(db, canonicalCandidate, rawAssigneeId, rawAssigneeName) {
+  if (!canonicalCandidate || !canonicalCandidate.allIdentifiers || canonicalCandidate.allIdentifiers.length === 0) {
+    return {
+      authorized: false,
+      code: 'FORBIDDEN_CANDIDATE_ACCESS',
+      error: 'Forbidden: Invalid or unresolvable candidate context.'
+    };
+  }
+
+  if (!rawAssigneeId && !rawAssigneeName) {
+    return {
+      authorized: false,
+      code: 'ASSIGNEE_REQUIRED',
+      error: 'Task assignee is required for scoped task creation.'
+    };
+  }
+
+  const queryFn = typeof db.query === 'function' ? db.query.bind(db) : db;
+
+  const res = await queryFn(
+    `SELECT id, member_id, name, designation, role, ward, assigned_scope, candidate_id, is_active, is_deleted 
+     FROM scoped_team_members 
+     WHERE candidate_id = ANY($1) 
+     AND (
+       ($2::text IS NOT NULL AND (id = $2 OR member_id = $2))
+       OR ($3::text IS NOT NULL AND LOWER(TRIM(name)) = LOWER(TRIM($3)))
+     )
+     LIMIT 1;`,
+    [
+      canonicalCandidate.allIdentifiers,
+      rawAssigneeId ? String(rawAssigneeId).trim() : null,
+      rawAssigneeName ? String(rawAssigneeName).trim() : null
+    ]
+  );
+
+  if (!res.rows || res.rows.length === 0) {
+    return {
+      authorized: false,
+      code: 'FORBIDDEN_ASSIGNEE_ACCESS',
+      error: `Forbidden: Assignee (${rawAssigneeName || rawAssigneeId}) is not a member of authorized candidate hierarchy (${canonicalCandidate.candidateId}).`
+    };
+  }
+
+  const assignee = res.rows[0];
+
+  if (assignee.is_deleted === true) {
+    return {
+      authorized: false,
+      code: 'FORBIDDEN_ASSIGNEE_ACCESS',
+      error: `Forbidden: Assignee (${assignee.name}) has been deleted.`
+    };
+  }
+
+  if (assignee.is_active === false) {
+    return {
+      authorized: false,
+      code: 'FORBIDDEN_ASSIGNEE_ACCESS',
+      error: `Forbidden: Assignee (${assignee.name}) is inactive.`
+    };
+  }
+
+  return {
+    authorized: true,
+    assignee
+  };
+}

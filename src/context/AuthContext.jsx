@@ -917,18 +917,172 @@ export const AuthProvider = ({ children }) => {
     sessionStorage.removeItem('campaign_os_active_view');
   };
 
-  const switchRole = (newRole) => {
+  const switchRole = (newRole, targetCandidateContext = null) => {
     if (newRole === 'public') {
       setCurrentUser(null);
       setToken(null);
       localStorage.removeItem('campaign_os_token');
       localStorage.removeItem('campaign_os_current_user');
       sessionStorage.removeItem('campaign_os_active_view');
+      sessionStorage.removeItem('campaign_os_active_candidate_id');
       return;
     }
+
+    if (newRole === 'campaign_manager') {
+      // 1. Resolve currently selected candidate/campaign
+      let candId = null;
+      let candName = null;
+
+      if (targetCandidateContext) {
+        if (typeof targetCandidateContext === 'object') {
+          candId = targetCandidateContext.id || targetCandidateContext.user_code || targetCandidateContext.candidateId || targetCandidateContext.assigned_candidate_id;
+          candName = targetCandidateContext.name || targetCandidateContext.candidate_name || targetCandidateContext.assigned_candidate_name;
+        } else {
+          candId = String(targetCandidateContext).trim();
+        }
+      }
+
+      if (!candId) {
+        // Derive from current user if currently candidate or campaign_manager
+        if (currentUser?.role === 'candidate') {
+          candId = currentUser.assigned_candidate_id || currentUser.user_code || currentUser.candidateId || currentUser.id;
+          candName = currentUser.name || currentUser.candidate_name;
+        } else if (currentUser?.role === 'campaign_manager') {
+          candId = currentUser.assigned_candidate_id || currentUser.assignedCandidateId;
+          candName = currentUser.assigned_candidate_name || currentUser.assignedCandidateName;
+        }
+      }
+
+      if (!candId) {
+        // Check session or local storage
+        candId = sessionStorage.getItem('campaign_os_active_candidate_id') || localStorage.getItem('campaign_os_selected_candidate_id');
+      }
+
+      // 3, 4, 5. Never select arbitrary manager or another candidate's manager; return error if unselected
+      if (!candId && !candName) {
+        const errorMsg = 'Cannot switch to Campaign Manager: No active candidate or campaign is currently selected. Please select a candidate first.';
+        console.warn('[AuthContext] switchRole rejected:', errorMsg);
+        if (typeof addSystemNotification === 'function') {
+          addSystemNotification({
+            type: 'error',
+            title: 'Campaign Manager Selection Error',
+            message: errorMsg
+          });
+        }
+        return { success: false, error: errorMsg, code: 'NO_CANDIDATE_SELECTED' };
+      }
+
+      // Find the candidate record in allUsers to gather all known aliases
+      const candUser = allUsers.find(u => {
+        if (u.role !== 'candidate') return false;
+        if (candId && (
+          String(u.id) === String(candId) ||
+          (u.user_code && String(u.user_code).toLowerCase() === String(candId).toLowerCase()) ||
+          (u.assigned_candidate_id && String(u.assigned_candidate_id).toLowerCase() === String(candId).toLowerCase()) ||
+          (u.candidateId && String(u.candidateId).toLowerCase() === String(candId).toLowerCase())
+        )) {
+          return true;
+        }
+        if (candName && u.name && u.name.toLowerCase().trim() === candName.toLowerCase().trim()) {
+          return true;
+        }
+        return false;
+      });
+
+      const candidateKeys = new Set();
+      if (candId) candidateKeys.add(String(candId).trim().toLowerCase());
+      if (candUser) {
+        if (candUser.user_code) candidateKeys.add(String(candUser.user_code).trim().toLowerCase());
+        if (candUser.assigned_candidate_id) candidateKeys.add(String(candUser.assigned_candidate_id).trim().toLowerCase());
+        if (candUser.assignedCandidateId) candidateKeys.add(String(candUser.assignedCandidateId).trim().toLowerCase());
+        if (candUser.id) candidateKeys.add(String(candUser.id).trim().toLowerCase());
+        if (candUser.candidateId) candidateKeys.add(String(candUser.candidateId).trim().toLowerCase());
+      }
+      const targetNameNormalized = (candUser?.name || candName || '').trim().toLowerCase();
+
+      // 2. Retrieve the Campaign Manager explicitly assigned to this candidate
+      const assignedManager = allUsers.find(u => {
+        if (u.role !== 'campaign_manager' || u.status !== 'active') return false;
+        const mgrAssignedId = (u.assigned_candidate_id || u.assignedCandidateId || '').toString().trim().toLowerCase();
+        if (mgrAssignedId && candidateKeys.has(mgrAssignedId)) return true;
+
+        const mgrAssignedName = (u.assigned_candidate_name || u.assignedCandidateName || '').toString().trim().toLowerCase();
+        if (targetNameNormalized && mgrAssignedName && mgrAssignedName === targetNameNormalized) return true;
+
+        return false;
+      });
+
+      // 4 & 5. Never use another candidate's manager as fallback
+      if (!assignedManager) {
+        const errorMsg = `No active Campaign Manager is explicitly assigned to Candidate "${candUser?.name || candName || candId}".`;
+        console.warn('[AuthContext] switchRole rejected:', errorMsg);
+        if (typeof addSystemNotification === 'function') {
+          addSystemNotification({
+            type: 'error',
+            title: 'No Assigned Campaign Manager',
+            message: errorMsg
+          });
+        }
+        return { success: false, error: errorMsg, code: 'NO_ASSIGNED_CAMPAIGN_MANAGER' };
+      }
+
+      // 6. Keep authenticated user identity and campaign assignment consistent
+      setCurrentUser(assignedManager);
+      localStorage.setItem('campaign_os_current_user', JSON.stringify(assignedManager));
+      sessionStorage.setItem('campaign_os_active_candidate_id', candUser?.assigned_candidate_id || candUser?.user_code || String(candId));
+      return { success: true, user: assignedManager };
+    }
+
+    if (newRole === 'candidate') {
+      // 7. Ensure switching to candidate resolves the manager's assigned candidate or active candidate
+      let targetCand = null;
+      const assignedCandId = currentUser?.assigned_candidate_id || currentUser?.assignedCandidateId;
+      const assignedCandName = (currentUser?.assigned_candidate_name || currentUser?.assignedCandidateName || '').toLowerCase().trim();
+
+      if (assignedCandId || assignedCandName) {
+        targetCand = allUsers.find(u => 
+          u.role === 'candidate' && u.status === 'active' && (
+            (assignedCandId && (
+              String(u.id) === String(assignedCandId) ||
+              (u.user_code && String(u.user_code).toLowerCase() === String(assignedCandId).toLowerCase()) ||
+              (u.assigned_candidate_id && String(u.assigned_candidate_id).toLowerCase() === String(assignedCandId).toLowerCase())
+            )) ||
+            (assignedCandName && u.name && u.name.toLowerCase().trim() === assignedCandName)
+          )
+        );
+      }
+
+      if (!targetCand) {
+        const sessionCandId = sessionStorage.getItem('campaign_os_active_candidate_id');
+        if (sessionCandId) {
+          targetCand = allUsers.find(u => 
+            u.role === 'candidate' && u.status === 'active' && (
+              String(u.id) === String(sessionCandId) ||
+              (u.user_code && String(u.user_code).toLowerCase() === String(sessionCandId).toLowerCase()) ||
+              (u.assigned_candidate_id && String(u.assigned_candidate_id).toLowerCase() === String(sessionCandId).toLowerCase())
+            )
+          );
+        }
+      }
+
+      if (!targetCand) {
+        targetCand = allUsers.find(u => u.role === 'candidate' && u.status === 'active');
+      }
+
+      if (targetCand) {
+        setCurrentUser(targetCand);
+        localStorage.setItem('campaign_os_current_user', JSON.stringify(targetCand));
+        sessionStorage.setItem('campaign_os_active_candidate_id', targetCand.assigned_candidate_id || targetCand.user_code || String(targetCand.id));
+        return { success: true, user: targetCand };
+      }
+    }
+
+    // Default matching for other roles (admin, super_admin, volunteer, etc.)
     const match = allUsers.find((u) => u.role === newRole && u.status === 'active');
     if (match) {
       setCurrentUser(match);
+      localStorage.setItem('campaign_os_current_user', JSON.stringify(match));
+      return { success: true, user: match };
     } else {
       const isVol = newRole === 'volunteer';
       const isCM = newRole === 'campaign_manager';
@@ -951,6 +1105,8 @@ export const AuthProvider = ({ children }) => {
         createdAt: new Date().toISOString()
       };
       setCurrentUser(tempUser);
+      localStorage.setItem('campaign_os_current_user', JSON.stringify(tempUser));
+      return { success: true, user: tempUser };
     }
   };
 

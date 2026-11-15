@@ -18,7 +18,8 @@ import {
   RotateCcw,
   X,
   Send,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Loader2
 } from 'lucide-react';
 
 export const CampaignManagerTasksView = ({
@@ -41,12 +42,32 @@ export const CampaignManagerTasksView = ({
   const [newTask, setNewTask] = useState({
     title: '',
     area: '',
-    assignedToId: team[0]?.id || '',
+    assignedToId: '',
     priority: 'High',
     deadline: '',
     targetDoors: 100,
     notes: ''
   });
+
+  // Sync selected team member and clear stale selection when team or active assignment context changes
+  React.useEffect(() => {
+    if (Array.isArray(team) && team.length > 0) {
+      const isSelectedInTeam = team.some(
+        (m) => String(m.id || m.memberId) === String(newTask.assignedToId)
+      );
+      if (!isSelectedInTeam) {
+        setNewTask((prev) => ({
+          ...prev,
+          assignedToId: String(team[0].id || team[0].memberId || '')
+        }));
+      }
+    } else {
+      setNewTask((prev) => ({
+        ...prev,
+        assignedToId: ''
+      }));
+    }
+  }, [team, activeAssignment?.id, activeAssignment?.candidateId]);
 
   const filteredTasks = tasks.filter((task) => {
     const taskAssignee = task.assignedToName || task.assignedTo || '';
@@ -91,24 +112,42 @@ export const CampaignManagerTasksView = ({
     e.preventDefault();
     if (!newTask.title.trim()) return;
 
+    if (!activeAssignment || !activeAssignment.candidateId || !activeAssignment.managerId) {
+      setTaskCreateError('No active authorized campaign assignment found for authenticated user.');
+      return;
+    }
+
+    if (!Array.isArray(team) || team.length === 0) {
+      setTaskCreateError('No authorized team members available in your campaign scope.');
+      return;
+    }
+
+    const assignedMember = team.find(
+      (m) => String(m.id || m.memberId) === String(newTask.assignedToId)
+    );
+
+    if (!assignedMember) {
+      setTaskCreateError('Selected assignee is not a member of your authorized campaign team hierarchy.');
+      return;
+    }
+
     setTaskCreateError(null);
     setIsSubmittingTask(true);
 
     try {
-      const assignedMember = team.find((m) => m.id === newTask.assignedToId || m.memberId === newTask.assignedToId) || team[0];
-
+      const assignedMemberId = String(assignedMember.id || assignedMember.memberId);
       await onCreateTask({
-        candidateId: activeAssignment?.candidateId,
-        campaignId: activeAssignment?.campaignId || (activeAssignment?.candidateId ? `camp-${activeAssignment.candidateId}` : undefined),
-        assignmentId: activeAssignment?.id,
-        managerId: activeAssignment?.managerId,
+        candidateId: activeAssignment.candidateId,
+        campaignId: activeAssignment.campaignId || (activeAssignment.candidateId ? `camp-${activeAssignment.candidateId}` : undefined),
+        assignmentId: activeAssignment.id,
+        managerId: activeAssignment.managerId,
         title: newTask.title.trim(),
-        scopeValue: newTask.area || assignedMember?.ward || activeAssignment?.operationalScopeLabel || 'Assigned Territory',
-        area: newTask.area || assignedMember?.ward || activeAssignment?.operationalScopeLabel || 'Assigned Territory',
-        assignedToMemberId: assignedMember?.id || assignedMember?.memberId || 'tm-101',
-        assignedToId: assignedMember?.id || assignedMember?.memberId || 'tm-101',
-        assignedToName: assignedMember?.name || 'Assigned Field Member',
-        assignedToRole: assignedMember?.designation || assignedMember?.role || 'Field Volunteer',
+        scopeValue: newTask.area || assignedMember.ward || activeAssignment.operationalScopeLabel || 'Assigned Territory',
+        area: newTask.area || assignedMember.ward || activeAssignment.operationalScopeLabel || 'Assigned Territory',
+        assignedToMemberId: assignedMemberId,
+        assignedToId: assignedMemberId,
+        assignedToName: assignedMember.name || 'Assigned Field Member',
+        assignedToRole: assignedMember.designation || assignedMember.role || 'Field Volunteer',
         priority: newTask.priority || 'High',
         deadline: newTask.deadline || new Date(Date.now() + 86400000 * 2).toISOString(),
         dueDate: newTask.deadline || new Date(Date.now() + 86400000 * 2).toISOString(),
@@ -127,7 +166,7 @@ export const CampaignManagerTasksView = ({
       setNewTask({
         title: '',
         area: '',
-        assignedToId: team[0]?.id || '',
+        assignedToId: team[0] ? String(team[0].id || team[0].memberId) : '',
         priority: 'High',
         deadline: '',
         targetDoors: 100,
@@ -432,12 +471,21 @@ export const CampaignManagerTasksView = ({
                     value={newTask.assignedToId}
                     onChange={(e) => setNewTask({ ...newTask, assignedToId: e.target.value })}
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
+                    disabled={!team || team.length === 0}
                   >
-                    {team.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name} ({m.designation})
-                      </option>
-                    ))}
+                    {(!team || team.length === 0) ? (
+                      <option value="">No team members in authorized scope</option>
+                    ) : (
+                      team.map((m) => {
+                        const mId = String(m.id || m.memberId);
+                        const label = `${m.name || 'Member'} (${m.designation || m.role || 'Volunteer'})`;
+                        return (
+                          <option key={mId} value={mId}>
+                            {label}
+                          </option>
+                        );
+                      })
+                    )}
                   </select>
                 </div>
 

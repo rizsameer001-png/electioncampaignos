@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   LayoutDashboard,
   Sparkles,
@@ -22,13 +22,21 @@ import {
   ExternalLink,
   Loader2,
   RefreshCw,
-  Lock
+  Lock,
+  CheckCircle2,
+  UserCheck
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import {
   getCampaignAdminDataApi,
-  updateCampaignAdminDataApi
+  updateCampaignAdminDataApi,
+  verifyCampaignApi,
+  provisionCampaignApi
 } from '../../services/api.js';
+import {
+  getRealtimeStreamUrl,
+  markCampaignAlertReadApi
+} from '../../services/campaignSurveysAlertsService.js';
 
 import { CampaignAdminDashboardView } from './CampaignAdminDashboardView.jsx';
 import { CampaignSetupWizard } from './CampaignSetupWizard.jsx';
@@ -44,7 +52,7 @@ import { CampaignAdminCommunicationView } from './CampaignAdminCommunicationView
 import { CampaignAdminAlertsView } from './CampaignAdminAlertsView.jsx';
 import { CampaignAdminActivityLogView } from './CampaignAdminActivityLogView.jsx';
 
-export const CampaignAdminRoot = ({ onNavigateGlobal }) => {
+export const CampaignAdminRoot = ({ onNavigateGlobal, onOpenMyCampaignTeam }) => {
   const { currentUser, role } = useAuth();
 
   // Authoritative candidate ID strictly derived from session for non-superadmin
@@ -59,55 +67,214 @@ export const CampaignAdminRoot = ({ onNavigateGlobal }) => {
   const [availableCandidates, setAvailableCandidates] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
+  const [verificationMessage, setVerificationMessage] = useState(null);
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [isProvisioning, setIsProvisioning] = useState(false);
+  const [candidateDetails, setCandidateDetails] = useState(null);
 
   const [activeTab, setActiveTab] = useState('dashboard');
   const [isAlertsDrawerOpen, setIsAlertsDrawerOpen] = useState(false);
   const [isCandidateDropdownOpen, setIsCandidateDropdownOpen] = useState(false);
 
-  // Authoritative data loader from backend
-  const loadDashboardData = async (targetCandId) => {
+  const loadRequestIdRef = useRef(0);
+  const loadAbortControllerRef = useRef(null);
+
+  // Authoritative data loader from backend with race-condition & stale-response protection
+  const loadDashboardData = async (targetCandId, { clearPrevious = false } = {}) => {
+    const reqId = ++loadRequestIdRef.current;
+    if (loadAbortControllerRef.current) {
+      loadAbortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    loadAbortControllerRef.current = controller;
+
+    if (clearPrevious) {
+      setCampaignData(null);
+      setCandidateDetails(null);
+      setVerificationMessage(null);
+    }
     setIsLoading(true);
     setLoadError(null);
+
     try {
       // For ordinary candidates, strictly rely on backend session scope (pass undefined);
       // for superadmin, allow passing target candidate scope
       const candScope = isSuper ? (targetCandId || undefined) : undefined;
-      const res = await getCampaignAdminDataApi(candScope);
-      if (res && res.code === 'CAMPAIGN_MISSING') {
+      const res = await getCampaignAdminDataApi(candScope, { signal: controller.signal });
+
+      // Ignore stale responses from earlier requests
+      if (reqId !== loadRequestIdRef.current) return;
+
+      if (res && res.code === 'NO_CANDIDATE_SELECTED') {
+        setCampaignData(null);
+        setLoadError('NO_CANDIDATE_SELECTED');
+        setAvailableCandidates(res.availableCandidates || []);
+        setVerificationMessage('Select a candidate to verify campaign assignment.');
+      } else if (res && res.code === 'CAMPAIGN_MISSING') {
         setCampaignData(null);
         setLoadError('CAMPAIGN_MISSING');
+        setAvailableCandidates(res.availableCandidates || []);
+        setCandidateDetails(res.candidate || null);
+        setVerificationMessage('No campaign exists for this candidate. Administrative provisioning is required.');
       } else if (res && res.success && res.data) {
         setCampaignData(res.data);
         setAvailableCandidates(res.availableCandidates || []);
         if (res.data.candidate?.id) {
           setSelectedCandidateId(res.data.candidate.id);
         }
+        setVerificationMessage('Campaign verification successful.');
       } else {
         throw new Error(res?.error || 'Failed to retrieve authoritative campaign data');
       }
     } catch (err) {
+      if (err?.name === 'AbortError' || reqId !== loadRequestIdRef.current) {
+        return;
+      }
       console.error('[CampaignAdminRoot] Error loading authoritative data:', err);
-      if (err.status === 409 || err.code === 'CAMPAIGN_MISSING' || (err.message && err.message.includes('CAMPAIGN_MISSING'))) {
+      if (err.availableCandidates && err.availableCandidates.length > 0) {
+        setAvailableCandidates(err.availableCandidates);
+      }
+      if (err.candidate) {
+        setCandidateDetails(err.candidate);
+      }
+
+      if (err.code === 'NO_CANDIDATE_SELECTED' || (err.message && err.message.includes('Select a candidate'))) {
+        setCampaignData(null);
+        setLoadError('NO_CANDIDATE_SELECTED');
+        setVerificationMessage('Select a candidate to verify campaign assignment.');
+      } else if (err.status === 409 || err.code === 'CAMPAIGN_MISSING' || (err.message && err.message.includes('No campaign'))) {
         setCampaignData(null);
         setLoadError('CAMPAIGN_MISSING');
+        setVerificationMessage('No campaign exists for this candidate. Administrative provisioning is required.');
       } else {
-        setLoadError(err.message || 'Error loading campaign admin data');
+        setCampaignData(null);
+        setLoadError('VERIFICATION_FAILED');
+        setVerificationMessage(err.message || 'Verification could not be completed. Please retry.');
       }
     } finally {
-      setIsLoading(false);
+      if (reqId === loadRequestIdRef.current) {
+        setIsLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    loadDashboardData(isSuper ? authorizedCandidateId : undefined);
+    loadDashboardData(isSuper ? (selectedCandidateId || authorizedCandidateId) : undefined);
+    return () => {
+      if (loadAbortControllerRef.current) {
+        loadAbortControllerRef.current.abort();
+      }
+    };
   }, [authorizedCandidateId, isSuper]);
+
+  // Real-time SSE listener for CAMPAIGN_ALERT events to keep badge & drawer synchronized
+  useEffect(() => {
+    const streamUrl = getRealtimeStreamUrl();
+    if (!streamUrl || typeof EventSource === 'undefined' || !campaignData?.dbId) return undefined;
+    let es = null;
+    try {
+      es = new EventSource(streamUrl);
+      es.addEventListener('CAMPAIGN_ALERT', () => {
+        loadDashboardData(isSuper ? (selectedCandidateId || authorizedCandidateId) : undefined);
+      });
+    } catch (_) {}
+    return () => {
+      if (es) es.close();
+    };
+  }, [campaignData?.dbId, isSuper, selectedCandidateId, authorizedCandidateId]);
 
   // Synchronize when campaign candidate changes (SuperAdmin only)
   const handleSelectCandidate = (candidateId) => {
     if (!isSuper) return; // Non-superadmin cannot switch candidate scope
     setSelectedCandidateId(candidateId);
     setIsCandidateDropdownOpen(false);
-    loadDashboardData(candidateId);
+    loadDashboardData(candidateId, { clearPrevious: true });
+  };
+
+  // Genuine Retry Verification re-queries PostgreSQL authority without creating campaigns
+  const handleRetryVerification = async () => {
+    const targetCandId = isSuper ? (selectedCandidateId || authorizedCandidateId) : authorizedCandidateId;
+    if (!targetCandId) {
+      setLoadError('NO_CANDIDATE_SELECTED');
+      setVerificationMessage('Select a candidate to verify campaign assignment.');
+      return;
+    }
+
+    setIsVerifying(true);
+    try {
+      const vRes = await verifyCampaignApi(targetCandId);
+      if (vRes.state === 'VERIFIED') {
+        setVerificationMessage('Campaign verification successful.');
+        setLoadError(null);
+        await loadDashboardData(targetCandId);
+      } else if (vRes.state === 'CAMPAIGN_MISSING') {
+        setLoadError('CAMPAIGN_MISSING');
+        setVerificationMessage('No campaign exists for this candidate. Administrative provisioning is required.');
+        if (vRes.candidate) setCandidateDetails(vRes.candidate);
+      } else if (vRes.state === 'NO_CANDIDATE_SELECTED') {
+        setLoadError('NO_CANDIDATE_SELECTED');
+        setVerificationMessage('Select a candidate to verify campaign assignment.');
+      } else {
+        setLoadError('VERIFICATION_FAILED');
+        setVerificationMessage('Verification could not be completed. Please retry.');
+      }
+    } catch (err) {
+      setLoadError('VERIFICATION_FAILED');
+      setVerificationMessage('Verification could not be completed. Please retry.');
+    } finally {
+      setIsVerifying(false);
+    }
+  };
+
+  // Explicit authorized provisioning (SuperAdmin only)
+  const handleProvisionCampaign = async () => {
+    const targetCandId = isSuper ? (selectedCandidateId || authorizedCandidateId) : authorizedCandidateId;
+    if (!targetCandId) return;
+
+    setIsProvisioning(true);
+    try {
+      const res = await provisionCampaignApi(targetCandId);
+      if (res.success) {
+        setVerificationMessage('Campaign provisioned successfully.');
+        await loadDashboardData(targetCandId);
+      }
+    } catch (err) {
+      setVerificationMessage(`Provisioning failed: ${err.message}`);
+    } finally {
+      setIsProvisioning(false);
+    }
+  };
+
+  const handleSaveCampaignSetup = async (setupFields) => {
+    if (!campaignData) {
+      throw new Error('No active campaign is loaded.');
+    }
+    const res = await updateCampaignAdminDataApi({
+      candidateId: campaignData.candidate?.id,
+      dbId: campaignData.dbId,
+      campaignId: campaignData.id,
+      ...setupFields
+    });
+    if (!res || res.success !== true || !res.campaign) {
+      throw new Error(res?.error || 'Server did not confirm PostgreSQL persistence.');
+    }
+    const persisted = res.campaign;
+    setCampaignData((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        dbId: persisted.dbId ?? prev.dbId,
+        id: persisted.id || prev.id,
+        campaignName: persisted.campaignName ?? prev.campaignName,
+        electionYear: persisted.electionYear ?? prev.electionYear,
+        constituency: {
+          ...(prev.constituency || {}),
+          targetVotes: persisted.targetVotes ?? prev.constituency?.targetVotes ?? 0,
+          registeredVoters: persisted.registeredVoters ?? prev.constituency?.registeredVoters ?? 0
+        }
+      };
+    });
+    return res;
   };
 
   const handleUpdateCampaign = (updatedFields) => {
@@ -126,13 +293,43 @@ export const CampaignAdminRoot = ({ onNavigateGlobal }) => {
     handleUpdateCampaign({ objectives: updatedObjs });
   };
 
-  const handleAddProgram = (newProg) => {
-    if (!campaignData) return;
-    const updatedProgs = [newProg, ...(campaignData.programs || [])];
-    const newUpcoming = (campaignData.metrics?.programsUpcoming || 0) + 1;
-    handleUpdateCampaign({
-      programs: updatedProgs,
-      metrics: { ...campaignData.metrics, programsUpcoming: newUpcoming }
+  const computeProgramMetrics = (programs) => ({
+    programsUpcoming: programs.filter((p) => p.status === 'Scheduled' || p.status === 'In Progress').length,
+    programsCompleted: programs.filter((p) => p.status === 'Completed').length,
+    programsCancelled: programs.filter((p) => p.status === 'Cancelled').length,
+    programsOverdue: programs.filter((p) => p.isOverdue).length,
+    programsTotal: programs.length
+  });
+
+  const handleAddProgram = (_newProg, updatedList) => {
+    setCampaignData((prev) => {
+      if (!prev) return prev;
+      const programs = Array.isArray(updatedList) ? updatedList : [_newProg, ...(prev.programs || [])];
+      return {
+        ...prev,
+        programs,
+        metrics: {
+          ...(prev.metrics || {}),
+          ...computeProgramMetrics(programs)
+        }
+      };
+    });
+  };
+
+  const handleUpdateProgram = (_updatedProg, updatedList) => {
+    setCampaignData((prev) => {
+      if (!prev) return prev;
+      const programs = Array.isArray(updatedList)
+        ? updatedList
+        : (prev.programs || []).map((p) => (p.id === _updatedProg?.id ? _updatedProg : p));
+      return {
+        ...prev,
+        programs,
+        metrics: {
+          ...(prev.metrics || {}),
+          ...computeProgramMetrics(programs)
+        }
+      };
     });
   };
 
@@ -156,40 +353,149 @@ export const CampaignAdminRoot = ({ onNavigateGlobal }) => {
     );
   }
 
-  if (loadError === 'CAMPAIGN_MISSING' || (loadError && String(loadError).includes('CAMPAIGN_MISSING'))) {
+  // State A: No candidate selected (SuperAdmin view)
+  if (loadError === 'NO_CANDIDATE_SELECTED') {
     return (
-      <div className="p-8 max-w-2xl mx-auto my-12 bg-amber-50 border border-amber-200 rounded-2xl text-center shadow-sm">
-        <div className="w-16 h-16 bg-amber-100 text-amber-600 rounded-full flex items-center justify-center mx-auto mb-4">
-          <AlertTriangle className="w-8 h-8" />
+      <div className="p-8 max-w-2xl mx-auto my-12 bg-slate-50 border border-slate-200 rounded-2xl text-center shadow-sm space-y-5">
+        <div className="w-16 h-16 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center mx-auto">
+          <UserCheck className="w-8 h-8" />
         </div>
-        <h2 className="text-xl font-bold text-amber-900 mb-2 tracking-wide uppercase">MISSING CAMPAIGN</h2>
-        <p className="text-amber-800 text-sm max-w-md mx-auto mb-4 leading-relaxed font-medium">
-          No campaign is assigned to this candidate. Please contact your administrator to verify campaign assignment.
-        </p>
+        <div>
+          <h2 className="text-xl font-bold text-slate-900 mb-1 tracking-wide uppercase">SELECT CANDIDATE CONTEXT</h2>
+          <p className="text-slate-600 text-sm max-w-md mx-auto leading-relaxed">
+            Select a candidate to verify campaign assignment.
+          </p>
+        </div>
+
+        {availableCandidates.length > 0 && (
+          <div className="max-w-md mx-auto text-left bg-white p-3 rounded-xl border border-slate-200 shadow-2xs space-y-2">
+            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-2">Authorized Candidates (PostgreSQL)</p>
+            <div className="divide-y divide-slate-100 max-h-60 overflow-y-auto">
+              {availableCandidates.map((cand) => (
+                <button
+                  key={cand.id}
+                  onClick={() => handleSelectCandidate(cand.id)}
+                  className="w-full p-2.5 rounded-lg text-left flex items-center justify-between hover:bg-blue-50 transition-colors group cursor-pointer"
+                >
+                  <div>
+                    <div className="font-bold text-slate-800 text-xs group-hover:text-blue-900">{cand.name}</div>
+                    <div className="text-[11px] text-slate-500">{cand.constituency} • {cand.party}</div>
+                  </div>
+                  <span className={`px-2 py-0.5 text-[10px] font-semibold rounded-md ${
+                    cand.campaignId ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                  }`}>
+                    {cand.campaignId ? 'Active Campaign' : 'Missing Campaign'}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <button
-          onClick={() => loadDashboardData(authorizedCandidateId)}
-          className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl transition-colors cursor-pointer shadow-xs inline-flex items-center gap-2"
+          onClick={handleRetryVerification}
+          disabled={isVerifying}
+          className="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs rounded-xl transition-colors cursor-pointer shadow-xs inline-flex items-center gap-2"
         >
-          <RefreshCw className="w-3.5 h-3.5" />
-          Retry Verification
+          <RefreshCw className={`w-3.5 h-3.5 ${isVerifying ? 'animate-spin' : ''}`} />
+          {isVerifying ? 'Verifying...' : 'Retry Verification'}
         </button>
       </div>
     );
   }
 
+  // State B: Candidate exists but campaign is missing
+  if (loadError === 'CAMPAIGN_MISSING' || (loadError && String(loadError).includes('CAMPAIGN_MISSING'))) {
+    return (
+      <div className="p-8 max-w-2xl mx-auto my-12 bg-amber-50 border border-amber-200 rounded-2xl text-center shadow-sm space-y-4">
+        <div className="w-16 h-16 bg-amber-100 text-amber-600 rounded-full flex items-center justify-center mx-auto">
+          <AlertTriangle className="w-8 h-8" />
+        </div>
+        <div>
+          <h2 className="text-xl font-bold text-amber-900 mb-1 tracking-wide uppercase">MISSING CAMPAIGN</h2>
+          <p className="text-amber-800 text-sm max-w-md mx-auto leading-relaxed font-medium">
+            No campaign exists for this candidate. Administrative provisioning is required.
+          </p>
+          {candidateDetails && (
+            <div className="mt-2 text-xs text-amber-700 bg-amber-100/60 py-1.5 px-3 rounded-lg inline-block font-semibold">
+              Candidate: {candidateDetails.name} • {candidateDetails.constituency} ({candidateDetails.party})
+            </div>
+          )}
+        </div>
+
+        {/* SuperAdmin Candidate Switcher if available */}
+        {isSuper && availableCandidates.length > 0 && (
+          <div className="max-w-md mx-auto text-left bg-white p-3 rounded-xl border border-amber-200 shadow-2xs space-y-2">
+            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-2">Switch Candidate Context (SuperAdmin)</p>
+            <div className="divide-y divide-slate-100 max-h-48 overflow-y-auto">
+              {availableCandidates.map((cand) => (
+                <button
+                  key={cand.id}
+                  onClick={() => handleSelectCandidate(cand.id)}
+                  className={`w-full p-2 rounded-lg text-left flex items-center justify-between transition-colors cursor-pointer ${
+                    (selectedCandidateId === cand.id || candidateDetails?.id === cand.id)
+                      ? 'bg-amber-100/60 text-amber-900 font-bold'
+                      : 'hover:bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <div>
+                    <div className="text-xs font-semibold">{cand.name}</div>
+                    <div className="text-[10px] text-slate-500">{cand.constituency} • {cand.party}</div>
+                  </div>
+                  <span className={`px-1.5 py-0.5 text-[9px] font-semibold rounded ${
+                    cand.campaignId ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                  }`}>
+                    {cand.campaignId ? 'Assigned' : 'Missing'}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="flex items-center justify-center gap-3 pt-2">
+          <button
+            onClick={handleRetryVerification}
+            disabled={isVerifying}
+            className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl transition-colors cursor-pointer shadow-xs inline-flex items-center gap-2"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isVerifying ? 'animate-spin' : ''}`} />
+            {isVerifying ? 'Verifying...' : 'Retry Verification'}
+          </button>
+
+          {isSuper && (
+            <button
+              onClick={handleProvisionCampaign}
+              disabled={isProvisioning}
+              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition-colors cursor-pointer shadow-xs inline-flex items-center gap-2"
+            >
+              <Sparkles className={`w-3.5 h-3.5 ${isProvisioning ? 'animate-spin' : ''}`} />
+              {isProvisioning ? 'Provisioning...' : 'Authorize & Provision Campaign'}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // State D: Verification or API failure
   if (loadError && !campaignData) {
     return (
-      <div className="p-8 bg-rose-50 border border-rose-200 rounded-2xl text-center space-y-3 max-w-xl mx-auto my-12">
+      <div className="p-8 bg-rose-50 border border-rose-200 rounded-2xl text-center space-y-4 max-w-xl mx-auto my-12">
         <div className="w-12 h-12 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center mx-auto">
           <AlertTriangle className="w-6 h-6" />
         </div>
-        <h3 className="font-black text-rose-900 text-base">Campaign Access Restricted</h3>
-        <p className="text-rose-700 text-xs">{loadError}</p>
+        <div>
+          <h3 className="font-black text-rose-900 text-base">Verification Notice</h3>
+          <p className="text-rose-700 text-xs mt-1">Verification could not be completed. Please retry.</p>
+        </div>
         <button
-          onClick={() => loadDashboardData(authorizedCandidateId)}
-          className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors cursor-pointer"
+          onClick={handleRetryVerification}
+          disabled={isVerifying}
+          className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors cursor-pointer inline-flex items-center gap-2"
         >
-          Retry Connection
+          <RefreshCw className={`w-3.5 h-3.5 ${isVerifying ? 'animate-spin' : ''}`} />
+          {isVerifying ? 'Verifying...' : 'Retry Verification'}
         </button>
       </div>
     );
@@ -207,16 +513,31 @@ export const CampaignAdminRoot = ({ onNavigateGlobal }) => {
     { id: 'booths', label: 'Booths', icon: Layers },
     { id: 'tasks', label: 'Tasks', icon: CheckSquare, badge: campaignData.metrics?.pendingTasksCount },
     { id: 'programs', label: 'Programs', icon: Calendar, badge: campaignData.metrics?.programsUpcoming },
-    { id: 'surveys', label: 'Surveys', icon: BarChart3 },
-    { id: 'issues', label: 'Issues', icon: AlertTriangle, badge: '3', badgeColor: 'rose' },
+    { id: 'surveys', label: 'Surveys', icon: BarChart3, badge: campaignData.metrics?.surveysTotal || undefined },
+    { id: 'issues', label: 'Issues', icon: AlertTriangle, badge: campaignData.metrics?.issuesCount || undefined, badgeColor: 'rose' },
     { id: 'budget', label: 'Budget', icon: DollarSign },
     { id: 'communication', label: 'Communication', icon: Megaphone },
-    { id: 'alerts', label: 'Alerts', icon: Bell, badge: campaignData.issuesAndAlerts?.length, badgeColor: 'amber' },
+    { id: 'alerts', label: 'Alerts', icon: Bell, badge: (campaignData.metrics?.alertsUnreadCount ?? campaignData.issuesAndAlerts?.length) || undefined, badgeColor: 'amber' },
     { id: 'activity_log', label: 'Activity Log', icon: Clock }
   ];
 
   return (
     <div className="space-y-6">
+      {verificationMessage === 'Campaign verification successful.' && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs px-4 py-2.5 rounded-xl flex items-center justify-between shadow-2xs animate-in fade-in">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span className="font-semibold">Campaign verification successful.</span>
+          </div>
+          <button 
+            onClick={() => setVerificationMessage(null)}
+            className="text-emerald-600 hover:text-emerald-800 p-0.5 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Top Bar with Authoritative Context */}
       <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-2xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -307,16 +628,16 @@ export const CampaignAdminRoot = ({ onNavigateGlobal }) => {
               <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
             </button>
 
-            {/* Alerts Notification Button with Badge */}
+            {/* Alerts Notification Button with Live Unread Badge */}
             <button
               onClick={() => setIsAlertsDrawerOpen(!isAlertsDrawerOpen)}
               className="relative p-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl text-slate-700 hover:text-slate-900 transition-colors cursor-pointer"
               title="Campaign Alerts"
             >
               <Bell className="w-4 h-4" />
-              {campaignData.issuesAndAlerts?.length > 0 && (
+              {(campaignData.metrics?.alertsUnreadCount ?? campaignData.issuesAndAlerts?.length ?? 0) > 0 && (
                 <span className="absolute -top-1 -right-1 w-4 h-4 bg-rose-600 text-white font-black text-[9px] rounded-full flex items-center justify-center">
-                  {campaignData.issuesAndAlerts.length}
+                  {campaignData.metrics?.alertsUnreadCount ?? campaignData.issuesAndAlerts?.length}
                 </span>
               )}
             </button>
@@ -384,8 +705,9 @@ export const CampaignAdminRoot = ({ onNavigateGlobal }) => {
 
         {activeTab === 'setup' && (
           <CampaignSetupWizard
+            key={campaignData.candidate?.id || campaignData.dbId || campaignData.id}
             campaign={campaignData}
-            onUpdateCampaign={handleUpdateCampaign}
+            onUpdateCampaign={handleSaveCampaignSetup}
             onNavigateTab={(tab) => setActiveTab(tab)}
           />
         )}
@@ -399,7 +721,11 @@ export const CampaignAdminRoot = ({ onNavigateGlobal }) => {
         )}
 
         {activeTab === 'team' && (
-          <CampaignAdminTeamView campaign={campaignData} onNavigateGlobal={onNavigateGlobal} />
+          <CampaignAdminTeamView
+            campaign={campaignData}
+            onNavigateGlobal={onNavigateGlobal}
+            onOpenMyCampaignTeam={onOpenMyCampaignTeam}
+          />
         )}
 
         {activeTab === 'booths' && (
@@ -418,12 +744,15 @@ export const CampaignAdminRoot = ({ onNavigateGlobal }) => {
           <CampaignProgramsView
             campaign={campaignData}
             onAddProgram={handleAddProgram}
-            onUpdateProgram={handleUpdateCampaign}
+            onUpdateProgram={handleUpdateProgram}
           />
         )}
 
         {activeTab === 'surveys' && (
-          <CampaignAdminSurveysView campaign={campaignData} />
+          <CampaignAdminSurveysView
+            campaign={campaignData}
+            onRefreshCampaign={() => loadDashboardData(selectedCandidateId)}
+          />
         )}
 
         {activeTab === 'issues' && (
@@ -431,7 +760,10 @@ export const CampaignAdminRoot = ({ onNavigateGlobal }) => {
         )}
 
         {activeTab === 'budget' && (
-          <CampaignAdminBudgetView campaign={campaignData} />
+          <CampaignAdminBudgetView
+            campaign={campaignData}
+            onRefreshCampaign={() => loadDashboardData(selectedCandidateId)}
+          />
         )}
 
         {activeTab === 'communication' && (
@@ -442,6 +774,7 @@ export const CampaignAdminRoot = ({ onNavigateGlobal }) => {
           <CampaignAdminAlertsView
             campaign={campaignData}
             onNavigateTab={(tab) => setActiveTab(tab)}
+            onAlertsChanged={() => loadDashboardData(selectedCandidateId)}
           />
         )}
 
@@ -457,7 +790,7 @@ export const CampaignAdminRoot = ({ onNavigateGlobal }) => {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="font-black text-slate-900 text-base flex items-center space-x-2">
                 <Bell className="w-4 h-4 text-amber-600" />
-                <span>Urgent Campaign Alerts</span>
+                <span>Campaign Alerts ({campaignData.issuesAndAlerts?.length || 0})</span>
               </h3>
               <button
                 onClick={() => setIsAlertsDrawerOpen(false)}
@@ -468,24 +801,54 @@ export const CampaignAdminRoot = ({ onNavigateGlobal }) => {
             </div>
 
             <div className="space-y-2.5">
-              {campaignData.issuesAndAlerts?.map((alert) => (
-                <div
-                  key={alert.id}
-                  onClick={() => {
-                    setIsAlertsDrawerOpen(false);
-                    setActiveTab(alert.linkTab || 'dashboard');
-                  }}
-                  className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl cursor-pointer hover:bg-amber-100/60 transition-colors"
-                >
-                  <div className="text-xs font-bold text-amber-900 flex items-start space-x-2">
-                    <span className="text-amber-600">⚠</span>
-                    <span>{alert.text}</span>
-                  </div>
-                  <div className="text-[11px] text-amber-700 font-medium mt-1">
-                    Category: {alert.category} • Severity: {alert.severity}
-                  </div>
+              {(campaignData.issuesAndAlerts || []).length === 0 ? (
+                <div className="p-6 bg-slate-50 border border-slate-200 rounded-xl text-center text-xs text-slate-500">
+                  No active open or acknowledged alerts for this campaign.
                 </div>
-              ))}
+              ) : (
+                campaignData.issuesAndAlerts.map((alert) => (
+                  <div
+                    key={alert.id}
+                    onClick={async () => {
+                      if (!alert.isRead && typeof alert.id === 'number') {
+                        markCampaignAlertReadApi(alert.id, {
+                          candidateId: campaignData.candidate?.id,
+                          campaignId: campaignData.dbId
+                        })
+                          .then(() => loadDashboardData(selectedCandidateId))
+                          .catch(() => {});
+                      }
+                      setIsAlertsDrawerOpen(false);
+                      setActiveTab(alert.linkTab || 'alerts');
+                    }}
+                    className={`p-3.5 border rounded-xl cursor-pointer transition-colors ${
+                      !alert.isRead
+                        ? 'bg-amber-50/80 border-amber-300 hover:bg-amber-100/70'
+                        : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    <div className="text-xs font-bold text-slate-900 flex items-start justify-between gap-2">
+                      <span>{alert.title || alert.text}</span>
+                      {!alert.isRead && (
+                        <span className="px-1.5 py-0.5 bg-rose-600 text-white rounded text-[9px] shrink-0">NEW</span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-600 font-medium mt-1">
+                      {alert.category} • Severity: {alert.severity} • Status: {alert.status || 'Open'}
+                    </div>
+                  </div>
+                ))
+              )}
+
+              <button
+                onClick={() => {
+                  setIsAlertsDrawerOpen(false);
+                  setActiveTab('alerts');
+                }}
+                className="w-full py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl cursor-pointer"
+              >
+                Open Full Critical Alerts Center
+              </button>
             </div>
           </div>
         </div>

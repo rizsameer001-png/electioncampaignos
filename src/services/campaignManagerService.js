@@ -564,9 +564,9 @@ export async function fetchCampaignManagersFromAPI() {
 // Fetch Scoped Team from Live PostgreSQL API
 export async function fetchScopedTeamFromAPI(candidateId) {
   try {
+    if (!candidateId) return [];
     const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token');
-    const candId = candidateId || 'usr-cand-1787300039192';
-    const res = await fetch(`/api/campaign/team/${candId}`, {
+    const res = await fetch(`/api/campaign/team/${candidateId}`, {
       headers: {
         'Accept': 'application/json',
         ...(token ? { 'Authorization': `Bearer ${token}` } : {})
@@ -577,7 +577,6 @@ export async function fetchScopedTeamFromAPI(candidateId) {
       if (json.success && json.data) {
         const teamList = json.data.all || json.data;
         if (Array.isArray(teamList)) {
-          localStorage.setItem(STORAGE_KEYS.TEAMS, JSON.stringify(teamList));
           return teamList;
         }
       }
@@ -585,7 +584,7 @@ export async function fetchScopedTeamFromAPI(candidateId) {
   } catch (err) {
     console.warn('[CampaignManagerService] Error fetching team from API:', err.message);
   }
-  return getScopedTeam();
+  return [];
 }
 
 // Fetch scoped teams by assignmentId

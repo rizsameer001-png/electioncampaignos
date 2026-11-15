@@ -62,10 +62,19 @@ function decodeToken(token) {
   }
 }
 
+let _authPool = null;
+
+export function getAuthPool() {
+  return _authPool;
+}
+
 /**
  * Creates the Authenticate User middleware with PostgreSQL verification
  */
 export function createAuthMiddleware(pool) {
+  if (pool) {
+    _authPool = pool;
+  }
   return async function authenticateUser(req, res, next) {
     req.user = null;
     req.authError = null;
@@ -815,19 +824,25 @@ export function isSuperAdmin(user) {
  */
 export function resolveCanonicalCandidateId(rawId, email = null) {
   if (!rawId && !email) return null;
-  const str = String(rawId || '').trim().toLowerCase();
+  const str = String(rawId || '').trim();
+  const lowerStr = str.toLowerCase();
   const emailStr = String(email || '').trim().toLowerCase();
 
-  if (emailStr === '563@voteris.in' || str === '563@voteris.in' || str === 'usr-cand-z-basu' || str === 'cand-z-basu' || str === 'z-basu' || str === 'zbasu' || str === '563' || str === 'usr-cand-1789852392965' || str === 'cand-1789852392965') {
+  if (emailStr === '563@voteris.in' || lowerStr === '563@voteris.in' || lowerStr === 'usr-cand-z-basu' || lowerStr === 'cand-z-basu' || lowerStr === 'z-basu' || lowerStr === 'zbasu' || lowerStr === '563' || lowerStr === 'usr-cand-1789852392965' || lowerStr === 'cand-1789852392965') {
     return 'usr-cand-1789852392965';
   }
-  if (emailStr === '540@voteris.in' || str === '540@voteris.in' || str === '540' || str === 'usr-cand-1789853241511' || str === 'cand-1789853241511') {
+  if (emailStr === '540@voteris.in' || lowerStr === '540@voteris.in' || lowerStr === '540' || lowerStr === 'usr-cand-1789853241511' || lowerStr === 'cand-1789853241511') {
     return 'usr-cand-1789853241511';
   }
+  if (emailStr === 'aazuo007@gmail.com' || lowerStr.includes('1794062171646_1704fb')) {
+    return 'cand_1794062171646_1704fb';
+  }
+  if (emailStr === 'jamun.can@voterise.in' || lowerStr.includes('1794341790652_c57af7')) {
+    return 'cand_1794341790652_c57af7';
+  }
   
-  // Normalize candidate / user IDs by stripping prefixes like usr_cand_, cand_, usr-cand-, etc.
-  const coreId = str.replace(/^(usr[_-])?cand[_-]?/i, '').replace(/^usr[_-]/i, '');
-  return coreId || str || null;
+  // Return canonical ID
+  return str || null;
 }
 
 /**
@@ -858,6 +873,9 @@ export function isOwnCandidate(user, targetCandidateId) {
   for (const uid of userIds) {
     if (uid === target) return true;
     if (resolveCanonicalCandidateId(uid) === canonicalTarget) return true;
+    const cleanUid = uid.replace(/^(cand_|usr_cand_|usr-cand-|cand-)/, '');
+    const cleanTarget = target.replace(/^(cand_|usr_cand_|usr-cand-|cand-)/, '');
+    if (cleanUid.length > 5 && cleanUid === cleanTarget) return true;
   }
 
   return false;
@@ -1173,3 +1191,374 @@ export function canUserManageMember(user, member, action = 'view') {
 
   return false;
 }
+
+/**
+ * Resolve Trusted Principal from strict HS256 Bearer JWT + PostgreSQL DB validation.
+ * Rejects synthetic jwt-* tokens, plain base64 JSON, x-user-* headers, challenge tokens,
+ * missing/non-numeric tokenVersion, ambiguous or mismatched claims, revoked token_version,
+ * and inactive DB accounts.
+ */
+export async function resolveTrustedPrincipal(pool, req) {
+  const activePool = pool || req?.app?.locals?.dbPool || _authPool;
+  const authHeader = req?.headers?.authorization;
+
+  if (!authHeader || typeof authHeader !== 'string') {
+    return {
+      ok: false,
+      status: 401,
+      code: 'TRUSTED_AUTH_REQUIRED',
+      error: 'Unauthorized: Signed Bearer JWT in Authorization header is required.'
+    };
+  }
+
+  const trimmedHeader = authHeader.trim();
+  if (!/^bearer\s+/i.test(trimmedHeader)) {
+    return {
+      ok: false,
+      status: 401,
+      code: 'TRUSTED_AUTH_INVALID',
+      error: 'Unauthorized: Authorization header must use Bearer token scheme.'
+    };
+  }
+
+  const rawToken = trimmedHeader.replace(/^bearer\s+/i, '').trim();
+  if (!rawToken || rawToken.startsWith('jwt-')) {
+    return {
+      ok: false,
+      status: 401,
+      code: 'TRUSTED_AUTH_INVALID',
+      error: 'Unauthorized: Unsigned or synthetic compatibility tokens are not accepted for privileged operations.'
+    };
+  }
+
+  const payload = verifyToken(rawToken);
+  if (!payload || typeof payload !== 'object') {
+    return {
+      ok: false,
+      status: 401,
+      code: 'TRUSTED_AUTH_INVALID',
+      error: 'Unauthorized: Invalid or expired cryptographic JWT signature.'
+    };
+  }
+
+  if (String(payload.role || '').toLowerCase().trim() === 'super_admin_challenge') {
+    return {
+      ok: false,
+      status: 401,
+      code: 'CHALLENGE_TOKEN_NOT_AUTHORIZED',
+      error: 'Unauthorized: OTP challenge tokens cannot be used as authenticated sessions.'
+    };
+  }
+
+  const rawTv = payload.tokenVersion;
+  if (
+    rawTv === undefined ||
+    rawTv === null ||
+    typeof rawTv === 'boolean' ||
+    String(rawTv).trim() === '' ||
+    !Number.isFinite(Number(rawTv))
+  ) {
+    return {
+      ok: false,
+      status: 401,
+      code: 'TRUSTED_TOKEN_VERSION_REQUIRED',
+      error: 'Unauthorized: JWT must include an explicit numeric tokenVersion claim.'
+    };
+  }
+  const tokenVersionClaim = Number(rawTv);
+
+  if (!activePool || typeof activePool.query !== 'function') {
+    return {
+      ok: false,
+      status: 503,
+      code: 'TRUSTED_AUTH_DB_UNAVAILABLE',
+      error: 'Service Unavailable: PostgreSQL connection unavailable for trusted principal verification.'
+    };
+  }
+
+  const hasDbIdClaim =
+    payload.dbId !== undefined &&
+    payload.dbId !== null &&
+    String(payload.dbId).trim() !== '';
+  const hasUserIdClaim =
+    (payload.userId !== undefined && payload.userId !== null && String(payload.userId).trim() !== '') ||
+    (payload.id !== undefined && payload.id !== null && String(payload.id).trim() !== '');
+  const rawUserIdClaim = hasUserIdClaim ? String(payload.userId ?? payload.id).trim() : '';
+  const rawUserCodeClaim = String(payload.userCode ?? payload.user_code ?? '').trim();
+  const hasUserCodeClaim = rawUserCodeClaim !== '';
+  const rawEmailClaim = String(payload.email ?? '').trim().toLowerCase();
+  const hasEmailClaim = rawEmailClaim !== '';
+
+  if (!hasDbIdClaim && !hasUserIdClaim && !hasUserCodeClaim && !hasEmailClaim) {
+    return {
+      ok: false,
+      status: 401,
+      code: 'TRUSTED_CLAIMS_MISSING',
+      error: 'Unauthorized: JWT lacks verifiable identity claims.'
+    };
+  }
+
+  const predicates = [];
+  const params = [];
+
+  if (hasDbIdClaim) {
+    const dbIdStr = String(payload.dbId).trim();
+    if (!/^\d+$/.test(dbIdStr)) {
+      return {
+        ok: false,
+        status: 401,
+        code: 'TRUSTED_IDENTITY_MISMATCH',
+        error: 'Unauthorized: Invalid dbId claim format.'
+      };
+    }
+    params.push(parseInt(dbIdStr, 10));
+    predicates.push(`id = $${params.length}`);
+  }
+
+  if (hasUserIdClaim) {
+    if (/^\d+$/.test(rawUserIdClaim)) {
+      params.push(parseInt(rawUserIdClaim, 10));
+      const numIdx = params.length;
+      params.push(rawUserIdClaim);
+      const strIdx = params.length;
+      predicates.push(`(id = $${numIdx} OR LOWER(TRIM(COALESCE(user_code, ''))) = LOWER($${strIdx}))`);
+    } else if (/^usr_(\d+)$/i.test(rawUserIdClaim)) {
+      const m = rawUserIdClaim.match(/^usr_(\d+)$/i);
+      params.push(parseInt(m[1], 10));
+      const numIdx = params.length;
+      params.push(rawUserIdClaim);
+      const strIdx = params.length;
+      predicates.push(`(id = $${numIdx} OR LOWER(TRIM(COALESCE(user_code, ''))) = LOWER($${strIdx}))`);
+    } else {
+      params.push(rawUserIdClaim);
+      predicates.push(`LOWER(TRIM(COALESCE(user_code, ''))) = LOWER($${params.length})`);
+    }
+  }
+
+  if (hasUserCodeClaim) {
+    params.push(rawUserCodeClaim);
+    predicates.push(`LOWER(TRIM(COALESCE(user_code, ''))) = LOWER($${params.length})`);
+  }
+
+  if (hasEmailClaim) {
+    params.push(rawEmailClaim);
+    predicates.push(`LOWER(TRIM(COALESCE(email, ''))) = $${params.length}`);
+  }
+
+  let dbRes;
+  try {
+    dbRes = await activePool.query(
+      `SELECT * FROM users WHERE ${predicates.join(' OR ')} LIMIT 5;`,
+      params
+    );
+  } catch (dbErr) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'TRUSTED_AUTH_DB_ERROR',
+      error: 'Service Unavailable: Failed to verify principal against PostgreSQL.'
+    };
+  }
+
+  if (!dbRes.rows || dbRes.rows.length === 0) {
+    return {
+      ok: false,
+      status: 401,
+      code: 'TRUSTED_USER_NOT_FOUND',
+      error: 'Unauthorized: Token principal does not exist in PostgreSQL.'
+    };
+  }
+
+  if (dbRes.rows.length > 1) {
+    return {
+      ok: false,
+      status: 401,
+      code: 'TRUSTED_IDENTITY_AMBIGUOUS',
+      error: 'Unauthorized: Token identity claims resolve to multiple user accounts.'
+    };
+  }
+
+  const dbUser = dbRes.rows[0];
+
+  if (hasDbIdClaim && String(dbUser.id) !== String(payload.dbId).trim()) {
+    return {
+      ok: false,
+      status: 401,
+      code: 'TRUSTED_IDENTITY_MISMATCH',
+      error: 'Unauthorized: Token dbId claim does not match database account.'
+    };
+  }
+
+  if (hasEmailClaim && String(dbUser.email || '').trim().toLowerCase() !== rawEmailClaim) {
+    return {
+      ok: false,
+      status: 401,
+      code: 'TRUSTED_IDENTITY_MISMATCH',
+      error: 'Unauthorized: Token email claim does not match database account.'
+    };
+  }
+
+  if (hasUserCodeClaim && String(dbUser.user_code || '').trim().toLowerCase() !== rawUserCodeClaim.toLowerCase()) {
+    return {
+      ok: false,
+      status: 401,
+      code: 'TRUSTED_IDENTITY_MISMATCH',
+      error: 'Unauthorized: Token userCode claim does not match database account.'
+    };
+  }
+
+  if (hasUserIdClaim) {
+    const dbCodeLower = String(dbUser.user_code || '').trim().toLowerCase();
+    const uidLower = rawUserIdClaim.toLowerCase();
+    const matchesDbId = rawUserIdClaim === String(dbUser.id);
+    const matchesUsrPrefix = uidLower === `usr_${dbUser.id}`;
+    const matchesUserCode = dbCodeLower !== '' && uidLower === dbCodeLower;
+    if (!matchesDbId && !matchesUsrPrefix && !matchesUserCode) {
+      return {
+        ok: false,
+        status: 401,
+        code: 'TRUSTED_IDENTITY_MISMATCH',
+        error: 'Unauthorized: Token userId claim does not match database account.'
+      };
+    }
+  }
+
+  const dbStatus = String(dbUser.status || '').trim().toLowerCase();
+  if (dbStatus !== 'active') {
+    return {
+      ok: false,
+      status: 403,
+      code: 'TRUSTED_ACCOUNT_INACTIVE',
+      error: `Forbidden: Account status '${dbUser.status || 'inactive'}' is not active.`
+    };
+  }
+
+  const dbTokenVersion = Number(dbUser.token_version ?? 0);
+  if (tokenVersionClaim !== dbTokenVersion) {
+    return {
+      ok: false,
+      status: 401,
+      code: 'TRUSTED_TOKEN_REVOKED',
+      error: 'Unauthorized: Session token has been revoked (tokenVersion mismatch).'
+    };
+  }
+
+  const rawDbRole = String(dbUser.role || 'public').trim().toLowerCase();
+  let normRole = rawDbRole;
+  if (rawDbRole === 'superadmin' || rawDbRole === 'super_admin') {
+    normRole = 'super_admin';
+  } else if (rawDbRole === 'admin' || rawDbRole === 'party_admin' || rawDbRole === 'party') {
+    normRole = 'admin';
+  } else if (rawDbRole === 'booth_incharge' || rawDbRole === 'booth_captain' || rawDbRole === 'booth_adhyaksh') {
+    normRole = 'booth_incharge';
+  } else if (rawDbRole === 'ground_canvasser' || rawDbRole === 'field_volunteer' || rawDbRole === 'panna_pramukh') {
+    normRole = 'volunteer';
+  } else if (rawDbRole === 'survey' || rawDbRole === 'intelligence' || rawDbRole === 'survey_agent' || rawDbRole === 'telecalling_agent') {
+    normRole = 'survey';
+  }
+
+  let candidateId = dbUser.assigned_candidate_id || null;
+  let candidateName = dbUser.assigned_candidate_name || dbUser.name || '';
+  let constituencyName = dbUser.constituency_name || null;
+  let constituencyId = dbUser.constituency_id || null;
+  let campaignId = null;
+
+  if (normRole === 'candidate') {
+    candidateId = resolveCanonicalCandidateId(dbUser.user_code || dbUser.id, dbUser.email) || dbUser.user_code || String(dbUser.id);
+    candidateName = dbUser.name || candidateName;
+  } else if (normRole === 'campaign_manager') {
+    try {
+      const cmRes = await activePool.query(
+        `SELECT cma.candidate_id AS assignment_cand_id, cma.campaign_id, cma.constituency_name, cma.constituency_id, cm.candidate_id AS mgr_cand_id
+         FROM campaign_managers cm
+         LEFT JOIN campaign_manager_assignments cma ON (cma.manager_id = cm.id AND (cma.is_active = true OR cma.is_active IS NULL))
+         WHERE CAST(cm.id AS TEXT) = $1 OR CAST(cm.id AS TEXT) = $2 OR LOWER(TRIM(COALESCE(cm.email, ''))) = $3
+         ORDER BY cma.created_at DESC LIMIT 1;`,
+        [String(dbUser.id), String(dbUser.user_code || ''), String(dbUser.email || '').trim().toLowerCase()]
+      );
+      if (cmRes.rows.length > 0) {
+        const cm = cmRes.rows[0];
+        candidateId = cm.assignment_cand_id || cm.mgr_cand_id || candidateId;
+        campaignId = cm.campaign_id || campaignId;
+        constituencyName = cm.constituency_name || constituencyName;
+        constituencyId = cm.constituency_id || constituencyId;
+      }
+    } catch (_) {}
+  }
+
+  const principal = {
+    id: dbUser.id,
+    dbId: dbUser.id,
+    userId: dbUser.user_code || String(dbUser.id),
+    userCode: dbUser.user_code || null,
+    email: dbUser.email,
+    name: dbUser.name || 'Campaign User',
+    role: normRole,
+    status: dbStatus,
+    tokenVersion: dbTokenVersion,
+    candidateId: candidateId || (normRole === 'candidate' ? String(dbUser.id) : null),
+    assignedCandidateId: dbUser.assigned_candidate_id || null,
+    candidateName,
+    campaignId: campaignId || (candidateId ? `camp-${candidateId}` : null),
+    constituencyName,
+    constituencyId,
+    trusted: true
+  };
+
+  return { ok: true, principal };
+}
+
+/**
+ * Middleware: Require cryptographically verified, DB-backed trusted principal.
+ */
+export async function requireTrustedPrincipal(req, res, next) {
+  const pool = req?.app?.locals?.dbPool || _authPool;
+  const result = await resolveTrustedPrincipal(pool, req);
+  if (!result.ok) {
+    return res.status(result.status).json({
+      success: false,
+      error: result.error,
+      code: result.code
+    });
+  }
+  req.trustedPrincipal = result.principal;
+  req.user = result.principal;
+  next();
+}
+
+/**
+ * Middleware factory: Require trusted principal to hold one of the allowed authoritative DB roles.
+ */
+export function requireTrustedRoles(allowedRoles = []) {
+  const allowedSet = new Set((allowedRoles || []).map(r => String(r).toLowerCase().trim()));
+  return function trustedRoleGuard(req, res, next) {
+    const principal = req.trustedPrincipal;
+    if (!principal || !principal.trusted) {
+      return res.status(401).json({
+        success: false,
+        error: 'Unauthorized: Trusted principal verification required.',
+        code: 'TRUSTED_AUTH_REQUIRED'
+      });
+    }
+    const role = String(principal.role || '').toLowerCase().trim();
+    if (allowedSet.size > 0 && !allowedSet.has(role)) {
+      logSecurityAudit(_authPool, {
+        userId: principal.userId,
+        userEmail: principal.email,
+        role,
+        action: 'TRUSTED_ROLE_DENIED',
+        resource: req.originalUrl || req.url,
+        outcome: 'BLOCKED',
+        details: { allowedRoles: Array.from(allowedSet), actualRole: role },
+        ip: req.ip || req.connection?.remoteAddress
+      });
+      return res.status(403).json({
+        success: false,
+        error: `Forbidden: Authoritative role '${role}' is not authorized for this action.`,
+        code: 'FORBIDDEN_ROLE'
+      });
+    }
+    next();
+  };
+}
+

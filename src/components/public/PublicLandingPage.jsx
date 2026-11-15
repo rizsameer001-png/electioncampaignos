@@ -334,6 +334,34 @@ export const PublicLandingPage = ({
     }
   }, [internalSection, currentServiceSlug]);
 
+  // Synchronize client-side Canonical URL and OpenGraph URL with current public view
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let targetPath = '/';
+    if (internalSection === 'about') targetPath = '/about';
+    else if (internalSection === 'services') targetPath = '/services';
+    else if (internalSection === 'service-detail' && currentServiceSlug) targetPath = `/services/${currentServiceSlug}`;
+    else if (internalSection === 'blog') targetPath = '/blogs';
+    else if (internalSection === 'blog-detail' && currentBlogSlug) targetPath = `/blogs/${currentBlogSlug}`;
+
+    const canonicalUrl = `https://voterise.in${targetPath === '/' ? '/' : targetPath}`;
+    let canonicalLink = document.querySelector('link[rel="canonical"]');
+    if (!canonicalLink) {
+      canonicalLink = document.createElement('link');
+      canonicalLink.setAttribute('rel', 'canonical');
+      document.head.appendChild(canonicalLink);
+    }
+    canonicalLink.setAttribute('href', canonicalUrl);
+
+    let ogUrlMeta = document.querySelector('meta[property="og:url"]');
+    if (!ogUrlMeta) {
+      ogUrlMeta = document.createElement('meta');
+      ogUrlMeta.setAttribute('property', 'og:url');
+      document.head.appendChild(ogUrlMeta);
+    }
+    ogUrlMeta.setAttribute('content', canonicalUrl);
+  }, [internalSection, currentBlogSlug, currentServiceSlug]);
+
   // Onboarding Modal State (Section 2.9)
   const [showOnboardingModal, setShowOnboardingModal] = useState(false);
   const [selectedElectionType, setSelectedElectionType] = useState('Assembly');
@@ -3474,7 +3502,7 @@ export const PublicLandingPage = ({
 
         {/* Footer Bottom Bar */}
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 mt-12 border-t border-white/15 flex flex-col md:flex-row items-center justify-between text-xs text-blue-100/80 font-medium gap-4 relative z-10">
-          <p>©2026 www.voterise.in All rights reserved.</p>
+          <p>©2026 voterise.in All rights reserved.</p>
           <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 font-semibold text-blue-100/90">
             <button
               type="button"

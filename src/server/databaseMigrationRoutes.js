@@ -18,7 +18,8 @@ import { Router } from 'express';
 import XLSX from 'xlsx';
 import crypto from 'crypto';
 import pg from 'pg';
-import { requireAuth, isSuperAdmin, logSecurityAudit } from './authMiddleware.js';
+import { requireAuth, isSuperAdmin, logSecurityAudit, requireTrustedPrincipal, requireTrustedRoles } from './authMiddleware.js';
+import { validateExternalPostgresTarget } from './ssrfGuard.js';
 
 const { Pool } = pg;
 
@@ -80,38 +81,14 @@ export function registerDatabaseMigrationRoutes(app, pool) {
 
   ensureSystemBackupsTable().catch(() => {});
 
-  // Strict SuperAdmin authorization middleware
+  // Strict SuperAdmin authorization middleware backed by verified HS256 JWT + DB principal
+  const requireTrustedSuperAdmin = [requireTrustedPrincipal, requireTrustedRoles(['super_admin'])];
+
   function requireSuperAdminOnly(req, res, next) {
-    if (!req.user || req.user.role === 'public') {
-      return res.status(401).json({
-        success: false,
-        error: 'Unauthorized: Authentication required to access Database Schema Migration tools.',
-        code: 'AUTH_REQUIRED'
-      });
-    }
-
-    const isSuper = isSuperAdmin(req.user);
-    if (!isSuper) {
-      logSecurityAudit(pool, {
-        userId: req.user.userId,
-        userEmail: req.user.email,
-        role: req.user.role,
-        action: 'UNAUTHORIZED_SCHEMA_MIGRATION_ACCESS_ATTEMPT',
-        resource: req.originalUrl || req.url,
-        outcome: 'BLOCKED',
-        details: { attemptedAction: 'database_migration_export', userRole: req.user.role },
-        ip: req.ip || req.connection?.remoteAddress
-      });
-
-      return res.status(403).json({
-        success: false,
-        error: 'Forbidden: Database schema migration and full database exports are restricted exclusively to SuperAdmin accounts.',
-        code: 'SUPER_ADMIN_REQUIRED',
-        userRole: req.user.role
-      });
-    }
-
-    next();
+    requireTrustedPrincipal(req, res, (err) => {
+      if (err) return next(err);
+      requireTrustedRoles(['super_admin'])(req, res, next);
+    });
   }
 
   // Helper: Create an isolated pg.Pool for remote/target PostgreSQL database
@@ -1370,6 +1347,16 @@ export function registerDatabaseMigrationRoutes(app, pool) {
       });
     }
 
+    const ssrfCheck = await validateExternalPostgresTarget(targetConfig);
+    if (!ssrfCheck.valid) {
+      return res.status(ssrfCheck.status || 400).json({
+        success: false,
+        connected: false,
+        code: ssrfCheck.code || 'SSRF_BLOCKED',
+        error: ssrfCheck.error
+      });
+    }
+
     const targetPool = createTargetPool(targetConfig);
     if (!targetPool) {
       return res.status(400).json({
@@ -1434,6 +1421,15 @@ export function registerDatabaseMigrationRoutes(app, pool) {
     let customPool = null;
 
     if (targetConfig && (targetConfig.host || targetConfig.connectionString)) {
+      const ssrfCheck = await validateExternalPostgresTarget(targetConfig);
+      if (!ssrfCheck.valid) {
+        return res.status(ssrfCheck.status || 400).json({
+          success: false,
+          valid: false,
+          code: ssrfCheck.code || 'SSRF_BLOCKED',
+          error: ssrfCheck.error
+        });
+      }
       customPool = createTargetPool(targetConfig);
       activePool = customPool;
     }
@@ -1546,6 +1542,14 @@ export function registerDatabaseMigrationRoutes(app, pool) {
     let customPool = null;
 
     if (targetConfig && (targetConfig.host || targetConfig.connectionString)) {
+      const ssrfCheck = await validateExternalPostgresTarget(targetConfig);
+      if (!ssrfCheck.valid) {
+        return res.status(ssrfCheck.status || 400).json({
+          success: false,
+          code: ssrfCheck.code || 'SSRF_BLOCKED',
+          error: ssrfCheck.error
+        });
+      }
       customPool = createTargetPool(targetConfig);
       activePool = customPool;
     }

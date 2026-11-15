@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { signToken, verifyToken } from './jwtUtils.js';
-import { requireAuth, resolveCanonicalCandidateId } from './authMiddleware.js';
+import { requireAuth, resolveCanonicalCandidateId, requireTrustedPrincipal, requireTrustedRoles } from './authMiddleware.js';
 
 // In-memory store for reset tokens (hashed) & rate limiting
 const passwordResetTokens = new Map(); // tokenHash -> { tokenHash, email, role, userId, name, expiresAt, used: false, createdAt }
@@ -383,7 +383,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
   // Controlled recovery operation that clears ONLY the verified active Super Admin
   // account's lockout from loginFailureMap after authoritative database verification.
   // --------------------------------------------------------------------------
-  app.post('/api/auth/clear-super-admin-lockout', async (req, res) => {
+  app.post('/api/auth/clear-super-admin-lockout', requireTrustedPrincipal, requireTrustedRoles(['super_admin']), async (req, res) => {
     const { email } = req.body || {};
     const cleanEmail = (email || '').trim().toLowerCase();
 
@@ -576,7 +576,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       if (user.role === 'candidate') {
         try {
           const candCheck = await pool.query(
-            `SELECT id, candidate_code, user_id, candidate_name, campaign_id, constituency_name, constituency_id, approval_status, profile_status FROM candidates 
+            `SELECT id, candidate_code, user_id, candidate_name, campaign_id, constituency_name, constituency_id, ac_id, pc_id, district_id, state_id, approval_status, profile_status FROM candidates 
              WHERE user_id = $1 OR candidate_code = $1 OR user_id = $2 OR candidate_code = $2 OR CAST(id AS TEXT) = $1 OR CAST(id AS TEXT) = $2
              LIMIT 1;`,
             [user.user_code || String(user.id), String(user.id)]
@@ -1043,6 +1043,10 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         constituencyName,
         constituency: constituencyName,
         constituencyId,
+        acId: candRecord?.ac_id || user.ac_id || null,
+        pcId: candRecord?.pc_id || user.pc_id || null,
+        districtId: candRecord?.district_id || user.district_id || null,
+        stateId: candRecord?.state_id || user.state_id || null,
         state: user.state || 'Uttar Pradesh',
         candidateId,
         candidateName,
@@ -1270,7 +1274,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
             }, pool);
             try {
               const candCheck = await pool.query(
-                `SELECT id, candidate_code, candidate_name, campaign_id, constituency_name, constituency_id FROM candidates 
+                `SELECT id, candidate_code, candidate_name, campaign_id, constituency_name, constituency_id, ac_id, pc_id, district_id, state_id FROM candidates 
                  WHERE user_id = $1 OR candidate_code = $1 OR user_id = $2 OR candidate_code = $2 OR CAST(id AS TEXT) = $1 OR CAST(id AS TEXT) = $2
                  LIMIT 1;`,
                 [dbUser.user_code || String(dbUser.id), String(dbUser.id)]
@@ -1280,6 +1284,10 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
                 volunteerScope.candidateId = cRow.id || cRow.candidate_code || dbUser.user_code;
                 volunteerScope.candidateName = cRow.candidate_name || dbUser.name;
                 volunteerScope.campaignId = cRow.campaign_id || null;
+                volunteerScope.acId = cRow.ac_id || null;
+                volunteerScope.pcId = cRow.pc_id || null;
+                volunteerScope.districtId = cRow.district_id || null;
+                volunteerScope.stateId = cRow.state_id || null;
               }
             } catch (_) {}
           }
@@ -1340,6 +1348,10 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       constituencyName: dbUser ? (dbUser.cand_constituency_name || dbUser.constituency_name || user.constituencyName) : user.constituencyName,
       constituency: dbUser ? (dbUser.cand_constituency_name || dbUser.constituency_name || user.constituencyName) : user.constituencyName,
       constituencyId: dbUser ? (dbUser.cand_constituency_id || dbUser.constituency_id || user.constituencyId) : user.constituencyId,
+      acId: volunteerScope.acId || user.acId || null,
+      pcId: volunteerScope.pcId || user.pcId || null,
+      districtId: volunteerScope.districtId || user.districtId || null,
+      stateId: volunteerScope.stateId || user.stateId || null,
       state: dbUser ? dbUser.state : (user.state || 'Uttar Pradesh'),
       candidateId: volunteerScope.candidateId || user.candidateId,
       candidateName: volunteerScope.candidateName || user.candidateName || (dbUser?.role === 'candidate' ? dbUser.name : (dbUser?.assigned_candidate_name || user.candidateName)),
