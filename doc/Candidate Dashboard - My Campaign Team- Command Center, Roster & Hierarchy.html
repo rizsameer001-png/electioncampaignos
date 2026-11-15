@@ -1,0 +1,1156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Candidate Dashboard — My Campaign Team Command Center, Roster & Hierarchy User Manual</title>
+    <style>
+        :root {
+            --bg-main: #FAF9F6;
+            --surface-card: #FFFFFF;
+            --text-primary: #1E293B;
+            --text-secondary: #475569;
+            --text-muted: #64748B;
+            --emerald-accent: #059669;
+            --emerald-light: #ECFDF5;
+            --emerald-border: #A7F3D0;
+            --amber-accent: #D97706;
+            --amber-light: #FFFBEB;
+            --amber-border: #FDE68A;
+            --violet-accent: #7C3AED;
+            --violet-light: #F5F3FF;
+            --violet-border: #DDD6FE;
+            --border-light: #E2E8F0;
+            --radius-lg: 16px;
+            --radius-md: 10px;
+            --radius-sm: 6px;
+            --shadow-sm: 0 1px 3px rgba(0,0,0,0.05);
+            --font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--bg-main);
+            color: var(--text-primary);
+            font-family: var(--font-family);
+            line-height: 1.6;
+            padding: 24px;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        /* Header Section */
+        .app-header {
+            background: var(--surface-card);
+            border: 1px solid var(--border-light);
+            border-radius: var(--radius-lg);
+            padding: 24px 32px;
+            margin-bottom: 24px;
+            box-shadow: var(--shadow-sm);
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .header-title-area {
+            flex: 1;
+            min-width: 300px;
+        }
+
+        .app-category {
+            display: inline-block;
+            background: var(--emerald-light);
+            color: var(--emerald-accent);
+            border: 1px solid var(--emerald-border);
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 8px;
+        }
+
+        .app-title {
+            font-size: 1.75rem;
+            font-weight: 800;
+            color: var(--text-primary);
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .roles-container {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        .role-label {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            font-weight: 600;
+        }
+
+        .role-badge {
+            background: var(--violet-light);
+            color: var(--violet-accent);
+            border: 1px solid var(--violet-border);
+            padding: 2px 10px;
+            border-radius: 12px;
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
+
+        /* Progress Dashboard Widget */
+        .progress-widget {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            background: var(--bg-main);
+            padding: 12px 20px;
+            border-radius: var(--radius-md);
+            border: 1px solid var(--border-light);
+        }
+
+        .ring-container {
+            position: relative;
+            width: 60px;
+            height: 60px;
+        }
+
+        .ring-svg {
+            width: 100%;
+            height: 100%;
+            transform: rotate(-90deg);
+        }
+
+        .ring-bg {
+            fill: none;
+            stroke: var(--border-light);
+            stroke-width: 6;
+        }
+
+        .ring-progress {
+            fill: none;
+            stroke: var(--emerald-accent);
+            stroke-width: 6;
+            stroke-dasharray: 169.64;
+            stroke-dashoffset: 169.64;
+            transition: stroke-dashoffset 0.4s ease;
+            stroke-linecap: round;
+        }
+
+        .ring-text {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-weight: 700;
+            font-size: 0.9rem;
+            color: var(--text-primary);
+        }
+
+        .progress-info {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .progress-info .count {
+            font-size: 1.25rem;
+            font-weight: 800;
+            color: var(--text-primary);
+        }
+
+        .progress-info .label {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            font-weight: 500;
+        }
+
+        /* Controls Bar */
+        .controls-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            margin-bottom: 24px;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .search-box {
+            position: relative;
+            flex: 1;
+            min-width: 280px;
+        }
+
+        .search-input {
+            width: 100%;
+            padding: 12px 16px 12px 42px;
+            border: 1px solid var(--border-light);
+            border-radius: var(--radius-md);
+            background: var(--surface-card);
+            font-size: 0.95rem;
+            color: var(--text-primary);
+            outline: none;
+            transition: border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        .search-input:focus {
+            border-color: var(--emerald-accent);
+            box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.1);
+        }
+
+        .search-icon {
+            position: absolute;
+            left: 14px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-muted);
+            pointer-events: none;
+        }
+
+        .action-buttons {
+            display: flex;
+            gap: 10px;
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 18px;
+            border-radius: var(--radius-md);
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+            border: 1px solid var(--border-light);
+            background: var(--surface-card);
+            color: var(--text-primary);
+            transition: all 0.2s ease;
+        }
+
+        .btn:hover {
+            background: #F1F5F9;
+        }
+
+        .btn-active {
+            background: var(--emerald-light);
+            color: var(--emerald-accent);
+            border-color: var(--emerald-border);
+        }
+
+        /* Main Layout Grid */
+        .main-layout {
+            display: grid;
+            grid-template-columns: 280px 1fr;
+            gap: 24px;
+        }
+
+        @media (max-width: 992px) {
+            .main-layout {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Sidebar Index */
+        .sidebar {
+            background: var(--surface-card);
+            border: 1px solid var(--border-light);
+            border-radius: var(--radius-lg);
+            padding: 20px;
+            box-shadow: var(--shadow-sm);
+            height: fit-content;
+            position: sticky;
+            top: 24px;
+            max-height: calc(100vh - 48px);
+            overflow-y: auto;
+        }
+
+        .sidebar-title {
+            font-size: 0.9rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            letter-spacing: 0.5px;
+            margin-bottom: 12px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid var(--border-light);
+        }
+
+        .sidebar-nav {
+            list-style: none;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .sidebar-link {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 12px;
+            border-radius: var(--radius-sm);
+            text-decoration: none;
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+            font-weight: 500;
+            transition: all 0.2s ease;
+        }
+
+        .sidebar-link:hover {
+            background: var(--bg-main);
+            color: var(--emerald-accent);
+        }
+
+        .sidebar-link.completed {
+            color: var(--emerald-accent);
+        }
+
+        .sidebar-badge {
+            font-size: 0.75rem;
+            padding: 2px 6px;
+            border-radius: 4px;
+            background: var(--bg-main);
+            color: var(--text-muted);
+        }
+
+        /* Content Area */
+        .content-area {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        /* Card Component */
+        .section-card {
+            background: var(--surface-card);
+            border: 1px solid var(--border-light);
+            border-radius: var(--radius-lg);
+            padding: 24px;
+            box-shadow: var(--shadow-sm);
+            transition: border-color 0.2s ease;
+        }
+
+        .section-card.completed-card {
+            border-left: 4px solid var(--emerald-accent);
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 16px;
+            margin-bottom: 16px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid var(--border-light);
+        }
+
+        .card-title-group {
+            display: flex;
+            align-items: flex-start;
+            gap: 14px;
+        }
+
+        .step-checkbox {
+            appearance: none;
+            width: 22px;
+            height: 22px;
+            border: 2px solid var(--border-light);
+            border-radius: 6px;
+            cursor: pointer;
+            margin-top: 2px;
+            position: relative;
+            outline: none;
+            transition: all 0.2s ease;
+            flex-shrink: 0;
+        }
+
+        .step-checkbox:checked {
+            background-color: var(--emerald-accent);
+            border-color: var(--emerald-accent);
+        }
+
+        .step-checkbox:checked::after {
+            content: '✓';
+            position: absolute;
+            color: white;
+            font-size: 14px;
+            font-weight: bold;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+        }
+
+        .section-tag {
+            font-size: 0.75rem;
+            font-weight: 700;
+            color: var(--emerald-accent);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .section-heading {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin-top: 2px;
+        }
+
+        /* Sub-tasks Container */
+        .subtasks-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 12px;
+            margin-top: 16px;
+        }
+
+        .subtask-item {
+            background: var(--bg-main);
+            border: 1px solid var(--border-light);
+            border-radius: var(--radius-md);
+            padding: 12px 16px;
+            font-size: 0.88rem;
+        }
+
+        .subtask-item.full-width {
+            grid-column: 1 / -1;
+        }
+
+        .subtask-num {
+            font-weight: 700;
+            color: var(--emerald-accent);
+            margin-right: 6px;
+        }
+
+        .subtask-label {
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .subtask-text {
+            color: var(--text-secondary);
+            margin-top: 4px;
+        }
+
+        /* Compact Mode Styling */
+        .compact-view .subtasks-container {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .compact-view .subtask-item {
+            padding: 6px 12px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .compact-view .subtask-text {
+            margin-top: 0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        /* Footer */
+        .app-footer {
+            margin-top: 40px;
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 0.85rem;
+            padding: 20px 0;
+            border-top: 1px solid var(--border-light);
+        }
+
+        /* Print Styling */
+        @media print {
+            body {
+                background: white;
+                padding: 0;
+            }
+
+            .sidebar, .controls-bar, .progress-widget {
+                display: none !important;
+            }
+
+            .main-layout {
+                grid-template-columns: 1fr;
+            }
+
+            .section-card {
+                break-inside: avoid;
+                border: 1px solid #ccc;
+                box-shadow: none;
+                margin-bottom: 20px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Header Section -->
+    <header class="app-header">
+        <div class="header-title-area">
+            <span class="app-category">Candidate Campaign Operations</span>
+            <h1 class="app-title">
+                📋 Candidate Dashboard — My Campaign Team Command Center, Roster &amp; Hierarchy
+            </h1>
+            <p style="color: var(--text-secondary); font-size: 0.95rem; margin-bottom: 10px;">
+                Operational User Manual &amp; Role Guidance System
+            </p>
+            <div class="roles-container">
+                <span class="role-label">Target Roles:</span>
+                <span class="role-badge">candidate</span>
+                <span class="role-badge">super_admin</span>
+                <span class="role-badge">admin</span>
+                <span class="role-badge">campaign_manager</span>
+            </div>
+        </div>
+
+        <div class="progress-widget">
+            <div class="ring-container">
+                <svg class="ring-svg" viewBox="0 0 60 60">
+                    <circle class="ring-bg" cx="30" cy="30" r="27"></circle>
+                    <circle class="ring-progress" id="progressRing" cx="30" cy="30" r="27"></circle>
+                </svg>
+                <div class="ring-text" id="progressPercent">0%</div>
+            </div>
+            <div class="progress-info">
+                <span class="count" id="progressCount">0 / 18</span>
+                <span class="label">Topics Completed</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Controls Bar -->
+    <div class="controls-bar">
+        <div class="search-box">
+            <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <input type="text" id="searchInput" class="search-input" placeholder="Search topics, designations, scopes, or procedures (e.g. 'Roster', 'Hierarchy', 'Import')...">
+        </div>
+        <div class="action-buttons">
+            <button class="btn btn-active" id="btnDetailedView" onclick="setViewMode('detailed')">Detailed View</button>
+            <button class="btn" id="btnCompactView" onclick="setViewMode('compact')">Compact View</button>
+            <button class="btn" onclick="window.print()">🖨️ Print Manual</button>
+        </div>
+    </div>
+
+    <!-- Main Content Layout -->
+    <div class="main-layout" id="mainContainer">
+        
+        <!-- Sidebar Quick Navigation -->
+        <aside class="sidebar">
+            <div class="sidebar-title">Topics Directory</div>
+            <ul class="sidebar-nav" id="sidebarNav">
+                <!-- Dynamically Populated -->
+            </ul>
+        </aside>
+
+        <!-- Content Area -->
+        <main class="content-area" id="contentArea">
+            
+            <!-- TOPIC 1 -->
+            <article class="section-card" id="step-1" data-title="Topic 1 — Campaign Team Command Center Overview">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(1)" id="chk-1">
+                        <div>
+                            <span class="section-tag">Topic 1 • Command Center Overview</span>
+                            <h2 class="section-heading">Campaign Team Command Center Overview</h2>
+                        </div>
+                    </div>
+                </div>
+                <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 12px;">
+                    <strong>Action:</strong> Navigate to Candidate Dashboard → Campaign Team → My Campaign Team Command Center.
+                </p>
+                <div class="subtasks-container">
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">1.</span>
+                        <span class="subtask-label">Navigation Path:</span>
+                        <div class="subtask-text">Campaign Team Command Center (<code>campaign-managers</code>) | Candidate Dashboard → Campaign Team → My Campaign Team Command Center.</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">2.</span>
+                        <span class="subtask-label">Purpose:</span>
+                        <div class="subtask-text">Command interface for Candidate Z Basu (Lucknow Central AC-101) to exercise sole assignment authority over campaign managers, coordinators, booth captains, and field volunteers.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">3.</span>
+                        <span class="subtask-label">Dashboard Indicators:</span>
+                        <div class="subtask-text">Displays live dynamic counters: Cadre Registry Active, Campaign Managers, Field Volunteers, Pending Invites, and Audit Actions.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">4.</span>
+                        <span class="subtask-label">Role Distribution:</span>
+                        <div class="subtask-text">Provides visual breakdown charts by Role, Status, Active Volunteers, Admin Staff, and Active Capacity.</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">5.</span>
+                        <span class="subtask-label">Dashboard Controls:</span>
+                        <div class="subtask-text">Real-time search bar, All Field Scopes dropdown, All Statuses dropdown, and rows-per-page selector (10/25/50/100).</div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- TOPIC 2 -->
+            <article class="section-card" id="step-2" data-title="Topic 2 — Campaign Team Organizational Structure">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(2)" id="chk-2">
+                        <div>
+                            <span class="section-tag">Topic 2 • Organizational Structure</span>
+                            <h2 class="section-heading">Campaign Team Organizational Structure</h2>
+                        </div>
+                    </div>
+                </div>
+                <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 12px;">
+                    <strong>Action:</strong> Inspect the 13-Level Campaign Organizational Hierarchy.
+                </p>
+                <div class="subtasks-container">
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">1.</span>
+                        <span class="subtask-label">Hierarchy Pyramid:</span>
+                        <div class="subtask-text">Candidate / Campaign Owner (Apex) → Campaign Manager → Central Campaign Incharge → Ground Operations Manager → Constituency Coordinator → Zone Coordinator → Ward Coordinator → Mandal Coordinator → Sector Coordinator → Booth Captain / Pramukh → Specialized Wing Coordinators → Field Volunteers → Panna Pramukh / Karyakarta.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">2.</span>
+                        <span class="subtask-label">Command Delegation:</span>
+                        <div class="subtask-text">Candidates appoint Campaign Managers; Managers supervise Wards; Booth Captains direct Panna Pramukhs.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">3.</span>
+                        <span class="subtask-label">Scope Boundaries:</span>
+                        <div class="subtask-text">Reporting relationships bounded by Candidate Z Basu's Lucknow Central (AC-101 / PC-35) electoral perimeter.</div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- TOPIC 3 -->
+            <article class="section-card" id="step-3" data-title="Topic 3 — Campaign Team Roster Management">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(3)" id="chk-3">
+                        <div>
+                            <span class="section-tag">Topic 3 • Roster Management</span>
+                            <h2 class="section-heading">Campaign Team Roster Management</h2>
+                        </div>
+                    </div>
+                </div>
+                <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 12px;">
+                    <strong>Action:</strong> Operate the Centralized Campaign Roster Table.
+                </p>
+                <div class="subtasks-container">
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">1.</span>
+                        <span class="subtask-label">Roster Columns:</span>
+                        <div class="subtask-text">Manager Name &amp; Avatar, Email &amp; Phone, Status (Active, Inactive, On-Leave, Suspended, Invited), Designation &amp; Role, Scope Level &amp; Territory, Subordinates count, Assigned Date, Actions.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">2.</span>
+                        <span class="subtask-label">Search &amp; Filter:</span>
+                        <div class="subtask-text">Filter by keyword, Field Scopes dropdown (PC, AC, Zone, Ward, Booth), or Status dropdown.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">3.</span>
+                        <span class="subtask-label">Row Operations:</span>
+                        <div class="subtask-text">Click "Eye" icon for details, "Edit" to modify scope, "Reassign" to update superior, or Status dropdown to suspend/activate.</div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- TOPIC 4 -->
+            <article class="section-card" id="step-4" data-title="Topic 4 — Add Team Member Directly">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(4)" id="chk-4">
+                        <div>
+                            <span class="section-tag">Topic 4 • Direct Onboarding</span>
+                            <h2 class="section-heading">Add Team Member Directly</h2>
+                        </div>
+                    </div>
+                </div>
+                <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 12px;">
+                    <strong>Action:</strong> Click "+ Add Team Member Directly" to onboard personnel instantly.
+                </p>
+                <div class="subtasks-container">
+                    <div class="subtask-item">
+                        <span class="subtask-num">1.</span>
+                        <span class="subtask-label">Open Modal:</span>
+                        <div class="subtask-text">Click "+ Add Team Member Directly" in the Command Center header.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">2.</span>
+                        <span class="subtask-label">Personal Info:</span>
+                        <div class="subtask-text">Enter Full Name, Email, Mobile Phone, and Temporary Password (auto-generated Camp@XXXX).</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">3.</span>
+                        <span class="subtask-label">Uniqueness Check:</span>
+                        <div class="subtask-text">System checks backend (<code>POST /api/volunteers/check-uniqueness</code>) to prevent duplicates.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">4.</span>
+                        <span class="subtask-label">Designation &amp; Role:</span>
+                        <div class="subtask-text">Choose from 24 Designations. Maps access role (<code>campaign_manager</code>, <code>coordinator</code>, <code>booth_incharge</code>, <code>volunteer</code>).</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">5.</span>
+                        <span class="subtask-label">Geographic Scope:</span>
+                        <div class="subtask-text">Select hierarchy path (PC → AC → Ward → Booth → Panna).</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">6.</span>
+                        <span class="subtask-label">Reporting Manager:</span>
+                        <div class="subtask-text">Select direct superior from leadership dropdown.</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">7.</span>
+                        <span class="subtask-label">Save &amp; Persist:</span>
+                        <div class="subtask-text">Click "+ Add &amp; Activate Member Directly" to insert record into PostgreSQL <code>scoped_team_members</code> with status <code>Active</code>.</div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- TOPIC 5 -->
+            <article class="section-card" id="step-5" data-title="Topic 5 — Import / Export (CSV/XLSX)">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(5)" id="chk-5">
+                        <div>
+                            <span class="section-tag">Topic 5 • Bulk Data Ingestion</span>
+                            <h2 class="section-heading">Import / Export (CSV/XLSX)</h2>
+                        </div>
+                    </div>
+                </div>
+                <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 12px;">
+                    <strong>Action:</strong> Operate Bulk Data Ingestion and Roster Export.
+                </p>
+                <div class="subtasks-container">
+                    <div class="subtask-item">
+                        <span class="subtask-num">1.</span>
+                        <span class="subtask-label">Roster Export:</span>
+                        <div class="subtask-text">Click "Export Roster (XLSX / CSV)" to generate timestamped watermarked spreadsheet.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">2.</span>
+                        <span class="subtask-label">Template Download:</span>
+                        <div class="subtask-text">Download pre-formatted sample template with canonical headers.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">3.</span>
+                        <span class="subtask-label">Required Headers:</span>
+                        <div class="subtask-text">Full Name, Email, Temp Password, Mobile, Role, Constituency, Ward/Region, Booth, Designation, Manager ID/Email.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">4.</span>
+                        <span class="subtask-label">Batch Validation:</span>
+                        <div class="subtask-text">Upload file. Engine validates constituency scope, checks duplicates, displays summary (Accepted vs Rejected).</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">5.</span>
+                        <span class="subtask-label">Execution:</span>
+                        <div class="subtask-text">Click "Execute Bulk Import" to commit valid rows transactionally into PostgreSQL <code>scoped_team_members</code>.</div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- TOPIC 6 -->
+            <article class="section-card" id="step-6" data-title="Topic 6 — Campaign Manager Management">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(6)" id="chk-6">
+                        <div>
+                            <span class="section-tag">Topic 6 • Manager Appointments</span>
+                            <h2 class="section-heading">Campaign Manager Management</h2>
+                        </div>
+                    </div>
+                </div>
+                <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 12px;">
+                    <strong>Action:</strong> Appoint and Supervise Campaign Managers (+ Manager Workflow).
+                </p>
+                <div class="subtasks-container">
+                    <div class="subtask-item">
+                        <span class="subtask-num">1.</span>
+                        <span class="subtask-label">Click "+ Manager":</span>
+                        <div class="subtask-text">Open executive appointment drawer.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">2.</span>
+                        <span class="subtask-label">Select Designation:</span>
+                        <div class="subtask-text">Choose Tier 1 Executive title (Campaign Manager, Central Incharge, Ground Operations Manager, Senior Strategist).</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">3.</span>
+                        <span class="subtask-label">Assign Territory:</span>
+                        <div class="subtask-text">Assign PC, AC, or Zonal scope details and booth/ward counts.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">4.</span>
+                        <span class="subtask-label">Scope Modification:</span>
+                        <div class="subtask-text">Click "Edit Scope" on manager row to open <code>EditMemberScopeModal.jsx</code>.</div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- TOPIC 7 -->
+            <article class="section-card" id="step-7" data-title="Topic 7 — Official Invitations">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(7)" id="chk-7">
+                        <div>
+                            <span class="section-tag">Topic 7 • Joining Invitations</span>
+                            <h2 class="section-heading">Official Invitations</h2>
+                        </div>
+                    </div>
+                </div>
+                <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 12px;">
+                    <strong>Action:</strong> Dispatch Official Campaign Joining Invitations.
+                </p>
+                <div class="subtasks-container">
+                    <div class="subtask-item">
+                        <span class="subtask-num">1.</span>
+                        <span class="subtask-label">Select Invite Mode:</span>
+                        <div class="subtask-text">Select "Send Official Invitation" in Add Team Member modal.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">2.</span>
+                        <span class="subtask-label">Generate Token:</span>
+                        <div class="subtask-text">System generates single-use cryptographic token (<code>POST /api/campaign/team/:candidateId/invite</code>).</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">3.</span>
+                        <span class="subtask-label">Copy Link:</span>
+                        <div class="subtask-text">Copy URL (<code>/join-campaign?token=...&amp;candidate=...</code>) and dispatch via email/SMS.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">4.</span>
+                        <span class="subtask-label">Acceptance &amp; Activation:</span>
+                        <div class="subtask-text">Recipient opens link, completes password setup and KYC verification. Record updates to <code>Active</code>.</div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- TOPIC 8 -->
+            <article class="section-card" id="step-8" data-title="Topic 8 — Import History & Reports">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(8)" id="chk-8">
+                        <div>
+                            <span class="section-tag">Topic 8 • Import Batch Audits</span>
+                            <h2 class="section-heading">Import History &amp; Reports</h2>
+                        </div>
+                    </div>
+                </div>
+                <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 12px;">
+                    <strong>Action:</strong> Review Import Batches and Audit Ingestion Failure Logs.
+                </p>
+                <div class="subtasks-container">
+                    <div class="subtask-item">
+                        <span class="subtask-num">1.</span>
+                        <span class="subtask-label">Open Import History:</span>
+                        <div class="subtask-text">Click "Import History &amp; Reports" button.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">2.</span>
+                        <span class="subtask-label">Inspect Batches:</span>
+                        <div class="subtask-text">Review historical batches (Batch ID, Date, File Name, Accepted Rows, Rejected Rows).</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">3.</span>
+                        <span class="subtask-label">Resolve Failures:</span>
+                        <div class="subtask-text">Click "View Rejection Log" to identify row-level errors and re-upload corrected rows.</div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- TOPIC 9 -->
+            <article class="section-card" id="step-9" data-title="Topic 9 — Reporting Hierarchy">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(9)" id="chk-9">
+                        <div>
+                            <span class="section-tag">Topic 9 • Chain of Command</span>
+                            <h2 class="section-heading">Reporting Hierarchy</h2>
+                        </div>
+                    </div>
+                </div>
+                <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 12px;">
+                    <strong>Action:</strong> Inspect and Manage the Chain of Command.
+                </p>
+                <div class="subtasks-container">
+                    <div class="subtask-item">
+                        <span class="subtask-num">1.</span>
+                        <span class="subtask-label">Open Hierarchy View:</span>
+                        <div class="subtask-text">Click "Reporting Hierarchy" sub-tab to view visual tree.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">2.</span>
+                        <span class="subtask-label">Subordinates Count:</span>
+                        <div class="subtask-text">Direct reports count (<code>Cadres</code>) calculates active subordinates whose <code>reporting_manager_id</code> matches manager ID.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">3.</span>
+                        <span class="subtask-label">Reassign Manager:</span>
+                        <div class="subtask-text">Click "Reassign Manager" to re-link reporting superior without recreating records.</div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- TOPIC 10 -->
+            <article class="section-card" id="step-10" data-title="Topic 10 — Pending Approvals & Invites">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(10)" id="chk-10">
+                        <div>
+                            <span class="section-tag">Topic 10 • Onboarding Approvals</span>
+                            <h2 class="section-heading">Pending Approvals &amp; Invites</h2>
+                        </div>
+                    </div>
+                </div>
+                <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 12px;">
+                    <strong>Action:</strong> Review and Approve Pending Onboarding Requests.
+                </p>
+                <div class="subtasks-container">
+                    <div class="subtask-item">
+                        <span class="subtask-num">1.</span>
+                        <span class="subtask-label">Open Pending Tab:</span>
+                        <div class="subtask-text">Navigate to "Pending Invites &amp; Approvals" tab.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">2.</span>
+                        <span class="subtask-label">Review Requests:</span>
+                        <div class="subtask-text">Inspect applicant details, self-selected ward/booth, and background skills.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">3.</span>
+                        <span class="subtask-label">Approve / Reject:</span>
+                        <div class="subtask-text">Click "Approve &amp; Assign Scope" (<code>PUT /api/campaign/team/:candidateId/members/:memberId/approve</code>) to activate.</div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- TOPIC 11 -->
+            <article class="section-card" id="step-11" data-title="Topic 11 — Assignment Audit Trail">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(11)" id="chk-11">
+                        <div>
+                            <span class="section-tag">Topic 11 • Immutable Audit Logging</span>
+                            <h2 class="section-heading">Assignment Audit Trail</h2>
+                        </div>
+                    </div>
+                </div>
+                <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 12px;">
+                    <strong>Action:</strong> Audit Immutable Assignment Mutation Logs.
+                </p>
+                <div class="subtasks-container">
+                    <div class="subtask-item">
+                        <span class="subtask-num">1.</span>
+                        <span class="subtask-label">Open Audit Trail:</span>
+                        <div class="subtask-text">Navigate to "Assignment Audit Trail" tab.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">2.</span>
+                        <span class="subtask-label">Review Event Logs:</span>
+                        <div class="subtask-text">Inspect immutable entries: Actor, Action Type (<code>UPDATE_MEMBER_SCOPE</code>, <code>REASSIGN_MANAGER</code>), Target Member, Timestamp, Previous vs New Scope.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">3.</span>
+                        <span class="subtask-label">Verification:</span>
+                        <div class="subtask-text">Audit logs persist permanently in PostgreSQL <code>security_audit_logs</code> table.</div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- TOPIC 12 -->
+            <article class="section-card" id="step-12" data-title="Topic 12 — Comprehensive Designation Master (24 Designations)">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(12)" id="chk-12">
+                        <div>
+                            <span class="section-tag">Topic 12 • 24 Designations Master</span>
+                            <h2 class="section-heading">Comprehensive Designation Master (24 Designations across 4 Tiers)</h2>
+                        </div>
+                    </div>
+                </div>
+                <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 12px;">
+                    <strong>Action:</strong> Review the 24 Canonical Campaign Designations.
+                </p>
+                <div class="subtasks-container">
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">Tier 1</span>
+                        <span class="subtask-label">Executive Command (4 Designations):</span>
+                        <div class="subtask-text">1. Campaign Manager | 2. Central Campaign Incharge | 3. Ground Operations Manager | 4. Senior Campaign Strategist.</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">Tier 2</span>
+                        <span class="subtask-label">Coordination &amp; Governance (6 Designations):</span>
+                        <div class="subtask-text">5. Constituency Coordinator | 6. Zone Coordinator | 7. Area Coordinator | 8. Ward Coordinator | 9. Mandal Coordinator | 10. Sector Coordinator.</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">Tier 3</span>
+                        <span class="subtask-label">Booth &amp; Field Command / Specialized Wings (7 Designations):</span>
+                        <div class="subtask-text">11. Booth Pramukh / Captain | 12. Youth Mobilization Lead | 13. Women Outreach Coordinator | 14. Social Media &amp; Digital Lead | 15. Data &amp; Analytics Volunteer | 16. Voter Turnout Incharge | 17. Event &amp; Rally Coordinator.</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">Tier 4</span>
+                        <span class="subtask-label">Field &amp; Grassroots Cadres (7 Designations):</span>
+                        <div class="subtask-text">18. Panna Pramukh / Karyakarta | 19. Ground Canvasser | 20. Jansampark Karyakarta | 21. Field Volunteer | 22. Booth Volunteer | 23. Community Outreach Volunteer | 24. Survey &amp; Tele-calling Agent.</div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- TOPIC 13 -->
+            <article class="section-card" id="step-13" data-title="Topic 13 — Geographic Scope Master (10 Assignment Levels)">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(13)" id="chk-13">
+                        <div>
+                            <span class="section-tag">Topic 13 • 10 Geographic Levels</span>
+                            <h2 class="section-heading">Geographic Scope Master (10 Assignment Levels)</h2>
+                        </div>
+                    </div>
+                </div>
+                <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 12px;">
+                    <strong>Action:</strong> Review the 10 Geographic Assignment Levels.
+                </p>
+                <div class="subtasks-container">
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">Levels</span>
+                        <span class="subtask-label">Canonical Scope Levels:</span>
+                        <div class="subtask-text">1. PC (Parliamentary Constituency) → 2. AC (Assembly Constituency - Lucknow Central AC-101) → 3. District (Lucknow) → 4. Zone (5-10 wards) → 5. Mandal → 6. Sector (10-15 booths) → 7. Area → 8. Ward (1-9) → 9. Booth (1-342) → 10. Panna (~30 voters).</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">Rule</span>
+                        <span class="subtask-label">Scope Enforcement:</span>
+                        <div class="subtask-text">Subordinates cannot receive geographical authority exceeding the delegable scope of their reporting superior or candidate.</div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- TOPIC 14 -->
+            <article class="section-card" id="step-14" data-title="Topic 14 — Three Concepts That Must Never Be Confused">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(14)" id="chk-14">
+                        <div>
+                            <span class="section-tag">Topic 14 • Conceptual Framework</span>
+                            <h2 class="section-heading">Three Concepts That Must Never Be Confused</h2>
+                        </div>
+                    </div>
+                </div>
+                <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 12px;">
+                    <strong>Action:</strong> Understand the Distinctions: Designation vs System Role vs Geographic Scope.
+                </p>
+                <div class="subtasks-container">
+                    <div class="subtask-item">
+                        <span class="subtask-num">1.</span>
+                        <span class="subtask-label">Designation:</span>
+                        <div class="subtask-text">Human-readable position title (e.g. "Senior Campaign Strategist"). Determines organizational position.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">2.</span>
+                        <span class="subtask-label">System Access Role:</span>
+                        <div class="subtask-text">Technical RBAC access level (<code>campaign_manager</code> | <code>coordinator</code> | <code>booth_incharge</code> | <code>volunteer</code>). Controls API permissions.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">3.</span>
+                        <span class="subtask-label">Geographic Scope:</span>
+                        <div class="subtask-text">Permitted territory perimeter (e.g. "Lucknow Central AC-101", "Ward 5"). Limits data visibility.</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">⚠️</span>
+                        <span class="subtask-label">Critical Rule:</span>
+                        <div class="subtask-text">Changing a designation title does NOT automatically alter system access permissions or authorized constituency boundaries.</div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- TOPIC 15 -->
+            <article class="section-card" id="step-15" data-title="Topic 15 — Candidate Assignment Authority">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(15)" id="chk-15">
+                        <div>
+                            <span class="section-tag">Topic 15 • Apex Authority</span>
+                            <h2 class="section-heading">Candidate Assignment Authority</h2>
+                        </div>
+                    </div>
+                </div>
+                <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 12px;">
+                    <strong>Action:</strong> Understand Candidate Command Boundaries.
+                </p>
+                <div class="subtasks-container">
+                    <div class="subtask-item">
+                        <span class="subtask-num">1.</span>
+                        <span class="subtask-label">Apex Command:</span>
+                        <div class="subtask-text">Candidate Z Basu possesses sole assignment authority in Lucknow Central (AC-101).</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">2.</span>
+                        <span class="subtask-label">Multi-Tenant Isolation:</span>
+                        <div class="subtask-text">Middleware (<code>verifyCampaignTeamAccess</code>) strictly blocks cross-campaign data access.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">3.</span>
+                        <span class="subtask-label">Least-Privilege:</span>
+                        <div class="subtask-text">Delegate task dispatch without transferring candidate profile editing or financial settings access.</div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- TOPIC 16 -->
+            <article class="section-card" id="step-16" data-title="Topic 16 — Recommended Operational Sequence">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(16)" id="chk-16">
+                        <div>
+                            <span class="section-tag">Topic 16 • 18-Step Team Building</span>
+                            <h2 class="section-heading">Recommended Operational Sequence</h2>
+                        </div>
+                    </div>
+                </div>
+                <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 12px;">
+                    <strong>Action:</strong> Follow the 18-Step Team Building Sequence.
+                </p>
+                <div class="subtasks-container">
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">Steps</span>
+                        <span class="subtask-label">Sequence Summary:</span>
+                        <div class="subtask-text">Steps 1-3: Review scope &amp; open Command Center. Steps 4-7: Appoint Managers &amp; define territory. Steps 8-11: Appoint Coordinators, Booth Captains, &amp; onboard Volunteers. Steps 12-15: Review Pending, Hierarchy, Cadre counts, &amp; Audit Trail. Steps 16-18: Export roster, issue directives, &amp; monitor field execution.</div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- TOPIC 17 -->
+            <article class="section-card" id="step-17" data-title="Topic 17 — Comprehensive Troubleshooting Guide">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(17)" id="chk-17">
+                        <div>
+                            <span class="section-tag">Topic 17 • Troubleshooting</span>
+                            <h2 class="section-heading">Comprehensive Troubleshooting Guide</h2>
+                        </div>
+                    </div>
+                </div>
+                <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 12px;">
+                    <strong>Action:</strong> Resolve Common Campaign Team Issues.
+                </p>
+                <div class="subtasks-container">
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">Fixes</span>
+                        <span class="subtask-label">Common Error Resolution:</span>
+                        <div class="subtask-text">
+                            • Duplicate email/phone → Verify existing roster or search by phone.<br>
+                            • No Wards/Booths → Ensure candidate AC ID is set to 1029 (Lucknow Central).<br>

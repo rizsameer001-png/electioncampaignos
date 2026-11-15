@@ -1,0 +1,1282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Volunteer Operational User Manual — Ground Canvasser & Polling Booth Guide</title>
+    <style>
+        :root {
+            --bg-main: #FAF9F6;
+            --surface-card: #FFFFFF;
+            --text-primary: #1E293B;
+            --text-secondary: #475569;
+            --text-muted: #64748B;
+            --emerald-accent: #059669;
+            --emerald-light: #ECFDF5;
+            --emerald-border: #A7F3D0;
+            --amber-accent: #D97706;
+            --amber-light: #FFFBEB;
+            --amber-border: #FDE68A;
+            --violet-accent: #7C3AED;
+            --violet-light: #F5F3FF;
+            --violet-border: #DDD6FE;
+            --rose-accent: #E11D48;
+            --rose-light: #FFF1F2;
+            --rose-border: #FECDD3;
+            --border-light: #E2E8F0;
+            --radius-lg: 16px;
+            --radius-md: 10px;
+            --radius-sm: 6px;
+            --shadow-sm: 0 1px 3px rgba(0,0,0,0.05);
+            --shadow-md: 0 4px 6px -1px rgba(0,0,0,0.05), 0 2px 4px -1px rgba(0,0,0,0.03);
+            --font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--bg-main);
+            color: var(--text-primary);
+            font-family: var(--font-family);
+            line-height: 1.6;
+            padding: 24px;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        /* Header Section */
+        .app-header {
+            background: var(--surface-card);
+            border: 1px solid var(--border-light);
+            border-radius: var(--radius-lg);
+            padding: 24px 32px;
+            margin-bottom: 24px;
+            box-shadow: var(--shadow-sm);
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .header-title-area {
+            flex: 1;
+            min-width: 300px;
+        }
+
+        .app-category {
+            display: inline-block;
+            background: var(--emerald-light);
+            color: var(--emerald-accent);
+            border: 1px solid var(--emerald-border);
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 8px;
+        }
+
+        .app-title {
+            font-size: 1.75rem;
+            font-weight: 800;
+            color: var(--text-primary);
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .roles-container {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        .role-label {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            font-weight: 600;
+        }
+
+        .role-badge {
+            background: var(--violet-light);
+            color: var(--violet-accent);
+            border: 1px solid var(--violet-border);
+            padding: 2px 10px;
+            border-radius: 12px;
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
+
+        /* Progress Dashboard Widget */
+        .progress-widget {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            background: var(--bg-main);
+            padding: 12px 20px;
+            border-radius: var(--radius-md);
+            border: 1px solid var(--border-light);
+        }
+
+        .ring-container {
+            position: relative;
+            width: 60px;
+            height: 60px;
+        }
+
+        .ring-svg {
+            width: 100%;
+            height: 100%;
+            transform: rotate(-90deg);
+        }
+
+        .ring-bg {
+            fill: none;
+            stroke: var(--border-light);
+            stroke-width: 6;
+        }
+
+        .ring-progress {
+            fill: none;
+            stroke: var(--emerald-accent);
+            stroke-width: 6;
+            stroke-dasharray: 169.64;
+            stroke-dashoffset: 169.64;
+            transition: stroke-dashoffset 0.4s ease;
+            stroke-linecap: round;
+        }
+
+        .ring-text {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-weight: 700;
+            font-size: 0.9rem;
+            color: var(--text-primary);
+        }
+
+        .progress-info {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .progress-info .count {
+            font-size: 1.25rem;
+            font-weight: 800;
+            color: var(--text-primary);
+        }
+
+        .progress-info .label {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            font-weight: 500;
+        }
+
+        /* Controls Bar */
+        .controls-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            margin-bottom: 24px;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .search-box {
+            position: relative;
+            flex: 1;
+            min-width: 280px;
+        }
+
+        .search-input {
+            width: 100%;
+            padding: 12px 16px 12px 42px;
+            border: 1px solid var(--border-light);
+            border-radius: var(--radius-md);
+            background: var(--surface-card);
+            font-size: 0.95rem;
+            color: var(--text-primary);
+            outline: none;
+            transition: border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        .search-input:focus {
+            border-color: var(--emerald-accent);
+            box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.1);
+        }
+
+        .search-icon {
+            position: absolute;
+            left: 14px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-muted);
+            pointer-events: none;
+        }
+
+        .action-buttons {
+            display: flex;
+            gap: 10px;
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 18px;
+            border-radius: var(--radius-md);
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+            border: 1px solid var(--border-light);
+            background: var(--surface-card);
+            color: var(--text-primary);
+            transition: all 0.2s ease;
+        }
+
+        .btn:hover {
+            background: #F1F5F9;
+        }
+
+        .btn-active {
+            background: var(--emerald-light);
+            color: var(--emerald-accent);
+            border-color: var(--emerald-border);
+        }
+
+        /* Main Layout Grid */
+        .main-layout {
+            display: grid;
+            grid-template-columns: 280px 1fr;
+            gap: 24px;
+        }
+
+        @media (max-width: 992px) {
+            .main-layout {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Sidebar Index */
+        .sidebar {
+            background: var(--surface-card);
+            border: 1px solid var(--border-light);
+            border-radius: var(--radius-lg);
+            padding: 20px;
+            box-shadow: var(--shadow-sm);
+            height: fit-content;
+            position: sticky;
+            top: 24px;
+        }
+
+        .sidebar-title {
+            font-size: 0.9rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            letter-spacing: 0.5px;
+            margin-bottom: 12px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid var(--border-light);
+        }
+
+        .sidebar-nav {
+            list-style: none;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .sidebar-link {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 12px;
+            border-radius: var(--radius-sm);
+            text-decoration: none;
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+            font-weight: 500;
+            transition: all 0.2s ease;
+        }
+
+        .sidebar-link:hover {
+            background: var(--bg-main);
+            color: var(--emerald-accent);
+        }
+
+        .sidebar-link.completed {
+            color: var(--emerald-accent);
+        }
+
+        .sidebar-badge {
+            font-size: 0.75rem;
+            padding: 2px 6px;
+            border-radius: 4px;
+            background: var(--bg-main);
+            color: var(--text-muted);
+        }
+
+        /* Content Area */
+        .content-area {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        /* Card Component */
+        .section-card {
+            background: var(--surface-card);
+            border: 1px solid var(--border-light);
+            border-radius: var(--radius-lg);
+            padding: 24px;
+            box-shadow: var(--shadow-sm);
+            transition: border-color 0.2s ease;
+        }
+
+        .section-card.completed-card {
+            border-left: 4px solid var(--emerald-accent);
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 16px;
+            margin-bottom: 16px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid var(--border-light);
+        }
+
+        .card-title-group {
+            display: flex;
+            align-items: flex-start;
+            gap: 14px;
+        }
+
+        .step-checkbox {
+            appearance: none;
+            width: 22px;
+            height: 22px;
+            border: 2px solid var(--border-light);
+            border-radius: 6px;
+            cursor: pointer;
+            margin-top: 2px;
+            position: relative;
+            outline: none;
+            transition: all 0.2s ease;
+            flex-shrink: 0;
+        }
+
+        .step-checkbox:checked {
+            background-color: var(--emerald-accent);
+            border-color: var(--emerald-accent);
+        }
+
+        .step-checkbox:checked::after {
+            content: '✓';
+            position: absolute;
+            color: white;
+            font-size: 14px;
+            font-weight: bold;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+        }
+
+        .section-tag {
+            font-size: 0.75rem;
+            font-weight: 700;
+            color: var(--emerald-accent);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .section-heading {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin-top: 2px;
+        }
+
+        .module-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-top: 10px;
+        }
+
+        .meta-item {
+            font-size: 0.8rem;
+            background: var(--bg-main);
+            padding: 4px 10px;
+            border-radius: var(--radius-sm);
+            color: var(--text-secondary);
+            border: 1px solid var(--border-light);
+        }
+
+        .meta-item strong {
+            color: var(--text-primary);
+        }
+
+        /* Special Alert Callout Box */
+        .alert-callout {
+            background: var(--amber-light);
+            border: 1px solid var(--amber-border);
+            border-radius: var(--radius-md);
+            padding: 14px 18px;
+            margin: 16px 0;
+            display: flex;
+            gap: 12px;
+            align-items: flex-start;
+        }
+
+        .alert-icon {
+            color: var(--amber-accent);
+            font-size: 1.2rem;
+            flex-shrink: 0;
+            margin-top: 2px;
+        }
+
+        .alert-content {
+            font-size: 0.88rem;
+            color: #78350F;
+        }
+
+        .alert-content strong {
+            font-weight: 700;
+            display: block;
+            margin-bottom: 2px;
+        }
+
+        /* Sub-tasks Container */
+        .subtasks-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 12px;
+            margin-top: 16px;
+        }
+
+        .subtask-item {
+            background: var(--bg-main);
+            border: 1px solid var(--border-light);
+            border-radius: var(--radius-md);
+            padding: 12px 16px;
+            font-size: 0.88rem;
+        }
+
+        .subtask-item.full-width {
+            grid-column: 1 / -1;
+        }
+
+        .subtask-num {
+            font-weight: 700;
+            color: var(--emerald-accent);
+            margin-right: 6px;
+        }
+
+        .subtask-label {
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .subtask-text {
+            color: var(--text-secondary);
+            margin-top: 4px;
+        }
+
+        /* Inline Checklist Component */
+        .inline-checklist {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 8px;
+        }
+
+        .chk-pill {
+            background: var(--surface-card);
+            border: 1px solid var(--border-light);
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        /* Compact Mode Styling */
+        .compact-view .subtasks-container {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .compact-view .subtask-item {
+            padding: 6px 12px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .compact-view .subtask-text {
+            margin-top: 0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .compact-view .alert-callout {
+            padding: 8px 12px;
+            margin: 8px 0;
+        }
+
+        /* Footer */
+        .app-footer {
+            margin-top: 40px;
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 0.85rem;
+            padding: 20px 0;
+            border-top: 1px solid var(--border-light);
+        }
+
+        /* Print Styling */
+        @media print {
+            body {
+                background: white;
+                padding: 0;
+            }
+
+            .sidebar, .controls-bar, .progress-widget {
+                display: none !important;
+            }
+
+            .main-layout {
+                grid-template-columns: 1fr;
+            }
+
+            .section-card {
+                break-inside: avoid;
+                border: 1px solid #ccc;
+                box-shadow: none;
+                margin-bottom: 20px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Header Section -->
+    <header class="app-header">
+        <div class="header-title-area">
+            <span class="app-category">Volunteer Field Missions</span>
+            <h1 class="app-title">
+                📋 Volunteer Operational User Manual
+            </h1>
+            <p style="color: var(--text-secondary); font-size: 0.95rem; margin-bottom: 10px;">
+                Ground Canvasser &amp; Polling Booth Guide
+            </p>
+            <div class="roles-container">
+                <span class="role-label">Target Roles:</span>
+                <span class="role-badge">volunteer</span>
+                <span class="role-badge">campaign_manager</span>
+                <span class="role-badge">candidate</span>
+                <span class="role-badge">super_admin</span>
+            </div>
+        </div>
+
+        <div class="progress-widget">
+            <div class="ring-container">
+                <svg class="ring-svg" viewBox="0 0 60 60">
+                    <circle class="ring-bg" cx="30" cy="30" r="27"></circle>
+                    <circle class="ring-progress" id="progressRing" cx="30" cy="30" r="27"></circle>
+                </svg>
+                <div class="ring-text" id="progressPercent">0%</div>
+            </div>
+            <div class="progress-info">
+                <span class="count" id="progressCount">0 / 9</span>
+                <span class="label">Sections Completed</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Controls Bar -->
+    <div class="controls-bar">
+        <div class="search-box">
+            <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <input type="text" id="searchInput" class="search-input" placeholder="Search sections, modules, workflows, or rules (e.g. 'GPS', 'VMS', 'Privacy')...">
+        </div>
+        <div class="action-buttons">
+            <button class="btn btn-active" id="btnDetailedView" onclick="setViewMode('detailed')">Detailed View</button>
+            <button class="btn" id="btnCompactView" onclick="setViewMode('compact')">Compact View</button>
+            <button class="btn" onclick="window.print()">🖨️ Print Manual</button>
+        </div>
+    </div>
+
+    <!-- Main Content Layout -->
+    <div class="main-layout" id="mainContainer">
+        
+        <!-- Sidebar Quick Navigation -->
+        <aside class="sidebar">
+            <div class="sidebar-title">Sections Directory</div>
+            <ul class="sidebar-nav" id="sidebarNav">
+                <!-- Dynamically Populated -->
+            </ul>
+        </aside>
+
+        <!-- Content Area -->
+        <main class="content-area" id="contentArea">
+            
+            <!-- SECTION A -->
+            <article class="section-card" id="step-1" data-title="Section A — Volunteer Dashboard & Navigation">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(1)" id="chk-1">
+                        <div>
+                            <span class="section-tag">Step 1 • Portal Layout &amp; 8-Tab Sequence</span>
+                            <h2 class="section-heading">Section A — Volunteer Dashboard &amp; Navigation</h2>
+                            <div class="module-meta">
+                                <span class="meta-item"><strong>Module:</strong> Volunteer Portal</span>
+                                <span class="meta-item"><strong>Roles:</strong> Volunteer, Campaign Manager, Candidate</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="subtasks-container">
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">4.</span>
+                        <span class="subtask-label">Navigation Path:</span>
+                        <div class="subtask-text">Sign in with volunteer credentials → Automatically routed to Volunteer Portal (<code>/volunteer-portal</code>), or click "My Ground Tasks" in sidebar.</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">5.</span>
+                        <span class="subtask-label">Verified 8-Tab Operating Sequence:</span>
+                        <div class="subtask-text">Tab 1: Overview (Personal metrics, active booth assignment, upcoming events) → Tab 2: My Assigned Tasks (<code>volunteer-tasks</code>) (Daily missions assigned by Campaign Manager) → Tab 3: Surveys &amp; Polling (<code>surveys</code>) (Digital household questionnaires) → Tab 4: Campaign Events (<code>events</code>) (Rally schedule &amp; volunteer meetings) → Tab 5: My Polling Booth (<code>volunteer-booth</code>) (Assigned booth details, address, voter slip count) → Tab 6: Field Activity &amp; Check-in (<code>activity</code>) (GPS check-in and hours logger) → Tab 7: Ground Reports &amp; Issues (<code>reports</code>) (Submitting completion proof &amp; reporting blockers) → Tab 8: My Profile (<code>profile</code>) (Personal credentials, volunteer badge, emergency contact).</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">6.</span>
+                        <span class="subtask-label">Mobile-Optimized Design:</span>
+                        <div class="subtask-text">Large buttons, high contrast, and low-bandwidth caching for reliable ground operation.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">9.</span>
+                        <span class="subtask-label">Error Handling:</span>
+                        <div class="subtask-text">If dashboard shows "No Booth Assigned", contact your Campaign Manager to link your profile to a booth.</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">11.</span>
+                        <span class="subtask-label">Completion Checklist:</span>
+                        <div class="inline-checklist">
+                            <span class="chk-pill">✓ Signed in successfully</span>
+                            <span class="chk-pill">✓ Assigned booth verified</span>
+                            <span class="chk-pill">✓ Campaign Manager contact saved</span>
+                        </div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- SECTION B -->
+            <article class="section-card" id="step-2" data-title="Section B — Receiving Assigned Tasks">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(2)" id="chk-2">
+                        <div>
+                            <span class="section-tag">Step 2 • Daily Mission Intake</span>
+                            <h2 class="section-heading">Section B — Receiving Assigned Tasks</h2>
+                            <div class="module-meta">
+                                <span class="meta-item"><strong>Module:</strong> Receiving Assigned Tasks</span>
+                                <span class="meta-item"><strong>Roles:</strong> Volunteer (Assignee)</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="subtasks-container">
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">4.</span>
+                        <span class="subtask-label">Navigation Path:</span>
+                        <div class="subtask-text">Volunteer Portal → My Assigned Tasks tab (<code>volunteer-tasks</code>).</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">6.</span>
+                        <span class="subtask-label">Step-by-Step Workflow:</span>
+                        <div class="subtask-text">
+                            Step 1: Open My Assigned Tasks tab. <br>
+                            Step 2: Tap on assigned task card (e.g. "Distribute 80 Voter Slips in Lane 4"). <br>
+                            Step 3: Inspect task details: Target Location (Booth #52, Lane 4), Priority badge, Deadline (Today 4:00 PM), and special instructions. <br>
+                            Step 4: Tap the blue "Accept Mission" button. <br>
+                            Step 5: Task status updates to "Assigned - Accepted". <br>
+                            Step 6: Prepare field materials (voter slips, party brochures, ID badge).
+                        </div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">9.</span>
+                        <span class="subtask-label">Error Handling:</span>
+                        <div class="subtask-text">If unable to perform task due to illness or emergency, tap "Decline / Request Reassignment" with reason.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">11.</span>
+                        <span class="subtask-label">Privacy &amp; Security:</span>
+                        <div class="subtask-text">Task instructions must not be shared on public social media groups.</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">14.</span>
+                        <span class="subtask-label">Completion Checklist:</span>
+                        <div class="inline-checklist">
+                            <span class="chk-pill">✓ Task instructions read</span>
+                            <span class="chk-pill">✓ Location confirmed</span>
+                            <span class="chk-pill">✓ Task accepted</span>
+                            <span class="chk-pill">✓ Materials ready</span>
+                        </div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- SECTION C -->
+            <article class="section-card" id="step-3" data-title="Section C — Field Execution and Task Reporting">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(3)" id="chk-3">
+                        <div>
+                            <span class="section-tag">Step 3 • Geotagged Check-ins &amp; Proof</span>
+                            <h2 class="section-heading">Section C — Field Execution and Task Reporting</h2>
+                            <div class="module-meta">
+                                <span class="meta-item"><strong>Module:</strong> Field Execution &amp; Task Reporting</span>
+                                <span class="meta-item"><strong>Roles:</strong> Volunteer</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="subtasks-container">
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">4.</span>
+                        <span class="subtask-label">Navigation Path:</span>
+                        <div class="subtask-text">Volunteer Portal → My Assigned Tasks → Tap Task Card → Tap "Start Task / In Progress".</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">6.</span>
+                        <span class="subtask-label">Step-by-Step Workflow:</span>
+                        <div class="subtask-text">
+                            Step 1: Arrive at assigned location (e.g. Ward 14, Lane 4). <br>
+                            Step 2: Open accepted task card and tap "Start Task / GPS Check-in". Browser records coordinates and timestamp; task status moves to "In Progress". <br>
+                            Step 3: Conduct door-to-door visits: greet residents, hand over voter slips, answer questions on civic commitments. <br>
+                            Step 4: Open Ground Reports tab or task card completion modal. <br>
+                            Step 5: Enter field report: number of slips delivered, absent households, and major local issues noted. <br>
+                            Step 6: Attach 1 or 2 geotagged photos of banner placement or street work. <br>
+                            Step 7: Tap "Submit for Manager Review". <br>
+                            Step 8: Task status updates to "Submitted" with blue badge.
+                        </div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">11.</span>
+                        <span class="subtask-label">Privacy &amp; Security:</span>
+                        <div class="subtask-text">Do not photograph voters faces or private identification without consent.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">13.</span>
+                        <span class="subtask-label">Troubleshooting:</span>
+                        <div class="subtask-text">If photo upload fails on slow 2G/3G network, submit text summary first; photos will sync when connection improves.</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">14.</span>
+                        <span class="subtask-label">Completion Checklist:</span>
+                        <div class="inline-checklist">
+                            <span class="chk-pill">✓ Check-in recorded at location</span>
+                            <span class="chk-pill">✓ Canvassing completed</span>
+                            <span class="chk-pill">✓ Slips tally entered</span>
+                            <span class="chk-pill">✓ Report submitted</span>
+                        </div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- SECTION D -->
+            <article class="section-card" id="step-4" data-title="Section D — Voter Database & Tags (Volunteer Boundaries)">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(4)" id="chk-4">
+                        <div>
+                            <span class="section-tag">Step 4 • Booth Voter Lookups &amp; Privacy</span>
+                            <h2 class="section-heading">Section D — Voter Database &amp; Tags (Volunteer Boundaries)</h2>
+                            <div class="module-meta">
+                                <span class="meta-item"><strong>Module:</strong> Volunteer Voter Canvassing</span>
+                                <span class="meta-item"><strong>Roles:</strong> Volunteer (Assigned booth scope)</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="alert-callout">
+                    <span class="alert-icon">🔒</span>
+                    <div class="alert-content">
+                        <strong>STRICT DATA PRIVACY RULE</strong>
+                        Volunteers MUST NOT export, photograph, copy, download, or share voter rolls with external third parties. Voter lists must be used exclusively for authorized campaign voter slip delivery.
+                    </div>
+                </div>
+
+                <div class="subtasks-container">
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">4.</span>
+                        <span class="subtask-label">Navigation Path:</span>
+                        <div class="subtask-text">Volunteer Portal → My Polling Booth → Voter Canvassing List, or Left Sidebar → "Voter Canvassing &amp; Status" (<code>voters</code>).</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">6.</span>
+                        <span class="subtask-label">Step-by-Step Workflow:</span>
+                        <div class="subtask-text">
+                            Step 1: Open Voter Canvassing List for your assigned booth. <br>
+                            Step 2: Search resident by Name or House Number to find their voter serial number. <br>
+                            Step 3: Confirm resident EPIC card details match the slip. <br>
+                            Step 4: Tap "Mark Slip Delivered" checkbox next to voter name. <br>
+                            Step 5: If voter has shifted or is deceased, select "Mark Absent / Shifted" flag. <br>
+                            Step 6: App saves updated delivery record.
+                        </div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">9.</span>
+                        <span class="subtask-label">Validation:</span>
+                        <div class="subtask-text">Search is locked to assigned booth; cannot search voters across external booths or constituencies.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">13.</span>
+                        <span class="subtask-label">Troubleshooting:</span>
+                        <div class="subtask-text">If a resident name is missing from the list, direct them to check the official ECI Voter Helpline App.</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">14.</span>
+                        <span class="subtask-label">Completion Checklist:</span>
+                        <div class="inline-checklist">
+                            <span class="chk-pill">✓ Voter found by house number</span>
+                            <span class="chk-pill">✓ Slip handed over</span>
+                            <span class="chk-pill">✓ Delivery marked in app</span>
+                            <span class="chk-pill">✓ Data privacy maintained</span>
+                        </div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- SECTION E -->
+            <article class="section-card" id="step-5" data-title="Section E — Booth Map & GIS (My Polling Booth)">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(5)" id="chk-5">
+                        <div>
+                            <span class="section-tag">Step 5 • Polling Station Navigation</span>
+                            <h2 class="section-heading">Section E — Booth Map &amp; GIS (My Polling Booth)</h2>
+                            <div class="module-meta">
+                                <span class="meta-item"><strong>Module:</strong> My Polling Booth &amp; GIS</span>
+                                <span class="meta-item"><strong>Roles:</strong> Volunteer</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="subtasks-container">
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">4.</span>
+                        <span class="subtask-label">Navigation Path:</span>
+                        <div class="subtask-text">Volunteer Portal → My Polling Booth tab (<code>volunteer-booth</code>).</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">6.</span>
+                        <span class="subtask-label">Step-by-Step Workflow:</span>
+                        <div class="subtask-text">
+                            Step 1: Open My Polling Booth tab. <br>
+                            Step 2: Inspect polling station card: Booth Number, Building Name, Designated Room Number, Street Address, and Landmark. <br>
+                            Step 3: Tap "Navigate to Booth" to open turn-by-turn map directions. <br>
+                            Step 4: Review assigned lane list (e.g. Lanes 1 to 5). <br>
+                            Step 5: If physical landmark is incorrect or building is closed for renovation, tap "Report Location Defect" to alert your Manager.
+                        </div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">9.</span>
+                        <span class="subtask-label">Error Handling:</span>
+                        <div class="subtask-text">If map shows "No GPS Fix", ensure phone location services are active.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">13.</span>
+                        <span class="subtask-label">Troubleshooting:</span>
+                        <div class="subtask-text">If navigation route is blocked by construction, call your Sector Lead for alternative approach road.</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">14.</span>
+                        <span class="subtask-label">Completion Checklist:</span>
+                        <div class="inline-checklist">
+                            <span class="chk-pill">✓ Polling station building located</span>
+                            <span class="chk-pill">✓ Walking route confirmed</span>
+                            <span class="chk-pill">✓ Assigned lanes identified</span>
+                        </div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- SECTION F -->
+            <article class="section-card" id="step-6" data-title="Section F — Volunteer GPS & Location Permissions">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(6)" id="chk-6">
+                        <div>
+                            <span class="section-tag">Step 6 • Telemetry &amp; Privacy Safeguards</span>
+                            <h2 class="section-heading">Section F — Volunteer GPS &amp; Location Permissions</h2>
+                            <div class="module-meta">
+                                <span class="meta-item"><strong>Module:</strong> Volunteer GPS Telemetry</span>
+                                <span class="meta-item"><strong>Roles:</strong> Volunteer</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="alert-callout">
+                    <span class="alert-icon">🛡️</span>
+                    <div class="alert-content">
+                        <strong>PRIVACY GUARANTEE</strong>
+                        The app NEVER tracks volunteers when off-duty or after task submission. Tracking is strictly task-bounded and stops immediately upon report submission.
+                    </div>
+                </div>
+
+                <div class="subtasks-container">
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">4.</span>
+                        <span class="subtask-label">Navigation Path:</span>
+                        <div class="subtask-text">Automatic prompt when tapping "Start Task / GPS Check-in" or "Field Activity &amp; Check-in" tab (<code>activity</code>).</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">6.</span>
+                        <span class="subtask-label">Step-by-Step Workflow:</span>
+                        <div class="subtask-text">
+                            Step 1: When tapping "Start Task", browser prompts: "Voterise wants to know your location". <br>
+                            Step 2: Tap "Allow While Using App" (or "Allow this time"). <br>
+                            Step 3: App captures GPS coordinates (lat, long, accuracy radius) and displays green badge: "GPS Check-in Verified". <br>
+                            Step 4: During task execution, app transmits periodic telemetry (every 60s) so your manager knows your location for safety. <br>
+                            Step 5: When you tap "Submit Report", location broadcasting STOPS immediately.
+                        </div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">9.</span>
+                        <span class="subtask-label">Error Handling:</span>
+                        <div class="subtask-text">If location is blocked: Browser displays "Location Access Blocked". Fix: Open Chrome settings → Site Settings → Location → Find Voterise → Allow → Refresh.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">13.</span>
+                        <span class="subtask-label">Troubleshooting:</span>
+                        <div class="subtask-text">If indoors with weak GPS signal, step outside near a window for 10 seconds to acquire satellite fix.</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">14.</span>
+                        <span class="subtask-label">Completion Checklist:</span>
+                        <div class="inline-checklist">
+                            <span class="chk-pill">✓ Location permission granted</span>
+                            <span class="chk-pill">✓ Accuracy under 15m verified</span>
+                            <span class="chk-pill">✓ Check-in logged</span>
+                        </div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- SECTION G -->
+            <article class="section-card" id="step-7" data-title="Section G — Canvassing and Field Updates">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(7)" id="chk-7">
+                        <div>
+                            <span class="section-tag">Step 7 • Surveys &amp; Civic Grievances</span>
+                            <h2 class="section-heading">Section G — Canvassing and Field Updates</h2>
+                            <div class="module-meta">
+                                <span class="meta-item"><strong>Module:</strong> Canvassing &amp; Field Updates</span>
+                                <span class="meta-item"><strong>Roles:</strong> Volunteer</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="subtasks-container">
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">4.</span>
+                        <span class="subtask-label">Navigation Path:</span>
+                        <div class="subtask-text">Volunteer Portal → Surveys &amp; Polling tab (<code>surveys</code>), or Ground Reports tab (<code>reports</code>).</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">6.</span>
+                        <span class="subtask-label">Step-by-Step Workflow:</span>
+                        <div class="subtask-text">
+                            Step 1: Open Surveys &amp; Polling tab. <br>
+                            Step 2: Tap "Start New Household Survey". <br>
+                            Step 3: Ask standardized questions: Top local issues (Water, Roads, Sanitation, Jobs), candidate rating (1-5), voting intention. <br>
+                            Step 4: If resident reports broken civic infrastructure (open drain, potholed road, street light), tap "Log Civic Grievance". <br>
+                            Step 5: Take photo of broken infrastructure, enter lane name, set urgency. <br>
+                            Step 6: Tap "Save &amp; Sync Survey".
+                        </div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">11.</span>
+                        <span class="subtask-label">Privacy &amp; Security:</span>
+                        <div class="subtask-text">Do not ask for secret ballot choices; focus on civic priorities and voter slip delivery.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">13.</span>
+                        <span class="subtask-label">Troubleshooting:</span>
+                        <div class="subtask-text">In areas with no cell signal, app caches responses offline and displays "Cached - Pending Sync" until reconnected.</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">14.</span>
+                        <span class="subtask-label">Completion Checklist:</span>
+                        <div class="inline-checklist">
+                            <span class="chk-pill">✓ Household surveyed respectfully</span>
+                            <span class="chk-pill">✓ Grievances documented with photo</span>
+                            <span class="chk-pill">✓ Records synced</span>
+                        </div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- SECTION H -->
+            <article class="section-card" id="step-8" data-title="Section H — Task Completion and Review Lifecycle">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(8)" id="chk-8">
+                        <div>
+                            <span class="section-tag">Step 8 • 5-Stage Task Lifecycle</span>
+                            <h2 class="section-heading">Section H — Task Completion and Review Lifecycle</h2>
+                            <div class="module-meta">
+                                <span class="meta-item"><strong>Module:</strong> Task Status Progression &amp; Review</span>
+                                <span class="meta-item"><strong>Roles:</strong> Volunteer (Assignee), Campaign Manager (Reviewer)</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="subtasks-container">
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">4.</span>
+                        <span class="subtask-label">Navigation Path:</span>
+                        <div class="subtask-text">Volunteer Portal → My Assigned Tasks (<code>volunteer-tasks</code>) → Task Card Status Badge.</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">6.</span>
+                        <span class="subtask-label">The 5-Stage Task Lifecycle Progression:</span>
+                        <div class="subtask-text">
+                            Stage 1: Assigned (Task created by Manager, waiting volunteer check-in) → <br>
+                            Stage 2: In Progress (Volunteer arrived at location and tapped Start Task; GPS check-in logged) → <br>
+                            Stage 3: Submitted (Volunteer finished fieldwork, attached proof, and tapped Submit for Review) → <br>
+                            Stage 4: Under Review (Campaign Manager is inspecting photo proof and voter slip counts) → <br>
+                            Stage 5: Approved / Completed (Manager verified work; points credited to volunteer leaderboard).
+                        </div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">7.</span>
+                        <span class="subtask-label">Handling Rework Requests:</span>
+                        <div class="subtask-text">If proof is blurry or slips tally is incomplete, manager selects "Request Rework" with explanatory feedback. Status moves to "In Progress - Rework Requested". Read feedback, fix defect, and re-submit.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">9.</span>
+                        <span class="subtask-label">Permissions &amp; Restrictions:</span>
+                        <div class="subtask-text">Volunteers CANNOT directly approve their own tasks; only Campaign Managers and Candidates can approve work.</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">14.</span>
+                        <span class="subtask-label">Completion Checklist:</span>
+                        <div class="inline-checklist">
+                            <span class="chk-pill">✓ Task submitted with proof</span>
+                            <span class="chk-pill">✓ Rework notes addressed if any</span>
+                            <span class="chk-pill">✓ Green "Completed" badge confirmed</span>
+                        </div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- SECTION I -->
+            <article class="section-card" id="step-9" data-title="Section I — Privacy, Security & Responsible Field Operations">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(9)" id="chk-9">
+                        <div>
+                            <span class="section-tag">Step 9 • Code of Conduct &amp; Safety</span>
+                            <h2 class="section-heading">Section I — Privacy, Security &amp; Responsible Field Operations</h2>
+                            <div class="module-meta">
+                                <span class="meta-item"><strong>Module:</strong> Field Security, Privacy &amp; Code of Conduct</span>
+                                <span class="meta-item"><strong>Roles:</strong> Volunteer, Field Canvasser, Booth In-Charge</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="subtasks-container">
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">4.</span>
+                        <span class="subtask-label">Navigation Path:</span>
+                        <div class="subtask-text">Volunteer Portal → My Profile tab (<code>profile</code>) → Review Code of Conduct &amp; Emergency Contacts.</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">6.</span>
+                        <span class="subtask-label">Core Security &amp; Privacy Protocols:</span>
+                        <div class="subtask-text">
+                            • <strong>Protocol 1 (Credential Security):</strong> Never share your login password, OTP tokens, or session link with anyone. Log out when using shared devices.<br>
+                            • <strong>Protocol 2 (Voter Privacy):</strong> Voter lists, phone numbers, and addresses must be protected at all times. Never photograph ID cards, export data, or share voter info on WhatsApp groups.<br>
+                            • <strong>Protocol 3 (Statutory Integrity):</strong> Never accept, transport, or distribute cash, liquor, gift coupons, or inducements. This is a severe criminal offense under the Representation of the People Act.<br>
+                            • <strong>Protocol 4 (Official Identification):</strong> Always wear your official laminated campaign volunteer badge while on duty.<br>
+                            • <strong>Protocol 5 (De-escalation):</strong> If rival workers or hostile residents provoke arguments, do not retaliate. Walk away calmly and alert your Sector Lead.<br>
+                            • <strong>Protocol 6 (Reporting Lost Devices):</strong> If you lose your phone or suspect your account is compromised, call the war room helpline immediately to revoke your active session.
+                        </div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">9.</span>
+                        <span class="subtask-label">Validation &amp; Error Handling:</span>
+                        <div class="subtask-text">Security breaches (unauthorized data disclosure, misconduct) result in immediate credential revocation and disciplinary review.</div>
+                    </div>
+                    <div class="subtask-item">
+                        <span class="subtask-num">12.</span>
+                        <span class="subtask-label">Troubleshooting:</span>
+                        <div class="subtask-text">In case of physical threat or emergency, dial national emergency helpline (112) immediately, then call your Campaign Manager.</div>
+                    </div>
+                    <div class="subtask-item full-width">
+                        <span class="subtask-num">14.</span>
+                        <span class="subtask-label">Completion Checklist:</span>
+                        <div class="inline-checklist">
+                            <span class="chk-pill">✓ Volunteer badge worn</span>
+                            <span class="chk-pill">✓ Password private</span>
+                            <span class="chk-pill">✓ Voter privacy respected</span>
+                            <span class="chk-pill">✓ Emergency numbers saved</span>
+                        </div>
+                    </div>
+                </div>
+            </article>
+
+        </main>
+    </div>
+
+    <!-- Footer -->
+    <footer class="app-footer">
+        <p>AI Election Campaign OS • Authoritative Operational User Manual System</p>
+        <p style="font-size: 0.75rem; margin-top: 4px;">Role Scope: VOLUNTEER | Category: Volunteer Field Missions</p>
+    </footer>
+
+    <script>
+        // Total sections count
+        const TOTAL_STEPS = 9;
+        let completedSteps = new Set();
+        let currentViewMode = 'detailed';
+
+        // Initialize application
+        document.addEventListener('DOMContentLoaded', () => {
+            buildSidebarNav();
+            updateProgress();
+            
+            // Setup Search listener
+            document.getElementById('searchInput').addEventListener('input', handleSearch);
+        });
+
+        // Build sidebar navigation dynamically
+        function buildSidebarNav() {
+            const navContainer = document.getElementById('sidebarNav');
+            navContainer.innerHTML = '';
+
+            for (let i = 1; i <= TOTAL_STEPS; i++) {
+                const card = document.getElementById(`step-${i}`);
+                const title = card.getAttribute('data-title');
+                
+                const li = document.createElement('li');
+                li.innerHTML = `
+                    <a href="#step-${i}" class="sidebar-link" id="side-link-${i}">
+                        <span>Step ${i}</span>
+                        <span class="sidebar-badge">Pending</span>
+                    </a>
+                `;
+                navContainer.appendChild(li);
+            }
+        }
+
+        // Toggle step completion state
+        function toggleStep(stepNum) {
+            const checkbox = document.getElementById(`chk-${stepNum}`);
+            const card = document.getElementById(`step-${stepNum}`);
+            const sideLink = document.getElementById(`side-link-${stepNum}`);
+
+            if (checkbox.checked) {
+                completedSteps.add(stepNum);
+                card.classList.add('completed-card');
+                if (sideLink) {
+                    sideLink.classList.add('completed');
+                    sideLink.querySelector('.sidebar-badge').textContent = 'Done ✓';
+                    sideLink.querySelector('.sidebar-badge').style.background = 'var(--emerald-light)';
+                    sideLink.querySelector('.sidebar-badge').style.color = 'var(--emerald-accent)';
+                }
+            } else {
+                completedSteps.delete(stepNum);
+                card.classList.remove('completed-card');
+                if (sideLink) {
+                    sideLink.classList.remove('completed');
+                    sideLink.querySelector('.sidebar-badge').textContent = 'Pending';
+                    sideLink.querySelector('.sidebar-badge').style.background = 'var(--bg-main)';
+                    sideLink.querySelector('.sidebar-badge').style.color = 'var(--text-muted)';
+                }
+            }
+
+            updateProgress();
+        }
+
+        // Update radial progress ring & text counters
+        function updateProgress() {
+            const count = completedSteps.size;
+            const percent = Math.round((count / TOTAL_STEPS) * 100);
+
+            // Update DOM text
+            document.getElementById('progressCount').textContent = `${count} / ${TOTAL_STEPS}`;
+            document.getElementById('progressPercent').textContent = `${percent}%`;
+
+            // SVG Circumference for r=27 is ~169.64
+            const circumference = 169.64;
+            const offset = circumference - (percent / 100) * circumference;
+            document.getElementById('progressRing').style.strokeDashoffset = offset;
+        }
+
+        // Real-time keyword filter search
+        function handleSearch(e) {
+            const query = e.target.value.toLowerCase().trim();
+            
+            for (let i = 1; i <= TOTAL_STEPS; i++) {
+                const card = document.getElementById(`step-${i}`);
+                const sideLink = document.getElementById(`side-link-${i}`);
+                const cardText = card.innerText.toLowerCase();
+
+                if (cardText.includes(query)) {
+                    card.style.display = 'block';
+                    if (sideLink) sideLink.parentElement.style.display = 'block';
+                } else {
+                    card.style.display = 'none';
+                    if (sideLink) sideLink.parentElement.style.display = 'none';
+                }
+            }
+        }
+
+        // Toggle View Mode (Detailed vs Compact)
+        function setViewMode(mode) {
+            currentViewMode = mode;
+            const mainContainer = document.getElementById('mainContainer');
+            const btnDetailed = document.getElementById('btnDetailedView');
+            const btnCompact = document.getElementById('btnCompactView');
+
+            if (mode === 'compact') {
+                mainContainer.classList.add('compact-view');
+                btnCompact.classList.add('btn-active');
+                btnDetailed.classList.remove('btn-active');
+            } else {
+                mainContainer.classList.remove('compact-view');
+                btnDetailed.classList.add('btn-active');
+                btnCompact.classList.remove('btn-active');
+            }
+        }
+    </script>
+</body>
+</html>

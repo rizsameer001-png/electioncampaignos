@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light">
+<title>VOTERISE | Complete Master User Manual</title>
+<style>
+:root{
+  --ink:#172033;--muted:#64748b;--line:#e5eaf1;--paper:#fff;--canvas:#f4f7fb;
+  --navy:#14233b;--navy2:#203a5e;--saffron:#e99a32;--blue:#2563eb;
+  --green:#16845b;--amber:#b7791f;--red:#c2413b;--purple:#7653b5;
+  --shadow:0 12px 36px rgba(22,38,62,.08);--radius:16px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--canvas);color:var(--ink);font:15px/1.7 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+a{color:#2459a6;text-decoration:none}
+a:hover{text-decoration:underline}
+.page{max-width:1180px;margin:0 auto;padding:34px 28px 70px}
+.cover{position:relative;overflow:hidden;background:linear-gradient(120deg,var(--navy),var(--navy2));color:white;border-radius:24px;padding:64px 58px;box-shadow:var(--shadow)}
+.cover:after{content:"";position:absolute;width:360px;height:360px;border:1px solid rgba(255,255,255,.12);border-radius:50%;right:-90px;top:-120px;box-shadow:0 0 0 35px rgba(255,255,255,.035),0 0 0 75px rgba(255,255,255,.025)}
+.brand{display:flex;align-items:center;gap:12px;font-weight:800;letter-spacing:.14em;font-size:14px}
+.brand-mark{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;background:var(--saffron);color:#172033;font-size:20px;font-weight:900}
+.eyebrow{margin:34px 0 8px;color:#f4bd71;text-transform:uppercase;letter-spacing:.16em;font-size:12px;font-weight:800}
+h1{font-size:clamp(34px,5vw,56px);line-height:1.08;max-width:760px;margin:0 0 18px;letter-spacing:-.04em}
+.cover p{max-width:760px;color:#d9e3f1;font-size:17px}
+.cover-meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:30px}
+.cover-meta span{border:1px solid rgba(255,255,255,.2);border-radius:999px;padding:7px 13px;color:#e7edf6;font-size:12px}
+.notice{margin:24px 0;padding:17px 20px;background:#fff8ed;border:1px solid #f3dfbf;border-left:4px solid var(--saffron);border-radius:12px;color:#694b20}
+.layout{display:grid;grid-template-columns:270px minmax(0,1fr);gap:26px;align-items:start;margin-top:28px}
+.toc{position:sticky;top:18px;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:22px;box-shadow:var(--shadow);max-height:calc(100vh - 36px);overflow:auto}
+.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.12em;margin:0 0 14px;color:var(--muted)}
+.toc ol{padding-left:20px;margin:0}.toc li{padding:4px 0;font-size:12px;line-height:1.45;color:var(--muted)}
+.content{min-width:0}
+.section{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:34px 38px;margin-bottom:22px;box-shadow:var(--shadow);scroll-margin-top:20px}
+.chapter-kicker{font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:var(--saffron);font-weight:800;margin:0 0 7px}
+h2{font-size:25px;line-height:1.25;letter-spacing:-.025em;margin:0 0 18px;color:var(--navy)}
+h3{font-size:18px;margin:25px 0 9px;color:var(--navy)}
+h4{font-size:15px;margin:18px 0 7px}
+p{margin:8px 0 14px}ul,ol{padding-left:22px}li{margin:5px 0}
+.lead{font-size:16px;color:#475569}
+.rule{height:1px;background:var(--line);margin:25px 0}
+.grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.info-card{border:1px solid var(--line);border-radius:12px;padding:17px;background:#fbfcfe}
+.info-card strong{display:block;color:var(--navy);margin-bottom:5px}
+.tag{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:800;margin:2px 4px 2px 0}
+.tag-a{background:#e7f6ee;color:#126b47}.tag-b{background:#fff4df;color:#8a5a0a}
+.tag-c{background:#fdeceb;color:#a3332d}.tag-d{background:#edf0f5;color:#475569}
+.tag-nv{background:#eee9fb;color:#6545a5}
+table{width:100%;border-collapse:collapse;margin:15px 0;font-size:13px}
+th,td{border:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}
+th{background:#f3f6fa;color:var(--navy);font-weight:750}
+tr:nth-child(even) td{background:#fcfdff}
+.workflow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0}
+.step{position:relative;border:1px solid var(--line);border-radius:12px;padding:14px;background:#fbfcfe}
+.step b{display:block;color:var(--navy);font-size:13px}.step small{display:block;color:var(--muted);margin-top:5px}
+.step-no{display:grid;place-items:center;width:25px;height:25px;border-radius:8px;background:#fff0dc;color:#9b5b0c;font-weight:800;font-size:12px;margin-bottom:9px}
+.image-slot{margin:20px 0 24px;border:2px dashed #aab8ca;border-radius:15px;background:linear-gradient(135deg,#f8fafc,#eef3f8);min-height:300px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:25px;color:#53657c}
+.image-slot .symbol{font-size:34px;color:#8b9bb0;margin-bottom:8px}
+.image-slot strong{font-size:16px;color:#33445c}
+.image-slot span{font-size:12px;margin-top:5px;max-width:520px}
+.image-slot .dimensions{margin-top:12px;border:1px solid #d6deea;border-radius:999px;padding:4px 10px;font-size:11px;background:white}
+.image-slot img{max-width:100%;height:auto;border-radius:9px}
+.image-caption{font-size:12px;color:var(--muted);text-align:center;margin-top:-14px;margin-bottom:18px}
+.callout{border-radius:12px;padding:15px 18px;margin:16px 0;border:1px solid}
+.callout.tip{background:#eff6ff;border-color:#cfe0fb;color:#234a7d}
+.callout.warn{background:#fff8ed;border-color:#f0dfbd;color:#77521b}
+.callout.good{background:#effaf4;border-color:#ccebd9;color:#176344}
+.field-list{display:grid;grid-template-columns:180px 1fr;gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:14px 0}
+.field-list div{padding:10px 13px;border-bottom:1px solid var(--line)}
+.field-list div:nth-child(odd){background:#f7f9fc;font-weight:700;color:var(--navy)}
+.field-list div:nth-last-child(-n+2){border-bottom:0}
+.role-card{border:1px solid var(--line);border-radius:13px;padding:18px;margin:14px 0;break-inside:avoid}
+.role-card h4{margin:0 0 8px}
+.role-meta{font-size:12px;color:var(--muted);margin-bottom:8px}
+.checklist li{list-style:"□  ";padding-left:5px}
+.footer{padding:25px 5px;text-align:center;color:#7b8798;font-size:12px}
+.footer strong{color:#42516a}
+@media(max-width:850px){.layout{grid-template-columns:1fr}.toc{position:relative;top:auto;max-height:none}.workflow{grid-template-columns:repeat(2,minmax(0,1fr))}.section{padding:26px 22px}.cover{padding:42px 30px}}
+@media(max-width:520px){.page{padding:14px 12px 40px}.cover{padding:34px 22px;border-radius:17px}.section{padding:22px 17px}.grid-2,.workflow{grid-template-columns:1fr}.field-list{grid-template-columns:1fr}.field-list div:nth-child(odd){padding-bottom:4px}.field-list div:nth-child(even){padding-top:4px}.field-list div:nth-last-child(-n+2){border-bottom:1px solid var(--line)}}
+@media print{
+  @page{size:A4;margin:16mm}
+  body{background:white;font-size:11pt}.page{max-width:none;padding:0}.cover{border-radius:0;box-shadow:none;min-height:250mm;display:flex;flex-direction:column;justify-content:center;break-after:page}
+  .layout{display:block;margin:0}.toc{position:static;max-height:none;box-shadow:none;break-after:page}.toc li{font-size:10pt}
+  .section{box-shadow:none;border:0;border-radius:0;padding:8mm 0;margin:0;break-inside:auto;border-bottom:1px solid #ddd}
+  .image-slot{min-height:75mm;break-inside:avoid}.role-card,.info-card,.step,table{break-inside:avoid}
+  a{color:inherit;text-decoration:none}.footer{break-before:page}
+  .no-print{display:none!important}
+}
+</style>
+</head>
+<body>
+<div class="page">
+<header class="cover">
+  <div class="brand"><span class="brand-mark">V</span><span>VOTERISE</span></div>
+  <div class="eyebrow">AI Election Campaign Operating System</div>
+  <h1>Complete Master User Manual</h1>
+  <p>Practical, step-by-step operating guidance for campaign leadership, managers, coordinators, booth teams and field volunteers.</p>
+  <div class="cover-meta">
+    <span>Documentation & Evidence Edition</span><span>20 Chapters</span><span>24 Workforce Designations</span><span>Role-wise Training</span>
+  </div>
+</header>
+
+<div class="notice"><strong>Documentation integrity:</strong> This manual describes the workflows and verification classifications supplied for this edition. A visible screen or described workflow is not, by itself, proof of end-to-end operation. Confirm current deployment behavior before relying on any feature. This document does not authorize application, API, permission, configuration or database changes.</div>
+
+<div class="layout">
+<nav class="toc" aria-label="Table of contents">
+<h2>Contents</h2>
+<ol>
+<li><a href="#ch1">Introduction & Feature Verification</a></li><li><a href="#ch2">Quick Start & Navigation</a></li>
+<li><a href="#ch3">Electoral & Organizational Geography</a></li><li><a href="#ch4">Roles, Tiers & Scopes</a></li>
+<li><a href="#ch5">Training Scenario & Sample Data</a></li><li><a href="#ch6">24 Workforce Designations</a></li>
+<li><a href="#ch7">Login & Onboarding</a></li><li><a href="#ch8">Campaign Team Management</a></li>
+<li><a href="#ch9">Reporting Hierarchy</a></li><li><a href="#ch10">Task Journey & Handoffs</a></li>
+<li><a href="#ch11">Volunteer Operations</a></li><li><a href="#ch12">Review & Approval Lifecycle</a></li>
+<li><a href="#ch13">Performance & Reports</a></li><li><a href="#ch14">8-Stage Campaign Lifecycle</a></li>
+<li><a href="#ch15">Permissions, Privacy & Source of Truth</a></li><li><a href="#ch16">Troubleshooting</a></li>
+<li><a href="#ch17">12 Practical Exercises</a></li><li><a href="#ch18">Operational Checklists</a></li>
+<li><a href="#ch19">Glossary</a></li><li><a href="#ch20">Final Reconciliation</a></li>
+</ol>
+</nav>
+
+<main class="content">
+<section class="section" id="ch1">
+<div class="chapter-kicker">Chapter 01</div><h2>Introduction, Purpose & Feature Verification Register</h2>
+<p class="lead">Welcome to <strong>Voterise</strong>, the AI Election Campaign Operating System. This guide explains how campaign teams should navigate the system, organize a workforce, assign work, submit field reports and review outcomes.</p>
+<h3>Feature verification classification</h3>
+<table><thead><tr><th>Class</th><th>Meaning</th><th>How to use this manual</th></tr></thead><tbody>
+<tr><td><span class="tag tag-a">A — Verified</span></td><td>Successful functional test completed and evidence recorded.</td><td>Use the documented steps, while confirming the current deployment.</td></tr>
+<tr><td><span class="tag tag-b">B — Partial</span></td><td>Visible or partly implemented; complete end-to-end test is pending.</td><td>Follow cautiously; record any missing step or unexpected result.</td></tr>
+<tr><td><span class="tag tag-c">C — Unavailable</span></td><td>Confirmed unavailable or not implemented.</td><td>Do not represent this capability as operational.</td></tr>
+<tr><td><span class="tag tag-d">D — External</span></td><td>Organizational procedure outside Voterise.</td><td>Complete through the approved external process.</td></tr>
+<tr><td><span class="tag tag-nv">NV — Not verified</span></td><td>Insufficient evidence to confirm behavior.</td><td>Mark as pending verification; do not infer success.</td></tr>
+</tbody></table>
+<div class="callout tip"><strong>Evidence rule:</strong> Keep screenshots, test date, account role, test record reference and observed result together. Never upgrade a feature's classification without evidence.</div>
+</section>
+
+<section class="section" id="ch2">
+<div class="chapter-kicker">Chapter 02</div><h2>Quick-Start Guide for First-Time Users & Navigation</h2>
+<ol><li>Open the official Voterise deployment URL provided by your organization. <span class="tag tag-a">A</span></li><li>Select <strong>Login</strong> and enter your individually assigned credentials. <span class="tag tag-a">A</span></li><li>Check the displayed name, role, party and constituency before proceeding. <span class="tag tag-a">A</span></li><li>Open <strong>My Tasks</strong> to review work assigned to your account. <span class="tag tag-a">A</span></li><li>Use only modules available to your account and assigned scope.</li></ol>
+<div class="callout warn"><strong>Credential safety:</strong> This manual does not contain working login credentials. Do not share passwords or OTPs. Use only organization-issued accounts.</div>
+</section>
+
+<section class="section" id="ch3">
+<div class="chapter-kicker">Chapter 03</div><h2>Universal Electoral Geography vs. Organizational Hierarchy</h2>
+<div class="grid-2">
+<div class="info-card"><strong>Official electoral geography</strong>India → State → District → PC → AC → Ward → Booth → Voter Roll<br><span class="tag tag-a">A — supplied classification</span><p>Use the Universal Electoral Data Hub as the authoritative source for electoral geography.</p></div>
+<div class="info-card"><strong>Internal organizational structure</strong>Zone → Mandal → Sector → Area<br><span class="tag tag-b">B — supplied classification</span><p>These are party/campaign coordination units. They must not be confused with official electoral boundaries.</p></div>
+</div>
+<div class="callout tip">When selecting a person's electoral scope, verify the complete official path and the displayed constituency identifier. Do not substitute a similarly named ward, booth or constituency.</div>
+</section>
+
+<section class="section" id="ch4">
+<div class="chapter-kicker">Chapter 04</div><h2>System Roles, Tiers, Designations & Scopes Explained</h2>
+<table><thead><tr><th>Term</th><th>Plain-language meaning</th></tr></thead><tbody>
+<tr><td>System Role</td><td>Technical permission profile, such as candidate, campaign_manager, coordinator, booth_incharge or volunteer.</td></tr>
+<tr><td>Tier</td><td>Operational command level within the campaign structure.</td></tr>
+<tr><td>Designation</td><td>The person's job title or responsibility.</td></tr>
+<tr><td>Scope</td><td>The geographical or operational boundary assigned to the person.</td></tr>
+<tr><td>Reporting Authority</td><td>The person who receives the user's updates and reviews submitted work.</td></tr>
+</tbody></table>
+<div class="callout warn"><strong>Important:</strong> A designation does not automatically grant permissions. Actual access is determined by the deployed role and permission rules.</div>
+</section>
+
+<section class="section" id="ch5">
+<div class="chapter-kicker">Chapter 05</div><h2>Complete Training Scenario & Fictional Training Data</h2>
+<p>Use the following masked labels only to understand the workflow. They are not real identities, email addresses or login credentials.</p>
+<table><thead><tr><th>Training participant</th><th>Safe training reference</th></tr></thead><tbody>
+<tr><td>Candidate</td><td>[Masked Candidate Account] — Training Candidate A</td></tr><tr><td>Campaign Manager</td><td>[Masked Manager Account] — Manager Priya</td></tr><tr><td>Coordinator</td><td>[Masked Coordinator Account] — Coordinator Rakesh</td></tr><tr><td>Booth Pramukh</td><td>[Masked Booth Incharge Account] — Booth Pramukh Suresh</td></tr><tr><td>Field Volunteer</td><td>[Masked Volunteer Account] — Volunteer Rahul</td></tr><tr><td>Training constituency</td><td>Lucknow Central AC-101 / AC-UP-174</td></tr></tbody></table>
+<div class="callout tip">Training records must be clearly separated from production campaign records. Never create fake operational voters, EPIC numbers, credentials or field results.</div>
+</section>
+
+<section class="section" id="ch6">
+<div class="chapter-kicker">Chapter 06</div><h2>Complete Workforce Tiers & 24 Designations</h2>
+<p>The following is a designation-level training reference. The actual role, permissions, available modules and scope must always be checked against the live account configuration.</p>
+<h3>Tier 1 — Executive Command</h3>
+<div class="role-card"><h4>1. Campaign Manager</h4><div class="role-meta">System role: campaign_manager · Scope example: assigned AC · Reports to: Candidate</div><p><strong>Purpose:</strong> Coordinate assigned campaign operations, maintain the team and delegate mandates. Review task progress and incomplete reports within authorized scope.</p><p><strong>Typical workflow:</strong> Review candidate mandate → create or assign team tasks → monitor progress → review submissions → approve or return with clear remarks.</p><p><strong>Boundary:</strong> No cross-candidate access or unauthorized changes to candidate identity, party or constituency.</p></div>
+<div class="role-card"><h4>2. Central Campaign Incharge</h4><div class="role-meta">System role example: campaign_manager · Scope: PC / multiple ACs · Reports to: Candidate / Party HQ</div><p><strong>Purpose:</strong> Coordinate central strategy and regional operational reporting. Respect local assignment authority and the configured scope.</p></div>
+<div class="role-card"><h4>3. Ground Operations Manager</h4><div class="role-meta">System role example: campaign_manager · Scope: AC / Zone · Reports to: Campaign Manager</div><p><strong>Purpose:</strong> Coordinate logistics, transport, events and field execution. Record operational updates and escalate blockers.</p></div>
+<div class="role-card"><h4>4. Senior Campaign Strategist</h4><div class="role-meta">System role example: campaign_manager · Scope: PC / AC · Reports to: Candidate</div><p><strong>Purpose:</strong> Review survey aggregates, prepare analysis and brief campaign leadership. Avoid unsupported conclusions from small samples.</p></div>
+<h3>Tier 2 — Coordination & Governance</h3>
+<div class="role-card"><h4>5. Constituency Coordinator</h4><p>Coordinates assembly-wide activities, receives mandates from the Campaign Manager and tracks zone-level progress. System role example: coordinator.</p></div>
+<div class="role-card"><h4>6. Zone Coordinator</h4><p>Coordinates assigned wards or internal units, tracks roster and attendance, and reports to the Constituency Coordinator. System role example: coordinator.</p></div>
+<div class="role-card"><h4>7. Area Coordinator</h4><p>Oversees an assigned local area or housing block and reports route or coverage updates to the Zone Coordinator. System role example: coordinator.</p></div>
+<div class="role-card"><h4>8. Ward Coordinator</h4><p>Coordinates ward-level operations and booth alignment within authorized scope. System role example: coordinator.</p></div>
+<div class="role-card"><h4>9. Mandal Coordinator / Mandal Karyakarta</h4><p>Coordinates rural or semi-urban organizational units, meeting updates and assigned mandates. System role example: coordinator.</p></div>
+<div class="role-card"><h4>10. Sector Coordinator / Sector Karyakarta</h4><p>Coordinates a defined cluster of booths or local units and reports checklist completion. System role example: coordinator.</p></div>
+<h3>Tier 3 — Booth Command & Specialized Wings</h3>
+<div class="role-card"><h4>11. Booth Pramukh / Captain</h4><p>Coordinates operations at an assigned polling booth, maintains authorized committee information and reports readiness. System role example: booth_incharge.</p></div>
+<div class="role-card"><h4>12. Youth Mobilization Lead / Youth Volunteer</h4><p>Coordinates youth-wing activities and assigned event updates. System role example: coordinator.</p></div>
+<div class="role-card"><h4>13. Women Outreach Coordinator / Women Volunteer</h4><p>Coordinates women’s wing meetings and attendance reporting. System role example: coordinator.</p></div>
+<div class="role-card"><h4>14. Social Media & Digital Outreach Lead / Volunteer</h4><p>Coordinates approved digital content and records engagement metrics. System role example: coordinator.</p></div>
+<div class="role-card"><h4>15. Data & Analytics Volunteer / Poll Analyst</h4><p>Enters and verifies permitted survey aggregates and analytical records. System role example: coordinator.</p></div>
+<div class="role-card"><h4>16. Voter Turnout / Slip Distribution Incharge</h4><p>Coordinates authorized voter-information material logistics and records distribution tallies. System role example: coordinator.</p></div>
+<div class="role-card"><h4>17. Event & Rally Management Coordinator</h4><p>Coordinates event checklists, venue logistics and required approvals. System role example: coordinator.</p></div>
+<h3>Tier 4 — Field & Booth Volunteers</h3>
+<div class="role-card"><h4>18. Panna Pramukh / Karyakarta</h4><p>Works on an assigned voter-list page or approved unit and submits permitted completion updates. System role example: volunteer.</p></div>
+<div class="role-card"><h4>19. Ground Canvasser</h4><p>Records assigned field-route completion and operational observations. System role example: volunteer.</p></div>
+<div class="role-card"><h4>20. Jansampark Karyakarta</h4><p>Supports community meetings and submits meeting summaries. System role example: volunteer.</p></div>
+<div class="role-card"><h4>21. Field Volunteer</h4><p>Completes assigned field or event tasks and submits a report for review. System role example: volunteer.</p></div>
+<div class="role-card"><h4>22. Booth Volunteer</h4><p>Supports permitted booth-area duties and follows all applicable Election Commission instructions and legal restrictions. System role example: volunteer.</p></div>
+<div class="role-card"><h4>23. Community Outreach Volunteer</h4><p>Records authorized community meeting summaries and escalates requests without making unauthorized commitments. System role example: volunteer.</p></div>
+<div class="role-card"><h4>24. Survey & Tele-calling Incharge / Agent</h4><p>Conducts approved, lawful survey calls, records responses with appropriate consent and protects personal data. System role example: volunteer.</p></div>
+<div class="callout warn">The 24 titles above are operational designations, not proof that 24 separate technical roles or permission profiles exist in the deployed application.</div>
+</section>
+
+<section class="section" id="ch7">
+<div class="chapter-kicker">Chapter 07</div><h2>Role-Wise Login, Onboarding & Navigation Guides</h2>
+<ol><li>Obtain an account through the authorized campaign administrator.</li><li>Sign in using the credentials issued specifically to you.</li><li>Verify your name, system role, reporting authority and assigned scope.</li><li>Open only the modules available to your account.</li><li>Ask your reporting authority to resolve incorrect profile or scope details; do not try to bypass access controls.</li></ol>
+</section>
+
+<section class="section" id="ch8">
+<div class="chapter-kicker">Chapter 08</div><h2>Campaign Team Creation & Management Workflow</h2>
+<p><strong>Navigation:</strong> Candidate Dashboard → <strong>My Campaign Team Command Center</strong>. The following is a practical guide to the described Add Team Member workflow. Confirm the exact fields and controls in the live version.</p>
+<div class="workflow">
+<div class="step"><span class="step-no">01</span><b>Open team command center</b><small>Check the correct candidate and campaign.</small></div>
+<div class="step"><span class="step-no">02</span><b>Select Add Team Member</b><small>Open the member creation form.</small></div>
+<div class="step"><span class="step-no">03</span><b>Enter member details</b><small>Use verified identity and contact details.</small></div>
+<div class="step"><span class="step-no">04</span><b>Set role and scope</b><small>Choose authorized designation and geography.</small></div>
+</div>
+<div class="image-slot" role="img" aria-label="Screenshot placeholder for Add Team Member form">
+  <div class="symbol">▧</div><strong>SCREENSHOT PLACEHOLDER 01 — ADD TEAM MEMBER FORM</strong>
+  <span>Insert a genuine Voterise screenshot showing the complete Add Team Member form, role/designation selection, reporting authority and geographical scope selectors.</span>
+  <span class="dimensions">Suggested image: 1600 × 900 px · PNG/JPG · Keep text readable</span>
+</div>
+<p class="image-caption">Figure 8.1 — Add Team Member form. Replace this placeholder with a screenshot from the current application.</p>
+<h3>Before submitting the form</h3>
+<ul><li>Confirm the candidate/campaign context shown on screen.</li><li>Check the member's name and contact details carefully.</li><li>Confirm the system role and operational designation separately.</li><li>Verify the reporting authority.</li><li>Verify electoral scope from the official hierarchy: State → District → PC → AC → Ward → Booth.</li><li>Submit only when the displayed scope is correct; then verify the saved member in the team roster.</li></ul>
+<div class="callout warn">Do not assume a successful button click means the record was persisted. Confirm the member appears in the refreshed roster and that the displayed scope is correct.</div>
+</section>
+
+<section class="section" id="ch9">
+<div class="chapter-kicker">Chapter 09</div><h2>Reporting Hierarchy & Command Structure</h2>
+<p><strong>Navigation:</strong> My Campaign Team → <strong>Reporting Hierarchy</strong>.</p>
+<div class="workflow">
+<div class="step"><span class="step-no">1</span><b>Candidate Apex</b><small>Campaign direction and oversight.</small></div>
+<div class="step"><span class="step-no">2</span><b>Campaign Managers</b><small>Operational delegation and review.</small></div>
+<div class="step"><span class="step-no">3</span><b>Coordinators</b><small>Area, ward, sector and unit coordination.</small></div>
+<div class="step"><span class="step-no">4</span><b>Booth & Field Teams</b><small>Execution and field reporting.</small></div>
+</div>
+<p><span class="tag tag-b">B — partial verification</span> The hierarchy view is described as database-backed, but full multi-user behavior should be verified. Check that each person has the correct supervisor and that no reporting relationship crosses campaign boundaries.</p>
+</section>
+
+<section class="section" id="ch10">
+<div class="chapter-kicker">Chapter 10</div><h2>Complete Task Journey & Handoff Walkthrough</h2>
+<p>Training journey: Candidate creates <strong>TRAIN-CM-001</strong> for Manager Priya. Priya creates <strong>TRAIN-VOL-001</strong> for Volunteer Rahul. Rahul accepts, performs the assigned work and submits a report. The manager reviews the submission.</p>
+<div class="workflow">
+<div class="step"><span class="step-no">01</span><b>Create mandate</b><small>Candidate → Campaign Manager.</small></div>
+<div class="step"><span class="step-no">02</span><b>Delegate task</b><small>Manager → assigned team member.</small></div>
+<div class="step"><span class="step-no">03</span><b>Execute & submit</b><small>Assignee records progress and evidence.</small></div>
+<div class="step"><span class="step-no">04</span><b>Review outcome</b><small>Reviewer approves or returns with remarks.</small></div>
+</div>
+<div class="image-slot" role="img" aria-label="Screenshot placeholder for task assignment">
+  <div class="symbol">▧</div><strong>SCREENSHOT PLACEHOLDER 02 — TEAM TASK ASSIGNMENT</strong>
+  <span>Insert a genuine screenshot showing task title, instructions, assignee/team selection, due date, priority, reporting authority, scope and assignment action (only fields actually present in the app).</span>
+  <span class="dimensions">Suggested image: 1600 × 900 px · PNG/JPG</span>
+</div>
+<p class="image-caption">Figure 10.1 — Task assignment screen. Use an authentic application screenshot; do not create a fake UI image.</p>
+<h3>Task assignment checklist</h3>
+<ul><li>Write a clear task title and outcome expected.</li><li>Describe the work in plain language, including the required evidence or report.</li><li>Select an assignee who is within the permitted reporting and geographical scope.</li><li>Set due date and priority only if those fields are available.</li><li>Review the final assignment summary before submitting.</li><li>After assignment, confirm the task appears in the assignee's task list.</li></ul>
+<div class="callout tip"><strong>Handoff principle:</strong> Each task should have one clearly identified assignee and one clear reporting/review authority. If the system supports multiple assignees, document each person's responsibility explicitly.</div>
+</section>
+
+<section class="section" id="ch11">
+<div class="chapter-kicker">Chapter 11</div><h2>Volunteer Operations & Field Execution</h2>
+<p><strong>Navigation:</strong> Volunteer Dashboard → <strong>My Tasks</strong>.</p>
+<ol><li>Open My Tasks and select the assigned task.</li><li>Read the instructions, due date and assigned scope.</li><li>Accept or acknowledge the task if that control is available.</li><li>Carry out only the authorized activity within the assigned scope.</li><li>Enter an accurate progress update and attach evidence if the application supports it.</li><li>Submit the report and check the resulting status.</li></ol>
+<div class="callout warn">Do not enter sensitive personal information into free-text notes unless the workflow explicitly requires it and the user is authorized. Follow applicable privacy and election rules.</div>
+</section>
+
+<section class="section" id="ch12">
+<div class="chapter-kicker">Chapter 12</div><h2>Review, Return, Correction & Approval Lifecycle</h2>
+<p><strong>Navigation:</strong> Campaign Manager Dashboard → VMS System → Campaign Action & Volunteer Task Management.</p>
+<div class="workflow">
+<div class="step"><span class="step-no">01</span><b>Open submission</b><small>Check task and submitter.</small></div>
+<div class="step"><span class="step-no">02</span><b>Review evidence</b><small>Compare report with instructions.</small></div>
+<div class="step"><span class="step-no">03</span><b>Choose outcome</b><small>Approve or return with remarks.</small></div>
+<div class="step"><span class="step-no">04</span><b>Verify final status</b><small>Confirm saved decision and history.</small></div>
+</div>
+<div class="image-slot" role="img" aria-label="Screenshot placeholder for task approval">
+  <div class="symbol">▧</div><strong>SCREENSHOT PLACEHOLDER 03 — TASK REVIEW & APPROVAL</strong>
+  <span>Insert a genuine screenshot of the reviewer interface showing submitted report/evidence, review remarks and the available Approve / Return for Correction controls.</span>
+  <span class="dimensions">Suggested image: 1600 × 900 px · PNG/JPG</span>
+</div>
+<p class="image-caption">Figure 12.1 — Task review and approval. Show only controls verified in the current application.</p>
+<h3>Reviewer decision guide</h3>
+<table><thead><tr><th>Decision</th><th>When to use</th><th>Next step</th></tr></thead><tbody>
+<tr><td>Approve</td><td>Submission meets the task instructions and evidence requirements.</td><td>Confirm the approved status is saved and visible.</td></tr>
+<tr><td>Return for correction</td><td>Information is incomplete, unclear or does not meet the stated requirement.</td><td>Write specific, actionable remarks and return to the submitter.</td></tr>
+<tr><td>Resubmit</td><td>Assignee has addressed the review remarks.</td><td>Submit the corrected report for another review.</td></tr>
+</tbody></table>
+<div class="callout warn"><strong>Verification status:</strong> The supplied manual classifies the return/correction/approval path as partially verified (B). Do not describe the entire multi-user lifecycle as fully tested until an end-to-end test and saved-state evidence are recorded.</div>
+</section>
+
+<section class="section" id="ch13">
+<div class="chapter-kicker">Chapter 13</div><h2>Performance Tracking, Metrics & Reports</h2>
+<p><strong>Navigation:</strong> Dashboard → Performance & Reports. <span class="tag tag-b">B — partial</span></p>
+<p>Use available reports to understand task status and workforce activity. Interpret counts in their displayed date range and scope. Distinguish assigned, accepted, submitted, returned, approved and overdue tasks where those statuses are supported.</p>
+<table><thead><tr><th>Metric</th><th>Interpretation question</th></tr></thead><tbody><tr><td>Assigned tasks</td><td>How many tasks were created in the selected period and scope?</td></tr><tr><td>Submitted tasks</td><td>How many have an assignee submission?</td></tr><tr><td>Approved tasks</td><td>How many passed review?</td></tr><tr><td>Returned tasks</td><td>How many need correction?</td></tr><tr><td>Pending tasks</td><td>Which tasks still require action, and by whom?</td></tr></tbody></table>
+</section>
+
+<section class="section" id="ch14">
+<div class="chapter-kicker">Chapter 14</div><h2>Complete 8-Stage Campaign Lifecycle</h2>
+<ol><li><strong>Campaign Preparation</strong> — confirm campaign identity, scope and operating plan. <span class="tag tag-a">A</span></li><li><strong>Team Organization</strong> — onboard authorized team members and verify reporting lines. <span class="tag tag-a">A</span></li><li><strong>Task Planning</strong> — define mandates, ownership and expected reports. <span class="tag tag-a">A</span></li><li><strong>Campaign Execution</strong> — perform assigned activities and submit updates. <span class="tag tag-a">A</span></li><li><strong>Review & Correction</strong> — inspect reports and resolve gaps. <span class="tag tag-b">B</span></li><li><strong>Candidate Oversight</strong> — review campaign status and escalations. <span class="tag tag-b">B</span></li><li><strong>Election-Period Operations</strong> — follow applicable election instructions and operational controls. <span class="tag tag-a">A</span></li><li><strong>Campaign Completion & Reconciliation</strong> — manually reconcile outstanding work and records. <span class="tag tag-d">D</span></li></ol>
+</section>
+
+<section class="section" id="ch15">
+<div class="chapter-kicker">Chapter 15</div><h2>Permissions, Data Privacy & Source of Truth</h2>
+<ul><li><strong>Tenant isolation:</strong> The supplied classification reports HTTP 403 enforcement for cross-candidate access. <span class="tag tag-a">A</span></li><li><strong>Persistence:</strong> Operational records are described as residing in Neon/PostgreSQL. <span class="tag tag-a">A</span></li><li><strong>Electoral geography:</strong> Use the Universal Electoral Data Hub as the source of truth for official geography.</li><li><strong>Privacy:</strong> Apply least-privilege access, protect personal data and follow applicable law, including the DPDP Act 2023 where applicable.</li></ul>
+<div class="callout warn">A classification supplied in a previous test report is not a substitute for a current security assessment. Never expose voter personal data in screenshots intended for broad circulation; mask it before publication.</div>
+</section>
+
+<section class="section" id="ch16">
+<div class="chapter-kicker">Chapter 16</div><h2>Comprehensive Beginner Troubleshooting Guide</h2>
+<table><thead><tr><th>Problem</th><th>Safe first checks</th><th>Escalate when</th></tr></thead><tbody>
+<tr><td>Cannot log in</td><td>Check URL, username, password and network; use approved recovery flow.</td><td>Account is locked or authentication returns a server error.</td></tr>
+<tr><td>Wrong candidate / constituency</td><td>Stop before making changes. Check account identity and campaign header.</td><td>Any identity or scope mismatch persists.</td></tr>
+<tr><td>Task not visible</td><td>Check selected account, task status, assigned user and scope.</td><td>Task is assigned correctly but remains absent after refresh.</td></tr>
+<tr><td>Submission error</td><td>Check required fields, attachment size/type and connection.</td><td>Submission fails repeatedly or status is ambiguous.</td></tr>
+<tr><td>Wrong geographical options</td><td>Do not select a similar-looking alternative. Verify the official hierarchy.</td><td>Master data or selector results appear inconsistent.</td></tr>
+</tbody></table>
+<p><strong>Support record:</strong> Capture the time, page/module, user role, non-sensitive record reference, exact error text and screenshot with personal data masked.</p>
+</section>
+
+<section class="section" id="ch17">
+<div class="chapter-kicker">Chapter 17</div><h2>Practical Hands-On Training Exercises</h2>
+<ol><li>Candidate onboarding</li><li>Appointing a Campaign Manager</li><li>Assigning a Coordinator</li><li>Assigning a Booth Pramukh</li><li>Adding a Field Volunteer</li><li>Verifying geographical scope</li><li>Creating and receiving a task</li><li>Submitting a field report</li><li>Returning a report for correction</li><li>Resubmitting corrected work</li><li>Reviewing workforce performance</li><li>Preparing a final campaign summary</li></ol>
+<div class="callout tip">For each exercise, record: training account role, starting state, steps performed, expected result, actual result, evidence reference and final A/B/C/D/NV classification. Use only clearly labelled training records.</div>
+</section>
+
+<section class="section" id="ch18">
+<div class="chapter-kicker">Chapter 18</div><h2>Role-Wise Operational Checklists</h2>
+<h3>Candidate / Campaign Lead</h3><ul class="checklist"><li>Confirm campaign identity and electoral scope.</li><li>Review team membership and reporting structure.</li><li>Issue clear mandates and monitor escalations.</li><li>Review outstanding and returned work.</li></ul>
+<h3>Campaign Manager</h3><ul class="checklist"><li>Review pending tasks and team workload.</li><li>Verify each assignment's owner and scope.</li><li>Review submissions and give specific correction remarks.</li><li>Check saved task status after every decision.</li></ul>
+<h3>Coordinator</h3><ul class="checklist"><li>Review assigned area or unit tasks.</li><li>Track progress and raise blockers early.</li><li>Submit accurate operational reports.</li></ul>
+<h3>Booth Pramukh</h3><ul class="checklist"><li>Check assigned booth scope.</li><li>Coordinate authorized booth team members.</li><li>Submit readiness updates through approved workflows.</li></ul>
+<h3>Volunteer</h3><ul class="checklist"><li>Read task instructions before starting.</li><li>Work only within assigned scope.</li><li>Submit accurate updates and respond to review remarks.</li></ul>
+</section>
+
+<section class="section" id="ch19">
+<div class="chapter-kicker">Chapter 19</div><h2>Glossary of Terms & Technical Definitions</h2>
+<table><thead><tr><th>Term</th><th>Meaning</th></tr></thead><tbody><tr><td>AC</td><td>Assembly Constituency.</td></tr><tr><td>PC</td><td>Parliamentary Constituency.</td></tr><tr><td>VMS</td><td>Volunteer Management System.</td></tr><tr><td>Booth Pramukh</td><td>Person responsible for coordinating an assigned polling booth team.</td></tr><tr><td>Panna Pramukh</td><td>Worker assigned to a defined page/unit of a voter roll, subject to lawful access and use.</td></tr><tr><td>Jansampark</td><td>Community/public outreach activity.</td></tr><tr><td>Scope</td><td>Authorized operational or geographical boundary.</td></tr><tr><td>Handoff</td><td>Transfer of a task or report to the next responsible person.</td></tr></tbody></table>
+</section>
+
+<section class="section" id="ch20">
+<div class="chapter-kicker">Chapter 20</div><h2>Final Campaign Reconciliation & Manual Summary</h2>
+<ol><li>List open, submitted, returned and approved tasks using available system records.</li><li>Identify unassigned work and unresolved review remarks.</li><li>Confirm team roster and reporting relationships within authorized scope.</li><li>Record any discrepancies for the responsible administrator.</li><li>Complete any archival or close-out steps only where an approved process exists.</li><li>Retain a dated reconciliation summary and evidence references.</li></ol>
+<div class="callout good"><strong>Completion standard:</strong> A campaign is operationally reconciled only when outstanding work, review decisions, ownership and unresolved exceptions are accounted for. This manual describes manual reconciliation; it does not claim automated archival.</div>
+</section>
+</main>
+</div>
+<footer class="footer"><strong>VOTERISE — AI Election Campaign OS</strong><br>©2026 www.voterise.in All rights reserved.<br>Documentation template · Replace screenshot placeholders with verified application captures.</footer>
+</div>
+</body>
+</html>

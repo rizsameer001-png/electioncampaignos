@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Task Status Progression, Evidence Submission & Approval Workflow — User Manual</title>
+    <style>
+        :root {
+            --bg-main: #FAF9F6;
+            --surface-card: #FFFFFF;
+            --text-primary: #1E293B;
+            --text-secondary: #475569;
+            --text-muted: #64748B;
+            --emerald-accent: #059669;
+            --emerald-light: #ECFDF5;
+            --emerald-border: #A7F3D0;
+            --amber-accent: #D97706;
+            --amber-light: #FFFBEB;
+            --amber-border: #FDE68A;
+            --violet-accent: #7C3AED;
+            --violet-light: #F5F3FF;
+            --violet-border: #DDD6FE;
+            --border-light: #E2E8F0;
+            --radius-lg: 16px;
+            --radius-md: 10px;
+            --radius-sm: 6px;
+            --shadow-sm: 0 1px 3px rgba(0,0,0,0.05);
+            --font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--bg-main);
+            color: var(--text-primary);
+            font-family: var(--font-family);
+            line-height: 1.6;
+            padding: 24px;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        /* Header Section */
+        .app-header {
+            background: var(--surface-card);
+            border: 1px solid var(--border-light);
+            border-radius: var(--radius-lg);
+            padding: 24px 32px;
+            margin-bottom: 24px;
+            box-shadow: var(--shadow-sm);
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .header-title-area {
+            flex: 1;
+            min-width: 300px;
+        }
+
+        .app-category {
+            display: inline-block;
+            background: var(--emerald-light);
+            color: var(--emerald-accent);
+            border: 1px solid var(--emerald-border);
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 8px;
+        }
+
+        .app-title {
+            font-size: 1.75rem;
+            font-weight: 800;
+            color: var(--text-primary);
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .roles-container {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        .role-label {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            font-weight: 600;
+        }
+
+        .role-badge {
+            background: var(--violet-light);
+            color: var(--violet-accent);
+            border: 1px solid var(--violet-border);
+            padding: 2px 10px;
+            border-radius: 12px;
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
+
+        /* Progress Dashboard Widget */
+        .progress-widget {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            background: var(--bg-main);
+            padding: 12px 20px;
+            border-radius: var(--radius-md);
+            border: 1px solid var(--border-light);
+        }
+
+        .ring-container {
+            position: relative;
+            width: 60px;
+            height: 60px;
+        }
+
+        .ring-svg {
+            width: 100%;
+            height: 100%;
+            transform: rotate(-90deg);
+        }
+
+        .ring-bg {
+            fill: none;
+            stroke: var(--border-light);
+            stroke-width: 6;
+        }
+
+        .ring-progress {
+            fill: none;
+            stroke: var(--emerald-accent);
+            stroke-width: 6;
+            stroke-dasharray: 169.64;
+            stroke-dashoffset: 169.64;
+            transition: stroke-dashoffset 0.4s ease;
+            stroke-linecap: round;
+        }
+
+        .ring-text {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-weight: 700;
+            font-size: 0.9rem;
+            color: var(--text-primary);
+        }
+
+        .progress-info {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .progress-info .count {
+            font-size: 1.25rem;
+            font-weight: 800;
+            color: var(--text-primary);
+        }
+
+        .progress-info .label {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            font-weight: 500;
+        }
+
+        /* Controls Bar */
+        .controls-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            margin-bottom: 24px;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .search-box {
+            position: relative;
+            flex: 1;
+            min-width: 280px;
+        }
+
+        .search-input {
+            width: 100%;
+            padding: 12px 16px 12px 42px;
+            border: 1px solid var(--border-light);
+            border-radius: var(--radius-md);
+            background: var(--surface-card);
+            font-size: 0.95rem;
+            color: var(--text-primary);
+            outline: none;
+            transition: border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        .search-input:focus {
+            border-color: var(--emerald-accent);
+            box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.1);
+        }
+
+        .search-icon {
+            position: absolute;
+            left: 14px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-muted);
+            pointer-events: none;
+        }
+
+        .action-buttons {
+            display: flex;
+            gap: 10px;
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 18px;
+            border-radius: var(--radius-md);
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+            border: 1px solid var(--border-light);
+            background: var(--surface-card);
+            color: var(--text-primary);
+            transition: all 0.2s ease;
+        }
+
+        .btn:hover {
+            background: #F1F5F9;
+        }
+
+        .btn-active {
+            background: var(--emerald-light);
+            color: var(--emerald-accent);
+            border-color: var(--emerald-border);
+        }
+
+        /* Main Layout Grid */
+        .main-layout {
+            display: grid;
+            grid-template-columns: 280px 1fr;
+            gap: 24px;
+        }
+
+        @media (max-width: 992px) {
+            .main-layout {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Sidebar Index */
+        .sidebar {
+            background: var(--surface-card);
+            border: 1px solid var(--border-light);
+            border-radius: var(--radius-lg);
+            padding: 20px;
+            box-shadow: var(--shadow-sm);
+            height: fit-content;
+            position: sticky;
+            top: 24px;
+        }
+
+        .sidebar-title {
+            font-size: 0.9rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            letter-spacing: 0.5px;
+            margin-bottom: 12px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid var(--border-light);
+        }
+
+        .sidebar-nav {
+            list-style: none;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .sidebar-link {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 12px;
+            border-radius: var(--radius-sm);
+            text-decoration: none;
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+            font-weight: 500;
+            transition: all 0.2s ease;
+        }
+
+        .sidebar-link:hover {
+            background: var(--bg-main);
+            color: var(--emerald-accent);
+        }
+
+        .sidebar-link.completed {
+            color: var(--emerald-accent);
+        }
+
+        .sidebar-badge {
+            font-size: 0.75rem;
+            padding: 2px 6px;
+            border-radius: 4px;
+            background: var(--bg-main);
+            color: var(--text-muted);
+        }
+
+        /* Content Area */
+        .content-area {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        /* Card Component */
+        .section-card {
+            background: var(--surface-card);
+            border: 1px solid var(--border-light);
+            border-radius: var(--radius-lg);
+            padding: 24px;
+            box-shadow: var(--shadow-sm);
+            transition: border-color 0.2s ease;
+        }
+
+        .section-card.completed-card {
+            border-left: 4px solid var(--emerald-accent);
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 16px;
+            margin-bottom: 16px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid var(--border-light);
+        }
+
+        .card-title-group {
+            display: flex;
+            align-items: flex-start;
+            gap: 14px;
+        }
+
+        .step-checkbox {
+            appearance: none;
+            width: 22px;
+            height: 22px;
+            border: 2px solid var(--border-light);
+            border-radius: 6px;
+            cursor: pointer;
+            margin-top: 2px;
+            position: relative;
+            outline: none;
+            transition: all 0.2s ease;
+            flex-shrink: 0;
+        }
+
+        .step-checkbox:checked {
+            background-color: var(--emerald-accent);
+            border-color: var(--emerald-accent);
+        }
+
+        .step-checkbox:checked::after {
+            content: '✓';
+            position: absolute;
+            color: white;
+            font-size: 14px;
+            font-weight: bold;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+        }
+
+        .section-tag {
+            font-size: 0.75rem;
+            font-weight: 700;
+            color: var(--emerald-accent);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .section-heading {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin-top: 2px;
+        }
+
+        /* Status Pipeline Box */
+        .status-pipeline {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin: 16px 0;
+        }
+
+        .status-pill {
+            background: var(--bg-main);
+            border: 1px solid var(--border-light);
+            padding: 10px 14px;
+            border-radius: var(--radius-md);
+            font-size: 0.85rem;
+            flex: 1;
+            min-width: 140px;
+        }
+
+        .status-pill strong {
+            display: block;
+            color: var(--emerald-accent);
+            font-size: 0.9rem;
+            margin-bottom: 2px;
+        }
+
+        /* Example Callout Box */
+        .example-callout {
+            background: var(--amber-light);
+            border: 1px solid var(--amber-border);
+            border-radius: var(--radius-md);
+            padding: 14px 18px;
+            margin: 16px 0;
+        }
+
+        .example-header {
+            font-size: 0.75rem;
+            font-weight: 800;
+            color: var(--amber-accent);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 6px;
+        }
+
+        .example-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 8px;
+            font-size: 0.88rem;
+            color: #78350F;
+        }
+
+        /* Workflow Steps */
+        .workflow-steps {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            margin-top: 16px;
+        }
+
+        .wf-step-item {
+            background: var(--bg-main);
+            border: 1px solid var(--border-light);
+            border-radius: var(--radius-md);
+            padding: 12px 16px;
+            font-size: 0.88rem;
+            display: flex;
+            gap: 12px;
+            align-items: flex-start;
+        }
+
+        .wf-num {
+            background: var(--emerald-light);
+            color: var(--emerald-accent);
+            border: 1px solid var(--emerald-border);
+            font-weight: 700;
+            font-size: 0.8rem;
+            padding: 2px 8px;
+            border-radius: 12px;
+            flex-shrink: 0;
+        }
+
+        .wf-content {
+            flex: 1;
+        }
+
+        .wf-title {
+            font-weight: 700;
+            color: var(--text-primary);
+        }
+
+        .wf-desc {
+            color: var(--text-secondary);
+            margin-top: 2px;
+        }
+
+        /* Compact Mode Styling */
+        .compact-view .workflow-steps {
+            gap: 6px;
+        }
+
+        .compact-view .wf-step-item {
+            padding: 6px 12px;
+            align-items: center;
+        }
+
+        .compact-view .wf-desc {
+            margin-top: 0;
+            display: inline;
+        }
+
+        /* Footer */
+        .app-footer {
+            margin-top: 40px;
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 0.85rem;
+            padding: 20px 0;
+            border-top: 1px solid var(--border-light);
+        }
+
+        /* Print Styling */
+        @media print {
+            body {
+                background: white;
+                padding: 0;
+            }
+
+            .sidebar, .controls-bar, .progress-widget {
+                display: none !important;
+            }
+
+            .main-layout {
+                grid-template-columns: 1fr;
+            }
+
+            .section-card {
+                break-inside: avoid;
+                border: 1px solid #ccc;
+                box-shadow: none;
+                margin-bottom: 20px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Header Section -->
+    <header class="app-header">
+        <div class="header-title-area">
+            <span class="app-category">Campaign Administration</span>
+            <h1 class="app-title">
+                📋 Task Status Progression, Evidence Submission &amp; Approval Workflow
+            </h1>
+            <p style="color: var(--text-secondary); font-size: 0.95rem; margin-bottom: 10px;">
+                Complete guide explaining valid task status transitions, evidence submission requirements, and review protocols.[cite: 23]
+            </p>
+            <div class="roles-container">
+                <span class="role-label">Target Roles:</span>
+                <span class="role-badge">candidate</span>
+                <span class="role-badge">campaign_manager</span>
+                <span class="role-badge">volunteer</span>
+                <span class="role-badge">admin</span>
+                <span class="role-badge">super_admin</span>
+            </div>
+        </div>
+
+        <div class="progress-widget">
+            <div class="ring-container">
+                <svg class="ring-svg" viewBox="0 0 60 60">
+                    <circle class="ring-bg" cx="30" cy="30" r="27"></circle>
+                    <circle class="ring-progress" id="progressRing" cx="30" cy="30" r="27"></circle>
+                </svg>
+                <div class="ring-text" id="progressPercent">0%</div>
+            </div>
+            <div class="progress-info">
+                <span class="count" id="progressCount">0 / 2</span>
+                <span class="label">Steps Completed</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Controls Bar -->
+    <div class="controls-bar">
+        <div class="search-box">
+            <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <input type="text" id="searchInput" class="search-input" placeholder="Search workflow steps, status states, or roles (e.g. 'Submitted', 'Rajesh', 'Rework')...">
+        </div>
+        <div class="action-buttons">
+            <button class="btn btn-active" id="btnDetailedView" onclick="setViewMode('detailed')">Detailed View</button>
+            <button class="btn" id="btnCompactView" onclick="setViewMode('compact')">Compact View</button>
+            <button class="btn" onclick="window.print()">🖨️ Print Manual</button>
+        </div>
+    </div>
+
+    <!-- Main Content Layout -->
+    <div class="main-layout" id="mainContainer">
+        
+        <!-- Sidebar Quick Navigation -->
+        <aside class="sidebar">
+            <div class="sidebar-title">Steps Directory</div>
+            <ul class="sidebar-nav" id="sidebarNav">
+                <!-- Dynamically Populated -->
+            </ul>
+        </aside>
+
+        <!-- Content Area -->
+        <main class="content-area" id="contentArea">
+            
+            <!-- STEP 1 -->
+            <article class="section-card" id="step-1" data-title="Step 1: Supported Task Lifecycle Status Sequence">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(1)" id="chk-1">
+                        <div>
+                            <span class="section-tag">Step 1 • Lifecycle States</span>
+                            <h2 class="section-heading">Supported Task Lifecycle Status Sequence</h2>
+                        </div>
+                    </div>
+                </div>
+
+                <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 12px;">
+                    <strong>Action:</strong> Master the 6 supported task lifecycle states. The platform enforces the following valid status progression in PostgreSQL:[cite: 23]
+                </p>
+
+                <div class="status-pipeline">
+                    <div class="status-pill">
+                        <strong>1. Created / Backlog</strong>
+                        Task created by Candidate/Manager; no active field worker assigned yet.[cite: 23]
+                    </div>
+                    <div class="status-pill">
+                        <strong>2. Assigned</strong>
+                        Task assigned to a specific manager/volunteer; awaiting field check-in.[cite: 23]
+                    </div>
+                    <div class="status-pill">
+                        <strong>3. In Progress</strong>
+                        Assignee checked in at task location; active fieldwork underway.[cite: 23]
+                    </div>
+                    <div class="status-pill">
+                        <strong>4. Submitted</strong>
+                        Assignee completed fieldwork and submitted photo/text proof.[cite: 23]
+                    </div>
+                    <div class="status-pill">
+                        <strong>5. Under Review</strong>
+                        Manager or Candidate is inspecting submitted proof in Reports &amp; Review.[cite: 23]
+                    </div>
+                    <div class="status-pill">
+                        <strong>6. Approved / Completed</strong>
+                        Submission approved; task closed and points credited to volunteer.[cite: 23]
+                    </div>
+                </div>
+            </article>
+
+            <!-- STEP 2 -->
+            <article class="section-card" id="step-2" data-title="Step 2: Workflow: Field Report Submission & Review (10 Steps)">
+                <div class="card-header">
+                    <div class="card-title-group">
+                        <input type="checkbox" class="step-checkbox" onchange="toggleStep(2)" id="chk-2">
+                        <div>
+                            <span class="section-tag">Step 2 • 10-Step Operational Workflow</span>
+                            <h2 class="section-heading">Workflow: Field Report Submission &amp; Review (10 Steps)</h2>
+                        </div>
+                    </div>
+                </div>
+
+                <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 12px;">
+                    <strong>Action:</strong> Execute submission, evidence verification, and review decision.[cite: 23] <br>
+                    <strong>Detail:</strong> Workflow Name: Task Evidence Submission &amp; Review | Authorized Roles: Assignee (Submitter), Candidate/Manager (Reviewer).[cite: 23]
+                </p>
+
+                <div class="example-callout">
+                    <div class="example-header">📌 ILLUSTRATIVE EXAMPLE — NOT A LIVE DATABASE RECORD[cite: 23]</div>
+                    <div class="example-grid">
+                        <div><strong>Task:</strong> Ward-Level Field Visit (Ward 14)[cite: 23]</div>
+                        <div><strong>Submitter:</strong> Campaign Manager Rajesh Kumar[cite: 23]</div>
+                        <div><strong>Reviewer:</strong> Candidate Command Principal[cite: 23]</div>
+                        <div><strong>Evidence:</strong> 12 Geotagged photos + 80 voter slip handover log[cite: 23]</div>
+                    </div>
+                </div>
+
+                <div class="workflow-steps">
+                    <div class="wf-step-item">
+                        <span class="wf-num">Step 1</span>
+                        <div class="wf-content">
+                            <span class="wf-title">Who creates task:</span>
+                            <div class="wf-desc">Candidate creates task in Tasks &amp; Assignments with status "Created/Backlog".[cite: 23]</div>
+                        </div>
+                    </div>
+                    <div class="wf-step-item">
+                        <span class="wf-num">Step 2</span>
+                        <div class="wf-content">
+                            <span class="wf-title">Who assigns task:</span>
+                            <div class="wf-desc">Candidate assigns task to Rajesh Kumar; status becomes "Assigned".[cite: 23]</div>
+                        </div>
+                    </div>
+                    <div class="wf-step-item">
+                        <span class="wf-num">Step 3</span>
+                        <div class="wf-content">
+                            <span class="wf-title">Who starts task:</span>
+                            <div class="wf-desc">Rajesh Kumar logs in, opens task, taps "Start Task", status becomes "In Progress".[cite: 23]</div>
+                        </div>
+                    </div>
+                    <div class="wf-step-item">
+                        <span class="wf-num">Step 4</span>
+                        <div class="wf-content">
+                            <span class="wf-title">Who submits details:</span>
+                            <div class="wf-desc">After fieldwork, Rajesh fills completion notes, attaches photo proof, and clicks "Submit Field Report"; status becomes "Submitted".[cite: 23]</div>
+                        </div>
+                    </div>
+                    <div class="wf-step-item">
+                        <span class="wf-num">Step 5</span>
+                        <div class="wf-content">
+                            <span class="wf-title">Who reviews submission:</span>
+                            <div class="wf-desc">Candidate opens Reports &amp; Review tab; status becomes "Under Review".[cite: 23]</div>
+                        </div>
+                    </div>
+                    <div class="wf-step-item">
+                        <span class="wf-num">Step 6</span>
+                        <div class="wf-content">
+                            <span class="wf-title">Evidence inspection:</span>
+                            <div class="wf-desc">Candidate inspects photo proof, voter slip delivery counts, and geotagged timestamps.[cite: 23]</div>
+                        </div>
+                    </div>
+                    <div class="wf-step-item">
+                        <span class="wf-num">Step 7</span>
+                        <div class="wf-content">
+                            <span class="wf-title">Correction protocol:</span>
+                            <div class="wf-desc">If proof is incomplete, Candidate clicks "Request Rework", enters feedback notes, and task status reverts to "In Progress - Rework Requested".[cite: 23]</div>
+                        </div>
+                    </div>
+                    <div class="wf-step-item">
+                        <span class="wf-num">Step 8</span>
+                        <div class="wf-content">
+                            <span class="wf-title">Approval recording:</span>
+                            <div class="wf-desc">If proof is satisfactory, Candidate clicks "Approve &amp; Mark Completed".[cite: 23]</div>
+                        </div>
+                    </div>
+                    <div class="wf-step-item">
+                        <span class="wf-num">Step 9</span>
+                        <div class="wf-content">
+                            <span class="wf-title">Status verification:</span>
+                            <div class="wf-desc">System updates PostgreSQL record to "Approved / Completed" with green checkmark badge.[cite: 23]</div>
+                        </div>
+                    </div>
+                    <div class="wf-step-item">
+                        <span class="wf-num">Step 10</span>
+                        <div class="wf-content">
+                            <span class="wf-title">Audit trail confirmation:</span>
+                            <div class="wf-desc">Both Candidate and Manager confirm completed status in their respective dashboards.[cite: 23]</div>
+                        </div>
+                    </div>
+                </div>
+            </article>
+
+        </main>
+    </div>
+
+    <!-- Footer -->
+    <footer class="app-footer">
+        <p>AI Election Campaign OS • Authoritative Operational User Manual System</p>
+        <p style="font-size: 0.75rem; margin-top: 4px;">Role Scope: CANDIDATE | CAMPAIGN MANAGER | VOLUNTEER | ADMIN | SUPER ADMIN</p>
+    </footer>
+
+    <script>
+        const TOTAL_STEPS = 2;
+        let completedSteps = new Set();
+        let currentViewMode = 'detailed';
+
+        document.addEventListener('DOMContentLoaded', () => {
+            buildSidebarNav();
+            updateProgress();
+            document.getElementById('searchInput').addEventListener('input', handleSearch);
+        });
+
+        function buildSidebarNav() {
+            const navContainer = document.getElementById('sidebarNav');
+            navContainer.innerHTML = '';
+
+            for (let i = 1; i <= TOTAL_STEPS; i++) {
+                const card = document.getElementById(`step-${i}`);
+                const title = card.getAttribute('data-title');
+                
+                const li = document.createElement('li');
+                li.innerHTML = `
+                    <a href="#step-${i}" class="sidebar-link" id="side-link-${i}">
+                        <span>Step ${i}</span>
+                        <span class="sidebar-badge">Pending</span>
+                    </a>
+                `;
+                navContainer.appendChild(li);
+            }
+        }
+
+        function toggleStep(stepNum) {
+            const checkbox = document.getElementById(`chk-${stepNum}`);
+            const card = document.getElementById(`step-${stepNum}`);
+            const sideLink = document.getElementById(`side-link-${stepNum}`);
+
+            if (checkbox.checked) {
+                completedSteps.add(stepNum);
+                card.classList.add('completed-card');
+                if (sideLink) {
+                    sideLink.classList.add('completed');
+                    sideLink.querySelector('.sidebar-badge').textContent = 'Done ✓';
+                    sideLink.querySelector('.sidebar-badge').style.background = 'var(--emerald-light)';
+                    sideLink.querySelector('.sidebar-badge').style.color = 'var(--emerald-accent)';
+                }
+            } else {
+                completedSteps.delete(stepNum);
+                card.classList.remove('completed-card');
+                if (sideLink) {
+                    sideLink.classList.remove('completed');
+                    sideLink.querySelector('.sidebar-badge').textContent = 'Pending';
+                    sideLink.querySelector('.sidebar-badge').style.background = 'var(--bg-main)';
+                    sideLink.querySelector('.sidebar-badge').style.color = 'var(--text-muted)';
+                }
+            }
+
+            updateProgress();
+        }
+
+        function updateProgress() {
+            const count = completedSteps.size;
+            const percent = Math.round((count / TOTAL_STEPS) * 100);
+
+            document.getElementById('progressCount').textContent = `${count} / ${TOTAL_STEPS}`;
+            document.getElementById('progressPercent').textContent = `${percent}%`;
+
+            const circumference = 169.64;
+            const offset = circumference - (percent / 100) * circumference;
+            document.getElementById('progressRing').style.strokeDashoffset = offset;
+        }
+
+        function handleSearch(e) {
+            const query = e.target.value.toLowerCase().trim();
+            
+            for (let i = 1; i <= TOTAL_STEPS; i++) {
+                const card = document.getElementById(`step-${i}`);
+                const sideLink = document.getElementById(`side-link-${i}`);
+                const cardText = card.innerText.toLowerCase();
+
+                if (cardText.includes(query)) {
+                    card.style.display = 'block';
+                    if (sideLink) sideLink.parentElement.style.display = 'block';
+                } else {
+                    card.style.display = 'none';
+                    if (sideLink) sideLink.parentElement.style.display = 'none';
+                }
+            }
+        }
+
+        function setViewMode(mode) {
+            currentViewMode = mode;
+            const mainContainer = document.getElementById('mainContainer');
+            const btnDetailed = document.getElementById('btnDetailedView');
+            const btnCompact = document.getElementById('btnCompactView');
+
+            if (mode === 'compact') {
+                mainContainer.classList.add('compact-view');
+                btnCompact.classList.add('btn-active');
+                btnDetailed.classList.remove('btn-active');
+            } else {
+                mainContainer.classList.remove('compact-view');
+                btnDetailed.classList.add('btn-active');
+                btnCompact.classList.remove('btn-active');
+            }
+        }
+    </script>
+</body>
+</html>

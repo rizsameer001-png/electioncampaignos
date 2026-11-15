@@ -1,0 +1,1450 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voterise — Master Practical Training & Operations Guide</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        slate: {
+                            850: '#0f172a',
+                            900: '#090d16',
+                            950: '#030712',
+                        },
+                        candidate: {
+                            DEFAULT: '#3b82f6',
+                            glow: 'rgba(59, 130, 246, 0.25)',
+                            bg: 'rgba(59, 130, 246, 0.1)'
+                        },
+                        manager: {
+                            DEFAULT: '#8b5cf6',
+                            glow: 'rgba(139, 92, 246, 0.25)',
+                            bg: 'rgba(139, 92, 246, 0.1)'
+                        },
+                        volunteer: {
+                            DEFAULT: '#10b981',
+                            glow: 'rgba(16, 185, 129, 0.25)',
+                            bg: 'rgba(16, 185, 129, 0.1)'
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'Outfit', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace']
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
+    <!-- FontAwesome & Phosphor Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        /* Custom Styling & Glassmorphism Effects */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #090d16;
+            color: #f1f5f9;
+            overflow-x: hidden;
+        }
+
+        .font-heading {
+            font-family: 'Outfit', sans-serif;
+        }
+
+        /* Glassmorphism Cards */
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.75);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .glass-panel-hover:hover {
+            background: rgba(30, 41, 59, 0.85);
+            border-color: rgba(255, 255, 255, 0.18);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+        }
+
+        .glass-card-accent {
+            background: linear-gradient(135deg, rgba(30, 41, 59, 0.6) 0%, rgba(15, 23, 42, 0.8) 100%);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #090d16;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #1e293b;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #3b82f6;
+        }
+
+        /* Highlight classes for roles */
+        .role-highlight-candidate {
+            border-left: 4px solid #3b82f6 !important;
+            background: rgba(59, 130, 246, 0.04);
+        }
+        .role-highlight-manager {
+            border-left: 4px solid #8b5cf6 !important;
+            background: rgba(139, 92, 246, 0.04);
+        }
+        .role-highlight-volunteer {
+            border-left: 4px solid #10b981 !important;
+            background: rgba(16, 185, 129, 0.04);
+        }
+
+        /* Hide elements dynamically when role filtering */
+        .role-filter-active .part-section {
+            opacity: 0.35;
+            transition: opacity 0.3s ease;
+        }
+        .role-filter-active .part-section.matching-role {
+            opacity: 1;
+            box-shadow: 0 0 20px rgba(59, 130, 246, 0.15);
+        }
+
+        /* Dynamic Glow Animations */
+        @keyframes pulse-subtle {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.85; transform: scale(0.99); }
+        }
+        .pulse-active {
+            animation: pulse-subtle 3s infinite ease-in-out;
+        }
+
+        /* Print Media Query */
+        @media print {
+            body {
+                background: white !important;
+                color: black !important;
+            }
+            .no-print, sidebar, header, .interactive-tool {
+                display: none !important;
+            }
+            .print-full-width {
+                width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+            .glass-panel {
+                background: transparent !important;
+                border: 1px solid #ccc !important;
+                color: black !important;
+            }
+            h1, h2, h3, h4 {
+                color: black !important;
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col antialiased selection:bg-blue-500 selection:text-white">
+
+    <!-- Top Sticky Navigation & Header -->
+    <header class="sticky top-0 z-50 glass-panel border-b border-slate-800 backdrop-blur-xl">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+            <!-- Left Branding & Toggle -->
+            <div class="flex items-center gap-3">
+                <button id="toggle-sidebar-mobile" class="lg:hidden p-2 text-slate-400 hover:text-white rounded-lg focus:outline-none">
+                    <i class="fa-solid fa-bars text-xl"></i>
+                </button>
+                <div class="flex items-center gap-2">
+                    <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-cyan-400 flex items-center justify-between p-2 shadow-lg shadow-blue-500/20">
+                        <i class="fa-solid fa-check-double text-white text-lg"></i>
+                    </div>
+                    <div>
+                        <span class="font-heading font-extrabold text-lg tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-white via-slate-200 to-blue-400">VOTERISE</span>
+                        <span class="hidden sm:inline-block text-xs uppercase tracking-widest text-blue-400 font-semibold ml-2 px-2 py-0.5 rounded bg-blue-500/10 border border-blue-500/20">OS Manual</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Central Search Bar -->
+            <div class="flex-1 max-w-md mx-2 relative">
+                <div class="relative">
+                    <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                    <input type="text" id="global-search-input" placeholder="Search procedures, roles, checklists, formulas..." 
+                        class="w-full pl-10 pr-10 py-1.5 text-sm bg-slate-950/70 border border-slate-800 rounded-xl text-slate-200 placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all">
+                    <button id="clear-search" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+                <!-- Search Search Results Dropdown -->
+                <div id="search-results-dropdown" class="hidden absolute left-0 right-0 top-full mt-2 glass-panel border border-slate-800 rounded-xl shadow-2xl overflow-hidden max-h-96 overflow-y-auto z-50">
+                </div>
+            </div>
+
+            <!-- Role Selector & Quick Tools -->
+            <div class="flex items-center gap-2">
+                <!-- Role Filter Switcher -->
+                <div class="hidden md:flex items-center bg-slate-950/80 p-1 rounded-xl border border-slate-800 text-xs font-medium">
+                    <button data-role-filter="all" class="role-btn px-3 py-1.5 rounded-lg text-slate-300 hover:text-white transition-all bg-blue-600 text-white font-semibold shadow-sm">All Roles</button>
+                    <button data-role-filter="candidate" class="role-btn px-3 py-1.5 rounded-lg text-slate-400 hover:text-blue-400 transition-all flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-blue-500"></span> Candidate
+                    </button>
+                    <button data-role-filter="manager" class="role-btn px-3 py-1.5 rounded-lg text-slate-400 hover:text-purple-400 transition-all flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-purple-500"></span> Manager
+                    </button>
+                    <button data-role-filter="volunteer" class="role-btn px-3 py-1.5 rounded-lg text-slate-400 hover:text-emerald-400 transition-all flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-emerald-500"></span> Volunteer
+                    </button>
+                </div>
+
+                <!-- Print Handout Button -->
+                <button onclick="window.print()" title="Print Training Handout" class="p-2 text-slate-400 hover:text-white rounded-xl bg-slate-800/50 hover:bg-slate-800 border border-slate-700/50 transition-all text-sm">
+                    <i class="fa-solid fa-print"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Progress Indicator Bar -->
+        <div class="w-full bg-slate-950 h-1 relative overflow-hidden">
+            <div id="read-progress-bar" class="h-full bg-gradient-to-r from-blue-500 via-indigo-500 to-cyan-400 w-0 transition-all duration-150"></div>
+        </div>
+    </header>
+
+    <!-- Main Container Layout -->
+    <div class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 flex gap-8 relative">
+
+        <!-- Sidebar Navigation (Desktop Collapsible / Mobile Modal) -->
+        <aside id="app-sidebar" class="w-72 shrink-0 hidden lg:block sticky top-20 h-[calc(100vh-6rem)] overflow-y-auto glass-panel rounded-2xl border border-slate-800 p-4 transition-all">
+            <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-800">
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Manual Navigation</span>
+                <span id="nav-count-badge" class="text-xs bg-slate-800 text-blue-400 px-2 py-0.5 rounded-full font-mono">12 Parts</span>
+            </div>
+
+            <!-- Interactive Quick Tools Drawer Button -->
+            <div class="mb-4">
+                <button id="open-interactive-hub" class="w-full py-2 px-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-xl font-semibold text-xs flex items-center justify-center gap-2 shadow-lg shadow-blue-500/20 transition-all">
+                    <i class="fa-solid fa-sliders text-sm"></i>
+                    <span>Interactive Simulators Hub</span>
+                </button>
+            </div>
+
+            <!-- Section Navigation List -->
+            <nav class="space-y-1 text-sm font-medium" id="sidebar-nav">
+                <a href="#part-1" class="sidebar-link flex items-center gap-2.5 px-3 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800/60 transition-all border border-transparent">
+                    <span class="w-6 h-6 rounded-lg bg-blue-500/10 text-blue-400 text-xs font-bold flex items-center justify-center border border-blue-500/20">P1</span>
+                    <span class="truncate">1. Complete System</span>
+                </a>
+                <a href="#part-2" class="sidebar-link flex items-center gap-2.5 px-3 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800/60 transition-all border border-transparent">
+                    <span class="w-6 h-6 rounded-lg bg-blue-500/10 text-blue-400 text-xs font-bold flex items-center justify-center border border-blue-500/20">P2</span>
+                    <span class="truncate">2. Training Environment</span>
+                </a>
+                <a href="#part-3" class="sidebar-link flex items-center gap-2.5 px-3 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800/60 transition-all border border-transparent">
+                    <span class="w-6 h-6 rounded-lg bg-blue-500/10 text-blue-400 text-xs font-bold flex items-center justify-center border border-blue-500/20">P3</span>
+                    <span class="truncate">3. Candidate Training</span>
+                </a>
+                <a href="#part-4" class="sidebar-link flex items-center gap-2.5 px-3 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800/60 transition-all border border-transparent">
+                    <span class="w-6 h-6 rounded-lg bg-purple-500/10 text-purple-400 text-xs font-bold flex items-center justify-center border border-purple-500/20">P4</span>
+                    <span class="truncate">4. Campaign Manager</span>
+                </a>
+                <a href="#part-5" class="sidebar-link flex items-center gap-2.5 px-3 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800/60 transition-all border border-transparent">
+                    <span class="w-6 h-6 rounded-lg bg-emerald-500/10 text-emerald-400 text-xs font-bold flex items-center justify-center border border-emerald-500/20">P5</span>
+                    <span class="truncate">5. Volunteer Training</span>
+                </a>
+                <a href="#part-6" class="sidebar-link flex items-center gap-2.5 px-3 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800/60 transition-all border border-transparent">
+                    <span class="w-6 h-6 rounded-lg bg-purple-500/10 text-purple-400 text-xs font-bold flex items-center justify-center border border-purple-500/20">P6</span>
+                    <span class="truncate">6. Manager Reviews</span>
+                </a>
+                <a href="#part-7" class="sidebar-link flex items-center gap-2.5 px-3 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800/60 transition-all border border-transparent">
+                    <span class="w-6 h-6 rounded-lg bg-blue-500/10 text-blue-400 text-xs font-bold flex items-center justify-center border border-blue-500/20">P7</span>
+                    <span class="truncate">7. Candidate Reviews</span>
+                </a>
+                <a href="#part-8" class="sidebar-link flex items-center gap-2.5 px-3 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800/60 transition-all border border-transparent">
+                    <span class="w-6 h-6 rounded-lg bg-cyan-500/10 text-cyan-400 text-xs font-bold flex items-center justify-center border border-cyan-500/20">P8</span>
+                    <span class="truncate">8. Status & Metrics</span>
+                </a>
+                <a href="#part-9" class="sidebar-link flex items-center gap-2.5 px-3 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800/60 transition-all border border-transparent">
+                    <span class="w-6 h-6 rounded-lg bg-indigo-500/10 text-indigo-400 text-xs font-bold flex items-center justify-center border border-indigo-500/20">P9</span>
+                    <span class="truncate">9. Election Workflow</span>
+                </a>
+                <a href="#part-10" class="sidebar-link flex items-center gap-2.5 px-3 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800/60 transition-all border border-transparent">
+                    <span class="w-6 h-6 rounded-lg bg-amber-500/10 text-amber-400 text-xs font-bold flex items-center justify-center border border-amber-blue-500/20">P10</span>
+                    <span class="truncate">10. Hands-On Exercise</span>
+                </a>
+                <a href="#part-11" class="sidebar-link flex items-center gap-2.5 px-3 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800/60 transition-all border border-transparent">
+                    <span class="w-6 h-6 rounded-lg bg-red-500/10 text-red-400 text-xs font-bold flex items-center justify-center border border-red-500/20">P11</span>
+                    <span class="truncate">11. Final Examination</span>
+                </a>
+                <a href="#part-12" class="sidebar-link flex items-center gap-2.5 px-3 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800/60 transition-all border border-transparent">
+                    <span class="w-6 h-6 rounded-lg bg-emerald-500/10 text-emerald-400 text-xs font-bold flex items-center justify-center border border-emerald-500/20">P12</span>
+                    <span class="truncate">12. Completion Criteria</span>
+                </a>
+            </nav>
+
+            <div class="mt-6 pt-4 border-t border-slate-800 text-xs text-slate-500 flex flex-col gap-2">
+                <div class="flex items-center justify-between">
+                    <span>System Version:</span>
+                    <span class="font-mono text-slate-400">OS-3.4.2</span>
+                </div>
+                <div class="flex items-center justify-between">
+                    <span>Target AC:</span>
+                    <span class="font-mono text-slate-400">AC-101 (Lucknow)</span>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="flex-1 min-w-0 space-y-10 print-full-width">
+
+            <!-- Hero Header Banner -->
+            <section class="glass-panel rounded-3xl p-6 sm:p-8 border border-slate-800 relative overflow-hidden bg-gradient-to-r from-slate-900 via-slate-850 to-slate-900">
+                <div class="absolute -right-16 -top-16 w-64 h-64 bg-blue-600/10 rounded-full blur-3xl pointer-events-none"></div>
+                <div class="absolute -left-16 -bottom-16 w-64 h-64 bg-purple-600/10 rounded-full blur-3xl pointer-events-none"></div>
+                
+                <div class="relative z-10 space-y-4">
+                    <div class="flex flex-wrap items-center gap-3 text-xs font-medium">
+                        <span class="px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 font-mono">APPLICATION: VOTERISE OS</span>
+                        <span class="px-3 py-1 rounded-full bg-purple-500/10 border border-purple-500/20 text-purple-400">Practical Screen-by-Screen Ops</span>
+                        <span class="px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">Interactive Interactive Edition</span>
+                    </div>
+
+                    <h1 class="font-heading text-3xl sm:text-4xl lg:text-5xl font-extrabold text-white tracking-tight leading-tight">
+                        VOTERISE — Master Practical Training & Operations Guide
+                    </h1>
+
+                    <p class="text-slate-300 text-base sm:text-lg max-w-3xl leading-relaxed">
+                        Complete Election Campaign Workflow: Screen-by-screen, click-by-click instructions to operate Voterise from first login through campaign execution, task assignment, field reporting, performance evaluation, and final election reconciliation.
+                    </p>
+
+                    <!-- Interactive Quick Action Buttons -->
+                    <div class="flex flex-wrap items-center gap-3 pt-2">
+                        <a href="#simulator-section" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition-all shadow-lg shadow-blue-600/25 flex items-center gap-2">
+                            <i class="fa-solid fa-play"></i> Launch Workflow Simulator
+                        </a>
+                        <a href="#calculator-section" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm transition-all border border-slate-700 flex items-center gap-2">
+                            <i class="fa-solid fa-calculator"></i> Performance Calculator
+                        </a>
+                        <a href="#part-11" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm transition-all border border-slate-700 flex items-center gap-2">
+                            <i class="fa-solid fa-clipboard-check"></i> Examination Checklist
+                        </a>
+                    </div>
+                </div>
+            </section>
+
+            <!-- INTERACTIVE TOOLS CONTAINER (SIMULATION & CALCULATORS) -->
+            <section id="interactive-tools-hub" class="space-y-8">
+                
+                <!-- 1. Workflow & Task Lifecycle Simulator -->
+                <div id="simulator-section" class="glass-panel rounded-2xl p-6 border border-slate-800 relative">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800 mb-6">
+                        <div>
+                            <span class="text-xs uppercase tracking-wider font-bold text-blue-400">Interactive Feature #1</span>
+                            <h2 class="font-heading text-2xl font-bold text-white flex items-center gap-2">
+                                <i class="fa-solid fa-diagram-project text-blue-500"></i> Interactive Campaign Workflow & Task Lifecycle Simulator
+                            </h2>
+                        </div>
+                        <span class="text-xs text-slate-400 bg-slate-950 px-3 py-1 rounded-full border border-slate-800">Live Interactive Sandbox</span>
+                    </div>
+
+                    <!-- Visual Chain Flow Diagram -->
+                    <div class="mb-8">
+                        <h3 class="text-sm font-semibold text-slate-300 mb-3">1. The Complete Working Chain</h3>
+                        <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2 text-center text-xs">
+                            <div class="p-3 glass-panel rounded-xl border-blue-500/30 bg-blue-500/5 flex flex-col items-center justify-center gap-1">
+                                <span class="w-6 h-6 rounded-full bg-blue-500 text-white font-bold flex items-center justify-center">1</span>
+                                <span class="font-semibold text-blue-300">Candidate Login</span>
+                                <span class="text-[10px] text-slate-400">Verifies AC-101</span>
+                            </div>
+                            <div class="p-3 glass-panel rounded-xl border-purple-500/30 bg-purple-500/5 flex flex-col items-center justify-center gap-1">
+                                <span class="w-6 h-6 rounded-full bg-purple-500 text-white font-bold flex items-center justify-center">2</span>
+                                <span class="font-semibold text-purple-300">Invite CMs</span>
+                                <span class="text-[10px] text-slate-400">Appoints Zone Mgrs</span>
+                            </div>
+                            <div class="p-3 glass-panel rounded-xl border-emerald-500/30 bg-emerald-500/5 flex flex-col items-center justify-center gap-1">
+                                <span class="w-6 h-6 rounded-full bg-emerald-500 text-white font-bold flex items-center justify-center">3</span>
+                                <span class="font-semibold text-emerald-300">Task Allocation</span>
+                                <span class="text-[10px] text-slate-400">Assigns Volunteers</span>
+                            </div>
+                            <div class="p-3 glass-panel rounded-xl border-amber-500/30 bg-amber-500/5 flex flex-col items-center justify-center gap-1">
+                                <span class="w-6 h-6 rounded-full bg-amber-500 text-white font-bold flex items-center justify-center">4</span>
+                                <span class="font-semibold text-amber-300">Field Execution</span>
+                                <span class="text-[10px] text-slate-400">Volunteers Submit</span>
+                            </div>
+                            <div class="p-3 glass-panel rounded-xl border-purple-500/30 bg-purple-500/5 flex flex-col items-center justify-center gap-1">
+                                <span class="w-6 h-6 rounded-full bg-purple-500 text-white font-bold flex items-center justify-center">5</span>
+                                <span class="font-semibold text-purple-300">Manager Review</span>
+                                <span class="text-[10px] text-slate-400">Accept/Return Task</span>
+                            </div>
+                            <div class="p-3 glass-panel rounded-xl border-blue-500/30 bg-blue-500/5 flex flex-col items-center justify-center gap-1">
+                                <span class="w-6 h-6 rounded-full bg-blue-500 text-white font-bold flex items-center justify-center">6</span>
+                                <span class="font-semibold text-blue-300">Candidate Oversight</span>
+                                <span class="text-[10px] text-slate-400">Audit & Progress</span>
+                            </div>
+                            <div class="p-3 glass-panel rounded-xl border-cyan-500/30 bg-cyan-500/5 flex flex-col items-center justify-center gap-1">
+                                <span class="w-6 h-6 rounded-full bg-cyan-500 text-white font-bold flex items-center justify-center">7</span>
+                                <span class="font-semibold text-cyan-300">Reconciliation</span>
+                                <span class="text-[10px] text-slate-400">Election Closure</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Interactive Task Status Transition Simulator -->
+                    <div>
+                        <h3 class="text-sm font-semibold text-slate-300 mb-3">2. Interactive Task Lifecycle & Status State Machine</h3>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 bg-slate-950/70 p-4 rounded-xl border border-slate-800">
+                            
+                            <!-- State Controller -->
+                            <div class="space-y-3">
+                                <label class="text-xs font-semibold text-slate-400 block">Select Current Task Lifecycle Stage:</label>
+                                <select id="simulator-status-select" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500">
+                                    <option value="draft">1. Draft (Creator)</option>
+                                    <option value="assigned">2. Assigned (Assigning Authority)</option>
+                                    <option value="accepted">3. Accepted (Volunteer Recipient)</option>
+                                    <option value="submitted">4. Submitted for Review (Volunteer)</option>
+                                    <option value="returned">5. Returned for Correction (Manager)</option>
+                                    <option value="approved">6. Approved / Accepted (Manager)</option>
+                                    <option value="completed">7. Completed & Audited (Candidate Oversight)</option>
+                                </select>
+
+                                <div class="p-3 rounded-lg bg-slate-900 border border-slate-800 text-xs space-y-1">
+                                    <span class="text-slate-400 block">Current Actionable Authority:</span>
+                                    <span id="simulator-authority-badge" class="font-semibold text-blue-400">Campaign Manager</span>
+                                </div>
+                            </div>
+
+                            <!-- Live Status Card Preview -->
+                            <div class="md:col-span-2 glass-card-accent p-4 rounded-xl space-y-3">
+                                <div class="flex items-center justify-between border-b border-slate-700/50 pb-2">
+                                    <span class="text-xs font-mono text-slate-400">TASK-ID: TRAIN-VOL-001</span>
+                                    <span id="simulator-status-badge" class="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-yellow-500/20 text-yellow-400 border border-yellow-500/30">
+                                        Assigned
+                                    </span>
+                                </div>
+
+                                <div>
+                                    <h4 id="simulator-task-title" class="font-bold text-slate-100">Assigned Area Field Activity Report</h4>
+                                    <p id="simulator-task-desc" class="text-xs text-slate-400 mt-1">Conduct approved training field activity in North Zone AC-101 and submit detailed findings.</p>
+                                </div>
+
+                                <div id="simulator-status-explainer" class="p-3 rounded-lg text-xs leading-relaxed bg-slate-900/80 text-slate-300 border border-slate-800">
+                                    Task has been officially allocated by Manager Priya Sharma to Volunteer Rahul Verma. Task is awaiting volunteer acceptance.
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. Performance & Formula Live Calculator -->
+                <div id="calculator-section" class="glass-panel rounded-2xl p-6 border border-slate-800">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800 mb-6">
+                        <div>
+                            <span class="text-xs uppercase tracking-wider font-bold text-emerald-400">Interactive Feature #2</span>
+                            <h2 class="font-heading text-2xl font-bold text-white flex items-center gap-2">
+                                <i class="fa-solid fa-calculator text-emerald-500"></i> Section 8.3 Performance Metrics & Formula Calculator
+                            </h2>
+                        </div>
+                        <span class="text-xs text-slate-400 bg-slate-950 px-3 py-1 rounded-full border border-slate-800">Dynamic Metrics Engine</span>
+                    </div>
+
+                    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                        <!-- Inputs Column -->
+                        <div class="lg:col-span-5 space-y-4 bg-slate-950/60 p-4 rounded-xl border border-slate-800">
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Input Operational Raw Totals</h3>
+                            
+                            <div>
+                                <label class="text-xs text-slate-300 flex justify-between">
+                                    <span>Total Tasks Requiring Response</span>
+                                    <span id="val-req" class="font-mono text-blue-400 font-bold">10</span>
+                                </label>
+                                <input type="range" id="calc-req" min="1" max="100" value="10" class="w-full accent-blue-500">
+                            </div>
+
+                            <div>
+                                <label class="text-xs text-slate-300 flex justify-between">
+                                    <span>Accepted Tasks by Recipients</span>
+                                    <span id="val-acc" class="font-mono text-purple-400 font-bold">8</span>
+                                </label>
+                                <input type="range" id="calc-acc" min="0" max="100" value="8" class="w-full accent-purple-500">
+                            </div>
+
+                            <div>
+                                <label class="text-xs text-slate-300 flex justify-between">
+                                    <span>Submitted Reports</span>
+                                    <span id="val-sub" class="font-mono text-amber-400 font-bold">6</span>
+                                </label>
+                                <input type="range" id="calc-sub" min="0" max="100" value="6" class="w-full accent-amber-500">
+                            </div>
+
+                            <div>
+                                <label class="text-xs text-slate-300 flex justify-between">
+                                    <span>Approved / Accepted Submissions</span>
+                                    <span id="val-app" class="font-mono text-emerald-400 font-bold">5</span>
+                                </label>
+                                <input type="range" id="calc-app" min="0" max="100" value="5" class="w-full accent-emerald-500">
+                            </div>
+
+                            <div>
+                                <label class="text-xs text-slate-300 flex justify-between">
+                                    <span>Approved Tasks Completed On-Time</span>
+                                    <span id="val-ontime" class="font-mono text-cyan-400 font-bold">4</span>
+                                </label>
+                                <input type="range" id="calc-ontime" min="0" max="100" value="4" class="w-full accent-cyan-500">
+                            </div>
+
+                            <div>
+                                <label class="text-xs text-slate-300 flex justify-between">
+                                    <span>Returned Submissions for Correction</span>
+                                    <span id="val-ret" class="font-mono text-red-400 font-bold">1</span>
+                                </label>
+                                <input type="range" id="calc-ret" min="0" max="50" value="1" class="w-full accent-red-500">
+                            </div>
+                        </div>
+
+                        <!-- Computed Output Cards -->
+                        <div class="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            
+                            <!-- Acceptance Rate -->
+                            <div class="glass-card-accent p-4 rounded-xl border border-blue-500/20">
+                                <div class="text-xs text-slate-400 font-medium">Task Acceptance Rate</div>
+                                <div class="flex items-baseline justify-between mt-1">
+                                    <span id="res-acc-rate" class="font-heading text-3xl font-extrabold text-blue-400">80.0%</span>
+                                    <span class="text-[10px] font-mono text-slate-400">Accepted ÷ Required</span>
+                                </div>
+                                <div class="w-full bg-slate-900 rounded-full h-1.5 mt-3 overflow-hidden">
+                                    <div id="bar-acc-rate" class="bg-blue-500 h-full w-[80%] transition-all duration-300"></div>
+                                </div>
+                            </div>
+
+                            <!-- Submission Rate -->
+                            <div class="glass-card-accent p-4 rounded-xl border border-purple-500/20">
+                                <div class="text-xs text-slate-400 font-medium">Task Submission Rate</div>
+                                <div class="flex items-baseline justify-between mt-1">
+                                    <span id="res-sub-rate" class="font-heading text-3xl font-extrabold text-purple-400">75.0%</span>
+                                    <span class="text-[10px] font-mono text-slate-400">Submitted ÷ Accepted</span>
+                                </div>
+                                <div class="w-full bg-slate-900 rounded-full h-1.5 mt-3 overflow-hidden">
+                                    <div id="bar-sub-rate" class="bg-purple-500 h-full w-[75%] transition-all duration-300"></div>
+                                </div>
+                            </div>
+
+                            <!-- Approval Rate -->
+                            <div class="glass-card-accent p-4 rounded-xl border border-emerald-500/20">
+                                <div class="text-xs text-slate-400 font-medium">Approval Rate</div>
+                                <div class="flex items-baseline justify-between mt-1">
+                                    <span id="res-app-rate" class="font-heading text-3xl font-extrabold text-emerald-400">83.3%</span>
+                                    <span class="text-[10px] font-mono text-slate-400">Approved ÷ Submitted</span>
+                                </div>
+                                <div class="w-full bg-slate-900 rounded-full h-1.5 mt-3 overflow-hidden">
+                                    <div id="bar-app-rate" class="bg-emerald-500 h-full w-[83.3%] transition-all duration-300"></div>
+                                </div>
+                            </div>
+
+                            <!-- On-time Completion Rate -->
+                            <div class="glass-card-accent p-4 rounded-xl border border-cyan-500/20">
+                                <div class="text-xs text-slate-400 font-medium">On-Time Completion Rate</div>
+                                <div class="flex items-baseline justify-between mt-1">
+                                    <span id="res-ontime-rate" class="font-heading text-3xl font-extrabold text-cyan-400">80.0%</span>
+                                    <span class="text-[10px] font-mono text-slate-400">On-Time ÷ Approved</span>
+                                </div>
+                                <div class="w-full bg-slate-900 rounded-full h-1.5 mt-3 overflow-hidden">
+                                    <div id="bar-ontime-rate" class="bg-cyan-500 h-full w-[80%] transition-all duration-300"></div>
+                                </div>
+                            </div>
+
+                            <!-- Correction Rate (Full Width Bottom) -->
+                            <div class="sm:col-span-2 glass-card-accent p-4 rounded-xl border border-red-500/20 flex items-center justify-between">
+                                <div>
+                                    <div class="text-xs text-slate-400 font-medium">Correction / Revision Rate</div>
+                                    <div class="text-[10px] text-slate-400">Returned Submissions ÷ Total Reviewed Submissions</div>
+                                </div>
+                                <div class="text-right">
+                                    <span id="res-ret-rate" class="font-heading text-2xl font-bold text-red-400">16.7%</span>
+                                </div>
+                            </div>
+
+                        </div>
+                    </div>
+                </div>
+
+            </section>
+
+            <!-- DOCUMENT PARTS (1 TO 12 FULL UNABRIDGED MANUAL CONTENT) -->
+
+            <!-- PART 1 -->
+            <section id="part-1" class="part-section role-candidate role-manager role-volunteer glass-panel rounded-2xl p-6 sm:p-8 border border-slate-800 space-y-6">
+                <div class="flex items-center gap-3 border-b border-slate-800 pb-4">
+                    <span class="px-3 py-1 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono font-bold">PART 1</span>
+                    <h2 class="font-heading text-2xl font-bold text-white">UNDERSTANDING THE COMPLETE SYSTEM</h2>
+                </div>
+
+                <div class="space-y-4 text-slate-300 text-sm leading-relaxed">
+                    <h3 class="font-heading text-lg font-bold text-slate-100">1.1 Who does what?</h3>
+
+                    <!-- Interactive Role Matrix Table -->
+                    <div class="overflow-x-auto rounded-xl border border-slate-800">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-slate-950 text-slate-400 text-xs font-semibold uppercase tracking-wider border-b border-slate-800">
+                                    <th class="p-3">Role</th>
+                                    <th class="p-3">Main Responsibility</th>
+                                    <th class="p-3">Authority Scope</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-800 text-xs">
+                                <tr class="hover:bg-slate-800/40 transition-colors">
+                                    <td class="p-3 font-semibold text-blue-400 flex items-center gap-2">
+                                        <i class="fa-solid fa-user-shield"></i> Candidate
+                                    </td>
+                                    <td class="p-3">Owns the campaign and delegates work</td>
+                                    <td class="p-3">Assigns campaign managers and reviews overall campaign progress</td>
+                                </tr>
+                                <tr class="hover:bg-slate-800/40 transition-colors">
+                                    <td class="p-3 font-semibold text-purple-400 flex items-center gap-2">
+                                        <i class="fa-solid fa-user-gear"></i> Campaign Manager
+                                    </td>
+                                    <td class="p-3">Runs assigned campaign operations</td>
+                                    <td class="p-3">Organizes and assigns field volunteer work</td>
+                                </tr>
+                                <tr class="hover:bg-slate-800/40 transition-colors">
+                                    <td class="p-3 font-semibold text-emerald-400 flex items-center gap-2">
+                                        <i class="fa-solid fa-user-group"></i> Volunteer
+                                    </td>
+                                    <td class="p-3">Performs assigned field activities</td>
+                                    <td class="p-3">Accepts, declines, executes and reports assigned work</td>
+                                </tr>
+                                <tr class="hover:bg-slate-800/40 transition-colors">
+                                    <td class="p-3 font-semibold text-blue-400 flex items-center gap-2">
+                                        <i class="fa-solid fa-eye"></i> Candidate (Oversight)
+                                    </td>
+                                    <td class="p-3">Final campaign oversight</td>
+                                    <td class="p-3">Reviews manager reports and overall team performance</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <h3 class="font-heading text-lg font-bold text-slate-100 pt-2">The Complete Working Chain</h3>
+                    <ol class="grid grid-cols-1 md:grid-cols-2 gap-2 list-none p-0 text-xs">
+                        <li class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex items-start gap-2">
+                            <span class="w-5 h-5 rounded bg-blue-500/20 text-blue-400 font-bold flex items-center justify-center shrink-0">1</span>
+                            <span>Candidate logs in.</span>
+                        </li>
+                        <li class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex items-start gap-2">
+                            <span class="w-5 h-5 rounded bg-blue-500/20 text-blue-400 font-bold flex items-center justify-center shrink-0">2</span>
+                            <span>Candidate checks campaign and constituency.</span>
+                        </li>
+                        <li class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex items-start gap-2">
+                            <span class="w-5 h-5 rounded bg-blue-500/20 text-blue-400 font-bold flex items-center justify-center shrink-0">3</span>
+                            <span>Candidate adds or invites Campaign Managers.</span>
+                        </li>
+                        <li class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex items-start gap-2">
+                            <span class="w-5 h-5 rounded bg-purple-500/20 text-purple-400 font-bold flex items-center justify-center shrink-0">4</span>
+                            <span>Campaign Manager logs in and verifies assignment.</span>
+                        </li>
+                        <li class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex items-start gap-2">
+                            <span class="w-5 h-5 rounded bg-purple-500/20 text-purple-400 font-bold flex items-center justify-center shrink-0">5</span>
+                            <span>Campaign Manager organizes volunteers & reporting structure.</span>
+                        </li>
+                        <li class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex items-start gap-2">
+                            <span class="w-5 h-5 rounded bg-purple-500/20 text-purple-400 font-bold flex items-center justify-center shrink-0">6</span>
+                            <span>Campaign Manager assigns activities to volunteers.</span>
+                        </li>
+                        <li class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex items-start gap-2">
+                            <span class="w-5 h-5 rounded bg-emerald-500/20 text-emerald-400 font-bold flex items-center justify-center shrink-0">7</span>
+                            <span>Volunteer logs in and receives assigned activities.</span>
+                        </li>
+                        <li class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex items-start gap-2">
+                            <span class="w-5 h-5 rounded bg-emerald-500/20 text-emerald-400 font-bold flex items-center justify-center shrink-0">8</span>
+                            <span>Volunteer accepts or declines an assignment.</span>
+                        </li>
+                        <li class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex items-start gap-2">
+                            <span class="w-5 h-5 rounded bg-emerald-500/20 text-emerald-400 font-bold flex items-center justify-center shrink-0">9</span>
+                            <span>Volunteer performs activity & submits completion report.</span>
+                        </li>
+                        <li class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex items-start gap-2">
+                            <span class="w-5 h-5 rounded bg-purple-500/20 text-purple-400 font-bold flex items-center justify-center shrink-0">10</span>
+                            <span>Campaign Manager reviews submission.</span>
+                        </li>
+                        <li class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex items-start gap-2">
+                            <span class="w-5 h-5 rounded bg-purple-500/20 text-purple-400 font-bold flex items-center justify-center shrink-0">11</span>
+                            <span>Manager accepts, rejects or returns submission for correction.</span>
+                        </li>
+                        <li class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex items-start gap-2">
+                            <span class="w-5 h-5 rounded bg-blue-500/20 text-blue-400 font-bold flex items-center justify-center shrink-0">12</span>
+                            <span>Candidate reviews manager work and campaign progress.</span>
+                        </li>
+                        <li class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex items-start gap-2">
+                            <span class="w-5 h-5 rounded bg-blue-500/20 text-blue-400 font-bold flex items-center justify-center shrink-0">13</span>
+                            <span>Candidate monitors outstanding assignments & overall team performance.</span>
+                        </li>
+                        <li class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex items-start gap-2">
+                            <span class="w-5 h-5 rounded bg-cyan-500/20 text-cyan-400 font-bold flex items-center justify-center shrink-0">14</span>
+                            <span>Campaign closed after workflow completed & records reconciled.</span>
+                        </li>
+                    </ol>
+
+                    <div class="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs font-medium flex items-center gap-3">
+                        <i class="fa-solid fa-triangle-exclamation text-lg text-amber-400"></i>
+                        <span><strong>Golden Operational Rule:</strong> An assignment is NOT the same as completed work. A submitted report is NOT the same as an accepted report. Track separately!</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- PART 2 -->
+            <section id="part-2" class="part-section role-candidate role-manager role-volunteer glass-panel rounded-2xl p-6 sm:p-8 border border-slate-800 space-y-6">
+                <div class="flex items-center gap-3 border-b border-slate-800 pb-4">
+                    <span class="px-3 py-1 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono font-bold">PART 2</span>
+                    <h2 class="font-heading text-2xl font-bold text-white">TRAINING ENVIRONMENT AND SAMPLE DATA</h2>
+                </div>
+
+                <div class="space-y-4 text-slate-300 text-sm leading-relaxed">
+                    <div class="flex items-center justify-between">
+                        <h3 class="font-heading text-lg font-bold text-slate-100">2.1 Training Scenario Data</h3>
+                        <button onclick="copyToClipboard('scenario-data-block')" class="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 rounded-lg border border-slate-700 flex items-center gap-1.5 transition-all">
+                            <i class="fa-solid fa-copy text-xs"></i> Copy Scenario Data
+                        </button>
+                    </div>
+
+                    <div id="scenario-data-block" class="grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-950 p-4 rounded-xl border border-slate-800 font-mono text-xs">
+                        <div>
+                            <div class="text-slate-500">CONSTITUENCY TARGET</div>
+                            <div class="text-white font-bold">State: Uttar Pradesh</div>
+                            <div class="text-white font-bold">District / PC: Lucknow</div>
+                            <div class="text-blue-400 font-bold">AC: Lucknow Central (AC-101)</div>
+                            <div class="text-slate-400 mt-2">Candidate: Training Candidate A (Training Party)</div>
+                        </div>
+                        <div>
+                            <div class="text-slate-500">MANAGEMENT & FIELD LEADERSHIP</div>
+                            <div class="text-purple-400">Priya Sharma — CM (North Zone)</div>
+                            <div class="text-purple-400">Aman Kumar — CM (Central Zone)</div>
+                            <div class="text-emerald-400 mt-1">North Team: Rahul Verma, Neha Singh</div>
+                            <div class="text-emerald-400">Central Team: Imran Khan, Pooja Gupta</div>
+                        </div>
+                    </div>
+
+                    <h3 class="font-heading text-lg font-bold text-slate-100 pt-2">Training Safety Guardrails</h3>
+                    <ul class="list-disc list-inside space-y-1 text-slate-300 text-xs">
+                        <li>Use clearly labelled training activities in staging environments.</li>
+                        <li>Do NOT create fictitious voter identities, EPIC numbers, or polling records.</li>
+                        <li>Do NOT mark real assignments complete when work was not performed.</li>
+                        <li>Do NOT alter actual candidate ownership or constituency assignments for demos.</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- PART 3 -->
+            <section id="part-3" class="part-section role-candidate glass-panel rounded-2xl p-6 sm:p-8 border border-slate-800 space-y-6">
+                <div class="flex items-center gap-3 border-b border-slate-800 pb-4">
+                    <span class="px-3 py-1 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono font-bold">PART 3</span>
+                    <h2 class="font-heading text-2xl font-bold text-white">CANDIDATE TRAINING: FIRST LOGIN TO CAMPAIGN CONTROL</h2>
+                </div>
+
+                <div class="space-y-6 text-slate-300 text-sm leading-relaxed">
+                    <!-- 3.1 Candidate Login -->
+                    <div class="space-y-3">
+                        <h3 class="font-heading text-lg font-bold text-blue-400 flex items-center gap-2">
+                            <i class="fa-solid fa-right-to-bracket"></i> 3.1 Candidate Login & Verification Step-by-Step
+                        </h3>
+                        <ol class="list-decimal list-inside space-y-1.5 text-xs text-slate-300 bg-slate-950 p-4 rounded-xl border border-slate-800">
+                            <li>Open Voterise Application URL & Click <strong>Login</strong>.</li>
+                            <li>Enter candidate's registered email address & password.</li>
+                            <li>Complete OTP verification if enabled, then click <strong>Verify / Login</strong>.</li>
+                            <li>Wait for Candidate Dashboard to load and verify profile.</li>
+                            <li>Confirm candidate name, political party, State, District, and AC-101 Lucknow Central.</li>
+                        </ol>
+                    </div>
+
+                    <!-- 3.2 Candidate Dashboard -->
+                    <div class="space-y-3">
+                        <h3 class="font-heading text-lg font-bold text-slate-100">3.2 Understand Dashboard Modules</h3>
+                        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                            <div class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-300">1. Campaign Overview</div>
+                            <div class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-300">2. Campaign Team Command Center</div>
+                            <div class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-300">3. Campaign Managers</div>
+                            <div class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-300">4. Volunteer Roster</div>
+                            <div class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-300">5. Campaign Tasks & Mandates</div>
+                            <div class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-300">6. Field Operations & VMS</div>
+                            <div class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-300">7. Booth Mapping & Coverage</div>
+                            <div class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-300">8. Attendance & Rally Reports</div>
+                            <div class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-300">9. Live GPS & Audit Trails</div>
+                        </div>
+                    </div>
+
+                    <!-- 3.4 Adding Manager -->
+                    <div class="space-y-3">
+                        <h3 class="font-heading text-lg font-bold text-slate-100">3.4 Adding a Campaign Manager</h3>
+                        <p class="text-xs text-slate-400">Navigation: Candidate Dashboard → My Campaign Team → Campaign Managers → Add Team Member</p>
+                        <div class="p-4 rounded-xl glass-card-accent space-y-2 border border-blue-500/20 text-xs">
+                            <div class="grid grid-cols-2 gap-2">
+                                <div><strong class="text-slate-400">Name:</strong> Priya Sharma</div>
+                                <div><strong class="text-slate-400">Role:</strong> Campaign Manager</div>
+                                <div><strong class="text-slate-400">Email:</strong> priya.training@example.com</div>
+                                <div><strong class="text-slate-400">Zone:</strong> North Zone</div>
+                                <div><strong class="text-slate-400">AC:</strong> Lucknow Central (AC-101)</div>
+                                <div><strong class="text-slate-400">Status:</strong> Invited / Active</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 3.5 Manager Assignment -->
+                    <div class="space-y-3">
+                        <h3 class="font-heading text-lg font-bold text-slate-100">3.5 Assigning Mandates to Campaign Managers</h3>
+                        <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono space-y-1">
+                            <div class="text-blue-400 font-bold">ASSIGNMENT ID: TRAIN-CM-001</div>
+                            <div class="text-slate-200">Title: North Zone Field Operations Preparation</div>
+                            <div class="text-slate-400">Assigned To: Priya Sharma</div>
+                            <div class="text-slate-400">Objective: Organize team, verify reporting structure, submit zone readiness report.</div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- PART 4 -->
+            <section id="part-4" class="part-section role-manager glass-panel rounded-2xl p-6 sm:p-8 border border-slate-800 space-y-6">
+                <div class="flex items-center gap-3 border-b border-slate-800 pb-4">
+                    <span class="px-3 py-1 rounded-xl bg-purple-500/10 text-purple-400 border border-purple-500/20 font-mono font-bold">PART 4</span>
+                    <h2 class="font-heading text-2xl font-bold text-white">CAMPAIGN MANAGER TRAINING</h2>
+                </div>
+
+                <div class="space-y-6 text-slate-300 text-sm leading-relaxed">
+                    <p class="text-slate-300">Learn to operate campaign operations, onboard volunteers, set up reporting hierarchies, and distribute field activities.</p>
+
+                    <!-- 4.4 Hierarchy -->
+                    <div class="space-y-3">
+                        <h3 class="font-heading text-lg font-bold text-purple-400">4.4 Organizational Reporting Hierarchy Structure</h3>
+                        <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono space-y-2 text-slate-300">
+                            <div>Candidate Apex</div>
+                            <div class="pl-4">└── Campaign Managers (Priya Sharma - North Zone)</div>
+                            <div class="pl-8">└── Assembly Coordinators</div>
+                            <div class="pl-12">└── Mandal / Sector Karyakartas</div>
+                            <div class="pl-16">└── Booth Pramukhs</div>
+                            <div class="pl-20 text-emerald-400">└── Panna Pramukhs & Field Volunteers (Rahul Verma, Neha Singh)</div>
+                        </div>
+                    </div>
+
+                    <!-- 4.5 Task Assignment to Volunteers -->
+                    <div class="space-y-3">
+                        <h3 class="font-heading text-lg font-bold text-slate-100">4.5 Assigning Work to Field Volunteers</h3>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-mono">
+                            <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
+                                <span class="text-emerald-400 font-bold">ID: TRAIN-VOL-001</span>
+                                <div class="text-slate-200">Task: Assigned Area Field Activity Report</div>
+                                <div class="text-slate-400">Manager: Priya Sharma</div>
+                                <div class="text-slate-400">Volunteer: Rahul Verma</div>
+                                <div class="text-slate-400">Due: 10 Nov 2026</div>
+                            </div>
+                            <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
+                                <span class="text-emerald-400 font-bold">ID: TRAIN-VOL-002</span>
+                                <div class="text-slate-200">Task: Team Activity Documentation</div>
+                                <div class="text-slate-400">Manager: Priya Sharma</div>
+                                <div class="text-slate-400">Volunteer: Neha Singh</div>
+                                <div class="text-slate-400">Due: 10 Nov 2026</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- PART 5 -->
+            <section id="part-5" class="part-section role-volunteer glass-panel rounded-2xl p-6 sm:p-8 border border-slate-800 space-y-6">
+                <div class="flex items-center gap-3 border-b border-slate-800 pb-4">
+                    <span class="px-3 py-1 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono font-bold">PART 5</span>
+                    <h2 class="font-heading text-2xl font-bold text-white">VOLUNTEER TRAINING</h2>
+                </div>
+
+                <div class="space-y-6 text-slate-300 text-sm leading-relaxed">
+                    <div class="p-4 rounded-xl bg-emerald-950/20 border border-emerald-500/20 text-emerald-300 text-xs">
+                        <strong>Volunteer Role:</strong> Field Volunteers accept tasks, perform ground activities in assigned zones, upload factual reports, and handle return requests for corrections.
+                    </div>
+
+                    <div class="space-y-3">
+                        <h3 class="font-heading text-lg font-bold text-slate-100">5.3 Executing and Reporting Sample Template</h3>
+                        <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono space-y-1">
+                            <div><strong class="text-slate-400">Task ID:</strong> TRAIN-VOL-001</div>
+                            <div><strong class="text-slate-400">Volunteer:</strong> Rahul Verma</div>
+                            <div><strong class="text-slate-400">Activity:</strong> Field activity documentation</div>
+                            <div><strong class="text-slate-400">Date:</strong> 10 November 2026</div>
+                            <div><strong class="text-slate-400">Report Status:</strong> Submitted for Manager Review</div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- PART 6 -->
+            <section id="part-6" class="part-section role-manager glass-panel rounded-2xl p-6 sm:p-8 border border-slate-800 space-y-6">
+                <div class="flex items-center gap-3 border-b border-slate-800 pb-4">
+                    <span class="px-3 py-1 rounded-xl bg-purple-500/10 text-purple-400 border border-purple-500/20 font-mono font-bold">PART 6</span>
+                    <h2 class="font-heading text-2xl font-bold text-white">CAMPAIGN MANAGER REVIEWS VOLUNTEER WORK</h2>
+                </div>
+
+                <div class="space-y-4 text-slate-300 text-sm leading-relaxed">
+                    <p>Manager reviews submitted volunteer reports, accepts valid work, or returns incomplete reports for correction.</p>
+                    
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                        <div class="p-4 rounded-xl bg-emerald-950/30 border border-emerald-500/30 space-y-2">
+                            <span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold uppercase">6.2 Accept Task</span>
+                            <p class="text-slate-300">Report verified complete. Change status to <strong>Accepted / Approved</strong>.</p>
+                        </div>
+                        <div class="p-4 rounded-xl bg-amber-950/30 border border-amber-500/30 space-y-2">
+                            <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-400 font-bold uppercase">6.3 Return for Correction</span>
+                            <p class="text-slate-300">Missing deliverable. Change status to <strong>Returned for Correction</strong> with clear instructions.</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- PART 7 -->
+            <section id="part-7" class="part-section role-candidate glass-panel rounded-2xl p-6 sm:p-8 border border-slate-800 space-y-6">
+                <div class="flex items-center gap-3 border-b border-slate-800 pb-4">
+                    <span class="px-3 py-1 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono font-bold">PART 7</span>
+                    <h2 class="font-heading text-2xl font-bold text-white">CANDIDATE REVIEWS CAMPAIGN MANAGERS</h2>
+                </div>
+
+                <div class="space-y-4 text-slate-300 text-sm leading-relaxed">
+                    <p>Candidates track manager performance, compare zone managers, and issue high-level directives.</p>
+                    
+                    <div class="overflow-x-auto rounded-xl border border-slate-800">
+                        <table class="w-full text-left text-xs">
+                            <thead class="bg-slate-950 text-slate-400 font-semibold uppercase">
+                                <tr>
+                                    <th class="p-3">Manager</th>
+                                    <th class="p-3">Assigned Volunteers</th>
+                                    <th class="p-3">Tasks Issued</th>
+                                    <th class="p-3">Submitted</th>
+                                    <th class="p-3">Accepted</th>
+                                    <th class="p-3">Returned</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-800 font-mono">
+                                <tr>
+                                    <td class="p-3 font-semibold text-purple-400">Priya Sharma (North Zone)</td>
+                                    <td class="p-3">2</td>
+                                    <td class="p-3">2</td>
+                                    <td class="p-3">2</td>
+                                    <td class="p-3 text-emerald-400">1</td>
+                                    <td class="p-3 text-amber-400">1</td>
+                                </tr>
+                                <tr>
+                                    <td class="p-3 font-semibold text-purple-400">Aman Kumar (Central Zone)</td>
+                                    <td class="p-3">2</td>
+                                    <td class="p-3">2</td>
+                                    <td class="p-3">1</td>
+                                    <td class="p-3 text-emerald-400">1</td>
+                                    <td class="p-3 text-amber-400">0</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- PART 8 -->
+            <section id="part-8" class="part-section role-candidate role-manager role-volunteer glass-panel rounded-2xl p-6 sm:p-8 border border-slate-800 space-y-6">
+                <div class="flex items-center gap-3 border-b border-slate-800 pb-4">
+                    <span class="px-3 py-1 rounded-xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 font-mono font-bold">PART 8</span>
+                    <h2 class="font-heading text-2xl font-bold text-white">COMPLETE TASK STATUS AND PERFORMANCE MANAGEMENT</h2>
+                </div>
+
+                <div class="space-y-4 text-slate-300 text-sm leading-relaxed">
+                    <h3 class="font-heading text-lg font-bold text-slate-100">8.1 All 13 Official Status Definitions</h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                        <div class="p-3 rounded-lg bg-slate-950 border border-slate-800">
+                            <strong class="text-slate-400">1. Draft:</strong> Task created but not published.
+                        </div>
+                        <div class="p-3 rounded-lg bg-slate-950 border border-slate-800">
+                            <strong class="text-blue-400">2. Assigned:</strong> Allocated to a recipient.
+                        </div>
+                        <div class="p-3 rounded-lg bg-slate-950 border border-slate-800">
+                            <strong class="text-yellow-400">3. Pending Acceptance:</strong> Awaiting response.
+                        </div>
+                        <div class="p-3 rounded-lg bg-slate-950 border border-slate-800">
+                            <strong class="text-indigo-400">4. Accepted:</strong> Recipient agrees to work.
+                        </div>
+                        <div class="p-3 rounded-lg bg-slate-950 border border-slate-800">
+                            <strong class="text-rose-400">5. Declined:</strong> Recipient cannot undertake.
+                        </div>
+                        <div class="p-3 rounded-lg bg-slate-950 border border-slate-800">
+                            <strong class="text-cyan-400">6. In Progress:</strong> Work active.
+                        </div>
+                        <div class="p-3 rounded-lg bg-slate-950 border border-slate-800">
+                            <strong class="text-amber-400">7. Submitted:</strong> Work submitted for review.
+                        </div>
+                        <div class="p-3 rounded-lg bg-slate-950 border border-slate-800">
+                            <strong class="text-purple-400">8. Under Review:</strong> Manager checking.
+                        </div>
+                        <div class="p-3 rounded-lg bg-slate-950 border border-slate-800">
+                            <strong class="text-orange-400">9. Returned:</strong> Corrections required.
+                        </div>
+                        <div class="p-3 rounded-lg bg-slate-950 border border-slate-800">
+                            <strong class="text-red-400">10. Rejected:</strong> Submission denied.
+                        </div>
+                        <div class="p-3 rounded-lg bg-slate-950 border border-slate-800">
+                            <strong class="text-emerald-400">11. Accepted / Approved:</strong> Review passed.
+                        </div>
+                        <div class="p-3 rounded-lg bg-slate-950 border border-slate-800">
+                            <strong class="text-green-500">12. Completed:</strong> Fully closed.
+                        </div>
+                        <div class="p-3 rounded-lg bg-slate-950 border border-slate-800 sm:col-span-2 lg:col-span-1">
+                            <strong class="text-red-500">13. Overdue:</strong> Deadline missed.
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- PART 9 -->
+            <section id="part-9" class="part-section role-candidate role-manager role-volunteer glass-panel rounded-2xl p-6 sm:p-8 border border-slate-800 space-y-6">
+                <div class="flex items-center gap-3 border-b border-slate-800 pb-4">
+                    <span class="px-3 py-1 rounded-xl bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 font-mono font-bold">PART 9</span>
+                    <h2 class="font-heading text-2xl font-bold text-white">COMPLETE ELECTION CAMPAIGN WORKFLOW</h2>
+                </div>
+
+                <div class="space-y-4 text-slate-300 text-sm leading-relaxed">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                        <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                            <h4 class="font-bold text-slate-100 uppercase">9.1 Campaign Preparation</h4>
+                            <p class="text-slate-400">Verify candidate identity, appoint campaign managers, onboard field volunteers, verify booth mappings.</p>
+                        </div>
+                        <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                            <h4 class="font-bold text-slate-100 uppercase">9.4 Polling-Day Operations</h4>
+                            <p class="text-slate-400">Coordinate authorized operations. Strictly maintain voter privacy, ballot secrecy, and compliance near stations.</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- PART 10 -->
+            <section id="part-10" class="part-section role-candidate role-manager role-volunteer glass-panel rounded-2xl p-6 sm:p-8 border border-slate-800 space-y-6">
+                <div class="flex items-center gap-3 border-b border-slate-800 pb-4">
+                    <span class="px-3 py-1 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20 font-mono font-bold">PART 10</span>
+                    <h2 class="font-heading text-2xl font-bold text-white">PRACTICAL HANDS-ON TRAINING EXERCISES (A to G)</h2>
+                </div>
+
+                <div class="space-y-3 text-slate-300 text-xs leading-relaxed">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 font-mono">
+                        <div class="p-3 rounded-lg bg-slate-950 border border-slate-800"><strong class="text-blue-400">Ex A (Candidate):</strong> Create TRAIN-CM-001 for Priya Sharma.</div>
+                        <div class="p-3 rounded-lg bg-slate-950 border border-slate-800"><strong class="text-purple-400">Ex B (Manager):</strong> Issue TRAIN-VOL-001 (Rahul) & 002 (Neha).</div>
+                        <div class="p-3 rounded-lg bg-slate-950 border border-slate-800"><strong class="text-emerald-400">Ex C (Rahul):</strong> Accept and submit report TRAIN-VOL-001.</div>
+                        <div class="p-3 rounded-lg bg-slate-950 border border-slate-800"><strong class="text-emerald-400">Ex D (Neha):</strong> Submit incomplete report TRAIN-VOL-002.</div>
+                        <div class="p-3 rounded-lg bg-slate-950 border border-slate-800"><strong class="text-purple-400">Ex E (Manager Review):</strong> Accept Rahul, return Neha's task.</div>
+                        <div class="p-3 rounded-lg bg-slate-950 border border-slate-800"><strong class="text-blue-400">Ex F (Candidate Review):</strong> Audit complete manager summary.</div>
+                        <div class="p-3 rounded-lg bg-slate-950 border border-slate-800 sm:col-span-2"><strong class="text-cyan-400">Ex G (Correction Cycle):</strong> Neha corrects, resubmits, Priya approves.</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- PART 11 -->
+            <section id="part-11" class="part-section role-candidate role-manager role-volunteer glass-panel rounded-2xl p-6 sm:p-8 border border-slate-800 space-y-6">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+                    <div class="flex items-center gap-3">
+                        <span class="px-3 py-1 rounded-xl bg-red-500/10 text-red-400 border border-red-500/20 font-mono font-bold">PART 11</span>
+                        <h2 class="font-heading text-2xl font-bold text-white">FINAL TRAINING EXAMINATION CHECKLISTS</h2>
+                    </div>
+                    <!-- Exam Progress Gauge -->
+                    <div class="flex items-center gap-3 bg-slate-950 px-4 py-2 rounded-xl border border-slate-800">
+                        <span class="text-xs text-slate-400">Exam Mastery:</span>
+                        <span id="exam-progress-percentage" class="font-mono text-lg font-bold text-emerald-400">0%</span>
+                    </div>
+                </div>
+
+                <!-- Stateful Examination Checklists -->
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    
+                    <!-- Candidate Exam -->
+                    <div class="space-y-3 bg-slate-950/70 p-4 rounded-xl border border-blue-500/20">
+                        <h3 class="font-bold text-sm text-blue-400 flex items-center justify-between">
+                            <span>Candidate Examination</span>
+                            <i class="fa-solid fa-user-shield"></i>
+                        </h3>
+                        <div class="space-y-2 text-xs text-slate-300" id="exam-candidate-group">
+                            <label class="flex items-center gap-2 cursor-pointer p-1.5 rounded hover:bg-slate-900">
+                                <input type="checkbox" data-exam-id="c1" class="exam-checkbox accent-blue-500"> Log in successfully
+                            </label>
+                            <label class="flex items-center gap-2 cursor-pointer p-1.5 rounded hover:bg-slate-900">
+                                <input type="checkbox" data-exam-id="c2" class="exam-checkbox accent-blue-500"> Verify candidate identity & AC-101
+                            </label>
+                            <label class="flex items-center gap-2 cursor-pointer p-1.5 rounded hover:bg-slate-900">
+                                <input type="checkbox" data-exam-id="c3" class="exam-checkbox accent-blue-500"> Add/invite Campaign Managers
+                            </label>
+                            <label class="flex items-center gap-2 cursor-pointer p-1.5 rounded hover:bg-slate-900">
+                                <input type="checkbox" data-exam-id="c4" class="exam-checkbox accent-blue-500"> Issue TRAIN-CM-001 mandate
+                            </label>
+                            <label class="flex items-center gap-2 cursor-pointer p-1.5 rounded hover:bg-slate-900">
+                                <input type="checkbox" data-exam-id="c5" class="exam-checkbox accent-blue-500"> Audit manager reports & progress
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Manager Exam -->
+                    <div class="space-y-3 bg-slate-950/70 p-4 rounded-xl border border-purple-500/20">
+                        <h3 class="font-bold text-sm text-purple-400 flex items-center justify-between">
+                            <span>Manager Examination</span>
+                            <i class="fa-solid fa-user-gear"></i>
+                        </h3>
+                        <div class="space-y-2 text-xs text-slate-300" id="exam-manager-group">
+                            <label class="flex items-center gap-2 cursor-pointer p-1.5 rounded hover:bg-slate-900">
+                                <input type="checkbox" data-exam-id="m1" class="exam-checkbox accent-purple-500"> Log in & verify candidate link
+                            </label>
+                            <label class="flex items-center gap-2 cursor-pointer p-1.5 rounded hover:bg-slate-900">
+                                <input type="checkbox" data-exam-id="m2" class="exam-checkbox accent-purple-500"> Onboard volunteers in directory
+                            </label>
+                            <label class="flex items-center gap-2 cursor-pointer p-1.5 rounded hover:bg-slate-900">
+                                <input type="checkbox" data-exam-id="m3" class="exam-checkbox accent-purple-500"> Assign tasks TRAIN-VOL-001/002
+                            </label>
+                            <label class="flex items-center gap-2 cursor-pointer p-1.5 rounded hover:bg-slate-900">
+                                <input type="checkbox" data-exam-id="m4" class="exam-checkbox accent-purple-500"> Review & return incomplete task
+                            </label>
+                            <label class="flex items-center gap-2 cursor-pointer p-1.5 rounded hover:bg-slate-900">
+                                <input type="checkbox" data-exam-id="m5" class="exam-checkbox accent-purple-500"> Submit consolidated manager summary
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Volunteer Exam -->
+                    <div class="space-y-3 bg-slate-950/70 p-4 rounded-xl border border-emerald-500/20">
+                        <h3 class="font-bold text-sm text-emerald-400 flex items-center justify-between">
+                            <span>Volunteer Examination</span>
+                            <i class="fa-solid fa-user-group"></i>
+                        </h3>
+                        <div class="space-y-2 text-xs text-slate-300" id="exam-volunteer-group">
+                            <label class="flex items-center gap-2 cursor-pointer p-1.5 rounded hover:bg-slate-900">
+                                <input type="checkbox" data-exam-id="v1" class="exam-checkbox accent-emerald-500"> Log in & check My Tasks
+                            </label>
+                            <label class="flex items-center gap-2 cursor-pointer p-1.5 rounded hover:bg-slate-900">
+                                <input type="checkbox" data-exam-id="v2" class="exam-checkbox accent-emerald-500"> Accept assigned task
+                            </label>
+                            <label class="flex items-center gap-2 cursor-pointer p-1.5 rounded hover:bg-slate-900">
+                                <input type="checkbox" data-exam-id="v3" class="exam-checkbox accent-emerald-500"> Perform field exercise & submit
+                            </label>
+                            <label class="flex items-center gap-2 cursor-pointer p-1.5 rounded hover:bg-slate-900">
+                                <input type="checkbox" data-exam-id="v4" class="exam-checkbox accent-emerald-500"> Read review remarks on returned task
+                            </label>
+                            <label class="flex items-center gap-2 cursor-pointer p-1.5 rounded hover:bg-slate-900">
+                                <input type="checkbox" data-exam-id="v5" class="exam-checkbox accent-emerald-500"> Correct report and resubmit
+                            </label>
+                        </div>
+                    </div>
+
+                </div>
+            </section>
+
+            <!-- PART 12 -->
+            <section id="part-12" class="part-section role-candidate role-manager role-volunteer glass-panel rounded-2xl p-6 sm:p-8 border border-slate-800 space-y-6">
+                <div class="flex items-center gap-3 border-b border-slate-800 pb-4">
+                    <span class="px-3 py-1 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono font-bold">PART 12</span>
+                    <h2 class="font-heading text-2xl font-bold text-white">TRAINING COMPLETION AND SUCCESS CRITERIA</h2>
+                </div>
+
+                <div class="space-y-6 text-slate-300 text-sm leading-relaxed">
+                    <div class="p-6 rounded-2xl bg-gradient-to-r from-blue-900/40 via-purple-900/40 to-slate-900 border border-blue-500/30 text-center space-y-3">
+                        <h3 class="font-heading text-xl font-extrabold text-white">The Golden Operational Workflow Mandate</h3>
+                        <p class="text-base text-blue-200 font-medium">
+                            Candidate Assigns → Campaign Manager Organizes → Volunteer Executes → Campaign Manager Verifies → Candidate Reviews → Campaign Closes
+                        </p>
+                        <p class="text-xs text-slate-400 max-w-2xl mx-auto">
+                            The same task must be traceable from creation to final disposition. No duplicate task systems, no fabricated completion figures, no local-only operational records, and no bypassing of role permissions.
+                        </p>
+                    </div>
+
+                    <div class="text-center pt-4">
+                        <span class="text-xs font-mono text-slate-500 uppercase tracking-widest">— END OF MASTER PRACTICAL TRAINING & OPERATIONS GUIDE —</span>
+                    </div>
+                </div>
+            </section>
+
+        </main>
+    </div>
+
+    <!-- Application Footer -->
+    <footer class="border-t border-slate-800 bg-slate-950/80 py-6 text-slate-400 text-xs no-print mt-auto">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div class="flex items-center gap-2">
+                <i class="fa-solid fa-shield-halved text-blue-500"></i>
+                <span>Voterise AI Election Campaign OS — Master Operational Training Guide</span>
+            </div>
+            <div class="flex items-center gap-4 text-slate-500">
+                <span>Privacy Compliant</span>
+                <span>•</span>
+                <span>Election Commission Rules Aligned</span>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Vanilla JavaScript Implementation -->
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            
+            // --- 1. Global Reading Progress Bar ---
+            const progressBar = document.getElementById('read-progress-bar');
+            window.addEventListener('scroll', () => {
+                const totalHeight = document.documentElement.scrollHeight - window.innerHeight;
+                const progress = (window.scrollY / totalHeight) * 100;
+                progressBar.style.width = `${Math.min(100, Math.max(0, progress))}%`;
+            });
+
+            // --- 2. Role Filtering & Highlighting ---
+            const roleButtons = document.querySelectorAll('.role-btn');
+            const partSections = document.querySelectorAll('.part-section');
+            const body = document.body;
+
+            roleButtons.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const selectedRole = btn.getAttribute('data-role-filter');
+
+                    // Active state style for buttons
+                    roleButtons.forEach(b => {
+                        b.classList.remove('bg-blue-600', 'bg-purple-600', 'bg-emerald-600', 'text-white', 'font-semibold');
+                        b.classList.add('text-slate-400');
+                    });
+
+                    if (selectedRole === 'all') {
+                        btn.classList.add('bg-blue-600', 'text-white', 'font-semibold');
+                        body.classList.remove('role-filter-active');
+                        partSections.forEach(sec => sec.classList.remove('matching-role'));
+                    } else {
+                        btn.classList.add(selectedRole === 'candidate' ? 'bg-blue-600' : selectedRole === 'manager' ? 'bg-purple-600' : 'bg-emerald-600', 'text-white', 'font-semibold');
+                        body.classList.add('role-filter-active');
+
+                        partSections.forEach(sec => {
+                            if (sec.classList.contains(`role-${selectedRole}`)) {
+                                sec.classList.add('matching-role');
+                            } else {
+                                sec.classList.remove('matching-role');
+                            }
+                        });
+                    }
+                });
+            });
+
+            // --- 3. Live Task Lifecycle Simulator ---
+            const simulatorSelect = document.getElementById('simulator-status-select');
+            const simulatorBadge = document.getElementById('simulator-status-badge');
+            const simulatorAuthority = document.getElementById('simulator-authority-badge');
+            const simulatorExplainer = document.getElementById('simulator-status-explainer');
+
+            const statusDetails = {
+                draft: {
+                    badge: 'Draft',
+                    badgeClass: 'bg-slate-800 text-slate-300 border-slate-700',
+                    authority: 'Creator / Campaign Manager',
+                    explainer: 'Task is created as a draft. Deliverables and deadlines are being configured. Not yet visible to volunteers.'
+                },
+                assigned: {
+                    badge: 'Assigned',
+                    badgeClass: 'bg-blue-500/20 text-blue-400 border-blue-500/30',
+                    authority: 'Recipient Volunteer',
+                    explainer: 'Task officially issued to Rahul Verma. Pending volunteer confirmation and acceptance.'
+                },
+                accepted: {
+                    badge: 'Accepted',
+                    badgeClass: 'bg-indigo-500/20 text-indigo-400 border-indigo-500/30',
+                    authority: 'Recipient Volunteer',
+                    explainer: 'Volunteer accepted assignment. Work is now actively in progress on the ground.'
+                },
+                submitted: {
+                    badge: 'Submitted for Review',
+                    badgeClass: 'bg-amber-500/20 text-amber-400 border-amber-500/30',
+                    authority: 'Campaign Manager Priya',
+                    explainer: 'Volunteer uploaded field report. Task is now under review by Campaign Manager.'
+                },
+                returned: {
+                    badge: 'Returned for Correction',
+                    badgeClass: 'bg-orange-500/20 text-orange-400 border-orange-500/30',
+                    authority: 'Recipient Volunteer',
+                    explainer: 'Manager returned report due to missing deliverables. Volunteer must revise and resubmit.'
+                },
+                approved: {
+                    badge: 'Approved / Accepted',
+                    badgeClass: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30',
+                    authority: 'Candidate Oversight',
+                    explainer: 'Manager verified field report and approved submission. Included in consolidated zone report.'
+                },
+                completed: {
+                    badge: 'Completed & Closed',
+                    badgeClass: 'bg-cyan-500/20 text-cyan-400 border-cyan-500/30',
+                    authority: 'Candidate / System',
+                    explainer: 'Task audit cycle complete. Reconciled into campaign audit trail.'
+                }
+            };
+
+            if (simulatorSelect) {
+                simulatorSelect.addEventListener('change', (e) => {
+                    const key = e.target.value;
+                    const data = statusDetails[key];
+                    if (data) {
+                        simulatorBadge.textContent = data.badge;
+                        simulatorBadge.className = `px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider border ${data.badgeClass}`;
+                        simulatorAuthority.textContent = data.authority;
+                        simulatorExplainer.textContent = data.explainer;
+                    }
+                });
+            }
+
+            // --- 4. Live Formula & Performance Calculator ---
+            const calcReq = document.getElementById('calc-req');
+            const calcAcc = document.getElementById('calc-acc');
+            const calcSub = document.getElementById('calc-sub');
+            const calcApp = document.getElementById('calc-app');
+            const calcOntime = document.getElementById('calc-ontime');
+            const calcRet = document.getElementById('calc-ret');
+
+            function updateCalculations() {
+                const req = parseInt(calcReq.value) || 1;
+                const acc = Math.min(req, parseInt(calcAcc.value) || 0);
+                const sub = Math.min(acc, parseInt(calcSub.value) || 0);
+                const app = Math.min(sub, parseInt(calcApp.value) || 0);
+                const ontime = Math.min(app, parseInt(calcOntime.value) || 0);
+                const ret = parseInt(calcRet.value) || 0;
+
+                // Sync Labels
+                document.getElementById('val-req').textContent = req;
+                document.getElementById('val-acc').textContent = acc;
+                document.getElementById('val-sub').textContent = sub;
+                document.getElementById('val-app').textContent = app;
+                document.getElementById('val-ontime').textContent = ontime;
+                document.getElementById('val-ret').textContent = ret;
+
+                // Percentages
+                const accRate = (acc / req * 100).toFixed(1);
+                const subRate = acc > 0 ? (sub / acc * 100).toFixed(1) : '0.0';
+                const appRate = sub > 0 ? (app / sub * 100).toFixed(1) : '0.0';
+                const ontimeRate = app > 0 ? (ontime / app * 100).toFixed(1) : '0.0';
+                const retRate = sub > 0 ? (ret / sub * 100).toFixed(1) : '0.0';
+
+                // Update UI
+                document.getElementById('res-acc-rate').textContent = `${accRate}%`;
+                document.getElementById('bar-acc-rate').style.width = `${accRate}%`;
+
+                document.getElementById('res-sub-rate').textContent = `${subRate}%`;
+                document.getElementById('bar-sub-rate').style.width = `${subRate}%`;
+
+                document.getElementById('res-app-rate').textContent = `${appRate}%`;
+                document.getElementById('bar-app-rate').style.width = `${appRate}%`;
+
+                document.getElementById('res-ontime-rate').textContent = `${ontimeRate}%`;
+                document.getElementById('bar-ontime-rate').style.width = `${ontimeRate}%`;
+
+                document.getElementById('res-ret-rate').textContent = `${retRate}%`;
+            }
+
+            [calcReq, calcAcc, calcSub, calcApp, calcOntime, calcRet].forEach(input => {
+                if (input) input.addEventListener('input', updateCalculations);
+            });
+
+            // Initialize Calc
+            updateCalculations();
+
+            // --- 5. Stateful Examination Checklists (localStorage) ---
+            const examCheckboxes = document.querySelectorAll('.exam-checkbox');
+            const progressPercentLabel = document.getElementById('exam-progress-percentage');
+
+            function loadExamState() {
+                const saved = JSON.parse(localStorage.getItem('voterise_exam_state') || '{}');
+                examCheckboxes.forEach(cb => {
+                    const id = cb.getAttribute('data-exam-id');
+                    if (saved[id]) cb.checked = true;
+                });
+                updateExamProgress();
+            }
+
+            function updateExamProgress() {
+                const total = examCheckboxes.length;
+                let checkedCount = 0;
+                const state = {};
+
+                examCheckboxes.forEach(cb => {
+                    const id = cb.getAttribute('data-exam-id');
+                    if (cb.checked) {
+                        checkedCount++;
+                        state[id] = true;
+                    }
+                });
+
+                const pct = Math.round((checkedCount / total) * 100);
+                if (progressPercentLabel) progressPercentLabel.textContent = `${pct}%`;
+                localStorage.setItem('voterise_exam_state', JSON.stringify(state));
+            }
+
+            examCheckboxes.forEach(cb => cb.addEventListener('change', updateExamProgress));
+            loadExamState();
+
+            // --- 6. Quick Client-Side Search ---
+            const searchInput = document.getElementById('global-search-input');
+            const searchDropdown = document.getElementById('search-results-dropdown');
+            const clearSearchBtn = document.getElementById('clear-search');
+
+            if (searchInput) {
+                searchInput.addEventListener('input', (e) => {
+                    const query = e.target.value.toLowerCase().trim();
+                    if (query.length < 2) {
+                        searchDropdown.classList.add('hidden');
+                        clearSearchBtn.classList.add('hidden');
+                        return;
+                    }
+
+                    clearSearchBtn.classList.remove('hidden');
+                    const results = [];
+                    partSections.forEach(sec => {
+                        const title = sec.querySelector('h2')?.textContent || '';
+                        const text = sec.textContent || '';
+                        if (text.toLowerCase().includes(query)) {
+                            results.push({
+                                id: sec.id,
+                                title: title
+                            });
+                        }
+                    });
+
+                    if (results.length > 0) {
+                        searchDropdown.innerHTML = results.map(r => `
+                            <a href="#${r.id}" class="block p-3 hover:bg-slate-800 border-b border-slate-800/50 text-xs text-slate-200 transition-colors">
+                                <i class="fa-solid fa-file-lines text-blue-400 mr-2"></i> ${r.title}
+                            </a>
+                        `).join('');
+                        searchDropdown.classList.remove('hidden');
+                    } else {
+                        searchDropdown.innerHTML = `<div class="p-4 text-xs text-slate-400 text-center">No matching manual sections found.</div>`;
+                        searchDropdown.classList.remove('hidden');
+                    }
+                });
+
+                clearSearchBtn.addEventListener('click', () => {
+                    searchInput.value = '';
+                    searchDropdown.classList.add('hidden');
+                    clearSearchBtn.classList.add('hidden');
+                });
+            }
+
+            // Close search dropdown on click outside
+            document.addEventListener('click', (e) => {
+                if (!searchInput.contains(e.target) && !searchDropdown.contains(e.target)) {
+                    searchDropdown.classList.add('hidden');
+                }
+            });
+
+            // Interactive Hub Scroll Trigger
+            document.getElementById('open-interactive-hub')?.addEventListener('click', () => {
+                document.getElementById('interactive-tools-hub')?.scrollIntoView({ behavior: 'smooth' });
+            });
+        });
+
+        // Copy Helper
+        function copyToClipboard(elementId) {
+            const text = document.getElementById(elementId)?.innerText || '';
+            navigator.clipboard.writeText(text).then(() => {
+                const btn = event.currentTarget;
+                const originalHTML = btn.innerHTML;
+                btn.innerHTML = `<i class="fa-solid fa-check text-emerald-400"></i> Copied!`;
+                setTimeout(() => btn.innerHTML = originalHTML, 2000);
+            });
+        }
+    </script>
+</body>
+</html>
