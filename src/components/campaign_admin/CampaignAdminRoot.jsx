@@ -34,7 +34,7 @@ import {
   provisionCampaignApi
 } from '../../services/api.js';
 import {
-  getRealtimeStreamUrl,
+  fetchRealtimeStreamUrl,
   markCampaignAlertReadApi
 } from '../../services/campaignSurveysAlertsService.js';
 
@@ -169,16 +169,23 @@ export const CampaignAdminRoot = ({ onNavigateGlobal, onOpenMyCampaignTeam }) =>
 
   // Real-time SSE listener for CAMPAIGN_ALERT events to keep badge & drawer synchronized
   useEffect(() => {
-    const streamUrl = getRealtimeStreamUrl();
-    if (!streamUrl || typeof EventSource === 'undefined' || !campaignData?.dbId) return undefined;
+    if (typeof EventSource === 'undefined' || !campaignData?.dbId) return undefined;
     let es = null;
-    try {
-      es = new EventSource(streamUrl);
-      es.addEventListener('CAMPAIGN_ALERT', () => {
-        loadDashboardData(isSuper ? (selectedCandidateId || authorizedCandidateId) : undefined);
-      });
-    } catch (_) {}
+    let isCancelled = false;
+    (async () => {
+      try {
+        const streamUrl = await fetchRealtimeStreamUrl();
+        if (isCancelled || !streamUrl) return;
+        es = new EventSource(streamUrl);
+        es.addEventListener('CAMPAIGN_ALERT', () => {
+          if (!isCancelled) {
+            loadDashboardData(isSuper ? (selectedCandidateId || authorizedCandidateId) : undefined);
+          }
+        });
+      } catch (_) {}
+    })();
     return () => {
+      isCancelled = true;
       if (es) es.close();
     };
   }, [campaignData?.dbId, isSuper, selectedCandidateId, authorizedCandidateId]);

@@ -32,9 +32,11 @@ import { registerCampaignFinanceRoutes } from './src/server/campaignFinanceRoute
 import { registerCampaignSurveysAlertsRoutes } from './src/server/campaignSurveysAlertsRoutes.js';
 import { registerDatabaseMigrationRoutes } from './src/server/databaseMigrationRoutes.js';
 import { registerCampaignGovernanceRoutes } from './src/server/campaignGovernanceRoutes.js';
+import { registerCampaignCommunicationsRoutes } from './src/server/campaignCommunicationsRoutes.js';
 import { masterDatabaseSyncAndSeed } from './scripts/master-database-sync-and-seed.js';
 import { ensureFirstRunSuperAdmin } from './src/server/firstRunProvisioning.js';
-import { createAuthMiddleware, requireAuth, requirePermission, isSuperAdmin, isOwnCandidate, isOwnConstituency, isOwnCampaign, isOwnVolunteer, isOwnBooth, isOwnWard, getRoleTierLevel, isDeletableUnderCandidateHierarchy, canCandidateManageMember, canUserManageMember, canUserExport, getSecurityAuditLogs, logSecurityAudit, requireTrustedPrincipal, requireTrustedRoles } from './src/server/authMiddleware.js';
+import { createAuthMiddleware, requireAuth, requirePermission, isSuperAdmin, isOwnCandidate, isOwnConstituency, isOwnCampaign, isOwnVolunteer, isOwnBooth, isOwnWard, getRoleTierLevel, isDeletableUnderCandidateHierarchy, canCandidateManageMember, canUserManageMember, canUserExport, getSecurityAuditLogs, logSecurityAudit, requireTrustedPrincipal, requireTrustedRoles, resolveCanonicalCandidateId } from './src/server/authMiddleware.js';
+import { resolveCanonicalCandidate } from './src/server/canonicalCandidateResolver.js';
 import { validateExternalPostgresTarget } from './src/server/ssrfGuard.js';
 import { registerAuthRoutes } from './src/server/authRoutes.js';
 import { realtimeHub } from './src/server/realtimeHub.js';
@@ -45,6 +47,10 @@ import { setupAiIntelligenceRoutes } from './src/server/aiIntelligenceRoutes.js'
 import { setupSystemHealthRoutes } from './src/server/systemHealthRoutes.js';
 import { registerUserManualRoutes } from './src/server/userManualRoutes.js';
 import { registerVolunteerDashboardRoutes } from './src/server/volunteerDashboardRoutes.js';
+import { registerTaskEvidenceRoutes, ensureTaskEvidenceSchema } from './src/server/taskEvidenceRoutes.js';
+import { registerTaskAssignmentRoutes } from './src/server/taskAssignmentRoutes.js';
+import { ensureTaskAssignmentsSchema } from './src/server/taskAssignmentService.js';
+import { registerCoreTaskRoutes } from './src/server/coreTaskRoutes.js';
 import { syncAuthoritativeVolunteer } from './src/server/volunteerHierarchyAuthority.js';
 import { checkTeamMemberUniqueness as checkTeamMemberUniquenessService, ensureVolunteersTable, sharedMemoryVolunteers } from './src/server/teamMemberUniquenessService.js';
 import { provisionOrReconcileCampaign } from './src/server/campaignProvisioningService.js';
@@ -53,6 +59,7 @@ import { BackgroundJobManager } from './src/server/backgroundJobs.js';
 import { suspendCandidateCascade, reactivateCandidateCascade } from './src/server/candidateSuspensionService.js';
 import { fetchAuthoritativeGeographyMapping, buildGeographyIndex, resolveAndValidateGeography } from './src/server/masterGeographyReconciliationService.js';
 import { CANONICAL_VOTER_FIELDS, matchHeaderToCanonical, buildAutoColumnMap, extractCanonicalValue, normalizeRelationType } from './src/utils/canonicalVoterSchema.js';
+import { normalizeTaskStatus, isValidTaskStatus, TERMINAL_STATUSES, CANONICAL_TASK_STATUSES } from './src/utils/canonicalTaskStatus.js';
 
 // Hybrid Safe __dirname & __filename resolution (supports both ESM and CJS bundling via esbuild --format=cjs)
 const getModuleDirname = (importMetaUrl) => {
@@ -264,7 +271,11 @@ async function startServer() {
   const authPoolProxy = {
     query: async (text, params) => {
       const pool = getDbPool();
-      if (!pool) return { rows: [], rowCount: 0 };
+      if (!pool) {
+        const err = new Error('Database pool unavailable');
+        err.code = 'DB_UNAVAILABLE';
+        throw err;
+      }
       return await pool.query(text, params);
     }
   };
@@ -1917,9 +1928,9 @@ async function startServer() {
         const dbPool = getDbPool();
         if (dbPool) {
           await dbPool.query(
-            `INSERT INTO email_notifications (recipient, recipient_email, candidate_name, notification_type, subject, body, status, message_id, sent_at, created_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW());`,
-            [approvedUser.email, approvedUser.email, candName, 'candidate_approval', subject, `Candidate ${candName} approved for ${candConst}`, 'DELIVERED', mailInfo.messageId]
+            `INSERT INTO email_notifications (recipient_email, subject, body, status, template_name, sent_at, created_at)
+             VALUES ($1, $2, $3, $4, $5, NOW(), NOW());`,
+            [approvedUser.email, subject, `Candidate ${candName} approved for ${candConst}`, 'DELIVERED', 'candidate_approval']
           ).catch((e) => console.warn('Could not insert approval email into postgres table:', e.message));
         }
 
@@ -2896,6 +2907,9 @@ async function startServer() {
   // Mount Campaign Programs APIs (Dedicated Module)
   registerCampaignProgramsRoutes(app, { getDbPool });
 
+  // Mount Campaign Communications APIs (Batch 8: SMS & WhatsApp Broadcaster)
+  registerCampaignCommunicationsRoutes(app, { getDbPool });
+
   // Mount Operational Routes (Phase 3F: Attendance, Phase 3G: Live Telemetry, Phase 3H: Dashboard KPIs)
   registerOperationalRoutes(app, {
     query: async (text, params) => {
@@ -2949,6 +2963,12 @@ async function startServer() {
 
   // Mount Authoritative Volunteer Dashboard Routes
   registerVolunteerDashboardRoutes(app, { getDbPool });
+
+  // Mount Secure Cloudinary Evidence & Volunteer Task Submission Routes
+  registerTaskEvidenceRoutes(app, { getDbPool, requireAuth });
+
+  // Mount Batch 4 Multi-Volunteer Task Assignment & Reassignment Routes
+  registerTaskAssignmentRoutes(app, { getDbPool, requireAuth });
 
   // Mount Dynamic User Manual & Operational Help System API (PostgreSQL / Neon)
   registerUserManualRoutes(app, {
@@ -4152,6 +4172,10 @@ async function startServer() {
         );
       `);
 
+      // Ensure Batch 3 Evidence & Submissions Schema and Batch 4 Multi-Volunteer Assignments Schema
+      await ensureTaskEvidenceSchema(client);
+      await ensureTaskAssignmentsSchema(client);
+
         // Seed Default Success Stories if empty
         try {
           const ssCheck = await client.query('SELECT COUNT(*)::int as count FROM success_stories;');
@@ -4415,43 +4439,22 @@ async function startServer() {
       serverAiQuotas['cand-001'].usedQuota += 1;
     }
 
-    // Persist to Neon DB if pool available
+    // Persist to Neon DB if pool available (aligned with live ai_usage_logs serial schema)
     try {
       const pool = getDbPool();
       if (pool) {
-        await pool.query(`
-          CREATE TABLE IF NOT EXISTS ai_usage_logs (
-            id VARCHAR(100) PRIMARY KEY,
-            candidate_name VARCHAR(255) NOT NULL,
-            tool_type VARCHAR(100) NOT NULL,
-            input_tokens INTEGER DEFAULT 0,
-            output_tokens INTEGER DEFAULT 0,
-            total_tokens INTEGER DEFAULT 0,
-            cost_inr NUMERIC(10, 2) DEFAULT 0.00,
-            model VARCHAR(100) DEFAULT 'gemini-3.6-flash',
-            status VARCHAR(100) DEFAULT 'success',
-            prompt_summary TEXT,
-            timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-          );
-        `);
-
-        await pool.query(`
-          INSERT INTO ai_usage_logs (id, candidate_name, tool_type, input_tokens, output_tokens, total_tokens, cost_inr, model, status, prompt_summary, timestamp)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
-          ON CONFLICT (id) DO UPDATE SET
-            status = EXCLUDED.status;
-        `, [
-          log.id,
-          log.candidateName,
-          log.toolType,
-          log.inputTokens,
-          log.outputTokens,
-          log.totalTokens,
-          log.costInr,
-          log.model,
-          log.status,
-          log.promptSummary
-        ]);
+        const estimatedUsd = Math.round(((log.costInr || 0) / 85) * 1000000) / 1000000;
+        await pool.query(
+          `INSERT INTO ai_usage_logs (user_id, tool_type, input_tokens, output_tokens, estimated_cost_usd, created_at)
+           VALUES ($1, $2, $3, $4, $5, NOW());`,
+          [
+            null,
+            log.toolType || 'AI Tool',
+            Number(log.inputTokens) || 0,
+            Number(log.outputTokens) || 0,
+            estimatedUsd
+          ]
+        );
       }
     } catch (dbErr) {
       console.warn('Failed to persist AI usage log to DB pool:', dbErr.message);
@@ -4460,36 +4463,30 @@ async function startServer() {
     return log;
   }
 
-  // Helper to save generated contents to Postgres DB
+  // Helper to save generated contents to Postgres DB (aligned with live ai_generated_contents serial schema)
   async function saveGeneratedContentToDb(toolType, candidateName, title, inputPayload, outputResult, status = 'success') {
     try {
       const pool = getDbPool();
       if (pool) {
-        await pool.query(`
-          CREATE TABLE IF NOT EXISTS ai_generated_contents (
-            id VARCHAR(100) PRIMARY KEY,
-            candidate_name VARCHAR(255) NOT NULL,
-            tool_type VARCHAR(100) NOT NULL,
-            title VARCHAR(255),
-            prompt_input JSONB,
-            generated_output JSONB,
-            status VARCHAR(50) DEFAULT 'success',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-          );
-        `);
-        const id = `gen-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-        await pool.query(`
-          INSERT INTO ai_generated_contents (id, candidate_name, tool_type, title, prompt_input, generated_output, status, created_at)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
-        `, [
-          id,
-          candidateName || 'Dr. Ananya Verma',
-          toolType,
-          title || `${toolType} Content`,
-          JSON.stringify(inputPayload || {}),
-          JSON.stringify(outputResult || {}),
-          status
-        ]);
+        const promptText = typeof inputPayload === 'string' ? inputPayload : JSON.stringify(inputPayload || {});
+        const outputText = typeof outputResult === 'string' ? outputResult : JSON.stringify(outputResult || {});
+        const metaJson = JSON.stringify({
+          candidateName: candidateName || 'Candidate',
+          title: title || `${toolType} Content`,
+          status: status || 'success',
+          inputPayload: inputPayload || {}
+        });
+        await pool.query(
+          `INSERT INTO ai_generated_contents (user_id, content_type, prompt, generated_output, metadata, created_at)
+           VALUES ($1, $2, $3, $4, $5::jsonb, NOW());`,
+          [
+            null,
+            toolType || 'AI Content',
+            promptText,
+            outputText,
+            metaJson
+          ]
+        );
       }
     } catch (err) {
       console.warn('Failed to save AI generated content to DB:', err.message);
@@ -4501,22 +4498,27 @@ async function startServer() {
     try {
       const pool = getDbPool();
       if (pool) {
-        const dbRes = await pool.query('SELECT * FROM ai_usage_logs ORDER BY timestamp DESC LIMIT 100;');
+        const dbRes = await pool.query('SELECT * FROM ai_usage_logs ORDER BY created_at DESC LIMIT 100;');
         if (dbRes.rows && dbRes.rows.length > 0) {
-          logs = dbRes.rows.map(r => ({
-            id: r.id,
-            userId: 'usr-cand-verma',
-            candidateName: r.candidate_name,
-            toolType: r.tool_type,
-            inputTokens: r.input_tokens,
-            outputTokens: r.output_tokens,
-            totalTokens: r.total_tokens,
-            costInr: parseFloat(r.cost_inr || 0),
-            model: r.model || 'gemini-3.6-flash',
-            timestamp: r.timestamp ? new Date(r.timestamp).toISOString() : new Date().toISOString(),
-            status: r.status,
-            promptSummary: r.prompt_summary
-          }));
+          logs = dbRes.rows.map(r => {
+            const inputT = Number(r.input_tokens || 0);
+            const outputT = Number(r.output_tokens || 0);
+            const usd = parseFloat(r.estimated_cost_usd || r.cost_usd || 0);
+            return {
+              id: r.id,
+              userId: r.user_id || 'usr-cand-verma',
+              candidateName: r.candidate_name || 'Campaign Candidate',
+              toolType: r.tool_type || r.tool_name || 'AI Tool',
+              inputTokens: inputT,
+              outputTokens: outputT,
+              totalTokens: r.total_tokens || (inputT + outputT),
+              costInr: r.cost_inr ? parseFloat(r.cost_inr) : Math.round(usd * 85 * 100) / 100,
+              model: r.model || 'gemini-3.6-flash',
+              timestamp: (r.created_at || r.timestamp) ? new Date(r.created_at || r.timestamp).toISOString() : new Date().toISOString(),
+              status: r.status || 'success',
+              promptSummary: r.prompt_summary || `${r.tool_type || 'AI Tool'} request`
+            };
+          });
         }
       }
     } catch (err) {
@@ -4550,7 +4552,23 @@ async function startServer() {
       const pool = getDbPool();
       if (pool) {
         const dbRes = await pool.query('SELECT * FROM ai_generated_contents ORDER BY created_at DESC LIMIT 50;');
-        return res.json({ success: true, data: dbRes.rows });
+        const formatted = (dbRes.rows || []).map(r => {
+          const meta = r.metadata || {};
+          let parsedOut = r.generated_output;
+          if (typeof parsedOut === 'string') {
+            try { parsedOut = JSON.parse(parsedOut); } catch (_) {}
+          }
+          return {
+            ...r,
+            toolType: r.content_type,
+            candidateName: meta.candidateName || 'Candidate',
+            title: meta.title || r.content_type,
+            status: meta.status || 'success',
+            promptInput: meta.inputPayload || r.prompt,
+            generatedOutput: parsedOut
+          };
+        });
+        return res.json({ success: true, data: formatted });
       }
       return res.json({ success: true, data: [] });
     } catch (err) {
@@ -4560,9 +4578,80 @@ async function startServer() {
 
   app.post('/api/ai/generated-content', async (req, res) => {
     try {
-      const { toolType, candidateName, title, inputPayload, generatedOutput, status } = req.body;
+      const { toolType, candidateName, title, inputPayload, generatedOutput, status } = req.body || {};
       await saveGeneratedContentToDb(toolType, candidateName, title, inputPayload, generatedOutput, status);
       return res.json({ success: true, message: 'Saved to Database' });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // REST API for Campaign Speeches (`speeches_content` table)
+  app.get('/api/speeches', requireAuth, async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+      const dbRes = await pool.query('SELECT * FROM speeches_content ORDER BY created_at DESC LIMIT 50;');
+      const speeches = (dbRes.rows || []).map(r => ({
+        id: r.id,
+        title: r.title,
+        topic: r.topic || '',
+        audienceType: r.audience_type || 'Public Rally',
+        language: r.language || 'Hindi',
+        content: r.content,
+        keyTalkingPoints: Array.isArray(r.key_talking_points) ? r.key_talking_points : [],
+        deliveryDurationMinutes: r.delivery_duration_minutes || 5,
+        createdAt: r.created_at
+      }));
+      return res.json({ success: true, count: speeches.length, data: speeches });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.post('/api/speeches', requireAuth, async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+      const b = req.body || {};
+      const title = String(b.title || '').trim();
+      const content = typeof b.content === 'string' ? b.content.trim() : (b.content ? JSON.stringify(b.content) : '');
+      if (!title || !content) {
+        return res.status(400).json({ success: false, error: 'Speech title and content are required.' });
+      }
+      const id = b.id || `sp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const talkingPoints = Array.isArray(b.keyTalkingPoints) ? b.keyTalkingPoints : (Array.isArray(b.keyPoints) ? b.keyPoints : []);
+      const durationMin = parseInt(b.deliveryDurationMinutes || b.duration || 5, 10) || 5;
+
+      const insRes = await pool.query(
+        `INSERT INTO speeches_content (id, title, topic, audience_type, language, content, key_talking_points, delivery_duration_minutes, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, NOW())
+         ON CONFLICT (id) DO UPDATE SET
+           title = EXCLUDED.title,
+           topic = EXCLUDED.topic,
+           audience_type = EXCLUDED.audience_type,
+           language = EXCLUDED.language,
+           content = EXCLUDED.content,
+           key_talking_points = EXCLUDED.key_talking_points,
+           delivery_duration_minutes = EXCLUDED.delivery_duration_minutes
+         RETURNING *;`,
+        [id, title, b.topic || '', b.audienceType || b.audience || 'Public Rally', b.language || 'Hindi', content, JSON.stringify(talkingPoints), durationMin]
+      );
+      return res.status(201).json({ success: true, data: insRes.rows[0] });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.delete('/api/speeches/:id', requireAuth, async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+      const delRes = await pool.query('DELETE FROM speeches_content WHERE id = $1 RETURNING id;', [req.params.id]);
+      if (!delRes.rows || delRes.rows.length === 0) {
+        return res.status(404).json({ success: false, error: 'Speech not found.' });
+      }
+      return res.json({ success: true, id: req.params.id });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }
@@ -6510,22 +6599,10 @@ async function startServer() {
     try {
       const pool = getDbPool();
       if (pool) {
-        await pool.query(`
-          CREATE TABLE IF NOT EXISTS email_notifications (
-            id SERIAL PRIMARY KEY,
-            recipient VARCHAR(255) NOT NULL,
-            candidate_name VARCHAR(255),
-            notification_type VARCHAR(100),
-            subject VARCHAR(500),
-            status VARCHAR(50),
-            message_id VARCHAR(255),
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-          );
-        `).catch(() => {});
-
         await pool.query(
-          `INSERT INTO email_notifications (recipient, recipient_email, candidate_name, notification_type, template_name, subject, body, status, message_id, sent_at, created_at) VALUES ($1, $1, $2, $3, $3, $4, $5, $6, $7, NOW(), NOW());`,
-          [targetRecipient, candName, type || 'general', emailSubject, emailTextBody, sentViaSmtp ? 'DELIVERED' : 'SENT', actualMessageId]
+          `INSERT INTO email_notifications (recipient_email, template_name, subject, body, status, sent_at, created_at)
+           VALUES ($1, $2, $3, $4, $5, NOW(), NOW());`,
+          [targetRecipient, type || 'general', emailSubject, emailTextBody, sentViaSmtp ? 'DELIVERED' : 'SENT']
         ).catch((err) => console.warn('Could not persist email to postgres table:', err.message));
       }
     } catch (e) {
@@ -6641,9 +6718,9 @@ async function startServer() {
 
       if (pool) {
         await pool.query(
-          `INSERT INTO email_notifications (recipient, recipient_email, candidate_name, notification_type, template_name, subject, body, status, message_id, sent_at, created_at)
-           VALUES ($1, $1, $2, $3, $3, $4, $5, $6, $7, NOW(), NOW());`,
-          [targetRecipient, candName, 'candidate_approval_resend', subject, emailTextBody, 'DELIVERED', messageId]
+          `INSERT INTO email_notifications (recipient_email, template_name, subject, body, status, sent_at, created_at)
+           VALUES ($1, $2, $3, $4, $5, NOW(), NOW());`,
+          [targetRecipient, 'candidate_approval_resend', subject, emailTextBody, 'DELIVERED']
         ).catch((err) => console.warn('Could not persist resend email to postgres table:', err.message));
       }
 
@@ -11859,11 +11936,11 @@ Respond strictly in JSON matching:
 
             await pool.query(`
               INSERT INTO candidate_profiles (
-                id, user_id, name, party, constituency_name, state, contact, 
-                symbol_name, symbol_url, is_independent, submitted_documents, dossier_data,
+                id, user_id, name, party, constituency_name, state, contact,
+                symbol_name, symbol_url, is_independent, official_info,
                 created_at, updated_at
               )
-              VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11::jsonb, $12::jsonb, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+              VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11::jsonb, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
               ON CONFLICT (id) DO UPDATE SET
                 name = EXCLUDED.name,
                 party = EXCLUDED.party,
@@ -11873,33 +11950,32 @@ Respond strictly in JSON matching:
                 symbol_name = COALESCE(EXCLUDED.symbol_name, candidate_profiles.symbol_name),
                 symbol_url = COALESCE(EXCLUDED.symbol_url, candidate_profiles.symbol_url),
                 is_independent = EXCLUDED.is_independent,
-                submitted_documents = COALESCE(EXCLUDED.submitted_documents, candidate_profiles.submitted_documents),
-                dossier_data = COALESCE(EXCLUDED.dossier_data, candidate_profiles.dossier_data),
+                official_info = COALESCE(candidate_profiles.official_info, '{}'::jsonb) || EXCLUDED.official_info,
                 updated_at = CURRENT_TIMESTAMP;
             `, [
               candCode, userCode, name.trim(), party, userConstituency.trim(), userState.trim(), contactJson,
-              userSymbolName || null, userSymbolUrl || null, isIndependent, submittedDocs, dossierObj
+              userSymbolName || null, userSymbolUrl || null, isIndependent,
+              JSON.stringify({ submitted_documents: submittedDocs, dossier_data: dossierObj })
             ]);
 
             const isApproved = userStatus === 'active' || userStatus === 'approved';
             const candApprovalStatus = isApproved ? 'approved' : 'pending';
             const candProfileStatus = isApproved ? 'active' : 'pending_approval';
 
-            const stateCode = req.body.stateCode || req.body.state_code || '';
-            const districtCode = req.body.districtCode || req.body.district_code || '';
-            const pcCode = req.body.pcCode || req.body.pc_code || '';
-            const acCode = req.body.acCode || req.body.ac_code || '';
-            const wardCode = req.body.wardCode || req.body.ward_code || '';
-            const boothCode = req.body.boothCode || req.body.booth_code || '';
+            const stateCode = req.body.stateCode || req.body.state_code || null;
+            const districtCode = req.body.districtCode || req.body.district_code || null;
+            const pcCode = req.body.pcCode || req.body.pc_code || null;
+            const acCode = req.body.acCode || req.body.ac_code || null;
+            const wardCode = req.body.wardCode || req.body.ward_code || null;
 
             await pool.query(`
               INSERT INTO candidates (
-                id, user_id, candidate_code, candidate_name, party_name, election_type, state, constituency_name, 
-                approval_status, profile_status, state_code, district_code, pc_code, ac_code, ward_code, booth_code,
-                symbol_name, symbol_url, is_independent, submitted_documents, dossier_data,
+                id, user_id, candidate_code, candidate_name, party_name, election_type, state, constituency_name,
+                approval_status, profile_status, state_id, district_id, pc_id, ac_id, ward_id,
+                symbol_name, symbol_url, is_independent,
                 created_at, updated_at
               )
-              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20::jsonb, $21::jsonb, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
               ON CONFLICT (id) DO UPDATE SET
                 candidate_name = EXCLUDED.candidate_name,
                 party_name = EXCLUDED.party_name,
@@ -11908,22 +11984,19 @@ Respond strictly in JSON matching:
                 constituency_name = EXCLUDED.constituency_name,
                 approval_status = EXCLUDED.approval_status,
                 profile_status = EXCLUDED.profile_status,
-                state_code = COALESCE(EXCLUDED.state_code, candidates.state_code),
-                district_code = COALESCE(EXCLUDED.district_code, candidates.district_code),
-                pc_code = COALESCE(EXCLUDED.pc_code, candidates.pc_code),
-                ac_code = COALESCE(EXCLUDED.ac_code, candidates.ac_code),
-                ward_code = COALESCE(EXCLUDED.ward_code, candidates.ward_code),
-                booth_code = COALESCE(EXCLUDED.booth_code, candidates.booth_code),
+                state_id = COALESCE(EXCLUDED.state_id, candidates.state_id),
+                district_id = COALESCE(EXCLUDED.district_id, candidates.district_id),
+                pc_id = COALESCE(EXCLUDED.pc_id, candidates.pc_id),
+                ac_id = COALESCE(EXCLUDED.ac_id, candidates.ac_id),
+                ward_id = COALESCE(EXCLUDED.ward_id, candidates.ward_id),
                 symbol_name = COALESCE(EXCLUDED.symbol_name, candidates.symbol_name),
                 symbol_url = COALESCE(EXCLUDED.symbol_url, candidates.symbol_url),
                 is_independent = EXCLUDED.is_independent,
-                submitted_documents = COALESCE(EXCLUDED.submitted_documents, candidates.submitted_documents),
-                dossier_data = COALESCE(EXCLUDED.dossier_data, candidates.dossier_data),
                 updated_at = CURRENT_TIMESTAMP;
             `, [
               candCode, userCode, candCode, name.trim(), party, electionType, userState.trim(), userConstituency.trim(),
-              candApprovalStatus, candProfileStatus, stateCode, districtCode, pcCode, acCode, wardCode, boothCode,
-              userSymbolName || null, userSymbolUrl || null, isIndependent, submittedDocs, dossierObj
+              candApprovalStatus, candProfileStatus, stateCode, districtCode, pcCode, acCode, wardCode,
+              userSymbolName || null, userSymbolUrl || null, isIndependent
             ]);
           } catch (candProfileErr) {
             console.warn('Candidate profile persistence note:', candProfileErr.message);
@@ -13897,11 +13970,26 @@ Respond strictly in JSON matching:
 
         // Synchronize with Live Command Center: Tasks & Assignments, Campaign Activities
         const taskTitle = (v.currentTask || v.taskTitle || '').trim();
-        const taskStatus = v.currentTaskStatus || v.taskStatus || 'In Progress';
-        const taskPriority = v.priority || 'High';
-        const taskProgress = (taskStatus === 'Completed' || taskStatus === 'Approved') ? 100 : (taskStatus === 'In Progress' ? 25 : 0);
-
+        const rawInitialTaskStatus = v.currentTaskStatus || v.taskStatus;
         if (taskTitle) {
+          if (rawInitialTaskStatus !== undefined && rawInitialTaskStatus !== null && String(rawInitialTaskStatus).trim() !== '' && !isValidTaskStatus(rawInitialTaskStatus)) {
+            return res.status(400).json({
+              success: false,
+              error: `Invalid task status '${rawInitialTaskStatus}'. Allowed statuses: ${CANONICAL_TASK_STATUSES.join(', ')}`,
+              code: 'INVALID_TASK_STATUS'
+            });
+          }
+          const taskStatus = rawInitialTaskStatus ? normalizeTaskStatus(rawInitialTaskStatus) : 'Assigned';
+          if (!isSuper && user.role !== 'candidate' && TERMINAL_STATUSES.has(taskStatus)) {
+            return res.status(403).json({
+              success: false,
+              error: `Forbidden: Role '${user.role}' cannot set terminal status '${taskStatus}' when onboarding a volunteer task.`,
+              code: 'FORBIDDEN_FINAL_STATUS_CHANGE'
+            });
+          }
+          const taskPriority = v.priority || 'High';
+          const taskProgress = (taskStatus === 'Completed' || taskStatus === 'Approved') ? 100 : (taskStatus === 'In Progress' ? 25 : 0);
+          const verifiedTaskAssignee = newVol.email || syncResult.authoritativeVolId || volId;
           const taskId = `tsk-${Date.now()}`;
           try {
             await pool.query(`
@@ -13922,7 +14010,7 @@ Respond strictly in JSON matching:
               `camp-${candidateId}`,
               taskTitle,
               v.taskDescription || `Field operational task for ${newVol.name} (${newVol.designation}) in ${newVol.region}`,
-              newVol.name,
+              verifiedTaskAssignee,
               newVol.designation,
               `${newVol.region} • ${newVol.assignedBooth}`,
               taskPriority,
@@ -14276,19 +14364,19 @@ Respond strictly in JSON matching:
 
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
-      const dbRes = await pool.query('SELECT * FROM vms_pending_applications WHERE status = $1 ORDER BY created_at DESC;', ['Pending']);
+      const dbRes = await pool.query('SELECT * FROM vms_pending_applications ORDER BY submitted_at DESC;');
       let mapped = dbRes.rows.map(r => ({
         id: r.id,
-        name: r.name,
+        name: r.applicant_name || r.name || 'Applicant',
         email: r.email || '',
         phone: r.phone || '',
         address: r.address || '',
         candidateId: r.candidate_id || 'cand-101',
-        candidateName: r.candidate_name || 'Rajesh Sharma',
-        boothPreference: r.booth_preference || '',
+        candidateName: r.candidate_name || 'Candidate',
+        boothPreference: r.assigned_booth || r.booth_preference || '',
         role: r.role || 'volunteer',
-        appliedDate: r.applied_date || '2026-08-05',
-        status: r.status || 'Pending'
+        appliedDate: r.submitted_at ? new Date(r.submitted_at).toISOString().split('T')[0] : '2026-08-05',
+        status: r.status || 'Pending Review'
       }));
 
       // Filter by Candidate's own hierarchy & constituency scope
@@ -14305,27 +14393,25 @@ Respond strictly in JSON matching:
   app.post('/api/vms/pending-apps', requireAuth, async (req, res) => {
     try {
       const user = req.user;
-      const isSuper = isSuperAdmin(user);
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
-      const p = req.body;
+      const p = req.body || {};
       const appId = p.id || `app-${Date.now()}`;
-      const candidateId = !isSuper && user.role === 'candidate' ? (user.candidateId || user.userId) : (p.candidateId || 'cand-101');
-      const candidateName = !isSuper && user.role === 'candidate' ? (user.candidateName || user.name) : (p.candidateName || 'Rajesh Sharma');
 
       const query = `
-        INSERT INTO vms_pending_applications (id, name, email, phone, address, candidate_id, candidate_name, booth_preference, role, applied_date, status)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        INSERT INTO vms_pending_applications (id, applicant_name, phone, email, assigned_booth, status, submitted_at)
+        VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP)
         ON CONFLICT (id) DO UPDATE SET
           status = EXCLUDED.status
         RETURNING *;
       `;
       const values = [
-        appId, p.name, p.email || '', p.phone || '', p.address || '',
-        candidateId, candidateName,
-        p.boothPreference || '', p.role || 'volunteer',
-        p.appliedDate || new Date().toISOString().split('T')[0],
-        p.status || 'Pending'
+        appId,
+        p.name || p.applicantName || 'Applicant',
+        p.phone || '',
+        p.email || '',
+        p.boothPreference || p.assignedBooth || '',
+        p.status || 'Pending Review'
       ];
       const result = await pool.query(query, values);
       return res.json({ success: true, data: result.rows[0] });
@@ -14461,20 +14547,23 @@ Respond strictly in JSON matching:
       }
 
       const query = `
-        INSERT INTO vms_booths (booth_code, booth_name, ward, voter_count, is_critical, critical_reason, assigned_volunteers_count, assigned_volunteers, last_check_in, coverage_status)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-        ON CONFLICT (booth_code) DO UPDATE SET
-          assigned_volunteers_count = EXCLUDED.assigned_volunteers_count,
-          assigned_volunteers = EXCLUDED.assigned_volunteers,
-          last_check_in = EXCLUDED.last_check_in,
-          coverage_status = EXCLUDED.coverage_status
+        INSERT INTO vms_booths (id, booth_number, booth_name, ward_name, total_volunteers, coverage_pct, status)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        ON CONFLICT (id) DO UPDATE SET
+          total_volunteers = EXCLUDED.total_volunteers,
+          coverage_pct = EXCLUDED.coverage_pct,
+          status = EXCLUDED.status
         RETURNING *;
       `;
+      const boothNumInt = parseInt(String(b.boothNumber || b.boothCode || '').replace(/\D+/g, ''), 10) || 101;
       const values = [
-        b.boothCode, b.boothName, b.ward || '', b.voterCount || 0,
-        b.isCritical || false, b.criticalReason || '',
-        b.assignedVolunteersCount || 0, JSON.stringify(b.assignedVolunteers || []),
-        b.lastCheckIn || 'Never', b.coverageStatus || 'Yellow'
+        b.id || b.boothCode || `bth-${boothNumInt}`,
+        boothNumInt,
+        b.boothName || `Booth #${boothNumInt}`,
+        b.ward || b.wardName || '',
+        b.assignedVolunteersCount || b.totalVolunteers || 0,
+        b.coveragePct !== undefined ? Number(b.coveragePct) : (b.coverageStatus === 'Green' ? 90 : b.coverageStatus === 'Yellow' ? 50 : 20),
+        b.coverageStatus || b.status || 'Active'
       ];
       const result = await pool.query(query, values);
       return res.json({ success: true, data: result.rows[0] });
@@ -14593,951 +14682,7 @@ Respond strictly in JSON matching:
   // --------------------------------------------------------------------------
   // TASKS REST API (Neon PostgreSQL - Full Transactional Lifecycle)
   // --------------------------------------------------------------------------
-  app.get('/api/tasks', requireAuth, async (req, res) => {
-    try {
-      const user = req.user;
-      const isSuper = isSuperAdmin(user);
-
-      if (!isSuper) {
-        const reqCand = req.query.candidateId || req.query.candidate_id;
-        const reqCamp = req.query.campaignId || req.query.campaign_id;
-
-        if (reqCand && !isOwnCandidate(user, reqCand)) {
-          return res.status(403).json({
-            success: false,
-            error: `Forbidden: Access denied to other candidate's tasks (${reqCand}). Multi-tenant isolation enforced.`,
-            code: 'FORBIDDEN_CANDIDATE_ACCESS'
-          });
-        }
-        if (reqCamp && !isOwnCampaign(user, reqCamp)) {
-          return res.status(403).json({
-            success: false,
-            error: `Forbidden: Access denied to other campaign's tasks (${reqCamp}). Multi-tenant isolation enforced.`,
-            code: 'FORBIDDEN_CAMPAIGN_ACCESS'
-          });
-        }
-      }
-
-      const pool = getDbPool();
-      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
-
-      let sql = 'SELECT * FROM tasks WHERE 1=1';
-      const params = [];
-
-      const reqCand = req.query.candidateId || req.query.candidate_id;
-      if (reqCand) {
-        params.push(reqCand);
-        sql += ` AND (candidate_id = $${params.length} OR candidate_id IS NULL)`;
-      } else if (!isSuper) {
-        if (user.role === 'candidate' || user.role === 'campaign_manager') {
-          const cId = user.candidateId || user.userId || 'cand-101';
-          params.push(cId);
-          sql += ` AND (candidate_id = $${params.length} OR candidate_id IS NULL)`;
-        } else if (user.role === 'coordinator') {
-          const cId = user.candidateId || 'cand-101';
-          params.push(cId);
-          sql += ` AND (candidate_id = $${params.length} OR candidate_id IS NULL)`;
-          if (user.assignedWard) {
-            params.push(`%${user.assignedWard}%`);
-            sql += ` AND (ward ILIKE $${params.length} OR ac_name ILIKE $${params.length})`;
-          }
-        } else if (user.role === 'booth_incharge' || user.role === 'booth_captain') {
-          const cId = user.candidateId || 'cand-101';
-          params.push(cId);
-          sql += ` AND (candidate_id = $${params.length} OR candidate_id IS NULL)`;
-          if (user.assignedBooth || user.assignedBoothId) {
-            const bTarget = user.assignedBooth || user.assignedBoothId;
-            params.push(`%${bTarget}%`);
-            sql += ` AND (assigned_booth ILIKE $${params.length} OR booth_code ILIKE $${params.length})`;
-          }
-        } else if (user.role === 'volunteer' || user.role === 'survey') {
-          const uId = String(user.userId || user.dbId || '');
-          const uIdNum = typeof user.dbId === 'number' ? user.dbId : (parseInt(user.dbId, 10) || null);
-          const uCode = user.userId || '';
-          const uEmail = (user.email || '').trim().toLowerCase();
-
-          let vId = '';
-          try {
-            const vLookup = await pool.query(
-              `SELECT id FROM volunteers WHERE LOWER(email) = $1 OR user_id = $2 OR CAST(id AS TEXT) = $2 LIMIT 1;`,
-              [uEmail, uId]
-            );
-            if (vLookup.rows[0]) vId = String(vLookup.rows[0].id);
-          } catch (_) {}
-
-          params.push(uIdNum);
-          params.push(uId);
-          params.push(uCode);
-          params.push(vId);
-          params.push(uEmail);
-          sql += ` AND (
-            ($${params.length - 4}::integer IS NOT NULL AND assigned_user_id = $${params.length - 4}::integer)
-            OR ($${params.length - 3} <> '' AND (volunteer_id = $${params.length - 3} OR assigned_to_id = $${params.length - 3}))
-            OR ($${params.length - 2} <> '' AND (volunteer_id = $${params.length - 2} OR assigned_to_id = $${params.length - 2}))
-            OR ($${params.length - 1} <> '' AND (volunteer_id = $${params.length - 1} OR assigned_to_id = $${params.length - 1}))
-            OR ($${params.length} <> '' AND assigned_to IS NOT NULL AND LOWER(TRIM(assigned_to)) = $${params.length})
-          )`;
-        }
-      }
-
-      if (req.query.actionType) {
-        params.push(req.query.actionType);
-        sql += ` AND action_type = $${params.length}`;
-      }
-      if (req.query.status) {
-        params.push(req.query.status);
-        sql += ` AND status = $${params.length}`;
-      }
-      if (req.query.priority) {
-        params.push(req.query.priority);
-        sql += ` AND priority = $${params.length}`;
-      }
-
-      sql += ' ORDER BY created_at DESC;';
-
-      const dbRes = await pool.query(sql, params);
-      let mapped = dbRes.rows.map(r => ({
-        id: r.task_code || String(r.id),
-        taskCode: r.task_code || String(r.id),
-        dbId: r.id,
-        actionType: r.action_type || '',
-        actionTypeId: r.action_type || '',
-        candidateId: r.candidate_id || 'cand-101',
-        volunteerId: r.volunteer_id || r.assigned_to_id || '',
-        assignedBooth: r.assigned_booth || '',
-        assignedType: r.assigned_type || 'individual',
-        assignedToId: r.assigned_to_id || r.volunteer_id || '',
-        assignedTo: r.assigned_to || r.assigned_to_name || '',
-        assignedToName: r.assigned_to_name || r.assigned_to || '',
-        assignedToPhone: r.assigned_to_phone || '',
-        assignedWing: r.assigned_wing || '',
-        title: r.title,
-        description: r.description || '',
-        stateId: r.state_id,
-        stateName: r.state_name || '',
-        districtId: r.district_id,
-        districtName: r.district_name || '',
-        pcId: r.pc_id,
-        pcName: r.pc_name || '',
-        acId: r.ac_id,
-        acName: r.ac_name || '',
-        wardId: r.ward_id,
-        ward: r.ward || '',
-        boothId: r.booth_id,
-        boothCode: r.booth_code || '',
-        targetMetric: Number(r.target_metric || 100),
-        completedMetric: Number(r.completed_metric || 0),
-        metricUnit: r.metric_unit || 'Units',
-        priority: r.priority || 'Medium',
-        status: r.status || 'Pending',
-        deadline: r.deadline ? (r.deadline instanceof Date ? r.deadline.toISOString().split('T')[0] : String(r.deadline).split('T')[0]) : (r.due_date || ''),
-        dueDate: r.due_date || (r.deadline ? String(r.deadline).split('T')[0] : ''),
-        dueTime: r.due_time || '18:00',
-        supervisor: r.supervisor || '',
-        briefingNotes: r.briefing_notes || '',
-        volunteerNotes: r.volunteer_notes || '',
-        voterFeedbackTags: (() => { try { return typeof r.voter_feedback_tags === 'string' ? JSON.parse(r.voter_feedback_tags) : (r.voter_feedback_tags || []); } catch (_) { return []; } })(),
-        proofPhotos: (() => { try { return typeof r.proof_photos === 'string' ? JSON.parse(r.proof_photos) : (r.proof_photos || []); } catch (_) { return []; } })(),
-        photos: (() => { try { return typeof r.photos === 'string' ? JSON.parse(r.photos) : (r.photos || []); } catch (_) { return []; } })(),
-        history: (() => { try { return typeof r.history === 'string' ? JSON.parse(r.history) : (r.history || []); } catch (_) { return []; } })(),
-        completionNotes: r.completion_notes || '',
-        isOverdue: r.is_overdue || false,
-        createdAt: r.created_at,
-        updatedAt: r.updated_at
-      }));
-
-      if (!isSuper && (user.role === 'candidate' || user.role === 'campaign_manager')) {
-        mapped = mapped.filter(t => isOwnCandidate(user, t.candidateId));
-      }
-
-      return res.json({ success: true, count: mapped.length, data: mapped });
-    } catch (err) {
-      return res.status(500).json({ success: false, error: err.message });
-    }
-  });
-
-  app.post('/api/tasks', requireAuth, async (req, res) => {
-    const pool = getDbPool();
-    if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
-
-    const client = await pool.connect();
-    try {
-      const user = req.user;
-      const isSuper = isSuperAdmin(user);
-
-      // Role check: Volunteers and survey workers cannot create tasks
-      if (!isSuper && (user.role === 'volunteer' || user.role === 'survey' || user.role === 'public')) {
-        return res.status(403).json({
-          success: false,
-          error: 'Forbidden: Volunteers and Survey workers cannot create campaign ground tasks.',
-          code: 'FORBIDDEN_TASK_CREATION'
-        });
-      }
-
-      const t = req.body;
-      const candidateId = t.candidateId || t.candidate_id || (user.role === 'candidate' ? (user.candidateId || 'cand-101') : (user.candidateId || 'cand-101'));
-
-      if (!isSuper && user.role === 'candidate' && !isOwnCandidate(user, candidateId)) {
-        return res.status(403).json({
-          success: false,
-          error: 'Forbidden: Cannot create task for another candidate.',
-          code: 'FORBIDDEN_CANDIDATE_ACCESS'
-        });
-      }
-
-      // 1. Validate Action Type exists in database
-      const actionType = t.actionType || t.action_type;
-      if (!actionType) {
-        return res.status(400).json({ success: false, error: 'actionType is required' });
-      }
-
-      const typeCheck = await client.query('SELECT id, name, metric_unit FROM campaign_action_types WHERE id = $1 AND is_active = true;', [actionType]);
-      if (typeCheck.rows.length === 0) {
-        return res.status(400).json({
-          success: false,
-          error: `Invalid campaign action type '${actionType}'. Must be a dynamic type from campaign_action_types table.`
-        });
-      }
-
-      // 2. Validate Title
-      if (!t.title || !t.title.trim()) {
-        return res.status(400).json({ success: false, error: 'Task title is required' });
-      }
-
-      // 3. Validate Assignee
-      const assignedType = t.assignedType || 'individual';
-      let assignedToId = t.assignedToId || t.volunteerId || null;
-      let assignedToName = t.assignedToName || t.assignedTo || '';
-      let assignedToPhone = t.assignedToPhone || '';
-      let assignedWing = t.assignedWing || null;
-
-      if (assignedType === 'individual') {
-        if (!assignedToId && !assignedToName) {
-          return res.status(400).json({ success: false, error: 'Individual assignee volunteer is required' });
-        }
-        // If volunteerId provided, fetch/verify name and phone from volunteers table
-        if (assignedToId) {
-          const volCheck = await client.query('SELECT id, name, phone, assigned_booth FROM volunteers WHERE id = $1 LIMIT 1;', [assignedToId]);
-          if (volCheck.rows.length > 0) {
-            assignedToName = assignedToName || volCheck.rows[0].name;
-            assignedToPhone = assignedToPhone || volCheck.rows[0].phone;
-          }
-        }
-      } else {
-        if (!assignedWing && !assignedToName) {
-          return res.status(400).json({ success: false, error: 'Campaign wing / group is required for group assignment' });
-        }
-        if (assignedWing) {
-          const wingCheck = await client.query('SELECT id, name, lead_name, lead_phone FROM campaign_wings WHERE id = $1 LIMIT 1;', [assignedWing]);
-          if (wingCheck.rows.length > 0) {
-            assignedToName = assignedToName || wingCheck.rows[0].name;
-            assignedToPhone = assignedToPhone || wingCheck.rows[0].lead_phone;
-          }
-        }
-      }
-
-      // 4. Validate Target Metric
-      const targetMetric = parseInt(t.targetMetric, 10) || 100;
-      if (targetMetric <= 0) {
-        return res.status(400).json({ success: false, error: 'targetMetric must be greater than 0' });
-      }
-
-      const metricUnit = t.metricUnit || typeCheck.rows[0].metric_unit || 'Units';
-      const deadline = t.deadline || new Date().toISOString().split('T')[0];
-      const dueTime = t.dueTime || '18:00';
-      const priority = t.priority || 'High';
-      const supervisor = t.supervisor || (user.name ? `${user.name} (${user.role})` : 'Campaign Operations Command');
-      const briefingNotes = t.briefingNotes || t.description || '';
-      const taskCode = t.taskCode || t.id || `tsk-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
-
-      const initialHistory = [
-        {
-          timestamp: new Date().toISOString(),
-          action: 'Dispatched via Ground Command',
-          user: user.name || user.email || 'Admin',
-          details: `Assigned to ${assignedToName} (${assignedType}) with target of ${targetMetric} ${metricUnit}.`
-        }
-      ];
-
-      // START TRANSACTION
-      await client.query('BEGIN');
-
-      const insertQuery = `
-        INSERT INTO tasks (
-          task_code, action_type, candidate_id, volunteer_id,
-          assigned_type, assigned_to_id, assigned_to, assigned_to_name, assigned_to_phone, assigned_wing,
-          state_id, state_name, district_id, district_name, pc_id, pc_name, ac_id, ac_name,
-          ward_id, ward, booth_id, booth_code, assigned_booth,
-          title, description, priority, status,
-          target_metric, completed_metric, metric_unit,
-          deadline, due_date, due_time,
-          supervisor, briefing_notes, volunteer_notes,
-          voter_feedback_tags, proof_photos, photos, history,
-          is_overdue, created_at, updated_at
-        ) VALUES (
-          $1, $2, $3, $4,
-          $5, $6, $7, $8, $9, $10,
-          $11, $12, $13, $14, $15, $16, $17, $18,
-          $19, $20, $21, $22, $23,
-          $24, $25, $26, $27,
-          $28, $29, $30,
-          $31, $32, $33,
-          $34, $35, $36,
-          $37, $38, $39, $40,
-          $41, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-        )
-        RETURNING *;
-      `;
-
-      const insertValues = [
-        taskCode, actionType, candidateId, assignedToId,
-        assignedType, assignedToId, assignedToName, assignedToName, assignedToPhone, assignedWing,
-        t.stateId ? parseInt(t.stateId, 10) : null, t.stateName || null,
-        t.districtId ? parseInt(t.districtId, 10) : null, t.districtName || null,
-        t.pcId ? parseInt(t.pcId, 10) : null, t.pcName || null,
-        t.acId ? parseInt(t.acId, 10) : null, t.acName || null,
-        t.wardId ? parseInt(t.wardId, 10) : null, t.ward || null,
-        t.boothId ? parseInt(t.boothId, 10) : null, t.boothCode || null, t.assignedBooth || t.boothName || null,
-        t.title.trim(), t.description || briefingNotes, priority, 'Pending',
-        targetMetric, 0, metricUnit,
-        deadline, deadline, dueTime,
-        supervisor, briefingNotes, '',
-        JSON.stringify(t.voterFeedbackTags || []),
-        JSON.stringify(t.proofPhotos || []),
-        JSON.stringify(t.photos || []),
-        JSON.stringify(initialHistory),
-        false
-      ];
-
-      const inserted = await client.query(insertQuery, insertValues);
-
-      // Increment volunteer task count if assigned to individual volunteer
-      if (assignedToId) {
-        await client.query(`
-          UPDATE volunteers
-          SET tasks_total = COALESCE(tasks_total, 0) + 1,
-              updated_at = CURRENT_TIMESTAMP
-          WHERE id = $1;
-        `, [assignedToId]);
-      }
-
-      // COMMIT TRANSACTION
-      await client.query('COMMIT');
-
-      const r = inserted.rows[0];
-      const resultObj = {
-        id: r.task_code || String(r.id),
-        taskCode: r.task_code || String(r.id),
-        dbId: r.id,
-        actionType: r.action_type,
-        actionTypeId: r.action_type,
-        candidateId: r.candidate_id,
-        volunteerId: r.volunteer_id,
-        assignedType: r.assigned_type,
-        assignedToId: r.assigned_to_id,
-        assignedTo: r.assigned_to,
-        assignedToName: r.assigned_to_name,
-        assignedToPhone: r.assigned_to_phone,
-        assignedWing: r.assigned_wing,
-        stateId: r.state_id,
-        stateName: r.state_name,
-        districtId: r.district_id,
-        districtName: r.district_name,
-        pcId: r.pc_id,
-        pcName: r.pc_name,
-        acId: r.ac_id,
-        acName: r.ac_name,
-        wardId: r.ward_id,
-        ward: r.ward,
-        boothId: r.booth_id,
-        boothCode: r.booth_code,
-        assignedBooth: r.assigned_booth,
-        title: r.title,
-        description: r.description,
-        priority: r.priority,
-        status: r.status,
-        targetMetric: r.target_metric,
-        completedMetric: r.completed_metric,
-        metricUnit: r.metric_unit,
-        deadline: r.deadline ? String(r.deadline).split('T')[0] : '',
-        dueDate: r.due_date,
-        dueTime: r.due_time,
-        supervisor: r.supervisor,
-        briefingNotes: r.briefing_notes,
-        volunteerNotes: r.volunteer_notes,
-        voterFeedbackTags: typeof r.voter_feedback_tags === 'string' ? JSON.parse(r.voter_feedback_tags) : r.voter_feedback_tags,
-        proofPhotos: typeof r.proof_photos === 'string' ? JSON.parse(r.proof_photos) : r.proof_photos,
-        history: typeof r.history === 'string' ? JSON.parse(r.history) : r.history,
-        isOverdue: r.is_overdue,
-        createdAt: r.created_at
-      };
-
-      return res.status(201).json({
-        success: true,
-        message: 'Campaign ground action committed and dispatched successfully to PostgreSQL.',
-        data: resultObj
-      });
-    } catch (err) {
-      await client.query('ROLLBACK');
-      console.error('Error creating task in PostgreSQL:', err);
-      return res.status(500).json({ success: false, error: err.message });
-    } finally {
-      client.release();
-    }
-  });
-
-  // Template download routes for Bulk Task Import
-  app.get('/api/tasks/template/csv', (req, res) => {
-    const headers = [
-      'Action Type',
-      'Title',
-      'Description',
-      'Volunteer ID',
-      'Campaign Wing ID',
-      'Priority',
-      'Target Goal',
-      'Deadline Date',
-      'Due Time',
-      'State',
-      'District',
-      'PC',
-      'AC',
-      'Zone',
-      'Ward',
-      'Booth'
-    ];
-    const sampleRow = [
-      'door_knocking',
-      'Sample Voter Outreach Task',
-      'Distribute manifesto and engage households in sector 4',
-      'VOL-101',
-      '',
-      'High',
-      '100',
-      '2026-10-10',
-      '18:00',
-      'Uttar Pradesh',
-      'Lucknow',
-      'Lucknow Lok Sabha',
-      'Lucknow Central',
-      'Zone 1',
-      'Ward 12',
-      'Booth #44'
-    ];
-    const csv = [headers.join(','), sampleRow.map(v => `"${v}"`).join(',')].join('\n');
-    res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', 'attachment; filename="campaign_tasks_import_template.csv"');
-    res.send(csv);
-  });
-
-  app.get('/api/tasks/template/xlsx', (req, res) => {
-    try {
-      const headers = [
-        'Action Type',
-        'Title',
-        'Description',
-        'Volunteer ID',
-        'Campaign Wing ID',
-        'Priority',
-        'Target Goal',
-        'Deadline Date',
-        'Due Time',
-        'State',
-        'District',
-        'PC',
-        'AC',
-        'Zone',
-        'Ward',
-        'Booth'
-      ];
-      const sampleRow = [
-        'door_knocking',
-        'Sample Voter Outreach Task',
-        'Distribute manifesto and engage households in sector 4',
-        'VOL-101',
-        '',
-        'High',
-        100,
-        '2026-10-10',
-        '18:00',
-        'Uttar Pradesh',
-        'Lucknow',
-        'Lucknow Lok Sabha',
-        'Lucknow Central',
-        'Zone 1',
-        'Ward 12',
-        'Booth #44'
-      ];
-      const wb = XLSX.utils.book_new();
-      const ws = XLSX.utils.aoa_to_sheet([headers, sampleRow]);
-      XLSX.utils.book_append_sheet(wb, ws, 'Task Import Template');
-      const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
-      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      res.setHeader('Content-Disposition', 'attachment; filename="campaign_tasks_import_template.xlsx"');
-      res.send(buf);
-    } catch (err) {
-      res.status(500).json({ success: false, error: err.message });
-    }
-  });
-
-  app.post('/api/tasks/bulk', async (req, res) => {
-    const pool = getDbPool();
-    if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
-
-    const client = await pool.connect();
-    try {
-      const user = req.user || { role: 'super_admin', id: 'usr-admin-default', candidateId: 'cand-101', name: 'Campaign HQ' };
-      const isSuper = isSuperAdmin(user);
-      const rawBody = req.body;
-      const tasksArr = Array.isArray(rawBody) ? rawBody : (Array.isArray(rawBody?.tasks) ? rawBody.tasks : null);
-      if (!tasksArr) return res.status(400).json({ success: false, error: 'Expected array of tasks or { tasks: [...] }' });
-
-      const rowErrors = [];
-      const validTasks = [];
-
-      for (let i = 0; i < tasksArr.length; i++) {
-        const t = tasksArr[i];
-        const rowNum = i + 1;
-        const actionType = t.actionType || t['Action Type'] || '';
-        const title = t.title || t['Title'] || '';
-        const volunteerId = t.volunteerId || t['Volunteer ID'] || t.assignedToId || '';
-        const assignedWing = t.assignedWing || t['Campaign Wing ID'] || t.wing || '';
-
-        if (!actionType) {
-          rowErrors.push({ row: rowNum, error: 'Missing required field: Action Type' });
-          continue;
-        }
-        if (!title) {
-          rowErrors.push({ row: rowNum, error: 'Missing required field: Title' });
-          continue;
-        }
-        if (!volunteerId && !assignedWing) {
-          rowErrors.push({ row: rowNum, error: 'Missing assignee: Either Volunteer ID or Campaign Wing ID must be provided' });
-          continue;
-        }
-
-        // Validate volunteer exists if volunteerId is provided
-        if (volunteerId) {
-          const vRes = await client.query('SELECT id, name FROM volunteers WHERE id = $1 OR volunteer_code = $1 LIMIT 1', [String(volunteerId)]);
-          if (vRes.rows.length === 0) {
-            const uRes = await client.query('SELECT id, name FROM users WHERE id = $1 LIMIT 1', [String(volunteerId)]);
-            if (uRes.rows.length === 0) {
-              rowErrors.push({ row: rowNum, error: `Invalid Volunteer ID "${volunteerId}": Not found in PostgreSQL registry` });
-              continue;
-            }
-          }
-        }
-
-        validTasks.push({
-          ...t,
-          actionType,
-          title,
-          volunteerId,
-          assignedWing,
-          description: t.description || t['Description'] || '',
-          priority: t.priority || t['Priority'] || 'Medium',
-          targetMetric: parseInt(t.targetMetric || t['Target Goal'], 10) || 100,
-          deadline: t.deadline || t['Deadline Date'] || '',
-          dueTime: t.dueTime || t['Due Time'] || '18:00',
-          stateName: t.stateName || t['State'] || '',
-          districtName: t.districtName || t['District'] || '',
-          pcName: t.pcName || t['PC'] || '',
-          acName: t.acName || t['AC'] || '',
-          zone: t.zone || t['Zone'] || '',
-          ward: t.ward || t['Ward'] || '',
-          assignedBooth: t.assignedBooth || t['Booth'] || ''
-        });
-      }
-
-      if (rowErrors.length > 0) {
-        return res.status(400).json({
-          success: false,
-          error: `Bulk import validation failed for ${rowErrors.length} row(s).`,
-          rowErrors
-        });
-      }
-
-      await client.query('BEGIN');
-      let count = 0;
-      const insertedRecords = [];
-
-      for (const t of validTasks) {
-        const candidateId = t.candidateId || (user.role === 'candidate' ? (user.candidateId || 'cand-001') : 'cand-101');
-        if (!isSuper && user.role === 'candidate' && !isOwnCandidate(user, candidateId)) {
-          continue;
-        }
-
-        const taskCode = t.taskCode || `tsk-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
-        const insRes = await client.query(`
-          INSERT INTO tasks (
-            task_code, candidate_id, volunteer_id, action_type, assigned_booth, assigned_type,
-            assigned_to, assigned_to_name, assigned_to_phone, assigned_wing,
-            title, description, deadline, priority, status, due_date, due_time,
-            target_metric, completed_metric, metric_unit, state_name, district_name,
-            pc_name, ac_name, zone, ward, created_at, updated_at
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-          RETURNING id, task_code, title, action_type, status, created_at;
-        `, [
-          taskCode,
-          candidateId,
-          t.volunteerId || null,
-          t.actionType,
-          t.assignedBooth || '',
-          t.assignedWing ? 'wing' : 'individual',
-          t.volunteerId || t.assignedWing || '',
-          t.assignedToName || t.volunteerId || 'Field Assignee',
-          t.assignedToPhone || '',
-          t.assignedWing || null,
-          t.title,
-          t.description,
-          t.deadline,
-          t.priority,
-          'Pending',
-          t.deadline,
-          t.dueTime,
-          t.targetMetric,
-          0,
-          'Units',
-          t.stateName,
-          t.districtName,
-          t.pcName,
-          t.acName,
-          t.zone,
-          t.ward
-        ]);
-
-        if (insRes.rows.length > 0) {
-          insertedRecords.push(insRes.rows[0]);
-          count++;
-        }
-      }
-
-      await client.query('COMMIT');
-      return res.json({
-        success: true,
-        count,
-        message: `${count} bulk tasks successfully committed to PostgreSQL database with authoritative IDs.`,
-        data: insertedRecords
-      });
-    } catch (err) {
-      await client.query('ROLLBACK');
-      console.error('Error in bulk task import:', err);
-      return res.status(500).json({ success: false, error: err.message });
-    } finally {
-      client.release();
-    }
-  });
-
-  // Bulk status update endpoint
-  app.post(['/api/tasks/bulk-status', '/api/tasks/bulk-update'], requireAuth, async (req, res) => {
-    const pool = getDbPool();
-    if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
-
-    const client = await pool.connect();
-    try {
-      const user = req.user;
-      const { taskIds, status, notes } = req.body;
-      if (!Array.isArray(taskIds) || taskIds.length === 0) {
-        return res.status(400).json({ success: false, error: 'taskIds array is required' });
-      }
-      if (!status) {
-        return res.status(400).json({ success: false, error: 'status is required' });
-      }
-
-      await client.query('BEGIN');
-      const historyEntry = {
-        timestamp: new Date().toISOString(),
-        action: `Bulk Status Update to ${status}`,
-        user: user.name || user.email || 'Supervisor',
-        details: notes || ''
-      };
-
-      for (const tid of taskIds) {
-        const isNumeric = /^\d+$/.test(String(tid));
-        const condition = isNumeric ? 'id = $1 OR task_code = $2' : 'task_code = $1';
-        const params = isNumeric ? [parseInt(tid, 10), String(tid)] : [String(tid)];
-
-        await client.query(`
-          UPDATE tasks
-          SET status = '${status}',
-              history = COALESCE(history, '[]'::jsonb) || '${JSON.stringify([historyEntry])}'::jsonb,
-              updated_at = CURRENT_TIMESTAMP
-          WHERE ${condition};
-        `, params);
-      }
-
-      await client.query('COMMIT');
-      return res.json({ success: true, message: `Updated ${taskIds.length} tasks to ${status}.` });
-    } catch (err) {
-      await client.query('ROLLBACK');
-      return res.status(500).json({ success: false, error: err.message });
-    } finally {
-      client.release();
-    }
-  });
-
-  app.put('/api/tasks/:id', requireAuth, async (req, res) => {
-    return handleTaskUpdate(req, res);
-  });
-
-  app.patch('/api/tasks/:id', requireAuth, async (req, res) => {
-    return handleTaskUpdate(req, res);
-  });
-
-  async function handleTaskUpdate(req, res) {
-    try {
-      const user = req.user;
-      const isSuper = isSuperAdmin(user);
-
-      const pool = getDbPool();
-      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
-
-      const { id } = req.params;
-      const t = req.body;
-
-      const isNumericId = /^\d+$/.test(id);
-      const findQuery = isNumericId
-        ? 'SELECT * FROM tasks WHERE id = $1 OR task_code = $2 LIMIT 1;'
-        : 'SELECT * FROM tasks WHERE task_code = $1 LIMIT 1;';
-      const findParams = isNumericId ? [parseInt(id, 10), id] : [id];
-
-      const checkRes = await pool.query(findQuery, findParams);
-      if (checkRes.rows.length === 0) {
-        return res.status(404).json({ success: false, error: `Task not found with identifier ${id}`, code: 'TASK_NOT_FOUND' });
-      }
-
-      const existingTask = checkRes.rows[0];
-
-      // Scoped and role-based authorization check
-      if (!isSuper) {
-        if (!isOwnCandidate(user, existingTask.candidate_id)) {
-          return res.status(403).json({
-            success: false,
-            error: 'Forbidden: Cannot modify task belonging to another candidate.',
-            code: 'FORBIDDEN_CANDIDATE_ACCESS'
-          });
-        }
-
-        if (user.role === 'volunteer' || user.role === 'survey') {
-          const uId = String(user.userId || user.dbId || '');
-          const uIdNum = typeof user.dbId === 'number' ? user.dbId : (parseInt(user.dbId, 10) || null);
-          const uCode = user.userId || '';
-          const uEmail = (user.email || '').toLowerCase().trim();
-          const taskAssignedTo = (existingTask.assigned_to || '').toLowerCase().trim();
-
-          let vId = '';
-          try {
-            const vLookup = await pool.query(
-              `SELECT id FROM volunteers WHERE LOWER(email) = $1 OR user_id = $2 OR CAST(id AS TEXT) = $2 LIMIT 1;`,
-              [uEmail, uId]
-            );
-            if (vLookup.rows[0]) vId = String(vLookup.rows[0].id);
-          } catch (_) {}
-
-          const isAssigned = (
-            (uIdNum !== null && existingTask.assigned_user_id === uIdNum) ||
-            (uId !== '' && (String(existingTask.volunteer_id) === uId || String(existingTask.assigned_to_id) === uId || String(existingTask.assigned_user_id) === uId)) ||
-            (uCode !== '' && (String(existingTask.volunteer_id) === uCode || String(existingTask.assigned_to_id) === uCode)) ||
-            (vId !== '' && (String(existingTask.volunteer_id) === vId || String(existingTask.assigned_to_id) === vId)) ||
-            (uEmail !== '' && taskAssignedTo === uEmail)
-          );
-          if (!isAssigned) {
-            return res.status(403).json({
-              success: false,
-              error: 'Forbidden: Volunteers can only update tasks directly assigned to them.',
-              code: 'FORBIDDEN_UNASSIGNED_TASK_UPDATE'
-            });
-          }
-          // Volunteers cannot reassign tasks or alter targets/deadlines/priorities
-          delete t.targetMetric;
-          delete t.target_metric;
-          delete t.deadline;
-          delete t.due_date;
-          delete t.priority;
-          delete t.assignedToId;
-          delete t.volunteerId;
-          delete t.assignedWing;
-          delete t.title;
-          delete t.description;
-        } else if (user.role === 'coordinator') {
-          if (user.assignedWard && existingTask.ward && !isOwnWard(user, existingTask.ward)) {
-            return res.status(403).json({
-              success: false,
-              error: `Forbidden: Cannot modify task outside your assigned ward (${user.assignedWard}).`,
-              code: 'FORBIDDEN_WARD_ACCESS'
-            });
-          }
-        } else if (user.role === 'booth_incharge' || user.role === 'booth_captain') {
-          if ((user.assignedBooth || user.assignedBoothId) && existingTask.assigned_booth && !isOwnBooth(user, existingTask.assigned_booth)) {
-            return res.status(403).json({
-              success: false,
-              error: `Forbidden: Cannot modify task outside your assigned booth (${user.assignedBooth}).`,
-              code: 'FORBIDDEN_BOOTH_ACCESS'
-            });
-          }
-        }
-      }
-
-      // Build dynamic patch
-      const updates = [];
-      const values = [];
-
-      if (t.status !== undefined) {
-        values.push(t.status);
-        updates.push(`status = $${values.length}`);
-      }
-      if (t.completedMetric !== undefined || t.completed_metric !== undefined) {
-        const cMetric = parseInt(t.completedMetric ?? t.completed_metric, 10);
-        values.push(cMetric);
-        updates.push(`completed_metric = $${values.length}`);
-      }
-      if (t.targetMetric !== undefined || t.target_metric !== undefined) {
-        const tMetric = parseInt(t.targetMetric ?? t.target_metric, 10);
-        values.push(tMetric);
-        updates.push(`target_metric = $${values.length}`);
-      }
-      if (t.volunteerNotes !== undefined || t.completionNotes !== undefined || t.completion_notes !== undefined) {
-        const notes = t.volunteerNotes ?? t.completionNotes ?? t.completion_notes;
-        values.push(notes);
-        updates.push(`volunteer_notes = $${values.length}`);
-        updates.push(`completion_notes = $${values.length}`);
-      }
-      if (t.voterFeedbackTags !== undefined) {
-        values.push(JSON.stringify(t.voterFeedbackTags));
-        updates.push(`voter_feedback_tags = $${values.length}`);
-      }
-      if (t.proofPhotos !== undefined || t.photos !== undefined) {
-        const photos = t.proofPhotos ?? t.photos;
-        values.push(JSON.stringify(photos));
-        updates.push(`proof_photos = $${values.length}`);
-        updates.push(`photos = $${values.length}`);
-      }
-      if (t.priority !== undefined) {
-        values.push(t.priority);
-        updates.push(`priority = $${values.length}`);
-      }
-      if (t.deadline !== undefined) {
-        values.push(t.deadline);
-        updates.push(`deadline = $${values.length}`);
-        updates.push(`due_date = $${values.length}`);
-      }
-
-      // Append history entry if provided or if status changed
-      if (t.historyEntry) {
-        const newHist = (existingTask.history || []).concat([t.historyEntry]);
-        values.push(JSON.stringify(newHist));
-        updates.push(`history = $${values.length}`);
-      } else if (t.status && t.status !== existingTask.status) {
-        const autoHist = (existingTask.history || []).concat([{
-          timestamp: new Date().toISOString(),
-          action: `Status changed to ${t.status}`,
-          user: user.name || user.email || 'Supervisor',
-          details: t.volunteerNotes || ''
-        }]);
-        values.push(JSON.stringify(autoHist));
-        updates.push(`history = $${values.length}`);
-      }
-
-      updates.push('updated_at = CURRENT_TIMESTAMP');
-
-      if (updates.length === 1) { // only updated_at
-        return res.json({ success: true, data: existingTask });
-      }
-
-      values.push(existingTask.id);
-      const updateQuery = `
-        UPDATE tasks SET ${updates.join(', ')}
-        WHERE id = $${values.length}
-        RETURNING *;
-      `;
-
-      const result = await pool.query(updateQuery, values);
-      const r = result.rows[0];
-
-      // If marked Completed, check if volunteer tasks_completed should be incremented
-      if (t.status === 'Completed' && existingTask.status !== 'Completed' && existingTask.volunteer_id) {
-        await pool.query(`
-          UPDATE volunteers
-          SET tasks_completed = COALESCE(tasks_completed, 0) + 1,
-              updated_at = CURRENT_TIMESTAMP
-          WHERE id = $1;
-        `, [existingTask.volunteer_id]);
-      }
-
-      return res.json({
-        success: true,
-        data: {
-          id: r.task_code || String(r.id),
-          taskCode: r.task_code || String(r.id),
-          dbId: r.id,
-          actionType: r.action_type,
-          title: r.title,
-          description: r.description,
-          priority: r.priority,
-          status: r.status,
-          targetMetric: r.target_metric,
-          completedMetric: r.completed_metric,
-          metricUnit: r.metric_unit,
-          deadline: r.deadline ? String(r.deadline).split('T')[0] : '',
-          volunteerNotes: r.volunteer_notes,
-          voterFeedbackTags: typeof r.voter_feedback_tags === 'string' ? JSON.parse(r.voter_feedback_tags) : r.voter_feedback_tags,
-          proofPhotos: typeof r.proof_photos === 'string' ? JSON.parse(r.proof_photos) : r.proof_photos,
-          history: typeof r.history === 'string' ? JSON.parse(r.history) : r.history,
-          updatedAt: r.updated_at
-        }
-      });
-    } catch (err) {
-      return res.status(500).json({ success: false, error: err.message });
-    }
-  }
-
-  app.delete('/api/tasks/:id', requireAuth, async (req, res) => {
-    try {
-      const user = req.user;
-      const isSuper = isSuperAdmin(user);
-
-      const pool = getDbPool();
-      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
-
-      if (!isSuper) {
-        if (user.role === 'coordinator' || user.role === 'booth_incharge' || user.role === 'booth_captain' || user.role === 'volunteer' || user.role === 'survey' || user.role === 'public') {
-          return res.status(403).json({
-            success: false,
-            error: `Forbidden: User role '${user.role}' is not authorized to delete tasks.`,
-            code: 'FORBIDDEN_TASK_DELETION'
-          });
-        }
-      }
-
-      const { id } = req.params;
-      const isNumericId = /^\d+$/.test(id);
-
-      const checkQuery = isNumericId
-        ? 'SELECT id, candidate_id FROM tasks WHERE id = $1 OR task_code = $2 LIMIT 1;'
-        : 'SELECT id, candidate_id FROM tasks WHERE task_code = $1 LIMIT 1;';
-      const checkParams = isNumericId ? [parseInt(id, 10), id] : [id];
-
-      const checkRes = await pool.query(checkQuery, checkParams);
-      if (checkRes.rows.length === 0) {
-        return res.status(404).json({ success: false, error: `Task ${id} not found.` });
-      }
-
-      if (!isSuper) {
-        if (!isOwnCandidate(user, checkRes.rows[0].candidate_id)) {
-          return res.status(403).json({
-            success: false,
-            error: 'Forbidden: Cannot delete task belonging to another candidate.',
-            code: 'FORBIDDEN_CANDIDATE_ACCESS'
-          });
-        }
-      }
-
-      await pool.query('DELETE FROM tasks WHERE id = $1;', [checkRes.rows[0].id]);
-      return res.json({ success: true, message: `Task ${id} deleted successfully from database.` });
-    } catch (err) {
-      return res.status(500).json({ success: false, error: err.message });
-    }
-  });
+  registerCoreTaskRoutes(app, { getDbPool });
 
   // --------------------------------------------------------------------------
   // VMS ATTENDANCE LOGS REST API (Candidate Data Ownership & RBAC)
@@ -15594,17 +14739,19 @@ Respond strictly in JSON matching:
       const volId = (!isSuper && user.role === 'volunteer') ? String(user.userId || user.dbId) : (a.volunteerId || 'vol-101');
       const volName = (!isSuper && user.role === 'volunteer') ? (user.name || 'Volunteer') : (a.volunteerName || 'Volunteer');
 
+      const boothNumInt = parseInt(String(a.boothCode || a.boothNumber || user.assignedBoothId || '').replace(/\D+/g, ''), 10) || null;
       const query = `
-        INSERT INTO vms_attendance_logs (id, volunteer_id, volunteer_name, booth_code, booth_name, check_in_time, geo_coords, status, is_locked)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        INSERT INTO vms_attendance_logs (id, volunteer_id, volunteer_name, booth_number, check_in_time, status)
+        VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, $5)
         ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status
         RETURNING *;
       `;
       const values = [
-        attId, volId, volName,
-        a.boothCode || user.assignedBoothId || 'BTH-101', a.boothName || user.assignedBooth || 'Booth',
-        a.checkInTime || new Date().toLocaleString(),
-        a.geoCoords || 'Live GPS', a.status || 'Present', a.isLocked || false
+        attId,
+        volId,
+        volName,
+        boothNumInt,
+        a.status || 'Present'
       ];
       const result = await pool.query(query, values);
       return res.json({ success: true, data: result.rows[0] });
@@ -15625,12 +14772,12 @@ Respond strictly in JSON matching:
       const dbRes = await pool.query('SELECT * FROM vms_rally_reports ORDER BY created_at DESC;');
       let mapped = dbRes.rows.map(r => ({
         id: r.id,
-        rallyName: r.rally_name,
-        location: r.location,
-        estimatedCrowd: r.estimated_crowd || 0,
-        issuesFaced: r.issues_faced || '',
+        rallyName: r.rally_title || r.rally_name || 'Campaign Rally',
+        location: r.location || '',
+        estimatedCrowd: r.attendance_count ?? r.estimated_crowd ?? 0,
+        issuesFaced: r.sentiment_summary || r.issues_faced || '',
         submittedBy: r.submitted_by || '',
-        timestamp: r.timestamp || '',
+        timestamp: r.created_at || r.timestamp || '',
         photos: r.photos || []
       }));
 
@@ -15649,18 +14796,20 @@ Respond strictly in JSON matching:
     try {
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
-      const r = req.body;
+      const r = req.body || {};
       const ralId = r.id || `ral-${Date.now()}`;
       const query = `
-        INSERT INTO vms_rally_reports (id, rally_name, location, estimated_crowd, issues_faced, submitted_by, timestamp, photos)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        INSERT INTO vms_rally_reports (id, rally_title, location, attendance_count, sentiment_summary, created_at)
+        VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
         ON CONFLICT (id) DO NOTHING
         RETURNING *;
       `;
       const values = [
-        ralId, r.rallyName, r.location || '', r.estimatedCrowd || 0,
-        r.issuesFaced || '', r.submittedBy || 'Field Officer',
-        r.timestamp || new Date().toLocaleString(), JSON.stringify(r.photos || [])
+        ralId,
+        r.rallyName || r.rallyTitle || 'Campaign Rally',
+        r.location || 'Constituency',
+        parseInt(r.estimatedCrowd || r.attendanceCount || 0, 10) || 0,
+        r.issuesFaced || r.sentimentSummary || ''
       ];
       const result = await pool.query(query, values);
       return res.json({ success: true, data: result.rows[0] });
@@ -15690,32 +14839,22 @@ Respond strictly in JSON matching:
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
 
-      const m = req.body;
-      const metricId = m.id || `met-${Date.now()}`;
+      const m = req.body || {};
+      const numUserId = /^\d+$/.test(String(m.userId || '')) ? parseInt(String(m.userId), 10) : null;
       const query = `
-        INSERT INTO campaign_metrics (id, user_id, volunteers_active, booths_covered_percent, sentiment_score, survey_count, social_reach, funds_utilized_percent, metric_date, trend_indicators, recorded_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP)
-        ON CONFLICT (id) DO UPDATE SET
-          volunteers_active = EXCLUDED.volunteers_active,
-          booths_covered_percent = EXCLUDED.booths_covered_percent,
-          sentiment_score = EXCLUDED.sentiment_score,
-          survey_count = EXCLUDED.survey_count,
-          social_reach = EXCLUDED.social_reach,
-          funds_utilized_percent = EXCLUDED.funds_utilized_percent,
-          trend_indicators = EXCLUDED.trend_indicators
+        INSERT INTO campaign_metrics (user_id, total_volunteers, active_volunteers_24h, booth_coverage_pct, sentiment_score, survey_responses_count, social_media_reach, funds_utilization_pct, recorded_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP)
         RETURNING *;
       `;
       const values = [
-        metricId,
-        m.userId || 'usr-cand1',
-        m.volunteersActive || 342,
-        m.boothsCoveredPercent || 81.5,
-        m.sentimentScore || 42,
-        m.surveyCount || 4280,
-        m.socialReach || 185000,
-        m.fundsUtilizedPercent || 64.2,
-        m.metricDate || new Date().toISOString().split('T')[0],
-        JSON.stringify(m.trendIndicators || { volunteersChange: 12.4, boothsChange: 5.2, sentimentChange: 8.1 })
+        numUserId,
+        Number(m.totalVolunteers ?? m.volunteersActive ?? 342),
+        Number(m.activeVolunteers24h ?? m.volunteersActive ?? 342),
+        Number(m.boothsCoveredPercent ?? m.boothCoveragePct ?? 81.5),
+        Number(m.sentimentScore ?? 42),
+        Number(m.surveyCount ?? m.surveyResponsesCount ?? 4280),
+        Number(m.socialReach ?? m.socialMediaReach ?? 185000),
+        Number(m.fundsUtilizedPercent ?? m.fundsUtilizationPct ?? 64.2)
       ];
       const result = await pool.query(query, values);
       return res.json({ success: true, data: result.rows[0] });
@@ -15742,33 +14881,24 @@ Respond strictly in JSON matching:
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
 
-      const r = req.body;
-      const repId = r.id || `rep-${Date.now()}`;
+      const r = req.body || {};
+      const numUserId = /^\d+$/.test(String(r.userId || '')) ? parseInt(String(r.userId), 10) : null;
+      const pillarScores = {
+        organization: r.organizationScore ?? r.pillarScores?.organization ?? 82,
+        digitalPresence: r.digitalScore ?? r.pillarScores?.digitalPresence ?? 74,
+        campaignResources: r.resourcesScore ?? r.pillarScores?.campaignResources ?? 68,
+        voterIntelligence: r.voterScore ?? r.pillarScores?.voterIntelligence ?? 85,
+        candidateVisibility: r.visibilityScore ?? r.pillarScores?.candidateVisibility ?? 80
+      };
       const query = `
-        INSERT INTO readiness_reports (id, user_id, input_id, overall_score, organization_score, digital_score, resources_score, voter_score, visibility_score, strengths, weaknesses, recommendations, created_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CURRENT_TIMESTAMP)
-        ON CONFLICT (id) DO UPDATE SET
-          overall_score = EXCLUDED.overall_score,
-          organization_score = EXCLUDED.organization_score,
-          digital_score = EXCLUDED.digital_score,
-          resources_score = EXCLUDED.resources_score,
-          voter_score = EXCLUDED.voter_score,
-          visibility_score = EXCLUDED.visibility_score,
-          strengths = EXCLUDED.strengths,
-          weaknesses = EXCLUDED.weaknesses,
-          recommendations = EXCLUDED.recommendations
+        INSERT INTO readiness_reports (user_id, overall_score, pillar_scores, strengths, weaknesses, recommendations, created_at)
+        VALUES ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb, $6::jsonb, CURRENT_TIMESTAMP)
         RETURNING *;
       `;
       const values = [
-        repId,
-        r.userId || 'usr-cand1',
-        r.inputId || 'inp-001',
-        r.overallScore || 78,
-        r.organizationScore || 82,
-        r.digitalScore || 74,
-        r.resourcesScore || 68,
-        r.voterScore || 85,
-        r.visibilityScore || 80,
+        numUserId,
+        Number(r.overallScore ?? 78),
+        JSON.stringify(pillarScores),
         JSON.stringify(r.strengths || []),
         JSON.stringify(r.weaknesses || []),
         JSON.stringify(r.recommendations || [])
@@ -15906,11 +15036,173 @@ Respond strictly in JSON matching:
         s.mobileAppConfig || s.mobile_app_config ? JSON.stringify(s.mobileAppConfig || s.mobile_app_config) : null
       ];
       const result = await pool.query(query, values);
+
+      // Keep legacy site_contact_settings ('default') synchronized when branding contact/social fields update
+      if (s.branding && typeof s.branding === 'object') {
+        const b = s.branding;
+        const soc = b.socialLinks || {};
+        await pool.query(
+          `INSERT INTO site_contact_settings (
+             id, show_topbar, phone, email, show_phone, show_email,
+             facebook_url, instagram_url, twitter_url, youtube_url, linkedin_url,
+             show_facebook, show_instagram, show_twitter, show_youtube, show_linkedin, updated_at
+           ) VALUES ('default', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())
+           ON CONFLICT (id) DO UPDATE SET
+             show_topbar = COALESCE(EXCLUDED.show_topbar, site_contact_settings.show_topbar),
+             phone = COALESCE(EXCLUDED.phone, site_contact_settings.phone),
+             email = COALESCE(EXCLUDED.email, site_contact_settings.email),
+             show_phone = COALESCE(EXCLUDED.show_phone, site_contact_settings.show_phone),
+             show_email = COALESCE(EXCLUDED.show_email, site_contact_settings.show_email),
+             facebook_url = COALESCE(EXCLUDED.facebook_url, site_contact_settings.facebook_url),
+             instagram_url = COALESCE(EXCLUDED.instagram_url, site_contact_settings.instagram_url),
+             twitter_url = COALESCE(EXCLUDED.twitter_url, site_contact_settings.twitter_url),
+             youtube_url = COALESCE(EXCLUDED.youtube_url, site_contact_settings.youtube_url),
+             linkedin_url = COALESCE(EXCLUDED.linkedin_url, site_contact_settings.linkedin_url),
+             show_facebook = COALESCE(EXCLUDED.show_facebook, site_contact_settings.show_facebook),
+             show_instagram = COALESCE(EXCLUDED.show_instagram, site_contact_settings.show_instagram),
+             show_twitter = COALESCE(EXCLUDED.show_twitter, site_contact_settings.show_twitter),
+             show_youtube = COALESCE(EXCLUDED.show_youtube, site_contact_settings.show_youtube),
+             show_linkedin = COALESCE(EXCLUDED.show_linkedin, site_contact_settings.show_linkedin),
+             updated_at = NOW();`,
+          [
+            b.showTopbar ?? null,
+            b.phone ?? null,
+            b.email ?? null,
+            b.showPhone ?? null,
+            b.showEmail ?? null,
+            soc.facebook ?? null,
+            soc.instagram ?? null,
+            soc.twitter ?? soc.x ?? null,
+            soc.youtube ?? null,
+            soc.linkedin ?? null,
+            b.showFacebook ?? null,
+            b.showInstagram ?? null,
+            b.showTwitter ?? null,
+            b.showYoutube ?? null,
+            b.showLinkedin ?? null
+          ]
+        ).catch(() => {});
+      }
+
       return res.json({ success: true, message: 'System settings saved to Neon DB', data: result.rows[0] });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }
   });
+
+  // Site Contact Settings REST API (`site_contact_settings` legacy table + branding sync)
+  app.get('/api/site-contact-settings', async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+      const scRes = await pool.query("SELECT * FROM site_contact_settings WHERE id = 'default' LIMIT 1;");
+      if (scRes.rows && scRes.rows.length > 0) {
+        const r = scRes.rows[0];
+        return res.json({
+          success: true,
+          data: {
+            id: r.id,
+            showTopbar: r.show_topbar,
+            phone: r.phone,
+            email: r.email,
+            showPhone: r.show_phone,
+            showEmail: r.show_email,
+            facebookUrl: r.facebook_url,
+            instagramUrl: r.instagram_url,
+            twitterUrl: r.twitter_url,
+            youtubeUrl: r.youtube_url,
+            linkedinUrl: r.linkedin_url,
+            showFacebook: r.show_facebook,
+            showInstagram: r.show_instagram,
+            showTwitter: r.show_twitter,
+            showYoutube: r.show_youtube,
+            showLinkedin: r.show_linkedin,
+            updatedAt: r.updated_at
+          }
+        });
+      }
+      const sysRes = await pool.query("SELECT branding FROM system_settings WHERE id = 'global_config' LIMIT 1;");
+      const b = sysRes.rows[0]?.branding || {};
+      return res.json({
+        success: true,
+        data: {
+          id: 'default',
+          showTopbar: b.showTopbar !== false,
+          phone: b.phone || '',
+          email: b.email || '',
+          showPhone: b.showPhone !== false,
+          showEmail: b.showEmail !== false,
+          facebookUrl: b.socialLinks?.facebook || '',
+          instagramUrl: b.socialLinks?.instagram || '',
+          twitterUrl: b.socialLinks?.twitter || '',
+          youtubeUrl: b.socialLinks?.youtube || '',
+          linkedinUrl: b.socialLinks?.linkedin || '',
+          showFacebook: b.showFacebook !== false,
+          showInstagram: b.showInstagram !== false,
+          showTwitter: b.showTwitter !== false,
+          showYoutube: b.showYoutube !== false,
+          showLinkedin: b.showLinkedin !== false
+        }
+      });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  const handleUpdateSiteContactSettings = async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+      const b = req.body || {};
+      const upRes = await pool.query(
+        `INSERT INTO site_contact_settings (
+           id, show_topbar, phone, email, show_phone, show_email,
+           facebook_url, instagram_url, twitter_url, youtube_url, linkedin_url,
+           show_facebook, show_instagram, show_twitter, show_youtube, show_linkedin, updated_at
+         ) VALUES ('default', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())
+         ON CONFLICT (id) DO UPDATE SET
+           show_topbar = COALESCE(EXCLUDED.show_topbar, site_contact_settings.show_topbar),
+           phone = COALESCE(EXCLUDED.phone, site_contact_settings.phone),
+           email = COALESCE(EXCLUDED.email, site_contact_settings.email),
+           show_phone = COALESCE(EXCLUDED.show_phone, site_contact_settings.show_phone),
+           show_email = COALESCE(EXCLUDED.show_email, site_contact_settings.show_email),
+           facebook_url = COALESCE(EXCLUDED.facebook_url, site_contact_settings.facebook_url),
+           instagram_url = COALESCE(EXCLUDED.instagram_url, site_contact_settings.instagram_url),
+           twitter_url = COALESCE(EXCLUDED.twitter_url, site_contact_settings.twitter_url),
+           youtube_url = COALESCE(EXCLUDED.youtube_url, site_contact_settings.youtube_url),
+           linkedin_url = COALESCE(EXCLUDED.linkedin_url, site_contact_settings.linkedin_url),
+           show_facebook = COALESCE(EXCLUDED.show_facebook, site_contact_settings.show_facebook),
+           show_instagram = COALESCE(EXCLUDED.show_instagram, site_contact_settings.show_instagram),
+           show_twitter = COALESCE(EXCLUDED.show_twitter, site_contact_settings.show_twitter),
+           show_youtube = COALESCE(EXCLUDED.show_youtube, site_contact_settings.show_youtube),
+           show_linkedin = COALESCE(EXCLUDED.show_linkedin, site_contact_settings.show_linkedin),
+           updated_at = NOW()
+         RETURNING *;`,
+        [
+          b.showTopbar ?? b.show_topbar ?? null,
+          b.phone ?? null,
+          b.email ?? null,
+          b.showPhone ?? b.show_phone ?? null,
+          b.showEmail ?? b.show_email ?? null,
+          b.facebookUrl ?? b.facebook_url ?? null,
+          b.instagramUrl ?? b.instagram_url ?? null,
+          b.twitterUrl ?? b.twitter_url ?? null,
+          b.youtubeUrl ?? b.youtube_url ?? null,
+          b.linkedinUrl ?? b.linkedin_url ?? null,
+          b.showFacebook ?? b.show_facebook ?? null,
+          b.showInstagram ?? b.show_instagram ?? null,
+          b.showTwitter ?? b.show_twitter ?? null,
+          b.showYoutube ?? b.show_youtube ?? null,
+          b.showLinkedin ?? b.show_linkedin ?? null
+        ]
+      );
+      return res.json({ success: true, data: upRes.rows[0] });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  };
+  app.post('/api/site-contact-settings', requireAuth, requirePermission('system_settings'), handleUpdateSiteContactSettings);
+  app.put('/api/site-contact-settings', requireAuth, requirePermission('system_settings'), handleUpdateSiteContactSettings);
 
   // Cloudinary Upload API Route (Authenticated, Signed Server-Side with Cloudinary Secret)
   app.post('/api/upload/cloudinary', requireAuth, async (req, res) => {
@@ -16250,6 +15542,21 @@ Respond strictly in JSON matching:
       }
 
       return res.json({ success: true, message: 'Policy saved locally', data: p });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.delete('/api/cms/policies/:id', requireAuth, requirePermission('manage_cms'), async (req, res) => {
+    try {
+      const { id } = req.params;
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+      const delRes = await pool.query('DELETE FROM cms_policy_pages WHERE id = $1 RETURNING id;', [id]);
+      if (!delRes.rows || delRes.rows.length === 0) {
+        return res.status(404).json({ success: false, error: `Policy ${id} not found` });
+      }
+      return res.json({ success: true, message: `Policy ${id} deleted successfully` });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }
@@ -19301,36 +18608,19 @@ Respond strictly in JSON matching:
         }
       }
 
-      const telId = t.id || `cmp_${Date.now()}`;
+      const metricKey = t.metricKey || t.metric_key || `${candidateName}:${constituency}:readiness`;
+      const metricVal = Number(t.metricValue ?? t.readinessScore ?? t.readiness_score ?? 75);
       const query = `
-        INSERT INTO campaign_telemetry (id, candidate_name, constituency, state, readiness_score, volunteer_count, booth_coverage_pct, last_activity_days_ago, sentiment_score, election_proximity_days, flags, updated_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CURRENT_TIMESTAMP)
-        ON CONFLICT (id) DO UPDATE SET
-          candidate_name = EXCLUDED.candidate_name,
-          constituency = EXCLUDED.constituency,
-          state = EXCLUDED.state,
-          readiness_score = EXCLUDED.readiness_score,
-          volunteer_count = EXCLUDED.volunteer_count,
-          booth_coverage_pct = EXCLUDED.booth_coverage_pct,
-          last_activity_days_ago = EXCLUDED.last_activity_days_ago,
-          sentiment_score = EXCLUDED.sentiment_score,
-          election_proximity_days = EXCLUDED.election_proximity_days,
-          flags = EXCLUDED.flags,
-          updated_at = CURRENT_TIMESTAMP
+        INSERT INTO campaign_telemetry (campaign_id, metric_key, metric_value, unit, recorded_at)
+        VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP)
         RETURNING *;
       `;
+      const numCampId = /^\d+$/.test(String(t.campaignId || '')) ? parseInt(String(t.campaignId), 10) : null;
       const values = [
-        telId,
-        candidateName,
-        constituency,
-        t.state || 'State',
-        t.readinessScore || t.readiness_score || 75,
-        t.volunteerCount || t.volunteer_count || 100,
-        t.boothCoveragePct || t.booth_coverage_pct || 80,
-        t.lastActivityDaysAgo || t.last_activity_days_ago || 0,
-        t.sentimentScore || t.sentiment_score || 60,
-        t.electionProximityDays || t.election_proximity_days || 45,
-        JSON.stringify(t.flags || [])
+        numCampId,
+        metricKey,
+        metricVal,
+        t.unit || 'score'
       ];
       const result = await pool.query(query, values);
       return res.json({ success: true, data: result.rows[0] });
@@ -19406,79 +18696,81 @@ Respond strictly in JSON matching:
 
       const pool = getDbPool();
       if (pool) {
-        // 1. Ensure gps_tracking table exists
-        await pool.query(`
-          CREATE TABLE IF NOT EXISTS gps_tracking (
-            id VARCHAR(100) PRIMARY KEY,
-            volunteer_id VARCHAR(100) NOT NULL UNIQUE,
-            latitude NUMERIC(10, 7) NOT NULL,
-            longitude NUMERIC(10, 7) NOT NULL,
-            battery_percentage NUMERIC(5, 2) DEFAULT 100,
-            accuracy NUMERIC(8, 2) DEFAULT 4.0,
-            speed_kmh NUMERIC(6, 2) DEFAULT 0.0,
-            heading NUMERIC(6, 2) DEFAULT 0.0,
-            activity_status VARCHAR(100) DEFAULT 'active',
-            activity_metrics JSONB DEFAULT '{}'::jsonb,
-            device_model VARCHAR(150) DEFAULT 'Mobile GPS Device',
-            timestamp TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
-            created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
-            updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
+        // 1. Update existing volunteer row or insert new serial row in live gps_tracking schema
+        const updRes = await pool.query(
+          `UPDATE gps_tracking SET
+             latitude = $1,
+             longitude = $2,
+             battery_level = $3,
+             accuracy = $4,
+             speed = $5,
+             heading = $6,
+             status = $7,
+             activity_type = $8,
+             last_ping = $9
+           WHERE id = (SELECT id FROM gps_tracking WHERE volunteer_id = $10 ORDER BY id DESC LIMIT 1)
+           RETURNING *;`,
+          [
+            parsedLat,
+            parsedLng,
+            Math.round(parsedBattery),
+            parsedAccuracy,
+            parsedSpeed,
+            parsedHeading,
+            actStatus,
+            typeof actMetrics === 'string' ? actMetrics : (actMetrics?.type || 'Door-to-Door Canvassing'),
+            recordTime,
+            volId
+          ]
+        );
+
+        let row = updRes.rows[0];
+        if (!row) {
+          const insRes = await pool.query(
+            `INSERT INTO gps_tracking (
+               volunteer_id, volunteer_name, phone, assigned_booth,
+               latitude, longitude, accuracy, battery_level, speed, heading,
+               status, activity_type, last_ping, created_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, CURRENT_TIMESTAMP)
+             RETURNING *;`,
+            [
+              volId,
+              req.body.volunteerName || req.user?.name || 'Field Volunteer',
+              req.body.phone || req.user?.phone || '',
+              req.body.assignedBooth || '',
+              parsedLat,
+              parsedLng,
+              parsedAccuracy,
+              Math.round(parsedBattery),
+              parsedSpeed,
+              parsedHeading,
+              actStatus,
+              typeof actMetrics === 'string' ? actMetrics : (actMetrics?.type || 'Door-to-Door Canvassing'),
+              recordTime
+            ]
           );
-        `);
-
-        // 2. Upsert into gps_tracking table
-        const upsertQuery = `
-          INSERT INTO gps_tracking (
-            id, volunteer_id, latitude, longitude, battery_percentage, accuracy, speed_kmh,
-            heading, activity_status, activity_metrics, device_model, timestamp, updated_at
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CURRENT_TIMESTAMP)
-          ON CONFLICT (volunteer_id) DO UPDATE SET
-            latitude = EXCLUDED.latitude,
-            longitude = EXCLUDED.longitude,
-            battery_percentage = EXCLUDED.battery_percentage,
-            accuracy = EXCLUDED.accuracy,
-            speed_kmh = EXCLUDED.speed_kmh,
-            heading = EXCLUDED.heading,
-            activity_status = EXCLUDED.activity_status,
-            activity_metrics = EXCLUDED.activity_metrics,
-            device_model = EXCLUDED.device_model,
-            timestamp = EXCLUDED.timestamp,
-            updated_at = CURRENT_TIMESTAMP
-          RETURNING *;
-        `;
-
-        const values = [
-          `gps_${volId}`,
-          volId,
-          parsedLat,
-          parsedLng,
-          parsedBattery,
-          parsedAccuracy,
-          parsedSpeed,
-          parsedHeading,
-          actStatus,
-          JSON.stringify(actMetrics),
-          devModel,
-          recordTime
-        ];
-
-        const result = await pool.query(upsertQuery, values);
-        const row = result.rows[0];
-
-        // 3. Insert historical breadcrumb if gps_tracking_history exists
-        try {
-          await pool.query(`
-            INSERT INTO gps_tracking_history (
-              volunteer_id, latitude, longitude, battery_percentage, accuracy, speed_kmh, activity_status, activity_metrics, timestamp
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
-          `, [
-            volId, parsedLat, parsedLng, parsedBattery, parsedAccuracy, parsedSpeed, actStatus, JSON.stringify(actMetrics), recordTime
-          ]);
-        } catch (histErr) {
-          // Table might be absent or optional, non-blocking
+          row = insRes.rows[0];
         }
 
-        // 4. Also update volunteer_telemetries if exists to keep full system synchronized
+        // 2. Insert historical breadcrumb into live gps_tracking_history
+        try {
+          await pool.query(
+            `INSERT INTO gps_tracking_history (
+               volunteer_id, latitude, longitude, accuracy, battery_level, activity_type, recorded_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7);`,
+            [
+              volId,
+              parsedLat,
+              parsedLng,
+              parsedAccuracy,
+              Math.round(parsedBattery),
+              actStatus,
+              recordTime
+            ]
+          );
+        } catch (_) {}
+
+        // 3. Also update volunteer_telemetries if exists to keep full system synchronized
         try {
           await pool.query(`
             UPDATE volunteer_telemetries SET
@@ -19493,9 +18785,7 @@ Respond strictly in JSON matching:
               updated_at = CURRENT_TIMESTAMP
             WHERE volunteer_id = $8;
           `, [parsedLat, parsedLng, Math.round(parsedBattery), parsedSpeed, parsedAccuracy, parsedHeading, actStatus, volId]);
-        } catch (syncErr) {
-          // ignore
-        }
+        } catch (_) {}
 
         return res.json({
           success: true,
@@ -19503,17 +18793,17 @@ Respond strictly in JSON matching:
           data: {
             id: row.id,
             volunteerId: row.volunteer_id,
+            volunteerName: row.volunteer_name,
             latitude: parseFloat(row.latitude),
             longitude: parseFloat(row.longitude),
-            batteryPercentage: parseFloat(row.battery_percentage),
-            accuracy: parseFloat(row.accuracy),
-            speedKmh: parseFloat(row.speed_kmh),
-            heading: parseFloat(row.heading),
-            activityStatus: row.activity_status,
-            activityMetrics: row.activity_metrics,
-            deviceModel: row.device_model,
-            timestamp: row.timestamp,
-            updatedAt: row.updated_at
+            batteryPercentage: parseFloat(row.battery_level ?? 100),
+            accuracy: parseFloat(row.accuracy ?? 4.0),
+            speedKmh: parseFloat(row.speed ?? 0.0),
+            heading: parseFloat(row.heading ?? 0.0),
+            activityStatus: row.status || 'active',
+            activityMetrics: row.activity_type || '',
+            timestamp: row.last_ping || row.created_at,
+            updatedAt: row.last_ping || row.created_at
           }
         });
       }
@@ -19541,24 +18831,26 @@ Respond strictly in JSON matching:
       const pool = getDbPool();
       if (pool) {
         const result = await pool.query(`
-          SELECT * FROM gps_tracking 
-          ORDER BY updated_at DESC;
+          SELECT * FROM gps_tracking
+          ORDER BY COALESCE(last_ping, created_at) DESC;
         `);
 
         const formatted = result.rows.map(r => ({
           id: r.id,
           volunteerId: r.volunteer_id,
+          volunteerName: r.volunteer_name,
+          phone: r.phone,
+          assignedBooth: r.assigned_booth,
           latitude: parseFloat(r.latitude),
           longitude: parseFloat(r.longitude),
-          batteryPercentage: parseFloat(r.battery_percentage),
+          batteryPercentage: parseFloat(r.battery_level ?? 100),
           accuracy: parseFloat(r.accuracy || 4.0),
-          speedKmh: parseFloat(r.speed_kmh || 0.0),
+          speedKmh: parseFloat(r.speed || 0.0),
           heading: parseFloat(r.heading || 0.0),
-          activityStatus: r.activity_status,
-          activityMetrics: r.activity_metrics,
-          deviceModel: r.device_model,
-          timestamp: r.timestamp,
-          updatedAt: r.updated_at
+          activityStatus: r.status || 'active',
+          activityMetrics: r.activity_type || '',
+          timestamp: r.last_ping || r.created_at,
+          updatedAt: r.last_ping || r.created_at
         }));
 
         return res.json({
@@ -21032,62 +20324,7 @@ Respond strictly in JSON matching:
     }
   });
 
-  // --------------------------------------------------------------------------
-  // CLOUDINARY MEDIA UPLOAD REST API
-  // --------------------------------------------------------------------------
-  app.post('/api/upload/cloudinary', async (req, res) => {
-    try {
-      const { file, resource_type = 'auto', folder = 'booth_reports' } = req.body;
-      if (!file) {
-        return res.status(400).json({ success: false, error: 'No file data provided' });
-      }
-
-      const cloudName = process.env.CLOUDINARY_CLOUD_NAME || 'demo';
-      const uploadPreset = process.env.CLOUDINARY_UPLOAD_PRESET || 'unsigned_preset';
-
-      // Attempt Cloudinary REST Upload
-      try {
-        const formData = new URLSearchParams();
-        formData.append('file', file);
-        formData.append('upload_preset', uploadPreset);
-        formData.append('folder', folder);
-
-        const type = resource_type === 'voice' || resource_type === 'audio' ? 'video' : resource_type;
-        const cloudinaryRes = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/${type}/upload`, {
-          method: 'POST',
-          body: formData
-        });
-
-        if (cloudinaryRes.ok) {
-          const cloudData = await cloudinaryRes.json();
-          if (cloudData.secure_url) {
-            return res.json({
-              success: true,
-              url: cloudData.secure_url,
-              public_id: cloudData.public_id,
-              provider: 'Cloudinary'
-            });
-          }
-        }
-      } catch (cErr) {
-        console.warn('Cloudinary direct upload warning, falling back to CDN proxy:', cErr.message);
-      }
-
-      // Fallback: Generate Cloudinary CDN formatted URL structure
-      const timestamp = Date.now();
-      const ext = resource_type === 'video' ? 'mp4' : resource_type === 'voice' || resource_type === 'audio' ? 'webm' : 'jpg';
-      const cdnUrl = `https://res.cloudinary.com/${cloudName}/${resource_type === 'voice' || resource_type === 'audio' ? 'video' : resource_type}/upload/v${timestamp}/${folder}/booth_media_${timestamp}.${ext}`;
-
-      return res.json({
-        success: true,
-        url: file.startsWith('http') ? file : cdnUrl,
-        raw_data: file,
-        provider: 'Cloudinary (Cloud Sync)'
-      });
-    } catch (err) {
-      return res.status(500).json({ success: false, error: err.message });
-    }
-  });
+  // [Batch 3 Removed: Unauthenticated shadow upload route replaced by secure signature and completion pipeline]
 
   // --------------------------------------------------------------------------
   // FIELD BOOTH REPORTS REST API (Neon PostgreSQL & Memory)
@@ -21179,15 +20416,15 @@ Respond strictly in JSON matching:
     try {
       const pool = getDbPool();
       if (pool) {
-        const dbRes = await pool.query('SELECT * FROM ai_usage_logs ORDER BY timestamp DESC LIMIT 50;');
+        const dbRes = await pool.query('SELECT * FROM ai_usage_logs ORDER BY created_at DESC LIMIT 50;');
         const mapped = dbRes.rows.map(r => ({
           id: r.id,
-          user: r.user_name,
-          tool: r.tool_name,
-          tokens: r.tokens,
-          cost: `$${parseFloat(r.cost_usd || 0).toFixed(4)}`,
-          status: r.status,
-          timestamp: r.timestamp ? new Date(r.timestamp).toISOString().replace('T', ' ').slice(0, 19) : ''
+          user: r.user_id ? `User #${r.user_id}` : 'System User',
+          tool: r.tool_type || 'Gemini 3.6 Tool',
+          tokens: Number(r.input_tokens || 0) + Number(r.output_tokens || 0),
+          cost: `$${parseFloat(r.estimated_cost_usd || 0).toFixed(4)}`,
+          status: 'Success',
+          timestamp: r.created_at ? new Date(r.created_at).toISOString().replace('T', ' ').slice(0, 19) : ''
         }));
         return res.json({ success: true, count: mapped.length, data: mapped });
       }
@@ -21202,22 +20439,24 @@ Respond strictly in JSON matching:
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
 
-      const l = req.body;
-      const logId = l.id || `log_${Date.now()}`;
+      const l = req.body || {};
+      const numUserId = /^\d+$/.test(String(l.userId || '')) ? parseInt(String(l.userId), 10) : null;
+      const tokensTotal = parseInt(l.tokens || 1000, 10) || 1000;
+      const inputTokens = parseInt(l.inputTokens ?? Math.round(tokensTotal * 0.35), 10);
+      const outputTokens = parseInt(l.outputTokens ?? Math.round(tokensTotal * 0.65), 10);
+      const costUsd = parseFloat(String(l.cost || '0.0020').replace('$', '')) || 0.002;
       const query = `
-        INSERT INTO ai_usage_logs (id, user_name, tool_name, tokens, cost_usd, status, timestamp)
-        VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP)
+        INSERT INTO ai_usage_logs (user_id, tool_type, input_tokens, output_tokens, estimated_cost_usd, created_at)
+        VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
         RETURNING *;
       `;
-      const values = [
-        logId,
-        l.user || l.userName || 'System User',
-        l.tool || l.toolName || 'Gemini 3.6 Tool',
-        l.tokens || 1000,
-        parseFloat((l.cost || '0.0020').replace('$', '')),
-        l.status || 'Success'
-      ];
-      const result = await pool.query(query, values);
+      const result = await pool.query(query, [
+        numUserId,
+        l.tool || l.toolName || l.toolType || 'Gemini 3.6 Tool',
+        inputTokens,
+        outputTokens,
+        costUsd
+      ]);
       return res.json({ success: true, data: result.rows[0] });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
@@ -21232,17 +20471,20 @@ Respond strictly in JSON matching:
       const pool = getDbPool();
       if (pool) {
         const dbRes = await pool.query('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 100;');
-        const mapped = dbRes.rows.map(r => ({
-          id: r.id,
-          action: r.action,
-          performedBy: r.performed_by,
-          role: r.role,
-          target: r.target,
-          ipAddress: r.ip_address,
-          timestamp: r.created_at ? new Date(r.created_at).toISOString().replace('T', ' ').slice(0, 19) : '',
-          status: r.status,
-          details: r.details
-        }));
+        const mapped = dbRes.rows.map(r => {
+          const d = r.details && typeof r.details === 'object' ? r.details : {};
+          return {
+            id: r.id,
+            action: r.action,
+            performedBy: r.user_email || d.performedBy || d.actor?.name || d.initiatedBy || (r.user_id ? `User #${r.user_id}` : 'System'),
+            role: d.role || d.actor?.role || 'system',
+            target: r.entity_id || d.target || r.entity_type || 'System',
+            ipAddress: r.ip_address || '',
+            timestamp: r.created_at ? new Date(r.created_at).toISOString().replace('T', ' ').slice(0, 19) : '',
+            status: d.status || 'SUCCESS',
+            details: typeof r.details === 'string' ? r.details : JSON.stringify(r.details || {})
+          };
+        });
         return res.json({ success: true, count: mapped.length, data: mapped });
       }
       return res.status(500).json({ success: false, error: 'Database pool unavailable' });
@@ -21256,22 +20498,28 @@ Respond strictly in JSON matching:
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
 
-      const a = req.body;
-      const logId = a.id || `log_${Date.now()}`;
+      const a = req.body || {};
+      const numUserId = /^\d+$/.test(String(a.userId || '')) ? parseInt(String(a.userId), 10) : null;
+      const detailsPayload = {
+        performedBy: a.performedBy || 'admin@election.in',
+        role: a.role || 'admin',
+        target: a.target || 'System',
+        status: a.status || 'SUCCESS',
+        note: a.details || ''
+      };
       const query = `
-        INSERT INTO audit_logs (id, action, performed_by, role, target, ip_address, status, details, created_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP)
+        INSERT INTO audit_logs (user_id, user_email, action, entity_type, entity_id, details, ip_address, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, CURRENT_TIMESTAMP)
         RETURNING *;
       `;
       const values = [
-        logId,
+        numUserId,
+        a.performedBy || a.userEmail || 'admin@election.in',
         a.action || 'GENERAL_ACTION',
-        a.performedBy || 'admin@election.in',
-        a.role || 'admin',
+        a.entityType || 'system',
         a.target || 'System',
-        a.ipAddress || req.ip || '127.0.0.1',
-        a.status || 'SUCCESS',
-        a.details || ''
+        JSON.stringify(detailsPayload),
+        a.ipAddress || req.ip || '127.0.0.1'
       ];
       const result = await pool.query(query, values);
       return res.json({ success: true, data: result.rows[0] });
@@ -21288,7 +20536,17 @@ Respond strictly in JSON matching:
       const pool = getDbPool();
       if (pool) {
         const dbRes = await pool.query('SELECT * FROM reports_analytics ORDER BY created_at DESC;');
-        return res.json({ success: true, count: dbRes.rows.length, data: dbRes.rows });
+        const mapped = (dbRes.rows || []).map(r => {
+          const sm = r.summary_metrics || {};
+          return {
+            ...r,
+            title: r.report_title || sm.title || 'Analytics Report',
+            description: sm.description || '',
+            exportFormat: sm.exportFormat || 'PDF',
+            createdBy: sm.createdBy || 'System Admin'
+          };
+        });
+        return res.json({ success: true, count: mapped.length, data: mapped });
       }
       return res.status(500).json({ success: false, error: 'Database pool unavailable' });
     } catch (err) {
@@ -21301,20 +20559,24 @@ Respond strictly in JSON matching:
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
 
-      const r = req.body;
+      const r = req.body || {};
       const repId = r.id || `rep_${Date.now()}`;
+      const summaryMetrics = {
+        description: r.desc || r.description || '',
+        exportFormat: r.exportFormat || 'PDF',
+        createdBy: r.createdBy || 'System Admin',
+        metrics: r.summaryMetrics || {}
+      };
       const query = `
-        INSERT INTO reports_analytics (id, title, category, description, export_format, created_by, created_at)
-        VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP)
+        INSERT INTO reports_analytics (id, report_title, category, summary_metrics, created_at)
+        VALUES ($1, $2, $3, $4::jsonb, CURRENT_TIMESTAMP)
         RETURNING *;
       `;
       const values = [
         repId,
-        r.title || 'New Analytics Report',
+        r.title || r.reportTitle || 'New Analytics Report',
         r.category || 'General',
-        r.desc || r.description || '',
-        r.exportFormat || 'PDF',
-        r.createdBy || 'System Admin'
+        JSON.stringify(summaryMetrics)
       ];
       const result = await pool.query(query, values);
       return res.json({ success: true, data: result.rows[0] });
@@ -21603,7 +20865,29 @@ Respond strictly in JSON matching:
 
         // Run master sync & seed across all 68+ tables
         await masterDatabaseSyncAndSeed(initPool);
-        console.log('✅ PostgreSQL voter columns, voter_backups table, contact_messages, and newsletter_subscribers synchronized successfully.');
+        await ensureTaskEvidenceSchema(initPool);
+        await ensureTaskAssignmentsSchema(initPool);
+        await initPool.query(`
+          CREATE TABLE IF NOT EXISTS telemetry (
+            id VARCHAR(100) PRIMARY KEY,
+            candidate_id VARCHAR(100),
+            campaign_id VARCHAR(100),
+            volunteer_id VARCHAR(100),
+            latitude NUMERIC(10, 7) NOT NULL,
+            longitude NUMERIC(10, 7) NOT NULL,
+            accuracy NUMERIC(8, 2) DEFAULT 5.0,
+            speed NUMERIC(8, 2) DEFAULT 0.0,
+            heading NUMERIC(8, 2) DEFAULT 0.0,
+            battery_level NUMERIC(5, 2) DEFAULT 85.0,
+            booth_id VARCHAR(100),
+            ward_id VARCHAR(100),
+            activity_type VARCHAR(100) DEFAULT 'door_canvassing',
+            device_id VARCHAR(150) DEFAULT 'mobile-gps',
+            recorded_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `).catch(() => {});
+        console.log('✅ PostgreSQL voter columns, voter_backups table, task_evidence/task_submissions, telemetry, contact_messages, and newsletter_subscribers synchronized successfully.');
       } catch (err) {
         console.warn('PostgreSQL auto-sync warning:', err.message);
       }

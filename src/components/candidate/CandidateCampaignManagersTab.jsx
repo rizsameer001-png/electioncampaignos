@@ -67,12 +67,19 @@ export const CandidateCampaignManagersTab = ({
     setShowAuditTrail(true);
     setIsLoadingLogs(true);
     try {
-      const token = localStorage.getItem('auth_token') || `jwt-candidate-${btoa(JSON.stringify({ userId: candidate?.id, role: 'candidate', candidateId: candidate?.id }))}`;
+      const token =
+        localStorage.getItem('campaign_os_token') ||
+        localStorage.getItem('auth_token') ||
+        localStorage.getItem('token') ||
+        '';
+      if (!token || token.startsWith('jwt-')) {
+        throw new Error('Authentication required to view assignment audit logs.');
+      }
       const res = await fetch('/api/campaign-managers/assignments/audit-trail?limit=25', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         setAuditLogs(data.data || []);
       }
     } catch (err) {

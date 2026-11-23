@@ -65,7 +65,7 @@ export function setupTaskAutomation(app, pool) {
         FROM tasks
         WHERE ((deadline::text IS NOT NULL AND deadline::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND deadline::timestamptz < CURRENT_TIMESTAMP)
             OR (due_date::text IS NOT NULL AND due_date::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND due_date::timestamptz < CURRENT_TIMESTAMP))
-          AND status NOT IN ('completed', 'approved', 'Completed', 'Approved')
+          AND status NOT IN ('Completed', 'Approved', 'Rejected', 'Cancelled', 'completed', 'approved', 'rejected', 'cancelled')
       `;
       const params = [];
 
@@ -152,14 +152,21 @@ export function setupTaskAutomation(app, pool) {
       // Find candidate's team members
       const candId = task.candidate_id;
       const teamRes = await safeQuery(`
-        SELECT m.id, m.member_id, m.name, m.role, m.designation, m.assigned_area,
+        SELECT m.id, m.member_id, m.name, m.email, m.role, m.designation, m.assigned_area,
                COUNT(t.id) as active_tasks_count
         FROM scoped_team_members m
-        LEFT JOIN tasks t ON (t.assigned_to = m.name OR t.assigned_to = m.id OR t.assigned_user_id::text = m.id::text)
-                         AND t.status IN ('pending', 'in_progress', 'Pending', 'In Progress', 'assigned')
+        LEFT JOIN tasks t ON (
+          t.assigned_user_id::text = m.id::text
+          OR t.assigned_user_id::text = m.member_id::text
+          OR t.volunteer_id = m.member_id
+          OR t.assigned_to_id = m.member_id
+          OR t.volunteer_id = m.id::text
+          OR (m.email IS NOT NULL AND LOWER(TRIM(t.assigned_to)) = LOWER(TRIM(m.email)))
+        )
+        AND t.status IN ('Pending', 'Assigned', 'In Progress', 'Correction Required', 'pending', 'assigned', 'in_progress')
         WHERE (m.candidate_id = $1 OR ($1 IN ('usr-cand-1787300039192', 'usr-cand1') AND m.candidate_id IN ('usr-cand-1787300039192', 'usr-cand1')))
           AND m.status = 'Active'
-        GROUP BY m.id, m.member_id, m.name, m.role, m.designation, m.assigned_area
+        GROUP BY m.id, m.member_id, m.name, m.email, m.role, m.designation, m.assigned_area
         ORDER BY active_tasks_count ASC, m.name ASC
         LIMIT 5;
       `, [candId]);
@@ -178,6 +185,49 @@ export function setupTaskAutomation(app, pool) {
   // Register on app for background jobs
   app.scanOverdueTasks = scanOverdueTasks;
 
+  async function resolveAutomationManagerScope(user) {
+    const email = (user.email || '').toLowerCase().trim();
+    const uid = String(user.dbId || user.userId || '');
+    const uCode = String(user.userCode || user.userId || '');
+
+    const cmRes = await safeQuery(
+      `SELECT id FROM campaign_managers WHERE CAST(id AS TEXT) = $1 OR ($2 <> '' AND CAST(id AS TEXT) = $2) OR ($3 <> '' AND email IS NOT NULL AND LOWER(email) = $3);`,
+      [uid, uCode, email]
+    );
+    const tmRes = await safeQuery(
+      `SELECT id, member_id, assignment_id, candidate_id FROM scoped_team_members WHERE ($1 <> '' AND email IS NOT NULL AND LOWER(email) = $1) OR ($2 <> '' AND member_id = $2) OR ($3 <> '' AND CAST(id AS TEXT) = $3);`,
+      [email, uCode, uid]
+    );
+
+    const possibleManagerIds = Array.from(new Set([
+      ...cmRes.rows.map(r => String(r.id)),
+      ...tmRes.rows.flatMap(r => [r.member_id, r.id].filter(Boolean).map(String)),
+      user.userCode,
+      user.userId,
+      user.dbId !== undefined && user.dbId !== null ? String(user.dbId) : null
+    ].filter(Boolean).map(String)));
+
+    let activeAssignments = [];
+    if (possibleManagerIds.length > 0) {
+      const asgRes = await safeQuery(
+        `SELECT id, manager_id, candidate_id, campaign_id FROM campaign_manager_assignments WHERE manager_id = ANY($1) AND is_active IS NOT FALSE;`,
+        [possibleManagerIds]
+      );
+      activeAssignments = asgRes.rows || [];
+    }
+
+    const ownedAssignmentIds = Array.from(new Set([
+      ...activeAssignments.map(a => String(a.id)),
+      ...tmRes.rows.map(r => r.assignment_id).filter(Boolean).map(String)
+    ].filter(Boolean)));
+    const ownedCandidateIds = Array.from(new Set([
+      ...activeAssignments.map(a => a.candidate_id).filter(Boolean),
+      ...tmRes.rows.map(r => r.candidate_id).filter(Boolean)
+    ].map(String)));
+
+    return { possibleManagerIds, activeAssignments, ownedAssignmentIds, ownedCandidateIds };
+  }
+
   /**
    * POST /api/automation/scan-overdue
    * Run on-demand overdue task check with strict multi-tenant candidate scoping
@@ -186,21 +236,48 @@ export function setupTaskAutomation(app, pool) {
     try {
       const user = req.user;
       const isSuper = isSuperAdmin(user);
-      const { candidateId } = req.body || req.query;
+      const role = String(user.role || '').toLowerCase().trim();
+      const { candidateId } = req.body || req.query || {};
+
+      if (!isSuper && role !== 'candidate' && role !== 'campaign_manager') {
+        return res.status(403).json({
+          success: false,
+          error: `Forbidden: Role '${role || 'unknown'}' is not authorized to run overdue automation scans.`,
+          code: 'FORBIDDEN_ROLE'
+        });
+      }
 
       let targetCand = candidateId || user.candidateId || user.id;
 
-      if (!isSuper && user.role === 'candidate') {
-        if (!isOwnCandidate(user, targetCand)) {
+      if (!isSuper && role === 'candidate') {
+        if (!targetCand || !isOwnCandidate(user, targetCand)) {
           return res.status(403).json({
             success: false,
             error: 'Forbidden: Access denied to other candidate automation scans.',
             code: 'FORBIDDEN_CANDIDATE_ACCESS'
           });
         }
+      } else if (!isSuper && role === 'campaign_manager') {
+        const mgrScope = await resolveAutomationManagerScope(user);
+        if (mgrScope.activeAssignments.length === 0 && mgrScope.ownedCandidateIds.length === 0) {
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: No active Campaign Manager assignment found for automation scan.',
+            code: 'FORBIDDEN_NO_ACTIVE_ASSIGNMENT'
+          });
+        }
+        const trustedCand = mgrScope.ownedCandidateIds[0] || user.candidateId;
+        if (candidateId && !mgrScope.ownedCandidateIds.includes(String(candidateId)) && !isOwnCandidate(user, candidateId)) {
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Cannot run automation scan for another candidate campaign.',
+            code: 'FORBIDDEN_CANDIDATE_ACCESS'
+          });
+        }
+        targetCand = trustedCand;
       }
 
-      const results = await scanOverdueTasks(isSuper ? candidateId : targetCand);
+      const results = await scanOverdueTasks(isSuper ? (candidateId || null) : targetCand);
       return res.json({
         success: true,
         message: 'Overdue task scan completed successfully',
@@ -220,7 +297,16 @@ export function setupTaskAutomation(app, pool) {
     try {
       const user = req.user;
       const isSuper = isSuperAdmin(user);
-      const { taskId, applyMutation = false } = req.body;
+      const role = String(user.role || '').toLowerCase().trim();
+      const { taskId, applyMutation = false } = req.body || {};
+
+      if (!isSuper && role !== 'candidate' && role !== 'campaign_manager') {
+        return res.status(403).json({
+          success: false,
+          error: `Forbidden: Role '${role || 'unknown'}' is not authorized to invoke task auto-assignment.`,
+          code: 'FORBIDDEN_ROLE'
+        });
+      }
 
       if (!taskId) {
         return res.status(400).json({ success: false, error: 'taskId is required' });
@@ -235,12 +321,33 @@ export function setupTaskAutomation(app, pool) {
       }
 
       // Multi-tenant check
-      if (!isSuper && user.role === 'candidate') {
-        if (!isOwnCandidate(user, task.candidate_id)) {
+      if (!isSuper && role === 'candidate') {
+        const cleanTaskCand = task.candidate_id ? String(task.candidate_id).trim() : '';
+        if (!cleanTaskCand || !isOwnCandidate(user, cleanTaskCand)) {
           return res.status(403).json({
             success: false,
             error: 'Forbidden: Access denied to other candidate task automation.',
             code: 'FORBIDDEN_CANDIDATE_ACCESS'
+          });
+        }
+      } else if (!isSuper && role === 'campaign_manager') {
+        const mgrScope = await resolveAutomationManagerScope(user);
+        const cleanTaskCand = task.candidate_id ? String(task.candidate_id).trim() : '';
+        const candidateMatches = Boolean(
+          cleanTaskCand && (
+            mgrScope.ownedCandidateIds.includes(cleanTaskCand) ||
+            (user.candidateId && isOwnCandidate(user, cleanTaskCand))
+          )
+        );
+        const ownsAssignment = Boolean(
+          (task.assignment_id && mgrScope.ownedAssignmentIds.includes(String(task.assignment_id))) ||
+          (task.manager_id && mgrScope.possibleManagerIds.includes(String(task.manager_id)))
+        );
+        if (!candidateMatches || !ownsAssignment) {
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Cannot auto-assign task outside your authorized Campaign Manager scope.',
+            code: 'FORBIDDEN_TASK_ACCESS'
           });
         }
       }
@@ -255,21 +362,44 @@ export function setupTaskAutomation(app, pool) {
       }
 
       let mutated = false;
+      const verifiedAssigneeKey = recommendation.email || recommendation.member_id || String(recommendation.id);
       if (applyMutation) {
+        if (!pool) {
+          return res.status(500).json({ success: false, error: 'Database pool unavailable for mutation' });
+        }
+        const scopedUpd = await pool.query(`
+          UPDATE scoped_tasks
+          SET assigned_to = $1,
+              assigned_role = COALESCE($2, assigned_role),
+              status = 'Assigned',
+              updated_at = CURRENT_TIMESTAMP
+          WHERE id = $3
+          RETURNING id, status;
+        `, [verifiedAssigneeKey, recommendation.designation || recommendation.role || null, taskId]);
+
+        if (!scopedUpd.rows || scopedUpd.rows.length === 0) {
+          return res.status(404).json({
+            success: false,
+            error: `Scoped task ${taskId} could not be updated during auto-assignment.`,
+            code: 'TASK_UPDATE_FAILED'
+          });
+        }
+
         await safeQuery(`
-          UPDATE tasks 
-          SET assigned_to = $1, assigned_user_id = $2, status = 'assigned', updated_at = CURRENT_TIMESTAMP
-          WHERE id = $3;
-        `, [recommendation.name, recommendation.id, taskId]);
+          UPDATE tasks
+          SET assigned_to = $1, assigned_to_id = $2, status = 'Assigned', updated_at = CURRENT_TIMESTAMP
+          WHERE task_code = $3 OR CAST(id AS TEXT) = $3;
+        `, [verifiedAssigneeKey, String(recommendation.member_id || recommendation.id), String(taskId)]);
 
         mutated = true;
 
         // Emit real-time event
         realtimeHub.publishToCandidate(task.candidate_id, EVENT_TYPES.TASK_ASSIGNED, {
           taskId: task.id,
-          assignedToId: recommendation.id,
+          assignedToId: recommendation.member_id || recommendation.id,
+          assignedTo: verifiedAssigneeKey,
           assignedToName: recommendation.name,
-          status: 'assigned'
+          status: 'Assigned'
         });
       }
 
@@ -277,7 +407,8 @@ export function setupTaskAutomation(app, pool) {
         success: true,
         mutated,
         recommendation: {
-          memberId: recommendation.id,
+          memberId: recommendation.member_id || recommendation.id,
+          email: recommendation.email || null,
           name: recommendation.name,
           role: recommendation.role,
           designation: recommendation.designation,

@@ -460,8 +460,15 @@ export const electoralHubService = {
     });
   },
 
-  async getMyActiveElection() {
-    return await fetchJson('/api/elections/my-active');
+  async getMyActiveElection(params = {}) {
+    const query = new URLSearchParams();
+    if (params.assignmentId) query.append('assignmentId', String(params.assignmentId));
+    if (params.campaignId) query.append('campaignId', String(params.campaignId));
+    if (params.candidateId) query.append('candidateId', String(params.candidateId));
+    if (params.electionId) query.append('electionId', String(params.electionId));
+    if (params.stateId) query.append('stateId', String(params.stateId));
+    const qs = query.toString();
+    return await fetchJson(`/api/elections/my-active${qs ? '?' + qs : ''}`);
   },
 
   // Polling Phases Schedule

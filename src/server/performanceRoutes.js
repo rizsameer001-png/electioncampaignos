@@ -83,13 +83,13 @@ export function setupPerformanceRoutes(app, pool) {
           m.status,
           m.assigned_area,
           COUNT(t.id) as total_assigned_tasks,
-          COUNT(CASE WHEN t.status IN ('completed', 'approved', 'Completed', 'Approved') THEN 1 END) as completed_tasks,
-          COUNT(CASE WHEN ((t.deadline::text IS NOT NULL AND t.deadline::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND t.deadline::timestamptz < CURRENT_TIMESTAMP) OR (t.due_date::text IS NOT NULL AND t.due_date::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND t.due_date::timestamptz < CURRENT_TIMESTAMP)) AND t.status NOT IN ('completed', 'approved', 'Completed', 'Approved') THEN 1 END) as overdue_tasks,
-          COUNT(CASE WHEN t.status IN ('in_progress', 'assigned', 'pending') THEN 1 END) as active_tasks,
+          COUNT(CASE WHEN t.status IN ('Completed', 'Approved', 'completed', 'approved') THEN 1 END) as completed_tasks,
+          COUNT(CASE WHEN ((t.deadline::text IS NOT NULL AND t.deadline::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND t.deadline::timestamptz < CURRENT_TIMESTAMP) OR (t.due_date::text IS NOT NULL AND t.due_date::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND t.due_date::timestamptz < CURRENT_TIMESTAMP)) AND t.status NOT IN ('Completed', 'Approved', 'Rejected', 'Cancelled', 'completed', 'approved', 'rejected', 'cancelled') THEN 1 END) as overdue_tasks,
+          COUNT(CASE WHEN t.status IN ('Pending', 'Assigned', 'In Progress', 'Submitted for Review', 'Correction Required', 'in_progress', 'assigned', 'pending') THEN 1 END) as active_tasks,
           COALESCE(COUNT(DISTINCT a.id), 0) as attendance_sessions
         FROM scoped_team_members m
-        LEFT JOIN tasks t ON (t.assigned_to = m.name OR t.assigned_to = m.id OR t.assigned_user_id::text = m.id::text)
-        LEFT JOIN attendance a ON (a.volunteer_id = m.id OR a.volunteer_name = m.name)
+        LEFT JOIN tasks t ON (t.assigned_to = m.id OR t.assigned_to = m.member_id OR (m.email IS NOT NULL AND LOWER(TRIM(t.assigned_to)) = LOWER(TRIM(m.email))) OR t.volunteer_id = m.member_id OR t.assigned_to_id = m.member_id OR t.assigned_user_id::text = m.id::text)
+        LEFT JOIN attendance a ON (a.volunteer_id = m.id OR a.volunteer_id = m.member_id)
         WHERE m.candidate_id = ANY($1::text[])
         GROUP BY m.id, m.name, m.role, m.designation, m.status, m.assigned_area
         ORDER BY completed_tasks DESC, total_assigned_tasks DESC;
@@ -155,10 +155,10 @@ export function setupPerformanceRoutes(app, pool) {
           COUNT(DISTINCT m.id) as total_members,
           COUNT(DISTINCT CASE WHEN m.status = 'Active' THEN m.id END) as active_members,
           COUNT(t.id) as total_tasks,
-          COUNT(CASE WHEN t.status IN ('completed', 'approved', 'Completed', 'Approved') THEN 1 END) as completed_tasks,
-          COUNT(CASE WHEN ((t.deadline::text IS NOT NULL AND t.deadline::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND t.deadline::timestamptz < CURRENT_TIMESTAMP) OR (t.due_date::text IS NOT NULL AND t.due_date::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND t.due_date::timestamptz < CURRENT_TIMESTAMP)) AND t.status NOT IN ('completed', 'approved', 'Completed', 'Approved') THEN 1 END) as overdue_tasks
+          COUNT(CASE WHEN t.status IN ('Completed', 'Approved', 'completed', 'approved') THEN 1 END) as completed_tasks,
+          COUNT(CASE WHEN ((t.deadline::text IS NOT NULL AND t.deadline::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND t.deadline::timestamptz < CURRENT_TIMESTAMP) OR (t.due_date::text IS NOT NULL AND t.due_date::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND t.due_date::timestamptz < CURRENT_TIMESTAMP)) AND t.status NOT IN ('Completed', 'Approved', 'Rejected', 'Cancelled', 'completed', 'approved', 'rejected', 'cancelled') THEN 1 END) as overdue_tasks
         FROM scoped_team_members m
-        LEFT JOIN tasks t ON (t.assigned_to = m.name OR t.assigned_to = m.id OR t.assigned_user_id::text = m.id::text)
+        LEFT JOIN tasks t ON (t.assigned_to = m.id OR t.assigned_to = m.member_id OR (m.email IS NOT NULL AND LOWER(TRIM(t.assigned_to)) = LOWER(TRIM(m.email))) OR t.volunteer_id = m.member_id OR t.assigned_to_id = m.member_id OR t.assigned_user_id::text = m.id::text)
         WHERE m.candidate_id = ANY($1::text[])
         GROUP BY m.assigned_area
         ORDER BY total_members DESC;
@@ -216,12 +216,12 @@ export function setupPerformanceRoutes(app, pool) {
           m.designation,
           COUNT(DISTINCT sm.id) as team_size,
           COUNT(t.id) as total_managed_tasks,
-          COUNT(CASE WHEN t.status IN ('completed', 'approved', 'Completed', 'Approved') THEN 1 END) as approved_tasks,
-          COUNT(CASE WHEN t.status IN ('review', 'submitted', 'Submitted for Review', 'In Review') THEN 1 END) as pending_approvals,
-          COUNT(CASE WHEN t.status IN ('overdue', 'Overdue') THEN 1 END) as overdue_tasks
+          COUNT(CASE WHEN t.status IN ('Completed', 'Approved', 'completed', 'approved') THEN 1 END) as approved_tasks,
+          COUNT(CASE WHEN t.status IN ('Submitted for Review', 'submitted', 'submitted_for_review', 'under_review', 'in_review') THEN 1 END) as pending_approvals,
+          COUNT(CASE WHEN ((t.deadline::text IS NOT NULL AND t.deadline::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND t.deadline::timestamptz < CURRENT_TIMESTAMP) OR (t.due_date::text IS NOT NULL AND t.due_date::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND t.due_date::timestamptz < CURRENT_TIMESTAMP)) AND t.status NOT IN ('Completed', 'Approved', 'Rejected', 'Cancelled', 'completed', 'approved', 'rejected', 'cancelled') THEN 1 END) as overdue_tasks
         FROM campaign_managers m
         LEFT JOIN scoped_team_members sm ON (sm.manager_id = m.id)
-        LEFT JOIN tasks t ON (t.assigned_to = m.name OR t.candidate_id = m.candidate_id)
+        LEFT JOIN tasks t ON (t.manager_id = m.id OR t.assigned_to_id = m.id OR (m.email IS NOT NULL AND LOWER(TRIM(t.assigned_to)) = LOWER(TRIM(m.email))))
         WHERE m.candidate_id = ANY($1::text[])
         GROUP BY m.id, m.name, m.email, m.phone, m.status, m.designation;
       `;

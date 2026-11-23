@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   BarChart3,
   Plus,
@@ -135,10 +135,13 @@ export const CampaignAdminSurveysView = ({ campaign, onRefreshCampaign }) => {
   // Questions Modal
   const [questionsModalSurvey, setQuestionsModalSurvey] = useState(null);
   const [questionsLoading, setQuestionsLoading] = useState(false);
+  const [questionsLoadError, setQuestionsLoadError] = useState(null);
   const [questionForm, setQuestionForm] = useState(buildEmptyQuestionForm);
   const [editingQuestionId, setEditingQuestionId] = useState(null);
   const [questionSaving, setQuestionSaving] = useState(false);
   const [questionError, setQuestionError] = useState(null);
+  const [questionSuccess, setQuestionSuccess] = useState(null);
+  const questionIdempotencyKeyRef = useRef(`qidem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
 
   // Submit Response Modal
   const [responseModalSurvey, setResponseModalSurvey] = useState(null);
@@ -181,6 +184,19 @@ export const CampaignAdminSurveysView = ({ campaign, onRefreshCampaign }) => {
   useEffect(() => {
     loadSurveys();
   }, [loadSurveys]);
+
+  useEffect(() => {
+    questionIdempotencyKeyRef.current = `qidem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  }, [
+    questionsModalSurvey?.id,
+    editingQuestionId,
+    questionForm.questionText,
+    questionForm.questionType,
+    questionForm.optionsText,
+    questionForm.ratingMin,
+    questionForm.ratingMax,
+    questionForm.isRequired
+  ]);
 
   const notifySuccess = (msg) => {
     setSuccessBanner(msg);
@@ -278,14 +294,16 @@ export const CampaignAdminSurveysView = ({ campaign, onRefreshCampaign }) => {
   const openQuestionsModal = async (srv) => {
     setQuestionsModalSurvey(srv);
     setQuestionsLoading(true);
+    setQuestionsLoadError(null);
     setQuestionError(null);
+    setQuestionSuccess(null);
     setEditingQuestionId(null);
     setQuestionForm(buildEmptyQuestionForm());
     try {
       const res = await getCampaignSurveyDetailApi(srv.id, scope);
       setQuestionsModalSurvey(res.survey);
     } catch (err) {
-      setQuestionError(err.message || 'Failed to load survey questions.');
+      setQuestionsLoadError(err.message || 'Failed to load survey details.');
     } finally {
       setQuestionsLoading(false);
     }
@@ -294,40 +312,83 @@ export const CampaignAdminSurveysView = ({ campaign, onRefreshCampaign }) => {
   const refreshQuestionsModal = async (surveyId) => {
     const res = await getCampaignSurveyDetailApi(surveyId, scope);
     setQuestionsModalSurvey(res.survey);
+    setQuestionsLoadError(null);
     await loadSurveys();
   };
 
   const handleSaveQuestion = async (e) => {
     e.preventDefault();
-    if (!questionsModalSurvey) return;
+    if (!questionsModalSurvey || questionSaving || questionsLoading) return;
+
+    const trimmedPrompt = String(questionForm.questionText || '').trim();
+    if (!trimmedPrompt) {
+      setQuestionError('Question prompt is required and cannot be empty.');
+      return;
+    }
+
+    const qType = questionForm.questionType;
+    let options = [];
+    let ratingMin = 1;
+    let ratingMax = 5;
+
+    if (qType === 'single_choice' || qType === 'multiple_choice') {
+      const seen = new Set();
+      for (const line of String(questionForm.optionsText || '').split('\n')) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        const key = trimmed.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          options.push(trimmed);
+        }
+      }
+      if (options.length < 2) {
+        setQuestionError('Single Choice and Multiple Choice questions require at least 2 distinct non-empty options.');
+        return;
+      }
+    } else if (qType === 'yes_no') {
+      options = ['Yes', 'No'];
+    } else if (qType === 'rating_scale') {
+      ratingMin = questionForm.ratingMin === '' ? 1 : Number(questionForm.ratingMin);
+      ratingMax = questionForm.ratingMax === '' ? 5 : Number(questionForm.ratingMax);
+      if (!Number.isInteger(ratingMin) || !Number.isInteger(ratingMax) || ratingMin < 0 || ratingMax > 10 || ratingMin >= ratingMax) {
+        setQuestionError('Rating scale requires integer Min < Max within 0 to 10.');
+        return;
+      }
+    }
+
     setQuestionSaving(true);
     setQuestionError(null);
+    setQuestionSuccess(null);
     try {
-      const options = questionForm.optionsText
-        .split('\n')
-        .map((s) => s.trim())
-        .filter(Boolean);
-
       const payload = {
-        questionText: questionForm.questionText.trim(),
-        questionType: questionForm.questionType,
+        questionText: trimmedPrompt,
+        questionType: qType,
         options,
-        ratingMin: Number(questionForm.ratingMin || 1),
-        ratingMax: Number(questionForm.ratingMax || 5),
+        ratingMin,
+        ratingMax,
         isRequired: Boolean(questionForm.isRequired)
       };
 
       if (editingQuestionId) {
         await updateSurveyQuestionApi(questionsModalSurvey.id, editingQuestionId, payload, scope);
+        await refreshQuestionsModal(questionsModalSurvey.id);
+        setQuestionSuccess('Question updated and saved.');
         notifySuccess('Question updated.');
       } else {
-        await addSurveyQuestionApi(questionsModalSurvey.id, payload, scope);
+        await addSurveyQuestionApi(
+          questionsModalSurvey.id,
+          { ...payload, idempotencyKey: questionIdempotencyKeyRef.current },
+          scope
+        );
+        await refreshQuestionsModal(questionsModalSurvey.id);
+        setQuestionSuccess('Question added and saved.');
         notifySuccess('Question added to survey.');
       }
 
       setEditingQuestionId(null);
       setQuestionForm(buildEmptyQuestionForm());
-      await refreshQuestionsModal(questionsModalSurvey.id);
+      questionIdempotencyKeyRef.current = `qidem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
     } catch (err) {
       setQuestionError(err.message || 'Failed to save question.');
     } finally {
@@ -346,6 +407,7 @@ export const CampaignAdminSurveysView = ({ campaign, onRefreshCampaign }) => {
       isRequired: Boolean(q.isRequired)
     });
     setQuestionError(null);
+    setQuestionSuccess(null);
   };
 
   const handleMoveQuestion = async (index, dir) => {
@@ -356,6 +418,7 @@ export const CampaignAdminSurveysView = ({ campaign, onRefreshCampaign }) => {
     const [moved] = list.splice(index, 1);
     list.splice(targetIdx, 0, moved);
     setQuestionError(null);
+    setQuestionSuccess(null);
     try {
       await reorderSurveyQuestionsApi(
         questionsModalSurvey.id,
@@ -371,9 +434,11 @@ export const CampaignAdminSurveysView = ({ campaign, onRefreshCampaign }) => {
   const handleDeleteQuestion = async (q) => {
     if (!questionsModalSurvey) return;
     setQuestionError(null);
+    setQuestionSuccess(null);
     try {
       await deleteSurveyQuestionApi(questionsModalSurvey.id, q.id, scope);
       await refreshQuestionsModal(questionsModalSurvey.id);
+      setQuestionSuccess('Question deleted.');
       notifySuccess('Question removed.');
     } catch (err) {
       setQuestionError(err.message || 'Failed to delete question.');
@@ -932,6 +997,22 @@ export const CampaignAdminSurveysView = ({ campaign, onRefreshCampaign }) => {
               </div>
             )}
 
+            {questionSuccess && (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-semibold flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>{questionSuccess}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQuestionSuccess(null)}
+                  className="text-emerald-600 hover:text-emerald-900 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
             {questionError && (
               <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold">
                 {questionError}
@@ -943,6 +1024,18 @@ export const CampaignAdminSurveysView = ({ campaign, onRefreshCampaign }) => {
               <div className="py-6 text-center text-xs text-slate-500">
                 <Loader2 className="w-5 h-5 animate-spin mx-auto mb-1 text-blue-600" />
                 Loading questions...
+              </div>
+            ) : questionsLoadError ? (
+              <div className="p-4 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="font-semibold">{questionsLoadError}</div>
+                <button
+                  type="button"
+                  onClick={() => openQuestionsModal(questionsModalSurvey)}
+                  className="px-3 py-1.5 bg-white border border-rose-300 text-rose-800 font-bold rounded-lg inline-flex items-center gap-1.5 hover:bg-rose-100 cursor-pointer shrink-0"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Retry</span>
+                </button>
               </div>
             ) : (
               <div className="space-y-2.5">
@@ -974,6 +1067,7 @@ export const CampaignAdminSurveysView = ({ campaign, onRefreshCampaign }) => {
                       {!isQuestionMutationLocked && (
                         <div className="flex items-center gap-1 shrink-0">
                           <button
+                            type="button"
                             onClick={() => handleMoveQuestion(idx, -1)}
                             disabled={idx === 0}
                             title="Move Up"
@@ -982,6 +1076,7 @@ export const CampaignAdminSurveysView = ({ campaign, onRefreshCampaign }) => {
                             <ArrowUp className="w-3.5 h-3.5" />
                           </button>
                           <button
+                            type="button"
                             onClick={() => handleMoveQuestion(idx, 1)}
                             disabled={idx === questionsModalSurvey.questions.length - 1}
                             title="Move Down"
@@ -990,6 +1085,7 @@ export const CampaignAdminSurveysView = ({ campaign, onRefreshCampaign }) => {
                             <ArrowDown className="w-3.5 h-3.5" />
                           </button>
                           <button
+                            type="button"
                             onClick={() => handleEditQuestionClick(q)}
                             title="Edit Question"
                             className="p-1.5 bg-white border border-slate-200 rounded-lg text-blue-600 hover:bg-blue-50 cursor-pointer"
@@ -997,6 +1093,7 @@ export const CampaignAdminSurveysView = ({ campaign, onRefreshCampaign }) => {
                             <Edit3 className="w-3.5 h-3.5" />
                           </button>
                           <button
+                            type="button"
                             onClick={() => handleDeleteQuestion(q)}
                             disabled={Number(q.answerCount || 0) > 0}
                             title={Number(q.answerCount || 0) > 0 ? 'Cannot delete question with responses' : 'Delete Question'}
@@ -1013,7 +1110,7 @@ export const CampaignAdminSurveysView = ({ campaign, onRefreshCampaign }) => {
             )}
 
             {/* Add / Edit Question Form */}
-            {!isQuestionMutationLocked && (
+            {!isQuestionMutationLocked && !questionsLoadError && (
               <form onSubmit={handleSaveQuestion} className="p-4 bg-blue-50/50 border border-blue-200 rounded-xl space-y-3 text-xs">
                 <div className="font-black text-slate-900">
                   {editingQuestionId ? 'Edit Question' : 'Add New Question'}
@@ -1035,7 +1132,18 @@ export const CampaignAdminSurveysView = ({ campaign, onRefreshCampaign }) => {
                     <label className="block font-bold text-slate-700 mb-1">Question Type</label>
                     <select
                       value={questionForm.questionType}
-                      onChange={(e) => setQuestionForm((p) => ({ ...p, questionType: e.target.value }))}
+                      onChange={(e) => {
+                        const nextType = e.target.value;
+                        setQuestionError(null);
+                        setQuestionForm((p) => ({
+                          ...p,
+                          questionType: nextType,
+                          optionsText:
+                            (nextType === 'single_choice' || nextType === 'multiple_choice') && !String(p.optionsText || '').trim()
+                              ? 'Option 1\nOption 2'
+                              : p.optionsText
+                        }));
+                      }}
                       className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
                     >
                       {Object.entries(QUESTION_TYPE_LABELS).map(([k, label]) => (
@@ -1054,6 +1162,12 @@ export const CampaignAdminSurveysView = ({ campaign, onRefreshCampaign }) => {
                       onChange={(e) => setQuestionForm((p) => ({ ...p, optionsText: e.target.value }))}
                       className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white font-mono"
                     />
+                  </div>
+                )}
+
+                {questionForm.questionType === 'yes_no' && (
+                  <div className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-[11px] text-slate-600">
+                    Answer options are automatically configured as <strong>Yes</strong> and <strong>No</strong>.
                   </div>
                 )}
 
@@ -1100,6 +1214,7 @@ export const CampaignAdminSurveysView = ({ campaign, onRefreshCampaign }) => {
                         onClick={() => {
                           setEditingQuestionId(null);
                           setQuestionForm(buildEmptyQuestionForm());
+                          setQuestionError(null);
                         }}
                         className="px-3 py-1.5 bg-white border border-slate-200 text-slate-700 font-bold rounded-lg cursor-pointer"
                       >
@@ -1108,11 +1223,15 @@ export const CampaignAdminSurveysView = ({ campaign, onRefreshCampaign }) => {
                     )}
                     <button
                       type="submit"
-                      disabled={questionSaving}
+                      disabled={questionSaving || questionsLoading}
                       className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                     >
                       {questionSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                      <span>{editingQuestionId ? 'Update Question' : 'Add Question'}</span>
+                      <span>
+                        {questionSaving
+                          ? (editingQuestionId ? 'Updating...' : 'Saving...')
+                          : (editingQuestionId ? 'Update Question' : 'Add Question')}
+                      </span>
                     </button>
                   </div>
                 </div>

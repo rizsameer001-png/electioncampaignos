@@ -299,8 +299,8 @@ Rules:
           m.id, m.name, m.role, m.assigned_area,
           COUNT(t.id) as active_tasks
         FROM scoped_team_members m
-        LEFT JOIN tasks t ON (t.assigned_to = m.id OR t.assigned_to = m.name OR t.assigned_user_id = m.id)
-                         AND t.status IN ('in_progress', 'assigned', 'pending')
+        LEFT JOIN tasks t ON (t.assigned_to = m.id OR t.assigned_to = m.member_id OR (m.email IS NOT NULL AND LOWER(TRIM(t.assigned_to)) = LOWER(TRIM(m.email))) OR t.volunteer_id = m.member_id OR t.assigned_to_id = m.member_id OR t.assigned_user_id::text = m.id::text)
+                         AND t.status IN ('Pending', 'Assigned', 'In Progress', 'Submitted for Review', 'Correction Required', 'in_progress', 'assigned', 'pending')
         WHERE (m.candidate_id = $1 OR ($1 IN ('usr-cand-1787300039192', 'usr-cand1') AND m.candidate_id IN ('usr-cand-1787300039192', 'usr-cand1')))
         GROUP BY m.id, m.name, m.role, m.assigned_area
         ORDER BY active_tasks DESC;

@@ -189,14 +189,17 @@ export function CandidateProfileManager() {
     try {
       const res = await changePassword(currentPassword, newPassword, confirmPassword);
       if (res && res.success) {
-        // Invalidate tokens / refresh token simulation (AUTH-S-005)
-        refreshTokens();
+        if (res.token) {
+          refreshTokens(res.token);
+        }
         setCurrentPassword('');
         setNewPassword('');
         setConfirmPassword('');
         setPassMessage({
           type: 'success',
-          text: 'Your password has been changed successfully. Existing sessions have been refreshed.'
+          text: res.token
+            ? 'Your password has been changed successfully. Your session has been refreshed.'
+            : 'Your password has been changed successfully. Please sign in again if prompted.'
         });
       } else {
         setPassMessage({

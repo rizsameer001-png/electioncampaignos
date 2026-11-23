@@ -76,8 +76,14 @@ import {
 } from '../../services/volunteerTaskService';
 import ElectoralGeographySelector from '../common/ElectoralGeographySelector.jsx';
 import TaskPushNotificationToasts from './TaskPushNotificationToasts';
+import { TaskMultiAssignmentManager } from './TaskMultiAssignmentManager.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
+import {
+  normalizeTaskStatus,
+  isTaskOverdue,
+  canTransitionTaskStatus
+} from '../../utils/canonicalTaskStatus.js';
 
 // Dynamic Lucide icon helper
 const renderActionIcon = (iconName, className = 'w-4 h-4') => {
@@ -104,7 +110,9 @@ const renderActionIcon = (iconName, className = 'w-4 h-4') => {
 
 export default function CampaignTaskManagementModule({ candidateName, constituency }) {
   const { role, currentUser, authorizedConstituency, isCandidateRestricted } = useAuth();
-  const isCandidate = role === 'candidate' || isCandidateRestricted;
+  const actorRole = role || 'candidate';
+  const isCandidate = actorRole === 'candidate' || isCandidateRestricted;
+  const canFinalize = actorRole === 'candidate' || actorRole === 'super_admin' || actorRole === 'admin';
   const activeCandidateName = candidateName || currentUser?.name || 'Rajesh Kumar Sharma';
   const activeConstituency = constituency || authorizedConstituency || currentUser?.constituencyName || 'Varanasi';
 
@@ -124,6 +132,7 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
   const [actionPresets, setActionPresets] = useState([]);
   const [campaignWings, setCampaignWings] = useState([]);
   const [isSubmittingTask, setIsSubmittingTask] = useState(false);
+  const [loadError, setLoadError] = useState(null);
   const [activeTab, setActiveTab] = useState('kanban'); // 'kanban' | 'table' | 'workload' | 'analytics'
   
   // Filters & Search
@@ -135,6 +144,11 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
   
   // Selection for bulk operations
   const [selectedTaskIds, setSelectedTaskIds] = useState([]);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+
+  // Batch 4: Multi-volunteer picker state for task creation
+  const [selectedVolunteerIds, setSelectedVolunteerIds] = useState([]);
+  const [volunteerPickerSearch, setVolunteerPickerSearch] = useState('');
 
   // Modals
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -221,6 +235,7 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
 
   // Load Initial Data from PostgreSQL
   const reloadData = async () => {
+    setLoadError(null);
     try {
       const [loadedTasks, loadedVols, loadedTypes, loadedPresets, loadedWings] = await Promise.all([
         getStoredTasks(),
@@ -229,7 +244,13 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
         getCampaignActionPresets(),
         getCampaignWings()
       ]);
-      if (Array.isArray(loadedTasks)) setTasks(loadedTasks);
+      if (Array.isArray(loadedTasks)) {
+        setTasks(loadedTasks);
+        setActiveTaskForModal((prev) => {
+          if (!prev) return prev;
+          return loadedTasks.find((t) => String(t.id) === String(prev.id) && (t.source || 'tasks') === (prev.source || 'tasks')) || prev;
+        });
+      }
       if (Array.isArray(loadedVols)) setVolunteers(loadedVols);
       if (Array.isArray(loadedTypes) && loadedTypes.length > 0) {
         setActionTypes(loadedTypes);
@@ -250,6 +271,7 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
       if (Array.isArray(loadedWings)) setCampaignWings(loadedWings);
     } catch (err) {
       console.error('Failed to load campaign data from PostgreSQL:', err);
+      setLoadError(err?.message || 'Failed to load campaign tasks from PostgreSQL.');
     }
   };
 
@@ -275,8 +297,13 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
         task.assignedBooth?.toLowerCase().includes(searchQuery.toLowerCase()) ||
         task.ward?.toLowerCase().includes(searchQuery.toLowerCase());
 
+      const canonicalStatus = normalizeTaskStatus(task.status) || task.status;
       const matchesAction = selectedActionFilter === 'All' || task.actionType === selectedActionFilter;
-      const matchesStatus = selectedStatusFilter === 'All' || task.status === selectedStatusFilter;
+      const matchesStatus =
+        selectedStatusFilter === 'All' ||
+        (selectedStatusFilter === 'Overdue'
+          ? (Boolean(task.isOverdue) || isTaskOverdue(task))
+          : canonicalStatus === selectedStatusFilter);
       const matchesPriority = selectedPriorityFilter === 'All' || task.priority === selectedPriorityFilter;
       const matchesAssignee = selectedAssigneeFilter === 'All' || task.assignedToId === selectedAssigneeFilter || task.assignedWing === selectedAssigneeFilter;
 
@@ -298,23 +325,28 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
     }));
   };
 
-  // Handle Volunteer Assignment Selection
-  const handleAssigneeSelect = (volId) => {
-    const vol = volunteers.find(v => v.id === volId);
-    if (vol) {
-      setCreateForm(prev => ({
+  // Handle Volunteer Assignment Selection (single quick-select or checkbox toggle)
+  const syncSelectedVolunteersToForm = (nextIds) => {
+    const uniqueIds = Array.from(new Set(nextIds.map(String).filter(Boolean)));
+    setSelectedVolunteerIds(uniqueIds);
+    const primaryVol = volunteers.find((v) => String(v.id) === uniqueIds[0]);
+    if (primaryVol) {
+      const displayName = uniqueIds.length > 1
+        ? `${primaryVol.name} +${uniqueIds.length - 1} more`
+        : primaryVol.name;
+      setCreateForm((prev) => ({
         ...prev,
         assignedType: 'individual',
-        assignedToId: vol.id,
-        assignedToName: vol.name,
-        assignedToPhone: vol.phone || '',
+        assignedToId: primaryVol.id,
+        assignedToName: displayName,
+        assignedToPhone: primaryVol.phone || '',
         assignedWing: '',
-        ward: vol.ward || prev.ward,
-        assignedBooth: vol.assignedBooth || prev.assignedBooth,
-        boothCode: vol.boothCode || prev.boothCode
+        ward: primaryVol.ward || prev.ward,
+        assignedBooth: primaryVol.assignedBooth || prev.assignedBooth,
+        boothCode: primaryVol.boothCode || prev.boothCode
       }));
     } else {
-      setCreateForm(prev => ({
+      setCreateForm((prev) => ({
         ...prev,
         assignedType: 'individual',
         assignedToId: '',
@@ -325,10 +357,27 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
     }
   };
 
+  const handleAssigneeSelect = (volId) => {
+    if (volId) {
+      syncSelectedVolunteersToForm([volId]);
+    } else {
+      syncSelectedVolunteersToForm([]);
+    }
+  };
+
+  const handleToggleVolunteerId = (volId) => {
+    const key = String(volId);
+    const next = selectedVolunteerIds.includes(key)
+      ? selectedVolunteerIds.filter((id) => id !== key)
+      : [...selectedVolunteerIds, key];
+    syncSelectedVolunteersToForm(next);
+  };
+
   // Handle Wing Assignment Selection
   const handleWingSelect = (wingId) => {
     const wing = campaignWings.find(w => w.id === wingId);
     if (wing) {
+      setSelectedVolunteerIds([]);
       setCreateForm(prev => ({
         ...prev,
         assignedType: 'group',
@@ -439,6 +488,9 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
     try {
       const payload = {
         ...createForm,
+        ...(createForm.assignedType === 'individual' && selectedVolunteerIds.length > 0
+          ? { volunteerIds: selectedVolunteerIds }
+          : {}),
         stateId: electoralGeo.stateId || createForm.stateId,
         stateName: electoralGeo.stateName || createForm.stateName,
         districtId: electoralGeo.districtId || createForm.districtId,
@@ -458,6 +510,8 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
       const newTask = await createCampaignTask(payload);
       await reloadData();
       setShowCreateModal(false);
+      setSelectedVolunteerIds([]);
+      setVolunteerPickerSearch('');
       setGeneratedAiBrief(null);
       showSuccess(`🎯 Assigned "${newTask.title}" successfully to ${newTask.assignedToName || newTask.assignedWing}! (Committed to Database)`);
     } catch (err) {
@@ -473,7 +527,7 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
     setActiveTaskForModal(task);
     setProgressForm({
       completedMetric: task.completedMetric || 0,
-      status: task.status || 'In Progress',
+      status: normalizeTaskStatus(task.status) || 'In Progress',
       volunteerNotes: task.volunteerNotes || '',
       newPhotoUrl: '',
       feedbackTagInput: ''
@@ -603,8 +657,7 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
       finalTags.push(progressForm.feedbackTagInput.trim());
     }
 
-    const isAutoCompleted = Number(progressForm.completedMetric) >= Number(activeTaskForModal.targetMetric);
-    const updatedStatus = isAutoCompleted && progressForm.status === 'In Progress' ? 'Completed' : progressForm.status;
+    const updatedStatus = normalizeTaskStatus(progressForm.status) || progressForm.status;
 
     try {
       await updateCampaignTask(activeTaskForModal.id, {
@@ -648,18 +701,17 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
     }
   };
 
-  // Bulk Delete
+  // Bulk Delete (confirmed via inline UI state)
   const handleBulkDelete = async () => {
     if (selectedTaskIds.length === 0) return;
-    if (confirm(`Are you sure you want to delete ${selectedTaskIds.length} tasks?`)) {
-      try {
-        await Promise.all(selectedTaskIds.map(id => deleteCampaignTask(id)));
-        setSelectedTaskIds([]);
-        await reloadData();
-        showToast(`Deleted tasks successfully.`);
-      } catch (err) {
-        showError(`Failed to delete tasks: ${err.message}`);
-      }
+    try {
+      await Promise.all(selectedTaskIds.map(id => deleteCampaignTask(id)));
+      setSelectedTaskIds([]);
+      setConfirmBulkDelete(false);
+      await reloadData();
+      showToast(`Deleted tasks successfully.`);
+    } catch (err) {
+      showError(`Failed to delete tasks: ${err.message}`);
     }
   };
 
@@ -862,20 +914,20 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
 
   const statusPieData = useMemo(() => {
     return [
-      { name: 'Completed', value: tasks.filter(t => t.status === 'Completed').length, color: '#10b981' },
-      { name: 'In Progress', value: tasks.filter(t => t.status === 'In Progress').length, color: '#3b82f6' },
-      { name: 'Under Review', value: tasks.filter(t => t.status === 'Under Review').length, color: '#8b5cf6' },
-      { name: 'Pending', value: tasks.filter(t => t.status === 'Pending').length, color: '#f59e0b' },
-      { name: 'Overdue', value: tasks.filter(t => t.isOverdue).length, color: '#ef4444' }
+      { name: 'Completed', value: tasks.filter(t => ['Completed', 'Approved'].includes(normalizeTaskStatus(t.status))).length, color: '#10b981' },
+      { name: 'In Progress', value: tasks.filter(t => normalizeTaskStatus(t.status) === 'In Progress').length, color: '#3b82f6' },
+      { name: 'Submitted for Review', value: tasks.filter(t => normalizeTaskStatus(t.status) === 'Submitted for Review').length, color: '#8b5cf6' },
+      { name: 'Pending / Assigned', value: tasks.filter(t => ['Pending', 'Assigned'].includes(normalizeTaskStatus(t.status))).length, color: '#f59e0b' },
+      { name: 'Overdue', value: tasks.filter(t => Boolean(t.isOverdue) || isTaskOverdue(t)).length, color: '#ef4444' }
     ].filter(d => d.value > 0);
   }, [tasks]);
 
   // Kanban Columns Definition
   const KANBAN_COLUMNS = [
-    { id: 'Pending', label: 'Dispatched / Pending', color: 'bg-amber-50 border-amber-200 text-amber-900', badge: 'bg-amber-100 text-amber-800' },
+    { id: 'Pending', label: 'Pending / Assigned', color: 'bg-amber-50 border-amber-200 text-amber-900', badge: 'bg-amber-100 text-amber-800' },
     { id: 'In Progress', label: 'Active on Ground', color: 'bg-blue-50 border-blue-200 text-blue-900', badge: 'bg-blue-100 text-blue-800' },
-    { id: 'Under Review', label: 'Under Review / Proof Submitted', color: 'bg-purple-50 border-purple-200 text-purple-900', badge: 'bg-purple-100 text-purple-800' },
-    { id: 'Completed', label: 'Completed & Verified', color: 'bg-emerald-50 border-emerald-200 text-emerald-900', badge: 'bg-emerald-100 text-emerald-800' },
+    { id: 'Submitted for Review', label: 'Submitted for Review', color: 'bg-purple-50 border-purple-200 text-purple-900', badge: 'bg-purple-100 text-purple-800' },
+    { id: 'Completed', label: 'Completed & Approved', color: 'bg-emerald-50 border-emerald-200 text-emerald-900', badge: 'bg-emerald-100 text-emerald-800' },
     { id: 'Overdue', label: 'Overdue / Needs Attention', color: 'bg-rose-50 border-rose-200 text-rose-900', badge: 'bg-rose-100 text-rose-800' }
   ];
 
@@ -980,9 +1032,17 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
           <span className="text-[10px] text-slate-500 font-medium">In Progress Tasks</span>
         </div>
 
+        {loadError && (
+          <div className="col-span-full p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-rose-800 text-xs font-bold flex items-center justify-between">
+            <span>{loadError}</span>
+            <button onClick={reloadData} className="px-3 py-1 bg-rose-600 text-white rounded-lg cursor-pointer">
+              Retry
+            </button>
+          </div>
+        )}
         <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-xs space-y-1">
-          <span className="text-[10px] font-extrabold text-purple-600 uppercase tracking-wider block">Under Review</span>
-          <div className="text-2xl font-black text-purple-600">{telemetry.underReview}</div>
+          <span className="text-[10px] font-extrabold text-purple-600 uppercase tracking-wider block">Submitted for Review</span>
+          <div className="text-2xl font-black text-purple-600">{telemetry.submittedForReview ?? telemetry.underReview ?? 0}</div>
           <span className="text-[10px] text-slate-500 font-medium">Proof & Photos Submitted</span>
         </div>
 
@@ -1109,10 +1169,15 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
           >
             <option value="All">All Statuses</option>
             <option value="Pending">Pending</option>
+            <option value="Assigned">Assigned</option>
             <option value="In Progress">In Progress</option>
-            <option value="Under Review">Under Review</option>
+            <option value="Submitted for Review">Submitted for Review</option>
+            <option value="Correction Required">Correction Required</option>
+            <option value="Approved">Approved</option>
             <option value="Completed">Completed</option>
-            <option value="Overdue">Overdue</option>
+            <option value="Rejected">Rejected</option>
+            <option value="Cancelled">Cancelled</option>
+            <option value="Overdue">Overdue (Past Due)</option>
           </select>
 
           <select
@@ -1153,20 +1218,43 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
             >
               Start Ground
             </button>
+            {canFinalize && (
+              <button
+                onClick={() => handleBulkStatusChange('Completed')}
+                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 rounded-lg font-bold cursor-pointer"
+              >
+                Verify Complete
+              </button>
+            )}
+            {confirmBulkDelete ? (
+              <div className="flex items-center space-x-2">
+                <span className="text-rose-300 font-bold">Delete {selectedTaskIds.length} tasks?</span>
+                <button
+                  onClick={handleBulkDelete}
+                  className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 rounded-lg font-bold cursor-pointer"
+                >
+                  Confirm Delete
+                </button>
+                <button
+                  onClick={() => setConfirmBulkDelete(false)}
+                  className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={() => setConfirmBulkDelete(true)}
+                className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 rounded-lg font-bold cursor-pointer"
+              >
+                Delete
+              </button>
+            )}
             <button
-              onClick={() => handleBulkStatusChange('Completed')}
-              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 rounded-lg font-bold cursor-pointer"
-            >
-              Verify Complete
-            </button>
-            <button
-              onClick={handleBulkDelete}
-              className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 rounded-lg font-bold cursor-pointer"
-            >
-              Delete
-            </button>
-            <button
-              onClick={() => setSelectedTaskIds([])}
+              onClick={() => {
+                setSelectedTaskIds([]);
+                setConfirmBulkDelete(false);
+              }}
               className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg cursor-pointer"
             >
               Deselect All
@@ -1182,10 +1270,16 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
           {KANBAN_COLUMNS.map(col => {
             const colTasks = filteredTasks.filter(t => {
+              const norm = normalizeTaskStatus(t.status) || t.status;
+              const overdue = Boolean(t.isOverdue) || isTaskOverdue(t);
               if (col.id === 'Overdue') {
-                return t.isOverdue || (t.status !== 'Completed' && t.status !== 'Cancelled' && new Date(t.deadline) < new Date());
+                return overdue;
               }
-              return t.status === col.id && !t.isOverdue;
+              if (overdue) return false;
+              if (col.id === 'Pending') return norm === 'Pending' || norm === 'Assigned';
+              if (col.id === 'Submitted for Review') return norm === 'Submitted for Review' || norm === 'Correction Required';
+              if (col.id === 'Completed') return norm === 'Completed' || norm === 'Approved';
+              return norm === col.id;
             });
 
             return (
@@ -1199,7 +1293,7 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
                     <span className={`w-2 h-2 rounded-full ${
                       col.id === 'Completed' ? 'bg-emerald-500' :
                       col.id === 'In Progress' ? 'bg-blue-500' :
-                      col.id === 'Under Review' ? 'bg-purple-500' :
+                      col.id === 'Submitted for Review' ? 'bg-purple-500' :
                       col.id === 'Overdue' ? 'bg-rose-500' : 'bg-amber-500'
                     }`} />
                     <h3 className="font-extrabold text-slate-800 text-xs">{col.label}</h3>
@@ -1279,11 +1373,25 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
                           <div className="flex items-center justify-between text-[11px] pt-1">
                             <div className="flex items-center space-x-1.5 min-w-0">
                               <div className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-[9px] shrink-0">
-                                {task.assignedToName?.charAt(0) || 'U'}
+                                {Array.isArray(task.activeAssignments) && task.activeAssignments.length > 1
+                                  ? task.activeAssignments.length
+                                  : (task.assignedToName?.charAt(0) || 'U')}
                               </div>
-                              <span className="font-bold text-slate-800 truncate" title={task.assignedToName}>
-                                {task.assignedToName}
+                              <span
+                                className="font-bold text-slate-800 truncate"
+                                title={Array.isArray(task.activeAssignments) && task.activeAssignments.length > 0
+                                  ? task.activeAssignments.map(a => `${a.volunteerName} (${a.status})`).join(', ')
+                                  : task.assignedToName}
+                              >
+                                {Array.isArray(task.activeAssignments) && task.activeAssignments.length > 1
+                                  ? `${task.activeAssignments[0].volunteerName} +${task.activeAssignments.length - 1}`
+                                  : (task.activeAssignments?.[0]?.volunteerName || task.assignedToName)}
                               </span>
+                              {Array.isArray(task.activeAssignments) && task.activeAssignments.length > 1 && (
+                                <span className="px-1.5 py-0.2 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded text-[9px] font-black shrink-0">
+                                  {task.activeAssignments.length} Vol
+                                </span>
+                              )}
                             </div>
 
                             <div className="flex items-center space-x-1 text-slate-500 text-[10px] shrink-0">
@@ -1313,7 +1421,7 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
                             </button>
 
                             <div className="flex items-center space-x-1">
-                              {task.status === 'Pending' && (
+                              {['Pending', 'Assigned'].includes(normalizeTaskStatus(task.status)) && (
                                 <button
                                   onClick={() => handleQuickStatusChange(task.id, 'In Progress')}
                                   className="px-2 py-0.5 bg-blue-600 text-white rounded-md font-bold cursor-pointer hover:bg-blue-700"
@@ -1321,15 +1429,15 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
                                   Start
                                 </button>
                               )}
-                              {task.status === 'In Progress' && (
+                              {['In Progress', 'Correction Required'].includes(normalizeTaskStatus(task.status)) && (
                                 <button
-                                  onClick={() => handleQuickStatusChange(task.id, 'Under Review')}
+                                  onClick={() => handleQuickStatusChange(task.id, 'Submitted for Review')}
                                   className="px-2 py-0.5 bg-purple-600 text-white rounded-md font-bold cursor-pointer hover:bg-purple-700"
                                 >
                                   Submit Proof
                                 </button>
                               )}
-                              {task.status === 'Under Review' && (
+                              {canFinalize && normalizeTaskStatus(task.status) === 'Submitted for Review' && (
                                 <button
                                   onClick={() => handleQuickStatusChange(task.id, 'Completed')}
                                   className="px-2 py-0.5 bg-emerald-600 text-white rounded-md font-bold cursor-pointer hover:bg-emerald-700"
@@ -1434,10 +1542,15 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
                         <td className="p-3.5">
                           <div className="space-y-0.5">
                             <strong className="text-slate-900 font-extrabold block">
-                              {task.assignedToName}
+                              {Array.isArray(task.activeAssignments) && task.activeAssignments.length > 1
+                                ? `${task.activeAssignments.length} Volunteers Assigned`
+                                : (task.activeAssignments?.[0]?.volunteerName || task.assignedToName)}
                             </strong>
                             <span className="text-[10px] text-slate-500 font-medium block">
-                              {task.assignedType === 'group' ? 'Campaign Wing Team' : task.assignedToPhone || 'Individual Volunteer'}
+                              {Array.isArray(task.activeAssignments) && task.activeAssignments.length > 0
+                                ? task.activeAssignments.slice(0, 2).map(a => `${a.volunteerName} (${a.status})`).join(', ') +
+                                  (task.activeAssignments.length > 2 ? ` +${task.activeAssignments.length - 2}` : '')
+                                : (task.assignedType === 'group' ? 'Campaign Wing Team' : task.assignedToPhone || 'Individual Volunteer')}
                             </span>
                           </div>
                         </td>
@@ -1484,15 +1597,30 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
                         </td>
 
                         <td className="p-3.5">
-                          <span className={`px-2.5 py-1 rounded-xl text-[10px] font-black inline-block ${
-                            task.status === 'Completed' ? 'bg-emerald-100 text-emerald-800' :
-                            task.status === 'In Progress' ? 'bg-blue-100 text-blue-800' :
-                            task.status === 'Under Review' ? 'bg-purple-100 text-purple-800' :
-                            task.status === 'Overdue' ? 'bg-rose-100 text-rose-800' :
-                            'bg-amber-100 text-amber-800'
-                          }`}>
-                            {task.status}
-                          </span>
+                          <div className="flex items-center space-x-1 flex-wrap gap-y-1">
+                            {(() => {
+                              const canonical = normalizeTaskStatus(task.status) || task.status;
+                              const badgeCls =
+                                canonical === 'Completed' || canonical === 'Approved' ? 'bg-emerald-100 text-emerald-800' :
+                                canonical === 'In Progress' ? 'bg-blue-100 text-blue-800' :
+                                canonical === 'Assigned' ? 'bg-indigo-100 text-indigo-800' :
+                                canonical === 'Submitted for Review' ? 'bg-purple-100 text-purple-800' :
+                                canonical === 'Correction Required' ? 'bg-orange-100 text-orange-800' :
+                                canonical === 'Rejected' ? 'bg-rose-100 text-rose-800' :
+                                canonical === 'Cancelled' ? 'bg-slate-200 text-slate-700' :
+                                'bg-amber-100 text-amber-800';
+                              return (
+                                <span className={`px-2.5 py-1 rounded-xl text-[10px] font-black inline-block ${badgeCls}`}>
+                                  {canonical}
+                                </span>
+                              );
+                            })()}
+                            {(Boolean(task.isOverdue) || isTaskOverdue(task)) && (
+                              <span className="px-2 py-0.5 rounded-lg text-[9px] font-black bg-rose-600 text-white uppercase">
+                                Overdue
+                              </span>
+                            )}
+                          </div>
                         </td>
 
                         <td className="p-3.5 text-right space-x-1.5 whitespace-nowrap">
@@ -1529,9 +1657,16 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
         <div className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {volunteers.map(vol => {
-              const volTasks = tasks.filter(t => t.assignedToId === vol.id || t.assignedToName === vol.name);
-              const activeCount = volTasks.filter(t => t.status === 'In Progress' || t.status === 'Pending' || t.status === 'Under Review').length;
-              const completedCount = volTasks.filter(t => t.status === 'Completed').length;
+              const volTasks = tasks.filter(t =>
+                (vol.id && t.assignedToId && String(t.assignedToId) === String(vol.id)) ||
+                (vol.user_id && t.assignedToId && String(t.assignedToId) === String(vol.user_id)) ||
+                (Array.isArray(t.activeAssignments) && t.activeAssignments.some(a =>
+                  String(a.volunteerId) === String(vol.id) ||
+                  (vol.user_id && String(a.volunteerUserId) === String(vol.user_id))
+                ))
+              );
+              const activeCount = volTasks.filter(t => ['Pending', 'Assigned', 'In Progress', 'Submitted for Review', 'Correction Required'].includes(normalizeTaskStatus(t.status))).length;
+              const completedCount = volTasks.filter(t => ['Completed', 'Approved'].includes(normalizeTaskStatus(t.status))).length;
 
               return (
                 <div
@@ -1773,27 +1908,91 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
                 )}
               </div>
 
-              {/* Assignment Target: Individual Volunteer vs Wing (Dynamic from PostgreSQL) */}
+              {/* Assignment Target: Multi-Volunteer Picker vs Wing (Dynamic from PostgreSQL) */}
               <div className="space-y-2">
                 <label className="font-extrabold text-slate-800 text-xs block">
-                  2. Assign To Individual Volunteer or Campaign Wing <span className="text-rose-500">*</span>
+                  2. Assign To Volunteers (Multi-Select) or Campaign Wing <span className="text-rose-500">*</span>
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {/* Individual Volunteer Selector */}
-                  <div className="space-y-1.5">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase">Individual Volunteer:</span>
-                    <select
-                      value={createForm.assignedType === 'individual' ? createForm.assignedToId : ''}
-                      onChange={(e) => handleAssigneeSelect(e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 cursor-pointer"
-                    >
-                      <option value="">-- Choose Volunteer ({volunteers.length} Active) --</option>
-                      {volunteers.map(v => (
-                        <option key={v.id} value={v.id}>
-                          {v.name} ({v.role || 'Volunteer'} • {v.ward || 'General'})
-                        </option>
-                      ))}
-                    </select>
+                  {/* Multi-Volunteer Selector */}
+                  <div className="space-y-1.5 p-3 bg-slate-50 border border-slate-200 rounded-2xl">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold text-slate-600 uppercase">
+                        Individual Volunteers ({selectedVolunteerIds.length} selected):
+                      </span>
+                      {selectedVolunteerIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => syncSelectedVolunteersToForm([])}
+                          className="text-[10px] font-bold text-rose-600 hover:underline cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      value={volunteerPickerSearch}
+                      onChange={(e) => setVolunteerPickerSearch(e.target.value)}
+                      placeholder="Search volunteers by name, role, ward..."
+                      className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs outline-hidden focus:border-indigo-500"
+                    />
+                    {selectedVolunteerIds.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {selectedVolunteerIds.map((vid) => {
+                          const vObj = volunteers.find((v) => String(v.id) === vid);
+                          return (
+                            <span
+                              key={vid}
+                              className="inline-flex items-center space-x-1 px-2 py-0.5 bg-indigo-100 text-indigo-900 rounded-md font-bold text-[10px]"
+                            >
+                              <span>{vObj?.name || vid}</span>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleVolunteerId(vid)}
+                                className="text-indigo-700 hover:text-indigo-950 cursor-pointer"
+                              >
+                                ×
+                              </button>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <div className="max-h-36 overflow-y-auto space-y-1 pr-1">
+                      {volunteers
+                        .filter((v) => {
+                          const q = volunteerPickerSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          return (
+                            String(v.name || '').toLowerCase().includes(q) ||
+                            String(v.role || '').toLowerCase().includes(q) ||
+                            String(v.ward || '').toLowerCase().includes(q)
+                          );
+                        })
+                        .map((v) => {
+                          const vid = String(v.id);
+                          const checked = selectedVolunteerIds.includes(vid);
+                          return (
+                            <label
+                              key={vid}
+                              className={`p-1.5 rounded-lg border flex items-center space-x-2 cursor-pointer transition-colors ${
+                                checked ? 'bg-indigo-50 border-indigo-400' : 'bg-white border-slate-200 hover:border-slate-300'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => handleToggleVolunteerId(vid)}
+                                className="rounded text-indigo-600 cursor-pointer"
+                              />
+                              <span className="text-[11px] font-bold text-slate-800 truncate">
+                                {v.name} <span className="font-normal text-slate-500">({v.role || 'Volunteer'} • {v.ward || 'General'})</span>
+                              </span>
+                            </label>
+                          );
+                        })}
+                    </div>
                   </div>
 
                   {/* Team / Wing Selector */}
@@ -2121,11 +2320,19 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
                     onChange={(e) => setProgressForm({ ...progressForm, status: e.target.value })}
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 cursor-pointer focus:ring-2 focus:ring-blue-500 outline-hidden"
                   >
-                    <option value="Pending">🟡 Pending (Not Started)</option>
-                    <option value="In Progress">🟢 In Progress (Active on Ground)</option>
-                    <option value="Under Review">🟣 Under Review (Proof Submitted)</option>
-                    <option value="Completed">🔵 Completed & Verified</option>
-                    <option value="Overdue">🔴 Overdue / Needs Reinforcement</option>
+                    <option value="Pending">Pending (Not Started)</option>
+                    <option value="Assigned">Assigned</option>
+                    <option value="In Progress">In Progress (Active on Ground)</option>
+                    <option value="Submitted for Review">Submitted for Review (Proof Submitted)</option>
+                    <option value="Correction Required">Correction Required</option>
+                    {canFinalize && (
+                      <>
+                        <option value="Approved">Approved</option>
+                        <option value="Completed">Completed & Verified</option>
+                        <option value="Rejected">Rejected</option>
+                        <option value="Cancelled">Cancelled</option>
+                      </>
+                    )}
                   </select>
                 </div>
 
@@ -2445,10 +2652,21 @@ export default function CampaignTaskManagementModule({ candidateName, constituen
                 </div>
               )}
 
+              {/* Multi-Volunteer Roster, Reassignment & Assignment History (Batch 4) */}
+              <div className="pt-2 border-t border-slate-200">
+                <TaskMultiAssignmentManager
+                  task={activeTaskForModal}
+                  taskSource={activeTaskForModal.source || 'tasks'}
+                  actorRole={actorRole}
+                  mode="embedded"
+                  onUpdated={reloadData}
+                />
+              </div>
+
               {/* Audit Trail */}
               {activeTaskForModal.history && (
                 <div className="space-y-2 pt-2 border-t border-slate-100">
-                  <h4 className="font-extrabold text-slate-900">Audit History & Timestamp Trail:</h4>
+                  <h4 className="font-extrabold text-slate-900">Task Status Audit Trail:</h4>
                   <div className="space-y-1.5">
                     {activeTaskForModal.history.map((h, i) => (
                       <div key={i} className="flex justify-between items-center text-[11px] bg-slate-50 p-2 rounded-lg border border-slate-100">

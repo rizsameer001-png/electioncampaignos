@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { resolveAuthoritativeCandidateElectoralScope, validateGeographyInCandidateScope } from './electoralScopeAuthority.js';
 import { deriveServerTierAndRole } from './cadreDesignationMaster.js';
+import { normalizeTaskStatus, isValidTaskStatus } from '../utils/canonicalTaskStatus.js';
 
 /**
  * Authoritative Hierarchy & Volunteer Lifecycle Management Service
@@ -8,16 +9,16 @@ import { deriveServerTierAndRole } from './cadreDesignationMaster.js';
  * Candidate -> Campaign -> Campaign Manager -> Volunteer -> Geography -> Tasks
  */
 
-export async function resolveAuthoritativeCandidate(db, candidateIdOrName) {
-  if (!db || !candidateIdOrName) return null;
+export async function resolveAuthoritativeCandidate(db, candidateIdOrCode) {
+  if (!db || !candidateIdOrCode) return null;
   try {
     const q = await db.query(
       `SELECT c.*, u.name as user_name, u.email as user_email, u.phone as user_phone, u.avatar_url, u.party_affiliation
        FROM candidates c
        LEFT JOIN users u ON (u.user_code = c.id OR u.user_code = c.candidate_code OR CAST(u.id AS TEXT) = c.user_id)
-       WHERE c.id = $1 OR c.candidate_code = $1 OR c.user_id = $1 OR c.candidate_name ILIKE $1
+       WHERE c.id = $1 OR c.candidate_code = $1 OR c.user_id = $1
        LIMIT 1;`,
-      [String(candidateIdOrName)]
+      [String(candidateIdOrCode)]
     );
     if (q.rows.length > 0) return q.rows[0];
 
@@ -25,9 +26,9 @@ export async function resolveAuthoritativeCandidate(db, candidateIdOrName) {
       `SELECT id as user_id, user_code as id, name as candidate_name, email as user_email, phone as user_phone, 
               party_affiliation, constituency_name, election_type, avatar_url
        FROM users 
-       WHERE (user_code = $1 OR CAST(id AS TEXT) = $1 OR email = $1 OR name ILIKE $1) AND role = 'candidate'
+       WHERE (user_code = $1 OR CAST(id AS TEXT) = $1 OR LOWER(email) = LOWER($1)) AND role = 'candidate'
        LIMIT 1;`,
-      [String(candidateIdOrName)]
+      [String(candidateIdOrCode)]
     );
     if (uq.rows.length > 0) return uq.rows[0];
   } catch (err) {
@@ -36,27 +37,27 @@ export async function resolveAuthoritativeCandidate(db, candidateIdOrName) {
   return null;
 }
 
-export async function resolveAuthoritativeManager(db, managerIdOrName, candidateId) {
+export async function resolveAuthoritativeManager(db, managerIdOrEmail, candidateId) {
   if (!db) return null;
   try {
-    if (managerIdOrName) {
+    if (managerIdOrEmail) {
       const uq = await db.query(
         `SELECT u.id, u.user_code, u.name, u.email, u.phone, u.role, u.avatar_url,
                 cm.id as cm_id, cm.primary_designation
          FROM users u
          LEFT JOIN campaign_managers cm ON (cm.id = u.user_code OR cm.email = u.email)
-         WHERE u.user_code = $1 OR CAST(u.id AS TEXT) = $1 OR u.email = $1 OR u.name ILIKE $1
+         WHERE u.user_code = $1 OR CAST(u.id AS TEXT) = $1 OR LOWER(u.email) = LOWER($1)
          LIMIT 1;`,
-        [String(managerIdOrName)]
+        [String(managerIdOrEmail)]
       );
       if (uq.rows.length > 0) return uq.rows[0];
 
       const cmq = await db.query(
         `SELECT id as cm_id, id as user_code, name, email, phone, primary_designation, avatar as avatar_url
          FROM campaign_managers
-         WHERE id = $1 OR email = $1 OR name ILIKE $1
+         WHERE id = $1 OR LOWER(email) = LOWER($1)
          LIMIT 1;`,
-        [String(managerIdOrName)]
+        [String(managerIdOrEmail)]
       );
       if (cmq.rows.length > 0) return cmq.rows[0];
     }
@@ -326,17 +327,19 @@ export async function syncAuthoritativeVolunteer(pool, payload) {
       );
     }
 
-    // 6. Synchronize designation & assignee info across scoped_tasks & tasks
-    const assigneeName = name || payload.name;
-    if (assigneeName) {
+    // 6. Synchronize designation & assignee info across scoped_tasks & tasks using verified identifiers ONLY
+    const verifiedAssigneeKey = email || String(authoritativeVolId || '');
+    if (verifiedAssigneeKey) {
       await client.query(
         `UPDATE scoped_tasks SET
            assigned_role = $1,
            manager_id = COALESCE($2, manager_id),
            manager_name = COALESCE($3, manager_name),
            updated_at = NOW()
-         WHERE candidate_id = $4 AND (assigned_to ILIKE $5 OR assigned_to ILIKE $6);`,
-        [designation, managerId, managerName, candidateId, assigneeName, `%${assigneeName}%`]
+         WHERE candidate_id = $4
+           AND (($5 <> '' AND LOWER(TRIM(assigned_to)) = $5)
+             OR ($6 <> '' AND TRIM(assigned_to) = $6));`,
+        [designation, managerId, managerName, candidateId, email || '', String(authoritativeVolId || '')]
       );
 
       await client.query(
@@ -344,17 +347,24 @@ export async function syncAuthoritativeVolunteer(pool, payload) {
            assigned_wing = $1,
            supervisor = COALESCE($2, supervisor),
            updated_at = NOW()
-         WHERE candidate_id = $3 AND (assigned_to ILIKE $4 OR assigned_to_name ILIKE $4);`,
-        [designation, managerName, candidateId, `%${assigneeName}%`]
+         WHERE candidate_id = $3
+           AND (($4 <> '' AND (volunteer_id = $4 OR assigned_to_id = $4))
+             OR ($5 <> '' AND assigned_user_id::text = $5)
+             OR ($6 <> '' AND LOWER(TRIM(assigned_to)) = $6));`,
+        [designation, managerName, candidateId, String(authoritativeVolId || ''), userId ? String(userId) : '', email || '']
       );
     }
 
     // Handle new or updated task if passed
     if (payload.currentTask) {
       const taskTitle = String(payload.currentTask).trim();
-      const taskStatus = payload.currentTaskStatus || payload.taskStatus || 'In Progress';
-      const taskProgress = (taskStatus.toLowerCase() === 'completed' || taskStatus.toLowerCase() === 'approved') ? 100 : (taskStatus.toLowerCase() === 'in progress' ? 50 : 0);
-      const taskId = `tsk-${authoritativeVolId.replace(/[^a-zA-Z0-9]/g, '')}-auto`;
+      const rawTaskStatus = payload.currentTaskStatus || payload.taskStatus || 'Assigned';
+      if (!isValidTaskStatus(rawTaskStatus)) {
+        throw new Error(`Invalid task status '${rawTaskStatus}' supplied during volunteer sync.`);
+      }
+      const taskStatus = normalizeTaskStatus(rawTaskStatus);
+      const taskProgress = (taskStatus === 'Completed' || taskStatus === 'Approved') ? 100 : (taskStatus === 'In Progress' ? 50 : 0);
+      const taskId = `tsk-${String(authoritativeVolId).replace(/[^a-zA-Z0-9]/g, '')}-auto`;
 
       await client.query(
         `INSERT INTO scoped_tasks (
@@ -375,7 +385,7 @@ export async function syncAuthoritativeVolunteer(pool, payload) {
         [
           taskId, candidateId, campaignId, managerId, managerName,
           taskTitle, `Operational directive for ${name} (${designation}) in ${ward}`,
-          name || 'Volunteer', designation, assignedScope,
+          email || String(authoritativeVolId), designation, assignedScope,
           payload.priority || 'High', taskStatus, taskProgress,
           JSON.stringify([assignedBooth || 'Booth #105']),
           `Execute verified ground operations according to campaign standards.`

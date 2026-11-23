@@ -3,17 +3,12 @@ import {
   TrendingUp,
   Award,
   AlertTriangle,
-  CheckCircle2,
   Users,
-  MapPin,
-  Clock,
   DoorOpen,
   ClipboardList,
-  Activity,
-  Zap,
-  BarChart2,
-  ShieldAlert
+  Activity
 } from 'lucide-react';
+import { normalizeTaskStatus } from '../../utils/canonicalTaskStatus.js';
 
 export const CampaignManagerPerformanceView = ({
   team = [],
@@ -22,7 +17,9 @@ export const CampaignManagerPerformanceView = ({
 }) => {
   // Compute analytics from scoped team & tasks
   const totalAssignedTasks = tasks.length || 0;
-  const totalCompletedTasks = tasks.filter((t) => t.status === 'Completed').length;
+  const totalCompletedTasks = tasks.filter((t) =>
+    ['Completed', 'Approved'].includes(normalizeTaskStatus(t.status))
+  ).length;
   const overallCompletionRate = totalAssignedTasks > 0 ? Math.round((totalCompletedTasks / totalAssignedTasks) * 100) : 0;
 
   const totalDoorVisits = activeAssignment?.metrics?.doorVisits !== undefined
@@ -140,11 +137,17 @@ export const CampaignManagerPerformanceView = ({
                       {index + 1}
                     </span>
 
-                    <img
-                      src={member.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80'}
-                      alt={member.name}
-                      className="w-10 h-10 rounded-xl object-cover border border-slate-200"
-                    />
+                    {member.avatar ? (
+                      <img
+                        src={member.avatar}
+                        alt={member.name}
+                        className="w-10 h-10 rounded-xl object-cover border border-slate-200"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 font-black flex items-center justify-center text-xs border border-blue-200 shrink-0">
+                        {(member.name || 'M').charAt(0)}
+                      </div>
+                    )}
 
                     <div>
                       <div className="font-black text-slate-900 text-sm flex items-center space-x-2">

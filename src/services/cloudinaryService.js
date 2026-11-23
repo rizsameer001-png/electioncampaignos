@@ -181,3 +181,108 @@ export async function testCloudinaryConnection(configToTest) {
     };
   }
 }
+
+export async function signTaskEvidenceUpload(taskId, resourceType = 'image', originalFilename = 'evidence.jpg', token, taskSource) {
+  const authToken = token || localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token') || '';
+  const body = { taskId, resourceType, originalFilename };
+  if (taskSource) {
+    body.taskSource = taskSource;
+  }
+  const res = await fetch('/api/media/sign', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(authToken ? { 'Authorization': authToken.startsWith('Bearer ') ? authToken : `Bearer ${authToken}` } : {})
+    },
+    body: JSON.stringify(body)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || 'Failed to generate secure upload signature');
+  }
+  return data;
+}
+
+export async function completeTaskEvidenceUpload(completionPayload, token) {
+  const authToken = token || localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token') || '';
+  const res = await fetch('/api/media/complete', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(authToken ? { 'Authorization': authToken.startsWith('Bearer ') ? authToken : `Bearer ${authToken}` } : {})
+    },
+    body: JSON.stringify(completionPayload)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || 'Failed to complete evidence verification');
+  }
+  return data.evidence;
+}
+
+export async function uploadAndVerifyTaskEvidence(taskId, file, onProgress, token, taskSource) {
+  if (!file) throw new Error('No file provided for upload');
+  const isPdf = file.name?.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
+  const resourceType = isPdf ? 'raw' : 'image';
+
+  const signInfo = await signTaskEvidenceUpload(taskId, resourceType, file.name || 'evidence.jpg', token, taskSource);
+
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('api_key', signInfo.apiKey);
+  formData.append('timestamp', String(signInfo.timestamp));
+  formData.append('signature', signInfo.signature);
+  if (signInfo.folder && !String(signInfo.publicId || '').startsWith(`${signInfo.folder}/`)) {
+    formData.append('folder', signInfo.folder);
+  }
+  formData.append('public_id', signInfo.publicId);
+  if (resourceType === 'image') {
+    formData.append('allowed_formats', 'jpg,jpeg,png,webp');
+  }
+
+  const cloudRes = await new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', signInfo.uploadUrl, true);
+
+    if (xhr.upload && typeof onProgress === 'function') {
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) {
+          const pct = Math.round((e.loaded / e.total) * 100);
+          onProgress(pct);
+        }
+      };
+    }
+
+    xhr.onload = () => {
+      try {
+        const resp = JSON.parse(xhr.responseText);
+        if (xhr.status >= 200 && xhr.status < 300 && resp.secure_url) {
+          resolve(resp);
+        } else {
+          reject(new Error(resp.error?.message || `Cloudinary upload failed with HTTP ${xhr.status}`));
+        }
+      } catch (err) {
+        reject(new Error('Failed to parse Cloudinary upload response'));
+      }
+    };
+
+    xhr.onerror = () => reject(new Error('Network error during direct Cloudinary upload'));
+    xhr.send(formData);
+  });
+
+  const verifiedEvidence = await completeTaskEvidenceUpload(
+    {
+      uploadToken: signInfo.uploadToken,
+      taskSource: signInfo.taskSource || taskSource,
+      publicId: cloudRes.public_id || signInfo.publicId,
+      secureUrl: cloudRes.secure_url,
+      resourceType,
+      format: cloudRes.format || (isPdf ? 'pdf' : 'jpg'),
+      bytes: cloudRes.bytes || file.size || 1024,
+      originalFilename: file.name || 'evidence.jpg'
+    },
+    token
+  );
+
+  return verifiedEvidence;
+}

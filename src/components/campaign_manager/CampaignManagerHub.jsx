@@ -62,6 +62,7 @@ export const CampaignManagerHub = () => {
   const [showInspectorModal, setShowInspectorModal] = useState(false);
   const [showCreateTaskModal, setShowCreateTaskModal] = useState(false);
   const [selectedMemberForTask, setSelectedMemberForTask] = useState(null);
+  const [quickCoVolunteerIds, setQuickCoVolunteerIds] = useState([]);
   const [taskCreateError, setTaskCreateError] = useState(null);
   const [isSubmittingTask, setIsSubmittingTask] = useState(false);
 
@@ -170,17 +171,17 @@ export const CampaignManagerHub = () => {
   };
 
   // Handle updating task
-  const handleUpdateTask = (updatedTask) => {
-    updateScopedTask(updatedTask);
+  const handleUpdateTask = async (updatedTask) => {
+    const saved = await updateScopedTask(updatedTask);
     if (activeAssignment?.id) {
-      fetchScopedTasksFromAPI(activeAssignment.id).then((tasks) => {
-        if (tasks && tasks.length > 0) {
-          setScopedTasks(tasks);
-        } else {
-          setScopedTasks((prev) => prev.map((t) => (t.id === updatedTask.id ? { ...t, ...updatedTask } : t)));
-        }
-      });
+      const tasks = await fetchScopedTasksFromAPI(activeAssignment.id);
+      if (Array.isArray(tasks)) {
+        setScopedTasks(tasks);
+      } else if (saved) {
+        setScopedTasks((prev) => prev.map((t) => (t.id === updatedTask.id ? { ...t, ...saved } : t)));
+      }
     }
+    return saved;
   };
 
   // Handle creating task via PostgreSQL API
@@ -200,7 +201,7 @@ export const CampaignManagerHub = () => {
     const created = await createScopedTask(payload);
     if (activeAssignment?.id) {
       const liveTasks = await fetchScopedTasksFromAPI(activeAssignment.id);
-      if (Array.isArray(liveTasks) && liveTasks.length > 0) {
+      if (Array.isArray(liveTasks)) {
         setScopedTasks(liveTasks);
       } else if (created) {
         setScopedTasks((prev) => [created, ...prev]);
@@ -240,7 +241,32 @@ export const CampaignManagerHub = () => {
     );
   }
 
-  // 2. Empty State: No authorized assignment exists
+  // 2. Explicit Error State: Never disguise API failure as missing assignment
+  if (loadError) {
+    return (
+      <div className="min-h-[450px] flex flex-col items-center justify-center p-8 bg-white rounded-2xl border border-rose-200 shadow-2xs text-center space-y-4 max-w-lg mx-auto my-8">
+        <div className="p-3.5 bg-rose-50 rounded-2xl text-rose-600 border border-rose-200 inline-block shadow-2xs">
+          <AlertCircle className="w-8 h-8 mx-auto" />
+        </div>
+        <div className="space-y-1.5">
+          <h2 className="text-lg font-black text-slate-900">
+            Unable to Load Campaign Operations
+          </h2>
+          <p className="text-xs text-rose-700 font-semibold leading-relaxed">
+            {loadError}
+          </p>
+        </div>
+        <button
+          onClick={loadData}
+          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer"
+        >
+          Retry Connection
+        </button>
+      </div>
+    );
+  }
+
+  // 3. Empty State: No authorized assignment exists
   if (!currentManager || !activeAssignment) {
     return (
       <div className="min-h-[450px] flex flex-col items-center justify-center p-8 bg-white rounded-2xl border border-slate-200/80 shadow-2xs text-center space-y-4 max-w-lg mx-auto my-8">
@@ -285,7 +311,11 @@ export const CampaignManagerHub = () => {
       />
 
       {/* User-scoped active election countdown */}
-      <UserElectionCountdown />
+      <UserElectionCountdown
+        assignmentId={activeAssignment?.id || null}
+        campaignId={activeAssignment?.campaignId || null}
+        candidateId={activeAssignment?.candidateId || null}
+      />
 
       {/* Scoped Metrics Grid */}
       <CampaignManagerMetrics activeAssignment={activeAssignment} />
@@ -424,6 +454,7 @@ export const CampaignManagerHub = () => {
           activeAssignment={activeAssignment}
           onAssignTaskToMember={(member) => {
             setSelectedMemberForTask(member);
+            setQuickCoVolunteerIds([]);
             setShowCreateTaskModal(true);
           }}
         />
@@ -436,6 +467,12 @@ export const CampaignManagerHub = () => {
           activeAssignment={activeAssignment}
           onUpdateTask={handleUpdateTask}
           onCreateTask={handleCreateTask}
+          onRefreshTasks={async () => {
+            if (activeAssignment?.id) {
+              const liveTasks = await fetchScopedTasksFromAPI(activeAssignment.id);
+              if (Array.isArray(liveTasks)) setScopedTasks(liveTasks);
+            }
+          }}
         />
       )}
 
@@ -445,7 +482,7 @@ export const CampaignManagerHub = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="p-4 bg-amber-50 rounded-xl border border-amber-200 space-y-1">
               <span className="font-bold text-amber-900 uppercase text-[10px]">Door Visits Recorded</span>
-              <div className="text-2xl font-black text-amber-900">{activeAssignment?.metrics?.doorVisits || 68}</div>
+              <div className="text-2xl font-black text-amber-900">{activeAssignment?.metrics?.doorVisits ?? 0}</div>
               <p className="text-slate-600">Verified door-to-door canvassing logs across assigned booths.</p>
             </div>
             <div className="p-4 bg-purple-50 rounded-xl border border-purple-200 space-y-1">
@@ -485,11 +522,11 @@ export const CampaignManagerHub = () => {
             </div>
             <div className="p-4 bg-slate-50 rounded-xl border border-slate-200">
               <span className="font-bold text-slate-500 uppercase text-[10px]">Booths in Scope</span>
-              <div className="text-base font-black text-purple-900 mt-1">{activeAssignment?.metrics?.booths || 3} Booths</div>
+              <div className="text-base font-black text-purple-900 mt-1">{activeAssignment?.metrics?.booths ?? 0} Booths</div>
             </div>
             <div className="p-4 bg-slate-50 rounded-xl border border-slate-200">
               <span className="font-bold text-slate-500 uppercase text-[10px]">Wards Covered</span>
-              <div className="text-base font-black text-blue-900 mt-1">{activeAssignment?.wardsCount || 2} Wards</div>
+              <div className="text-base font-black text-blue-900 mt-1">{activeAssignment?.wardsCount ?? 0} Wards</div>
             </div>
           </div>
         </div>
@@ -563,6 +600,9 @@ export const CampaignManagerHub = () => {
                 const targetDoors = formData.get('targetDoors');
                 const notes = formData.get('notes');
 
+                const primaryVolId = String(selectedMemberForTask?.memberId || selectedMemberForTask?.member_id || selectedMemberForTask?.id || '');
+                const combinedVolunteerIds = Array.from(new Set([primaryVolId, ...quickCoVolunteerIds].filter(Boolean)));
+
                 await handleCreateTask({
                   candidateId: activeAssignment?.candidateId,
                   campaignId: activeAssignment?.campaignId || (activeAssignment?.candidateId ? `camp-${activeAssignment.candidateId}` : undefined),
@@ -573,13 +613,16 @@ export const CampaignManagerHub = () => {
                   area: selectedMemberForTask?.ward || activeAssignment?.operationalScopeLabel || 'Assigned Territory',
                   assignedToMemberId: selectedMemberForTask?.id || selectedMemberForTask?.memberId,
                   assignedToId: selectedMemberForTask?.id || selectedMemberForTask?.memberId,
-                  assignedToName: selectedMemberForTask?.name || 'Field Member',
+                  assignedToName: combinedVolunteerIds.length > 1
+                    ? `${selectedMemberForTask?.name || 'Field Member'} +${combinedVolunteerIds.length - 1} more`
+                    : (selectedMemberForTask?.name || 'Field Member'),
                   assignedToRole: selectedMemberForTask?.designation || selectedMemberForTask?.role || 'Field Volunteer',
+                  ...(combinedVolunteerIds.length > 0 ? { volunteerIds: combinedVolunteerIds } : {}),
                   priority: priority || 'High',
                   deadline: new Date(Date.now() + 86400000 * 2).toISOString(),
                   dueDate: new Date(Date.now() + 86400000 * 2).toISOString(),
                   deadlineFormatted: 'In 2 days',
-                  status: 'In Progress',
+                  status: 'Assigned',
                   targetDoors: parseInt(targetDoors, 10) || 120,
                   totalDoors: parseInt(targetDoors, 10) || 120,
                   completedDoors: 0,
@@ -591,6 +634,7 @@ export const CampaignManagerHub = () => {
                 });
                 setShowCreateTaskModal(false);
                 setSelectedMemberForTask(null);
+                setQuickCoVolunteerIds([]);
               } catch (err) {
                 console.error('[CampaignManagerHub] Error dispatching scoped task:', err);
                 setTaskCreateError(err.message || 'Failed to dispatch task to server');
@@ -665,6 +709,37 @@ export const CampaignManagerHub = () => {
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
                 />
               </div>
+
+              {Array.isArray(scopedTeam) && scopedTeam.length > 1 && (
+                <div className="space-y-1.5">
+                  <label className="font-bold text-slate-700 block">
+                    Add Co-Assigned Volunteers (Optional — {quickCoVolunteerIds.length} added)
+                  </label>
+                  <div className="max-h-28 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2 bg-slate-50 rounded-xl border border-slate-200">
+                    {scopedTeam
+                      .filter((m) => String(m.id || m.memberId) !== String(selectedMemberForTask?.id || selectedMemberForTask?.memberId))
+                      .map((m) => {
+                        const vid = String(m.memberId || m.member_id || m.id);
+                        const checked = quickCoVolunteerIds.includes(vid);
+                        return (
+                          <label key={vid} className="flex items-center space-x-2 p-1.5 bg-white rounded-lg border border-slate-200 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setQuickCoVolunteerIds((prev) =>
+                                  prev.includes(vid) ? prev.filter((x) => x !== vid) : [...prev, vid]
+                                )
+                              }
+                              className="rounded text-indigo-600 cursor-pointer"
+                            />
+                            <span className="truncate font-semibold text-slate-800">{m.name}</span>
+                          </label>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
 
               <div className="pt-3 border-t border-slate-100 flex items-center justify-end space-x-2">
                 <button

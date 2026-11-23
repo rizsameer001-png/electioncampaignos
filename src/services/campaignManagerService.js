@@ -6,14 +6,9 @@
  */
 
 import {
-  CAMPAIGN_MANAGERS_PRESETS,
-  SCOPED_TEAM_MEMBERS,
-  HIERARCHY_TREES,
-  SCOPED_TASKS,
-  ELECTION_TYPES,
-  OPERATIONAL_SCOPES,
-  STANDARD_PERMISSIONS
+  ELECTION_TYPES
 } from '../data/campaignManagerData.js';
+import { normalizeTaskStatus } from '../utils/canonicalTaskStatus.js';
 
 const STORAGE_KEYS = {
   MANAGERS: 'campaign_os_campaign_managers_v2',
@@ -55,21 +50,18 @@ export function getManagerAssignments(managerId) {
   return manager?.assignments || [];
 }
 
-// Get all scoped team members for an assignment
+// Get all scoped team members for an assignment (Authoritative API should be used; never seed static mock fixtures)
 export function getScopedTeam(assignmentId, managerId) {
-  const saved = localStorage.getItem(STORAGE_KEYS.TEAMS);
-  let allMembers = SCOPED_TEAM_MEMBERS;
+  const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.TEAMS) : null;
+  let allMembers = [];
   if (saved) {
     try {
-      allMembers = JSON.parse(saved);
-    } catch (e) {
-      allMembers = SCOPED_TEAM_MEMBERS;
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed)) allMembers = parsed;
+    } catch (_) {
+      allMembers = [];
     }
-  } else {
-    localStorage.setItem(STORAGE_KEYS.TEAMS, JSON.stringify(SCOPED_TEAM_MEMBERS));
   }
-
-  // Filter strictly by assignmentId (and managerId if provided)
   return allMembers.filter((m) => {
     if (assignmentId && m.assignmentId !== assignmentId) return false;
     if (managerId && m.managerId !== managerId) return false;
@@ -77,56 +69,33 @@ export function getScopedTeam(assignmentId, managerId) {
   });
 }
 
-// Get all scoped tasks for an assignment
+// Get all scoped tasks for an assignment (Never seed static mock fixtures)
 export function getScopedTasks(assignmentId) {
-  const saved = localStorage.getItem(STORAGE_KEYS.TASKS);
-  let allTasks = SCOPED_TASKS;
+  const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.TASKS) : null;
+  let allTasks = [];
   if (saved) {
     try {
-      allTasks = JSON.parse(saved);
-    } catch (e) {
-      allTasks = SCOPED_TASKS;
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed)) allTasks = parsed;
+    } catch (_) {
+      allTasks = [];
     }
-  } else {
-    localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(SCOPED_TASKS));
   }
-
   if (!assignmentId) return allTasks;
   return allTasks.filter((t) => t.assignmentId === assignmentId);
 }
 
-// Save or Update a task
-export function updateScopedTask(updatedTask) {
-  const saved = localStorage.getItem(STORAGE_KEYS.TASKS);
-  let allTasks = saved ? JSON.parse(saved) : SCOPED_TASKS;
-  const idx = allTasks.findIndex((t) => t.id === updatedTask.id);
-  if (idx !== -1) {
-    allTasks[idx] = { ...allTasks[idx], ...updatedTask, updatedAt: new Date().toISOString() };
-  } else {
-    allTasks.unshift({
-      ...updatedTask,
-      id: updatedTask.id || `tsk_${Date.now()}`,
-      createdAt: new Date().toISOString()
-    });
-  }
-  localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(allTasks));
-  return allTasks;
-}
-
-// Helper to resolve authenticated headers with standard token fallbacks
+// Helper to resolve authenticated headers with standard token fallbacks (Bearer JWT only)
 function getAuthHeaders() {
   let token = '';
-  let user = null;
   if (typeof localStorage !== 'undefined') {
-    token = localStorage.getItem('campaign_os_token') ||
-      localStorage.getItem('auth_token') ||
-      localStorage.getItem('token') ||
-      localStorage.getItem('access_token') ||
-      localStorage.getItem('jwt') ||
-      '';
     try {
-      const uStr = localStorage.getItem('campaign_os_current_user') || localStorage.getItem('user');
-      if (uStr) user = JSON.parse(uStr);
+      token = localStorage.getItem('campaign_os_token') ||
+        localStorage.getItem('auth_token') ||
+        localStorage.getItem('token') ||
+        localStorage.getItem('access_token') ||
+        localStorage.getItem('jwt') ||
+        '';
     } catch (_) {}
   }
   const headers = {
@@ -136,13 +105,58 @@ function getAuthHeaders() {
   if (token) {
     headers['Authorization'] = token.startsWith('Bearer ') ? token : `Bearer ${token}`;
   }
-  if (user) {
-    if (user.role) headers['x-user-role'] = user.role;
-    if (user.email) headers['x-user-email'] = user.email;
-    if (user.id || user.userId) headers['x-user-id'] = String(user.id || user.userId);
-    if (user.candidateId) headers['x-candidate-id'] = String(user.candidateId);
-  }
   return headers;
+}
+
+// Save or Update a task via authenticated PostgreSQL API
+export async function updateScopedTask(updatedTask) {
+  if (!updatedTask || !updatedTask.id) {
+    throw new Error('Task identifier is required to update a scoped task.');
+  }
+
+  const headers = getAuthHeaders();
+  if (!headers['Authorization']) {
+    throw new Error('Authentication required: Please log in before updating a task.');
+  }
+
+  const payload = {};
+  if (updatedTask.title !== undefined) payload.title = updatedTask.title;
+  if (updatedTask.description !== undefined) payload.description = updatedTask.description;
+  if (updatedTask.status !== undefined) {
+    payload.status = normalizeTaskStatus(updatedTask.status) || updatedTask.status;
+  }
+  if (updatedTask.priority !== undefined) payload.priority = updatedTask.priority;
+  if (updatedTask.progressPct !== undefined) payload.progressPct = updatedTask.progressPct;
+  if (updatedTask.progressPercent !== undefined) payload.progressPercent = updatedTask.progressPercent;
+  if (updatedTask.completedDoors !== undefined) payload.completedDoors = updatedTask.completedDoors;
+  if (updatedTask.notes !== undefined) payload.notes = updatedTask.notes;
+  if (updatedTask.submissionNotes !== undefined) payload.submissionNotes = updatedTask.submissionNotes;
+  if (updatedTask.instructions !== undefined) payload.instructions = updatedTask.instructions;
+  if (updatedTask.dueDate !== undefined) payload.dueDate = updatedTask.dueDate;
+  if (updatedTask.operationalScope !== undefined) payload.operationalScope = updatedTask.operationalScope;
+  if (updatedTask.reviewNotes !== undefined) payload.reviewNotes = updatedTask.reviewNotes;
+  if (updatedTask.reviewFeedback !== undefined) payload.reviewFeedback = updatedTask.reviewFeedback;
+  if (updatedTask.taskSource !== undefined || updatedTask.source !== undefined) {
+    payload.taskSource = updatedTask.taskSource || updatedTask.source;
+  }
+
+  const res = await fetch(`/api/campaign-managers/scoped-tasks/${encodeURIComponent(updatedTask.id)}`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify(payload)
+  });
+
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || `Failed to update scoped task (HTTP ${res.status})`);
+  }
+
+  const record = json.data || { ...updatedTask, ...json };
+  return {
+    ...record,
+    source: record.source || 'scoped_tasks',
+    status: normalizeTaskStatus(record.status) || record.status
+  };
 }
 
 // Create a new task within authorized scope via authenticated PostgreSQL API
@@ -200,6 +214,7 @@ export async function createScopedTask(taskData) {
     assignedToMemberId: taskData.assignedToMemberId || taskData.assignedToId || undefined,
     assignedTo: taskData.assignedToName || taskData.assignedTo || undefined,
     assignedRole: taskData.assignedToRole || taskData.assignedRole || undefined,
+    ...(Array.isArray(taskData.volunteerIds) ? { volunteerIds: taskData.volunteerIds } : {}),
     priority: taskData.priority || 'High',
     dueDate: finalDueDate,
     deadline: finalDueDate,
@@ -212,7 +227,7 @@ export async function createScopedTask(taskData) {
     targetWard: targetWard,
     targetBooth: targetBooth,
     zone: targetWard,
-    status: taskData.status || 'In Progress'
+    status: normalizeTaskStatus(taskData.status) || 'Assigned'
   };
 
   const headers = getAuthHeaders();
@@ -232,7 +247,11 @@ export async function createScopedTask(taskData) {
 
   // Return server-created task record and ID (Never fallback silently to localStorage)
   const serverTask = json.data || { id: json.id, ...payload };
-  return serverTask;
+  return {
+    ...serverTask,
+    source: serverTask.source || 'scoped_tasks',
+    status: normalizeTaskStatus(serverTask.status) || serverTask.status
+  };
 }
 
 // Get Hierarchy Tree for an assignment
@@ -518,116 +537,88 @@ export function updateCampaignManagerPhoto(managerId, photoUrl) {
 
 // Fetch Authoritative Authenticated Campaign Manager Profile & Scope from API
 export async function fetchCurrentCampaignManager() {
-  try {
-    const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token');
-    const res = await fetch('/api/campaign-managers/me', {
-      headers: {
-        'Accept': 'application/json',
-        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-      }
-    });
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success) {
-        return json;
-      }
+  const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token');
+  const res = await fetch('/api/campaign-managers/me', {
+    headers: {
+      'Accept': 'application/json',
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {})
     }
-  } catch (err) {
-    console.warn('[CampaignManagerService] Error fetching current manager from /me API:', err.message);
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || `Failed to load current campaign manager (${res.status})`);
   }
-  return null;
+  return json;
 }
 
 // Fetch Campaign Managers from Live PostgreSQL API
 export async function fetchCampaignManagersFromAPI() {
-  try {
-    const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token');
-    const res = await fetch('/api/campaign-managers', {
-      headers: {
-        'Accept': 'application/json',
-        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-      }
-    });
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success && Array.isArray(json.data)) {
-        saveCampaignManagers(json.data);
-        return json.data;
-      }
+  const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token');
+  const res = await fetch('/api/campaign-managers', {
+    headers: {
+      'Accept': 'application/json',
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {})
     }
-  } catch (err) {
-    console.warn('[CampaignManagerService] Error fetching from API:', err.message);
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success || !Array.isArray(json.data)) {
+    throw new Error(json.error || `Failed to load campaign managers (${res.status})`);
   }
-  return [];
+  saveCampaignManagers(json.data);
+  return json.data;
 }
 
 // Fetch Scoped Team from Live PostgreSQL API
 export async function fetchScopedTeamFromAPI(candidateId) {
-  try {
-    if (!candidateId) return [];
-    const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token');
-    const res = await fetch(`/api/campaign/team/${candidateId}`, {
-      headers: {
-        'Accept': 'application/json',
-        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-      }
-    });
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success && json.data) {
-        const teamList = json.data.all || json.data;
-        if (Array.isArray(teamList)) {
-          return teamList;
-        }
-      }
+  if (!candidateId) return [];
+  const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token');
+  const res = await fetch(`/api/campaign/team/${encodeURIComponent(candidateId)}`, {
+    headers: {
+      'Accept': 'application/json',
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {})
     }
-  } catch (err) {
-    console.warn('[CampaignManagerService] Error fetching team from API:', err.message);
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success || !json.data) {
+    throw new Error(json.error || `Failed to fetch scoped campaign team (${res.status})`);
   }
-  return [];
+  const teamList = json.data.all || json.data;
+  return Array.isArray(teamList) ? teamList : [];
 }
 
 // Fetch scoped teams by assignmentId
 export async function fetchScopedTeamsFromAPI(assignmentId) {
-  try {
-    const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token');
-    const url = assignmentId ? `/api/campaign-managers/scoped-teams?assignmentId=${assignmentId}` : '/api/campaign-managers/scoped-teams';
-    const res = await fetch(url, {
-      headers: {
-        'Accept': 'application/json',
-        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-      }
-    });
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success && Array.isArray(json.data)) {
-        return json.data;
-      }
+  const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token');
+  const url = assignmentId ? `/api/campaign-managers/scoped-teams?assignmentId=${encodeURIComponent(assignmentId)}` : '/api/campaign-managers/scoped-teams';
+  const res = await fetch(url, {
+    headers: {
+      'Accept': 'application/json',
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {})
     }
-  } catch (err) {
-    console.warn('[CampaignManagerService] Error fetching scoped teams from API:', err.message);
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success || !Array.isArray(json.data)) {
+    throw new Error(json.error || `Failed to fetch scoped teams (${res.status})`);
   }
-  return [];
+  return json.data;
 }
 
 // Fetch scoped tasks by assignmentId
 export async function fetchScopedTasksFromAPI(assignmentId) {
-  try {
-    const headers = getAuthHeaders();
-    const url = assignmentId ? `/api/campaign-managers/scoped-tasks?assignmentId=${assignmentId}` : '/api/campaign-managers/scoped-tasks';
-    const res = await fetch(url, {
-      method: 'GET',
-      headers
-    });
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success && Array.isArray(json.data)) {
-        return json.data;
-      }
-    }
-  } catch (err) {
-    console.warn('[CampaignManagerService] Error fetching scoped tasks from API:', err.message);
+  const headers = getAuthHeaders();
+  const url = assignmentId ? `/api/campaign-managers/scoped-tasks?assignmentId=${encodeURIComponent(assignmentId)}` : '/api/campaign-managers/scoped-tasks';
+  const res = await fetch(url, {
+    method: 'GET',
+    headers
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success || !Array.isArray(json.data)) {
+    throw new Error(json.error || `Failed to fetch scoped tasks (${res.status})`);
   }
-  return [];
+  return json.data.map((t) => ({
+    ...t,
+    source: t.source || 'scoped_tasks',
+    status: normalizeTaskStatus(t.status) || t.status
+  }));
 }
 

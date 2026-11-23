@@ -23,15 +23,24 @@ import {
   SlidersHorizontal,
   ChevronDown,
   Trash2,
-  Edit3
+  Edit3,
+  X
 } from 'lucide-react';
 import { CreateCandidateTaskModal } from './CreateCandidateTaskModal.jsx';
+import { TaskMultiAssignmentManager } from '../tasks/TaskMultiAssignmentManager.jsx';
+import {
+  normalizeTaskStatus as canonicalNormalizeTaskStatus,
+  isTaskOverdue as canonicalIsTaskOverdue
+} from '../../utils/canonicalTaskStatus.js';
+import { isTrustedCloudinaryUrl } from '../../utils/evidenceContract.js';
 
 export const CandidateTasksTab = ({
   candidate,
   managers = [],
   personalTasks = [],
   cmTasks = [],
+  tasksLoadError = null,
+  onRetryTasks,
   onCreatePersonalTask,
   onTogglePersonalTask,
   onCreateCMTask,
@@ -63,27 +72,21 @@ export const CandidateTasksTab = ({
   const [reviewAction, setReviewAction] = useState('approve'); // 'approve', 'request_revision', 'reject'
   const [reviewFeedback, setReviewFeedback] = useState('');
   const [reviewError, setReviewError] = useState('');
+  const [fieldActionError, setFieldActionError] = useState('');
+  const [managingTask, setManagingTask] = useState(null);
 
-  // Normalized Status Helpers to match PostgreSQL and client-side status formats
-  const normalizeTaskStatus = (status) => String(status || '').toLowerCase().trim().replace(/[\s_-]+/g, '');
+  // Authoritative Canonical Status Helpers
+  const getCanonicalStatus = (status) => canonicalNormalizeTaskStatus(status) || String(status || 'Pending').trim();
   const isCompletedStatus = (status) => {
-    const s = normalizeTaskStatus(status);
-    return s === 'completed' || s === 'approved';
+    const s = getCanonicalStatus(status);
+    return s === 'Completed' || s === 'Approved';
   };
-  const isInReviewStatus = (status) => {
-    const s = normalizeTaskStatus(status);
-    return s === 'submittedforreview' || s === 'inreview' || s === 'submitted';
-  };
+  const isInReviewStatus = (status) => getCanonicalStatus(status) === 'Submitted for Review';
   const isInProgressStatus = (status) => {
-    const s = normalizeTaskStatus(status);
-    return s === 'inprogress' || s === 'assigned' || s === 'pending' || s === 'correctionrequired';
+    const s = getCanonicalStatus(status);
+    return s === 'In Progress' || s === 'Assigned' || s === 'Pending' || s === 'Correction Required';
   };
-  const isOverdueStatus = (t) => {
-    const s = normalizeTaskStatus(t.status);
-    if (s === 'overdue') return true;
-    if (t.dueDate && new Date(t.dueDate) < new Date() && !isCompletedStatus(t.status)) return true;
-    return false;
-  };
+  const isOverdueStatus = (t) => Boolean(t?.isOverdue) || canonicalIsTaskOverdue(t);
 
   // Real-time calculated KPI Summary
   const stats = useMemo(() => {
@@ -92,7 +95,7 @@ export const CandidateTasksTab = ({
     const inReview = cmTasks.filter((t) => isInReviewStatus(t.status)).length;
     const inProgress = cmTasks.filter((t) => isInProgressStatus(t.status)).length;
     const overdue = cmTasks.filter((t) => isOverdueStatus(t)).length;
-    const correctionRequired = cmTasks.filter((t) => normalizeTaskStatus(t.status) === 'correctionrequired').length;
+    const correctionRequired = cmTasks.filter((t) => getCanonicalStatus(t.status) === 'Correction Required').length;
     const completionRate = total > 0 ? Math.round((completed / total) * 100) : 0;
 
     return {
@@ -193,7 +196,7 @@ export const CandidateTasksTab = ({
     setReviewError('');
   };
 
-  const handleConfirmReview = () => {
+  const handleConfirmReview = async () => {
     if (!reviewingTask) return;
 
     if (reviewAction === 'request_revision' && !reviewFeedback.trim()) {
@@ -201,22 +204,45 @@ export const CandidateTasksTab = ({
       return;
     }
 
-    onReviewCMTask(reviewingTask.id, reviewAction, reviewFeedback);
-    setReviewingTask(null);
-    setReviewFeedback('');
-    setReviewError('');
+    try {
+      await onReviewCMTask(reviewingTask.id, reviewAction, reviewFeedback, {
+        taskSource: reviewingTask.source || 'scoped_tasks'
+      });
+      setReviewingTask(null);
+      setReviewFeedback('');
+      setReviewError('');
+    } catch (err) {
+      setReviewError(err?.message || 'Failed to save review decision. Please try again.');
+    }
   };
 
-  // Fast Field Submission Simulation for active tasks
-  const handleSimulateFieldSubmission = (task) => {
+  // Submit active task for Candidate Review
+  const handleSimulateFieldSubmission = async (task) => {
     if (onUpdateCMTask) {
-      onUpdateCMTask(task.id, {
-        status: 'Submitted for Review',
-        progressPercent: 100,
-        progressPct: 100,
-        submissionNotes: `Field operations verified across assigned booths in ${task.operationalScope}. Log sheets and voter interaction counts attached.`,
-        attachmentUrl: 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?w=600&auto=format&fit=crop&q=80'
-      });
+      setFieldActionError('');
+      try {
+        await onUpdateCMTask(task.id, {
+          taskSource: task.source || 'scoped_tasks',
+          status: 'Submitted for Review',
+          progressPercent: 100,
+          progressPct: 100,
+          submissionNotes: `Field operations verified across assigned booths in ${task.operationalScope || 'assigned territory'}.`
+        });
+      } catch (err) {
+        const message = err?.message || 'Failed to update task submission status. Please try again.';
+        setFieldActionError(message);
+        console.error('[CandidateTasksTab] Field submission update failed:', message);
+      }
+    }
+  };
+
+  const handleDeleteTask = async (taskId) => {
+    if (!onDeleteCMTask) return;
+    setFieldActionError('');
+    try {
+      await onDeleteCMTask(taskId);
+    } catch (err) {
+      setFieldActionError(err?.message || 'Failed to delete task from PostgreSQL.');
     }
   };
 
@@ -300,6 +326,41 @@ export const CandidateTasksTab = ({
             </button>
           </div>
         </div>
+
+        {tasksLoadError && (
+          <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-900 text-xs font-semibold flex items-center justify-between gap-3">
+            <div className="flex items-center space-x-2">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{tasksLoadError}</span>
+            </div>
+            {typeof onRetryTasks === 'function' && (
+              <button
+                type="button"
+                onClick={onRetryTasks}
+                className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-lg text-[11px] flex items-center space-x-1 shrink-0 cursor-pointer"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Retry</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {fieldActionError && (
+          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs font-semibold flex items-center justify-between gap-2">
+            <div className="flex items-center space-x-2">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{fieldActionError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setFieldActionError('')}
+              className="p-1 text-rose-500 hover:text-rose-700 rounded-lg cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* 2. Compact Performance Summary Cards */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-2">
@@ -756,13 +817,16 @@ export const CandidateTasksTab = ({
               <p className="text-xs text-slate-400">Click "+ Add Personal Task" to record your immediate commitments.</p>
             </div>
           ) : (
-            filteredPersonal.map((task) => (
+            filteredPersonal.map((task) => {
+              const personalOverdue = canonicalIsTaskOverdue(task);
+              const personalDone = isCompletedStatus(task.status);
+              return (
               <div
                 key={task.id}
                 className={`p-4 bg-white rounded-2xl border transition-all flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs shadow-2xs ${
-                  task.status === 'Completed'
+                  personalDone
                     ? 'border-emerald-200 bg-emerald-50/20'
-                    : task.status === 'Overdue'
+                    : personalOverdue
                     ? 'border-rose-200'
                     : 'border-slate-200'
                 }`}
@@ -771,12 +835,12 @@ export const CandidateTasksTab = ({
                   <button
                     onClick={() => onTogglePersonalTask(task.id)}
                     className={`mt-0.5 w-5 h-5 rounded-lg border flex items-center justify-center cursor-pointer transition-all ${
-                      task.status === 'Completed'
+                      personalDone
                         ? 'bg-emerald-600 border-emerald-600 text-white'
                         : 'border-slate-300 hover:border-blue-500 bg-white'
                     }`}
                   >
-                    {task.status === 'Completed' && <CheckCircle2 className="w-3.5 h-3.5" />}
+                    {personalDone && <CheckCircle2 className="w-3.5 h-3.5" />}
                   </button>
 
                   <div className="space-y-1">
@@ -793,7 +857,7 @@ export const CandidateTasksTab = ({
                         {task.priority}
                       </span>
                       <span className="text-[10px] text-slate-400 font-bold uppercase">{task.category}</span>
-                      {task.status === 'Overdue' && (
+                      {personalOverdue && (
                         <span className="text-[9px] font-bold text-rose-700 bg-rose-50 px-1.5 py-0.2 rounded border border-rose-200">
                           Overdue
                         </span>
@@ -829,16 +893,17 @@ export const CandidateTasksTab = ({
                 <div className="shrink-0 text-right">
                   <span
                     className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold ${
-                      task.status === 'Completed'
+                      personalDone
                         ? 'bg-emerald-100 text-emerald-800'
                         : 'bg-slate-100 text-slate-700'
                     }`}
                   >
-                    {task.status}
+                    {getCanonicalStatus(task.status)}
                   </span>
                 </div>
               </div>
-            ))
+              );
+            })
           )}
         </div>
       )}
@@ -867,10 +932,12 @@ export const CandidateTasksTab = ({
             </div>
           ) : (
             filteredCM.map((task) => {
-              const isSubmitted = task.status === 'Submitted for Review' || task.status === 'In Review';
-              const isCompleted = task.status === 'Completed' || task.status === 'Approved';
-              const isOverdue = task.status === 'Overdue' || (task.dueDate && new Date(task.dueDate) < new Date() && !isCompleted);
-              const isCorrectionRequired = task.status === 'Correction Required';
+              const canonicalStatus = getCanonicalStatus(task.status);
+              const isSubmitted = canonicalStatus === 'Submitted for Review';
+              const isCompleted = canonicalStatus === 'Completed' || canonicalStatus === 'Approved';
+              const isOverdue = isOverdueStatus(task);
+              const isCorrectionRequired = canonicalStatus === 'Correction Required';
+              const isRejectedOrCancelled = canonicalStatus === 'Rejected' || canonicalStatus === 'Cancelled';
 
               return (
                 <div
@@ -952,16 +1019,29 @@ export const CandidateTasksTab = ({
                             ? 'bg-amber-100 text-amber-800 animate-pulse border border-amber-300'
                             : isCorrectionRequired
                             ? 'bg-orange-100 text-orange-800 border border-orange-200'
+                            : isRejectedOrCancelled
+                            ? 'bg-slate-200 text-slate-700 border border-slate-300'
                             : isOverdue
                             ? 'bg-rose-100 text-rose-800'
                             : 'bg-blue-100 text-blue-800'
                         }`}
                       >
-                        {task.status}
+                        {canonicalStatus}
                       </span>
 
                       {/* Candidate Action Buttons */}
-                      <div className="flex items-center space-x-2">
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setManagingTask(task)}
+                          className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold rounded-lg text-[10px] transition-all cursor-pointer flex items-center space-x-1"
+                        >
+                          <Users className="w-3 h-3" />
+                          <span>
+                            Volunteers ({task.assignmentSummary?.activeCount ?? (Array.isArray(task.activeAssignments) ? task.activeAssignments.length : 0)})
+                          </span>
+                        </button>
+
                         {isSubmitted && (
                           <button
                             onClick={() => handleOpenReviewModal(task)}
@@ -972,20 +1052,20 @@ export const CandidateTasksTab = ({
                           </button>
                         )}
 
-                        {!isCompleted && !isSubmitted && (
+                        {!isCompleted && !isSubmitted && !isRejectedOrCancelled && (
                           <button
                             onClick={() => handleSimulateFieldSubmission(task)}
-                            title="Simulate manager completing work to test Candidate Review flow"
+                            title="Submit active task for Candidate review"
                             className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-lg text-[10px] transition-all cursor-pointer flex items-center space-x-1"
                           >
                             <RefreshCw className="w-3 h-3 text-slate-500" />
-                            <span>Simulate Submit</span>
+                            <span>Submit for Review</span>
                           </button>
                         )}
 
                         {onDeleteCMTask && (
                           <button
-                            onClick={() => onDeleteCMTask(task.id)}
+                            onClick={() => handleDeleteTask(task.id)}
                             title="Delete Task"
                             className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
                           >
@@ -995,6 +1075,35 @@ export const CandidateTasksTab = ({
                       </div>
                     </div>
                   </div>
+
+                  {/* Multi-Volunteer Roster Summary (Batch 4) */}
+                  {Array.isArray(task.activeAssignments) && task.activeAssignments.length > 0 && (
+                    <div className="p-2.5 bg-indigo-50/50 rounded-xl border border-indigo-100 space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-bold text-indigo-950 flex items-center space-x-1">
+                          <Users className="w-3.5 h-3.5 text-indigo-600" />
+                          <span>
+                            Field Volunteers Assigned: {task.assignmentSummary?.activeCount ?? task.activeAssignments.length}
+                            {task.assignmentSummary?.completedCount > 0 ? ` • ${task.assignmentSummary.completedCount} Completed` : ''}
+                          </span>
+                        </span>
+                        <span className="font-black text-indigo-800 tabular-nums">
+                          {task.assignmentSummary?.derivedProgressPct ?? 0}% Derived Progress
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {task.activeAssignments.map((asg) => (
+                          <span
+                            key={asg.id}
+                            className="inline-flex items-center space-x-1 px-2 py-0.5 bg-white border border-indigo-200 rounded-md text-[10px] font-bold text-slate-800"
+                          >
+                            <span>{asg.volunteerName}</span>
+                            <span className="text-indigo-700">({asg.status})</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Progress Bar & Instructions */}
                   <div className="pt-2 border-t border-slate-100 space-y-2">
@@ -1026,24 +1135,80 @@ export const CandidateTasksTab = ({
                     </div>
                   )}
 
-                  {/* Submission Notes & Field Attachment Link */}
-                  {task.submissionNotes && (
-                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1.5">
+                  {/* Submission Notes & Field Attachment Link / Evidence Gallery */}
+                  {(task.submissionNotes || (Array.isArray(task.evidence) && task.evidence.length > 0) || task.attachmentUrl) && (
+                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-2">
                       <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                        Manager Field Submission Notes
+                        Volunteer / Manager Field Submission & Evidence
                       </div>
-                      <p className="text-slate-800 font-medium">{task.submissionNotes}</p>
+                      {task.submissionNotes && <p className="text-slate-800 font-medium">{task.submissionNotes}</p>}
                       {task.attachmentUrl && (
-                        <div className="pt-1">
-                          <a
-                            href={task.attachmentUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center space-x-1 text-blue-600 hover:underline font-bold text-[11px]"
-                          >
-                            <Paperclip className="w-3 h-3" />
-                            <span>View Verified Field Attachment & Sign-off (.pdf / photo)</span>
-                          </a>
+                        <div>
+                          {isTrustedCloudinaryUrl(task.attachmentUrl) ? (
+                            <a
+                              href={task.attachmentUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center space-x-1 text-blue-600 hover:underline font-bold text-[11px]"
+                            >
+                              <Paperclip className="w-3 h-3" />
+                              <span>View Verified Field Attachment (.pdf / photo)</span>
+                            </a>
+                          ) : (
+                            <span className="inline-flex items-center space-x-1 text-amber-700 font-bold text-[11px]">
+                              <AlertTriangle className="w-3 h-3" />
+                              <span>Attachment URL blocked (untrusted host or protocol)</span>
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      {Array.isArray(task.evidence) && task.evidence.length > 0 && (
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
+                          {task.evidence.map((ev) => {
+                            const secureUrl = ev.secureUrl || '';
+                            const trustedUrl = isTrustedCloudinaryUrl(secureUrl) ? secureUrl : null;
+                            const isPdf = ev.resourceType === 'raw' || ev.format === 'pdf' || secureUrl.toLowerCase().endsWith('.pdf');
+                            if (!trustedUrl) {
+                              return (
+                                <div
+                                  key={ev.id || ev.publicId || ev.originalFilename}
+                                  className="block bg-amber-50 p-2 rounded-xl border border-amber-200 text-amber-800"
+                                >
+                                  <div className="w-full h-14 flex items-center justify-center font-bold text-[10px]">
+                                    <span>Unavailable / Untrusted URL</span>
+                                  </div>
+                                  <div className="mt-1 text-[10px] font-semibold truncate">
+                                    {ev.originalFilename || 'Blocked Evidence'}
+                                  </div>
+                                </div>
+                              );
+                            }
+                            return (
+                              <a
+                                key={ev.id || trustedUrl}
+                                href={trustedUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="block bg-white p-2 rounded-xl border border-slate-200 hover:border-blue-300 transition-colors"
+                              >
+                                {isPdf ? (
+                                  <div className="w-full h-14 bg-red-50 text-red-600 rounded-lg flex items-center justify-center font-black text-[10px] space-x-1">
+                                    <FileText className="w-4 h-4" />
+                                    <span>PDF Doc</span>
+                                  </div>
+                                ) : (
+                                  <img
+                                    src={trustedUrl}
+                                    alt={ev.originalFilename || 'Evidence'}
+                                    className="w-full h-14 object-cover rounded-lg border border-slate-200"
+                                  />
+                                )}
+                                <div className="mt-1 text-[10px] font-semibold text-slate-600 truncate">
+                                  {ev.originalFilename || 'Evidence File'}
+                                </div>
+                              </a>
+                            );
+                          })}
                         </div>
                       )}
                     </div>
@@ -1220,6 +1385,17 @@ export const CandidateTasksTab = ({
         managers={managers}
         onCreateTask={onCreateCMTask}
       />
+
+      {/* Batch 4: Multi-Volunteer Assignment & Reassignment Manager Modal */}
+      {managingTask && (
+        <TaskMultiAssignmentManager
+          task={managingTask}
+          taskSource={managingTask.source || 'scoped_tasks'}
+          actorRole="candidate"
+          onUpdated={onRetryTasks}
+          onClose={() => setManagingTask(null)}
+        />
+      )}
     </div>
   );
 };

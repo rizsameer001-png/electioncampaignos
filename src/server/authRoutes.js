@@ -1227,7 +1227,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       return res.status(401).json({
         success: false,
         error: 'Not authenticated or session expired.',
-        code: 'UNAUTHORIZED'
+        code: req.authError || 'UNAUTHORIZED'
       });
     }
 
@@ -1374,12 +1374,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
   });
 
   // --------------------------------------------------------------------------
-  // POST /api/auth/logout
-  // Clears user session
-  // --------------------------------------------------------------------------
-  app.post('/api/auth/logout', (req, res) => {
-    return res.json({ success: true, message: 'Logged out successfully.' });
-  });
+  // POST /api/auth/forgot-password
   // Initiates secure single-use password reset flow for Candidate & System Roles
   // --------------------------------------------------------------------------
   app.post('/api/auth/forgot-password', async (req, res) => {
@@ -2184,13 +2179,18 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
 
       // 5. Update password_hash and increment token_version in PostgreSQL transactional client connection
       const updateRes = await client.query(
-        `UPDATE users SET password_hash = $1, token_version = COALESCE(token_version, 0) + 1, updated_at = NOW() WHERE id = $2;`,
+        `UPDATE users SET password_hash = $1, token_version = COALESCE(token_version, 0) + 1, updated_at = NOW() WHERE id = $2 RETURNING id, user_code, email, role, name, status, token_version;`,
         [newPasswordHash, dbUser.id]
       );
 
       if (!updateRes || updateRes.rowCount === 0) {
         throw new Error('Failed to update password hash in users table.');
       }
+
+      const updatedUserRow = updateRes.rows[0] || {};
+      const nextTokenVersion = updatedUserRow.token_version !== undefined && updatedUserRow.token_version !== null
+        ? Number(updatedUserRow.token_version)
+        : (Number(dbUser.token_version || 0) + 1);
 
       // Sync to candidates table on the SAME client connection if candidate record exists
       if (dbUser.role === 'candidate' || dbUser.user_code) {
@@ -2202,13 +2202,32 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
 
       await client.query('COMMIT;');
 
+      // Issue a legitimate server-signed replacement JWT carrying the new tokenVersion
+      const replacementUserId = updatedUserRow.user_code || dbUser.user_code || req.user?.userId || `usr_${dbUser.id}`;
+      const replacementPayload = {
+        userId: replacementUserId,
+        dbId: dbUser.id,
+        email: dbUser.email,
+        role: req.user?.role || dbUser.role,
+        name: updatedUserRow.name || dbUser.name || req.user?.name,
+        candidateId: req.user?.candidateId || null,
+        campaignId: req.user?.campaignId || null,
+        constituencyName: req.user?.constituencyName || null,
+        constituencyId: req.user?.constituencyId || null,
+        status: updatedUserRow.status || dbUser.status || 'active',
+        tokenVersion: nextTokenVersion
+      };
+      const replacementToken = signToken(replacementPayload, 7 * 24 * 3600);
+
       // 6. Security Audit Event (NO passwords or hashes logged)
       const clientIp = req.ip || req.headers['x-forwarded-for'] || '127.0.0.1';
       console.log(`[SECURITY AUDIT] Password changed successfully for user "${dbUser.email}" (ID: ${dbUser.id}, role: "${dbUser.role}") from IP: ${clientIp}`);
 
       return res.json({
         success: true,
-        message: 'Your password has been changed successfully.'
+        message: 'Your password has been changed successfully.',
+        token: replacementToken,
+        tokenVersion: nextTokenVersion
       });
     } catch (err) {
       await client.query('ROLLBACK;').catch(() => {});

@@ -1,39 +1,80 @@
 import React, { useState, useEffect } from 'react';
-import { Clock, ShieldCheck, AlertCircle } from 'lucide-react';
+import { Clock, ShieldCheck, AlertCircle, CalendarClock } from 'lucide-react';
 import { electoralHubService } from '../../services/electoralHubService';
+import { useAuth } from '../../context/AuthContext.jsx';
 
-export default function UserElectionCountdown() {
-  const [activeElection, setActiveElection] = useState(null);
+export default function UserElectionCountdown({
+  assignmentId = null,
+  campaignId = null,
+  candidateId = null,
+  electionId = null,
+  stateId = null
+}) {
+  const { currentUser, role, token } = useAuth();
+  const [countdownPayload, setCountdownPayload] = useState(null);
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
+  const authKey = `${currentUser?.id || ''}|${currentUser?.user_code || ''}|${role || ''}|${token ? 'auth' : 'anon'}|${assignmentId || ''}|${campaignId || ''}|${candidateId || ''}|${electionId || ''}|${stateId || ''}`;
+
   useEffect(() => {
-    let mounted = true;
+    let cancelled = false;
+
+    // Immediately clear stale state when authenticated user, role, assignment, or campaign changes
+    setCountdownPayload(null);
+    setRemainingSeconds(0);
+    setError(null);
+
+    if (!currentUser || !token) {
+      setLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setLoading(true);
+
     const fetchMyActiveElection = async () => {
       try {
-        const res = await electoralHubService.getMyActiveElection();
-        if (mounted && res.success && res.data) {
-          setActiveElection(res.data);
-          setRemainingSeconds(res.data.remainingSeconds || 0);
-        } else if (mounted) {
-          setActiveElection(null);
+        const res = await electoralHubService.getMyActiveElection({
+          assignmentId,
+          campaignId,
+          candidateId,
+          electionId,
+          stateId
+        });
+        if (cancelled) return;
+
+        if (res && res.success && res.data) {
+          setCountdownPayload(res.data);
+          setRemainingSeconds(res.data.available && typeof res.data.remainingSeconds === 'number' ? res.data.remainingSeconds : 0);
+        } else {
+          setCountdownPayload(null);
+          setRemainingSeconds(0);
         }
       } catch (err) {
-        if (mounted) setError(err.message);
+        if (!cancelled) {
+          setCountdownPayload(null);
+          setRemainingSeconds(0);
+          setError(err.message || 'Unable to resolve election schedule.');
+        }
       } finally {
-        if (mounted) setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
+
     fetchMyActiveElection();
+
     const interval = setInterval(() => {
       setRemainingSeconds(prev => (prev > 0 ? prev - 1 : 0));
     }, 1000);
+
     return () => {
-      mounted = false;
+      cancelled = true;
       clearInterval(interval);
     };
-  }, []);
+  }, [authKey]);
 
   if (loading) {
     return (
@@ -44,14 +85,59 @@ export default function UserElectionCountdown() {
     );
   }
 
-  if (!activeElection) {
+  if (error) {
+    return (
+      <div className="bg-rose-50 border border-rose-200 text-rose-900 p-4 rounded-xl space-y-1">
+        <div className="flex items-center space-x-2">
+          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+          <span className="text-xs font-black uppercase tracking-wider">Election Schedule Unavailable</span>
+        </div>
+        <p className="text-xs text-rose-800">{error}</p>
+      </div>
+    );
+  }
+
+  if (!countdownPayload || countdownPayload.available !== true) {
+    const isProposedPending = countdownPayload?.lifecycleStatus === 'PROPOSED' || countdownPayload?.publicationStatus === 'UNPUBLISHED_PROPOSED';
+
+    if (isProposedPending) {
+      return (
+        <div className="bg-amber-50 border border-amber-300 text-amber-950 p-4 rounded-xl space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center space-x-2">
+              <CalendarClock className="w-4 h-4 text-amber-700 shrink-0" />
+              <span className="text-xs font-black uppercase tracking-wider">Schedule Pending Official Publication</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {countdownPayload.jurisdiction?.label && (
+                <span className="px-2 py-0.5 bg-amber-100 text-amber-900 rounded-md text-[10px] font-bold border border-amber-200">
+                  {countdownPayload.jurisdiction.label}
+                </span>
+              )}
+              <span className="px-2 py-0.5 bg-amber-200/80 text-amber-900 rounded-md text-[10px] font-black uppercase">
+                Status: {countdownPayload.lifecycleStatus || 'PROPOSED'}
+              </span>
+            </div>
+          </div>
+          {countdownPayload.electionName && (
+            <p className="text-xs font-bold text-amber-950">{countdownPayload.electionName}</p>
+          )}
+          <p className="text-xs text-amber-800">
+            {countdownPayload.unavailableReason || 'This proposed schedule has not been officially published or gazetted by ECI yet.'}
+          </p>
+        </div>
+      );
+    }
+
     return (
       <div className="bg-amber-50 border border-amber-200 text-amber-900 p-4 rounded-xl space-y-1">
         <div className="flex items-center space-x-2">
           <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
           <span className="text-xs font-black uppercase tracking-wider">No Active Election</span>
         </div>
-        <p className="text-xs text-amber-800">No authorized election schedule is currently available for your user scope.</p>
+        <p className="text-xs text-amber-800">
+          {countdownPayload?.unavailableReason || 'No authorized election schedule is currently available for your user scope.'}
+        </p>
       </div>
     );
   }
@@ -61,38 +147,56 @@ export default function UserElectionCountdown() {
   const minutes = Math.floor((remainingSeconds % 3600) / 60);
   const seconds = remainingSeconds % 60;
 
-  const isCompleted = remainingSeconds <= 0 || activeElection.milestoneType === 'Election Completed';
+  const isCompleted = remainingSeconds <= 0 || countdownPayload.milestoneType === 'Election Completed';
+  const isOfficialEci = countdownPayload.isOfficialEci === true;
+  const jurisdictionBadge = countdownPayload.jurisdiction?.label || countdownPayload.scope;
 
   return (
     <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white p-5 rounded-2xl border border-indigo-500/30 shadow-lg space-y-3 relative overflow-hidden">
       <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-indigo-500/20 via-transparent to-transparent pointer-events-none" />
-      
+
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 relative z-10">
         <div>
-          <div className="flex items-center space-x-2">
-            <span className="px-2.5 py-0.5 bg-indigo-500/20 text-indigo-300 rounded-full text-[10px] font-black uppercase tracking-wider border border-indigo-500/30">
-              User-Scoped Election Countdown
-            </span>
-            <span className="px-2 py-0.5 bg-emerald-500/20 text-emerald-300 rounded-full text-[10px] font-bold border border-emerald-500/30">
-              {activeElection.scope}
-            </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {isOfficialEci ? (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-emerald-500/20 text-emerald-300 rounded-md text-[10px] font-black uppercase tracking-wider border border-emerald-500/30">
+                <ShieldCheck className="w-3 h-3" />
+                Official ECI Schedule
+              </span>
+            ) : (
+              <span className="px-2.5 py-0.5 bg-amber-500/20 text-amber-300 rounded-md text-[10px] font-black uppercase tracking-wider border border-amber-500/30">
+                Internal Planning Estimate ({countdownPayload.lifecycleStatus || 'UNDER_PREPARATION'})
+              </span>
+            )}
+            {jurisdictionBadge && (
+              <span className="px-2 py-0.5 bg-indigo-500/20 text-indigo-200 rounded-md text-[10px] font-bold border border-indigo-500/30">
+                {jurisdictionBadge}
+              </span>
+            )}
           </div>
-          <h2 className="text-base sm:text-lg font-black text-white mt-1">
-            {activeElection.electionName}
+          <h2 className="text-base sm:text-lg font-black text-white mt-1.5">
+            {countdownPayload.electionName}
           </h2>
           <p className="text-xs text-slate-300 mt-0.5 font-semibold">
-            Next Milestone: <strong className="text-indigo-300">{activeElection.milestoneType}</strong> ({activeElection.milestoneDate || 'TBD'})
-            {activeElection.phaseName && <span className="block text-[11px] text-slate-400 mt-0.5">{activeElection.phaseName}</span>}
+            Next Milestone: <strong className="text-indigo-300">{countdownPayload.milestoneType}</strong> ({countdownPayload.milestoneDate || 'TBD'})
+            {countdownPayload.timesAvailable && countdownPayload.startTime && countdownPayload.endTime ? (
+              <span className="text-emerald-300"> • {countdownPayload.startTime}–{countdownPayload.endTime} ({countdownPayload.timezone || 'Asia/Kolkata'})</span>
+            ) : (
+              <span className="text-slate-400"> • Polling hours not specified ({countdownPayload.timezone || 'Asia/Kolkata'})</span>
+            )}
+            {countdownPayload.phaseName && (
+              <span className="block text-[11px] text-slate-400 mt-0.5">{countdownPayload.phaseName}</span>
+            )}
           </p>
         </div>
 
         <div className="text-left md:text-right shrink-0 bg-slate-800/90 p-3.5 rounded-xl border border-slate-700/80">
           <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">
-            {isCompleted ? 'Election Status' : 'Time Remaining'}
+            {isCompleted ? 'Milestone Status' : (isOfficialEci ? 'Time Remaining (IST)' : 'Planning Countdown (IST)')}
           </span>
           {isCompleted ? (
             <span className="text-sm font-black text-emerald-400 block mt-1">
-              ✨ Election Completed / Concluded
+              {countdownPayload.milestoneType || 'Completed'}
             </span>
           ) : (
             <div className="text-sm sm:text-base font-black text-white font-mono tracking-tight mt-0.5">

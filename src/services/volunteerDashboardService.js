@@ -1,6 +1,9 @@
 // src/services/volunteerDashboardService.js
 // Authoritative PostgreSQL API Integration for Volunteer Dashboard
 
+import { normalizeTaskStatus } from '../utils/canonicalTaskStatus.js';
+import { formatEvidenceRow, formatSubmissionRow } from '../utils/evidenceContract.js';
+
 const getAuthToken = () => {
   try {
     return localStorage.getItem('campaign_os_token') ||
@@ -17,292 +20,293 @@ const getAuthHeaders = (token) => {
   const effectiveToken = token || getAuthToken();
   const headers = { 'Content-Type': 'application/json' };
   if (effectiveToken) {
-    headers['Authorization'] = `Bearer ${effectiveToken}`;
+    headers['Authorization'] = effectiveToken.startsWith('Bearer ') ? effectiveToken : `Bearer ${effectiveToken}`;
   }
   return headers;
 };
 
+const parseJsonSafe = async (res) => {
+  try {
+    return await res.json();
+  } catch (_) {
+    return {};
+  }
+};
+
+const normalizeTaskRecord = (task) => {
+  if (!task || typeof task !== 'object') return task;
+  const myAsg = task.myAssignment || task.assignment || null;
+  const canonical = normalizeTaskStatus(myAsg?.status || task.status);
+  return {
+    ...task,
+    source: task.source || task.taskSource || 'tasks',
+    status: canonical || task.status,
+    ...(myAsg ? { myAssignment: myAsg, assignment: myAsg } : {}),
+    ...(task.assignmentId || myAsg?.id ? { assignmentId: task.assignmentId || myAsg?.id } : {}),
+    ...(task.assignedAt || myAsg?.assignedAt ? { assignedAt: task.assignedAt || myAsg?.assignedAt } : {}),
+    ...(task.operationalScope || myAsg?.operationalScope ? { operationalScope: task.operationalScope || myAsg?.operationalScope } : {}),
+    ...(task.summary || task.assignmentSummary ? { summary: task.summary || task.assignmentSummary } : {}),
+    ...(Array.isArray(task.evidence) ? { evidence: task.evidence.map(formatEvidenceRow) } : {}),
+    ...(Array.isArray(task.submissions) ? { submissions: task.submissions.map(formatSubmissionRow) } : {})
+  };
+};
+
 // 1. Fetch Complete Server-Authoritative Volunteer Dashboard Data
 export const fetchVolunteerDashboardData = async (token) => {
-  try {
-    const res = await fetch('/api/volunteer/dashboard-data', {
-      headers: getAuthHeaders(token)
-    });
-    if (!res.ok) {
-      throw new Error(`Failed to fetch volunteer dashboard data (${res.status})`);
-    }
-    const data = await res.json();
-    if (data && data.success) {
-      return data.data;
-    }
-    throw new Error(data.error || 'Server returned unsuccessful response');
-  } catch (err) {
-    console.warn('Volunteer dashboard API fetch error, using local fallback:', err.message);
-    return null;
+  const res = await fetch('/api/volunteer/dashboard-data', {
+    headers: getAuthHeaders(token)
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || `Failed to fetch volunteer dashboard data (${res.status})`);
   }
+  const payload = data.data || {};
+  if (Array.isArray(payload.tasks)) {
+    payload.tasks = payload.tasks.map(normalizeTaskRecord);
+  }
+  return payload;
 };
 
 // 2. Profile Management
 export const getVolunteerProfile = async (token) => {
-  try {
-    const res = await fetch('/api/volunteer/profile', {
-      headers: getAuthHeaders(token)
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) return data.profile;
-    }
-  } catch (_) {}
-  return null;
+  const res = await fetch('/api/volunteer/profile', {
+    headers: getAuthHeaders(token)
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || `Failed to fetch volunteer profile (${res.status})`);
+  }
+  return data.profile || null;
 };
 
 export const updateVolunteerProfile = async (updates, token) => {
-  try {
-    const res = await fetch('/api/volunteer/profile', {
-      method: 'PUT',
-      headers: getAuthHeaders(token),
-      body: JSON.stringify(updates)
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) return data.profile;
-    }
-  } catch (err) {
-    console.error('Update profile error:', err);
+  const res = await fetch('/api/volunteer/profile', {
+    method: 'PUT',
+    headers: getAuthHeaders(token),
+    body: JSON.stringify(updates)
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || `Failed to update volunteer profile (${res.status})`);
   }
-  return updates;
+  return data.profile;
 };
 
 // 3. Tasks Management
-export const getVolunteerTasks = async (token) => {
-  try {
-    const res = await fetch('/api/volunteer/tasks', {
-      headers: getAuthHeaders(token)
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) return data.tasks;
-    }
-  } catch (_) {}
-  return [];
+export const getVolunteerTasks = async (token, view = 'my') => {
+  const url = view ? `/api/volunteer/tasks?view=${encodeURIComponent(view)}` : '/api/volunteer/tasks';
+  const res = await fetch(url, {
+    headers: getAuthHeaders(token)
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || `Failed to load volunteer tasks (${res.status})`);
+  }
+  return Array.isArray(data.tasks) ? data.tasks.map(normalizeTaskRecord) : [];
 };
 
 export const updateTaskStatus = async (taskId, newStatus, extraData = {}, token) => {
-  try {
-    const res = await fetch(`/api/volunteer/tasks/${encodeURIComponent(taskId)}/status`, {
-      method: 'POST',
-      headers: getAuthHeaders(token),
-      body: JSON.stringify({ status: newStatus, ...extraData })
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) return data.task;
-    }
-  } catch (err) {
-    console.error('Update task status error:', err);
+  const canonical = normalizeTaskStatus(newStatus);
+  const bodyPayload = {
+    status: canonical || newStatus,
+    ...(extraData || {})
+  };
+  if (extraData?.source && !bodyPayload.taskSource) {
+    bodyPayload.taskSource = extraData.source;
   }
-  return { id: taskId, status: newStatus, ...extraData };
+  const res = await fetch(`/api/volunteer/tasks/${encodeURIComponent(taskId)}/status`, {
+    method: 'POST',
+    headers: getAuthHeaders(token),
+    body: JSON.stringify(bodyPayload)
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    const err = new Error(data?.error || `Failed to update task status (${res.status})`);
+    err.status = res.status;
+    err.code = data?.code;
+    throw err;
+  }
+  return normalizeTaskRecord(data.task);
 };
 
 // 4. Booth Details
 export const getBoothDetails = async (token) => {
-  try {
-    const res = await fetch('/api/volunteer/booth', {
-      headers: getAuthHeaders(token)
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) return data.booth;
-    }
-  } catch (_) {}
-  return null;
+  const res = await fetch('/api/volunteer/booth', {
+    headers: getAuthHeaders(token)
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || `Failed to fetch booth details (${res.status})`);
+  }
+  return data.booth || null;
 };
 
 // 5. Surveys
 export const getVolunteerSurveys = async (token) => {
-  try {
-    const res = await fetch('/api/volunteer/surveys', {
-      headers: getAuthHeaders(token)
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) return data.surveys;
-    }
-  } catch (_) {}
-  return [];
+  const res = await fetch('/api/volunteer/surveys', {
+    headers: getAuthHeaders(token)
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || `Failed to fetch volunteer surveys (${res.status})`);
+  }
+  return Array.isArray(data.surveys) ? data.surveys : [];
 };
 
 export const submitSurveyResponse = async (surveyId, responseData, token) => {
-  try {
-    const res = await fetch(`/api/volunteer/surveys/${encodeURIComponent(surveyId)}/response`, {
-      method: 'POST',
-      headers: getAuthHeaders(token),
-      body: JSON.stringify(responseData)
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) return data;
-    }
-  } catch (err) {
-    console.error('Submit survey response error:', err);
+  const res = await fetch(`/api/volunteer/surveys/${encodeURIComponent(surveyId)}/response`, {
+    method: 'POST',
+    headers: getAuthHeaders(token),
+    body: JSON.stringify(responseData)
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || `Failed to submit survey response (${res.status})`);
   }
-  return { success: true };
+  return data;
 };
 
 // 6. Field Activities
 export const getFieldActivities = async (token) => {
-  try {
-    const res = await fetch('/api/volunteer/activities', {
-      headers: getAuthHeaders(token)
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) return data.activities;
-    }
-  } catch (_) {}
-  return [];
+  const res = await fetch('/api/volunteer/activities', {
+    headers: getAuthHeaders(token)
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || `Failed to load field activities (${res.status})`);
+  }
+  return Array.isArray(data.activities) ? data.activities : [];
 };
 
 export const recordFieldActivity = async (activity, token) => {
-  try {
-    const res = await fetch('/api/volunteer/activities', {
-      method: 'POST',
-      headers: getAuthHeaders(token),
-      body: JSON.stringify(activity)
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) return data;
-    }
-  } catch (err) {
-    console.error('Record field activity error:', err);
+  const res = await fetch('/api/volunteer/activities', {
+    method: 'POST',
+    headers: getAuthHeaders(token),
+    body: JSON.stringify(activity)
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || `Failed to record field activity (${res.status})`);
   }
-  return {
-    activities: [activity],
-    newActivity: activity
-  };
+  return data;
 };
 
 // 7. Reports & Issues
 export const getVolunteerReports = async (token) => {
-  try {
-    const res = await fetch('/api/volunteer/reports', {
-      headers: getAuthHeaders(token)
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) return data.reports;
-    }
-  } catch (_) {}
-  return [];
+  const res = await fetch('/api/volunteer/reports', {
+    headers: getAuthHeaders(token)
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || `Failed to load volunteer reports (${res.status})`);
+  }
+  return Array.isArray(data.reports) ? data.reports : [];
 };
 
 export const submitVolunteerIssue = async (issueData, token) => {
-  try {
-    const res = await fetch('/api/volunteer/reports', {
-      method: 'POST',
-      headers: getAuthHeaders(token),
-      body: JSON.stringify(issueData)
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) return data;
-    }
-  } catch (err) {
-    console.error('Submit volunteer issue error:', err);
+  const res = await fetch('/api/volunteer/reports', {
+    method: 'POST',
+    headers: getAuthHeaders(token),
+    body: JSON.stringify(issueData)
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || `Failed to submit issue report (${res.status})`);
   }
-  return {
-    reports: [issueData],
-    newReport: issueData
-  };
+  return data;
 };
 
 export const updateReportStatus = async (reportId, newStatus, note = '', token) => {
-  try {
-    const res = await fetch(`/api/volunteer/reports/${encodeURIComponent(reportId)}/status`, {
-      method: 'POST',
-      headers: getAuthHeaders(token),
-      body: JSON.stringify({ status: newStatus, note })
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) return data.report;
-    }
-  } catch (err) {
-    console.error('Update report status error:', err);
+  const res = await fetch(`/api/volunteer/reports/${encodeURIComponent(reportId)}/status`, {
+    method: 'POST',
+    headers: getAuthHeaders(token),
+    body: JSON.stringify({ status: newStatus, note })
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || `Failed to update report status (${res.status})`);
   }
-  return { id: reportId, status: newStatus, resolutionNote: note };
+  return data.report;
 };
 
 // 8. Upcoming Events
 export const getVolunteerEvents = async (token) => {
-  try {
-    const res = await fetch('/api/volunteer/events', {
-      headers: getAuthHeaders(token)
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) return data.events;
-    }
-  } catch (_) {}
-  return [];
+  const res = await fetch('/api/volunteer/events', {
+    headers: getAuthHeaders(token)
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || `Failed to load volunteer events (${res.status})`);
+  }
+  return Array.isArray(data.events) ? data.events : [];
 };
 
 export const updateEventRsvp = async (eventId, rsvpStatus, token) => {
-  try {
-    const res = await fetch(`/api/volunteer/events/${encodeURIComponent(eventId)}/rsvp`, {
-      method: 'POST',
-      headers: getAuthHeaders(token),
-      body: JSON.stringify({ rsvp: rsvpStatus })
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) return data.event;
-    }
-  } catch (err) {
-    console.error('Update event rsvp error:', err);
+  const res = await fetch(`/api/volunteer/events/${encodeURIComponent(eventId)}/rsvp`, {
+    method: 'POST',
+    headers: getAuthHeaders(token),
+    body: JSON.stringify({ rsvp: rsvpStatus })
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || `Failed to update event RSVP (${res.status})`);
   }
-  return { id: eventId, rsvp: rsvpStatus };
+  return data.event;
 };
 
 // 9. Notifications
 export const getVolunteerNotifications = async (token) => {
-  try {
-    const res = await fetch('/api/volunteer/notifications', {
-      headers: getAuthHeaders(token)
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) return data.notifications;
-    }
-  } catch (_) {}
-  return [];
+  const res = await fetch('/api/volunteer/notifications', {
+    headers: getAuthHeaders(token)
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || `Failed to load volunteer notifications (${res.status})`);
+  }
+  return Array.isArray(data.notifications) ? data.notifications : [];
 };
 
 export const markNotificationAsRead = async (notifId, token) => {
-  try {
-    const res = await fetch(`/api/volunteer/notifications/${encodeURIComponent(notifId)}/read`, {
-      method: 'POST',
-      headers: getAuthHeaders(token)
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) return data.notification;
-    }
-  } catch (_) {}
-  return { id: notifId, isRead: true };
+  const res = await fetch(`/api/volunteer/notifications/${encodeURIComponent(notifId)}/read`, {
+    method: 'POST',
+    headers: getAuthHeaders(token)
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || `Failed to mark notification as read (${res.status})`);
+  }
+  return data.notification;
 };
 
 export const markAllNotificationsAsRead = async (token) => {
-  try {
-    const res = await fetch('/api/volunteer/notifications/read-all', {
-      method: 'POST',
-      headers: getAuthHeaders(token)
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) return data.notifications;
-    }
-  } catch (_) {}
-  return [];
+  const res = await fetch('/api/volunteer/notifications/read-all', {
+    method: 'POST',
+    headers: getAuthHeaders(token)
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || `Failed to mark notifications as read (${res.status})`);
+  }
+  return data.notifications || [];
 };
+
+export const submitVolunteerTask = async (taskId, submissionData = {}, token) => {
+  const bodyPayload = { ...(submissionData || {}) };
+  if (submissionData?.source && !bodyPayload.taskSource) {
+    bodyPayload.taskSource = submissionData.source;
+  }
+  const res = await fetch(`/api/volunteer/tasks/${encodeURIComponent(taskId)}/submit`, {
+    method: 'POST',
+    headers: getAuthHeaders(token),
+    body: JSON.stringify(bodyPayload)
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    const err = new Error(data?.error || `Failed to submit task for review (${res.status})`);
+    err.status = res.status;
+    err.code = data?.code;
+    throw err;
+  }
+  return normalizeTaskRecord(data.task);
+};
+

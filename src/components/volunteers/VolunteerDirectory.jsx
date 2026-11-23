@@ -66,6 +66,7 @@ import {
   validateIndianMobile,
   formatIndianMobile
 } from '../../utils/validationUtils.js';
+import { normalizeTaskStatus } from '../../utils/canonicalTaskStatus.js';
 
 /* -------------------------------------------------------------------------- */
 /* INITIAL OPERATIONAL DATA (PostgreSQL Database Driven)                       */
@@ -103,19 +104,29 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
   // SuperAdmin Access Control verification for Import / Export
   const canImportExport = isSuper || (hasPermission ? hasPermission('volunteer_import_export') : true);
 
-  // Security Auth Headers helper for strictly authorized API requests
+  // Security Auth Headers helper for strictly authorized API requests (real JWT only)
+  const getSessionToken = () => {
+    try {
+      return (
+        localStorage.getItem('campaign_os_token') ||
+        localStorage.getItem('auth_token') ||
+        localStorage.getItem('token') ||
+        ''
+      );
+    } catch (_) {
+      return '';
+    }
+  };
+
   const getAuthHeaders = () => {
-    const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || `jwt-${role || 'candidate'}-${btoa(JSON.stringify({ userId: currentUser?.id || candidateScopeId, role: role || 'candidate', candidateId: candidateScopeId, constituency: candidateScopeConstituency }))}`;
-    return {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`,
-      'x-user-id': currentUser?.id || candidateScopeId,
-      'x-user-role': role || 'candidate',
-      'x-candidate-id': candidateScopeId,
-      'x-constituency-id': candidateScopeConstituency,
-      'x-constituency': candidateScopeConstituency,
-      'x-campaign-id': authorizedCampaignId || `camp-${candidateScopeId}`
+    const token = getSessionToken();
+    const headers = {
+      'Content-Type': 'application/json'
     };
+    if (token && !token.startsWith('jwt-')) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    return headers;
   };
 
   // Helper: check if a role or designation is deletable under Candidate hierarchy
@@ -459,10 +470,10 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
             assignedBooth: v.assignedBooth || 'Booth #104 (Godowlia Girls School)',
             boothPreference: v.boothPreference || v.assignedBooth || '',
             skills: Array.isArray(v.skills) ? v.skills : ['Door Canvassing', 'Community Outreach'],
-            totalHours: v.totalHours || 0,
-            tasksCompleted: v.tasksCompleted || 0,
-            tasksTotal: v.tasksTotal || 35,
-            attendanceRate: v.attendanceRate || 95,
+            totalHours: v.totalHours ?? 0,
+            tasksCompleted: v.tasksCompleted ?? 0,
+            tasksTotal: v.tasksTotal ?? 0,
+            attendanceRate: v.attendanceRate ?? 0,
             status: v.status || 'Approved',
             joinedDate: v.joinedDate || '2026-03-01',
             avatar: v.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(v.name)}`,
@@ -585,11 +596,15 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
   };
 
   const getTaskStatusStyle = (status = '') => {
-    const s = status.toLowerCase();
-    if (s.includes('progress')) return 'bg-emerald-100 text-emerald-800 border-emerald-300';
-    if (s.includes('pending')) return 'bg-amber-100 text-amber-800 border-amber-300';
-    if (s.includes('completed')) return 'bg-blue-100 text-blue-800 border-blue-300';
-    return 'bg-slate-100 text-slate-700 border-slate-300';
+    const norm = normalizeTaskStatus(status);
+    if (norm === 'Completed' || norm === 'Approved') return 'bg-emerald-100 text-emerald-800 border-emerald-300';
+    if (norm === 'In Progress') return 'bg-blue-100 text-blue-800 border-blue-300';
+    if (norm === 'Assigned') return 'bg-indigo-100 text-indigo-800 border-indigo-300';
+    if (norm === 'Submitted for Review') return 'bg-purple-100 text-purple-800 border-purple-300';
+    if (norm === 'Correction Required') return 'bg-orange-100 text-orange-800 border-orange-300';
+    if (norm === 'Rejected') return 'bg-rose-100 text-rose-800 border-rose-300';
+    if (norm === 'Cancelled') return 'bg-slate-200 text-slate-700 border-slate-300';
+    return 'bg-amber-100 text-amber-800 border-amber-300';
   };
 
   // Filtered Volunteers List based on searchQuery, filterRegion, filterRole & filterTaskStatus
@@ -623,8 +638,8 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
 
     let matchesStatus = true;
     if (filterTaskStatus && filterTaskStatus !== 'All') {
-      const statusVal = v.currentTaskStatus || 'In Progress';
-      matchesStatus = statusVal.toLowerCase() === filterTaskStatus.toLowerCase();
+      const statusVal = normalizeTaskStatus(v.currentTaskStatus) || 'Pending';
+      matchesStatus = statusVal === normalizeTaskStatus(filterTaskStatus);
     }
 
     return matchesSearch && matchesRegion && matchesRole && matchesStatus;
@@ -880,26 +895,43 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
 
   // Quick Task Status Change with Backend Persistence & Live Command Center Sync
   const handleQuickTaskStatusChange = async (volId, newStatus) => {
+    const canonicalStatus = normalizeTaskStatus(newStatus) || newStatus;
+    const prevVol = volunteers.find((v) => v.id === volId);
+    const previousStatus = prevVol?.currentTaskStatus;
+
     setVolunteers(prev => prev.map(v => {
       if (v.id === volId) {
-        return { ...v, currentTaskStatus: newStatus };
+        return { ...v, currentTaskStatus: canonicalStatus };
       }
       return v;
     }));
 
     try {
-      await fetch(`/api/volunteers/${volId}`, {
+      const res = await fetch(`/api/volunteers/${volId}`, {
         method: 'PUT',
         headers: getAuthHeaders(),
-        body: JSON.stringify({ currentTaskStatus: newStatus, status: newStatus === 'Cancelled' ? 'Inactive' : 'Approved' })
+        body: JSON.stringify({
+          currentTaskStatus: canonicalStatus,
+          status: canonicalStatus === 'Cancelled' ? 'Inactive' : 'Approved'
+        })
       });
-      window.dispatchEvent(new CustomEvent('volunteers_updated', { detail: { id: volId, status: newStatus } }));
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json?.success === false) {
+        throw new Error(json?.error || `Server rejected status update (HTTP ${res.status})`);
+      }
+      window.dispatchEvent(new CustomEvent('volunteers_updated', { detail: { id: volId, status: canonicalStatus } }));
       window.dispatchEvent(new CustomEvent('tasks_updated', { detail: { candidateId: candidateScopeId } }));
+      showToast(`Task status changed to "${canonicalStatus}"`);
     } catch (err) {
+      setVolunteers(prev => prev.map(v => {
+        if (v.id === volId) {
+          return { ...v, currentTaskStatus: previousStatus };
+        }
+        return v;
+      }));
       console.warn('Could not sync task status change to server:', err);
+      showToast(`❌ ${err?.message || 'Failed to persist task status change'}`);
     }
-
-    showToast(`Task status changed to "${newStatus}"`);
   };
 
   // Candidate Hierarchy Delete Confirmation Dialog Trigger
@@ -1500,9 +1532,43 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
     showToast(`📋 Applied Template: "${tpl.title}"`);
   };
 
-  const handleCreateTask = (e) => {
+  const refreshTasksFromServer = async () => {
+    const token = getSessionToken();
+    if (!token || token.startsWith('jwt-')) return;
+    const r = await fetch('/api/tasks', { headers: getAuthHeaders() });
+    if (!r.ok) return;
+    const json = await r.json();
+    if (json && json.success && Array.isArray(json.data)) {
+      const mapped = json.data.map(t => ({
+        id: t.id,
+        candidateId: t.candidateId || candidateScopeId,
+        volunteerId: t.volunteerId || '',
+        assignedBooth: t.assignedBooth || '',
+        assignedType: t.assignedType || 'individual',
+        assignedTo: t.assignedTo || '',
+        title: t.title,
+        description: t.description || '',
+        priority: t.priority || 'Medium',
+        status: t.status || 'Pending',
+        deadline: t.deadline || t.dueDate || '',
+        completionNotes: t.completionNotes || '',
+        photos: Array.isArray(t.photos) ? t.photos : [],
+        isOverdue: t.isOverdue || false,
+        createdAt: t.createdAt
+      }));
+      setTasks(mapped);
+    }
+  };
+
+  const handleCreateTask = async (e) => {
     e.preventDefault();
     if (!taskForm.title) return;
+
+    const token = getSessionToken();
+    if (!token || token.startsWith('jwt-')) {
+      showToast('❌ Authentication required. Please sign in again to create tasks.');
+      return;
+    }
 
     const newTask = {
       id: `tsk-${Date.now()}`,
@@ -1519,71 +1585,98 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
       isOverdue: false
     };
 
-    setTasks([newTask, ...tasks]);
-    setShowCreateTaskModal(false);
+    try {
+      const res = await fetch('/api/tasks', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(newTask)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        showToast(`❌ ${data.error || `Failed to create task (${res.status})`}`);
+        return;
+      }
 
-    // Save task to DB
-    fetch('/api/tasks', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(newTask)
-    }).catch(err => console.warn('Failed to save task to DB:', err));
+      const savedTask = data.data ? {
+        ...newTask,
+        ...data.data,
+        photos: Array.isArray(data.data.photos) ? data.data.photos : []
+      } : newTask;
 
-    showToast(`🎯 Task created & assigned to ${taskForm.assignedTo}! Saved to database.`);
+      setTasks(prev => [savedTask, ...prev]);
+      setShowCreateTaskModal(false);
+      await refreshTasksFromServer().catch(() => {});
+      showToast(`🎯 Task created & assigned to ${taskForm.assignedTo}! Saved to database.`);
+    } catch (err) {
+      showToast(`❌ ${err?.message || 'Network error while creating task.'}`);
+    }
   };
 
   // Update Task Status & Photos (VMS-T-004)
-  const handleUpdateTaskSubmit = (e) => {
+  const handleUpdateTaskSubmit = async (e) => {
     e.preventDefault();
     if (!selectedTaskForUpdate) return;
 
-    let updatedTaskObj = null;
+    const token = getSessionToken();
+    if (!token || token.startsWith('jwt-')) {
+      showToast('❌ Authentication required. Please sign in again to update tasks.');
+      return;
+    }
 
-    setTasks(prev =>
-      prev.map(t => {
-        if (t.id === selectedTaskForUpdate.id) {
-          const updatedPhotos = updateTaskForm.photoUrl
-            ? [...(t.photos || []), updateTaskForm.photoUrl]
-            : (t.photos || []);
+    const updatedPhotos = updateTaskForm.photoUrl
+      ? [...(selectedTaskForUpdate.photos || []), updateTaskForm.photoUrl]
+      : (selectedTaskForUpdate.photos || []);
 
-          updatedTaskObj = {
-            ...t,
-            status: updateTaskForm.status,
-            completionNotes: updateTaskForm.completionNotes || t.completionNotes,
-            photos: updatedPhotos
-          };
-          return updatedTaskObj;
-        }
-        return t;
-      })
-    );
-
-    if (updatedTaskObj) {
-      fetch(`/api/tasks/${selectedTaskForUpdate.id}`, {
+    try {
+      const res = await fetch(`/api/tasks/${selectedTaskForUpdate.id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           status: updateTaskForm.status,
           completionNotes: updateTaskForm.completionNotes,
-          photos: updatedTaskObj.photos
+          photos: updatedPhotos
         })
-      }).catch(err => console.warn('Failed to update task in DB:', err));
-    }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        showToast(`❌ ${data.error || `Failed to update task (${res.status})`}`);
+        return;
+      }
 
-    // Update volunteer metrics if completed (VMS-T-008)
-    if (updateTaskForm.status === 'Completed' && selectedTaskForUpdate.assignedType === 'individual') {
-      setVolunteers(prev =>
-        prev.map(v => {
-          if (v.name === selectedTaskForUpdate.assignedTo) {
-            return { ...v, tasksCompleted: v.tasksCompleted + 1 };
-          }
-          return v;
-        })
+      const serverTask = data.data || {};
+      setTasks(prev =>
+        prev.map(t => (t.id === selectedTaskForUpdate.id
+          ? {
+              ...t,
+              status: serverTask.status || updateTaskForm.status,
+              completionNotes: serverTask.completionNotes ?? updateTaskForm.completionNotes ?? t.completionNotes,
+              photos: Array.isArray(serverTask.photos) ? serverTask.photos : updatedPhotos
+            }
+          : t))
       );
-    }
 
-    setShowUpdateTaskModal(false);
-    showToast(`✅ Task status updated to ${updateTaskForm.status}! Saved to database.`);
+      // Update volunteer metrics only after server confirmation & first completion transition
+      if (
+        (serverTask.status || updateTaskForm.status) === 'Completed' &&
+        selectedTaskForUpdate.status !== 'Completed' &&
+        selectedTaskForUpdate.assignedType === 'individual'
+      ) {
+        setVolunteers(prev =>
+          prev.map(v => {
+            if (v.name === selectedTaskForUpdate.assignedTo) {
+              return { ...v, tasksCompleted: (v.tasksCompleted || 0) + 1 };
+            }
+            return v;
+          })
+        );
+      }
+
+      setShowUpdateTaskModal(false);
+      await refreshTasksFromServer().catch(() => {});
+      showToast(`✅ Task status updated to ${serverTask.status || updateTaskForm.status}! Saved to database.`);
+    } catch (err) {
+      showToast(`❌ ${err?.message || 'Network error while updating task.'}`);
+    }
   };
 
   // Bulk CSV Task Upload (VMS-T-007)
@@ -1591,8 +1684,14 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
     const file = e.target.files[0];
     if (!file) return;
 
+    const token = getSessionToken();
+    if (!token || token.startsWith('jwt-')) {
+      showToast('❌ Authentication required. Please sign in again before bulk uploading tasks.');
+      return;
+    }
+
     const reader = new FileReader();
-    reader.onload = (evt) => {
+    reader.onload = async (evt) => {
       try {
         const wb = XLSX.read(evt.target.result, { type: 'binary' });
         const ws = wb.Sheets[wb.SheetNames[0]];
@@ -1614,19 +1713,24 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
             isOverdue: false
           }));
 
-          setTasks(prev => [...importedTasks, ...prev]);
-          setShowBulkTaskModal(false);
-
-          fetch('/api/tasks/bulk', {
+          const res = await fetch('/api/tasks/bulk', {
             method: 'POST',
             headers: getAuthHeaders(),
             body: JSON.stringify(importedTasks)
-          }).catch(err => console.warn('Failed to bulk save tasks to DB:', err));
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || data.success === false) {
+            showToast(`❌ ${data.error || `Bulk upload failed (${res.status})`}`);
+            return;
+          }
 
+          setTasks(prev => [...importedTasks, ...prev]);
+          setShowBulkTaskModal(false);
+          await refreshTasksFromServer().catch(() => {});
           showToast(`📥 Bulk imported ${importedTasks.length} tasks from CSV/XLSX! Saved to database.`);
         }
       } catch (err) {
-        showToast(`⚠️ Failed to parse CSV/XLSX: ${err.message}`);
+        showToast(`⚠️ Failed to bulk import tasks: ${err.message}`);
       }
     };
     reader.onerror = () => {
@@ -2026,10 +2130,15 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
                 className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-hidden"
               >
                 <option value="All">All Task Statuses</option>
-                <option value="In Progress">🟢 In Progress</option>
-                <option value="Pending">🟡 Pending</option>
-                <option value="Completed">🔵 Completed</option>
-                <option value="Idle / Available">⚪ Idle / Available</option>
+                <option value="Pending">Pending</option>
+                <option value="Assigned">Assigned</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Submitted for Review">Submitted for Review</option>
+                <option value="Correction Required">Correction Required</option>
+                <option value="Approved">Approved</option>
+                <option value="Completed">Completed</option>
+                <option value="Rejected">Rejected</option>
+                <option value="Cancelled">Cancelled</option>
               </select>
 
               {/* Region Filter */}
@@ -2230,7 +2339,7 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
                     </tr>
                   ) : (
                     paginatedVolunteers.map(vol => {
-                      const taskStatus = vol.currentTaskStatus || 'In Progress';
+                      const taskStatus = normalizeTaskStatus(vol.currentTaskStatus) || 'Pending';
                       return (
                         <tr key={vol.id} className="hover:bg-slate-50/80 transition-colors">
                           {/* 1. Name */}
@@ -2306,10 +2415,19 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
                                   onChange={(e) => handleQuickTaskStatusChange(vol.id, e.target.value)}
                                   className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full border outline-hidden cursor-pointer ${getTaskStatusStyle(taskStatus)}`}
                                 >
-                                  <option value="In Progress">🟢 In Progress</option>
-                                  <option value="Pending">🟡 Pending</option>
-                                  <option value="Completed">🔵 Completed</option>
-                                  <option value="Idle / Available">⚪ Idle / Available</option>
+                                  <option value="Pending">Pending</option>
+                                  <option value="Assigned">Assigned</option>
+                                  <option value="In Progress">In Progress</option>
+                                  <option value="Submitted for Review">Submitted for Review</option>
+                                  <option value="Correction Required">Correction Required</option>
+                                  {(isCandidate || isSuper) && (
+                                    <>
+                                      <option value="Approved">Approved</option>
+                                      <option value="Completed">Completed</option>
+                                      <option value="Rejected">Rejected</option>
+                                      <option value="Cancelled">Cancelled</option>
+                                    </>
+                                  )}
                                 </select>
                               </div>
                             </div>
@@ -2319,15 +2437,15 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
                           <td className="p-3.5">
                             <div>
                               <div className="font-black text-slate-900 font-mono text-sm">
-                                {vol.totalHours} <span className="text-[10px] font-sans text-slate-400 font-normal">hrs</span>
+                                {vol.totalHours ?? 0} <span className="text-[10px] font-sans text-slate-400 font-normal">hrs</span>
                               </div>
                               <div className="text-[10px] text-slate-500 font-bold mt-0.5">
-                                {vol.tasksCompleted} / {vol.tasksTotal || 35} tasks
+                                {vol.tasksCompleted ?? 0} / {vol.tasksTotal ?? 0} tasks
                               </div>
                               <div className="w-20 bg-slate-200 h-1.5 rounded-full overflow-hidden mt-1">
                                 <div
                                   className="bg-blue-600 h-full rounded-full"
-                                  style={{ width: `${Math.round((vol.tasksCompleted / (vol.tasksTotal || 1)) * 100)}%` }}
+                                  style={{ width: `${(vol.tasksTotal || 0) > 0 ? Math.min(100, Math.round(((vol.tasksCompleted || 0) / vol.tasksTotal) * 100)) : 0}%` }}
                                 />
                               </div>
                             </div>

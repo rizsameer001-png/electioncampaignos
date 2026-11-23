@@ -629,10 +629,14 @@ export async function createOrUpdatePolicyApi(policy) {
   }
   saveStoredPolicies(updatedList);
 
+  const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || '';
   try {
     await fetch('/api/cms/policies', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      },
       body: JSON.stringify(policy)
     });
   } catch (e) {
@@ -646,8 +650,14 @@ export async function deletePolicyApi(policyId) {
   const filtered = current.filter(p => p.id !== policyId);
   saveStoredPolicies(filtered);
 
+  const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || '';
   try {
-    await fetch(`/api/cms/policies/${policyId}`, { method: 'DELETE' });
+    await fetch(`/api/cms/policies/${policyId}`, {
+      method: 'DELETE',
+      headers: {
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      }
+    });
   } catch (e) {
     console.warn('Could not delete policy on backend:', e);
   }

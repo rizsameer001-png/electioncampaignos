@@ -15,9 +15,22 @@ import {
 } from './authMiddleware.js';
 import { realtimeHub, EVENT_TYPES } from './realtimeHub.js';
 
-const DEDUP_HMAC_SECRET = process.env.SURVEY_DEDUP_SECRET || process.env.JWT_SECRET;
-if (!DEDUP_HMAC_SECRET) {
-  console.error('[CRITICAL] SURVEY_DEDUP_SECRET or JWT_SECRET is not configured in environment.');
+const DEV_EPHEMERAL_DEDUP_SECRET =
+  process.env.NODE_ENV !== 'production' ? crypto.randomBytes(32).toString('hex') : null;
+
+export function getDedupHmacSecret() {
+  const configured = process.env.SURVEY_DEDUP_SECRET;
+  if (configured && String(configured).trim()) {
+    return String(configured).trim();
+  }
+  if (process.env.NODE_ENV === 'production') {
+    return null;
+  }
+  const devJwt = process.env.JWT_SECRET;
+  if (devJwt && String(devJwt).trim()) {
+    return String(devJwt).trim();
+  }
+  return DEV_EPHEMERAL_DEDUP_SECRET;
 }
 
 export const ALLOWED_SURVEY_STATUSES = ['Draft', 'Published', 'Paused', 'Closed'];
@@ -44,6 +57,7 @@ export const ALLOWED_ALERT_CATEGORIES = [
   'Task',
   'Survey',
   'Budget',
+  'Expense',
   'Booth',
   'Compliance',
   'Grievance',
@@ -233,8 +247,14 @@ function getTodayIsoUtc() {
 }
 
 function computeDeduplicationHash(surveyId, actorKey) {
+  const secret = getDedupHmacSecret();
+  if (!secret) {
+    const err = new Error('SURVEY_DEDUP_SECRET is required in production for anonymous response deduplication.');
+    err.code = 'SURVEY_DEDUP_SECRET_MISSING';
+    throw err;
+  }
   return crypto
-    .createHmac('sha256', DEDUP_HMAC_SECRET)
+    .createHmac('sha256', secret)
     .update(`${String(surveyId)}::${String(actorKey)}`)
     .digest('hex');
 }
@@ -264,16 +284,21 @@ function parseProgramDateQuick(dateStr) {
 }
 
 function validateQuestionInput(raw, sortOrderFallback = 0) {
-  if (!raw || typeof raw !== 'object') {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { valid: false, error: 'Question payload must be an object.' };
   }
-  const questionText = String(raw.questionText || raw.text || '').trim();
-  if (questionText.length < 3) {
-    return { valid: false, error: 'Question text must be at least 3 characters long.' };
+  const rawText = raw.questionText !== undefined ? raw.questionText : raw.text;
+  if (rawText !== undefined && rawText !== null && typeof rawText !== 'string') {
+    return { valid: false, error: 'Question prompt must be a string.' };
+  }
+  const questionText = String(rawText ?? '').trim();
+  if (!questionText) {
+    return { valid: false, error: 'Question prompt is required and cannot be empty.' };
   }
   if (questionText.length > 500) {
-    return { valid: false, error: 'Question text must not exceed 500 characters.' };
+    return { valid: false, error: 'Question prompt must not exceed 500 characters.' };
   }
+
   let questionType = String(raw.questionType || raw.type || '').trim().toLowerCase();
   if (questionType === 'rating') questionType = 'rating_scale';
   if (!ALLOWED_QUESTION_TYPES.includes(questionType)) {
@@ -288,10 +313,19 @@ function validateQuestionInput(raw, sortOrderFallback = 0) {
   let ratingMax = 5;
 
   if (questionType === 'single_choice' || questionType === 'multiple_choice') {
-    const rawOpts = Array.isArray(raw.options) ? raw.options : [];
+    if (!Array.isArray(raw.options)) {
+      return {
+        valid: false,
+        error: `Question '${questionText.slice(0, 40)}' requires an array of at least 2 distinct answer options.`
+      };
+    }
     const seen = new Set();
-    for (const o of rawOpts) {
-      const trimmed = String(o || '').trim();
+    for (const o of raw.options) {
+      if (o === null || o === undefined) continue;
+      if (typeof o === 'object') {
+        return { valid: false, error: 'Each answer option must be a text string.' };
+      }
+      const trimmed = String(o).trim();
       if (!trimmed) continue;
       const key = trimmed.toLowerCase();
       if (!seen.has(key)) {
@@ -302,7 +336,7 @@ function validateQuestionInput(raw, sortOrderFallback = 0) {
     if (options.length < 2) {
       return {
         valid: false,
-        error: `Question '${questionText.slice(0, 40)}' requires at least 2 distinct answer options.`
+        error: `Question '${questionText.slice(0, 40)}' requires at least 2 distinct non-empty answer options.`
       };
     }
     if (options.length > 20) {
@@ -311,14 +345,29 @@ function validateQuestionInput(raw, sortOrderFallback = 0) {
   } else if (questionType === 'yes_no') {
     options = ['Yes', 'No'];
   } else if (questionType === 'rating_scale') {
-    ratingMin = raw.ratingMin !== undefined ? Number(raw.ratingMin) : (raw.min !== undefined ? Number(raw.min) : 1);
-    ratingMax = raw.ratingMax !== undefined ? Number(raw.ratingMax) : (raw.max !== undefined ? Number(raw.max) : 5);
+    const rawMin = raw.ratingMin !== undefined ? raw.ratingMin : raw.min;
+    const rawMax = raw.ratingMax !== undefined ? raw.ratingMax : raw.max;
+    ratingMin = rawMin !== undefined && rawMin !== null && String(rawMin).trim() !== '' ? Number(rawMin) : 1;
+    ratingMax = rawMax !== undefined && rawMax !== null && String(rawMax).trim() !== '' ? Number(rawMax) : 5;
     if (!Number.isInteger(ratingMin) || !Number.isInteger(ratingMax) || ratingMin < 0 || ratingMax > 10 || ratingMin >= ratingMax) {
       return { valid: false, error: 'Rating scale requires integer ratingMin < ratingMax within 0..10.' };
     }
   }
 
-  const isRequired = raw.isRequired !== undefined ? Boolean(raw.isRequired) : true;
+  const rawRequired = raw.isRequired !== undefined ? raw.isRequired : raw.required;
+  let isRequired = true;
+  if (rawRequired !== undefined) {
+    if (typeof rawRequired === 'boolean') {
+      isRequired = rawRequired;
+    } else if (rawRequired === 'true' || rawRequired === 1) {
+      isRequired = true;
+    } else if (rawRequired === 'false' || rawRequired === 0) {
+      isRequired = false;
+    } else {
+      return { valid: false, error: 'isRequired must be a boolean.' };
+    }
+  }
+
   const sortOrder =
     raw.sortOrder !== undefined && Number.isInteger(Number(raw.sortOrder))
       ? Number(raw.sortOrder)
@@ -663,12 +712,14 @@ export async function syncCampaignOperationalAlerts(db, {
         recordOutcome(res);
       }
     }
-  } catch (_) {}
+  } catch (err) {
+    console.warn('[syncCampaignOperationalAlerts] Program alert sync warning:', err.message);
+  }
 
   // 2. Pending Expense Approvals (Submitted expenses awaiting authorization)
   try {
     const expRes = await db.query(
-      `SELECT id, description, category, amount, expense_date, updated_at
+      `SELECT id, description, category_name AS category, amount, expense_date, updated_at
        FROM expenses
        WHERE (candidate_id = ANY($1::text[]) OR campaign_id = $2)
          AND approval_status = 'Submitted'
@@ -681,7 +732,7 @@ export async function syncCampaignOperationalAlerts(db, {
       const res = await upsertDeduplicatedCampaignAlert(db, {
         candidateId: canonicalCandidateId,
         campaignId,
-        title: `Expense pending approval: ₹${amtNum.toLocaleString('en-IN')} (${e.category})`,
+        title: `Expense pending approval: ₹${amtNum.toLocaleString('en-IN')} (${e.category || 'Expense'})`,
         description: `Submitted expenditure "${e.description}" dated ${String(e.expense_date || '').slice(0, 10)} requires candidate authorization.`,
         severity: sev,
         category: 'Budget',
@@ -691,12 +742,14 @@ export async function syncCampaignOperationalAlerts(db, {
         sourceEventKey: `EXPENSE_PENDING_APPROVAL:expense:${e.id}`,
         sourceStateHash: computeStateHash({ amount: e.amount, updatedAt: e.updated_at }),
         linkTab: 'budget',
-        metadata: { expenseId: e.id, amount: amtNum, category: e.category },
+        metadata: { expenseId: e.id, amount: amtNum, category: e.category || 'Expense' },
         actor
       });
       recordOutcome(res);
     }
-  } catch (_) {}
+  } catch (err) {
+    console.warn('[syncCampaignOperationalAlerts] Pending expense alert sync warning:', err.message);
+  }
 
   // 3. Budget Utilization Threshold (>= 85% or > 100% approved spend vs active budget)
   try {
@@ -741,7 +794,9 @@ export async function syncCampaignOperationalAlerts(db, {
         recordOutcome(res);
       }
     }
-  } catch (_) {}
+  } catch (err) {
+    console.warn('[syncCampaignOperationalAlerts] Budget threshold alert sync warning:', err.message);
+  }
 
   // 4. Overdue Tasks
   try {
@@ -776,12 +831,14 @@ export async function syncCampaignOperationalAlerts(db, {
       });
       recordOutcome(res);
     }
-  } catch (_) {}
+  } catch (err) {
+    console.warn('[syncCampaignOperationalAlerts] Task alert sync warning:', err.message);
+  }
 
   // 5. Critical / High Ward Grievances
   try {
     const grRes = await db.query(
-      `SELECT id, title, category, severity, status, ward_name, updated_at
+      `SELECT id, title, category, severity, status, ward AS ward_name, updated_at
        FROM ward_grievances
        WHERE candidate_id = ANY($1::text[])
          AND LOWER(COALESCE(status, 'open')) NOT IN ('resolved', 'closed')
@@ -808,7 +865,9 @@ export async function syncCampaignOperationalAlerts(db, {
       });
       recordOutcome(res);
     }
-  } catch (_) {}
+  } catch (err) {
+    console.warn('[syncCampaignOperationalAlerts] Grievance alert sync warning:', err.message);
+  }
 
   return { createdCount, deduplicatedCount };
 }
@@ -918,6 +977,16 @@ export function registerCampaignSurveysAlertsRoutes(app, dbBridge) {
         success: false,
         code: 'FORBIDDEN_ROLE_ACCESS',
         error: `Forbidden: Role '${user.role}' cannot manage surveys or alerts.`
+      });
+      return null;
+    }
+
+    if (isAdmin && !isSuper && !user.assignedCandidateId && !user.candidateId) {
+      logSecurityDenied(req, 'UNSCOPED_ADMIN_DENIED', req.originalUrl, { role: user.role });
+      res.status(403).json({
+        success: false,
+        code: 'FORBIDDEN_CANDIDATE_CONTEXT',
+        error: 'Forbidden: Admin account lacks an authorized candidate scope.'
       });
       return null;
     }
@@ -1246,9 +1315,10 @@ export function registerCampaignSurveysAlertsRoutes(app, dbBridge) {
       );
       const questions = (qRes.rows || []).map(serializeQuestion);
 
-      // Check whether current actor already submitted (for UI UX without revealing identity in anonymous surveys)
+      // Check whether current actor already submitted (for UI UX without revealing identity in anonymous surveys).
+      // Survey detail GET must not fail when response deduplication configuration is absent or survey is not Published.
       let actorHasSubmitted = false;
-      if (!surveyRow.allow_multiple_submissions) {
+      if (!surveyRow.allow_multiple_submissions && surveyRow.status === 'Published' && getDedupHmacSecret()) {
         const actorHash = computeDeduplicationHash(surveyRow.id, `actor:${scope.actor.id}`);
         const dupRes = await safeQuery(
           `SELECT 1 FROM survey_responses WHERE survey_id = $1 AND submission_token_hash = $2 LIMIT 1;`,
@@ -2002,6 +2072,44 @@ export function registerCampaignSurveysAlertsRoutes(app, dbBridge) {
   // 2. SURVEY QUESTION MANAGEMENT ROUTES
   // ============================================================================
 
+  // GET /api/campaign-surveys/:id/questions
+  app.get('/api/campaign-surveys/:id/questions', requireAuth, async (req, res) => {
+    try {
+      await ensureSurveysAlertsSchema({ query: safeQuery });
+      const scope = await resolveScope(req, res, null, { allowFieldRespondent: true, requireManageRole: false });
+      if (!scope) return;
+
+      const existing = await verifySurveyOwnership({ query: safeQuery }, req.params.id, scope, res);
+      if (!existing) return;
+
+      if (scope.isFieldStaff && existing.status !== 'Published') {
+        return res.status(403).json({
+          success: false,
+          code: 'SURVEY_NOT_PUBLISHED',
+          error: 'Draft, paused, or closed surveys are not accessible to field staff.'
+        });
+      }
+
+      const qRes = await safeQuery(
+        `SELECT sq.*,
+                (SELECT COUNT(*)::int FROM survey_question_answers sqa WHERE sqa.question_id = sq.id) AS answer_count
+         FROM survey_questions sq
+         WHERE sq.survey_id = $1
+         ORDER BY sq.sort_order ASC, sq.created_at ASC;`,
+        [existing.id]
+      );
+
+      res.json({
+        success: true,
+        surveyId: existing.id,
+        questions: (qRes.rows || []).map(serializeQuestion)
+      });
+    } catch (err) {
+      console.error('[GET /api/campaign-surveys/:id/questions] Error:', err);
+      res.status(500).json({ success: false, error: 'Failed to load survey questions.' });
+    }
+  });
+
   // POST /api/campaign-surveys/:id/questions
   app.post('/api/campaign-surveys/:id/questions', requireAuth, async (req, res) => {
     const pool = getPool();
@@ -2031,17 +2139,61 @@ export function registerCampaignSurveysAlertsRoutes(app, dbBridge) {
         });
       }
 
-      const maxRes = await pool.query(
-        `SELECT COALESCE(MAX(sort_order), 0)::int AS m FROM survey_questions WHERE survey_id = $1;`,
-        [existing.id]
-      );
-      const v = validateQuestionInput(req.body, Number(maxRes.rows[0]?.m || 0) + 1);
+      const v = validateQuestionInput(req.body, 0);
       if (!v.valid) return res.status(400).json({ success: false, error: v.error });
 
-      const qId = `sq-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+      const rawIdemKey = req.body?.idempotencyKey || req.headers['idempotency-key'] || null;
+      const idemKeyStr = rawIdemKey ? String(rawIdemKey).trim().slice(0, 120) : null;
+
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
+
+        // Lock survey row so concurrent/rapid additions serialize sort_order and idempotency checks cleanly
+        await client.query(`SELECT id FROM surveys WHERE id = $1 FOR UPDATE;`, [existing.id]);
+
+        if (idemKeyStr) {
+          const dupHist = await client.query(
+            `SELECT new_values->>'questionId' AS question_id
+             FROM survey_history
+             WHERE survey_id = $1
+               AND action = 'QUESTION_ADDED'
+               AND new_values->>'idempotencyKey' = $2
+             ORDER BY id DESC
+             LIMIT 1;`,
+            [existing.id, idemKeyStr]
+          );
+          const existingQId = dupHist.rows?.[0]?.question_id;
+          if (existingQId) {
+            const existingQRes = await client.query(
+              `SELECT sq.*,
+                      (SELECT COUNT(*)::int FROM survey_question_answers sqa WHERE sqa.question_id = sq.id) AS answer_count
+               FROM survey_questions sq
+               WHERE sq.id = $1 AND sq.survey_id = $2
+               LIMIT 1;`,
+              [existingQId, existing.id]
+            );
+            if (existingQRes.rows.length > 0) {
+              await client.query('ROLLBACK');
+              return res.status(200).json({
+                success: true,
+                deduplicated: true,
+                question: serializeQuestion(existingQRes.rows[0])
+              });
+            }
+          }
+        }
+
+        const maxRes = await client.query(
+          `SELECT COALESCE(MAX(sort_order), 0)::int AS m FROM survey_questions WHERE survey_id = $1;`,
+          [existing.id]
+        );
+        const nextSortOrder =
+          req.body?.sortOrder !== undefined && Number.isInteger(Number(req.body.sortOrder))
+            ? Number(req.body.sortOrder)
+            : Number(maxRes.rows[0]?.m || 0) + 1;
+
+        const qId = `sq-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
         const qRes = await client.query(
           `INSERT INTO survey_questions (
              id, survey_id, candidate_id, campaign_id, question_text, question_type,
@@ -2061,12 +2213,19 @@ export function registerCampaignSurveysAlertsRoutes(app, dbBridge) {
             v.value.ratingMin,
             v.value.ratingMax,
             v.value.isRequired,
-            v.value.sortOrder,
+            nextSortOrder,
             Number(existing.version || 1),
             scope.actor.id
           ]
         );
         await syncQuestionsJsonColumn(client, existing.id);
+
+        const histPayload = {
+          questionId: qId,
+          questionText: v.value.questionText,
+          questionType: v.value.questionType,
+          ...(idemKeyStr ? { idempotencyKey: idemKeyStr } : {})
+        };
 
         await client.query(
           `INSERT INTO survey_history (
@@ -2079,7 +2238,7 @@ export function registerCampaignSurveysAlertsRoutes(app, dbBridge) {
             scope.canonicalCandidateId,
             Number(scope.campaign.id),
             existing.status,
-            JSON.stringify({ questionId: qId, questionText: v.value.questionText, questionType: v.value.questionType }),
+            JSON.stringify(histPayload),
             `Added question "${v.value.questionText.slice(0, 80)}"`,
             scope.actor.id,
             scope.actor.name,
@@ -2339,6 +2498,16 @@ export function registerCampaignSurveysAlertsRoutes(app, dbBridge) {
       try {
         await client.query('BEGIN');
         await client.query(`DELETE FROM survey_questions WHERE id = $1 AND survey_id = $2;`, [qRow.id, existingSurvey.id]);
+        const remRes = await client.query(
+          `SELECT id FROM survey_questions WHERE survey_id = $1 ORDER BY sort_order ASC, created_at ASC;`,
+          [existingSurvey.id]
+        );
+        for (let i = 0; i < (remRes.rows || []).length; i++) {
+          await client.query(
+            `UPDATE survey_questions SET sort_order = $1 WHERE id = $2 AND survey_id = $3;`,
+            [i + 1, remRes.rows[i].id, existingSurvey.id]
+          );
+        }
         await syncQuestionsJsonColumn(client, existingSurvey.id);
 
         await client.query(
@@ -2392,14 +2561,6 @@ export function registerCampaignSurveysAlertsRoutes(app, dbBridge) {
 
       const survey = await verifySurveyOwnership(pool, req.params.id, scope, res);
       if (!survey) return;
-
-      if (!process.env.SURVEY_DEDUP_SECRET && !process.env.JWT_SECRET) {
-        return res.status(503).json({
-          success: false,
-          code: 'CONFIG_ERROR',
-          error: 'Server configuration error: Survey deduplication secret (SURVEY_DEDUP_SECRET or JWT_SECRET) is not configured.'
-        });
-      }
 
       // 1. Enforce Published status
       if (survey.status !== 'Published') {
@@ -2580,6 +2741,13 @@ export function registerCampaignSurveysAlertsRoutes(app, dbBridge) {
       // 5. Duplicate policy enforcement (uses one-way HMAC hash — zero PII stored when anonymous)
       let submissionTokenHash = null;
       if (!survey.allow_multiple_submissions) {
+        if (!getDedupHmacSecret()) {
+          return res.status(503).json({
+            success: false,
+            code: 'SURVEY_DEDUP_SECRET_MISSING',
+            error: 'Survey response deduplication is unavailable because SURVEY_DEDUP_SECRET is not configured.'
+          });
+        }
         const dedupSubject = `actor:${scope.actor.id}`;
         submissionTokenHash = computeDeduplicationHash(survey.id, dedupSubject);
       }
@@ -2973,6 +3141,8 @@ export function registerCampaignSurveysAlertsRoutes(app, dbBridge) {
   // 5. REAL-TIME CRITICAL ALERTS ROUTES
   // ============================================================================
 
+  const canAccessFinancialAlerts = (scope) => Boolean(scope && (scope.isCand || scope.isAdmin || scope.isSuper));
+
   const verifyAlertOwnership = async (db, alertId, scope, res) => {
     const idNum = Number(alertId);
     if (!Number.isInteger(idNum) || idNum <= 0) {
@@ -2993,6 +3163,14 @@ export function registerCampaignSurveysAlertsRoutes(app, dbBridge) {
         success: false,
         code: 'FORBIDDEN_ALERT_ACCESS',
         error: 'Forbidden: Alert does not belong to your candidate campaign.'
+      });
+      return null;
+    }
+    if ((alert.category === 'Budget' || alert.category === 'Expense') && !canAccessFinancialAlerts(scope)) {
+      res.status(403).json({
+        success: false,
+        code: 'FINANCIAL_AUTHORITY_REQUIRED',
+        error: 'Forbidden: Financial and budget alerts require candidate or authorized admin authority.'
       });
       return null;
     }
@@ -3017,6 +3195,11 @@ export function registerCampaignSurveysAlertsRoutes(app, dbBridge) {
 
       const { severity, status, category, unreadOnly, search } = req.query;
       const conds = [`(campaign_id = $1 OR candidate_id = ANY($2::text[]))`];
+      const summaryConds = [`(campaign_id = $1 OR candidate_id = ANY($2::text[]))`];
+      if (!canAccessFinancialAlerts(scope)) {
+        conds.push(`category NOT IN ('Budget', 'Expense')`);
+        summaryConds.push(`category NOT IN ('Budget', 'Expense')`);
+      }
       const params = [Number(scope.campaign.id), scope.ownershipIds];
       let idx = 3;
 
@@ -3061,7 +3244,7 @@ export function registerCampaignSurveysAlertsRoutes(app, dbBridge) {
              COUNT(*) FILTER (WHERE is_read = false AND status != 'Resolved')::int AS unread_count,
              COUNT(*) FILTER (WHERE severity = 'Critical' AND status IN ('Open', 'Acknowledged'))::int AS critical_active_count
            FROM campaign_alerts
-           WHERE (campaign_id = $1 OR candidate_id = ANY($2::text[]));`,
+           WHERE ${summaryConds.join(' AND ')};`,
           [Number(scope.campaign.id), scope.ownershipIds]
         )
       ]);
@@ -3092,13 +3275,14 @@ export function registerCampaignSurveysAlertsRoutes(app, dbBridge) {
       const scope = await resolveScope(req, res, null, { allowFieldRespondent: false, requireManageRole: true });
       if (!scope) return;
 
+      const finFilter = !canAccessFinancialAlerts(scope) ? `AND category NOT IN ('Budget', 'Expense')` : '';
       const r = await safeQuery(
         `SELECT
            COUNT(*) FILTER (WHERE is_read = false AND status != 'Resolved')::int AS unread_count,
            COUNT(*) FILTER (WHERE status IN ('Open', 'Acknowledged'))::int AS active_count,
            COUNT(*) FILTER (WHERE severity = 'Critical' AND status IN ('Open', 'Acknowledged'))::int AS critical_count
          FROM campaign_alerts
-         WHERE (campaign_id = $1 OR candidate_id = ANY($2::text[]));`,
+         WHERE (campaign_id = $1 OR candidate_id = ANY($2::text[])) ${finFilter};`,
         [Number(scope.campaign.id), scope.ownershipIds]
       );
       const row = r.rows[0] || {};
@@ -3170,6 +3354,13 @@ export function registerCampaignSurveysAlertsRoutes(app, dbBridge) {
       }
 
       const cleanCategory = ALLOWED_ALERT_CATEGORIES.includes(String(category)) ? String(category) : 'System';
+      if ((cleanCategory === 'Budget' || cleanCategory === 'Expense') && !canAccessFinancialAlerts(scope)) {
+        return res.status(403).json({
+          success: false,
+          code: 'FINANCIAL_AUTHORITY_REQUIRED',
+          error: 'Forbidden: Only candidate or authorized admin can raise budget/financial alerts.'
+        });
+      }
       const entityIdStr = String(sourceEntityId || scope.campaign.id);
       const eventKeyStr = sourceEventKey
         ? String(sourceEventKey).trim()
@@ -3439,7 +3630,7 @@ export function registerCampaignSurveysAlertsRoutes(app, dbBridge) {
       }
 
       // Financial alerts can only be resolved by candidate / admin / super_admin (not campaign_manager)
-      if (alert.category === 'Budget' && !scope.isCand && !scope.isAdmin && !scope.isSuper) {
+      if ((alert.category === 'Budget' || alert.category === 'Expense') && !canAccessFinancialAlerts(scope)) {
         return res.status(403).json({
           success: false,
           code: 'FINANCIAL_AUTHORITY_REQUIRED',

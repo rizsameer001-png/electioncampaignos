@@ -57,6 +57,7 @@ import {
 } from '../../services/batteryNotificationService.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { fetchRealtimeStreamUrl } from '../../services/campaignSurveysAlertsService.js';
 import ElectoralGeographySelector from '../common/ElectoralGeographySelector.jsx';
 
 export default function VolunteerGpsTrackingModule({
@@ -163,45 +164,50 @@ export default function VolunteerGpsTrackingModule({
     // Also check device battery
     getDeviceBatteryStatus().then(res => setDeviceBattery(res));
 
-    // Live Server-Sent Events subscription for real-time telemetry streaming
+    // Live Server-Sent Events subscription using single-use ticket for telemetry streaming
     let eventSource = null;
-    try {
-      const token = localStorage.getItem('token');
-      eventSource = new EventSource(`/api/events/stream?token=${encodeURIComponent(token || '')}`);
-      eventSource.onmessage = (event) => {
-        try {
-          const parsed = JSON.parse(event.data);
-          if (parsed.event === 'TELEMETRY_UPDATED' || parsed.event === 'GPS_UPDATED') {
-            const row = parsed.data;
-            setVolunteers(prevList => {
-              const newList = prevList.map(v => {
-                if (v.volunteerId === row.volunteer_id || v.id === row.volunteer_id) {
-                  return {
-                    ...v,
-                    lat: parseFloat(row.latitude),
-                    lng: parseFloat(row.longitude),
-                    batteryLevel: parseInt(row.battery_percentage || row.battery_level || v.batteryLevel, 10),
-                    speedKmh: parseFloat(row.speed_kmh || v.speedKmh),
-                    status: row.activity_status || row.status || v.status,
-                    lastPing: 'Just now',
-                    lastPingTimestamp: Date.now()
-                  };
-                }
-                return v;
+    let isCancelled = false;
+    (async () => {
+      try {
+        if (typeof EventSource === 'undefined') return;
+        const streamUrl = await fetchRealtimeStreamUrl();
+        if (isCancelled || !streamUrl) return;
+        eventSource = new EventSource(streamUrl);
+        eventSource.onmessage = (event) => {
+          try {
+            const parsed = JSON.parse(event.data);
+            if (parsed.event === 'TELEMETRY_UPDATED' || parsed.event === 'GPS_UPDATED') {
+              const row = parsed.data;
+              setVolunteers(prevList => {
+                const newList = prevList.map(v => {
+                  if (v.volunteerId === row.volunteer_id || v.id === row.volunteer_id) {
+                    return {
+                      ...v,
+                      lat: parseFloat(row.latitude),
+                      lng: parseFloat(row.longitude),
+                      batteryLevel: parseInt(row.battery_percentage || row.battery_level || v.batteryLevel, 10),
+                      speedKmh: parseFloat(row.speed_kmh || v.speedKmh),
+                      status: row.activity_status || row.status || v.status,
+                      lastPing: 'Just now',
+                      lastPingTimestamp: Date.now()
+                    };
+                  }
+                  return v;
+                });
+                return newList;
               });
-              return newList;
-            });
+            }
+          } catch (err) {
+            console.warn('Error processing real-time SSE stream event:', err);
           }
-        } catch (err) {
-          console.warn('Error processing real-time SSE stream event:', err);
-        }
-      };
-      eventSource.onerror = () => {
-        console.warn('Real-time GPS stream disconnected, EventSource will automatically retry...');
-      };
-    } catch (err) {
-      console.warn('Could not establish real-time GPS SSE stream:', err);
-    }
+        };
+        eventSource.onerror = () => {
+          console.warn('Real-time GPS stream disconnected, EventSource will automatically retry...');
+        };
+      } catch (err) {
+        console.warn('Could not establish real-time GPS SSE stream:', err);
+      }
+    })();
 
     // High-res fallback database synchronization interval (5 seconds)
     const syncTimer = setInterval(() => {
@@ -209,6 +215,7 @@ export default function VolunteerGpsTrackingModule({
     }, 5000);
 
     return () => {
+      isCancelled = true;
       if (eventSource) {
         eventSource.close();
       }

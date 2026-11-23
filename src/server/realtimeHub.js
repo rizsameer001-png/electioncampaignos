@@ -5,6 +5,7 @@
  * Enforces JWT authentication, role resolution, and multi-tenant channel isolation
  */
 
+import crypto from 'crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import { verifyToken } from './jwtUtils.js';
 import { isOwnCandidate, isOwnCampaign, isSuperAdmin } from './authMiddleware.js';
@@ -176,8 +177,7 @@ class RealtimeHub {
     }
 
     if (ticket) {
-      const consumedUser = this.consumeTicket(ticket);
-      if (consumedUser) return consumedUser;
+      return this.consumeTicket(ticket) || null;
     }
 
     if (token) {
@@ -209,22 +209,35 @@ class RealtimeHub {
    * - system:superadmin
    */
   canSubscribeToChannel(user, channel) {
-    if (!user) return false;
-    if (user.isSuperAdmin) return channel === 'system:superadmin' || channel.startsWith('system:');
+    if (!user || !channel || typeof channel !== 'string') return false;
+    const isSuper = Boolean(user.isSuperAdmin) || isSuperAdmin(user);
+    if (isSuper) {
+      return (
+        channel === 'system:superadmin' ||
+        channel.startsWith('system:') ||
+        channel.startsWith('candidate:') ||
+        channel.startsWith('campaign:') ||
+        channel.startsWith('team:') ||
+        channel.startsWith('user:')
+      );
+    }
 
     const parts = channel.split(':');
     const type = parts[0];
-    const targetId = parts[1];
+    const targetId = parts.slice(1).join(':');
 
     if (type === 'system') {
-      return user.isSuperAdmin;
+      return false;
     }
 
     if (type === 'user') {
-      return user.id === targetId;
+      return [user.id, user.userId, user.userCode]
+        .filter((v) => v !== undefined && v !== null && String(v).trim() !== '')
+        .some((v) => String(v) === String(targetId));
     }
 
-    if (['volunteer', 'survey'].includes(user.role)) {
+    const roleLower = String(user.role || '').toLowerCase();
+    if (['volunteer', 'survey', 'booth_incharge', 'coordinator'].includes(roleLower)) {
       return false;
     }
 
@@ -237,7 +250,10 @@ class RealtimeHub {
     }
 
     if (type === 'team') {
-      return user.role === 'candidate' || user.role === 'campaign_manager' || user.role === 'admin';
+      if (roleLower === 'admin' || roleLower === 'party_admin' || roleLower === 'party') {
+        return Boolean(user.candidateId || user.assignedCandidateId);
+      }
+      return roleLower === 'candidate' || roleLower === 'campaign_manager';
     }
 
     return false;
@@ -262,7 +278,7 @@ class RealtimeHub {
     const authorizedChannels = new Set();
 
     // Automatically subscribe to user's authorized scope
-    if (user.isSuperAdmin) {
+    if (Boolean(user.isSuperAdmin) || isSuperAdmin(user)) {
       authorizedChannels.add('system:superadmin');
     }
     if (user.candidateId) {
@@ -395,7 +411,7 @@ class RealtimeHub {
     const clientId = `sse-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
     const channels = new Set();
 
-    if (user.isSuperAdmin) channels.add('system:superadmin');
+    if (Boolean(user.isSuperAdmin) || isSuperAdmin(user)) channels.add('system:superadmin');
     if (user.candidateId) channels.add(`candidate:${user.candidateId}`);
     if (user.campaignId) channels.add(`campaign:${user.campaignId}`);
     if (user.id) channels.add(`user:${user.id}`);
@@ -404,7 +420,9 @@ class RealtimeHub {
     const reqChannel = req.query?.channel;
     if (reqChannel) {
       if (!this.canSubscribeToChannel(user, reqChannel)) {
-        res.write(`event: ERROR\ndata: ${JSON.stringify({ error: 'FORBIDDEN_CHANNEL_ACCESS', channel: reqChannel })}\n\n`);
+        try {
+          res.write(`event: ERROR\ndata: ${JSON.stringify({ error: 'FORBIDDEN_CHANNEL_ACCESS', channel: reqChannel })}\n\n`);
+        } catch (_) {}
         return res.end();
       }
       channels.add(reqChannel);
@@ -421,16 +439,23 @@ class RealtimeHub {
     this.sseClients.set(clientId, sseSession);
 
     // Initial greeting event
-    res.write(`event: CONNECTED\ndata: ${JSON.stringify({
-      clientId,
-      user: { id: user.id, role: user.role, candidateId: user.candidateId },
-      channels: Array.from(channels),
-      timestamp: new Date().toISOString()
-    })}\n\n`);
+    try {
+      res.write(`event: CONNECTED\ndata: ${JSON.stringify({
+        clientId,
+        user: { id: user.id, role: user.role, candidateId: user.candidateId },
+        channels: Array.from(channels),
+        timestamp: new Date().toISOString()
+      })}\n\n`);
+    } catch (_) {}
 
     // Keep-alive heartbeat every 20 seconds
     const heartbeat = setInterval(() => {
-      res.write(': heartbeat\n\n');
+      try {
+        res.write(': heartbeat\n\n');
+      } catch (_) {
+        clearInterval(heartbeat);
+        this.sseClients.delete(clientId);
+      }
     }, 20000);
 
     req.on('close', () => {
@@ -457,25 +482,35 @@ class RealtimeHub {
 
     // Deliver to WebSocket clients
     for (const [clientId, session] of this.wsClients.entries()) {
-      if (session.channels.has(channel) || (session.user.isSuperAdmin && channel.startsWith('system:'))) {
+      const isSuper = Boolean(session.user?.isSuperAdmin) || isSuperAdmin(session.user);
+      if (session.channels.has(channel) || (isSuper && channel.startsWith('system:'))) {
         if (isAlert) {
-          if (['volunteer', 'survey'].includes(session.user.role)) continue;
-          if (session.user.role === 'campaign_manager' && (alertCategory === 'Budget' || alertCategory === 'Expense')) continue;
+          const roleLower = String(session.user?.role || '').toLowerCase();
+          if (['volunteer', 'survey', 'booth_incharge', 'coordinator'].includes(roleLower)) continue;
+          if (!isSuper && roleLower === 'campaign_manager' && (alertCategory === 'Budget' || alertCategory === 'Expense')) continue;
         }
         if (session.ws.readyState === WebSocket.OPEN) {
-          session.ws.send(jsonStr);
+          try {
+            session.ws.send(jsonStr);
+          } catch (_) {}
         }
       }
     }
 
     // Deliver to SSE clients
     for (const [clientId, session] of this.sseClients.entries()) {
-      if (session.channels.has(channel) || (session.user.isSuperAdmin && channel.startsWith('system:'))) {
+      const isSuper = Boolean(session.user?.isSuperAdmin) || isSuperAdmin(session.user);
+      if (session.channels.has(channel) || (isSuper && channel.startsWith('system:'))) {
         if (isAlert) {
-          if (['volunteer', 'survey'].includes(session.user.role)) continue;
-          if (session.user.role === 'campaign_manager' && (alertCategory === 'Budget' || alertCategory === 'Expense')) continue;
+          const roleLower = String(session.user?.role || '').toLowerCase();
+          if (['volunteer', 'survey', 'booth_incharge', 'coordinator'].includes(roleLower)) continue;
+          if (!isSuper && roleLower === 'campaign_manager' && (alertCategory === 'Budget' || alertCategory === 'Expense')) continue;
         }
-        session.res.write(`event: ${eventType}\ndata: ${jsonStr}\n\n`);
+        try {
+          session.res.write(`event: ${eventType}\ndata: ${jsonStr}\n\n`);
+        } catch (_) {
+          this.sseClients.delete(clientId);
+        }
       }
     }
   }

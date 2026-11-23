@@ -27,30 +27,30 @@ export const CandidateIdentityHeader = ({
 }) => {
   if (!candidate) return null;
 
-  // Calculate days remaining to polling
+  // Calculate days remaining to polling using Asia/Kolkata; never invent a fallback date/day count
   const getDaysToPolling = (targetDateStr) => {
-    if (!targetDateStr) return { days: 48, dateFormatted: '18 Oct 2026' };
+    if (!targetDateStr) return { days: null, dateFormatted: 'Schedule Pending' };
     try {
-      const target = new Date(targetDateStr);
-      if (isNaN(target.getTime())) {
-        return { days: 48, dateFormatted: '18 Oct 2026' };
+      const m = String(targetDateStr).trim().match(/^(\d{4}-\d{2}-\d{2})/);
+      const targetMs = m ? Date.parse(`${m[1]}T00:00:00+05:30`) : Date.parse(targetDateStr);
+      if (!Number.isFinite(targetMs)) {
+        return { days: null, dateFormatted: 'Schedule Pending' };
       }
-      const now = new Date();
-      const diffTime = target - now;
-      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-      const formatted = target.toLocaleDateString('en-IN', {
+      const diffTime = targetMs - Date.now();
+      const diffDays = Math.max(0, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
+      const formatted = new Date(targetMs).toLocaleDateString('en-IN', {
+        timeZone: 'Asia/Kolkata',
         day: 'numeric',
         month: 'short',
         year: 'numeric'
       });
-      const validDays = isNaN(diffDays) ? 48 : Math.max(0, diffDays);
-      return { days: validDays, dateFormatted: formatted === 'Invalid Date' ? '18 Oct 2026' : formatted };
+      return { days: diffDays, dateFormatted: formatted === 'Invalid Date' ? 'Schedule Pending' : formatted };
     } catch {
-      return { days: 48, dateFormatted: '18 Oct 2026' };
+      return { days: null, dateFormatted: 'Schedule Pending' };
     }
   };
 
-  const countdown = getDaysToPolling(candidate.pollingDate || '2026-10-18');
+  const countdown = getDaysToPolling(candidate.pollingDate);
 
   // Format election type label and icon
   const getElectionTypeMeta = (type) => {
@@ -246,9 +246,11 @@ export const CandidateIdentityHeader = ({
               <div>
                 <div className="flex items-baseline space-x-1">
                   <span className="text-base sm:text-lg font-black text-amber-950">
-                    {countdown.days} Days
+                    {countdown.days !== null ? `${countdown.days} Days` : 'Pending'}
                   </span>
-                  <span className="text-[11px] font-bold text-amber-800">to Polling</span>
+                  {countdown.days !== null && (
+                    <span className="text-[11px] font-bold text-amber-800">to Polling</span>
+                  )}
                 </div>
                 <p className="text-[10px] font-semibold text-amber-700">
                   Voting: {countdown.dateFormatted}

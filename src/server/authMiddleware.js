@@ -1,4 +1,5 @@
 import { verifyToken } from './jwtUtils.js';
+import { resolveCanonicalCandidate } from './canonicalCandidateResolver.js';
 
 /**
  * Enterprise Multi-Tenant Authentication & Scoping Authorization Middleware
@@ -31,29 +32,9 @@ function decodeToken(token) {
       return null;
     }
 
-    // 1. Try standard verified JWT
+    // Cryptographically verify standard HS256 JWT only (unsigned jwt-* or raw base64 JSON rejected)
     const verified = verifyToken(cleanToken);
     if (verified) return verified;
-
-    // 2. Try prefix formatted token (jwt-<role>-<base64>)
-    if (cleanToken.startsWith('jwt-')) {
-      const parts = cleanToken.split('-');
-      if (parts.length >= 3) {
-        const b64Part = parts.slice(2).join('-');
-        try {
-          const jsonStr = Buffer.from(b64Part, 'base64').toString('utf-8');
-          const parsed = JSON.parse(jsonStr);
-          if (parsed && (parsed.role || parsed.email)) return parsed;
-        } catch (e) {}
-      }
-    }
-
-    // 3. Try standard base64 JSON payload
-    try {
-      const jsonStr = Buffer.from(cleanToken, 'base64').toString('utf-8');
-      const parsed = JSON.parse(jsonStr);
-      if (parsed && (parsed.role || parsed.email)) return parsed;
-    } catch (e) {}
 
     return null;
   } catch (err) {
@@ -81,24 +62,10 @@ export function createAuthMiddleware(pool) {
 
     try {
       const authHeader = req.headers.authorization;
-      const headerRole = req.headers['x-user-role'];
-      const headerEmail = req.headers['x-user-email'];
 
       let payload = null;
       if (authHeader) {
         payload = decodeToken(authHeader);
-      }
-
-      if (!payload && (headerRole || headerEmail || req.headers['x-user-id'])) {
-        payload = {
-          userId: req.headers['x-user-id'] || 'usr-superadmin-01',
-          candidateId: resolveCanonicalCandidateId(req.headers['x-candidate-id'] || req.headers['x-user-id']),
-          assignedCandidateId: resolveCanonicalCandidateId(req.headers['x-assigned-candidate-id'] || req.headers['x-candidate-id'] || req.headers['x-user-id']),
-          email: headerEmail || (req.headers['x-user-id'] === '563' || req.headers['x-candidate-id'] === 'usr-cand-1789852392965' || req.headers['x-candidate-id'] === 'usr-cand-z-basu' ? '563@voteris.in' : (req.headers['x-user-id'] === '540' || req.headers['x-candidate-id'] === 'usr-cand-1789853241511' ? '540@voteris.in' : null)),
-          role: headerRole || 'candidate',
-          name: 'Z Basu',
-          status: 'active'
-        };
       }
 
       if (!payload) {
@@ -106,16 +73,62 @@ export function createAuthMiddleware(pool) {
         return next();
       }
 
-      const userId = payload.userId || payload.id || payload.dbId;
-      const email = (payload.email || '').toLowerCase().trim();
-      let role = (payload.role || 'public').toLowerCase().trim();
-
-      if (role === 'super_admin_challenge') {
+      const rawTokenRole = String(payload.role || '').toLowerCase().trim();
+      if (rawTokenRole === 'super_admin_challenge') {
         req.authError = 'CHALLENGE_TOKEN_NOT_AUTHORIZED';
         return next();
       }
 
-      // Normalization of roles
+      const rawTv = payload.tokenVersion;
+      if (
+        rawTv === undefined ||
+        rawTv === null ||
+        typeof rawTv === 'boolean' ||
+        String(rawTv).trim() === '' ||
+        !Number.isFinite(Number(rawTv))
+      ) {
+        req.authError = 'AUTH_TOKEN_VERSION_REQUIRED';
+        return next();
+      }
+      const tokenVersionClaim = Number(rawTv);
+
+      const userId = payload.userId || payload.id || payload.dbId;
+      const email = (payload.email || '').toLowerCase().trim();
+      if (!userId && !email) {
+        req.authError = 'AUTH_INVALID';
+        return next();
+      }
+
+      if (!pool || typeof pool.query !== 'function') {
+        req.authError = 'AUTH_DB_UNAVAILABLE';
+        return next();
+      }
+
+      let dbUser = null;
+      try {
+        const userQuery = await pool.query(
+          `SELECT * FROM users WHERE CAST(id AS TEXT) = $1 OR user_code = $1 OR (email IS NOT NULL AND LOWER(email) = $2) LIMIT 1;`,
+          [String(userId || ''), email || '']
+        );
+        if (!userQuery.rows || userQuery.rows.length === 0) {
+          req.authError = 'AUTH_USER_NOT_FOUND';
+          return next();
+        }
+        dbUser = userQuery.rows[0];
+      } catch (preLookupErr) {
+        console.warn('[Auth Middleware] PostgreSQL user verification failed:', preLookupErr.message);
+        req.authError = 'AUTH_DB_UNAVAILABLE';
+        return next();
+      }
+
+      const dbTokenVersion = Number(dbUser.token_version ?? 0);
+      if (tokenVersionClaim !== dbTokenVersion) {
+        req.authError = 'AUTH_REVOKED';
+        return next();
+      }
+
+      // Normalize authoritative role strictly from PostgreSQL users row
+      let role = String(dbUser.role || 'public').toLowerCase().trim();
       if (role === 'superadmin' || role === 'super_admin') {
         role = 'super_admin';
       } else if (role === 'admin' || role === 'party_admin' || role === 'party') {
@@ -128,32 +141,53 @@ export function createAuthMiddleware(pool) {
         role = 'survey';
       }
 
-      let userStatus = payload.status || 'active';
+      const dbEmail = String(dbUser.email || '').toLowerCase().trim();
+      let userStatus = dbUser.status || 'active';
       let campaignSuspended = false;
-      let candidateId = payload.candidateId || null;
-      let candidateName = payload.candidateName || payload.name || '';
-      let constituencyName = payload.constituencyName || payload.constituency || null;
-      let constituencyId = payload.constituencyId || null;
-      let campaignId = payload.campaignId || (candidateId ? `camp-${candidateId}` : null);
-      let electionType = payload.electionType || null;
-      let stateId = payload.stateId || null;
-      let districtId = payload.districtId || null;
-      let pcId = payload.pcId || null;
-      let acId = payload.acId || null;
-      let wardId = payload.wardId || null;
-      let assignedWard = payload.assignedWard || payload.ward || null;
-      let assignedBooth = payload.assignedBooth || payload.booth || null;
-      let assignedBoothId = payload.assignedBoothId || payload.boothId || null;
-      let designation = payload.designation || null;
-      let tierLevel = payload.tierLevel !== undefined ? payload.tierLevel : (role === 'super_admin' || role === 'admin' || role === 'candidate' ? 0 : role === 'campaign_manager' ? 1 : role === 'coordinator' ? 2 : role === 'booth_incharge' ? 3 : 4);
-      let reportingManagerId = payload.reportingManagerId || null;
-      let permissions = payload.permissions || [];
-      let operationalScope = payload.operationalScope || (role === 'candidate' ? 'constituency' : role === 'campaign_manager' ? 'constituency' : role === 'coordinator' ? 'ward' : 'booth');
-      let dbUser = null;
+      let candidateId = null;
+      let candidateName = dbUser.assigned_candidate_name || dbUser.name || '';
+      let constituencyName = dbUser.constituency_name || null;
+      let constituencyId = dbUser.constituency_id || null;
+      let campaignId = null;
+      let electionType = dbUser.election_type || null;
+      let stateId = dbUser.state_id || null;
+      let districtId = dbUser.district_id || null;
+      let pcId = dbUser.pc_id || null;
+      let acId = dbUser.ac_id || null;
+      let wardId = dbUser.ward_id || null;
+      let assignedWard = null;
+      let assignedBooth = null;
+      let assignedBoothId = null;
+      let designation = null;
+      let tierLevel = (role === 'super_admin' || role === 'admin' || role === 'candidate' ? 0 : role === 'campaign_manager' ? 1 : role === 'coordinator' ? 2 : role === 'booth_incharge' ? 3 : 4);
+      let reportingManagerId = null;
+      let permissions = [];
+      let operationalScope = (role === 'candidate' || role === 'campaign_manager') ? 'constituency' : (role === 'coordinator' ? 'ward' : 'booth');
 
-      // Authoritative master identity check for Candidate A and Candidate B
-      const isCandA = email === '563@voteris.in' || (email !== '540@voteris.in' && (String(userId) === '563' || candidateId === 'usr-cand-1789852392965' || candidateId === 'usr-cand-z-basu'));
-      const isCandB = email === '540@voteris.in' || (email !== '563@voteris.in' && (String(userId) === '540' || candidateId === 'usr-cand-1789853241511'));
+      if (role === 'candidate') {
+        candidateId = resolveCanonicalCandidateId(dbUser.user_code || dbUser.id, dbEmail) || dbUser.assigned_candidate_id || dbUser.candidate_id || dbUser.user_code || String(dbUser.id);
+      } else {
+        const dbAssignedCand = dbUser.assigned_candidate_id || dbUser.candidate_id || null;
+        candidateId = resolveCanonicalCandidateId(dbAssignedCand, null) || dbAssignedCand;
+      }
+
+      // Authoritative master identity check for Candidate A and Candidate B (DB-verified candidate role only)
+      const isCandA = role === 'candidate' && (
+        dbEmail === '563@voteris.in' ||
+        (dbEmail !== '540@voteris.in' && (
+          String(dbUser.id) === '563' ||
+          String(dbUser.user_code || '') === 'usr-cand-1789852392965' ||
+          candidateId === 'usr-cand-1789852392965'
+        ))
+      );
+      const isCandB = role === 'candidate' && (
+        dbEmail === '540@voteris.in' ||
+        (dbEmail !== '563@voteris.in' && (
+          String(dbUser.id) === '540' ||
+          String(dbUser.user_code || '') === 'usr-cand-1789853241511' ||
+          candidateId === 'usr-cand-1789853241511'
+        ))
+      );
 
       if (isCandA) {
         role = 'candidate';
@@ -163,7 +197,7 @@ export function createAuthMiddleware(pool) {
         constituencyId = 'AC-UP-174';
         campaignId = 'camp-lko-174';
         electionType = 'Vidhan Sabha (Assembly Election)';
-        userStatus = 'active';
+        userStatus = dbUser.status || 'active';
       } else if (isCandB) {
         role = 'candidate';
         candidateId = 'usr-cand-1789853241511';
@@ -172,44 +206,13 @@ export function createAuthMiddleware(pool) {
         constituencyId = 'AC-UP-087';
         campaignId = 'camp-agr-087';
         electionType = 'Vidhan Sabha (Assembly Election)';
-        userStatus = 'active';
-      } else if (pool && (userId || email)) {
+        userStatus = dbUser.status || 'active';
+      } else {
         try {
-          const userQuery = await pool.query(
-            `SELECT * FROM users WHERE CAST(id AS TEXT) = $1 OR user_code = $1 OR (email IS NOT NULL AND LOWER(email) = $2) LIMIT 1;`,
-            [String(userId || ''), email || '']
-          );
-
-          if (userQuery.rows.length > 0) {
-            dbUser = userQuery.rows[0];
-            if (payload.tokenVersion !== undefined && dbUser.token_version !== undefined && payload.tokenVersion !== dbUser.token_version) {
-              req.authError = 'AUTH_REVOKED';
-              return next();
-            }
-            const rawRole = (dbUser.role || role).toLowerCase().trim();
-            if (rawRole === 'superadmin' || rawRole === 'super_admin') role = 'super_admin';
-            else if (rawRole === 'admin' || rawRole === 'party_admin' || rawRole === 'party') role = 'admin';
-            else if (rawRole === 'booth_incharge' || rawRole === 'booth_captain' || rawRole === 'booth_adhyaksh') role = 'booth_incharge';
-            else if (rawRole === 'survey' || rawRole === 'intelligence') role = 'survey';
-            else role = rawRole;
-
-            userStatus = dbUser.status || userStatus;
-            if (dbUser.name) candidateName = dbUser.name;
-            if (dbUser.constituency_name) constituencyName = dbUser.constituency_name;
-            if (dbUser.constituency_id) constituencyId = dbUser.constituency_id;
-            if (dbUser.election_type) electionType = dbUser.election_type;
-            if (role === 'candidate') {
-              candidateId = resolveCanonicalCandidateId(dbUser.user_code || dbUser.id, dbUser.email) || candidateId;
-            } else {
-              candidateId = resolveCanonicalCandidateId(dbUser.assigned_candidate_id, dbUser.email) || candidateId;
-            }
-          }
-
           if (role === 'candidate') {
-            const canonicalId = resolveCanonicalCandidateId(candidateId || userId || payload.userCode || payload.candidateId);
+            const canonicalId = resolveCanonicalCandidateId(candidateId || dbUser.user_code || dbUser.id);
             candidateId = canonicalId || candidateId;
 
-            // Strict authoritative mapping for Candidate A vs Candidate B to prevent legacy DB contamination
             if (canonicalId === 'usr-cand-1789852392965') {
               candidateId = 'usr-cand-1789852392965';
               candidateName = 'Z Basu';
@@ -225,10 +228,9 @@ export function createAuthMiddleware(pool) {
               campaignId = 'camp-agr-087';
               electionType = 'Vidhan Sabha (Assembly Election)';
             } else {
-              // Authoritative candidates table lookup with strict identity precedence
-              const targetIdStr = String(candidateId || userId || '');
+              const targetIdStr = String(candidateId || dbUser.user_code || dbUser.id || '');
               let candQuery = { rows: [] };
-              if (pool && targetIdStr) {
+              if (targetIdStr) {
                 try {
                   candQuery = await pool.query(
                     `SELECT * FROM candidates 
@@ -259,16 +261,13 @@ export function createAuthMiddleware(pool) {
                   userStatus = dbCand.approval_status;
                 }
               } else {
-                // Fallback to candidate_profiles table by strict ID
                 let candProfileQuery = { rows: [] };
-                if (pool) {
-                  try {
-                    candProfileQuery = await pool.query(
-                      `SELECT * FROM candidate_profiles WHERE user_id = $1 OR CAST(id AS TEXT) = $1 LIMIT 1;`,
-                      [String(userId || candidateId || '')]
-                    );
-                  } catch (_) {}
-                }
+                try {
+                  candProfileQuery = await pool.query(
+                    `SELECT * FROM candidate_profiles WHERE user_id = $1 OR CAST(id AS TEXT) = $1 LIMIT 1;`,
+                    [String(dbUser.user_code || dbUser.id || candidateId || '')]
+                  );
+                } catch (_) {}
                 if (candProfileQuery.rows && candProfileQuery.rows.length > 0) {
                   const dbProf = candProfileQuery.rows[0];
                   candidateId = dbProf.id;
@@ -280,20 +279,20 @@ export function createAuthMiddleware(pool) {
               }
             }
             if (!candidateId) {
-              candidateId = resolveCanonicalCandidateId(userId, email) || `usr-cand-${userId}`;
+              candidateId = resolveCanonicalCandidateId(dbUser.user_code || dbUser.id, dbEmail) || `usr-cand-${dbUser.id}`;
             }
           } else if (role === 'campaign_manager') {
-            // Authoritative campaign manager lookup
-            const userCode = dbUser?.user_code || String(userId || '');
+            const dbUserIdStr = String(dbUser.id);
+            const userCode = dbUser.user_code || '';
             const cmQuery = await pool.query(
               `SELECT cma.*, cm.id as mgr_db_id, cm.name as manager_name, cm.email as manager_email, cm.candidate_id as mgr_cand_id, cma.candidate_id as assignment_candidate_id
                FROM campaign_managers cm
                LEFT JOIN campaign_manager_assignments cma ON (cma.manager_id = cm.id AND (cma.is_active = true OR cma.is_active IS NULL))
-               WHERE CAST(cm.id AS TEXT) = $1 OR CAST(cm.id AS TEXT) = $2 OR (cm.email IS NOT NULL AND LOWER(cm.email) = $3)
+               WHERE CAST(cm.id AS TEXT) = $1 OR ($2 <> '' AND CAST(cm.id AS TEXT) = $2) OR ($3 <> '' AND cm.email IS NOT NULL AND LOWER(cm.email) = $3)
                ORDER BY cma.created_at DESC LIMIT 1;`,
-              [String(userId || ''), userCode, email || '']
-            );
-            if (cmQuery.rows.length > 0) {
+              [dbUserIdStr, userCode, dbEmail]
+            ).catch(() => ({ rows: [] }));
+            if (cmQuery.rows && cmQuery.rows.length > 0) {
               const dbCm = cmQuery.rows[0];
               candidateId = dbCm.assignment_candidate_id || dbCm.candidate_id || dbCm.mgr_cand_id || candidateId;
               campaignId = dbCm.campaign_id || campaignId;
@@ -303,13 +302,12 @@ export function createAuthMiddleware(pool) {
               operationalScope = dbCm.operational_scope || operationalScope;
               if (Array.isArray(dbCm.permissions) && dbCm.permissions.length > 0) permissions = dbCm.permissions;
             }
-            if (!candidateId && dbUser && dbUser.assigned_candidate_id) {
-              candidateId = dbUser.assigned_candidate_id;
+            if (!candidateId && (dbUser.assigned_candidate_id || dbUser.candidate_id)) {
+              candidateId = dbUser.assigned_candidate_id || dbUser.candidate_id;
             }
-            if (dbUser && dbUser.assigned_candidate_name) {
+            if (dbUser.assigned_candidate_name) {
               candidateName = dbUser.assigned_candidate_name;
             }
-            // Resolve canonical candidate campaignId if not explicitly set on assignment
             if (candidateId && !campaignId) {
               try {
                 const candCampQ = await pool.query(
@@ -323,14 +321,13 @@ export function createAuthMiddleware(pool) {
                   if (!electionType) electionType = cRow.election_type;
                   if (!candidateName) candidateName = cRow.candidate_name;
                 }
-              } catch (e) {}
+              } catch (_) {}
             }
           } else if (role === 'admin' || role === 'party_admin') {
-            // Authoritative Campaign Admin assignment lookup
-            if (dbUser && dbUser.assigned_candidate_id) {
-              candidateId = dbUser.assigned_candidate_id;
+            if (dbUser.assigned_candidate_id || dbUser.candidate_id) {
+              candidateId = dbUser.assigned_candidate_id || dbUser.candidate_id;
             }
-            if (dbUser && dbUser.assigned_candidate_name) {
+            if (dbUser.assigned_candidate_name) {
               candidateName = dbUser.assigned_candidate_name;
             }
             if (candidateId) {
@@ -346,18 +343,18 @@ export function createAuthMiddleware(pool) {
                   if (!electionType) electionType = cRow.election_type;
                   if (!candidateName) candidateName = cRow.candidate_name;
                 }
-              } catch (e) {}
+              } catch (_) {}
             }
-          } else {
-            // Authoritative lookup for Coordinator, Booth Incharge, Volunteer, Survey
-            const userCode = dbUser?.user_code || String(userId || '');
+          } else if (role !== 'super_admin' && role !== 'public') {
+            const dbUserIdStr = String(dbUser.id);
+            const userCode = dbUser.user_code || '';
             const teamQuery = await pool.query(
               `SELECT * FROM scoped_team_members 
-               WHERE member_id = $1 OR member_id = $2 OR (email IS NOT NULL AND LOWER(email) = $3)
+               WHERE member_id = $1 OR ($2 <> '' AND member_id = $2) OR ($3 <> '' AND email IS NOT NULL AND LOWER(email) = $3)
                LIMIT 1;`,
-              [String(userId || ''), userCode, email || '']
-            );
-            if (teamQuery.rows.length > 0) {
+              [dbUserIdStr, userCode, dbEmail]
+            ).catch(() => ({ rows: [] }));
+            if (teamQuery.rows && teamQuery.rows.length > 0) {
               const tm = teamQuery.rows[0];
               candidateId = tm.candidate_id || candidateId;
               candidateName = tm.candidate_name || candidateName;
@@ -373,11 +370,11 @@ export function createAuthMiddleware(pool) {
 
             const volQuery = await pool.query(
               `SELECT * FROM volunteers 
-               WHERE user_id = $1 OR user_id = $2 OR CAST(id AS TEXT) = $1 OR (email IS NOT NULL AND LOWER(email) = $3)
+               WHERE user_id = $1 OR ($2 <> '' AND user_id = $2) OR CAST(id AS TEXT) = $1 OR ($3 <> '' AND email IS NOT NULL AND LOWER(email) = $3)
                LIMIT 1;`,
-              [String(userId || ''), userCode, email || '']
-            );
-            if (volQuery.rows.length > 0) {
+              [dbUserIdStr, userCode, dbEmail]
+            ).catch(() => ({ rows: [] }));
+            if (volQuery.rows && volQuery.rows.length > 0) {
               const vr = volQuery.rows[0];
               candidateId = vr.candidate_id || candidateId;
               candidateName = vr.candidate_name || candidateName;
@@ -390,73 +387,77 @@ export function createAuthMiddleware(pool) {
               reportingManagerId = vr.reporting_manager_id || vr.manager_id || reportingManagerId;
             }
           }
-
-          // Authoritative Campaign Suspension Check
-          if (role !== 'super_admin' && candidateId) {
-            try {
-              let isCandSuspended = false;
-              const cRes = await pool.query(
-                `SELECT approval_status, profile_status FROM candidates 
-                 WHERE id = $1 OR user_id = $1 OR candidate_code = $1 
-                 LIMIT 1;`,
-                [candidateId]
-              );
-              if (cRes.rows.length > 0) {
-                const cr = cRes.rows[0];
-                if (cr.approval_status === 'suspended' || cr.profile_status === 'suspended') {
-                  isCandSuspended = true;
-                }
-              }
-
-              if (!isCandSuspended) {
-                const uRes = await pool.query(
-                  `SELECT status FROM users 
-                   WHERE (role = 'candidate' AND (user_code = $1 OR CAST(id AS TEXT) = $1 OR LOWER(email) = LOWER($1)))
-                      OR user_code = $1 
-                      OR CAST(id AS TEXT) = $1 
-                   LIMIT 1;`,
-                  [candidateId]
-                );
-                if (uRes.rows.length > 0) {
-                  const ur = uRes.rows[0];
-                  if (ur.status === 'suspended' || ur.status === 'suspended_by_candidate' || ur.status === 'banned') {
-                    isCandSuspended = true;
-                  }
-                }
-              }
-
-              if (isCandSuspended) {
-                campaignSuspended = true;
-                if (role === 'candidate') {
-                  userStatus = 'suspended';
-                } else {
-                  userStatus = userStatus === 'active' || userStatus === 'approved' ? 'suspended_by_candidate' : userStatus;
-                }
-              }
-            } catch (candCheckErr) {
-              console.warn('[Auth Middleware] Candidate suspension check warning:', candCheckErr.message);
-            }
-          }
         } catch (dbErr) {
-          console.warn('[Auth Middleware] PostgreSQL authoritative lookup note:', dbErr.message);
+          console.warn('[Auth Middleware] PostgreSQL secondary scope lookup error:', dbErr.message);
         }
       }
 
+      // Authoritative Campaign Suspension Check
+      if (role !== 'super_admin' && candidateId) {
+        try {
+          let isCandSuspended = false;
+          const cRes = await pool.query(
+            `SELECT approval_status, profile_status FROM candidates 
+             WHERE id = $1 OR user_id = $1 OR candidate_code = $1 
+             LIMIT 1;`,
+            [candidateId]
+          );
+          if (cRes.rows.length > 0) {
+            const cr = cRes.rows[0];
+            if (cr.approval_status === 'suspended' || cr.profile_status === 'suspended') {
+              isCandSuspended = true;
+            }
+          }
+
+          if (!isCandSuspended) {
+            const uRes = await pool.query(
+              `SELECT status FROM users 
+               WHERE (role = 'candidate' AND (user_code = $1 OR CAST(id AS TEXT) = $1 OR LOWER(email) = LOWER($1)))
+                  OR user_code = $1 
+                  OR CAST(id AS TEXT) = $1 
+               LIMIT 1;`,
+              [candidateId]
+            );
+            if (uRes.rows.length > 0) {
+              const ur = uRes.rows[0];
+              if (ur.status === 'suspended' || ur.status === 'suspended_by_candidate' || ur.status === 'banned') {
+                isCandSuspended = true;
+              }
+            }
+          }
+
+          if (isCandSuspended) {
+            campaignSuspended = true;
+            if (role === 'candidate') {
+              userStatus = 'suspended';
+            } else {
+              userStatus = userStatus === 'active' || userStatus === 'approved' ? 'suspended_by_candidate' : userStatus;
+            }
+          }
+        } catch (candCheckErr) {
+          console.warn('[Auth Middleware] Candidate suspension check warning:', candCheckErr.message);
+        }
+      }
+
+      const resolvedUserId = dbUser.user_code || String(dbUser.id);
+      const effectiveCandidateId = candidateId || (role === 'candidate' ? resolvedUserId : null);
+
       req.user = {
-        id: dbUser?.id || (typeof userId === 'number' ? userId : null) || (payload.dbId ? Number(payload.dbId) : null) || userId,
-        userId: userId || candidateId,
-        dbId: dbUser?.id || (typeof userId === 'number' ? userId : null) || (payload.dbId ? Number(payload.dbId) : null) || userId,
-        userCode: dbUser?.user_code || (typeof userId === 'string' && userId.startsWith('cm-') ? userId : null),
-        email: email || `${role}@campaign.in`,
-        name: dbUser?.name || candidateName || payload.name || 'Campaign User',
+        id: dbUser.id,
+        userId: resolvedUserId,
+        dbId: dbUser.id,
+        userCode: dbUser.user_code || null,
+        email: dbEmail || `${role}@campaign.in`,
+        name: dbUser.name || candidateName || 'Campaign User',
         role: role,
         designation: designation || (role === 'candidate' ? 'Candidate' : role === 'campaign_manager' ? 'Campaign Manager' : role === 'coordinator' ? 'Constituency Coordinator' : role === 'booth_incharge' ? 'Booth Captain' : 'Field Volunteer'),
         tierLevel: tierLevel,
         status: userStatus,
         campaignSuspended: Boolean(campaignSuspended),
-        candidateId: candidateId || (role === 'candidate' ? userId : null),
-        candidateName: candidateName || (role === 'candidate' ? (dbUser?.name || payload.name) : ''),
-        campaignId: campaignId || (candidateId ? `camp-${candidateId}` : null),
+        candidateId: effectiveCandidateId,
+        assignedCandidateId: dbUser.assigned_candidate_id || effectiveCandidateId || null,
+        candidateName: candidateName || (role === 'candidate' ? (dbUser.name || '') : ''),
+        campaignId: campaignId || (effectiveCandidateId ? `camp-${effectiveCandidateId}` : null),
         electionType: electionType || 'Lok Sabha (Parliamentary)',
         constituencyId: constituencyId || null,
         constituencyName: constituencyName || null,
@@ -470,12 +471,14 @@ export function createAuthMiddleware(pool) {
         assignedBoothId: assignedBoothId,
         reportingManagerId: reportingManagerId,
         operationalScope: operationalScope,
-        permissions: permissions
+        permissions: permissions,
+        tokenVersion: dbTokenVersion
       };
 
     } catch (err) {
       console.error('[Auth Middleware] Error authenticating request:', err);
       req.user = null;
+      req.authError = 'AUTH_DB_UNAVAILABLE';
     }
 
     next();
@@ -488,11 +491,20 @@ export function createAuthMiddleware(pool) {
 export function requireAuth(req, res, next) {
   if (!req.user || req.user.role === 'public') {
     const code = req.authError || 'AUTH_REQUIRED';
+    const msgMap = {
+      AUTH_INVALID: 'Unauthorized: Invalid or expired JWT token',
+      AUTH_REVOKED: 'Unauthorized: Session token has been revoked',
+      AUTH_TOKEN_VERSION_REQUIRED: 'Unauthorized: JWT tokenVersion claim is required',
+      AUTH_USER_NOT_FOUND: 'Unauthorized: Authenticated account not found in PostgreSQL',
+      AUTH_DB_UNAVAILABLE: 'Unauthorized: PostgreSQL verification unavailable',
+      CHALLENGE_TOKEN_NOT_AUTHORIZED: 'Unauthorized: OTP challenge tokens cannot access protected resources',
+      AUTH_REQUIRED: 'Unauthorized: Authentication required to access this resource'
+    };
     return res.status(401).json({
       success: false,
       committed: false,
       verified: false,
-      error: code === 'AUTH_INVALID' ? 'Unauthorized: Invalid or expired JWT token' : 'Unauthorized: Authentication required to access this resource',
+      error: msgMap[code] || msgMap.AUTH_REQUIRED,
       code: code
     });
   }
@@ -851,31 +863,29 @@ export function resolveCanonicalCandidateId(rawId, email = null) {
 export function isOwnCandidate(user, targetCandidateId) {
   if (!user) return false;
   if (isSuperAdmin(user)) return true;
-  if (!targetCandidateId) return true; // generic request without target ID
+  if (targetCandidateId === null || targetCandidateId === undefined) return false;
+  const target = String(targetCandidateId).trim().toLowerCase();
+  if (!target) return false;
 
-  const target = targetCandidateId.toString().trim().toLowerCase();
+  const isCandRole = String(user.role || '').toLowerCase().trim() === 'candidate';
+  const rawUserCand = user.candidateId || user.assignedCandidateId || (isCandRole ? (user.userCode || user.userId || user.dbId || user.id) : '');
   const canonicalTarget = resolveCanonicalCandidateId(target);
-  const canonicalUser = resolveCanonicalCandidateId(user.candidateId || user.assignedCandidateId || user.userId || user.dbId || user.id || '');
+  const canonicalUser = rawUserCand ? resolveCanonicalCandidateId(rawUserCand) : null;
 
   if (canonicalTarget && canonicalUser && canonicalTarget === canonicalUser) {
     return true;
   }
 
-  // Check user identifiers with raw and core normalization
-  const userIds = [
-    user.candidateId,
-    user.assignedCandidateId,
-    user.userId,
-    user.dbId,
-    user.id
-  ].filter(Boolean).map(id => id.toString().trim().toLowerCase());
+  // Check user identifiers with exact and canonical normalization (only include userId/dbId for candidate role)
+  const userIds = (isCandRole
+    ? [user.candidateId, user.assignedCandidateId, user.userCode, user.userId, user.dbId, user.id]
+    : [user.candidateId, user.assignedCandidateId]
+  ).filter(Boolean).map(id => String(id).trim().toLowerCase());
 
   for (const uid of userIds) {
     if (uid === target) return true;
-    if (resolveCanonicalCandidateId(uid) === canonicalTarget) return true;
-    const cleanUid = uid.replace(/^(cand_|usr_cand_|usr-cand-|cand-)/, '');
-    const cleanTarget = target.replace(/^(cand_|usr_cand_|usr-cand-|cand-)/, '');
-    if (cleanUid.length > 5 && cleanUid === cleanTarget) return true;
+    const cu = resolveCanonicalCandidateId(uid);
+    if (cu && canonicalTarget && cu === canonicalTarget) return true;
   }
 
   return false;
@@ -887,14 +897,14 @@ export function isOwnCandidate(user, targetCandidateId) {
 export function isOwnConstituency(user, targetConstituency) {
   if (!user) return false;
   if (isSuperAdmin(user)) return true;
-  if (!targetConstituency) return true; // not filtering by constituency
+  const target = targetConstituency ? targetConstituency.toString().trim().toLowerCase() : '';
+  if (!target) return true; // not filtering by constituency
 
-  const target = targetConstituency.toString().trim().toLowerCase();
-  const userConstName = (user.constituencyName || user.constituency || '').toString().toLowerCase();
-  const userConstId = (user.constituencyId || '').toString().toLowerCase();
+  const userConstName = (user.constituencyName || user.constituency || '').toString().trim().toLowerCase();
+  const userConstId = (user.constituencyId || '').toString().trim().toLowerCase();
 
-  // Exact match or mutual substring inclusion
-  if (userConstName === target || userConstId === target) return true;
+  // Exact match (only when non-empty)
+  if ((userConstName && userConstName === target) || (userConstId && userConstId === target)) return true;
 
   if (target.length > 2 && userConstName.length > 2) {
     if (userConstName.includes(target) || target.includes(userConstName)) return true;
@@ -932,6 +942,410 @@ export function isOwnCampaign(user, targetCampaignId) {
   if (userCamp === target || `camp-${userCandId}` === target || userCandId === target) return true;
 
   return false;
+}
+
+/**
+ * DB-backed Campaign Resolution & Ownership Verification
+ * Resolves a submitted campaign reference (numeric id, campaign_code, or candidate-derived alias)
+ * against authoritative PostgreSQL `campaigns` records and verifies candidate ownership.
+ *
+ * Security invariants:
+ * - Never grants access solely from string matching (`camp-${userCode}`) unless a real `campaigns`
+ *   row exists for that candidate in PostgreSQL and is unambiguously owned by the caller.
+ * - Cross-candidate, nonexistent, unprovisioned-alias, or ambiguous references fail closed (403).
+ * - Omitted `campaignId` resolves the candidate's verified campaign from DB or fails with 409 CAMPAIGN_MISSING
+ *   (never inventing `camp-${candId}`).
+ */
+export async function resolveAndVerifyCandidateCampaign(
+  db,
+  user,
+  submittedCampaignId,
+  targetCandidateId = null,
+  options = {}
+) {
+  const { activeAssignment = null, requireCampaign = true } = options || {};
+  const cleanSubmitted =
+    submittedCampaignId !== undefined &&
+    submittedCampaignId !== null &&
+    String(submittedCampaignId).trim() !== '' &&
+    String(submittedCampaignId).trim() !== 'undefined' &&
+    String(submittedCampaignId).trim() !== 'null'
+      ? String(submittedCampaignId).trim()
+      : null;
+
+  if (!user) {
+    return {
+      authorized: false,
+      status: 401,
+      code: 'AUTH_REQUIRED',
+      error: 'Authentication is required.'
+    };
+  }
+
+  const queryFn = db && typeof db.query === 'function' ? db.query.bind(db) : null;
+
+  const dedupeCampaignRows = (rows = []) => {
+    const map = new Map();
+    for (const r of rows) {
+      if (r && r.id !== undefined && r.id !== null) {
+        const key = String(r.id).trim();
+        if (key && !map.has(key)) map.set(key, r);
+      }
+    }
+    return Array.from(map.values());
+  };
+
+  if (isSuperAdmin(user)) {
+    if (queryFn && cleanSubmitted) {
+      const directRes = await queryFn(
+        `SELECT id, campaign_code, candidate_id, title, status, campaign_status
+         FROM campaigns
+         WHERE CAST(id AS TEXT) = $1
+            OR LOWER(COALESCE(campaign_code, '')) = LOWER($1)
+         ORDER BY id ASC;`,
+        [cleanSubmitted]
+      ).catch(() => ({ rows: [] }));
+      const uniqueDirect = dedupeCampaignRows(directRes.rows || []);
+      if (uniqueDirect.length === 1) {
+        return {
+          authorized: true,
+          canonicalCampaignId: String(uniqueDirect[0].id),
+          campaign: uniqueDirect[0],
+          resolutionSource: 'superadmin_direct_db_campaign'
+        };
+      }
+    }
+    return {
+      authorized: true,
+      canonicalCampaignId: cleanSubmitted || null,
+      campaign: null,
+      resolutionSource: 'superadmin_passthrough'
+    };
+  }
+
+  const role = String(user.role || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+
+  const rawCallerSeeds = [];
+  if (targetCandidateId) rawCallerSeeds.push(targetCandidateId);
+  if (activeAssignment?.candidate_id) rawCallerSeeds.push(activeAssignment.candidate_id);
+  if (role === 'candidate') {
+    if (user.candidateId) rawCallerSeeds.push(user.candidateId);
+    if (user.userCode) rawCallerSeeds.push(user.userCode);
+    if (user.id) rawCallerSeeds.push(user.id);
+    if (user.dbId !== undefined && user.dbId !== null) rawCallerSeeds.push(user.dbId);
+  } else if (role === 'admin' || role === 'party_admin' || role === 'party_campaign_admin' || role === 'campaign_admin') {
+    if (user.assignedCandidateId) rawCallerSeeds.push(user.assignedCandidateId);
+    if (user.candidateId) rawCallerSeeds.push(user.candidateId);
+  } else if (role === 'campaign_manager') {
+    if (user.assignedCandidateId) rawCallerSeeds.push(user.assignedCandidateId);
+    if (user.candidateId) rawCallerSeeds.push(user.candidateId);
+  }
+
+  const ownedIdentifiers = new Set();
+  const addId = (val) => {
+    if (val === undefined || val === null) return;
+    const s = String(val).trim();
+    if (!s || s === 'undefined' || s === 'null') return;
+    ownedIdentifiers.add(s);
+    const canon = resolveCanonicalCandidateId(s);
+    if (canon) ownedIdentifiers.add(String(canon).trim());
+  };
+
+  for (const seed of rawCallerSeeds) {
+    addId(seed);
+  }
+
+  if (queryFn) {
+    for (const seed of Array.from(new Set(rawCallerSeeds.map(s => String(s || '').trim()).filter(Boolean)))) {
+      try {
+        const resolved = await resolveCanonicalCandidate(db, seed);
+        if (resolved) {
+          addId(resolved.candidateId);
+          for (const aid of (resolved.allIdentifiers || [])) {
+            addId(aid);
+          }
+        }
+      } catch (err) {
+        if (err && (err.code === 'AMBIGUOUS_CANDIDATE_MATCH' || err.statusCode === 409)) {
+          return {
+            authorized: false,
+            status: 403,
+            code: 'FORBIDDEN_CAMPAIGN_ACCESS',
+            error: 'Forbidden: Ambiguous candidate identity prevents campaign authorization.'
+          };
+        }
+      }
+    }
+  }
+
+  const ownedLower = new Set(Array.from(ownedIdentifiers).map(s => s.toLowerCase()));
+
+  const isOwnedCandidateValue = (candVal) => {
+    if (candVal === undefined || candVal === null) return false;
+    const raw = String(candVal).trim();
+    if (!raw) return false;
+    const lower = raw.toLowerCase();
+    if (ownedLower.has(lower)) return true;
+    const canon = resolveCanonicalCandidateId(raw);
+    if (canon && ownedLower.has(String(canon).toLowerCase())) return true;
+    if (role !== 'campaign_manager' && isOwnCandidate(user, raw)) return true;
+    return false;
+  };
+
+  const assignmentMatchesCampaignRow = (campRow) => {
+    if (!activeAssignment || !activeAssignment.campaign_id) return true;
+    const asgCamp = String(activeAssignment.campaign_id).trim().toLowerCase();
+    if (!asgCamp || asgCamp === 'undefined' || asgCamp === 'null') return true;
+    const rowId = String(campRow.id).trim().toLowerCase();
+    const rowCode = String(campRow.campaign_code || '').trim().toLowerCase();
+    const rowCand = String(campRow.candidate_id || '').trim().toLowerCase();
+    if (asgCamp === rowId || (rowCode && asgCamp === rowCode)) return true;
+    if (rowCand && (asgCamp === `camp-${rowCand}` || asgCamp === `cmp-${rowCand}`)) return true;
+    return false;
+  };
+
+  const findVerifiedCampaignsForOwnedCandidate = async (extraIds = []) => {
+    if (!queryFn) return [];
+    const lookupIds = Array.from(new Set([
+      ...Array.from(ownedIdentifiers),
+      ...extraIds.map(x => String(x || '').trim()).filter(Boolean)
+    ]));
+    if (lookupIds.length === 0) return [];
+
+    const arrRes = await queryFn(
+      `SELECT id, campaign_code, candidate_id, title, status, campaign_status
+       FROM campaigns
+       WHERE candidate_id = ANY($1::text[])
+       ORDER BY id ASC;`,
+      [lookupIds]
+    ).catch(() => ({ rows: [] }));
+    let found = dedupeCampaignRows(arrRes.rows || []);
+
+    if (found.length === 0) {
+      for (const cid of lookupIds) {
+        const scRes = await queryFn(
+          `SELECT id, campaign_code, candidate_id, title, status, campaign_status
+           FROM campaigns
+           WHERE candidate_id = $1
+           ORDER BY id ASC;`,
+          [cid]
+        ).catch(() => ({ rows: [] }));
+        if (scRes.rows && scRes.rows.length > 0) {
+          found = dedupeCampaignRows([...found, ...scRes.rows]);
+          break;
+        }
+      }
+    }
+
+    if (found.length === 0) {
+      for (const cid of lookupIds) {
+        const candRes = await queryFn(
+          `SELECT id, campaign_id
+           FROM candidates
+           WHERE id = $1 OR user_id::text = $1 OR candidate_code = $1
+           LIMIT 1;`,
+          [cid]
+        ).catch(() => ({ rows: [] }));
+        const candCampRef = candRes.rows?.[0]?.campaign_id
+          ? String(candRes.rows[0].campaign_id).trim()
+          : '';
+        if (candCampRef) {
+          const campByRef = await queryFn(
+            `SELECT id, campaign_code, candidate_id, title, status, campaign_status
+             FROM campaigns
+             WHERE CAST(id AS TEXT) = $1
+                OR LOWER(COALESCE(campaign_code, '')) = LOWER($1)
+             ORDER BY id ASC;`,
+            [candCampRef]
+          ).catch(() => ({ rows: [] }));
+          if (campByRef.rows && campByRef.rows.length > 0) {
+            found = dedupeCampaignRows([...found, ...campByRef.rows]);
+            break;
+          }
+        }
+      }
+    }
+
+    return found.filter(r => isOwnedCandidateValue(r.candidate_id));
+  };
+
+  if (cleanSubmitted) {
+    if (!queryFn) {
+      return {
+        authorized: false,
+        status: 403,
+        code: 'FORBIDDEN_CAMPAIGN_ACCESS',
+        error: 'Forbidden: Database unavailable to verify campaign ownership.'
+      };
+    }
+
+    const directRes = await queryFn(
+      `SELECT id, campaign_code, candidate_id, title, status, campaign_status
+       FROM campaigns
+       WHERE CAST(id AS TEXT) = $1
+          OR LOWER(COALESCE(campaign_code, '')) = LOWER($1)
+       ORDER BY id ASC;`,
+      [cleanSubmitted]
+    ).catch(() => ({ rows: [] }));
+
+    const uniqueDirect = dedupeCampaignRows(directRes.rows || []);
+    if (uniqueDirect.length > 1) {
+      return {
+        authorized: false,
+        status: 403,
+        code: 'FORBIDDEN_CAMPAIGN_ACCESS',
+        error: `Forbidden: Ambiguous campaign identifier (${cleanSubmitted}).`
+      };
+    }
+
+    if (uniqueDirect.length === 1) {
+      const campRow = uniqueDirect[0];
+      if (!isOwnedCandidateValue(campRow.candidate_id) || !assignmentMatchesCampaignRow(campRow)) {
+        return {
+          authorized: false,
+          status: 403,
+          code: 'FORBIDDEN_CAMPAIGN_ACCESS',
+          error: `Forbidden: Access denied to other campaign (${cleanSubmitted}). Multi-tenant isolation enforced.`
+        };
+      }
+      return {
+        authorized: true,
+        canonicalCampaignId: String(campRow.id),
+        campaign: campRow,
+        resolutionSource: 'direct_db_campaign'
+      };
+    }
+
+    const aliasMatch = cleanSubmitted.match(/^(?:camp|cmp)-(.+)$/i);
+    if (aliasMatch && aliasMatch[1]) {
+      const aliasTarget = aliasMatch[1].trim();
+      let aliasCand = null;
+      try {
+        aliasCand = await resolveCanonicalCandidate(db, aliasTarget);
+      } catch (_) {
+        aliasCand = null;
+      }
+
+      const aliasOwned = Boolean(
+        isOwnedCandidateValue(aliasTarget) ||
+        (aliasCand && (
+          isOwnedCandidateValue(aliasCand.candidateId) ||
+          (aliasCand.allIdentifiers || []).some(id => isOwnedCandidateValue(id))
+        ))
+      );
+
+      if (!aliasOwned) {
+        return {
+          authorized: false,
+          status: 403,
+          code: 'FORBIDDEN_CAMPAIGN_ACCESS',
+          error: `Forbidden: Access denied to campaign (${cleanSubmitted}). Multi-tenant isolation enforced.`
+        };
+      }
+
+      const aliasExtraIds = aliasCand?.allIdentifiers || [aliasTarget];
+      const verifiedCamps = await findVerifiedCampaignsForOwnedCandidate(aliasExtraIds);
+
+      if (verifiedCamps.length === 1) {
+        const campRow = verifiedCamps[0];
+        if (!assignmentMatchesCampaignRow(campRow)) {
+          return {
+            authorized: false,
+            status: 403,
+            code: 'FORBIDDEN_CAMPAIGN_ACCESS',
+            error: `Forbidden: Campaign (${cleanSubmitted}) does not match active assignment campaign.`
+          };
+        }
+        return {
+          authorized: true,
+          canonicalCampaignId: String(campRow.id),
+          campaign: campRow,
+          resolutionSource: 'candidate_alias_verified_db_campaign'
+        };
+      }
+
+      return {
+        authorized: false,
+        status: 403,
+        code: 'FORBIDDEN_CAMPAIGN_ACCESS',
+        error: verifiedCamps.length > 1
+          ? `Forbidden: Ambiguous campaign alias (${cleanSubmitted}); specify an explicit campaign ID.`
+          : `Forbidden: Campaign (${cleanSubmitted}) has no verified campaign record in PostgreSQL.`
+      };
+    }
+
+    return {
+      authorized: false,
+      status: 403,
+      code: 'FORBIDDEN_CAMPAIGN_ACCESS',
+      error: `Forbidden: Access denied to unverified campaign (${cleanSubmitted}). Multi-tenant isolation enforced.`
+    };
+  }
+
+  const verifiedCamps = await findVerifiedCampaignsForOwnedCandidate();
+  if (verifiedCamps.length === 1) {
+    const campRow = verifiedCamps[0];
+    if (!assignmentMatchesCampaignRow(campRow)) {
+      return {
+        authorized: false,
+        status: 403,
+        code: 'FORBIDDEN_CAMPAIGN_ACCESS',
+        error: 'Forbidden: Active assignment campaign does not match verified campaign.'
+      };
+    }
+    return {
+      authorized: true,
+      canonicalCampaignId: String(campRow.id),
+      campaign: campRow,
+      resolutionSource: 'candidate_db_campaign'
+    };
+  }
+
+  if (verifiedCamps.length > 1) {
+    if (activeAssignment?.campaign_id) {
+      const matched = verifiedCamps.filter(c => assignmentMatchesCampaignRow(c));
+      if (matched.length === 1) {
+        return {
+          authorized: true,
+          canonicalCampaignId: String(matched[0].id),
+          campaign: matched[0],
+          resolutionSource: 'assignment_disambiguated_db_campaign'
+        };
+      }
+    }
+    if (!requireCampaign) {
+      return { authorized: true, canonicalCampaignId: null, campaign: null, resolutionSource: 'omitted_read' };
+    }
+    return {
+      authorized: false,
+      status: 403,
+      code: 'FORBIDDEN_CAMPAIGN_ACCESS',
+      error: 'Forbidden: Multiple campaigns exist for this candidate; specify an explicit verified campaignId.'
+    };
+  }
+
+  if (!requireCampaign) {
+    return { authorized: true, canonicalCampaignId: null, campaign: null, resolutionSource: 'omitted_read' };
+  }
+
+  if (queryFn && activeAssignment?.campaign_id) {
+    const anyCampRes = await queryFn('SELECT id FROM campaigns LIMIT 1;', []).catch(() => ({ rows: [] }));
+    if (!anyCampRes.rows || anyCampRes.rows.length === 0) {
+      return {
+        authorized: true,
+        canonicalCampaignId: String(activeAssignment.campaign_id).trim(),
+        campaign: null,
+        resolutionSource: 'assignment_fallback_unpopulated_campaigns'
+      };
+    }
+  }
+
+  return {
+    authorized: false,
+    status: 409,
+    code: 'CAMPAIGN_MISSING',
+    error: 'No campaign exists for this candidate. Administrative provisioning is required.'
+  };
 }
 
 /**
@@ -1471,7 +1885,11 @@ export async function resolveTrustedPrincipal(pool, req) {
       const cmRes = await activePool.query(
         `SELECT cma.candidate_id AS assignment_cand_id, cma.campaign_id, cma.constituency_name, cma.constituency_id, cm.candidate_id AS mgr_cand_id
          FROM campaign_managers cm
-         LEFT JOIN campaign_manager_assignments cma ON (cma.manager_id = cm.id AND (cma.is_active = true OR cma.is_active IS NULL))
+         LEFT JOIN campaign_manager_assignments cma ON (
+           cma.manager_id = cm.id
+           AND cma.is_active = true
+           AND LOWER(COALESCE(cma.status, '')) IN ('active', 'approved')
+         )
          WHERE CAST(cm.id AS TEXT) = $1 OR CAST(cm.id AS TEXT) = $2 OR LOWER(TRIM(COALESCE(cm.email, ''))) = $3
          ORDER BY cma.created_at DESC LIMIT 1;`,
         [String(dbUser.id), String(dbUser.user_code || ''), String(dbUser.email || '').trim().toLowerCase()]

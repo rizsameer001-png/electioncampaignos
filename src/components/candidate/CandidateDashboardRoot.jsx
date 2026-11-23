@@ -77,8 +77,10 @@ import {
   Bell,
   RefreshCw,
   Layers,
-  Lock
+  Lock,
+  AlertTriangle
 } from 'lucide-react';
+import { normalizeTaskStatus, isTaskOverdue } from '../../utils/canonicalTaskStatus.js';
 
 export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearRequestedTab }) => {
   const { currentUser, updateUserProfile } = useAuth();
@@ -117,7 +119,8 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
   const [constituency, setConstituency] = useState(getConstituencyDetails(authorizedCandidateId, candidate));
   const [managers, setManagers] = useState(getAssignedCampaignManagers(authorizedCandidateId));
   const [personalTasks, setPersonalTasks] = useState(getCandidatePersonalTasks(authorizedCandidateId));
-  const [cmTasks, setCmTasks] = useState(getCandidateCMTasks(authorizedCandidateId));
+  const [cmTasks, setCmTasks] = useState([]);
+  const [tasksLoadError, setTasksLoadError] = useState(null);
   const [changeRequests, setChangeRequests] = useState([]);
   const [publicIssues, setPublicIssues] = useState(getPublicIssues(authorizedCandidateId));
   const [alerts, setAlerts] = useState(getCandidateAlerts(authorizedCandidateId));
@@ -158,6 +161,8 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
 
       activeCand = {
         ...activeCand,
+        candidateId: activeCand?.candidateId || activeCandScope.candidate_id || currentUser?.candidateId || null,
+        campaignId: activeCand?.campaignId || activeCandScope.campaign_id || currentUser?.campaignId || null,
         electionType: activeCandScope.election_type_id || activeCandScope.election_type,
         electionTypeName: activeCandScope.election_type_name || activeCandScope.election_type,
         constituencyType: resolvedConstituencyType,
@@ -280,17 +285,27 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
 
 
     // Fetch live managers and tasks asynchronously from PostgreSQL API
+    setTasksLoadError(null);
     try {
-      const [liveManagers, liveCmTasks] = await Promise.all([
-        fetchAssignedCampaignManagersFromAPI(candId),
-        fetchCandidateCMTasksFromAPI(candId)
-      ]);
+      const liveManagers = await fetchAssignedCampaignManagersFromAPI(candId);
       setManagers(Array.isArray(liveManagers) ? liveManagers : []);
-      setCmTasks(Array.isArray(liveCmTasks) ? liveCmTasks : []);
     } catch (err) {
-      console.warn('Error syncing PostgreSQL managers/tasks:', err);
+      console.warn('Error syncing PostgreSQL managers:', err);
       setManagers([]);
+    }
+
+    try {
+      const liveCmTasks = await fetchCandidateCMTasksFromAPI(candId);
+      const normalized = (Array.isArray(liveCmTasks) ? liveCmTasks : []).map((t) => ({
+        ...t,
+        status: normalizeTaskStatus(t.status) || t.status,
+        isOverdue: Boolean(t.isOverdue) || isTaskOverdue(t)
+      }));
+      setCmTasks(normalized);
+    } catch (err) {
+      console.warn('Error syncing PostgreSQL delegated tasks:', err);
       setCmTasks([]);
+      setTasksLoadError(err?.message || 'Failed to load delegated tasks from PostgreSQL.');
     }
 
     // Fetch real-time live metrics from PostgreSQL database tables
@@ -582,23 +597,27 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
   };
 
   const handleCreateCMTask = async (taskData) => {
-    await createCandidateTaskForCM(candidate.id, taskData);
-    refreshAllData(candidate.id);
+    const resolvedCampaignId = taskData?.campaignId || candidate?.campaignId || currentUser?.campaignId || undefined;
+    await createCandidateTaskForCM(candidate.id, {
+      ...taskData,
+      ...(resolvedCampaignId ? { campaignId: resolvedCampaignId } : {})
+    });
+    await refreshAllData(candidate.id);
   };
 
-  const handleReviewCMTask = async (taskId, action, feedback) => {
-    await reviewCMTaskByCandidate(taskId, action, feedback);
-    refreshAllData(candidate.id);
+  const handleReviewCMTask = async (taskId, action, feedback, options = {}) => {
+    await reviewCMTaskByCandidate(taskId, action, feedback, candidate.id, options);
+    await refreshAllData(candidate.id);
   };
 
   const handleUpdateCMTask = async (taskId, updateData) => {
-    await updateCandidateCMTask(taskId, updateData);
-    refreshAllData(candidate.id);
+    await updateCandidateCMTask(taskId, updateData, candidate.id);
+    await refreshAllData(candidate.id);
   };
 
   const handleDeleteCMTask = async (taskId) => {
-    await deleteCandidateCMTask(taskId);
-    refreshAllData(candidate.id);
+    await deleteCandidateCMTask(taskId, candidate.id);
+    await refreshAllData(candidate.id);
   };
 
   const handleUpdateIssueStatus = (issueId, status) => {
@@ -621,48 +640,53 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
     setIsCreateTaskModalOpen(true);
   };
 
-  const pendingReviewsCount = cmTasks.filter((t) => t.status === 'Submitted for Review').length;
+  const pendingReviewsCount = cmTasks.filter((t) => normalizeTaskStatus(t.status) === 'Submitted for Review').length;
   const unreadAlertsCount = alerts.filter((a) => a.unread).length;
 
+  const completedCount = cmTasks.filter((t) => ['Completed', 'Approved'].includes(normalizeTaskStatus(t.status))).length;
+  const pendingOrOverdueCount = cmTasks.filter((t) =>
+    ['Pending', 'Assigned'].includes(normalizeTaskStatus(t.status)) || Boolean(t.isOverdue) || isTaskOverdue(t)
+  ).length;
+
   const strategyData = cmTasks.length === 0 ? { strongAreas: [], weakAreas: [] } : {
-    strongAreas: cmTasks.filter(t => t.status === 'Completed').length > 0 ? [
+    strongAreas: completedCount > 0 ? [
       {
         id: 'str-pg-1',
         title: 'PostgreSQL Verified Task Execution',
         badge: 'Verified Execution',
-        metric: `${cmTasks.filter(t => t.status === 'Completed').length} Completed`,
+        metric: `${completedCount} Completed`,
         description: 'Completed ground actions and proof of work successfully recorded in PostgreSQL.'
       }
     ] : [],
-    weakAreas: cmTasks.filter(t => t.status === 'Pending' || t.status === 'Overdue').length > 0 ? [
+    weakAreas: pendingOrOverdueCount > 0 ? [
       {
         id: 'weak-pg-1',
         title: 'Pending & Overdue Campaign Actions',
         severity: 'High',
         location: constituency?.name || 'Constituency',
-        description: `${cmTasks.filter(t => t.status === 'Pending' || t.status === 'Overdue').length} tasks require immediate volunteer deployment and follow-up.`,
+        description: `${pendingOrOverdueCount} tasks require immediate volunteer deployment and follow-up.`,
         recommendedAction: 'Deploy field campaign units to complete pending operational tasks.'
       }
     ] : []
   };
 
   const todayActivities = cmTasks
-    .filter(t => t.status === 'Pending' || t.status === 'In Progress')
+    .filter((t) => ['Pending', 'Assigned', 'In Progress', 'Correction Required'].includes(normalizeTaskStatus(t.status)))
     .map(t => ({
       id: t.id,
-      time: t.dueTime || '10:00 AM',
-      status: t.status === 'In Progress' ? 'in_progress' : 'pending',
+      time: t.dueTime || 'Scheduled',
+      status: normalizeTaskStatus(t.status) === 'In Progress' ? 'in_progress' : 'pending',
       type: t.actionType || 'Ground Action',
       title: t.title,
       location: t.ward || constituency?.name || 'Constituency Ward',
       attendance: `${t.completedMetric || 0} / ${t.targetMetric || 100}`,
-      volunteersInvolved: 5,
+      volunteersInvolved: t.volunteersInvolved ?? 0,
       outcome: t.volunteerNotes || t.description || 'Dispatched via PostgreSQL REST API.',
       photos: t.proofPhotos || []
     }));
 
   const completedLog = cmTasks
-    .filter(t => t.status === 'Completed')
+    .filter((t) => ['Completed', 'Approved'].includes(normalizeTaskStatus(t.status)))
     .map(t => ({
       id: t.id,
       date: t.updatedAt ? new Date(t.updatedAt).toLocaleDateString() : 'Today',
@@ -763,7 +787,10 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
       </div>
 
       {/* User-scoped active election countdown */}
-      <UserElectionCountdown />
+      <UserElectionCountdown
+        campaignId={candidate?.campaignId || activeCandidacyId || null}
+        candidateId={candidate?.id || authorizedCandidateId || null}
+      />
 
 
       {/* Primary Sub-Navigation Bar */}
@@ -875,6 +902,8 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
           managers={managers}
           personalTasks={personalTasks}
           cmTasks={cmTasks}
+          tasksLoadError={tasksLoadError}
+          onRetryTasks={() => refreshAllData(authorizedCandidateId, activeCandidacyId)}
           onCreatePersonalTask={handleCreatePersonalTask}
           onTogglePersonalTask={handleTogglePersonalTask}
           onCreateCMTask={handleCreateCMTask}

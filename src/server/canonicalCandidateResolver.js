@@ -55,20 +55,27 @@ export async function resolveCanonicalCandidate(db, rawIdentifier) {
 
     if (uRes.rows && uRes.rows.length > 0) {
       const u = uRes.rows[0];
-      const linkTarget = u.user_code || u.assigned_candidate_id || String(u.id);
+      const linkTargets = Array.from(new Set([
+        u.assigned_candidate_id,
+        u.user_code,
+        u.id !== null && u.id !== undefined ? String(u.id) : null
+      ].filter(Boolean).map(String)));
 
-      // Re-check candidates table using linked identifiers
-      const cLinkRes = await queryFn(
-        `SELECT id, user_id, candidate_code, candidate_name, constituency_name, campaign_id, approval_status, profile_status 
-         FROM candidates 
-         WHERE id = $1 OR user_id = $1 OR candidate_code = $1 
-         LIMIT 1;`,
-        [linkTarget]
-      );
+      for (const lt of linkTargets) {
+        const cLinkRes = await queryFn(
+          `SELECT id, user_id, candidate_code, candidate_name, constituency_name, campaign_id, approval_status, profile_status 
+           FROM candidates 
+           WHERE id = $1 OR user_id = $1 OR candidate_code = $1 
+           LIMIT 1;`,
+          [lt]
+        );
+        if (cLinkRes.rows && cLinkRes.rows.length > 0) {
+          candRow = cLinkRes.rows[0];
+          break;
+        }
+      }
 
-      if (cLinkRes.rows && cLinkRes.rows.length > 0) {
-        candRow = cLinkRes.rows[0];
-      } else {
+      if (!candRow) {
         // Construct canonical record from user profile
         const idList = Array.from(new Set([u.user_code, String(u.id), u.assigned_candidate_id].filter(Boolean)));
         return {
@@ -87,9 +94,20 @@ export async function resolveCanonicalCandidate(db, rawIdentifier) {
 
   if (!candRow) return null;
 
+  const extraUserIds = [];
+  if (candRow.user_id) {
+    try {
+      const uBack = await queryFn(
+        `SELECT user_code FROM users WHERE CAST(id AS TEXT) = $1 OR user_code = $1 LIMIT 1;`,
+        [String(candRow.user_id)]
+      );
+      if (uBack?.rows?.[0]?.user_code) extraUserIds.push(String(uBack.rows[0].user_code));
+    } catch (_) {}
+  }
+
   // Collect verified database identifiers
   const identifiers = Array.from(
-    new Set([candRow.id, candRow.user_id, candRow.candidate_code].filter(Boolean).map(String))
+    new Set([candRow.id, candRow.user_id, candRow.candidate_code, ...extraUserIds].filter(Boolean).map(String))
   );
 
   return {

@@ -1,6 +1,3 @@
-import { VolunteerContributionShareCard } from './VolunteerContributionShareCard.jsx';
-// src/components/volunteers/VolunteerDashboardRoot.jsx
-
 import React, { useState, useEffect } from 'react';
 import {
   LayoutDashboard,
@@ -18,6 +15,7 @@ import {
   Loader2
 } from 'lucide-react';
 import {
+  fetchVolunteerDashboardData,
   getVolunteerProfile,
   updateVolunteerProfile,
   getVolunteerTasks,
@@ -51,9 +49,10 @@ import { VolunteerReportIssueModal } from './VolunteerReportIssueModal.jsx';
 import { VolunteerTaskModal } from './VolunteerTaskModal.jsx';
 import { VolunteerStartSurveyModal } from './VolunteerStartSurveyModal.jsx';
 import { VolunteerCandidateInfoModal } from './VolunteerCandidateInfoModal.jsx';
+import { VolunteerContributionShareCard } from './VolunteerContributionShareCard.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { getVolunteerDashboardDataApi } from '../../services/api.js';
 import UserElectionCountdown from '../roadmap/UserElectionCountdown.jsx';
+import { normalizeTaskStatus } from '../../utils/canonicalTaskStatus.js';
 
 export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
   const { currentUser } = useAuth();
@@ -77,6 +76,8 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
   // Live authoritative data states from backend API
   const [profile, setProfile] = useState(null);
   const [tasks, setTasks] = useState([]);
+  const [taskView, setTaskView] = useState('my'); // 'my' | 'all'
+  const [taskActionError, setTaskActionError] = useState(null);
   const [booth, setBooth] = useState(null);
   const [surveys, setSurveys] = useState([]);
   const [activities, setActivities] = useState([]);
@@ -87,20 +88,34 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
   const [loadError, setLoadError] = useState(null);
 
   // Fetch Authoritative Volunteer Dashboard Data from PostgreSQL
-  const loadDashboardData = async () => {
+  const loadDashboardData = async (viewOverride) => {
+    const effectiveView = viewOverride || taskView;
     try {
       setProfileLoading(true);
       setLoadError(null);
-      const data = await getVolunteerDashboardDataApi();
+      const data = await fetchVolunteerDashboardData();
       if (data && data.profile) {
         setProfile(data.profile);
-        setTasks(data.tasks || []);
         setBooth(data.booth || null);
         setSurveys(data.surveys || []);
         setActivities(data.activities || []);
         setReports(data.reports || []);
         setEvents(data.events || []);
         setNotifications(data.notifications || []);
+
+        if (effectiveView === 'all') {
+          try {
+            const allTasksRes = await getVolunteerTasks(undefined, 'all');
+            const resolvedAll = Array.isArray(allTasksRes)
+              ? allTasksRes
+              : (Array.isArray(allTasksRes?.tasks) ? allTasksRes.tasks : (data.tasks || []));
+            setTasks(resolvedAll);
+          } catch (_) {
+            setTasks(data.tasks || []);
+          }
+        } else {
+          setTasks(data.tasks || []);
+        }
       } else {
         setProfile(null);
         setLoadError('No volunteer profile assignment found for this account.');
@@ -124,18 +139,59 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
   const [activeSurveyModal, setActiveSurveyModal] = useState(null);
   const [activeCandidateModal, setActiveCandidateModal] = useState(null);
 
+  const handleTaskViewChange = async (nextView) => {
+    setTaskView(nextView);
+    setTaskActionError(null);
+    try {
+      const res = await getVolunteerTasks(undefined, nextView);
+      if (Array.isArray(res)) {
+        setTasks(res);
+      } else if (res && Array.isArray(res.tasks)) {
+        setTasks(res.tasks);
+      }
+    } catch (err) {
+      setTaskActionError(err?.message || 'Failed to refresh tasks from server.');
+    }
+  };
+
   // Handlers
-  const handleUpdateProfile = (updates) => {
-    const updated = updateVolunteerProfile(updates);
-    setProfile(updated);
+  const handleUpdateProfile = async (updates) => {
+    const updated = await updateVolunteerProfile(updates);
+    if (updated) {
+      setProfile(updated);
+    }
+    return updated;
   };
 
   const handleUpdateTaskStatus = async (taskId, status, extra) => {
+    setTaskActionError(null);
     try {
-      await updateTaskStatus(taskId, status, extra);
-      setTasks((prev) => (Array.isArray(prev) ? prev.map((t) => (t.id === taskId ? { ...t, status, ...(extra || {}) } : t)) : []));
+      const canonicalNext = normalizeTaskStatus(status) || status;
+      const result = extra?.alreadySubmitted
+        ? (extra.task || { id: taskId, status: canonicalNext })
+        : await updateTaskStatus(taskId, canonicalNext, extra);
+      const refreshed = await getVolunteerTasks(undefined, taskView);
+      const nextList = Array.isArray(refreshed)
+        ? refreshed
+        : (refreshed && Array.isArray(refreshed.tasks) ? refreshed.tasks : null);
+      if (nextList) {
+        setTasks(nextList);
+        if (activeTaskModal) {
+          const targetSource = extra?.taskSource || extra?.source || activeTaskModal.source || 'tasks';
+          const matched = nextList.find(
+            (t) => String(t.id) === String(activeTaskModal.id) && (t.source || 'tasks') === targetSource
+          );
+          if (matched) setActiveTaskModal(matched);
+        }
+      } else {
+        await loadDashboardData(taskView);
+      }
+      return result;
     } catch (err) {
+      const msg = err?.message || 'Failed to update task status.';
+      setTaskActionError(msg);
       console.error('Failed to update task status:', err);
+      throw err;
     }
   };
 
@@ -154,36 +210,44 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
     }
   };
 
-  const handleRecordActivity = (activityData) => {
-    const res = recordFieldActivity(activityData);
-    setActivities(res.activities);
-    setBooth(res.booth);
+  const handleRecordActivity = async (activityData) => {
+    const res = await recordFieldActivity(activityData);
+    await loadDashboardData();
+    return res;
   };
 
-  const handleSubmitIssue = (issueData) => {
-    const res = submitVolunteerIssue(issueData);
-    setReports(res.reports);
-    setBooth(res.booth);
+  const handleSubmitIssue = async (issueData) => {
+    const res = await submitVolunteerIssue(issueData);
+    await loadDashboardData();
+    return res;
   };
 
-  const handleUpdateReportStatus = (reportId, status, note) => {
-    const updated = updateReportStatus(reportId, status, note);
-    setReports(updated);
+  const handleUpdateReportStatus = async (reportId, status, note) => {
+    const updated = await updateReportStatus(reportId, status, note);
+    await loadDashboardData();
+    return updated;
   };
 
-  const handleUpdateEventRsvp = (eventId, rsvp) => {
-    const updated = updateEventRsvp(eventId, rsvp);
-    setEvents(updated);
+  const handleUpdateEventRsvp = async (eventId, rsvp) => {
+    const updated = await updateEventRsvp(eventId, rsvp);
+    await loadDashboardData();
+    return updated;
   };
 
-  const handleMarkNotificationRead = (notifId) => {
-    const updated = markNotificationAsRead(notifId);
-    setNotifications(updated);
+  const handleMarkNotificationRead = async (notifId) => {
+    const updated = await markNotificationAsRead(notifId);
+    setNotifications((prev) =>
+      Array.isArray(prev) ? prev.map((n) => (n.id === notifId ? { ...n, read: true, isRead: true } : n)) : []
+    );
+    return updated;
   };
 
-  const handleMarkAllNotificationsRead = () => {
-    const updated = markAllNotificationsAsRead();
-    setNotifications(updated);
+  const handleMarkAllNotificationsRead = async () => {
+    const updated = await markAllNotificationsAsRead();
+    setNotifications((prev) =>
+      Array.isArray(prev) ? prev.map((n) => ({ ...n, read: true, isRead: true })) : []
+    );
+    return updated;
   };
 
   // 1. Explicit Loading UI State Guard
@@ -239,7 +303,12 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
 
   const navTabs = [
     { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'tasks', label: 'My Tasks', icon: Target, badge: safeTasks.filter(t => t?.status === 'Pending').length },
+    {
+      id: 'tasks',
+      label: 'My Tasks',
+      icon: Target,
+      badge: safeTasks.filter(t => ['Pending', 'Assigned', 'In Progress', 'Correction Required'].includes(normalizeTaskStatus(t?.myAssignment?.status || t?.status))).length
+    },
     { id: 'surveys', label: 'My Surveys', icon: ClipboardList },
     { id: 'events', label: 'My Events', icon: Calendar },
     { id: 'booth', label: 'My Booth', icon: MapPin },
@@ -323,6 +392,10 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
         {activeTab === 'tasks' && (
           <VolunteerTasksTab
             tasks={tasks}
+            taskView={taskView}
+            onChangeTaskView={handleTaskViewChange}
+            taskActionError={taskActionError}
+            onClearTaskError={() => setTaskActionError(null)}
             onOpenTaskModal={(tsk) => setActiveTaskModal(tsk)}
             onUpdateTaskStatus={handleUpdateTaskStatus}
           />

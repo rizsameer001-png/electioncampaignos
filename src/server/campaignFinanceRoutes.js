@@ -221,6 +221,24 @@ export function paiseToNumber(paise) {
   return Number(`${neg ? '-' : ''}${whole.toString()}.${frac}`);
 }
 
+export function paiseToDecimalString(paise) {
+  const neg = paise < 0n;
+  const abs = neg ? -paise : paise;
+  const whole = abs / 100n;
+  const frac = (abs % 100n).toString().padStart(2, '0');
+  return `${neg ? '-' : ''}${whole.toString()}.${frac}`;
+}
+
+export function isSafeDocRef(rawRef) {
+  if (rawRef === undefined || rawRef === null) return true;
+  const s = String(rawRef).trim();
+  if (!s) return true;
+  if (s.length > 2000) return false;
+  if (/^(javascript|vbscript|file):/i.test(s)) return false;
+  if (/^data:\s*text\/html/i.test(s)) return false;
+  return true;
+}
+
 export function parseIsoDateOnly(val, label = 'Expense date') {
   if (!val || typeof val !== 'string') {
     return { valid: false, error: `${label} is required (YYYY-MM-DD).` };
@@ -364,6 +382,19 @@ export function registerCampaignFinanceRoutes(app, dbConfig) {
         success: false,
         error: 'Forbidden: Financial authority required. Campaign Managers, Volunteers, and field staff cannot access or modify campaign finances.',
         code: 'FINANCIAL_AUTHORITY_REQUIRED'
+      });
+      return null;
+    }
+
+    // Fail-closed: admin / party_admin must have explicit candidate assignment (no global bypass)
+    if (isAdmin && !isSuper && !user.candidateId && !user.assignedCandidateId) {
+      logSecurityDenied(req, 'FINANCIAL_ADMIN_UNSCOPED_DENIED', req.originalUrl, {
+        userRole: user.role
+      });
+      res.status(403).json({
+        success: false,
+        error: 'Forbidden: Admin account lacks an authorized candidate scope.',
+        code: 'FORBIDDEN_CANDIDATE_CONTEXT'
       });
       return null;
     }
@@ -1555,6 +1586,13 @@ export function registerCampaignFinanceRoutes(app, dbConfig) {
         return res.status(400).json({ success: false, error: parsedDate.error, code: 'INVALID_DATE' });
       }
 
+      if (!isSafeDocRef(supportingDocRef)) {
+        return res.status(400).json({ success: false, error: 'Supporting document reference or URL scheme is invalid or unsafe.', code: 'INVALID_DOC_REF' });
+      }
+      if (paymentMode !== undefined && paymentMode !== null && (typeof paymentMode !== 'string' || paymentMode.trim().length > 100)) {
+        return res.status(400).json({ success: false, error: 'Payment mode must be a valid string under 100 characters.', code: 'INVALID_PAYMENT_MODE' });
+      }
+
       const shouldSubmit = Boolean(submitForApproval);
       const initialStatus = shouldSubmit ? 'Submitted' : 'Draft';
       const expId = `exp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -1766,6 +1804,14 @@ export function registerCampaignFinanceRoutes(app, dbConfig) {
       if (!parsedDate.valid) {
         await client.query('ROLLBACK');
         return res.status(400).json({ success: false, error: parsedDate.error, code: 'INVALID_DATE' });
+      }
+      if (supportingDocRef !== undefined && !isSafeDocRef(supportingDocRef)) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ success: false, error: 'Supporting document reference or URL scheme is invalid or unsafe.', code: 'INVALID_DOC_REF' });
+      }
+      if (paymentMode !== undefined && paymentMode !== null && (typeof paymentMode !== 'string' || paymentMode.trim().length > 100)) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ success: false, error: 'Payment mode must be a valid string under 100 characters.', code: 'INVALID_PAYMENT_MODE' });
       }
 
       let nextAllocId = existing.budget_allocation_id;
@@ -2070,6 +2116,16 @@ export function registerCampaignFinanceRoutes(app, dbConfig) {
         postedTx = txInsRes.rows[0];
       }
 
+      // Link matching budget_allocation_id if not yet linked and matching allocation exists
+      let effectiveAllocId = existing.budget_allocation_id || null;
+      if (!effectiveAllocId && existing.campaign_id && existing.category_name) {
+        const allocMatch = await client.query(
+          `SELECT id FROM campaign_budget_allocations WHERE campaign_id = $1 AND LOWER(category_name) = LOWER($2) LIMIT 1;`,
+          [existing.campaign_id, existing.category_name]
+        );
+        effectiveAllocId = allocMatch.rows[0]?.id || null;
+      }
+
       const updRes = await client.query(
         `UPDATE expenses
          SET approval_status = 'Approved',
@@ -2078,11 +2134,12 @@ export function registerCampaignFinanceRoutes(app, dbConfig) {
              approved_by = $1,
              approved_by_name = $2,
              financial_transaction_id = $3,
+             budget_allocation_id = COALESCE(budget_allocation_id, $4),
              updated_by = $1,
              updated_at = NOW()
-         WHERE id = $4
+         WHERE id = $5
          RETURNING *;`,
-        [actorId, actorName, postedTx.id, expId]
+        [actorId, actorName, postedTx.id, effectiveAllocId, expId]
       );
 
       await client.query(
@@ -2131,6 +2188,13 @@ export function registerCampaignFinanceRoutes(app, dbConfig) {
     } catch (err) {
       if (client) {
         try { await client.query('ROLLBACK'); } catch (_) {}
+      }
+      if (err?.code === '23505') {
+        return res.status(409).json({
+          success: false,
+          error: 'Expense has already been approved and posted to the financial ledger.',
+          code: 'ALREADY_APPROVED'
+        });
       }
       console.error('[CampaignFinance Approve Expense Error]', err);
       return res.status(500).json({ success: false, error: err.message });
@@ -2543,6 +2607,13 @@ export function registerCampaignFinanceRoutes(app, dbConfig) {
         await client.query('ROLLBACK');
         return res.status(400).json({ success: false, error: 'Cannot reallocate across different campaign budgets.' });
       }
+      const budRes = await client.query(`SELECT * FROM campaign_budgets WHERE id = $1 FOR UPDATE;`, [src.budget_id]);
+      const parentBudget = budRes.rows[0];
+      if (!parentBudget) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ success: false, error: 'Parent campaign budget not found.' });
+      }
+
       if (!scope.isSuper && !isOwnCandidate(req.user, src.candidate_id)) {
         await client.query('ROLLBACK');
         return res.status(403).json({ success: false, error: 'Forbidden: Cannot reallocate another candidate budget.', code: 'FORBIDDEN_CANDIDATE_ACCESS' });
@@ -2554,24 +2625,27 @@ export function registerCampaignFinanceRoutes(app, dbConfig) {
         return res.status(400).json({ success: false, error: `Insufficient allocation in ${src.category_name}.` });
       }
 
-      const newSrcStr = paiseToNumber(srcAllocPaise - parsed.paise).toFixed(2);
-      const newDstStr = paiseToNumber(toPaise(dst.allocated_amount) + parsed.paise).toFixed(2);
-
-      await client.query(`UPDATE campaign_budget_allocations SET allocated_amount = $1::numeric(14,2), updated_at = NOW() WHERE id = $2;`, [newSrcStr, src.id]);
-      await client.query(`UPDATE campaign_budget_allocations SET allocated_amount = $1::numeric(14,2), updated_at = NOW() WHERE id = $2;`, [newDstStr, dst.id]);
-
+      const newSrcStr = paiseToDecimalString(srcAllocPaise - parsed.paise);
+      const newDstStr = paiseToDecimalString(toPaise(dst.allocated_amount) + parsed.paise);
       const actorId = String(req.user?.userId || req.user?.userCode || req.user?.id || '');
       const actorName = req.user?.name || req.user?.candidateName || req.user?.email || actorId;
 
+      await client.query(`UPDATE campaign_budget_allocations SET allocated_amount = $1::numeric(14,2), updated_by = $2, updated_at = NOW() WHERE id = $3;`, [newSrcStr, actorId, src.id]);
+      await client.query(`UPDATE campaign_budget_allocations SET allocated_amount = $1::numeric(14,2), updated_by = $2, updated_at = NOW() WHERE id = $3;`, [newDstStr, actorId, dst.id]);
+
+      const currentRev = Number(parentBudget.revision_number || 1);
       await client.query(
         `INSERT INTO campaign_budget_revisions (
           budget_id, campaign_id, candidate_id, revision_number, change_type,
-          previous_values, new_values, reason, changed_by, changed_by_name, changed_by_email
-        ) VALUES ($1, $2, $3, 1, 'BUDGET_REALLOCATED', $4::jsonb, $5::jsonb, $6, $7, $8, $9);`,
+          previous_total_budget, new_total_budget, previous_values, new_values,
+          reason, changed_by, changed_by_name, changed_by_email
+        ) VALUES ($1, $2, $3, $4, 'BUDGET_REALLOCATED', $5::numeric(14,2), $5::numeric(14,2), $6::jsonb, $7::jsonb, $8, $9, $10, $11);`,
         [
           src.budget_id,
           src.campaign_id,
           src.candidate_id,
+          currentRev,
+          parentBudget.total_budget,
           JSON.stringify({ [src.category_name]: Number(src.allocated_amount), [dst.category_name]: Number(dst.allocated_amount) }),
           JSON.stringify({ [src.category_name]: Number(newSrcStr), [dst.category_name]: Number(newDstStr) }),
           reason || `Reallocated ₹${parsed.value} from ${src.category_name} to ${dst.category_name}`,
@@ -2694,6 +2768,9 @@ export function registerCampaignFinanceRoutes(app, dbConfig) {
       'Expense date'
     );
     if (!parsedDate.valid) return res.status(400).json({ success: false, error: parsedDate.error });
+    if (!isSafeDocRef(invoiceUrl)) {
+      return res.status(400).json({ success: false, error: 'Document URL scheme is invalid or unsafe.', code: 'INVALID_DOC_REF' });
+    }
 
     const expId = `exp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const statusVal = submitForApproval ? 'Submitted' : 'Draft';

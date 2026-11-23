@@ -23,7 +23,7 @@ import {
   acknowledgeCampaignAlertApi,
   resolveCampaignAlertApi,
   getCampaignAlertHistoryApi,
-  getRealtimeStreamUrl
+  fetchRealtimeStreamUrl
 } from '../../services/campaignSurveysAlertsService.js';
 
 const SEVERITY_BADGE = {
@@ -39,7 +39,7 @@ const STATUS_BADGE = {
   Resolved: 'bg-emerald-50 text-emerald-800 border-emerald-200'
 };
 
-const ALERT_CATEGORIES = ['Program', 'Task', 'Survey', 'Budget', 'Booth', 'Compliance', 'Grievance', 'System'];
+const ALERT_CATEGORIES = ['Program', 'Task', 'Survey', 'Budget', 'Expense', 'Booth', 'Compliance', 'Grievance', 'System'];
 
 function formatDateTime(ts) {
   if (!ts) return '—';
@@ -129,27 +129,37 @@ export const CampaignAdminAlertsView = ({ campaign, onNavigateTab, onAlertsChang
     loadAlerts({ sync: true });
   }, [loadAlerts]);
 
-  // Real-time SSE listener for CAMPAIGN_ALERT events
+  // Real-time SSE listener for CAMPAIGN_ALERT events using single-use SSE ticket
   useEffect(() => {
-    const streamUrl = getRealtimeStreamUrl();
-    if (!streamUrl || typeof EventSource === 'undefined') return undefined;
+    if (typeof EventSource === 'undefined') return undefined;
 
     let es = null;
-    try {
-      es = new EventSource(streamUrl);
-      es.addEventListener('CONNECTED', () => setStreamConnected(true));
-      es.addEventListener('CAMPAIGN_ALERT', () => {
-        loadAlerts({ sync: false });
-        onAlertsChanged?.();
-      });
-      es.onerror = () => {
-        setStreamConnected(false);
-      };
-    } catch (_) {
-      setStreamConnected(false);
-    }
+    let isCancelled = false;
+
+    (async () => {
+      try {
+        const streamUrl = await fetchRealtimeStreamUrl();
+        if (isCancelled || !streamUrl) return;
+        es = new EventSource(streamUrl);
+        es.addEventListener('CONNECTED', () => {
+          if (!isCancelled) setStreamConnected(true);
+        });
+        es.addEventListener('CAMPAIGN_ALERT', () => {
+          if (!isCancelled) {
+            loadAlerts({ sync: false });
+            onAlertsChanged?.();
+          }
+        });
+        es.onerror = () => {
+          if (!isCancelled) setStreamConnected(false);
+        };
+      } catch (_) {
+        if (!isCancelled) setStreamConnected(false);
+      }
+    })();
 
     return () => {
+      isCancelled = true;
       if (es) es.close();
       setStreamConnected(false);
     };

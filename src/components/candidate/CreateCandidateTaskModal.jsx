@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import electoralHubService from '../../services/electoralHubService.js';
 import { fetchAssignedCampaignManagersFromAPI } from '../../services/candidateDashboardService.js';
+import { getEligibleVolunteersForTask } from '../../services/volunteerTaskService.js';
 
 export const CreateCandidateTaskModal = ({
   isOpen,
@@ -37,8 +38,15 @@ export const CreateCandidateTaskModal = ({
   const [dueDate, setDueDate] = useState('');
   const [instructions, setInstructions] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
   const [loadingGeography, setLoadingGeography] = useState(false);
   const [loadingManagers, setLoadingManagers] = useState(false);
+
+  // Batch 4: Optional field volunteer multi-select
+  const [eligibleVolunteers, setEligibleVolunteers] = useState([]);
+  const [loadingVolunteers, setLoadingVolunteers] = useState(false);
+  const [selectedVolunteerIds, setSelectedVolunteerIds] = useState([]);
+  const [volunteerSearch, setVolunteerSearch] = useState('');
 
   // PostgreSQL-backed manager state
   const [dbManagers, setDbManagers] = useState(initialManagers || []);
@@ -73,6 +81,7 @@ export const CreateCandidateTaskModal = ({
   // 1. Fetch real-time campaign managers from PostgreSQL API when modal opens
   useEffect(() => {
     if (!isOpen) return;
+    setSubmitError('');
 
     const candId = candidate?.id || candidate?.candidateId || candidate?.userId || '';
     setLoadingManagers(true);
@@ -93,6 +102,18 @@ export const CreateCandidateTaskModal = ({
       .finally(() => {
         setLoadingManagers(false);
       });
+
+    setSelectedVolunteerIds([]);
+    setVolunteerSearch('');
+    if (candId) {
+      setLoadingVolunteers(true);
+      getEligibleVolunteersForTask({ candidateId: candId })
+        .then((list) => setEligibleVolunteers(Array.isArray(list) ? list : []))
+        .catch(() => setEligibleVolunteers([]))
+        .finally(() => setLoadingVolunteers(false));
+    } else {
+      setEligibleVolunteers([]);
+    }
   }, [isOpen, candidate?.id, initialManagers]);
 
   // 2. Fetch 6-Tier Electoral Geography Hierarchy from Universal Electoral Hub (PostgreSQL)
@@ -516,6 +537,7 @@ export const CreateCandidateTaskModal = ({
 
     const mgr = eligibleManagers.find((m) => String(m.managerId || m.id) === String(assignedManagerId));
     setSubmitting(true);
+    setSubmitError('');
 
     const operationalScopeFormatted = selectedZoneName 
       ? `${selectedAcName || 'Constituency'} → ${selectedZoneName}` 
@@ -541,11 +563,13 @@ export const CreateCandidateTaskModal = ({
         startDate,
         dueDate,
         boothsRelated: boothsRelated || `${selectedAcName || 'AC'} Authorized Booths`,
-        instructions: instructions.trim()
+        instructions: instructions.trim(),
+        ...(selectedVolunteerIds.length > 0 ? { volunteerIds: selectedVolunteerIds } : {})
       });
       onClose();
     } catch (err) {
       console.error('[CreateCandidateTaskModal] Failed to submit task mandate:', err);
+      setSubmitError(err?.message || 'Failed to assign task to Campaign Manager.');
     } finally {
       setSubmitting(false);
     }
@@ -583,6 +607,12 @@ export const CreateCandidateTaskModal = ({
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-5 overflow-y-auto text-xs">
+          {submitError && (
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 font-bold flex items-center space-x-2">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{submitError}</span>
+            </div>
+          )}
           {/* Section 1: Dynamic 6-Tier Electoral Geography Hierarchy */}
           <div className="p-4 bg-slate-50/80 border border-slate-200/80 rounded-2xl space-y-3">
             <div className="flex items-center justify-between">
@@ -789,6 +819,98 @@ export const CreateCandidateTaskModal = ({
                 </div>
               )}
             </div>
+          </div>
+
+          {/* Section 2B: Optional Multi-Volunteer Assignment */}
+          <div className="p-4 bg-slate-50/80 border border-slate-200 rounded-2xl space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <label className="font-bold text-slate-700 flex items-center space-x-1.5">
+                <UserCheck className="w-3.5 h-3.5 text-indigo-600" />
+                <span>Assign Field Volunteers (Optional Multi-Select)</span>
+              </label>
+              <span className="text-[11px] text-slate-500">
+                {loadingVolunteers ? 'Loading volunteers...' : `${selectedVolunteerIds.length} selected of ${eligibleVolunteers.length} eligible`}
+              </span>
+            </div>
+
+            {eligibleVolunteers.length > 0 && (
+              <>
+                <input
+                  type="text"
+                  value={volunteerSearch}
+                  onChange={(e) => setVolunteerSearch(e.target.value)}
+                  placeholder="Filter volunteers by name, role, ward, booth..."
+                  className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                {selectedVolunteerIds.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedVolunteerIds.map((vid) => {
+                      const vObj = eligibleVolunteers.find((v) => String(v.volunteerId) === String(vid));
+                      return (
+                        <span key={vid} className="inline-flex items-center space-x-1 px-2 py-0.5 bg-indigo-100 text-indigo-900 rounded-lg font-bold text-[11px]">
+                          <span>{vObj?.name || vid}</span>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedVolunteerIds((prev) => prev.filter((id) => id !== String(vid)))}
+                            className="text-indigo-700 hover:text-indigo-950 cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+                <div className="max-h-36 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 pr-1">
+                  {eligibleVolunteers
+                    .filter((v) => {
+                      const q = volunteerSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        String(v.name || '').toLowerCase().includes(q) ||
+                        String(v.role || '').toLowerCase().includes(q) ||
+                        String(v.ward || '').toLowerCase().includes(q) ||
+                        String(v.booth || '').toLowerCase().includes(q)
+                      );
+                    })
+                    .map((v) => {
+                      const vid = String(v.volunteerId);
+                      const checked = selectedVolunteerIds.includes(vid);
+                      return (
+                        <label
+                          key={vid}
+                          className={`p-2 rounded-xl border flex items-center space-x-2 cursor-pointer transition-colors ${
+                            checked ? 'bg-indigo-50 border-indigo-400' : 'bg-white border-slate-200 hover:border-slate-300'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setSelectedVolunteerIds((prev) =>
+                                prev.includes(vid) ? prev.filter((id) => id !== vid) : [...prev, vid]
+                              )
+                            }
+                            className="rounded text-indigo-600 cursor-pointer"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-900 truncate">{v.name}</div>
+                            <div className="text-[10px] text-slate-500 truncate">
+                              {v.role}{v.ward || v.booth ? ` • ${v.operationalScope || v.ward || v.booth}` : ''}
+                            </div>
+                          </div>
+                        </label>
+                      );
+                    })}
+                </div>
+              </>
+            )}
+
+            {!loadingVolunteers && eligibleVolunteers.length === 0 && (
+              <p className="text-[11px] text-slate-500">
+                No field volunteers are registered yet for this candidate; the Campaign Manager can assign volunteers after delegation.
+              </p>
+            )}
           </div>
 
           {/* Section 3: Task Details */}

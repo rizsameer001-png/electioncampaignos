@@ -16,20 +16,12 @@
  */
 
 import { uploadToCloudinary } from './cloudinaryService.js';
+import { normalizeTaskStatus } from '../utils/canonicalTaskStatus.js';
 import {
   CANDIDATE_PRESETS,
-  INITIAL_PROFILE_CHANGE_REQUESTS,
   CONSTITUENCY_DETAILS_MAP,
-  INITIAL_CANDIDATE_TASKS,
-  INITIAL_CM_TASKS,
-  TODAY_CAMPAIGN_ACTIVITIES,
-  UPCOMING_CAMPAIGN_PROGRAMS,
-  COMPLETED_ACTIVITIES_LOG,
   SURVEY_INTELLIGENCE,
-  PUBLIC_ISSUES_TRACKER,
-  STRATEGY_INSIGHTS,
-  CAMPAIGN_BUDGET_PROGRESS,
-  CANDIDATE_ALERTS
+  STRATEGY_INSIGHTS
 } from '../data/candidateDashboardData.js';
 
 import { getCampaignManagers } from './campaignManagerService.js';
@@ -162,10 +154,18 @@ export const buildCandidateProfileFromUser = (u) => {
       : 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?w=100&auto=format&fit=crop&q=80'
   );
 
+  const rawCampaignId = u.campaignId ?? u.campaign_id ?? null;
+  const resolvedCampaignId = rawCampaignId !== null && rawCampaignId !== undefined && String(rawCampaignId).trim() !== '' && String(rawCampaignId).trim() !== 'undefined' && String(rawCampaignId).trim() !== 'null'
+    ? String(rawCampaignId).trim()
+    : null;
+  const resolvedCandidateId = u.candidateId || u.candidate_id || null;
+
   return {
     id: u.id || `usr-cand-${u.dbId || Date.now()}`,
     userId: u.id,
     dbId: u.dbId,
+    candidateId: resolvedCandidateId,
+    campaignId: resolvedCampaignId,
     name: name,
     title: `${name} (${partyShort} Candidate)`,
     party: party,
@@ -269,7 +269,7 @@ export const getCandidateById = (candidateId, currentUser = null) => {
 
   // If currentUser is passed and is a candidate, return the dynamic candidate profile
   if (currentUser && currentUser.role === 'candidate') {
-    if (!candidateId || candidateId === currentUser.id || candidateId === currentUser.email || candidateId === 'self' || candidateId === currentUser.assignedCandidateId) {
+    if (!candidateId || candidateId === currentUser.id || candidateId === currentUser.candidateId || candidateId === currentUser.email || candidateId === 'self' || candidateId === currentUser.assignedCandidateId) {
       return buildCandidateProfileFromUser(currentUser);
     }
   }
@@ -467,52 +467,35 @@ export const uploadCandidatePhotoToCloudinary = async (candidateId, file, option
 
 // Profile Change Requests for Sensitive Edits (Admin Approval Workflow)
 export const getProfileChangeRequests = async (candidateId) => {
-  // Query authoritative PostgreSQL change requests
-  try {
-    const url = candidateId ? `/api/candidates/change-requests?candidateId=${candidateId}` : '/api/candidates/change-requests';
-    const res = await fetch(url, { headers: getAuthHeaders() });
-    const data = await res.json().catch(() => null);
-    if (res.ok && data?.success && Array.isArray(data?.data)) {
-      // Map PostgreSQL rows to frontend format
-      return data.data.map(r => ({
-        id: r.id,
-        candidateId: r.candidate_id,
-        candidateName: r.candidate_name,
-        submittedAt: r.submitted_at,
-        reviewedAt: r.reviewed_at,
-        status: (r.status || 'pending').toLowerCase().replace(/\s+/g, '_'),
-        rawStatus: r.status,
-        fieldsChanged: r.fields_changed || {
-          [r.field_name || 'profile']: {
-            oldValue: r.old_value,
-            newValue: r.new_value
-          }
-        },
-        fieldName: r.field_name,
-        fieldLabel: r.field_label,
+  const url = candidateId ? `/api/candidates/change-requests?candidateId=${encodeURIComponent(candidateId)}` : '/api/candidates/change-requests';
+  const res = await fetch(url, { headers: getAuthHeaders() });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.success || !Array.isArray(data?.data)) {
+    throw new Error(data?.error || `Failed to load change requests (${res.status})`);
+  }
+  return data.data.map(r => ({
+    id: r.id,
+    candidateId: r.candidate_id,
+    candidateName: r.candidate_name,
+    submittedAt: r.submitted_at,
+    reviewedAt: r.reviewed_at,
+    status: (r.status || 'pending').toLowerCase().replace(/\s+/g, '_'),
+    rawStatus: r.status,
+    fieldsChanged: r.fields_changed || {
+      [r.field_name || 'profile']: {
         oldValue: r.old_value,
-        newValue: r.new_value,
-        submittedNotes: r.reason,
-        reviewedBy: r.reviewed_by,
-        rejectionReason: r.review_notes,
-        reviewNotes: r.review_notes
-      }));
-    }
-  } catch (err) {
-    console.warn('Error fetching change requests from PostgreSQL, using local cache:', err);
-  }
-
-  // Fallback to localStorage cache
-  const data = localStorage.getItem(STORAGE_KEYS.CHANGE_REQUESTS);
-  let requests = INITIAL_PROFILE_CHANGE_REQUESTS;
-  if (data) {
-    try {
-      requests = JSON.parse(data);
-    } catch (e) {
-      console.error(e);
-    }
-  }
-  return requests.filter((r) => !candidateId || r.candidateId === candidateId);
+        newValue: r.new_value
+      }
+    },
+    fieldName: r.field_name,
+    fieldLabel: r.field_label,
+    oldValue: r.old_value,
+    newValue: r.new_value,
+    submittedNotes: r.reason,
+    reviewedBy: r.reviewed_by,
+    rejectionReason: r.review_notes,
+    reviewNotes: r.review_notes
+  }));
 };
 
 export const submitProfileChangeRequest = async (candidateId, changePayload) => {
@@ -759,13 +742,11 @@ export const fetchAssignedCampaignManagersFromAPI = async (candidateId) => {
       });
     }
 
-    localStorage.setItem(`campaign_os_live_managers_${candId}`, JSON.stringify(managersList));
     return managersList;
   } catch (err) {
-    console.warn('[CandidateDashboardService] Error fetching managers from API:', err.message);
+    console.error('[CandidateDashboardService] Error fetching managers from API:', err.message);
+    throw err;
   }
-
-  return getAssignedCampaignManagers(candidateId);
 };
 
 // Campaign Managers Assigned to Candidate (Synchronous reader with cache support)
@@ -881,37 +862,40 @@ export const assignExistingManagerToCandidate = async (candidateId, {
   localStorage.setItem('campaign_os_managers', JSON.stringify(allManagers));
 
   // 2. Dispatch to Backend API for PostgreSQL persistence & Audit Trail
-  try {
-    const token = localStorage.getItem('auth_token') || `jwt-candidate-${btoa(JSON.stringify({ userId: candidate?.id || candidateId, role: 'candidate', candidateId: candidate?.id || candidateId, constituency: candidate?.constituencyName || 'Okhla' }))}`;
-    await fetch(`/api/campaign-managers/${managerId}/assignments`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
-      body: JSON.stringify({
-        id: assignmentId,
-        managerId,
-        managerName: allManagers[managerIndex].name,
-        candidateId: candidate?.id || candidateId,
-        candidateName: candidate?.name || 'Candidate',
-        campaignId: campaignId || `camp-${candidate?.id || candidateId}`,
-        electionType: electionType || candidate?.electionType || 'assembly',
-        electionTypeName: electionTypeName || candidate?.electionTypeName || 'Vidhan Sabha',
-        constituencyId: candidate?.constituencyId,
-        constituencyName: candidate?.constituencyName,
-        operationalScope,
-        operationalScopeLabel,
-        operationalScopeDetails: newAssignment.operationalScopeDetails,
-        designation,
-        purpose,
-        boothsCount: Number(boothsCount) || 10,
-        wardsCount: Number(wardsCount) || 1,
-        permissions: permissions || ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance', 'view_team_activity']
-      })
-    });
-  } catch (err) {
-    console.warn('[CandidateDashboardService] Backend sync failed, local state retained:', err.message);
+  const token = getCandidateAuthToken();
+  if (!token || token.startsWith('jwt-')) {
+    throw new Error('Authentication required: valid session token missing.');
+  }
+  const syncRes = await fetch(`/api/campaign-managers/${managerId}/assignments`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify({
+      id: assignmentId,
+      managerId,
+      managerName: allManagers[managerIndex].name,
+      candidateId: candidate?.id || candidateId,
+      candidateName: candidate?.name || 'Candidate',
+      campaignId: campaignId || `camp-${candidate?.id || candidateId}`,
+      electionType: electionType || candidate?.electionType || 'assembly',
+      electionTypeName: electionTypeName || candidate?.electionTypeName || 'Vidhan Sabha',
+      constituencyId: candidate?.constituencyId,
+      constituencyName: candidate?.constituencyName,
+      operationalScope,
+      operationalScopeLabel,
+      operationalScopeDetails: newAssignment.operationalScopeDetails,
+      designation,
+      purpose,
+      boothsCount: Number(boothsCount) || 10,
+      wardsCount: Number(wardsCount) || 1,
+      permissions: permissions || ['view_team', 'assign_tasks', 'review_tasks', 'monitor_performance', 'view_team_activity']
+    })
+  });
+  if (!syncRes.ok) {
+    const errBody = await syncRes.json().catch(() => ({}));
+    throw new Error(errBody.error || `Failed to save campaign manager assignment (${syncRes.status})`);
   }
 
   // 3. Add Candidate Alert
@@ -946,19 +930,21 @@ export const updateManagerAssignmentInService = async (candidateId, managerId, a
   }
 
   // Backend Sync
-  try {
-    const candidate = getCandidateById(candidateId);
-    const token = localStorage.getItem('auth_token') || `jwt-candidate-${btoa(JSON.stringify({ userId: candidate?.id || candidateId, role: 'candidate', candidateId: candidate?.id || candidateId }))}`;
-    await fetch(`/api/campaign-managers/${managerId}/assignments/${assignmentId}`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
-      body: JSON.stringify(updatedData)
-    });
-  } catch (err) {
-    console.warn('[CandidateDashboardService] Update sync error:', err);
+  const token = getCandidateAuthToken();
+  if (!token || token.startsWith('jwt-')) {
+    throw new Error('Authentication required: valid session token missing.');
+  }
+  const updateRes = await fetch(`/api/campaign-managers/${managerId}/assignments/${assignmentId}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify(updatedData)
+  });
+  if (!updateRes.ok) {
+    const errBody = await updateRes.json().catch(() => ({}));
+    throw new Error(errBody.error || `Failed to update manager assignment (${updateRes.status})`);
   }
 
   return true;
@@ -974,17 +960,19 @@ export const deactivateManagerAssignmentInService = async (candidateId, managerI
   }
 
   // Backend Sync
-  try {
-    const candidate = getCandidateById(candidateId);
-    const token = localStorage.getItem('auth_token') || `jwt-candidate-${btoa(JSON.stringify({ userId: candidate?.id || candidateId, role: 'candidate', candidateId: candidate?.id || candidateId }))}`;
-    await fetch(`/api/campaign-managers/${managerId}/assignments/${assignmentId}`, {
-      method: 'DELETE',
-      headers: {
-        'Authorization': `Bearer ${token}`
-      }
-    });
-  } catch (err) {
-    console.warn('[CandidateDashboardService] Deactivation sync error:', err);
+  const token = getCandidateAuthToken();
+  if (!token || token.startsWith('jwt-')) {
+    throw new Error('Authentication required: valid session token missing.');
+  }
+  const deleteRes = await fetch(`/api/campaign-managers/${managerId}/assignments/${assignmentId}`, {
+    method: 'DELETE',
+    headers: {
+      'Authorization': `Bearer ${token}`
+    }
+  });
+  if (!deleteRes.ok) {
+    const errBody = await deleteRes.json().catch(() => ({}));
+    throw new Error(errBody.error || `Failed to deactivate manager assignment (${deleteRes.status})`);
   }
 
   return true;
@@ -1038,116 +1026,169 @@ export const togglePersonalTaskStatus = (taskId, candidateId) => {
   return tasks[index];
 };
 
-// Campaign Manager Tasks delegated by Candidate (With Async API fetch + fallback)
-export const fetchCandidateCMTasksFromAPI = async (candidateId) => {
+const getCandidateAuthToken = () => {
+  if (typeof localStorage === 'undefined') return '';
   try {
-    const candidate = getCandidateById(candidateId);
-    const candId = candidate?.id || candidateId;
-    if (!candId) return [];
-
-    const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || '';
-    const res = await fetch(`/api/candidate/tasks?candidateId=${encodeURIComponent(candId)}`, {
-      headers: {
-        'Authorization': `Bearer ${token}`
-      }
-    });
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success && Array.isArray(json.data)) {
-        localStorage.setItem(`${STORAGE_KEYS.CM_TASKS}_${candId}`, JSON.stringify(json.data));
-        return json.data;
-      }
-    }
-  } catch (err) {
-    console.warn('[CandidateDashboardService] API fetch tasks error, using local state:', err.message);
+    return (
+      localStorage.getItem('campaign_os_token') ||
+      localStorage.getItem('auth_token') ||
+      localStorage.getItem('token') ||
+      ''
+    );
+  } catch (_) {
+    return '';
   }
-  return getCandidateCMTasks(candidateId);
 };
 
-export const getCandidateCMTasks = (candidateId) => {
-  if (!candidateId) return [];
-  const data = localStorage.getItem(`${STORAGE_KEYS.CM_TASKS}_${candidateId}`);
-  if (data) {
-    try {
-      const parsed = JSON.parse(data);
-      if (Array.isArray(parsed)) {
-        return parsed.filter((t) => !candidateId || t.candidateId === candidateId || t.candidate_id === candidateId);
-      }
-    } catch (e) {
-      console.error(e);
-    }
+const cleanIdValue = (val) => {
+  if (val === undefined || val === null) return null;
+  const str = String(val).trim();
+  if (!str || str === 'undefined' || str === 'null') return null;
+  return str;
+};
+
+const getSessionUserFallback = () => {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const rawUser = localStorage.getItem('campaign_os_current_user') || localStorage.getItem('user');
+    if (!rawUser) return null;
+    return JSON.parse(rawUser);
+  } catch (_) {
+    return null;
   }
+};
+
+const getSessionCandidateIdFallback = () => {
+  const parsed = getSessionUserFallback();
+  return parsed?.candidateId || parsed?.id || parsed?.userId || null;
+};
+
+const resolveCandidateScopeId = (candidateId) => {
+  if (!candidateId) return getSessionCandidateIdFallback();
+  const sessionUser = getSessionUserFallback();
+  const candidate = getCandidateById(candidateId, sessionUser);
+  return candidate?.id || candidateId;
+};
+
+const setScopedCMTasksCache = (candidateId, tasks) => {
+  if (typeof localStorage === 'undefined' || !candidateId) return;
+  try {
+    localStorage.removeItem(STORAGE_KEYS.CM_TASKS);
+    localStorage.setItem(`${STORAGE_KEYS.CM_TASKS}_${candidateId}`, JSON.stringify(Array.isArray(tasks) ? tasks : []));
+  } catch (_) {}
+};
+
+// Campaign Manager Tasks delegated by Candidate (Authoritative PostgreSQL API only)
+export const fetchCandidateCMTasksFromAPI = async (candidateId) => {
+  const candId = resolveCandidateScopeId(candidateId);
+  if (!candId) return [];
+
+  const token = getCandidateAuthToken();
+  if (!token) {
+    throw new Error('Authentication required: Please log in to load candidate tasks.');
+  }
+
+  const res = await fetch(`/api/candidate/tasks?candidateId=${encodeURIComponent(candId)}`, {
+    headers: {
+      'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}`
+    }
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success || !Array.isArray(json.data)) {
+    throw new Error(json?.error || `Failed to load candidate tasks (${res.status})`);
+  }
+
+  const normalized = json.data.map((t) => ({
+    ...t,
+    source: t.source || 'scoped_tasks',
+    status: normalizeTaskStatus(t.status) || t.status
+  }));
+  return normalized;
+};
+
+export const getCandidateCMTasks = () => {
   return [];
 };
 
 export const createCandidateTaskForCM = async (candidateId, taskData) => {
-  const currentCMTasks = getCandidateCMTasks(candidateId);
-  const taskId = taskData.id || `cmt-${Date.now()}`;
-  const candidate = getCandidateById(candidateId);
-  const newTask = {
-    id: taskId,
-    candidateId: candidate?.id || candidateId,
-    campaignId: candidate?.campaignId || `camp-${candidate?.id || candidateId}`,
-    title: taskData.title,
-    description: taskData.description || '',
-    assignedManagerId: taskData.assignedManagerId || taskData.managerId,
-    assignedManagerName: taskData.assignedManagerName || taskData.assignedTo || 'Campaign Manager',
-    managerDesignation: taskData.managerDesignation || taskData.assignedRole || 'Field Lead',
-    operationalScope: taskData.operationalScope || 'Constituency Scope',
-    priority: taskData.priority || 'High',
-    status: taskData.status || 'In Progress',
-    startDate: taskData.startDate || new Date().toISOString().split('T')[0],
-    dueDate: taskData.dueDate || new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
-    boothsRelated: taskData.boothsRelated || 'Assigned Scoped Booths',
-    instructions: taskData.instructions || '',
-    submissionNotes: taskData.submissionNotes || null,
-    attachmentUrl: taskData.attachmentUrl || null,
-    completionEvidence: taskData.completionEvidence || null,
-    reviewFeedback: null,
-    progressPercent: taskData.progressPercent !== undefined ? taskData.progressPercent : 0,
-    progressPct: taskData.progressPct !== undefined ? taskData.progressPct : 0
-  };
-
-  const updated = [newTask, ...currentCMTasks];
-  localStorage.setItem(STORAGE_KEYS.CM_TASKS, JSON.stringify(updated));
-
-  // Sync to Backend API & Audit Log
-  try {
-    const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || `jwt-candidate-${btoa(JSON.stringify({ userId: candidate?.id || candidateId, role: 'candidate', candidateId: candidate?.id || candidateId, constituency: candidate?.constituencyName || '' }))}`;
-    await fetch('/api/candidate/tasks', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
-      body: JSON.stringify({
-        id: taskId,
-        candidateId: candidate?.id || candidateId,
-        campaignId: candidate?.campaignId || `camp-${candidate?.id || candidateId}`,
-        managerId: taskData.assignedManagerId || taskData.managerId,
-        assignedManagerName: taskData.assignedManagerName,
-        managerDesignation: taskData.managerDesignation,
-        title: taskData.title,
-        description: taskData.description,
-        operationalScope: taskData.operationalScope,
-        state: taskData.state,
-        district: taskData.district,
-        pc: taskData.pc,
-        ac: taskData.ac,
-        acId: taskData.acId,
-        zone: taskData.zone,
-        zoneId: taskData.zoneId,
-        boothsRelated: taskData.boothsRelated,
-        priority: taskData.priority,
-        status: newTask.status,
-        dueDate: taskData.dueDate,
-        startDate: taskData.startDate,
-        instructions: taskData.instructions
-      })
-    });
-  } catch (err) {
-    console.warn('[CandidateDashboardService] Task creation backend sync error:', err.message);
+  const sessionUser = getSessionUserFallback();
+  const cleanTargetCandId = cleanIdValue(candidateId);
+  const sessionUserMatches = Boolean(
+    sessionUser && (
+      !cleanTargetCandId ||
+      [
+        sessionUser.id,
+        sessionUser.userId,
+        sessionUser.candidateId,
+        sessionUser.assignedCandidateId,
+        sessionUser.dbId
+      ]
+        .map(cleanIdValue)
+        .filter(Boolean)
+        .includes(cleanTargetCandId)
+    )
+  );
+  const candidate = getCandidateById(candidateId, sessionUserMatches ? sessionUser : null);
+  const candId = cleanIdValue(candidate?.id) || resolveCandidateScopeId(candidateId);
+  if (!candId) {
+    throw new Error('Candidate context is required to create a campaign manager task.');
   }
+
+  const token = getCandidateAuthToken();
+  if (!token) {
+    throw new Error('Authentication required: Please log in as a Candidate or Admin before assigning tasks.');
+  }
+
+  const canonicalStatus = normalizeTaskStatus(taskData.status) || 'Assigned';
+  const verifiedCampaignId =
+    cleanIdValue(taskData?.campaignId) ||
+    cleanIdValue(candidate?.campaignId) ||
+    (sessionUserMatches ? cleanIdValue(sessionUser?.campaignId ?? sessionUser?.campaign_id) : null);
+
+  const res = await fetch('/api/candidate/tasks', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}`
+    },
+    body: JSON.stringify({
+      id: taskData.id || undefined,
+      candidateId: candId,
+      ...(verifiedCampaignId ? { campaignId: verifiedCampaignId } : {}),
+      managerId: taskData.assignedManagerId || taskData.managerId,
+      assignedManagerName: taskData.assignedManagerName,
+      managerDesignation: taskData.managerDesignation,
+      ...(Array.isArray(taskData.volunteerIds) ? { volunteerIds: taskData.volunteerIds } : {}),
+      title: taskData.title,
+      description: taskData.description,
+      operationalScope: taskData.operationalScope,
+      state: taskData.state,
+      district: taskData.district,
+      pc: taskData.pc,
+      ac: taskData.ac,
+      acId: taskData.acId,
+      zone: taskData.zone,
+      zoneId: taskData.zoneId,
+      boothsRelated: taskData.boothsRelated,
+      priority: taskData.priority,
+      status: canonicalStatus,
+      dueDate: taskData.dueDate,
+      startDate: taskData.startDate,
+      instructions: taskData.instructions
+    })
+  });
+
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || `Failed to create candidate task (HTTP ${res.status})`);
+  }
+
+  const rawCreated = json.data || { id: json.id, candidateId: candId, ...taskData, status: canonicalStatus };
+  const createdTask = {
+    ...rawCreated,
+    source: rawCreated.source || 'scoped_tasks',
+    status: normalizeTaskStatus(rawCreated.status) || canonicalStatus
+  };
 
   addCandidateAlert({
     id: `alt-${Date.now()}`,
@@ -1161,108 +1202,125 @@ export const createCandidateTaskForCM = async (candidateId, taskData) => {
     actionRoute: 'tasks'
   });
 
-  return newTask;
+  return createdTask;
 };
 
 // Candidate Reviews Task Submitted by CM (Approve -> Completed, Reject, or Request Revision/Correction)
-export const reviewCMTaskByCandidate = async (taskId, action, feedback) => {
-  const currentCMTasks = getCandidateCMTasks();
-  const index = currentCMTasks.findIndex((t) => t.id === taskId);
-  if (index === -1) return null;
-
-  const normalizedAction = (action || '').toLowerCase();
-
-  if (normalizedAction === 'approve' || normalizedAction === 'approved') {
-    currentCMTasks[index].status = 'Completed';
-    currentCMTasks[index].progressPercent = 100;
-    currentCMTasks[index].progressPct = 100;
-    currentCMTasks[index].reviewFeedback = feedback || 'Approved by Candidate. Direct operational sign-off completed.';
-  } else if (normalizedAction === 'reject' || normalizedAction === 'rejected') {
-    currentCMTasks[index].status = 'Rejected';
-    currentCMTasks[index].reviewFeedback = feedback || 'Rejected. Objectives not met.';
-  } else if (normalizedAction === 'request_revision' || normalizedAction === 'request_correction' || normalizedAction === 'correction_required') {
-    currentCMTasks[index].status = 'Correction Required';
-    currentCMTasks[index].reviewFeedback = feedback || 'Additional verification required. Please correct field numbers and resubmit.';
+export const reviewCMTaskByCandidate = async (taskId, action, feedback, candidateId = null, options = {}) => {
+  if (!taskId) {
+    throw new Error('Task identifier is required to submit a review decision.');
   }
 
-  localStorage.setItem(STORAGE_KEYS.CM_TASKS, JSON.stringify(currentCMTasks));
-
-  // Sync to Backend API & Audit Log
-  try {
-    const candidateId = currentCMTasks[index].candidateId;
-    const token = localStorage.getItem('auth_token') || `jwt-candidate-${btoa(JSON.stringify({ userId: candidateId || 'usr-cand', role: 'candidate', candidateId: candidateId || 'usr-cand' }))}`;
-    await fetch(`/api/candidate/tasks/${taskId}/review`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
-      body: JSON.stringify({
-        action: normalizedAction,
-        feedback: currentCMTasks[index].reviewFeedback,
-        reviewFeedback: currentCMTasks[index].reviewFeedback
-      })
-    });
-  } catch (err) {
-    console.warn('[CandidateDashboardService] Task review backend sync error:', err.message);
+  const token = getCandidateAuthToken();
+  if (!token) {
+    throw new Error('Authentication required: Please log in before reviewing task submissions.');
   }
 
-  return currentCMTasks[index];
+  const normalizedAction = String(action || '').toLowerCase().trim();
+  const trimmedFeedback = String(feedback || '').trim();
+
+  if (
+    (normalizedAction === 'request_revision' || normalizedAction === 'request_correction' || normalizedAction === 'correction_required') &&
+    !trimmedFeedback
+  ) {
+    throw new Error('Correction notes are mandatory when requesting revisions.');
+  }
+
+  let defaultFeedback = trimmedFeedback;
+  if (!defaultFeedback) {
+    if (normalizedAction === 'approve' || normalizedAction === 'approved') {
+      defaultFeedback = 'Approved by Candidate. Direct operational sign-off completed.';
+    } else if (normalizedAction === 'reject' || normalizedAction === 'rejected') {
+      defaultFeedback = 'Rejected. Objectives not met.';
+    }
+  }
+
+  const res = await fetch(`/api/candidate/tasks/${encodeURIComponent(taskId)}/review`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}`
+    },
+    body: JSON.stringify({
+      action: normalizedAction,
+      feedback: defaultFeedback,
+      reviewFeedback: defaultFeedback,
+      ...(options?.taskSource ? { taskSource: options.taskSource } : {})
+    })
+  });
+
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || `Failed to submit task review decision (HTTP ${res.status})`);
+  }
+
+  const resolvedCandId = resolveCandidateScopeId(candidateId || json.data?.candidateId);
+  if (resolvedCandId) {
+    await fetchCandidateCMTasksFromAPI(resolvedCandId);
+  }
+
+  return json.data || json;
 };
 
 // Update Task Status / Reassign / Deadline / Priority
-export const updateCandidateCMTask = async (taskId, updateData) => {
-  const currentCMTasks = getCandidateCMTasks();
-  const index = currentCMTasks.findIndex((t) => t.id === taskId);
-  if (index === -1) return null;
-
-  currentCMTasks[index] = {
-    ...currentCMTasks[index],
-    ...updateData
-  };
-
-  localStorage.setItem(STORAGE_KEYS.CM_TASKS, JSON.stringify(currentCMTasks));
-
-  // Backend Sync
-  try {
-    const candidateId = currentCMTasks[index].candidateId;
-    const token = localStorage.getItem('auth_token') || `jwt-candidate-${btoa(JSON.stringify({ userId: candidateId || 'usr-cand', role: 'candidate', candidateId: candidateId || 'usr-cand' }))}`;
-    await fetch(`/api/candidate/tasks/${taskId}`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
-      body: JSON.stringify(updateData)
-    });
-  } catch (err) {
-    console.warn('[CandidateDashboardService] Task update backend sync error:', err.message);
+export const updateCandidateCMTask = async (taskId, updateData, candidateId = null) => {
+  if (!taskId) {
+    throw new Error('Task identifier is required to update task.');
   }
 
-  return currentCMTasks[index];
+  const token = getCandidateAuthToken();
+  if (!token) {
+    throw new Error('Authentication required: Please log in before updating candidate tasks.');
+  }
+
+  const res = await fetch(`/api/candidate/tasks/${encodeURIComponent(taskId)}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}`
+    },
+    body: JSON.stringify(updateData || {})
+  });
+
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || `Failed to update candidate task (HTTP ${res.status})`);
+  }
+
+  const resolvedCandId = resolveCandidateScopeId(candidateId || json.data?.candidateId);
+  if (resolvedCandId) {
+    await fetchCandidateCMTasksFromAPI(resolvedCandId);
+  }
+
+  return json.data || json;
 };
 
 // Delete Candidate Task
-export const deleteCandidateCMTask = async (taskId) => {
-  const currentCMTasks = getCandidateCMTasks();
-  const taskToDelete = currentCMTasks.find((t) => t.id === taskId);
-  const updated = currentCMTasks.filter((t) => t.id !== taskId);
-  localStorage.setItem(STORAGE_KEYS.CM_TASKS, JSON.stringify(updated));
+export const deleteCandidateCMTask = async (taskId, candidateId = null) => {
+  if (!taskId) {
+    throw new Error('Task identifier is required to delete task.');
+  }
 
-  // Backend Sync
-  if (taskToDelete) {
-    try {
-      const candidateId = taskToDelete.candidateId;
-      const token = localStorage.getItem('auth_token') || `jwt-candidate-${btoa(JSON.stringify({ userId: candidateId || 'usr-cand', role: 'candidate', candidateId: candidateId || 'usr-cand' }))}`;
-      await fetch(`/api/candidate/tasks/${taskId}`, {
-        method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-    } catch (err) {
-      console.warn('[CandidateDashboardService] Task delete backend sync error:', err.message);
+  const token = getCandidateAuthToken();
+  if (!token) {
+    throw new Error('Authentication required: Please log in before deleting candidate tasks.');
+  }
+
+  const res = await fetch(`/api/candidate/tasks/${encodeURIComponent(taskId)}`, {
+    method: 'DELETE',
+    headers: {
+      'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}`
     }
+  });
+
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || `Failed to delete candidate task (HTTP ${res.status})`);
+  }
+
+  const resolvedCandId = resolveCandidateScopeId(candidateId);
+  if (resolvedCandId) {
+    await fetchCandidateCMTasksFromAPI(resolvedCandId);
   }
 
   return true;
@@ -1379,20 +1437,14 @@ export const applyAIRecommendedAction = (candidateId, weakAreaId) => {
 // Phase 4E: Live Campaign Performance & Telemetry APIs
 // ==========================================
 
-const getPerformanceAuthHeaders = (candidateId) => {
-  const token =
-    localStorage.getItem('campaign_os_token') ||
-    localStorage.getItem('auth_token') ||
-    (candidateId ? `jwt-candidate-${btoa(
-      JSON.stringify({
-        userId: candidateId,
-        role: 'candidate',
-        candidateId: candidateId
-      })
-    )}` : '');
+const getPerformanceAuthHeaders = () => {
+  const token = getCandidateAuthToken();
+  if (!token || token.startsWith('jwt-')) {
+    throw new Error('Authentication required: valid session token missing.');
+  }
   return {
     'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {})
+    Authorization: `Bearer ${token}`
   };
 };
 

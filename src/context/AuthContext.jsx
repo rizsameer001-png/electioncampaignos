@@ -1382,21 +1382,22 @@ export const AuthProvider = ({ children }) => {
     logAudit(currentUser.email, role, `REVOKE_SESSION_${sessionId}`);
   };
 
-  const refreshTokens = () => {
-    const now = Math.floor(Date.now() / 1000);
-    const mockJwtPayload = {
-      userId: currentUser?.id,
-      email: currentUser?.email,
-      role: currentUser?.role,
-      iat: now,
-      exp: now + 900 // New 15 min token
-    };
-    const newToken = `jwt-${currentUser?.role}-${btoa(JSON.stringify(mockJwtPayload))}`;
-    setToken(newToken);
-    localStorage.setItem('campaign_os_token', newToken);
-    localStorage.setItem('auth_token', newToken);
-    localStorage.setItem('token', newToken);
-    logAudit(currentUser?.email, role, 'TOKEN_REFRESH_ISSUED');
+  const refreshTokens = (signedJwt) => {
+    if (
+      typeof signedJwt === 'string' &&
+      signedJwt.split('.').length === 3 &&
+      !signedJwt.startsWith('jwt-')
+    ) {
+      setToken(signedJwt);
+      try {
+        localStorage.setItem('campaign_os_token', signedJwt);
+        localStorage.setItem('auth_token', signedJwt);
+        localStorage.setItem('token', signedJwt);
+      } catch (_) {}
+      logAudit(currentUser?.email, role, 'TOKEN_REFRESH_ISSUED');
+      return true;
+    }
+    return false;
   };
 
   const updateUserStatus = (userId, newStatus) => {
@@ -1718,6 +1719,9 @@ export const AuthProvider = ({ children }) => {
 
     const result = await changePasswordApi({ email, currentPassword, newPassword, confirmPassword });
     if (result && result.success) {
+      if (result.token) {
+        refreshTokens(result.token);
+      }
       logAudit(email || currentUser?.email || 'user', role || 'user', 'PASSWORD_CHANGE_SUCCESS');
     }
     return result;

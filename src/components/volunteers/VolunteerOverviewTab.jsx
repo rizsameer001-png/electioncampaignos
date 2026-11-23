@@ -24,6 +24,7 @@ import {
 import { VolunteerHierarchyCard } from './VolunteerHierarchyCard.jsx';
 import { VolunteerGpsStatusMap } from './VolunteerGpsStatusMap.jsx';
 import { VolunteerCanvassingProgressChart } from './VolunteerCanvassingProgressChart.jsx';
+import { normalizeTaskStatus, isTaskOverdue } from '../../utils/canonicalTaskStatus.js';
 
 export const VolunteerOverviewTab = ({
   profile,
@@ -41,7 +42,9 @@ export const VolunteerOverviewTab = ({
 }) => {
   // Real Count stats directly from props
   const totalTasks = (tasks || []).length;
-  const pendingTasks = (tasks || []).filter((t) => t.status === 'Pending' || t.status === 'In Progress').length;
+  const pendingTasks = (tasks || []).filter((t) =>
+    ['Pending', 'Assigned', 'In Progress', 'Correction Required'].includes(normalizeTaskStatus(t?.myAssignment?.status || t?.status))
+  ).length;
   
   const totalSurveys = (surveys || []).length;
   const completedSurveys = (surveys || []).reduce((acc, s) => acc + (s.completedCount || (s.status === 'Completed' ? 1 : 0)), 0);
@@ -188,11 +191,15 @@ export const VolunteerOverviewTab = ({
 
       {/* 4. DAILY CANVASSING PROGRESS (RECHARTS) */}
       <VolunteerCanvassingProgressChart
-        totalCallsToday={48}
-        targetCallsToday={50}
-        totalVotersContactedToday={86}
-        targetVotersContactedToday={80}
-        positivePledgeRate={72}
+        totalCallsToday={booth?.todayCalls ?? 0}
+        targetCallsToday={booth?.targetCalls ?? 0}
+        totalVotersContactedToday={booth?.todayActivity ?? 0}
+        targetVotersContactedToday={booth?.targetVoters ?? 0}
+        positivePledgeRate={booth?.positivePledgeRate ?? 0}
+        hourlyData={booth?.hourlyData || []}
+        weeklyData={booth?.weeklyData || []}
+        wardName={profile?.ward || booth?.area || 'Assigned Ward'}
+        boothName={profile?.booth || booth?.name || 'Assigned Booth'}
       />
 
       {/* 5. MAIN SECTION: TODAY'S WORK & QUICK ACTIONS */}
@@ -223,6 +230,10 @@ export const VolunteerOverviewTab = ({
             {/* Tasks Cards List */}
             <div className="space-y-3">
               {todayTasksList.map((tsk) => {
+                const taskSource = tsk.source || 'tasks';
+                const canonicalStatus = normalizeTaskStatus(tsk.myAssignment?.status || tsk.status) || 'Pending';
+                const overdue = Boolean(tsk.isOverdue) || isTaskOverdue({ ...tsk, status: canonicalStatus });
+                const scopeLabel = tsk.myAssignment?.operationalScope || tsk.operationalScope || tsk.location || 'Assigned Territory';
                 const priorityBadge =
                   tsk.priority === 'High'
                     ? 'bg-rose-100 text-rose-800 border-rose-200'
@@ -231,15 +242,19 @@ export const VolunteerOverviewTab = ({
                     : 'bg-emerald-100 text-emerald-800 border-emerald-200';
 
                 const statusBadge =
-                  tsk.status === 'Completed'
+                  canonicalStatus === 'Completed' || canonicalStatus === 'Approved'
                     ? 'bg-emerald-500 text-white'
-                    : tsk.status === 'In Progress'
+                    : canonicalStatus === 'Submitted for Review'
+                    ? 'bg-purple-600 text-white'
+                    : canonicalStatus === 'Correction Required'
+                    ? 'bg-orange-500 text-white'
+                    : canonicalStatus === 'In Progress'
                     ? 'bg-blue-600 text-white'
                     : 'bg-slate-100 text-slate-700';
 
                 return (
                   <div
-                    key={tsk.id}
+                    key={`${taskSource}-${tsk.id}`}
                     className="p-4 rounded-2xl border border-slate-200 bg-slate-50/50 hover:bg-white hover:border-blue-200 hover:shadow-xs transition-all space-y-3"
                   >
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -247,34 +262,36 @@ export const VolunteerOverviewTab = ({
                         <div className="flex items-center space-x-2">
                           <h4 className="text-sm font-black text-slate-900">{tsk.title}</h4>
                           <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${priorityBadge}`}>
-                            {tsk.priority === 'High' && '🔴 '}
-                            {tsk.priority === 'Medium' && '🟡 '}
-                            {tsk.priority === 'Normal' && '🟢 '}
-                            {tsk.priority} Priority
+                            {tsk.priority || 'Normal'} Priority
                           </span>
+                          {overdue && (
+                            <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-rose-600 text-white">
+                              Overdue
+                            </span>
+                          )}
                         </div>
                         <div className="flex items-center space-x-3 text-xs text-slate-500 mt-1">
                           <span className="flex items-center space-x-1 font-medium">
                             <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                            <span>{tsk.location}</span>
+                            <span>{scopeLabel}</span>
                           </span>
                           <span>•</span>
                           <span className="flex items-center space-x-1 font-medium">
                             <Clock className="w-3.5 h-3.5 text-slate-400" />
-                            <span>{tsk.time}</span>
+                            <span>{tsk.time || tsk.deadline || 'Scheduled'}</span>
                           </span>
                         </div>
                       </div>
 
                       <div className="flex items-center space-x-2 self-start sm:self-auto">
                         <span className={`text-[10px] font-extrabold px-2.5 py-1 rounded-lg ${statusBadge}`}>
-                          {tsk.status}
+                          {canonicalStatus}
                         </span>
                         <button
                           onClick={() => onOpenTaskModal(tsk)}
                           className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-2xs transition-colors flex items-center space-x-1"
                         >
-                          <span>{tsk.status === 'Completed' ? 'View Proof' : tsk.priority === 'Medium' ? 'View Details' : 'Start Task'}</span>
+                          <span>{canonicalStatus === 'Completed' || canonicalStatus === 'Approved' ? 'View Proof' : 'Update Task'}</span>
                           <span>→</span>
                         </button>
                       </div>
@@ -287,11 +304,11 @@ export const VolunteerOverviewTab = ({
                     {/* Task Status Transition Bar */}
                     <div className="flex items-center space-x-2 text-[10px] font-bold text-slate-500 pt-1 border-t border-slate-200/60">
                       <span>Status Flow:</span>
-                      <span className={tsk.status === 'Pending' ? 'text-amber-600 font-black' : 'text-slate-400'}>Pending</span>
+                      <span className={canonicalStatus === 'Pending' || canonicalStatus === 'Assigned' ? 'text-amber-600 font-black' : 'text-slate-400'}>Assigned</span>
                       <span>→</span>
-                      <span className={tsk.status === 'In Progress' ? 'text-blue-600 font-black' : 'text-slate-400'}>In Progress</span>
+                      <span className={canonicalStatus === 'In Progress' ? 'text-blue-600 font-black' : 'text-slate-400'}>In Progress</span>
                       <span>→</span>
-                      <span className={tsk.status === 'Completed' ? 'text-emerald-600 font-black' : 'text-slate-400'}>Completed</span>
+                      <span className={canonicalStatus === 'Submitted for Review' ? 'text-purple-600 font-black' : 'text-slate-400'}>Submitted for Review</span>
                     </div>
                   </div>
                 );
@@ -408,19 +425,19 @@ export const VolunteerOverviewTab = ({
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div className="p-2 bg-blue-50/50 rounded-xl border border-blue-100">
                   <span className="text-slate-500 text-[10px] block">Assigned Volunteers</span>
-                  <strong className="text-sm font-black text-blue-700">{booth.assignedVolunteers || 18}</strong>
+                  <strong className="text-sm font-black text-blue-700">{booth?.assignedVolunteers ?? profile?.boothTeamSize ?? 0}</strong>
                 </div>
                 <div className="p-2 bg-emerald-50/50 rounded-xl border border-emerald-100">
                   <span className="text-slate-500 text-[10px] block">Today's Activity</span>
-                  <strong className="text-sm font-black text-emerald-700">{booth.todayActivity || 12}</strong>
+                  <strong className="text-sm font-black text-emerald-700">{booth?.todayActivity ?? 0}</strong>
                 </div>
                 <div className="p-2 bg-purple-50/50 rounded-xl border border-purple-100">
                   <span className="text-slate-500 text-[10px] block">Surveys Done</span>
-                  <strong className="text-sm font-black text-purple-700">{booth.surveysCompleted || 34}</strong>
+                  <strong className="text-sm font-black text-purple-700">{booth?.surveysCompleted ?? completedSurveys ?? 0}</strong>
                 </div>
                 <div className="p-2 bg-rose-50/50 rounded-xl border border-rose-100">
                   <span className="text-slate-500 text-[10px] block">Issues Reported</span>
-                  <strong className="text-sm font-black text-rose-700">{booth.issuesReported || 6}</strong>
+                  <strong className="text-sm font-black text-rose-700">{booth?.issuesReported ?? totalReports ?? 0}</strong>
                 </div>
               </div>
             </div>

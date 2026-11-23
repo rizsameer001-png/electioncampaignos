@@ -43,9 +43,23 @@ async function handleApiResponse(res, fallbackMsg) {
   return data;
 }
 
-export function getRealtimeStreamUrl() {
+export async function fetchRealtimeStreamUrl(channel = null) {
   const token = getAuthToken();
-  return token ? `/api/events/stream?token=${encodeURIComponent(token)}` : null;
+  if (!token) return null;
+  try {
+    const res = await fetch('/api/realtime/ticket', {
+      method: 'POST',
+      headers: getAuthHeaders()
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => ({}));
+    if (!data?.ticket) return null;
+    const params = new URLSearchParams({ ticket: data.ticket });
+    if (channel) params.set('channel', String(channel));
+    return `/api/events/stream?${params.toString()}`;
+  } catch (_) {
+    return null;
+  }
 }
 
 // ============================================================================

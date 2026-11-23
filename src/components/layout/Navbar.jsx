@@ -50,11 +50,14 @@ export const Navbar = ({
     (role === 'super_admin' || (hasPermission && hasPermission('user_manual')))
   );
 
-  const pendingApprovalsCount = allUsers?.filter(
-    (u) => u.role === 'candidate' && u.status === 'pending_approval'
-  )?.length || 0;
-
-  const unreadCount = (systemNotifications?.filter((n) => n.unread)?.length || 0) + (role === 'super_admin' || role === 'admin' ? pendingApprovalsCount : 0);
+  const isAdminRole = role === 'super_admin' || role === 'admin';
+  const filteredSystemNotifications = isAdminRole
+    ? systemNotifications
+    : systemNotifications.filter((n) => n.type !== 'candidate_signup' && n.type !== 'candidate_approved' && n.type !== 'candidate_onboarding');
+  const pendingApprovalsCount = isAdminRole
+    ? (allUsers?.filter((u) => u.role === 'candidate' && u.status === 'pending_approval')?.length || 0)
+    : 0;
+  const unreadCount = (filteredSystemNotifications?.filter((n) => n.unread)?.length || 0) + (isAdminRole ? pendingApprovalsCount : 0);
 
   return (
     <header className="sticky top-0 z-40 bg-white border-b border-slate-200 shadow-xs">
@@ -206,10 +209,10 @@ export const Navbar = ({
 
                     {/* Notifications List */}
                     <div className="max-h-60 overflow-y-auto space-y-2 divide-y divide-slate-50">
-                      {systemNotifications.length === 0 ? (
+                      {filteredSystemNotifications.length === 0 ? (
                         <p className="text-xs text-slate-400 text-center py-4">No recent notifications</p>
                       ) : (
-                        systemNotifications.map((notif) => (
+                        filteredSystemNotifications.map((notif) => (
                           <div
                             key={notif.id}
                             onClick={() => {
