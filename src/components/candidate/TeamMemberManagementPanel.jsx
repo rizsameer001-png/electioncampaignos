@@ -199,6 +199,7 @@ export const TeamMemberManagementPanel = ({
   const [parsedRoster, setParsedRoster] = useState(null);
   const [duplicateAction, setDuplicateAction] = useState('skip'); // 'skip' | 'update'
   const [isSubmittingImport, setIsSubmittingImport] = useState(false);
+  const [importError, setImportError] = useState('');
 
   // Reset form states
   const resetAddForm = () => {
@@ -397,12 +398,15 @@ export const TeamMemberManagementPanel = ({
     if (!file) return;
 
     setImportedFile(file);
+    setImportError('');
     setIsParsingFile(true);
     try {
       const result = await parseAndValidateTeamRoster(file, candidate, activeManagersList);
       setParsedRoster(result);
     } catch (err) {
-      alert(err.message || 'Failed to parse roster file.');
+      const msg = err.message || 'Failed to parse roster file.';
+      setImportError(msg);
+      showToast?.(msg, 'error');
       setImportedFile(null);
       setParsedRoster(null);
     } finally {
@@ -412,24 +416,28 @@ export const TeamMemberManagementPanel = ({
 
   // Submit Bulk Import to Backend API
   const handleExecuteImport = async () => {
+    setImportError('');
     if (!parsedRoster || !parsedRoster.rows) {
-      alert('No parsed roster available to import.');
+      const msg = 'No parsed roster available to import.';
+      setImportError(msg);
+      showToast?.(msg, 'error');
       return;
     }
 
-    const eligibleRows = parsedRoster.rows.filter(r => 
+    const eligibleRows = parsedRoster.rows.filter(r =>
       r.status === 'valid' || r.isValid || (duplicateAction === 'update' && r.status === 'duplicate')
     );
 
     if (eligibleRows.length === 0) {
-      alert('No valid rows available to import.');
+      const msg = 'No valid rows available to import.';
+      setImportError(msg);
+      showToast?.(msg, 'error');
       return;
     }
 
     setIsSubmittingImport(true);
     try {
       const validRows = eligibleRows.map(r => r.rawRow || r);
-      console.log('Executing bulk import with validRows:', validRows.length);
       const res = await bulkImportTeamMembers(candidateId, validRows, duplicateAction);
 
       showToast?.(`Import Completed: ${res.summary?.importedCount || res.importedCount || 0} imported, ${res.summary?.updatedCount || res.updatedCount || 0} updated, ${res.summary?.skippedCount || res.skippedCount || 0} skipped.`);
@@ -438,10 +446,10 @@ export const TeamMemberManagementPanel = ({
       if (onRefresh) onRefresh();
     } catch (err) {
       console.error('Bulk import execution error:', err);
-      const details = err.details ? JSON.stringify(err.details, null, 2) : '';
-      const commitStatus = err.databaseCommitStatus ? `\nDatabase Commit Status: ${err.databaseCommitStatus}` : '';
-      const errList = err.errors && err.errors.length > 0 ? `\nErrors:\n` + err.errors.map(e => `Row ${e.row || '?'}: ${e.error || e.message || JSON.e}`).slice(0, 5).join('\n') : '';
-      alert(`Bulk Import Error: ${err.message}${commitStatus}${details ? '\nDetails: ' + details : ''}${errList}`);
+      const commitStatus = err.databaseCommitStatus ? ` (${err.databaseCommitStatus})` : '';
+      const msg = `Bulk Import Error: ${err.message}${commitStatus}`;
+      setImportError(msg);
+      showToast?.(msg, 'error');
     } finally {
       setIsSubmittingImport(false);
     }
@@ -590,7 +598,7 @@ export const TeamMemberManagementPanel = ({
                   setAddName(e.target.value);
                   if (addFormErrors.name) setAddFormErrors(prev => ({ ...prev, name: null }));
                 }}
-                placeholder="e.g. Ramesh Kumar Verma"
+                placeholder="Enter full name"
                 className={`w-full px-3 py-2 bg-white rounded-xl border text-xs font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-none ${
                   addFormErrors.name ? 'border-rose-400 bg-rose-50/40' : 'border-slate-300'
                 }`}
@@ -612,7 +620,7 @@ export const TeamMemberManagementPanel = ({
                   setAddEmail(e.target.value);
                   if (addFormErrors.email) setAddFormErrors(prev => ({ ...prev, email: null }));
                 }}
-                placeholder="e.g. ramesh.cadre@campaign.in"
+                placeholder="name@campaign.in"
                 className={`w-full px-3 py-2 bg-white rounded-xl border text-xs font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-none ${
                   addFormErrors.email ? 'border-rose-400 bg-rose-50/40' : 'border-slate-300'
                 }`}
@@ -899,7 +907,7 @@ export const TeamMemberManagementPanel = ({
                   setInviteName(e.target.value);
                   if (inviteFormErrors.name) setInviteFormErrors(prev => ({ ...prev, name: null }));
                 }}
-                placeholder="e.g. Dr. Rajesh Sharma"
+                placeholder="Enter manager full name"
                 className={`w-full px-3 py-2 bg-white rounded-xl border text-xs font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none ${
                   inviteFormErrors.name ? 'border-rose-400 bg-rose-50/40' : 'border-slate-300'
                 }`}
@@ -1087,6 +1095,13 @@ export const TeamMemberManagementPanel = ({
               <X className="w-4 h-4" />
             </button>
           </div>
+
+          {importError && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2"><AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />{importError}</span>
+              <button type="button" onClick={() => setImportError('')} className="text-rose-500 hover:text-rose-700"><X className="w-3.5 h-3.5" /></button>
+            </div>
+          )}
 
           {/* Quick Actions Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

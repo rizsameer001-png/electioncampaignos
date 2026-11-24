@@ -227,6 +227,12 @@ export async function createScopedTask(taskData) {
     targetWard: targetWard,
     targetBooth: targetBooth,
     zone: targetWard,
+    startDate: taskData.startDate || undefined,
+    taskRoute: taskData.taskRoute || undefined,
+    measurableTarget: taskData.measurableTarget || undefined,
+    evidenceRequirements: taskData.evidenceRequirements || undefined,
+    reviewRequirements: taskData.reviewRequirements || undefined,
+    parentTaskId: taskData.parentTaskId || undefined,
     status: normalizeTaskStatus(taskData.status) || 'Assigned'
   };
 
@@ -276,7 +282,7 @@ export function getHierarchyTree(assignmentId, assignment = null, team = []) {
       scope: assignment.constituencyName || 'Constituency Scope',
       teamCount: managers.length,
       progress: 80,
-      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
+      avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=managers-${encodeURIComponent(assignment.id || 'wing')}`,
       children: managers.slice(0, 10).map((m) => ({
         id: m.id || m.member_id,
         name: m.name,
@@ -285,7 +291,7 @@ export function getHierarchyTree(assignmentId, assignment = null, team = []) {
         scope: m.ward || m.assigned_scope || 'Constituency',
         teamCount: 1,
         progress: 75,
-        avatar: m.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
+        avatar: m.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(m.name || 'manager')}`,
         children: []
       }))
     });
@@ -300,7 +306,7 @@ export function getHierarchyTree(assignmentId, assignment = null, team = []) {
       scope: `${assignment.constituencyName || 'Constituency'} Wards`,
       teamCount: coordinators.length,
       progress: 65,
-      avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80',
+      avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=coordinators-${encodeURIComponent(assignment.id || 'wing')}`,
       children: coordinators.slice(0, 10).map((m) => ({
         id: m.id || m.member_id,
         name: m.name,
@@ -309,7 +315,7 @@ export function getHierarchyTree(assignmentId, assignment = null, team = []) {
         scope: m.ward || m.assigned_scope || 'Ward Segment',
         teamCount: 1,
         progress: 60,
-        avatar: m.avatar || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80',
+        avatar: m.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(m.name || 'coord')}`,
         children: []
       }))
     });
@@ -324,7 +330,7 @@ export function getHierarchyTree(assignmentId, assignment = null, team = []) {
       scope: 'Booth Level Micro-Targeting',
       teamCount: volunteers.length,
       progress: 50,
-      avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&auto=format&fit=crop&q=80',
+      avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=volunteers-${encodeURIComponent(assignment.id || 'wing')}`,
       children: volunteers.slice(0, 10).map((m) => ({
         id: m.id || m.member_id,
         name: m.name,
@@ -333,7 +339,7 @@ export function getHierarchyTree(assignmentId, assignment = null, team = []) {
         scope: m.ward || m.assigned_scope || 'Booth',
         teamCount: 1,
         progress: 45,
-        avatar: m.avatar || 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&auto=format&fit=crop&q=80',
+        avatar: m.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(m.name || 'vol')}`,
         children: []
       }))
     });
@@ -347,7 +353,7 @@ export function getHierarchyTree(assignmentId, assignment = null, team = []) {
     scope: `${assignment.constituencyName || 'Constituency Scope'} (Apex Authority)`,
     teamCount: count,
     progress: 75,
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
+    avatar: assignment.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(assignment.managerName || 'cm')}`,
     children: children
   };
 }
@@ -381,7 +387,7 @@ export function createCampaignAssignment({
       name: newManagerData.name,
       email: newManagerData.email,
       phone: newManagerData.phone,
-      avatar: newManagerData.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
+      avatar: newManagerData.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(newManagerData.name || 'cm')}`,
       primaryDesignation: designation,
       status: 'active',
       assignments: []
@@ -622,3 +628,120 @@ export async function fetchScopedTasksFromAPI(assignmentId) {
   }));
 }
 
+export async function acknowledgeMandateApi(taskId) {
+  const res = await fetch(`/api/campaign-managers/scoped-tasks/${encodeURIComponent(taskId)}/acknowledge`, {
+    method: 'POST',
+    headers: getAuthHeaders()
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || `Failed to acknowledge mandate (${res.status})`);
+  }
+  return json.data;
+}
+
+export async function requestMandateClarificationApi(taskId, payload) {
+  const res = await fetch(`/api/campaign-managers/scoped-tasks/${encodeURIComponent(taskId)}/clarification`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload || {})
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || `Failed to submit clarification/change request (${res.status})`);
+  }
+  return json.data;
+}
+
+export async function createChildExecutionTaskApi(parentTaskId, payload) {
+  const res = await fetch(`/api/campaign-managers/scoped-tasks/${encodeURIComponent(parentTaskId)}/child-tasks`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload || {})
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || `Failed to create volunteer execution task (${res.status})`);
+  }
+  return json.data;
+}
+
+export async function reviewChildExecutionTaskApi(parentTaskId, childTaskId, payload) {
+  const url = parentTaskId
+    ? `/api/campaign-managers/scoped-tasks/${encodeURIComponent(parentTaskId)}/child-review`
+    : `/api/campaign-managers/child-tasks/${encodeURIComponent(childTaskId)}/review`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ childTaskId, ...(payload || {}) })
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || `Failed to review volunteer execution task (${res.status})`);
+  }
+  return json.data;
+}
+
+export async function submitConsolidatedMandateApi(taskId, payload) {
+  const res = await fetch(`/api/candidate/tasks/${encodeURIComponent(taskId)}/submit`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload || {})
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || `Failed to submit consolidated mandate report (${res.status})`);
+  }
+  return json.data;
+}
+
+export async function fetchCmHubActivityApi() {
+  const res = await fetch('/api/campaign-managers/activity', { headers: getAuthHeaders() });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || `Failed to fetch activity (${res.status})`);
+  }
+  return json.data;
+}
+
+export async function fetchCmHubReportsApi() {
+  const res = await fetch('/api/campaign-managers/reports', { headers: getAuthHeaders() });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || `Failed to fetch reports (${res.status})`);
+  }
+  return json.data;
+}
+
+export async function fetchCmHubConstituencyApi() {
+  const res = await fetch('/api/campaign-managers/constituency', { headers: getAuthHeaders() });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || `Failed to fetch constituency (${res.status})`);
+  }
+  return json.data;
+}
+
+export async function fetchCmHubAlertsApi() {
+  const res = await fetch('/api/campaign-managers/alerts', { headers: getAuthHeaders() });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || `Failed to fetch alerts (${res.status})`);
+  }
+  if (Array.isArray(json.data)) {
+    return { alerts: json.data, notifications: [] };
+  }
+  return json.data || { alerts: [], notifications: [] };
+}
+
+export async function acknowledgeCmAlertApi(alertId) {
+  const res = await fetch(`/api/campaign-managers/alerts/${encodeURIComponent(alertId)}/acknowledge`, {
+    method: 'POST',
+    headers: getAuthHeaders()
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || `Failed to acknowledge alert (${res.status})`);
+  }
+  return json;
+}

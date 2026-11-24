@@ -29,8 +29,14 @@ import {
   fetchCampaignManagersFromAPI,
   fetchCurrentCampaignManager,
   fetchScopedTeamsFromAPI,
-  fetchScopedTasksFromAPI
+  fetchScopedTasksFromAPI,
+  fetchCmHubActivityApi,
+  fetchCmHubReportsApi,
+  fetchCmHubConstituencyApi,
+  fetchCmHubAlertsApi,
+  acknowledgeCmAlertApi
 } from '../../services/campaignManagerService.js';
+import { normalizeTaskStatus } from '../../utils/canonicalTaskStatus.js';
 import { CampaignManagerHeader } from './CampaignManagerHeader.jsx';
 import { CampaignManagerMetrics } from './CampaignManagerMetrics.jsx';
 import { CampaignManagerTeamView } from './CampaignManagerTeamView.jsx';
@@ -52,10 +58,19 @@ export const CampaignManagerHub = () => {
   const [activeAssignment, setActiveAssignment] = useState(null);
   const [allAssignments, setAllAssignments] = useState([]);
 
-  const [activeTab, setActiveTab] = useState('team'); // 'team', 'hierarchy', 'tasks', 'performance'
+  const [activeTab, setActiveTab] = useState('team');
   const [scopedTeam, setScopedTeam] = useState([]);
   const [scopedTasks, setScopedTasks] = useState([]);
   const [hierarchyTree, setHierarchyTree] = useState(null);
+
+  // Live CM Hub Datasets (PostgreSQL)
+  const [cmActivity, setCmActivity] = useState({ canvassLogs: [], attendance: [], submissions: [], programs: [], feed: [] });
+  const [cmReports, setCmReports] = useState({ mandateSummary: {}, childTaskSummary: {}, volunteerLeaderboard: [], submissions: [], reviewHistory: [] });
+  const [cmConstituency, setCmConstituency] = useState(null);
+  const [cmAlerts, setCmAlerts] = useState({ alerts: [], notifications: [] });
+  const [cmHubLoading, setCmHubLoading] = useState(false);
+  const [cmHubError, setCmHubError] = useState(null);
+  const [acknowledgingAlertId, setAcknowledgingAlertId] = useState(null);
 
   // Modals
   const [showAssignModal, setShowAssignModal] = useState(false);
@@ -65,6 +80,30 @@ export const CampaignManagerHub = () => {
   const [quickCoVolunteerIds, setQuickCoVolunteerIds] = useState([]);
   const [taskCreateError, setTaskCreateError] = useState(null);
   const [isSubmittingTask, setIsSubmittingTask] = useState(false);
+
+  const loadCmOperationalFeeds = async () => {
+    setCmHubLoading(true);
+    setCmHubError(null);
+    try {
+      const [actData, repData, constData, alertData] = await Promise.all([
+        fetchCmHubActivityApi().catch(() => null),
+        fetchCmHubReportsApi().catch(() => null),
+        fetchCmHubConstituencyApi().catch(() => null),
+        fetchCmHubAlertsApi().catch(() => null)
+      ]);
+      if (actData) setCmActivity(actData);
+      if (repData) setCmReports(repData);
+      if (constData) setCmConstituency(constData);
+      if (alertData) setCmAlerts({
+        alerts: Array.isArray(alertData.alerts) ? alertData.alerts : [],
+        notifications: Array.isArray(alertData.notifications) ? alertData.notifications : []
+      });
+    } catch (err) {
+      setCmHubError(err?.message || 'Failed to load operational telemetry.');
+    } finally {
+      setCmHubLoading(false);
+    }
+  };
 
   // Authoritative data loading anchored to authenticated session
   const loadData = async () => {
@@ -93,6 +132,7 @@ export const CampaignManagerHub = () => {
             setScopedTeam(liveTeams || []);
             setScopedTasks(liveTasks || []);
             setHierarchyTree(getHierarchyTree(activeAsg.id, activeAsg, liveTeams || []));
+            loadCmOperationalFeeds();
           } else {
             setScopedTeam([]);
             setScopedTasks([]);
@@ -100,7 +140,6 @@ export const CampaignManagerHub = () => {
           }
           return;
         } else {
-          // If /me returned no data or an error
           setCurrentManager(null);
           setActiveAssignment(null);
           setScopedTeam([]);
@@ -129,6 +168,7 @@ export const CampaignManagerHub = () => {
           setScopedTeam(liveTeams || []);
           setScopedTasks(liveTasks || []);
           setHierarchyTree(getHierarchyTree(firstAsg.id, firstAsg, liveTeams || []));
+          loadCmOperationalFeeds();
         }
       } else {
         setAllManagers([]);
@@ -151,6 +191,12 @@ export const CampaignManagerHub = () => {
     loadData();
   }, [currentUser?.id, currentUser?.email, role]);
 
+  useEffect(() => {
+    if (activeAssignment?.id && ['overview', 'activity', 'reports', 'constituency', 'alerts'].includes(activeTab)) {
+      loadCmOperationalFeeds();
+    }
+  }, [activeTab]);
+
   // Handle assignment switch (only amongst authorized assignments)
   const handleSelectAssignment = async (newAssignmentId) => {
     const targetAsg = allAssignments.find((a) => a.id === newAssignmentId);
@@ -164,23 +210,25 @@ export const CampaignManagerHub = () => {
         setScopedTeam(liveTeams || []);
         setScopedTasks(liveTasks || []);
         setHierarchyTree(getHierarchyTree(targetAsg.id, targetAsg, liveTeams || []));
+        loadCmOperationalFeeds();
       } catch (err) {
         console.warn('Error fetching scoped data on switch:', err);
       }
     }
   };
 
+  const refreshTasksAndFeeds = async () => {
+    if (activeAssignment?.id) {
+      const liveTasks = await fetchScopedTasksFromAPI(activeAssignment.id);
+      if (Array.isArray(liveTasks)) setScopedTasks(liveTasks);
+    }
+    await loadCmOperationalFeeds();
+  };
+
   // Handle updating task
   const handleUpdateTask = async (updatedTask) => {
     const saved = await updateScopedTask(updatedTask);
-    if (activeAssignment?.id) {
-      const tasks = await fetchScopedTasksFromAPI(activeAssignment.id);
-      if (Array.isArray(tasks)) {
-        setScopedTasks(tasks);
-      } else if (saved) {
-        setScopedTasks((prev) => prev.map((t) => (t.id === updatedTask.id ? { ...t, ...saved } : t)));
-      }
-    }
+    await refreshTasksAndFeeds();
     return saved;
   };
 
@@ -199,15 +247,22 @@ export const CampaignManagerHub = () => {
     };
 
     const created = await createScopedTask(payload);
-    if (activeAssignment?.id) {
-      const liveTasks = await fetchScopedTasksFromAPI(activeAssignment.id);
-      if (Array.isArray(liveTasks)) {
-        setScopedTasks(liveTasks);
-      } else if (created) {
-        setScopedTasks((prev) => [created, ...prev]);
-      }
-    }
+    await refreshTasksAndFeeds();
     return created;
+  };
+
+  const handleAcknowledgeAlert = async (alertId) => {
+    if (!alertId) return;
+    setAcknowledgingAlertId(alertId);
+    setCmHubError(null);
+    try {
+      await acknowledgeCmAlertApi(alertId);
+      await loadCmOperationalFeeds();
+    } catch (err) {
+      setCmHubError(err?.message || 'Failed to acknowledge alert.');
+    } finally {
+      setAcknowledgingAlertId(null);
+    }
   };
 
   // Handle new assignment save (Candidate / Admin flow)
@@ -294,6 +349,12 @@ export const CampaignManagerHub = () => {
     );
   }
 
+  const openAlertsCount = (cmAlerts.alerts || []).filter((a) => a.status === 'Open').length;
+  const pendingMandatesCount = scopedTasks.filter(
+    (t) => !t.parentTaskId && (t.managerAcceptanceStatus || 'Pending') === 'Pending'
+  ).length;
+  const childTasksCount = scopedTasks.reduce((acc, t) => acc + (Array.isArray(t.childTasks) ? t.childTasks.length : 0), 0);
+
   // 3. Authorized View
   return (
     <div className="space-y-6 pb-12">
@@ -356,6 +417,11 @@ export const CampaignManagerHub = () => {
         >
           <CheckSquare className="w-4 h-4" />
           <span>Tasks & Assignments ({scopedTasks.length})</span>
+          {pendingMandatesCount > 0 && (
+            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${activeTab === 'tasks' ? 'bg-white text-blue-700' : 'bg-amber-100 text-amber-800'}`}>
+              {pendingMandatesCount} New
+            </span>
+          )}
         </button>
 
         <button
@@ -428,6 +494,11 @@ export const CampaignManagerHub = () => {
         >
           <AlertCircle className="w-4 h-4" />
           <span>Alerts</span>
+          {openAlertsCount > 0 && (
+            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${activeTab === 'alerts' ? 'bg-white text-blue-700' : 'bg-rose-100 text-rose-700'}`}>
+              {openAlertsCount}
+            </span>
+          )}
         </button>
 
         <button
@@ -441,11 +512,76 @@ export const CampaignManagerHub = () => {
 
       {/* Render Active View Tab */}
       {activeTab === 'overview' && (
-        <CampaignManagerHierarchyView
-          hierarchyTree={hierarchyTree}
-          activeAssignment={activeAssignment}
-          onSelectMember={(member) => {}}
-        />
+        <div className="space-y-5">
+          {/* Live Command Strip */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-xs">
+            <div className="p-3.5 bg-white rounded-2xl border border-slate-200 shadow-2xs">
+              <span className="text-[10px] font-bold text-slate-500 uppercase block">Candidate Mandates</span>
+              <span className="text-xl font-black text-slate-900">{scopedTasks.length}</span>
+            </div>
+            <div className="p-3.5 bg-white rounded-2xl border border-slate-200 shadow-2xs">
+              <span className="text-[10px] font-bold text-amber-600 uppercase block">Pending Acceptance</span>
+              <span className="text-xl font-black text-amber-700">{pendingMandatesCount}</span>
+            </div>
+            <div className="p-3.5 bg-white rounded-2xl border border-slate-200 shadow-2xs">
+              <span className="text-[10px] font-bold text-indigo-600 uppercase block">Child Volunteer Tasks</span>
+              <span className="text-xl font-black text-indigo-700">{childTasksCount}</span>
+            </div>
+            <div className="p-3.5 bg-white rounded-2xl border border-slate-200 shadow-2xs">
+              <span className="text-[10px] font-bold text-blue-600 uppercase block">Field Activity Logs</span>
+              <span className="text-xl font-black text-blue-700">{cmActivity.canvassLogs?.length || 0}</span>
+            </div>
+            <div className="p-3.5 bg-white rounded-2xl border border-slate-200 shadow-2xs">
+              <span className="text-[10px] font-bold text-emerald-600 uppercase block">Booth Coverage</span>
+              <span className="text-xl font-black text-emerald-700">
+                {cmConstituency ? `${cmConstituency.coveredBooths}/${cmConstituency.totalBooths}` : `${activeAssignment?.metrics?.booths ?? 0}`}
+              </span>
+            </div>
+            <div className="p-3.5 bg-white rounded-2xl border border-slate-200 shadow-2xs">
+              <span className="text-[10px] font-bold text-rose-600 uppercase block">Open Alerts</span>
+              <span className="text-xl font-black text-rose-700">{openAlertsCount}</span>
+            </div>
+          </div>
+
+          <CampaignManagerHierarchyView
+            hierarchyTree={hierarchyTree}
+            activeAssignment={activeAssignment}
+            onSelectMember={() => {}}
+          />
+
+          {/* Live Operational Feed Preview */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 className="text-sm font-black text-slate-900">Recent Operational Activity Stream</h3>
+              <button
+                type="button"
+                onClick={() => setActiveTab('activity')}
+                className="text-blue-600 hover:text-blue-800 font-bold cursor-pointer"
+              >
+                View Full Activity →
+              </button>
+            </div>
+            {(cmActivity.feed || []).length === 0 ? (
+              <p className="text-slate-500 py-3">No recent operational events recorded in this campaign scope yet.</p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {cmActivity.feed.slice(0, 6).map((item) => (
+                  <div key={item.id} className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900 truncate">{item.title}</span>
+                      <span className="text-[10px] text-slate-400 shrink-0">
+                        {item.timestamp ? new Date(item.timestamp).toLocaleString() : ''}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 truncate">
+                      <strong>{item.actor}:</strong> {item.description || 'Logged'}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
       {activeTab === 'team' && (
@@ -467,39 +603,220 @@ export const CampaignManagerHub = () => {
           activeAssignment={activeAssignment}
           onUpdateTask={handleUpdateTask}
           onCreateTask={handleCreateTask}
-          onRefreshTasks={async () => {
-            if (activeAssignment?.id) {
-              const liveTasks = await fetchScopedTasksFromAPI(activeAssignment.id);
-              if (Array.isArray(liveTasks)) setScopedTasks(liveTasks);
-            }
-          }}
+          onRefreshTasks={refreshTasksAndFeeds}
         />
       )}
 
       {activeTab === 'activity' && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 text-xs">
-          <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">Campaign Activities & Ground Logs</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="p-4 bg-amber-50 rounded-xl border border-amber-200 space-y-1">
-              <span className="font-bold text-amber-900 uppercase text-[10px]">Door Visits Recorded</span>
-              <div className="text-2xl font-black text-amber-900">{activeAssignment?.metrics?.doorVisits ?? 0}</div>
-              <p className="text-slate-600">Verified door-to-door canvassing logs across assigned booths.</p>
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 text-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="text-sm font-black text-slate-900">Campaign Activities & Ground Execution Logs</h3>
+              <p className="text-[11px] text-slate-500">Live door-to-door logs, volunteer booth check-ins, task submissions, and scheduled programs</p>
             </div>
-            <div className="p-4 bg-purple-50 rounded-xl border border-purple-200 space-y-1">
-              <span className="font-bold text-purple-900 uppercase text-[10px]">Surveys Completed</span>
-              <div className="text-2xl font-black text-purple-900">{activeAssignment?.metrics?.surveysCompleted || 0}</div>
-              <p className="text-slate-600">Voter sentiment and polling booth surveys submitted.</p>
+            <button
+              type="button"
+              onClick={loadCmOperationalFeeds}
+              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl cursor-pointer self-start"
+            >
+              {cmHubLoading ? 'Refreshing...' : 'Refresh Activity'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="p-3.5 bg-amber-50 rounded-xl border border-amber-200 space-y-1">
+              <span className="font-bold text-amber-900 uppercase text-[10px]">Ground Field Logs</span>
+              <div className="text-2xl font-black text-amber-900">{cmActivity.canvassLogs?.length || 0}</div>
+            </div>
+            <div className="p-3.5 bg-emerald-50 rounded-xl border border-emerald-200 space-y-1">
+              <span className="font-bold text-emerald-900 uppercase text-[10px]">Booth Check-Ins</span>
+              <div className="text-2xl font-black text-emerald-900">{cmActivity.attendance?.length || 0}</div>
+            </div>
+            <div className="p-3.5 bg-purple-50 rounded-xl border border-purple-200 space-y-1">
+              <span className="font-bold text-purple-900 uppercase text-[10px]">Task Submissions</span>
+              <div className="text-2xl font-black text-purple-900">{cmActivity.submissions?.length || 0}</div>
+            </div>
+            <div className="p-3.5 bg-blue-50 rounded-xl border border-blue-200 space-y-1">
+              <span className="font-bold text-blue-900 uppercase text-[10px]">Campaign Programs</span>
+              <div className="text-2xl font-black text-blue-900">{cmActivity.programs?.length || 0}</div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="space-y-2.5">
+              <h4 className="font-black text-slate-800 uppercase text-[11px]">Live Ground Activity Timeline</h4>
+              {(cmActivity.feed || []).length === 0 ? (
+                <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-slate-500">
+                  No field activity logs recorded yet in this constituency scope.
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                  {cmActivity.feed.map((evt) => (
+                    <div key={evt.id} className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-900">{evt.title}</span>
+                        <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-bold text-slate-600 uppercase">
+                          {String(evt.category || '').replace(/_/g, ' ')}
+                        </span>
+                      </div>
+                      <p className="text-slate-700">{evt.description || 'Completed'}</p>
+                      <div className="flex items-center justify-between text-[10px] text-slate-500">
+                        <span>Volunteer: <strong>{evt.actor || 'Field Volunteer'}</strong></span>
+                        <span>{evt.timestamp ? new Date(evt.timestamp).toLocaleString() : ''}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2.5">
+              <h4 className="font-black text-slate-800 uppercase text-[11px]">Authorized Campaign Programs & Events</h4>
+              {(cmActivity.programs || []).length === 0 ? (
+                <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-slate-500">
+                  No campaign programs scheduled yet.
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                  {cmActivity.programs.map((prog) => (
+                    <div key={prog.id} className="p-3 bg-blue-50/50 rounded-xl border border-blue-200 space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-slate-900">{prog.title}</span>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-100 text-blue-800">
+                          {prog.status || prog.programType || 'Program'}
+                        </span>
+                      </div>
+                      <p className="text-slate-600">{prog.description || prog.location || 'Campaign field program'}</p>
+                      <div className="text-[10px] text-slate-500">
+                        {prog.eventDate ? new Date(prog.eventDate).toLocaleDateString() : ''} {prog.location ? `• ${prog.location}` : ''}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>
       )}
 
       {activeTab === 'reports' && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 text-xs">
-          <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">Reports & Review Summary</h3>
-          <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-            <p className="font-bold text-slate-900">Authorized Territory: {activeAssignment?.constituencyName || 'Lucknow Central (AC-101)'}</p>
-            <p className="text-slate-600">All metrics are filtered securely via server-authorized PostgreSQL assignment for Candidate {activeAssignment?.candidateName || 'Z Basu'}.</p>
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 text-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="text-sm font-black text-slate-900">Reports & Review Summary</h3>
+              <p className="text-[11px] text-slate-500">
+                Territory: <strong>{cmConstituency?.acName || activeAssignment?.constituencyName || 'Authorized Territory'}</strong>
+                {activeAssignment?.candidateName ? ` • Candidate: ${activeAssignment.candidateName}` : ''}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={loadCmOperationalFeeds}
+              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl cursor-pointer self-start"
+            >
+              {cmHubLoading ? 'Syncing...' : 'Sync Reports'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+              <h4 className="font-black text-slate-800 uppercase text-[11px]">Candidate Parent Mandates</h4>
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="p-2 bg-white rounded-lg border border-slate-200">
+                  <div className="text-lg font-black text-slate-900">{cmReports.mandateSummary?.total ?? 0}</div>
+                  <div className="text-[10px] text-slate-500">Total</div>
+                </div>
+                <div className="p-2 bg-white rounded-lg border border-slate-200">
+                  <div className="text-lg font-black text-purple-700">{cmReports.mandateSummary?.inReview ?? 0}</div>
+                  <div className="text-[10px] text-slate-500">In Review</div>
+                </div>
+                <div className="p-2 bg-white rounded-lg border border-slate-200">
+                  <div className="text-lg font-black text-emerald-700">{cmReports.mandateSummary?.completed ?? 0}</div>
+                  <div className="text-[10px] text-slate-500">Approved</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+              <h4 className="font-black text-slate-800 uppercase text-[11px]">Child Volunteer Execution Tasks</h4>
+              <div className="grid grid-cols-4 gap-2 text-center">
+                <div className="p-2 bg-white rounded-lg border border-slate-200">
+                  <div className="text-lg font-black text-slate-900">{cmReports.childTaskSummary?.total ?? 0}</div>
+                  <div className="text-[10px] text-slate-500">Total</div>
+                </div>
+                <div className="p-2 bg-white rounded-lg border border-slate-200">
+                  <div className="text-lg font-black text-blue-700">{cmReports.childTaskSummary?.inProgress ?? 0}</div>
+                  <div className="text-[10px] text-slate-500">Active</div>
+                </div>
+                <div className="p-2 bg-white rounded-lg border border-slate-200">
+                  <div className="text-lg font-black text-amber-700">{cmReports.childTaskSummary?.correctionRequired ?? 0}</div>
+                  <div className="text-[10px] text-slate-500">Correction</div>
+                </div>
+                <div className="p-2 bg-white rounded-lg border border-slate-200">
+                  <div className="text-lg font-black text-purple-700">{cmReports.childTaskSummary?.inReview ?? 0}</div>
+                  <div className="text-[10px] text-slate-500">In Review</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Volunteer Execution Leaderboard */}
+          <div className="space-y-2">
+            <h4 className="font-black text-slate-800 uppercase text-[11px]">Volunteer Execution Summary ({cmReports.volunteerLeaderboard?.length || 0})</h4>
+            {(cmReports.volunteerLeaderboard || []).length === 0 ? (
+              <p className="text-slate-500 p-3 bg-slate-50 rounded-xl border border-slate-200">No scoped volunteers found.</p>
+            ) : (
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase text-slate-500 font-bold">
+                      <th className="p-2.5">Volunteer</th>
+                      <th className="p-2.5">Ward / Booth</th>
+                      <th className="p-2.5">Assigned</th>
+                      <th className="p-2.5">Completed</th>
+                      <th className="p-2.5">Field Logs</th>
+                      <th className="p-2.5">Check-Ins</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {cmReports.volunteerLeaderboard.map((v) => (
+                      <tr key={v.id} className="hover:bg-slate-50">
+                        <td className="p-2.5 font-bold text-slate-900">{v.name} <span className="text-[10px] text-slate-500 font-normal">({v.designation})</span></td>
+                        <td className="p-2.5 text-slate-600">{v.ward} • {v.booth}</td>
+                        <td className="p-2.5 font-bold">{v.assignedCount}</td>
+                        <td className="p-2.5 font-bold text-emerald-700">{v.completedCount}</td>
+                        <td className="p-2.5 font-bold text-blue-700">{v.fieldLogsCount}</td>
+                        <td className="p-2.5 font-bold text-purple-700">{v.attendanceCount}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* Review History Audit Trail */}
+          <div className="space-y-2">
+            <h4 className="font-black text-slate-800 uppercase text-[11px]">Task Review & Approval Audit Trail ({cmReports.reviewHistory?.length || 0})</h4>
+            {(cmReports.reviewHistory || []).length === 0 ? (
+              <p className="text-slate-500 p-3 bg-slate-50 rounded-xl border border-slate-200">No review decisions recorded yet.</p>
+            ) : (
+              <div className="space-y-2 max-h-64 overflow-y-auto">
+                {cmReports.reviewHistory.map((rh) => (
+                  <div key={rh.id} className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-slate-900">
+                        {rh.reviewer_name || 'Reviewer'} ({rh.reviewer_role}) — <span className="text-blue-700 uppercase">{String(rh.decision || '').replace(/_/g, ' ')}</span>
+                      </div>
+                      <p className="text-slate-600 mt-0.5">{rh.comments || 'No comments'}</p>
+                    </div>
+                    <span className="text-[10px] text-slate-400 shrink-0">
+                      {rh.created_at ? new Date(rh.created_at).toLocaleString() : ''}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -513,22 +830,100 @@ export const CampaignManagerHub = () => {
       )}
 
       {activeTab === 'constituency' && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 text-xs">
-          <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">Constituency & Booth Coverage</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 text-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="text-sm font-black text-slate-900">Constituency & Booth Coverage</h3>
+              <p className="text-[11px] text-slate-500">
+                {[cmConstituency?.acName || activeAssignment?.constituencyName, cmConstituency?.pcName, cmConstituency?.districtName, cmConstituency?.stateName].filter(Boolean).join(' • ') || 'Authorized Constituency Scope'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={loadCmOperationalFeeds}
+              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl cursor-pointer self-start"
+            >
+              Refresh Coverage
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="p-4 bg-slate-50 rounded-xl border border-slate-200">
               <span className="font-bold text-slate-500 uppercase text-[10px]">Constituency</span>
-              <div className="text-base font-black text-slate-900 mt-1">{activeAssignment?.constituencyName || 'Lucknow Central (AC-101)'}</div>
+              <div className="text-base font-black text-slate-900 mt-1">{cmConstituency?.acName || activeAssignment?.constituencyName || 'Assigned Scope'}</div>
             </div>
             <div className="p-4 bg-slate-50 rounded-xl border border-slate-200">
-              <span className="font-bold text-slate-500 uppercase text-[10px]">Booths in Scope</span>
-              <div className="text-base font-black text-purple-900 mt-1">{activeAssignment?.metrics?.booths ?? 0} Booths</div>
+              <span className="font-bold text-slate-500 uppercase text-[10px]">Wards in Scope</span>
+              <div className="text-base font-black text-blue-900 mt-1">{cmConstituency?.totalWards ?? activeAssignment?.wardsCount ?? 0} Wards</div>
             </div>
             <div className="p-4 bg-slate-50 rounded-xl border border-slate-200">
-              <span className="font-bold text-slate-500 uppercase text-[10px]">Wards Covered</span>
-              <div className="text-base font-black text-blue-900 mt-1">{activeAssignment?.wardsCount ?? 0} Wards</div>
+              <span className="font-bold text-slate-500 uppercase text-[10px]">Booths Covered</span>
+              <div className="text-base font-black text-emerald-700 mt-1">
+                {cmConstituency ? `${cmConstituency.coveredBooths} / ${cmConstituency.totalBooths}` : `${activeAssignment?.metrics?.booths ?? 0} Booths`}
+              </div>
+            </div>
+            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200">
+              <span className="font-bold text-slate-500 uppercase text-[10px]">Sensitive Booths</span>
+              <div className="text-base font-black text-amber-700 mt-1">{cmConstituency?.sensitiveBooths ?? 0} Booths</div>
             </div>
           </div>
+
+          {(cmConstituency?.wards || []).length > 0 && (
+            <div className="space-y-2">
+              <h4 className="font-black text-slate-800 uppercase text-[11px]">Ward Breakdown ({cmConstituency.wards.length})</h4>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {cmConstituency.wards.map((w) => (
+                  <div key={w.id} className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
+                    <div className="font-bold text-slate-900">{w.name}</div>
+                    <div className="text-[11px] text-slate-600">
+                      Booths: <strong>{w.coveredBoothsCount}/{w.boothsCount}</strong> covered • Volunteers: <strong>{w.volunteersCount}</strong>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {(cmConstituency?.booths || []).length > 0 && (
+            <div className="space-y-2">
+              <h4 className="font-black text-slate-800 uppercase text-[11px]">Booth Coverage Matrix ({cmConstituency.booths.length})</h4>
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase text-slate-500 font-bold">
+                      <th className="p-2.5">Booth</th>
+                      <th className="p-2.5">Voters</th>
+                      <th className="p-2.5">Assigned Volunteers</th>
+                      <th className="p-2.5">Canvass Logs</th>
+                      <th className="p-2.5">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {cmConstituency.booths.map((b) => (
+                      <tr key={b.id} className="hover:bg-slate-50">
+                        <td className="p-2.5 font-bold text-slate-900">
+                          {b.boothCode || `#${b.boothNumber}`} — {b.name}
+                          {b.isSensitive && (
+                            <span className="ml-2 px-1.5 py-0.2 rounded bg-rose-100 text-rose-700 text-[10px] font-bold">Sensitive</span>
+                          )}
+                        </td>
+                        <td className="p-2.5">{Number(b.totalVoters || 0).toLocaleString()}</td>
+                        <td className="p-2.5 font-semibold text-slate-700">
+                          {b.assignedVolunteers?.length > 0 ? b.assignedVolunteers.map((v) => v.name).join(', ') : 'Unassigned'}
+                        </td>
+                        <td className="p-2.5 font-bold text-blue-700">{b.canvassLogsCount}</td>
+                        <td className="p-2.5">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${b.covered ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                            {b.covered ? 'Covered' : 'Needs Coverage'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -540,12 +935,90 @@ export const CampaignManagerHub = () => {
       )}
 
       {activeTab === 'alerts' && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 text-xs">
-          <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">Active Operational Alerts</h3>
-          <div className="p-4 bg-emerald-50 text-emerald-900 rounded-xl border border-emerald-200 flex items-center space-x-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            <span>All scoped team members and booth assignments are synchronized. Zero security alerts or unauthorized access attempts detected.</span>
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 text-xs">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="text-sm font-black text-slate-900">Active Operational Alerts & Mandate Notifications</h3>
+              <p className="text-[11px] text-slate-500">Scoped strictly to your authorized campaign territory</p>
+            </div>
+            <button
+              type="button"
+              onClick={loadCmOperationalFeeds}
+              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl cursor-pointer"
+            >
+              Refresh Alerts
+            </button>
           </div>
+
+          {cmHubError && (
+            <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl font-semibold">
+              {cmHubError}
+            </div>
+          )}
+
+          {(cmAlerts.alerts || []).length === 0 ? (
+            <div className="p-4 bg-emerald-50 text-emerald-900 rounded-xl border border-emerald-200 flex items-center space-x-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              <span>All scoped team members and booth assignments are synchronized. Zero open operational alerts.</span>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {cmAlerts.alerts.map((al) => (
+                <div key={al.id} className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
+                        al.severity === 'critical' || al.severity === 'high' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'
+                      }`}>
+                        {al.severity || 'warning'}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                        al.status === 'Open' ? 'bg-rose-600 text-white' : 'bg-emerald-100 text-emerald-800'
+                      }`}>
+                        {al.status}
+                      </span>
+                      <strong className="text-slate-900">{al.title || al.alert_type || 'Operational Alert'}</strong>
+                    </div>
+                    <p className="text-slate-600">{al.message || al.description}</p>
+                    {al.last_triggered_at && (
+                      <span className="text-[10px] text-slate-400">
+                        Triggered {new Date(al.last_triggered_at).toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                  {al.status === 'Open' && (
+                    <button
+                      type="button"
+                      disabled={acknowledgingAlertId === al.id}
+                      onClick={() => handleAcknowledgeAlert(al.id)}
+                      className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold rounded-xl cursor-pointer shrink-0"
+                    >
+                      {acknowledgingAlertId === al.id ? 'Acknowledging...' : 'Acknowledge'}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {(cmAlerts.notifications || []).length > 0 && (
+            <div className="space-y-2 pt-2 border-t border-slate-100">
+              <h4 className="font-black text-slate-800 uppercase text-[11px]">Recent Scoped Notifications ({cmAlerts.notifications.length})</h4>
+              <div className="space-y-2 max-h-64 overflow-y-auto">
+                {cmAlerts.notifications.map((n) => (
+                  <div key={n.id} className="p-3 bg-blue-50/50 border border-blue-200 rounded-xl flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-slate-900">{n.title}</div>
+                      <p className="text-slate-600">{n.message}</p>
+                    </div>
+                    <span className="text-[10px] text-slate-400 shrink-0">
+                      {n.created_at ? new Date(n.created_at).toLocaleString() : ''}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

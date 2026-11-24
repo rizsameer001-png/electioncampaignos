@@ -48,6 +48,12 @@ export const CreateCandidateTaskModal = ({
   const [selectedVolunteerIds, setSelectedVolunteerIds] = useState([]);
   const [volunteerSearch, setVolunteerSearch] = useState('');
 
+  // Dual Task Routing & Mandate Governance Fields
+  const [taskRoute, setTaskRoute] = useState('manager_mandate'); // 'manager_mandate' | 'direct_volunteer'
+  const [measurableTarget, setMeasurableTarget] = useState('');
+  const [evidenceRequirements, setEvidenceRequirements] = useState('');
+  const [reviewRequirements, setReviewRequirements] = useState('');
+
   // PostgreSQL-backed manager state
   const [dbManagers, setDbManagers] = useState(initialManagers || []);
 
@@ -105,6 +111,10 @@ export const CreateCandidateTaskModal = ({
 
     setSelectedVolunteerIds([]);
     setVolunteerSearch('');
+    setTaskRoute('manager_mandate');
+    setMeasurableTarget('');
+    setEvidenceRequirements('');
+    setReviewRequirements('');
     if (candId) {
       setLoadingVolunteers(true);
       getEligibleVolunteersForTask({ candidateId: candId })
@@ -533,7 +543,12 @@ export const CreateCandidateTaskModal = ({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!assignedManagerId || isDateInvalid) return;
+    if (isDateInvalid) return;
+    if (taskRoute === 'manager_mandate' && !assignedManagerId) return;
+    if (taskRoute === 'direct_volunteer' && selectedVolunteerIds.length === 0) {
+      setSubmitError('Please select at least one volunteer for direct volunteer assignment.');
+      return;
+    }
 
     const mgr = eligibleManagers.find((m) => String(m.managerId || m.id) === String(assignedManagerId));
     setSubmitting(true);
@@ -547,10 +562,11 @@ export const CreateCandidateTaskModal = ({
       await onCreateTask({
         title: title.trim(),
         description: description.trim(),
-        assignedManagerId: assignedManagerId,
-        managerId: assignedManagerId,
-        assignedManagerName: mgr?.name || 'Campaign Manager',
-        managerDesignation: mgr?.designation || mgr?.primaryDesignation || 'Zonal Operational Manager',
+        taskRoute,
+        assignedManagerId: taskRoute === 'manager_mandate' ? assignedManagerId : (assignedManagerId || undefined),
+        managerId: taskRoute === 'manager_mandate' ? assignedManagerId : (assignedManagerId || undefined),
+        assignedManagerName: taskRoute === 'manager_mandate' ? (mgr?.name || 'Campaign Manager') : 'Direct Candidate Assignment',
+        managerDesignation: taskRoute === 'manager_mandate' ? (mgr?.designation || mgr?.primaryDesignation || 'Zonal Operational Manager') : 'Direct Field Execution',
         operationalScope: operationalScopeFormatted,
         state: selectedStateName,
         district: selectedDistrictName,
@@ -564,12 +580,15 @@ export const CreateCandidateTaskModal = ({
         dueDate,
         boothsRelated: boothsRelated || `${selectedAcName || 'AC'} Authorized Booths`,
         instructions: instructions.trim(),
+        measurableTarget: measurableTarget.trim(),
+        evidenceRequirements: evidenceRequirements.trim(),
+        reviewRequirements: reviewRequirements.trim(),
         ...(selectedVolunteerIds.length > 0 ? { volunteerIds: selectedVolunteerIds } : {})
       });
       onClose();
     } catch (err) {
       console.error('[CreateCandidateTaskModal] Failed to submit task mandate:', err);
-      setSubmitError(err?.message || 'Failed to assign task to Campaign Manager.');
+      setSubmitError(err?.message || 'Failed to assign task.');
     } finally {
       setSubmitting(false);
     }
@@ -740,7 +759,39 @@ export const CreateCandidateTaskModal = ({
             </div>
           </div>
 
+          {/* Section 1B: Assignment Routing Mode */}
+          <div className="p-4 bg-blue-50/50 border border-blue-200 rounded-2xl space-y-2.5">
+            <label className="block font-bold text-slate-800">Task Delegation Route *</label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setTaskRoute('manager_mandate')}
+                className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
+                  taskRoute === 'manager_mandate'
+                    ? 'bg-white border-blue-600 ring-2 ring-blue-500/20 shadow-xs'
+                    : 'bg-slate-50 border-slate-200 text-slate-600'
+                }`}
+              >
+                <div className="font-black text-slate-900">Route A: Manager Mandate</div>
+                <div className="text-[11px] text-slate-500 mt-0.5">Delegate mandate to Campaign Manager for breakdown & supervision</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTaskRoute('direct_volunteer')}
+                className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
+                  taskRoute === 'direct_volunteer'
+                    ? 'bg-white border-indigo-600 ring-2 ring-indigo-500/20 shadow-xs'
+                    : 'bg-slate-50 border-slate-200 text-slate-600'
+                }`}
+              >
+                <div className="font-black text-slate-900">Route B: Direct Volunteer Assignment</div>
+                <div className="text-[11px] text-slate-500 mt-0.5">Assign directly to selected field volunteers with Candidate sign-off</div>
+              </button>
+            </div>
+          </div>
+
           {/* Section 2: Manager Assignment Dropdown */}
+          {taskRoute === 'manager_mandate' && (
           <div className="space-y-2">
             {!hasEligibleManagers && !loadingManagers && (
               <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-2xl flex items-start space-x-3 text-amber-900">
@@ -820,6 +871,7 @@ export const CreateCandidateTaskModal = ({
               )}
             </div>
           </div>
+          )}
 
           {/* Section 2B: Optional Multi-Volunteer Assignment */}
           <div className="p-4 bg-slate-50/80 border border-slate-200 rounded-2xl space-y-2.5">
@@ -993,6 +1045,39 @@ export const CreateCandidateTaskModal = ({
             />
           </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="space-y-1.5">
+              <label className="block font-bold text-slate-700">Measurable Target</label>
+              <input
+                type="text"
+                placeholder="e.g., 250 households / 6 booths"
+                value={measurableTarget}
+                onChange={(e) => setMeasurableTarget(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="block font-bold text-slate-700">Evidence Requirements</label>
+              <input
+                type="text"
+                placeholder="e.g., Geo-tagged photo + voter log"
+                value={evidenceRequirements}
+                onChange={(e) => setEvidenceRequirements(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="block font-bold text-slate-700">Review Requirements</label>
+              <input
+                type="text"
+                placeholder="e.g., CM verify + Candidate sign-off"
+                value={reviewRequirements}
+                onChange={(e) => setReviewRequirements(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+          </div>
+
           <div className="space-y-1.5">
             <label className="block font-bold text-slate-700">Detailed Operational Instructions & Directives</label>
             <textarea
@@ -1015,11 +1100,11 @@ export const CreateCandidateTaskModal = ({
             </button>
             <button
               type="submit"
-              disabled={!hasEligibleManagers || !assignedManagerId || isDateInvalid || submitting || noZonesFound}
+              disabled={(taskRoute === 'manager_mandate' && (!hasEligibleManagers || !assignedManagerId)) || (taskRoute === 'direct_volunteer' && selectedVolunteerIds.length === 0) || isDateInvalid || submitting || noZonesFound}
               className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold rounded-xl text-xs transition-all shadow-md flex items-center space-x-2 cursor-pointer active:scale-95"
             >
               <CheckSquare className="w-4 h-4" />
-              <span>{submitting ? 'Issuing Mandate...' : 'Assign to Manager'}</span>
+              <span>{submitting ? 'Issuing Mandate...' : (taskRoute === 'direct_volunteer' ? 'Assign Directly to Volunteers' : 'Assign to Manager')}</span>
             </button>
           </div>
         </form>

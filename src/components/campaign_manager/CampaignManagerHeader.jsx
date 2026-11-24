@@ -144,8 +144,8 @@ export const CampaignManagerHeader = ({
           <div className="flex items-start sm:items-center space-x-4">
             <div className="relative group">
               <img
-                src={manager?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80'}
-                alt={manager?.name}
+                src={manager?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(manager?.name || currentUser?.name || 'CM')}`}
+                alt={manager?.name || 'Campaign Manager'}
                 className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl object-cover border-2 border-slate-200 shadow-sm ring-2 ring-blue-500/10 group-hover:ring-blue-500/40 transition-all"
               />
               <button
@@ -222,15 +222,17 @@ export const CampaignManagerHeader = ({
 
           {/* Quick Action Controls */}
           <div className="flex flex-wrap items-center gap-2">
-            {/* Candidate Delegation / Add CM Flow */}
-            <button
-              onClick={onOpenAssignModal}
-              className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer"
-              title="Add or configure Campaign Manager assignment (Candidate / Admin Flow)"
-            >
-              <UserPlus className="w-3.5 h-3.5 text-blue-400" />
-              <span>Assign Campaign Manager</span>
-            </button>
+            {/* Candidate Delegation / Add CM Flow (strictly restricted to Candidate/Admin/Super Admin) */}
+            {['candidate', 'admin', 'super_admin'].includes(String(role || currentUser?.role || '').toLowerCase().trim()) && (
+              <button
+                onClick={onOpenAssignModal}
+                className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer"
+                title="Add or configure Campaign Manager assignment (Candidate / Admin Flow)"
+              >
+                <UserPlus className="w-3.5 h-3.5 text-blue-400" />
+                <span>Assign Campaign Manager</span>
+              </button>
+            )}
 
             {/* Access Control & Anti-Data-Leakage Inspector */}
             <button

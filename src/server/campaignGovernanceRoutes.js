@@ -47,66 +47,199 @@ import {
   resolveAndVerifyVolunteerTarget
 } from './taskAssignmentService.js';
 
+export async function ensureCampaignGovernanceSchema(pool) {
+  if (!pool || typeof pool.query !== 'function') return;
+  try {
+    await pool.query(`
+      ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS slogan TEXT;
+      ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS description TEXT;
+
+      ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS start_date TIMESTAMP WITH TIME ZONE;
+      ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS task_route VARCHAR(50) DEFAULT 'manager_mandate';
+      ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS measurable_target TEXT;
+      ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS evidence_requirements TEXT;
+      ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS review_requirements TEXT;
+      ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS parent_task_id VARCHAR(100);
+      ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS manager_acceptance_status VARCHAR(50) DEFAULT 'Pending';
+      ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS acknowledged_at TIMESTAMP WITH TIME ZONE;
+      ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS acknowledged_by_id VARCHAR(100);
+      ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS clarification_notes TEXT;
+      ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS clarification_requested_at TIMESTAMP WITH TIME ZONE;
+      ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS mandate_change_requests JSONB DEFAULT '[]'::jsonb;
+      ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS consolidated_report TEXT;
+      ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS recommended_completion BOOLEAN DEFAULT false;
+      ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS recommended_by_id VARCHAR(100);
+      ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS recommended_at TIMESTAMP WITH TIME ZONE;
+      ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS reviewed_by_id VARCHAR(100);
+      ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS reviewed_by_role VARCHAR(50);
+      ALTER TABLE scoped_tasks ADD COLUMN IF NOT EXISTS review_decision VARCHAR(50);
+
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS task_route VARCHAR(50) DEFAULT 'direct_volunteer';
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS parent_task_id VARCHAR(100);
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS measurable_target TEXT;
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS evidence_requirements TEXT;
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS review_requirements TEXT;
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS assigning_authority VARCHAR(50);
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS assigned_by_id VARCHAR(100);
+      ALTER TABLE tasks ADD COLUMN IF NOT EXISTS assigned_by_name VARCHAR(255);
+
+      CREATE TABLE IF NOT EXISTS task_review_history (
+        id VARCHAR(100) PRIMARY KEY,
+        task_source VARCHAR(32) NOT NULL,
+        task_id VARCHAR(100) NOT NULL,
+        assignment_id VARCHAR(100),
+        parent_task_id VARCHAR(100),
+        candidate_id VARCHAR(100),
+        reviewer_user_id VARCHAR(100),
+        reviewer_name VARCHAR(255),
+        reviewer_role VARCHAR(50),
+        decision VARCHAR(60) NOT NULL,
+        comments TEXT,
+        evidence_ids JSONB DEFAULT '[]'::jsonb,
+        created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_task_review_history_task ON task_review_history (task_source, task_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_task_review_history_parent ON task_review_history (parent_task_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS campaign_objectives (
+        id VARCHAR(100) PRIMARY KEY,
+        candidate_id VARCHAR(100) NOT NULL,
+        campaign_id INTEGER,
+        title VARCHAR(255) NOT NULL,
+        target_label VARCHAR(150),
+        target_num NUMERIC DEFAULT 100,
+        current_label VARCHAR(150),
+        current_num NUMERIC DEFAULT 0,
+        unit VARCHAR(50) DEFAULT '%',
+        owner_name VARCHAR(255),
+        deadline VARCHAR(100),
+        status VARCHAR(50) DEFAULT 'Pending',
+        created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_campaign_objectives_cand ON campaign_objectives (candidate_id, campaign_id);
+
+      CREATE TABLE IF NOT EXISTS campaign_communication_configs (
+        id VARCHAR(100) PRIMARY KEY,
+        candidate_id VARCHAR(100) NOT NULL,
+        campaign_id INTEGER,
+        provider_name VARCHAR(100) DEFAULT 'MSG91',
+        route VARCHAR(50) DEFAULT 'Transactional',
+        sender_id VARCHAR(50),
+        dlt_entity_id VARCHAR(100),
+        auth_key TEXT,
+        whatsapp_mode VARCHAR(50) DEFAULT 'Template',
+        is_active BOOLEAN DEFAULT false,
+        verified_at TIMESTAMP WITH TIME ZONE,
+        updated_by VARCHAR(100),
+        created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+  } catch (err) {
+    console.warn('[ensureCampaignGovernanceSchema]', err.message);
+  }
+}
+
 export function registerCampaignGovernanceRoutes(app, pool) {
   initializeDesignationsTable(pool).catch(console.warn);
+  ensureCampaignGovernanceSchema(pool).catch(console.warn);
   const router = Router();
 
   const inMemoryTasksMap = new Map();
 
-  const MASTER_MOCK_USERS = [
-    { id: '563', user_code: 'usr-cand-1789852392965', name: 'Z Basu', email: '563@voteris.in', party_affiliation: 'Aam Aadmi Party', constituency_name: 'Lucknow Central (AC-101)', role: 'candidate' },
-    { id: '540', user_code: 'usr-cand-1789853241511', name: 'Z Basu', email: '540@voteris.in', party_affiliation: 'Indian National Congress', constituency_name: 'Agra South', role: 'candidate' }
-  ];
-
-  const MASTER_MOCK_CANDIDATES = [
-    { id: 'usr-cand-1789852392965', user_id: '563', candidate_code: 'CAND-LKO-101', candidate_name: 'Z Basu', name: 'Z Basu', party: 'Aam Aadmi Party', party_name: 'Aam Aadmi Party', constituency_name: 'Lucknow Central (AC-101)', state: 'Uttar Pradesh' },
-    { id: 'usr-cand-1789853241511', user_id: '540', candidate_code: 'CAND-AGR-087', candidate_name: 'Z Basu', name: 'Z Basu', party: 'Indian National Congress', party_name: 'Indian National Congress', constituency_name: 'Agra South', state: 'Uttar Pradesh' }
-  ];
-
-  const MASTER_MOCK_CAMPAIGNS = [
-    { id: 101, campaign_code: 'camp-lko-174', candidate_id: 'usr-cand-1789852392965', title: '[ASSEMBLY] Lucknow Central (AC-101) Assembly Campaign', campaign_name: '[ASSEMBLY] Lucknow Central (AC-101) Assembly Campaign', candidate_name: 'Z Basu', party_name: 'Aam Aadmi Party', constituency_name: 'Lucknow Central (AC-101)', state_name: 'Uttar Pradesh', election_year: 2026, target_voters: 240000, budget_allocated: 1500000.00, budget: 1500000.00, ac_id: 'AC-UP-174', status: 'active', campaign_status: 'active' },
-    { id: 102, campaign_code: 'camp-agr-087', candidate_id: 'usr-cand-1789853241511', title: '[ASSEMBLY] Agra South Campaign', campaign_name: '[ASSEMBLY] Agra South Campaign', candidate_name: 'Z Basu', party_name: 'Indian National Congress', constituency_name: 'Agra South', state_name: 'Uttar Pradesh', election_year: 2026, target_voters: 220000, budget_allocated: 1500000.00, budget: 1500000.00, ac_id: 'AC-UP-087', status: 'active', campaign_status: 'active' }
-  ];
-
-  // Helper for safe query execution with fallback
+  // Helper for safe query execution directly against PostgreSQL
   async function safeQuery(sql, params = []) {
-    const sqlLower = sql.toLowerCase();
-    const rawParam = params && params[0] ? String(params[0]).trim() : '';
-    const targetParam = rawParam ? resolveCanonicalCandidateId(rawParam) || rawParam : '';
-
-    // Authoritative master mappings for Candidate A and Candidate B take precedence
-    // to strictly preserve candidate identity and prevent stale DB contamination
-    if (!sqlLower.includes('from scoped_tasks') && /(?:^|\s)from\s+candidates\s*(?:where|order|limit|$)/i.test(sql)) {
-      const match = MASTER_MOCK_CANDIDATES.find(c => 
-        c.id === targetParam || c.user_id === targetParam || c.candidate_code === targetParam ||
-        c.id === rawParam || c.user_id === rawParam || c.candidate_code === rawParam
-      );
-      if (match) return { rows: [match], rowCount: 1 };
-    } else if (sqlLower.includes('from campaigns')) {
-      const match = MASTER_MOCK_CAMPAIGNS.find(c => 
-        c.candidate_id === targetParam || c.campaign_code === targetParam || String(c.id) === targetParam ||
-        c.candidate_id === rawParam || c.campaign_code === rawParam || String(c.id) === rawParam
-      );
-      if (match) return { rows: [match], rowCount: 1 };
-    } else if (sqlLower.includes('from users')) {
-      const match = MASTER_MOCK_USERS.find(u => 
-        u.id === targetParam || u.user_code === targetParam || u.email.toLowerCase() === targetParam.toLowerCase() ||
-        u.id === rawParam || u.user_code === rawParam || u.email.toLowerCase() === rawParam.toLowerCase()
-      );
-      if (match) return { rows: [match], rowCount: 1 };
+    if (!pool) return { rows: [], rowCount: 0 };
+    try {
+      return await pool.query(sql, params);
+    } catch (err) {
+      console.warn(`[SafeQuery Warning] (${err.message.slice(0, 140)})`);
+      return { rows: [], rowCount: 0 };
     }
+  }
 
-    let res = { rows: [], rowCount: 0 };
-    if (pool) {
-      try {
-        res = await pool.query(sql, params);
-        if (res.rows && res.rows.length > 0) return res;
-      } catch (err) {
-        console.warn(`[SafeQuery Warning] (${err.message.slice(0, 100)})`);
+  async function sendGovernanceNotification({
+    recipientUserId = null,
+    candidateId = null,
+    campaignId = null,
+    type = 'TASK_UPDATE',
+    title = 'Campaign Task Update',
+    message = '',
+    severity = 'info',
+    resourceType = 'task',
+    resourceId = null,
+    metadata = {}
+  }) {
+    if (!pool || !title) return;
+    try {
+      const notifId = `notif-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+      await pool.query(
+        `INSERT INTO notifications (
+           id, recipient_user_id, candidate_id, campaign_id, type, channel,
+           title, message, severity, status, is_read, resource_type, resource_id,
+           metadata, delivered_at, created_at
+         ) VALUES ($1, $2, $3, $4, $5, 'in_app', $6, $7, $8, 'unread', false, $9, $10, $11::jsonb, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
+        [
+          notifId,
+          recipientUserId ? String(recipientUserId) : null,
+          candidateId ? String(candidateId) : null,
+          campaignId ? String(campaignId) : null,
+          type,
+          String(title).slice(0, 250),
+          String(message || ''),
+          severity,
+          resourceType,
+          resourceId ? String(resourceId) : null,
+          JSON.stringify(metadata || {})
+        ]
+      );
+    } catch (err) {
+      console.warn('[Governance Notification Warning]', err.message);
+    }
+  }
+
+  async function resolveManagerRecipientUserId(managerId, candidateId) {
+    if (!pool || !managerId) return null;
+    try {
+      const res = await pool.query(
+        `SELECT u.id, u.user_code
+         FROM users u
+         LEFT JOIN campaign_managers cm ON (LOWER(cm.email) = LOWER(u.email) OR cm.id = $1)
+         WHERE CAST(u.id AS TEXT) = $1 OR u.user_code = $1 OR cm.id = $1
+         LIMIT 1;`,
+        [String(managerId).trim()]
+      );
+      if (res.rows[0]?.id) return String(res.rows[0].id);
+      if (candidateId) {
+        const tmRes = await pool.query(
+          `SELECT u.id FROM scoped_team_members stm
+           JOIN users u ON LOWER(u.email) = LOWER(stm.email)
+           WHERE (stm.member_id = $1 OR stm.id = $1) AND stm.candidate_id = $2
+           LIMIT 1;`,
+          [String(managerId).trim(), String(candidateId).trim()]
+        );
+        if (tmRes.rows[0]?.id) return String(tmRes.rows[0].id);
       }
-    }
+    } catch (_) {}
+    return null;
+  }
 
-    return res;
+  async function resolveCandidateRecipientUserId(candidateId) {
+    if (!pool || !candidateId) return null;
+    try {
+      const res = await pool.query(
+        `SELECT u.id
+         FROM users u
+         LEFT JOIN candidates c ON (c.user_id = u.user_code OR CAST(c.user_id AS TEXT) = CAST(u.id AS TEXT))
+         WHERE c.id = $1 OR c.user_id = $1 OR u.user_code = $1 OR CAST(u.id AS TEXT) = $1
+         LIMIT 1;`,
+        [String(candidateId).trim()]
+      );
+      return res.rows[0]?.id ? String(res.rows[0].id) : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   // Helper to check if an assignment belongs to candidate or active campaign manager
@@ -316,8 +449,12 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           [asg.id, asg.candidate_id]
         );
         const surveysRes = await safeQuery(
-          'SELECT COUNT(*) as c FROM survey_responses sr JOIN scoped_team_members stm ON sr.recorded_by = stm.name WHERE stm.assignment_id = $1 OR stm.candidate_id = $2;',
-          [asg.id, asg.candidate_id]
+          `SELECT COUNT(*)::int as c
+           FROM survey_responses sr
+           JOIN surveys s ON s.id = sr.survey_id
+           WHERE s.candidate_id = $1
+              OR s.campaign_id IN (SELECT id FROM campaigns WHERE candidate_id = $1);`,
+          [asg.candidate_id]
         );
 
         const teamMembersCount = Number(teamCountRes.rows[0]?.c) || Number(asg.team_count) || 0;
@@ -386,6 +523,393 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       });
     } catch (err) {
       console.error('[Campaign Managers ME API Error]:', err);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Helper to resolve authorized CM Hub scope (candidate ownership IDs + campaign IDs + assignment context)
+  async function resolveCmHubScope(req) {
+    const user = req.user;
+    const isSuper = isSuperAdmin(user);
+    const role = normalizeActorRole(user?.role);
+
+    if (!isSuper && role !== 'campaign_manager' && role !== 'candidate' && role !== 'admin') {
+      return { ok: false, status: 403, code: 'FORBIDDEN_ROLE', error: 'Forbidden: Role cannot access Campaign Manager Hub.' };
+    }
+
+    if (role === 'campaign_manager') {
+      const mgrCtx = await resolveStrictManagerContext(pool, user);
+      if (mgrCtx.managerAccountDisabled || mgrCtx.activeAssignments.length === 0) {
+        return { ok: false, status: 403, code: 'FORBIDDEN_NO_ACTIVE_ASSIGNMENT', error: 'Forbidden: No active Campaign Manager assignment found.' };
+      }
+      const primaryCand = mgrCtx.ownedCandidateIds[0] || mgrCtx.activeAssignments[0]?.candidate_id;
+      const candCtx = primaryCand ? await resolveVerifiedCandidateContext(primaryCand) : null;
+      const ownershipIds = Array.from(new Set([...(candCtx?.ownershipIds || []), ...(mgrCtx.ownedCandidateIds || [])].filter(Boolean)));
+      return { ok: true, mgrCtx, candCtx, ownershipIds, campaignId: candCtx?.campRow?.id || mgrCtx.activeAssignments[0]?.campaign_id || null };
+    }
+
+    const reqCandId = req.query.candidateId || user.assignedCandidateId || user.candidateId || (role === 'candidate' ? user.id : null);
+    if (!isSuper && reqCandId && !isOwnCandidate(user, reqCandId)) {
+      return { ok: false, status: 403, code: 'FORBIDDEN_CANDIDATE_ACCESS', error: 'Forbidden: Cross-candidate access denied.' };
+    }
+    const candCtx = reqCandId ? await resolveVerifiedCandidateContext(resolveCanonicalCandidateId(reqCandId) || reqCandId) : null;
+    if (!candCtx || !candCtx.candRow) {
+      return { ok: false, status: 404, code: 'CANDIDATE_NOT_FOUND', error: 'Authorized candidate scope not found.' };
+    }
+    return { ok: true, mgrCtx: null, candCtx, ownershipIds: candCtx.ownershipIds || [candCtx.candRow.id], campaignId: candCtx.campRow?.id || null };
+  }
+
+  // GET /api/campaign-managers/activity (Live PostgreSQL feed for CM Hub Campaign Activities)
+  app.get('/api/campaign-managers/activity', requireAuth, async (req, res) => {
+    try {
+      const scope = await resolveCmHubScope(req);
+      if (!scope.ok) return res.status(scope.status).json({ success: false, code: scope.code, error: scope.error });
+      const { ownershipIds, campaignId } = scope;
+
+      const [canvassRes, attRes, subRes, progRes] = await Promise.all([
+        safeQuery(
+          `SELECT cl.*, COALESCE(v.name, 'Volunteer') AS volunteer_name, COALESCE(v.assigned_booth, CONCAT('Booth ', cl.booth_number)) AS booth_label
+           FROM canvass_logs cl
+           LEFT JOIN volunteers v ON CAST(v.id AS TEXT) = CAST(cl.volunteer_id AS TEXT)
+           WHERE (cl.candidate_id = ANY($1::text[]) OR v.candidate_id = ANY($1::text[]))
+           ORDER BY COALESCE(cl.activity_timestamp, cl.created_at) DESC
+           LIMIT 50;`,
+          [ownershipIds]
+        ),
+        safeQuery(
+          `SELECT a.*, COALESCE(v.name, a.volunteer_name, 'Volunteer') AS resolved_volunteer_name
+           FROM attendance a
+           LEFT JOIN volunteers v ON CAST(v.id AS TEXT) = CAST(a.volunteer_id AS TEXT)
+           WHERE (a.candidate_id = ANY($1::text[]) OR v.candidate_id = ANY($1::text[]))
+           ORDER BY COALESCE(a.check_in_at, a.created_at) DESC
+           LIMIT 40;`,
+          [ownershipIds]
+        ),
+        safeQuery(
+          `SELECT ts.*, COALESCE(u.name, 'Volunteer') AS submitted_by_name,
+                  COALESCE(st.title, t.title) AS task_title
+           FROM task_submissions ts
+           LEFT JOIN users u ON u.id = ts.submitted_by_user_id
+           LEFT JOIN scoped_tasks st ON ts.task_source = 'scoped_tasks' AND st.id = ts.task_id
+           LEFT JOIN tasks t ON ts.task_source = 'tasks' AND (CAST(t.id AS TEXT) = ts.task_id OR t.task_code = ts.task_id)
+           WHERE (st.candidate_id = ANY($1::text[]) OR t.candidate_id = ANY($1::text[]) OR ts.campaign_id = $2)
+           ORDER BY ts.created_at DESC
+           LIMIT 40;`,
+          [ownershipIds, campaignId ? String(campaignId) : '']
+        ),
+        safeQuery(
+          `SELECT * FROM campaign_programs
+           WHERE (candidate_id = ANY($1::text[]) OR ($2::int IS NOT NULL AND campaign_id = $2::int))
+           ORDER BY program_date DESC, created_at DESC
+           LIMIT 30;`,
+          [ownershipIds, campaignId ? Number(campaignId) : null]
+        )
+      ]);
+
+      const canvassLogs = (canvassRes.rows || []).map(r => ({
+        id: r.id,
+        type: r.response_type || 'door_canvassing',
+        volunteerId: r.volunteer_id,
+        volunteerName: r.volunteer_name,
+        voterName: r.voter_name || null,
+        boothNumber: r.booth_number,
+        locationName: r.location_name || r.booth_label || null,
+        notes: r.notes || '',
+        evidenceUrl: r.evidence_url || null,
+        relatedTaskId: r.related_task_id || null,
+        timestamp: r.activity_timestamp || r.created_at
+      }));
+
+      const attendance = (attRes.rows || []).map(a => ({
+        id: a.id,
+        volunteerId: a.volunteer_id,
+        volunteerName: a.resolved_volunteer_name,
+        boothCode: a.booth_code,
+        boothName: a.booth_name,
+        status: a.status,
+        checkInAt: a.check_in_at,
+        checkOutAt: a.check_out_at,
+        durationMinutes: a.duration_minutes,
+        locationName: a.location_name
+      }));
+
+      const submissions = (subRes.rows || []).map(s => ({
+        id: s.id,
+        taskId: s.task_id,
+        taskSource: s.task_source,
+        taskTitle: s.task_title || 'Campaign Task',
+        submittedByName: s.submitted_by_name,
+        completionNotes: s.completion_notes,
+        totalDoorsClaimed: s.total_doors_claimed,
+        statusTransitionedTo: s.status_transitioned_to,
+        submissionVersion: s.submission_version || 1,
+        reviewDecision: s.review_decision || null,
+        createdAt: s.created_at
+      }));
+
+      const programs = (progRes.rows || []).map(p => serializeCampaignProgram(p));
+
+      const feed = [
+        ...canvassLogs.map(c => ({
+          id: `canvass-${c.id}`,
+          category: 'field_activity',
+          actor: c.volunteerName,
+          title: `${String(c.type).replace(/_/g, ' ')}${c.locationName ? ` — ${c.locationName}` : ''}`,
+          description: c.notes,
+          timestamp: c.timestamp
+        })),
+        ...submissions.map(s => ({
+          id: `sub-${s.id}`,
+          category: 'task_submission',
+          actor: s.submittedByName,
+          title: `Submitted v${s.submissionVersion}: ${s.taskTitle}`,
+          description: s.completionNotes || s.statusTransitionedTo,
+          timestamp: s.createdAt
+        })),
+        ...attendance.map(a => ({
+          id: `att-${a.id}`,
+          category: 'attendance',
+          actor: a.volunteerName,
+          title: `Booth Check-In (${a.boothName || a.boothCode || 'Field'})`,
+          description: a.locationName || a.status,
+          timestamp: a.checkInAt
+        }))
+      ].sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0)).slice(0, 60);
+
+      res.json({
+        success: true,
+        data: { canvassLogs, attendance, submissions, programs, feed }
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // GET /api/campaign-managers/reports (Live PostgreSQL reports for CM Hub Reports & Review)
+  app.get('/api/campaign-managers/reports', requireAuth, async (req, res) => {
+    try {
+      const scope = await resolveCmHubScope(req);
+      if (!scope.ok) return res.status(scope.status).json({ success: false, code: scope.code, error: scope.error });
+      const { mgrCtx, ownershipIds, campaignId } = scope;
+
+      const scopedSql = mgrCtx
+        ? `SELECT * FROM scoped_tasks WHERE candidate_id = ANY($1::text[]) AND (manager_id = ANY($2::text[]) OR assignment_id = ANY($3::text[])) ORDER BY created_at DESC;`
+        : `SELECT * FROM scoped_tasks WHERE candidate_id = ANY($1::text[]) ORDER BY created_at DESC;`;
+      const scopedParams = mgrCtx
+        ? [ownershipIds, mgrCtx.possibleManagerIds, mgrCtx.ownedAssignmentIds]
+        : [ownershipIds];
+
+      const [mandatesRes, childRes, volRes, revRes, subRes] = await Promise.all([
+        safeQuery(scopedSql, scopedParams),
+        safeQuery(
+          `SELECT * FROM tasks WHERE candidate_id = ANY($1::text[]) AND COALESCE(task_route, '') != 'scoped_mirror' ORDER BY created_at DESC;`,
+          [ownershipIds]
+        ),
+        safeQuery(
+          `SELECT v.id, v.name, v.designation, v.ward, v.assigned_booth, v.status, v.tasks_completed,
+                  (SELECT COUNT(*)::int FROM task_assignments ta WHERE ta.volunteer_id = CAST(v.id AS TEXT) AND ta.status NOT IN ('Reassigned', 'Cancelled')) AS active_assignments,
+                  (SELECT COUNT(*)::int FROM task_assignments ta WHERE ta.volunteer_id = CAST(v.id AS TEXT) AND ta.status IN ('Completed', 'Approved')) AS completed_assignments,
+                  (SELECT COUNT(*)::int FROM canvass_logs cl WHERE CAST(cl.volunteer_id AS TEXT) = CAST(v.id AS TEXT)) AS field_logs_count,
+                  (SELECT COUNT(*)::int FROM attendance att WHERE CAST(att.volunteer_id AS TEXT) = CAST(v.id AS TEXT)) AS attendance_count
+           FROM volunteers v
+           WHERE v.candidate_id = ANY($1::text[]) AND (v.is_deleted IS NULL OR v.is_deleted = false)
+           ORDER BY v.created_at DESC;`,
+          [ownershipIds]
+        ),
+        safeQuery(
+          `SELECT * FROM task_review_history WHERE candidate_id = ANY($1::text[]) ORDER BY created_at DESC LIMIT 50;`,
+          [ownershipIds]
+        ),
+        safeQuery(
+          `SELECT ts.*, COALESCE(u.name, 'Volunteer') AS submitted_by_name,
+                  COALESCE(st.title, t.title) AS task_title
+           FROM task_submissions ts
+           LEFT JOIN users u ON u.id = ts.submitted_by_user_id
+           LEFT JOIN scoped_tasks st ON ts.task_source = 'scoped_tasks' AND st.id = ts.task_id
+           LEFT JOIN tasks t ON ts.task_source = 'tasks' AND (CAST(t.id AS TEXT) = ts.task_id OR t.task_code = ts.task_id)
+           WHERE (st.candidate_id = ANY($1::text[]) OR t.candidate_id = ANY($1::text[]) OR ts.campaign_id = $2)
+           ORDER BY ts.created_at DESC LIMIT 40;`,
+          [ownershipIds, campaignId ? String(campaignId) : '']
+        )
+      ]);
+
+      const mandates = mandatesRes.rows || [];
+      const childTasks = childRes.rows || [];
+      const summarize = (list) => ({
+        total: list.length,
+        pending: list.filter(x => ['Pending', 'Assigned', 'Accepted'].includes(normalizeTaskStatus(x.status))).length,
+        inProgress: list.filter(x => ['In Progress', 'Resubmitted'].includes(normalizeTaskStatus(x.status))).length,
+        inReview: list.filter(x => normalizeTaskStatus(x.status) === 'Submitted for Review').length,
+        correctionRequired: list.filter(x => normalizeTaskStatus(x.status) === 'Correction Required').length,
+        completed: list.filter(x => ['Completed', 'Approved'].includes(normalizeTaskStatus(x.status))).length
+      });
+
+      res.json({
+        success: true,
+        data: {
+          mandateSummary: summarize(mandates),
+          childTaskSummary: summarize(childTasks),
+          volunteerLeaderboard: (volRes.rows || []).map(v => ({
+            id: v.id,
+            name: v.name,
+            designation: v.designation || 'Field Volunteer',
+            ward: v.ward || 'Unassigned',
+            booth: v.assigned_booth || 'Unassigned',
+            status: v.status || 'Active',
+            assignedCount: Number(v.active_assignments || 0),
+            completedCount: Number(v.completed_assignments || v.tasks_completed || 0),
+            fieldLogsCount: Number(v.field_logs_count || 0),
+            attendanceCount: Number(v.attendance_count || 0)
+          })),
+          submissions: (subRes.rows || []).map(s => formatSubmissionRow({ ...s, submitted_by_name: s.submitted_by_name, task_title: s.task_title })),
+          reviewHistory: revRes.rows || []
+        }
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // GET /api/campaign-managers/constituency (Live PostgreSQL wards, booths & coverage for CM Hub Constituency tab)
+  app.get('/api/campaign-managers/constituency', requireAuth, async (req, res) => {
+    try {
+      const scope = await resolveCmHubScope(req);
+      if (!scope.ok) return res.status(scope.status).json({ success: false, code: scope.code, error: scope.error });
+      const { candCtx, ownershipIds } = scope;
+      const ec = candCtx?.electoralContext || {};
+      const acId = ec.acId || (/^\d+$/.test(String(candCtx?.candRow?.ac_id || '')) ? parseInt(candCtx.candRow.ac_id, 10) : null);
+
+      const [wardsRes, boothsRes, volsRes, logsRes] = await Promise.all([
+        acId ? safeQuery(`SELECT * FROM electoral_wards WHERE ac_id = $1 ORDER BY ward_number ASC, id ASC;`, [acId]) : Promise.resolve({ rows: [] }),
+        acId ? safeQuery(`SELECT * FROM electoral_booths WHERE ac_id = $1 ORDER BY booth_number ASC, id ASC;`, [acId]) : Promise.resolve({ rows: [] }),
+        safeQuery(`SELECT id, name, ward, assigned_booth, assigned_booth_id, status FROM volunteers WHERE candidate_id = ANY($1::text[]) AND (is_deleted IS NULL OR is_deleted = false);`, [ownershipIds]),
+        safeQuery(`SELECT booth_number, COUNT(*)::int AS log_count FROM canvass_logs WHERE candidate_id = ANY($1::text[]) GROUP BY booth_number;`, [ownershipIds])
+      ]);
+
+      const logByBooth = new Map((logsRes.rows || []).map(l => [String(l.booth_number), Number(l.log_count || 0)]));
+      const volunteers = volsRes.rows || [];
+      const booths = (boothsRes.rows || []).map(b => {
+        const assignedVols = volunteers.filter(v =>
+          String(v.assigned_booth_id || '') === String(b.id) ||
+          String(v.assigned_booth || '').toLowerCase() === String(b.booth_code || '').toLowerCase() ||
+          String(v.assigned_booth || '').toLowerCase() === String(b.name || '').toLowerCase()
+        );
+        return {
+          id: b.id,
+          boothCode: b.booth_code,
+          boothNumber: b.booth_number,
+          name: b.name,
+          wardId: b.ward_id,
+          isSensitive: Boolean(b.is_sensitive),
+          totalVoters: Number(b.total_voters || 0),
+          assignedVolunteersCount: assignedVols.length,
+          assignedVolunteers: assignedVols.map(v => ({ id: v.id, name: v.name, status: v.status })),
+          canvassLogsCount: logByBooth.get(String(b.booth_number)) || 0,
+          covered: assignedVols.length > 0
+        };
+      });
+
+      const wards = (wardsRes.rows || []).map(w => {
+        const wardBooths = booths.filter(b => Number(b.wardId) === Number(w.id));
+        return {
+          id: w.id,
+          wardCode: w.ward_code,
+          wardNumber: w.ward_number,
+          name: w.name,
+          boothsCount: wardBooths.length,
+          coveredBoothsCount: wardBooths.filter(b => b.covered).length,
+          volunteersCount: volunteers.filter(v => String(v.ward || '').toLowerCase() === String(w.name || '').toLowerCase()).length
+        };
+      });
+
+      res.json({
+        success: true,
+        data: {
+          acId,
+          acName: ec.acName || candCtx?.candRow?.constituency_name || '',
+          acNumber: ec.acNumber || null,
+          stateName: ec.stateName || candCtx?.candRow?.state || '',
+          districtName: ec.districtName || '',
+          pcName: ec.pcName || '',
+          totalWards: wards.length,
+          totalBooths: booths.length,
+          coveredBooths: booths.filter(b => b.covered).length,
+          sensitiveBooths: booths.filter(b => b.isSensitive).length,
+          wards,
+          booths
+        }
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // GET /api/campaign-managers/alerts (Scoped operational alerts & notifications for CM)
+  app.get('/api/campaign-managers/alerts', requireAuth, async (req, res) => {
+    try {
+      const scope = await resolveCmHubScope(req);
+      if (!scope.ok) return res.status(scope.status).json({ success: false, code: scope.code, error: scope.error });
+      const { candCtx, ownershipIds, campaignId } = scope;
+
+      if (candCtx?.candRow?.id) {
+        await syncCampaignOperationalAlerts({ query: safeQuery }, {
+          canonicalCandidateId: candCtx.candRow.id,
+          ownershipIds,
+          campaignId,
+          actor: { id: String(req.user?.userId || req.user?.id || 'system'), name: req.user?.name || 'CM', email: req.user?.email || null, role: req.user?.role || 'campaign_manager' }
+        }).catch(() => {});
+      }
+
+      const [alertsRes, notifsRes] = await Promise.all([
+        safeQuery(
+          `SELECT * FROM campaign_alerts
+           WHERE (candidate_id = ANY($1::text[]) OR ($2::int IS NOT NULL AND campaign_id = $2::int))
+           ORDER BY CASE status WHEN 'Open' THEN 0 WHEN 'Acknowledged' THEN 1 ELSE 2 END, last_triggered_at DESC, id DESC
+           LIMIT 50;`,
+          [ownershipIds, campaignId ? Number(campaignId) : null]
+        ),
+        safeQuery(
+          `SELECT * FROM notifications
+           WHERE (recipient_user_id = $1 OR recipient_user_id = $2 OR (recipient_user_id IS NULL AND candidate_id = ANY($3::text[])))
+             AND type NOT IN ('SYSTEM_ALERT', 'GLOBAL_BROADCAST')
+           ORDER BY created_at DESC LIMIT 40;`,
+          [String(req.user?.id || ''), String(req.user?.userId || ''), ownershipIds]
+        )
+      ]);
+
+      res.json({
+        success: true,
+        data: {
+          alerts: alertsRes.rows || [],
+          notifications: notifsRes.rows || []
+        }
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.post('/api/campaign-managers/alerts/:alertId/acknowledge', requireAuth, async (req, res) => {
+    try {
+      const scope = await resolveCmHubScope(req);
+      if (!scope.ok) return res.status(scope.status).json({ success: false, code: scope.code, error: scope.error });
+      const { alertId } = req.params;
+      const upd = await safeQuery(
+        `UPDATE campaign_alerts
+         SET status = CASE WHEN status = 'Open' THEN 'Acknowledged' ELSE status END,
+             is_read = true,
+             read_at = COALESCE(read_at, CURRENT_TIMESTAMP),
+             acknowledged_at = COALESCE(acknowledged_at, CURRENT_TIMESTAMP),
+             acknowledged_by = $2,
+             acknowledged_by_name = $3,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE CAST(id AS TEXT) = $1 AND candidate_id = ANY($4::text[])
+         RETURNING *;`,
+        [String(alertId), String(req.user?.userId || req.user?.id || ''), req.user?.name || 'Campaign Manager', scope.ownershipIds]
+      );
+      if (upd.rows.length === 0) return res.status(404).json({ success: false, error: 'Alert not found in your campaign scope.' });
+      res.json({ success: true, data: upd.rows[0] });
+    } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
   });
@@ -583,7 +1107,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
   app.get('/api/campaign-managers/:id', requireAuth, async (req, res, next) => {
     try {
       const { id } = req.params;
-      if (['scoped-tasks', 'scoped-teams', 'available', 'assignments'].includes(id)) {
+      if (['scoped-tasks', 'scoped-teams', 'available', 'assignments', 'activity', 'reports', 'constituency', 'alerts', 'child-tasks'].includes(id)) {
         return next();
       }
       const mRes = await safeQuery('SELECT * FROM campaign_managers WHERE id = $1;', [id]);
@@ -2724,32 +3248,66 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         programs = [];
       }
 
-      const todaysActivities = [
-        {
-          id: 'act-1',
-          title: `Booth coordination meeting – ${candRow.constituency_name || 'Central Ward'}`,
-          time: '10:00 AM',
-          location: 'Ward Community Hall',
-          owner: primaryMgrDisplay,
-          status: 'completed'
-        },
-        {
-          id: 'act-2',
-          title: 'Door-to-door voter verification drive',
-          time: '02:00 PM',
-          location: 'Sector 1 & 2 Residential Clusters',
-          owner: volunteersList[0]?.name || 'Volunteer Lead',
-          status: 'in_progress'
-        },
-        {
-          id: 'act-3',
-          title: 'Ground volunteer briefing & slip check',
-          time: '06:00 PM',
-          location: 'Central Campaign Headquarters',
-          owner: primaryMgrDisplay,
-          status: 'scheduled'
-        }
-      ];
+      let todaysActivities = [];
+      try {
+        const [todayProgRes, todayCanvassRes, todayAttRes] = await Promise.all([
+          safeQuery(
+            `SELECT id, name, program_time, location, COALESCE(responsible_manager_name, 'Campaign Team') AS owner, status
+             FROM campaign_programs
+             WHERE (candidate_id = ANY($1::text[]) OR campaign_id = $2)
+               AND program_date = CURRENT_DATE
+             ORDER BY program_time ASC LIMIT 10;`,
+            [ownershipIds, campRow.id]
+          ),
+          safeQuery(
+            `SELECT cl.id, cl.response_type, cl.location_name, cl.booth_number, COALESCE(v.name, 'Volunteer') AS owner,
+                    COALESCE(cl.activity_timestamp, cl.created_at) AS ts
+             FROM canvass_logs cl
+             LEFT JOIN volunteers v ON CAST(v.id AS TEXT) = CAST(cl.volunteer_id AS TEXT)
+             WHERE (cl.candidate_id = ANY($1::text[]) OR v.candidate_id = ANY($1::text[]))
+               AND COALESCE(cl.activity_timestamp, cl.created_at) >= CURRENT_DATE
+             ORDER BY ts DESC LIMIT 10;`,
+            [ownershipIds]
+          ),
+          safeQuery(
+            `SELECT a.id, COALESCE(v.name, a.volunteer_name, 'Volunteer') AS owner, a.booth_name, a.location_name, a.check_in_at, a.status
+             FROM attendance a
+             LEFT JOIN volunteers v ON CAST(v.id AS TEXT) = CAST(a.volunteer_id AS TEXT)
+             WHERE (a.candidate_id = ANY($1::text[]) OR v.candidate_id = ANY($1::text[]))
+               AND a.check_in_at >= CURRENT_DATE
+             ORDER BY a.check_in_at DESC LIMIT 10;`,
+            [ownershipIds]
+          )
+        ]);
+        todaysActivities = [
+          ...(todayProgRes.rows || []).map(p => ({
+            id: `prog-${p.id}`,
+            title: p.name,
+            time: p.program_time || 'Scheduled Today',
+            location: p.location || candRow.constituency_name || 'Constituency',
+            owner: p.owner,
+            status: String(p.status || 'scheduled').toLowerCase().replace(/\s+/g, '_')
+          })),
+          ...(todayCanvassRes.rows || []).map(c => ({
+            id: `canvass-${c.id}`,
+            title: String(c.response_type || 'Field Activity').replace(/_/g, ' '),
+            time: c.ts ? new Date(c.ts).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'Today',
+            location: c.location_name || (c.booth_number ? `Booth ${c.booth_number}` : candRow.constituency_name || 'Field'),
+            owner: c.owner,
+            status: 'completed'
+          })),
+          ...(todayAttRes.rows || []).map(a => ({
+            id: `att-${a.id}`,
+            title: `Check-in: ${a.booth_name || 'Field Shift'}`,
+            time: a.check_in_at ? new Date(a.check_in_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'Today',
+            location: a.location_name || a.booth_name || candRow.constituency_name || 'Booth',
+            owner: a.owner,
+            status: 'in_progress'
+          }))
+        ].slice(0, 12);
+      } catch (_) {
+        todaysActivities = [];
+      }
 
       let issuesAndAlerts = [];
       let alertsUnreadCount = 0;
@@ -2801,25 +3359,128 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         issuesAndAlerts = [];
       }
 
-      const recentActivities = [
-        {
-          id: 'log-1',
-          time: '10:20 AM Today',
-          user: primaryMgrDisplay,
-          text: `Submitted voter turnout projection report for ${candRow.constituency_name}`
-        },
-        {
-          id: 'log-2',
-          time: '09:45 AM Today',
-          user: volunteersList[0]?.name || 'Field Lead',
-          text: `Enrolled 8 new youth volunteers for booth mobilization`
-        },
-        {
-          id: 'log-3',
-          time: '08:30 AM Today',
-          user: primaryMgrDisplay,
-          text: 'Dispatched task assignments to all ward in-charges via Campaign OS'
-        }
+      let recentActivities = [];
+      try {
+        const [revLogRes, subLogRes, permLogRes] = await Promise.all([
+          safeQuery(
+            `SELECT trh.id, trh.decision, trh.comments, trh.reviewer_name, trh.created_at,
+                    COALESCE(st.title, t.title, trh.task_id) AS task_title
+             FROM task_review_history trh
+             LEFT JOIN scoped_tasks st ON trh.task_source = 'scoped_tasks' AND st.id = trh.task_id
+             LEFT JOIN tasks t ON trh.task_source = 'tasks' AND (CAST(t.id AS TEXT) = trh.task_id OR t.task_code = trh.task_id)
+             WHERE trh.candidate_id = ANY($1::text[])
+             ORDER BY trh.created_at DESC LIMIT 8;`,
+            [ownershipIds]
+          ),
+          safeQuery(
+            `SELECT ts.id, ts.status_transitioned_to, ts.completion_notes, ts.created_at,
+                    COALESCE(u.name, 'Team Member') AS actor_name,
+                    COALESCE(st.title, t.title, ts.task_id) AS task_title
+             FROM task_submissions ts
+             LEFT JOIN users u ON u.id = ts.submitted_by_user_id
+             LEFT JOIN scoped_tasks st ON ts.task_source = 'scoped_tasks' AND st.id = ts.task_id
+             LEFT JOIN tasks t ON ts.task_source = 'tasks' AND (CAST(t.id AS TEXT) = ts.task_id OR t.task_code = ts.task_id)
+             WHERE (st.candidate_id = ANY($1::text[]) OR t.candidate_id = ANY($1::text[]) OR ts.campaign_id = $2)
+             ORDER BY ts.created_at DESC LIMIT 8;`,
+            [ownershipIds, String(campRow.id)]
+          ),
+          safeQuery(
+            `SELECT id, performed_by, action_type, details, created_at
+             FROM permissions_audit_logs
+             WHERE target_user = ANY($1::text[]) OR details::text ILIKE $2
+             ORDER BY created_at DESC LIMIT 8;`,
+            [ownershipIds, `%${candRow.id}%`]
+          )
+        ]);
+        recentActivities = [
+          ...(revLogRes.rows || []).map(r => ({
+            id: `rev-${r.id}`,
+            time: r.created_at ? new Date(r.created_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Recent',
+            createdAt: r.created_at,
+            user: r.reviewer_name || 'Reviewer',
+            text: `Review decision (${r.decision}) on "${r.task_title}"${r.comments ? `: ${r.comments}` : ''}`
+          })),
+          ...(subLogRes.rows || []).map(s => ({
+            id: `sub-${s.id}`,
+            time: s.created_at ? new Date(s.created_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Recent',
+            createdAt: s.created_at,
+            user: s.actor_name,
+            text: `Submitted evidence on "${s.task_title}" (${s.status_transitioned_to})`
+          })),
+          ...(permLogRes.rows || []).map(p => {
+            let det = {};
+            try { det = typeof p.details === 'string' ? JSON.parse(p.details) : (p.details || {}); } catch (_) {}
+            return {
+              id: `audit-${p.id}`,
+              time: p.created_at ? new Date(p.created_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Recent',
+              createdAt: p.created_at,
+              user: p.performed_by || 'Candidate',
+              text: det.taskTitle ? `${p.action_type}: ${det.taskTitle}` : `${p.action_type}`
+            };
+          })
+        ]
+          .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+          .slice(0, 12);
+      } catch (_) {
+        recentActivities = [];
+      }
+
+      // Persisted campaign objectives & communication config from PostgreSQL
+      let persistedObjectives = [];
+      try {
+        const objRes = await safeQuery(
+          `SELECT * FROM campaign_objectives
+           WHERE candidate_id = ANY($1::text[]) OR ($2::int IS NOT NULL AND campaign_id = $2::int)
+           ORDER BY created_at ASC;`,
+          [ownershipIds, campRow.id]
+        );
+        persistedObjectives = (objRes.rows || []).map(o => ({
+          id: o.id,
+          title: o.title,
+          target: o.target_label || String(o.target_num || 100),
+          targetNum: Number(o.target_num ?? 100),
+          current: o.current_label || String(o.current_num || 0),
+          currentNum: Number(o.current_num ?? 0),
+          unit: o.unit || '%',
+          owner: o.owner_name || primaryMgrDisplay,
+          deadline: o.deadline || '',
+          status: o.status || 'Pending'
+        }));
+      } catch (_) {}
+
+      let commConfig = null;
+      try {
+        const cfgRes = await safeQuery(
+          `SELECT id, provider_name, route, sender_id, whatsapp_mode, is_active, verified_at, updated_at
+           FROM campaign_communication_configs
+           WHERE candidate_id = ANY($1::text[]) OR ($2::int IS NOT NULL AND campaign_id = $2::int)
+           ORDER BY updated_at DESC LIMIT 1;`,
+          [ownershipIds, campRow.id]
+        );
+        commConfig = cfgRes.rows[0] || null;
+      } catch (_) {}
+
+      const commConfigured = Boolean(commConfig && (commConfig.sender_id || commConfig.is_active));
+      const commActive = Boolean(commConfig && commConfig.is_active);
+      const step7Completed = persistedObjectives.length > 0;
+      const step10Status = commActive ? 'completed' : (commConfigured ? 'in_progress' : 'pending');
+      const step10Desc = commActive
+        ? `${commConfig.provider_name} (${commConfig.route}) active — Sender ${commConfig.sender_id || 'Configured'}`
+        : commConfigured
+          ? `${commConfig.provider_name} configured — awaiting activation`
+          : 'Voter broadcast channel pending activation';
+
+      const stepCompletionVector = [
+        campRow && (campRow.title || campRow.campaign_name) ? 1 : 0,
+        candRow && candRow.candidate_name ? 1 : 0,
+        candRow && candRow.constituency_name ? 1 : 0,
+        activeManagers.length > 0 ? 1 : 0,
+        totalBooths > 0 ? 1 : 0,
+        volCount > 0 ? 1 : 0,
+        step7Completed ? 1 : 0,
+        budgetTotal > 0 ? 1 : 0,
+        programs.length > 0 ? 1 : 0,
+        commActive ? 1 : 0
       ];
 
       // Assemble authoritative campaign object
@@ -2837,7 +3498,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         phone: candUserRow.phone || null,
         email: candUserRow.email || `${candRow.id}@campaign.in`,
         nominationStatus: candRow.approval_status || null,
-        slogan: 'Progress, Equality & Infrastructure for Every Ward'
+        slogan: campRow.slogan || ''
       };
 
       const constituencyObj = {
@@ -2866,6 +3527,8 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         id: campRow.campaign_code || `camp-${candRow.id}`,
         dbId: campRow.id,
         campaignName: campRow.title || campRow.campaign_name || `[ASSEMBLY] ${candRow.constituency_name} Campaign`,
+        slogan: campRow.slogan || '',
+        description: campRow.description || '',
         electionYear: campRow.election_year !== null && campRow.election_year !== undefined ? String(campRow.election_year) : '',
         electionType: candRow.election_type === 'lok_sabha' ? 'Lok Sabha (Parliamentary Election)' : 'Vidhan Sabha (Assembly Election)',
         candidate: candidateObj,
@@ -2873,6 +3536,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         manager: primaryManager,
         managersList: managersList,
         teamSummary: teamScopeSummary,
+        communicationConfig: commConfig,
         metrics: {
           campaignProgress: tasks.length > 0 ? Math.round((taskBreakdown.completed / tasks.length) * 100) : 0,
           volunteersCount: volCount,
@@ -2896,18 +3560,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           budgetTotal: budgetTotal,
           currency: '₹'
         },
-        setupProgress: Math.round(([
-          campRow && (campRow.title || campRow.campaign_name) ? 1 : 0,
-          candRow && candRow.candidate_name ? 1 : 0,
-          candRow && candRow.constituency_name ? 1 : 0,
-          activeManagers.length > 0 ? 1 : 0,
-          totalBooths > 0 ? 1 : 0,
-          volCount > 0 ? 1 : 0,
-          1,
-          budgetTotal > 0 ? 1 : 0,
-          programs.length > 0 ? 1 : 0,
-          0
-        ].reduce((a, b) => a + b, 0) / 10) * 100),
+        setupProgress: Math.round((stepCompletionVector.reduce((a, b) => a + b, 0) / 10) * 100),
         setupSteps: [
           { id: 1, name: 'Campaign', status: campRow && (campRow.title || campRow.campaign_name) ? 'completed' : 'pending', description: `${campRow.title || campRow.campaign_name || 'Campaign'} configured` },
           { id: 2, name: 'Candidate', status: candRow && candRow.candidate_name ? 'completed' : 'pending', description: `${candRow.candidate_name || 'Candidate'} profile & nomination` },
@@ -2915,10 +3568,10 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           { id: 4, name: 'Campaign Team', status: activeManagers.length > 0 ? 'completed' : 'pending', description: `${activeManagers.length} Active Campaign Managers (${teamScopeSummary.activeAssignmentsCount} Assignments${teamScopeSummary.pendingOrInactiveCount > 0 ? `, ${teamScopeSummary.pendingOrInactiveCount} Pending/Inactive` : ''})` },
           { id: 5, name: 'Booths', status: totalBooths > 0 ? 'completed' : 'pending', description: `${totalBooths} Booths categorized (${activeBooths} Active, ${weakBooths} Weak, ${inactiveBooths} Inactive)` },
           { id: 6, name: 'Volunteers', status: volCount > 0 ? 'completed' : 'pending', description: `${volCount} Active Volunteers verified` },
-          { id: 7, name: 'Objectives', status: 'completed', description: 'Core Electoral Targets & KPI milestones set' },
+          { id: 7, name: 'Objectives', status: step7Completed ? 'completed' : 'pending', description: step7Completed ? `${persistedObjectives.length} Campaign Objectives defined` : 'Configure campaign targets & KPI milestones' },
           { id: 8, name: 'Budget', status: budgetTotal > 0 ? 'completed' : 'pending', description: `₹${(budgetTotal).toLocaleString('en-IN')} statutory allocation registered` },
           { id: 9, name: 'Programs', status: programs.length > 0 ? 'in_progress' : 'pending', description: `${programs.length} Campaign events scheduled` },
-          { id: 10, name: 'Communication', status: 'pending', description: 'Voter broadcast channel pending activation' }
+          { id: 10, name: 'Communication', status: step10Status, description: step10Desc }
         ],
         todaysActivities: todaysActivities,
         boothBreakdown: {
@@ -2929,10 +3582,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         taskBreakdown: taskBreakdown,
         tasks: tasks,
         programs: programs,
-        objectives: [
-          { id: 'obj-1', title: 'Complete Door-to-Door Verification', target: '100% Households', targetNum: 100, current: tasks.length > 0 ? `${Math.round((taskBreakdown.completed / tasks.length) * 100)}%` : '0%', currentNum: tasks.length > 0 ? Math.round((taskBreakdown.completed / tasks.length) * 100) : 0, unit: '%', owner: primaryMgrDisplay, deadline: '30 Sept 2026', status: tasks.length > 0 ? 'In Progress' : 'Pending' },
-          { id: 'obj-2', title: 'Deploy Booth Captains Across Booths', target: `${totalBooths} Captains`, targetNum: totalBooths, current: `${coveredBooths} Assigned`, currentNum: coveredBooths, unit: 'Booths', owner: primaryMgrDisplay, deadline: '15 Sept 2026', status: coveredBooths > 0 ? 'In Progress' : 'Pending' }
-        ],
+        objectives: persistedObjectives,
         issuesAndAlerts: issuesAndAlerts,
         recentActivities: recentActivities,
         volunteersList: volunteersList,
@@ -3006,6 +3656,8 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       dbId,
       campaignId,
       campaignName,
+      slogan,
+      description,
       electionYear,
       targetVotes,
       objectives,
@@ -3052,10 +3704,14 @@ export function registerCampaignGovernanceRoutes(app, pool) {
     // Validate Campaign Setup fields before opening transaction
     const hasSetupUpdate =
       campaignName !== undefined ||
+      slogan !== undefined ||
+      description !== undefined ||
       electionYear !== undefined ||
       targetVotes !== undefined;
 
-    if (!hasSetupUpdate && objectives === undefined && programs === undefined && tasks === undefined) {
+    const hasObjectivesUpdate = Array.isArray(objectives);
+
+    if (!hasSetupUpdate && !hasObjectivesUpdate && programs === undefined && tasks === undefined) {
       return res.status(400).json({
         success: false,
         error: 'No valid campaign setup fields were provided for update.',
@@ -3073,6 +3729,16 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         });
       }
       cleanName = campaignName.trim();
+    }
+
+    let cleanSlogan;
+    if (slogan !== undefined) {
+      cleanSlogan = typeof slogan === 'string' ? slogan.trim().slice(0, 500) : '';
+    }
+
+    let cleanDescription;
+    if (description !== undefined) {
+      cleanDescription = typeof description === 'string' ? description.trim().slice(0, 2000) : '';
     }
 
     let cleanYear;
@@ -3142,10 +3808,11 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         if (row.candidate_code) ownerIdsSet.add(String(row.candidate_code));
       }
       const ownerIds = Array.from(ownerIdsSet);
+      const canonicalCandPk = candRes.rows[0]?.id || resolvedCandId;
 
       // 2. Lock candidate's non-deleted campaign row(s) strictly by canonical candidate_id
       const campRes = await client.query(
-        `SELECT id, candidate_id, campaign_code, title, campaign_name, election_year, target_voters, constituency_name, party_name, status, campaign_status
+        `SELECT id, candidate_id, campaign_code, title, campaign_name, slogan, description, election_year, target_voters, constituency_name, party_name, status, campaign_status
          FROM campaigns
          WHERE (campaign_status IS NULL OR campaign_status != 'deleted')
            AND candidate_id = ANY($1::text[])
@@ -3212,7 +3879,115 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       const targetCampaign = matchedCampaigns[0];
       const campaignPk = targetCampaign.id;
 
-      if (!hasSetupUpdate) {
+      let updatedRow = targetCampaign;
+      if (hasSetupUpdate) {
+        const updates = [];
+        const params = [];
+        let idx = 1;
+
+        if (cleanName !== undefined) {
+          updates.push(`title = $${idx}`);
+          updates.push(`campaign_name = $${idx}`);
+          params.push(cleanName);
+          idx++;
+        }
+        if (cleanSlogan !== undefined) {
+          updates.push(`slogan = $${idx}`);
+          params.push(cleanSlogan);
+          idx++;
+        }
+        if (cleanDescription !== undefined) {
+          updates.push(`description = $${idx}`);
+          params.push(cleanDescription);
+          idx++;
+        }
+        if (cleanYear !== undefined) {
+          updates.push(`election_year = $${idx}`);
+          params.push(cleanYear);
+          idx++;
+        }
+        if (cleanTargetVotes !== undefined) {
+          updates.push(`target_voters = $${idx}`);
+          params.push(cleanTargetVotes);
+          idx++;
+        }
+
+        updates.push(`updated_at = NOW()`);
+        params.push(campaignPk);
+
+        const updateSql = `UPDATE campaigns SET ${updates.join(', ')} WHERE id = $${idx} RETURNING *;`;
+        const updateRes = await client.query(updateSql, params);
+
+        if (updateRes.rowCount !== 1 || !updateRes.rows[0]) {
+          await client.query('ROLLBACK');
+          return res.status(500).json({
+            success: false,
+            error: `Expected 1 updated campaign row, got ${updateRes.rowCount}. Transaction rolled back.`,
+            code: 'UNEXPECTED_ROW_COUNT'
+          });
+        }
+        updatedRow = updateRes.rows[0];
+      }
+
+      let savedObjectives = [];
+      if (hasObjectivesUpdate) {
+        const keepIds = [];
+        for (const obj of objectives) {
+          if (!obj || !String(obj.title || '').trim()) continue;
+          const objId = obj.id && String(obj.id).trim() && !String(obj.id).startsWith('tmp-')
+            ? String(obj.id).trim()
+            : `obj-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+          keepIds.push(objId);
+          const targetNumVal = Number(obj.targetNum ?? 100);
+          const currentNumVal = Number(obj.currentNum ?? 0);
+          const upObj = await client.query(
+            `INSERT INTO campaign_objectives (
+               id, candidate_id, campaign_id, title, target_label, target_num,
+               current_label, current_num, unit, owner_name, deadline, status, updated_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CURRENT_TIMESTAMP)
+             ON CONFLICT (id) DO UPDATE SET
+               title = EXCLUDED.title,
+               target_label = EXCLUDED.target_label,
+               target_num = EXCLUDED.target_num,
+               current_label = EXCLUDED.current_label,
+               current_num = EXCLUDED.current_num,
+               unit = EXCLUDED.unit,
+               owner_name = EXCLUDED.owner_name,
+               deadline = EXCLUDED.deadline,
+               status = EXCLUDED.status,
+               updated_at = CURRENT_TIMESTAMP
+             RETURNING *;`,
+            [
+              objId,
+              canonicalCandPk,
+              campaignPk,
+              String(obj.title).trim().slice(0, 255),
+              String(obj.target || obj.targetLabel || `${Number.isFinite(targetNumVal) ? targetNumVal : 100}`),
+              Number.isFinite(targetNumVal) ? targetNumVal : 100,
+              String(obj.current || obj.currentLabel || `${Number.isFinite(currentNumVal) ? currentNumVal : 0}`),
+              Number.isFinite(currentNumVal) ? currentNumVal : 0,
+              String(obj.unit || '%').slice(0, 50),
+              String(obj.owner || obj.ownerName || ''),
+              String(obj.deadline || ''),
+              String(obj.status || 'Pending')
+            ]
+          );
+          if (upObj.rows[0]) savedObjectives.push(upObj.rows[0]);
+        }
+        if (keepIds.length > 0) {
+          await client.query(
+            `DELETE FROM campaign_objectives WHERE candidate_id = ANY($1::text[]) AND campaign_id = $2 AND NOT (id = ANY($3::text[]));`,
+            [ownerIds, campaignPk, keepIds]
+          );
+        } else {
+          await client.query(
+            `DELETE FROM campaign_objectives WHERE candidate_id = ANY($1::text[]) AND campaign_id = $2;`,
+            [ownerIds, campaignPk]
+          );
+        }
+      }
+
+      if (!hasSetupUpdate && !hasObjectivesUpdate) {
         await client.query('ROLLBACK');
         return res.status(200).json({
           success: true,
@@ -3222,6 +3997,8 @@ export function registerCampaignGovernanceRoutes(app, pool) {
             dbId: targetCampaign.id,
             id: targetCampaign.campaign_code || `camp-${resolvedCandId}`,
             campaignName: targetCampaign.title || targetCampaign.campaign_name || '',
+            slogan: targetCampaign.slogan || '',
+            description: targetCampaign.description || '',
             electionYear: targetCampaign.election_year !== null && targetCampaign.election_year !== undefined ? String(targetCampaign.election_year) : '',
             targetVotes: targetCampaign.target_voters !== null && targetCampaign.target_voters !== undefined ? Number(targetCampaign.target_voters) : 0,
             registeredVoters: Number(targetCampaign.target_voters) ? Number(targetCampaign.target_voters) * 2 : 0
@@ -3229,43 +4006,6 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         });
       }
 
-      const updates = [];
-      const params = [];
-      let idx = 1;
-
-      if (cleanName !== undefined) {
-        updates.push(`title = $${idx}`);
-        updates.push(`campaign_name = $${idx}`);
-        params.push(cleanName);
-        idx++;
-      }
-      if (cleanYear !== undefined) {
-        updates.push(`election_year = $${idx}`);
-        params.push(cleanYear);
-        idx++;
-      }
-      if (cleanTargetVotes !== undefined) {
-        updates.push(`target_voters = $${idx}`);
-        params.push(cleanTargetVotes);
-        idx++;
-      }
-
-      updates.push(`updated_at = NOW()`);
-      params.push(campaignPk);
-
-      const updateSql = `UPDATE campaigns SET ${updates.join(', ')} WHERE id = $${idx} RETURNING *;`;
-      const updateRes = await client.query(updateSql, params);
-
-      if (updateRes.rowCount !== 1 || !updateRes.rows[0]) {
-        await client.query('ROLLBACK');
-        return res.status(500).json({
-          success: false,
-          error: `Expected 1 updated campaign row, got ${updateRes.rowCount}. Transaction rolled back.`,
-          code: 'UNEXPECTED_ROW_COUNT'
-        });
-      }
-
-      const updatedRow = updateRes.rows[0];
       await client.query('COMMIT');
 
       return res.json({
@@ -3276,13 +4016,27 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           dbId: updatedRow.id,
           id: updatedRow.campaign_code || `camp-${resolvedCandId}`,
           campaignName: updatedRow.title || updatedRow.campaign_name || '',
+          slogan: updatedRow.slogan || '',
+          description: updatedRow.description || '',
           electionYear: updatedRow.election_year !== null && updatedRow.election_year !== undefined ? String(updatedRow.election_year) : '',
           targetVotes: updatedRow.target_voters !== null && updatedRow.target_voters !== undefined ? Number(updatedRow.target_voters) : 0,
           registeredVoters: Number(updatedRow.target_voters) ? Number(updatedRow.target_voters) * 2 : 0,
           constituencyName: updatedRow.constituency_name,
           partyName: updatedRow.party_name,
           updatedAt: updatedRow.updated_at
-        }
+        },
+        objectives: savedObjectives.map(o => ({
+          id: o.id,
+          title: o.title,
+          target: o.target_label,
+          targetNum: Number(o.target_num ?? 100),
+          current: o.current_label,
+          currentNum: Number(o.current_num ?? 0),
+          unit: o.unit,
+          owner: o.owner_name,
+          deadline: o.deadline,
+          status: o.status
+        }))
       });
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
@@ -4208,6 +4962,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
     if (!t) return null;
     const parsedBooths = safeParseJsonField(t.target_booths, []);
     const parsedEvidence = safeParseJsonField(t.completion_evidence, null);
+    const parsedChangeRequests = safeParseJsonField(t.mandate_change_requests, []);
     const canonicalStatus = normalizeTaskStatus(t.status) || 'In Progress';
     return {
       id: t.id,
@@ -4239,15 +4994,33 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       targetDoors: t.total_doors || 0,
       completedDoors: t.completed_doors || 0,
       targetBooths: Array.isArray(parsedBooths) ? parsedBooths : [],
-      startDate: t.start_date,
+      startDate: t.start_date || null,
       dueDate: t.due_date,
       instructions: t.instructions || '',
       notes: t.instructions || t.description || '',
+      taskRoute: t.task_route || 'manager_mandate',
+      measurableTarget: t.measurable_target || null,
+      evidenceRequirements: t.evidence_requirements || null,
+      reviewRequirements: t.review_requirements || null,
+      parentTaskId: t.parent_task_id || null,
+      managerAcceptanceStatus: t.manager_acceptance_status || 'Pending',
+      acknowledgedAt: t.acknowledged_at || null,
+      acknowledgedById: t.acknowledged_by_id || null,
+      clarificationNotes: t.clarification_notes || null,
+      clarificationRequestedAt: t.clarification_requested_at || null,
+      mandateChangeRequests: Array.isArray(parsedChangeRequests) ? parsedChangeRequests : [],
+      consolidatedReport: t.consolidated_report || null,
+      recommendedCompletion: Boolean(t.recommended_completion),
+      recommendedById: t.recommended_by_id || null,
+      recommendedAt: t.recommended_at || null,
       submissionNotes: t.submission_notes || null,
       attachmentUrl: t.attachment_url || null,
       completionEvidence: parsedEvidence,
       reviewFeedback: t.review_feedback || null,
       reviewedBy: t.reviewed_by || null,
+      reviewedById: t.reviewed_by_id || null,
+      reviewedByRole: t.reviewed_by_role || null,
+      reviewDecision: t.review_decision || null,
       reviewedAt: t.reviewed_at || null,
       createdAt: t.created_at,
       updatedAt: t.updated_at
@@ -4557,18 +5330,35 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       if (formatted.length > 0 && pool) {
         try {
           const taskIds = formatted.map(t => String(t.id));
-          const [evRes, subRes] = await Promise.all([
+          const [evRes, subRes, revHistRes, childRes] = await Promise.all([
             pool.query(
               `SELECT * FROM task_evidence WHERE task_source = 'scoped_tasks' AND task_id = ANY($1) ORDER BY created_at DESC;`,
               [taskIds]
             ).catch(() => ({ rows: [] })),
             pool.query(
-              `SELECT * FROM task_submissions WHERE task_source = 'scoped_tasks' AND task_id = ANY($1) ORDER BY created_at DESC;`,
+              `SELECT ts.*, u.name AS submitted_by_name
+               FROM task_submissions ts
+               LEFT JOIN users u ON u.id = ts.submitted_by_user_id
+               WHERE ts.task_source = 'scoped_tasks' AND ts.task_id = ANY($1)
+               ORDER BY ts.created_at DESC;`,
+              [taskIds]
+            ).catch(() => ({ rows: [] })),
+            pool.query(
+              `SELECT * FROM task_review_history
+               WHERE task_id = ANY($1) OR parent_task_id = ANY($1)
+               ORDER BY created_at DESC;`,
+              [taskIds]
+            ).catch(() => ({ rows: [] })),
+            pool.query(
+              `SELECT * FROM tasks
+               WHERE parent_task_id = ANY($1) AND COALESCE(task_route, '') != 'scoped_mirror'
+               ORDER BY created_at DESC;`,
               [taskIds]
             ).catch(() => ({ rows: [] }))
           ]);
           const evMap = {};
           const subMap = {};
+          const revMap = {};
           for (const ev of (evRes?.rows || [])) {
             const key = String(ev.task_id);
             if (!evMap[key]) evMap[key] = [];
@@ -4579,9 +5369,84 @@ export function registerCampaignGovernanceRoutes(app, pool) {
             if (!subMap[key]) subMap[key] = [];
             subMap[key].push(formatSubmissionRow(sub));
           }
+          for (const rh of (revHistRes?.rows || [])) {
+            const key = String(rh.parent_task_id || rh.task_id);
+            if (!revMap[key]) revMap[key] = [];
+            revMap[key].push({
+              id: rh.id,
+              taskSource: rh.task_source,
+              taskId: rh.task_id,
+              parentTaskId: rh.parent_task_id,
+              reviewerUserId: rh.reviewer_user_id,
+              reviewerName: rh.reviewer_name,
+              reviewerRole: rh.reviewer_role,
+              decision: rh.decision,
+              comments: rh.comments,
+              createdAt: rh.created_at
+            });
+          }
+
+          let childFormatted = (childRes?.rows || []).map(c => ({
+            id: c.id,
+            taskCode: c.task_code,
+            parentTaskId: c.parent_task_id,
+            candidateId: c.candidate_id,
+            campaignId: c.campaign_id_str || c.campaign_id,
+            title: c.title,
+            description: c.description || '',
+            priority: c.priority || 'medium',
+            status: normalizeTaskStatus(c.status) || 'Assigned',
+            dueDate: c.due_date || c.deadline || null,
+            acName: c.ac_name,
+            ward: c.ward,
+            boothCode: c.booth_code,
+            assignedTo: c.assigned_to || c.assigned_to_name,
+            taskRoute: c.task_route || 'child_execution',
+            measurableTarget: c.measurable_target || null,
+            evidenceRequirements: c.evidence_requirements || null,
+            reviewRequirements: c.review_requirements || null,
+            assigningAuthority: c.assigning_authority || 'campaign_manager',
+            assignedByName: c.assigned_by_name || null,
+            reviewNotes: c.review_notes || null,
+            createdAt: c.created_at
+          }));
+
+          if (childFormatted.length > 0) {
+            const childIds = childFormatted.map(c => String(c.id));
+            const [cEvRes, cSubRes] = await Promise.all([
+              pool.query(`SELECT * FROM task_evidence WHERE task_source = 'tasks' AND task_id = ANY($1) ORDER BY created_at DESC;`, [childIds]).catch(() => ({ rows: [] })),
+              pool.query(`SELECT ts.*, u.name AS submitted_by_name FROM task_submissions ts LEFT JOIN users u ON u.id = ts.submitted_by_user_id WHERE ts.task_source = 'tasks' AND ts.task_id = ANY($1) ORDER BY ts.created_at DESC;`, [childIds]).catch(() => ({ rows: [] }))
+            ]);
+            const cEvMap = {};
+            const cSubMap = {};
+            for (const ev of (cEvRes.rows || [])) {
+              if (!cEvMap[String(ev.task_id)]) cEvMap[String(ev.task_id)] = [];
+              cEvMap[String(ev.task_id)].push(formatEvidenceRow(ev));
+            }
+            for (const sub of (cSubRes.rows || [])) {
+              if (!cSubMap[String(sub.task_id)]) cSubMap[String(sub.task_id)] = [];
+              cSubMap[String(sub.task_id)].push(formatSubmissionRow(sub));
+            }
+            childFormatted = childFormatted.map(c => ({
+              ...c,
+              evidence: cEvMap[String(c.id)] || [],
+              submissions: cSubMap[String(c.id)] || []
+            }));
+            childFormatted = await attachAssignmentsToTasks(pool, 'tasks', childFormatted);
+          }
+
+          const childMap = {};
+          for (const c of childFormatted) {
+            const pKey = String(c.parentTaskId);
+            if (!childMap[pKey]) childMap[pKey] = [];
+            childMap[pKey].push(c);
+          }
+
           for (const task of formatted) {
             task.evidence = evMap[String(task.id)] || [];
             task.submissions = subMap[String(task.id)] || [];
+            task.reviewHistory = revMap[String(task.id)] || [];
+            task.childTasks = childMap[String(task.id)] || [];
           }
           finalTasks = await attachAssignmentsToTasks(pool, 'scoped_tasks', formatted);
         } catch (_) {}
@@ -4602,7 +5467,8 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         teamId, teamName, title, description, assignedTo, assignedRole, operationalScope,
         boothsRelated, priority, status, progressPct, progressPercent, totalDoors,
         completedDoors, targetBooths, startDate, dueDate, instructions, attachmentUrl,
-        submissionNotes, completionEvidence
+        submissionNotes, completionEvidence, taskRoute, measurableTarget,
+        evidenceRequirements, reviewRequirements, parentTaskId
       } = req.body;
 
       const user = req.user;
@@ -5023,6 +5889,9 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         ? req.body.volunteerIds
         : (Array.isArray(req.body.volunteer_ids) ? req.body.volunteer_ids : []);
       const cleanReqVolunteerIds = Array.from(new Set(rawReqVolunteerIds.map(v => String(v || '').trim()).filter(Boolean)));
+      const normalizedTaskRoute = (taskRoute === 'direct_volunteer' || (cleanReqVolunteerIds.length > 0 && !targetManagerId && (role === 'candidate' || role === 'admin' || isSuper)))
+        ? 'direct_volunteer'
+        : (taskRoute === 'child_execution' ? 'child_execution' : 'manager_mandate');
 
       let verifiedMultiVolunteers = [];
       if (cleanReqVolunteerIds.length > 0 && pool) {
@@ -5052,7 +5921,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
             verifiedMultiVolunteers.push(vCheck.volunteer);
           }
         }
-        if (role === 'campaign_manager' && verifiedMultiVolunteers.length > 0) {
+        if ((role === 'campaign_manager' || normalizedTaskRoute === 'direct_volunteer') && verifiedMultiVolunteers.length > 0) {
           finalAssignedTo = verifiedMultiVolunteers.length === 1
             ? verifiedMultiVolunteers[0].name
             : `${verifiedMultiVolunteers[0].name} (+${verifiedMultiVolunteers.length - 1} more)`;
@@ -5067,11 +5936,13 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       const insertScopedSql = `INSERT INTO scoped_tasks (
            id, assignment_id, manager_id, candidate_id, campaign_id, title, description,
            assigned_to, assigned_role, operational_scope, priority, status, progress_pct,
-           total_doors, completed_doors, target_booths, due_date, instructions,
+           total_doors, completed_doors, target_booths, start_date, due_date, instructions,
            manager_name, manager_designation, booths_related,
-           submission_notes, attachment_url, completion_evidence
+           submission_notes, attachment_url, completion_evidence,
+           task_route, measurable_target, evidence_requirements, review_requirements,
+           parent_task_id, manager_acceptance_status
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24::jsonb)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25::jsonb, $26, $27, $28, $29, $30, $31)
          ON CONFLICT (id) DO UPDATE SET
            title = EXCLUDED.title,
            description = EXCLUDED.description,
@@ -5083,10 +5954,15 @@ export function registerCampaignGovernanceRoutes(app, pool) {
            progress_pct = EXCLUDED.progress_pct,
            completed_doors = EXCLUDED.completed_doors,
            instructions = EXCLUDED.instructions,
+           start_date = COALESCE(EXCLUDED.start_date, scoped_tasks.start_date),
            due_date = EXCLUDED.due_date,
            manager_name = EXCLUDED.manager_name,
            manager_designation = EXCLUDED.manager_designation,
            booths_related = EXCLUDED.booths_related,
+           task_route = COALESCE(EXCLUDED.task_route, scoped_tasks.task_route),
+           measurable_target = COALESCE(EXCLUDED.measurable_target, scoped_tasks.measurable_target),
+           evidence_requirements = COALESCE(EXCLUDED.evidence_requirements, scoped_tasks.evidence_requirements),
+           review_requirements = COALESCE(EXCLUDED.review_requirements, scoped_tasks.review_requirements),
            submission_notes = COALESCE(EXCLUDED.submission_notes, scoped_tasks.submission_notes),
            attachment_url = COALESCE(EXCLUDED.attachment_url, scoped_tasks.attachment_url),
            completion_evidence = COALESCE(EXCLUDED.completion_evidence, scoped_tasks.completion_evidence),
@@ -5100,8 +5976,8 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         finalCampaignId,
         title,
         description || '',
-        finalAssignedTo || 'Field Member',
-        finalAssignedRole || 'Field Lead',
+        finalAssignedTo || (normalizedTaskRoute === 'direct_volunteer' ? 'Volunteer Team' : 'Field Member'),
+        finalAssignedRole || (normalizedTaskRoute === 'direct_volunteer' ? 'Field Volunteer' : 'Field Lead'),
         finalScope,
         finalPriority,
         finalStatus,
@@ -5109,14 +5985,21 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         totalDoors || 0,
         completedDoors || 0,
         JSON.stringify(targetBooths || []),
+        startDate ? new Date(startDate) : null,
         dueDate ? new Date(dueDate) : null,
         instructions || '',
-        finalManagerName || 'Campaign Manager',
-        finalManagerDesignation || 'Ground Operations Manager',
+        finalManagerName || (normalizedTaskRoute === 'direct_volunteer' ? 'Direct Candidate Command' : 'Campaign Manager'),
+        finalManagerDesignation || (normalizedTaskRoute === 'direct_volunteer' ? 'Candidate Direct' : 'Ground Operations Manager'),
         finalBoothsRelated,
         submissionNotes || null,
         attachmentUrl || null,
-        completionEvidence !== undefined && completionEvidence !== null ? JSON.stringify(completionEvidence) : null
+        completionEvidence !== undefined && completionEvidence !== null ? JSON.stringify(completionEvidence) : null,
+        normalizedTaskRoute,
+        measurableTarget || null,
+        evidenceRequirements || null,
+        reviewRequirements || null,
+        parentTaskId || null,
+        normalizedTaskRoute === 'direct_volunteer' ? 'Not Applicable' : 'Pending'
       ];
 
       let taskRecord = null;
@@ -5171,15 +6054,6 @@ export function registerCampaignGovernanceRoutes(app, pool) {
 
       let mirrorSynced = true;
       let legacySyncWarning = null;
-      const mirrorSql = `INSERT INTO tasks (
-             task_code, candidate_id, campaign_id_str, title, description,
-             assigned_to, priority, status, due_date, deadline, briefing_notes,
-             state_id, state_name, district_id, district_name, pc_id, pc_name,
-             ac_id, ac_name, ward_id, ward,
-             created_at, updated_at
-           )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-           ON CONFLICT DO NOTHING;`;
       const mirrorParams = [
         taskId,
         finalCandId,
@@ -5201,11 +6075,57 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         resolvedAcObj ? resolvedAcObj.id : null,
         resolvedAcObj ? resolvedAcObj.name : (reqAcName || null),
         resolvedWardObj ? resolvedWardObj.id : null,
-        resolvedWardObj ? resolvedWardObj.name : (reqZoneName || null)
+        resolvedWardObj ? resolvedWardObj.name : (reqZoneName || null),
+        measurableTarget || null,
+        evidenceRequirements || null,
+        reviewRequirements || null,
+        role === 'candidate' ? 'candidate' : role,
+        String(user.userId || user.dbId || user.id || ''),
+        user.name || 'Candidate'
       ];
       try {
         if (pool) {
-          await pool.query(mirrorSql, mirrorParams);
+          const updMirror = await pool.query(
+            `UPDATE tasks SET
+               title = $3, description = $4, assigned_to = $5, priority = $6, status = $7,
+               due_date = $8, deadline = $9, briefing_notes = $10, task_route = 'scoped_mirror',
+               measurable_target = COALESCE($11, measurable_target),
+               evidence_requirements = COALESCE($12, evidence_requirements),
+               review_requirements = COALESCE($13, review_requirements),
+               updated_at = CURRENT_TIMESTAMP
+             WHERE task_code = $1 AND candidate_id = $2
+             RETURNING id;`,
+            [
+              taskId,
+              finalCandId,
+              title,
+              description || '',
+              resolvedManagerName || 'Campaign Manager',
+              finalPriority.toLowerCase(),
+              finalStatus,
+              dueDate ? String(dueDate).split('T')[0] : null,
+              dueDate ? new Date(dueDate) : null,
+              instructions || '',
+              measurableTarget || null,
+              evidenceRequirements || null,
+              reviewRequirements || null
+            ]
+          );
+          if (updMirror.rowCount === 0) {
+            await pool.query(
+              `INSERT INTO tasks (
+                 task_code, candidate_id, campaign_id_str, title, description,
+                 assigned_to, priority, status, due_date, deadline, briefing_notes,
+                 state_id, state_name, district_id, district_name, pc_id, pc_name,
+                 ac_id, ac_name, ward_id, ward,
+                 task_route, measurable_target, evidence_requirements, review_requirements,
+                 assigning_authority, assigned_by_id, assigned_by_name,
+                 created_at, updated_at
+               )
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, 'scoped_mirror', $22, $23, $24, $25, $26, $27, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
+              mirrorParams
+            );
+          }
         } else {
           mirrorSynced = false;
           legacySyncWarning = 'Legacy tasks mirror unavailable: PostgreSQL pool not initialized.';
@@ -5216,10 +6136,44 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         console.warn('[Tasks Sync Warning]:', err.message);
       }
 
+      // Notify assigned Campaign Manager (Route A) or Volunteers (Route B)
+      if (normalizedTaskRoute === 'manager_mandate' && targetManagerId) {
+        const mgrUserId = await resolveManagerRecipientUserId(targetManagerId, finalCandId);
+        await sendGovernanceNotification({
+          recipientUserId: mgrUserId,
+          candidateId: finalCandId,
+          campaignId: finalCampaignId,
+          type: 'CANDIDATE_MANDATE_ASSIGNED',
+          title: `New Candidate Mandate: ${title}`,
+          message: `${user.name || 'Candidate'} assigned a mandate (${finalPriority}) for ${finalScope}. Due: ${dueDate ? String(dueDate).split('T')[0] : 'TBD'}.`,
+          severity: finalPriority === 'Critical' || finalPriority === 'High' ? 'high' : 'info',
+          resourceType: 'scoped_task',
+          resourceId: taskId,
+          metadata: { taskId, managerId: targetManagerId, taskRoute: normalizedTaskRoute }
+        });
+      }
+      if (verifiedMultiVolunteers.length > 0) {
+        for (const v of verifiedMultiVolunteers) {
+          await sendGovernanceNotification({
+            recipientUserId: v.userId || null,
+            candidateId: finalCandId,
+            campaignId: finalCampaignId,
+            type: 'TASK_ASSIGNED',
+            title: `New Direct Task Assigned: ${title}`,
+            message: `${user.name || 'Candidate'} assigned you directly to "${title}" (${finalScope}).`,
+            severity: 'info',
+            resourceType: 'scoped_task',
+            resourceId: taskId,
+            metadata: { taskId, volunteerId: v.volunteerId, taskRoute: normalizedTaskRoute }
+          });
+        }
+      }
+
       try {
         const auditPayload = {
           taskId,
           taskTitle: title,
+          taskRoute: normalizedTaskRoute,
           candidateId: finalCandId,
           managerId: targetManagerId,
           managerName: resolvedManagerName || finalManagerName || 'Campaign Manager',
@@ -5291,9 +6245,10 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       const { id } = req.params;
       const {
         title, description, status, priority, progressPct, progressPercent,
-        completedDoors, notes, submissionNotes, instructions, dueDate,
+        completedDoors, notes, submissionNotes, instructions, dueDate, startDate,
         operationalScope, attachmentUrl, completionEvidence, reviewFeedback, reviewNotes,
-        reviewedBy, reviewedAt, reviewed_by, reviewed_at, review_feedback
+        reviewedBy, reviewedAt, reviewed_by, reviewed_at, review_feedback,
+        measurableTarget, evidenceRequirements, reviewRequirements
       } = req.body || {};
 
       const user = req.user;
@@ -5309,6 +6264,27 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           error: access.error,
           code: access.code
         });
+      }
+
+      // Campaign Managers cannot silently mutate Candidate parent mandate instructions, targets, deadlines, or scope
+      if (!isSuper && role === 'campaign_manager' && (existingTask.task_route || 'manager_mandate') === 'manager_mandate') {
+        const attemptingMandateMutation =
+          title !== undefined ||
+          instructions !== undefined ||
+          dueDate !== undefined ||
+          startDate !== undefined ||
+          measurableTarget !== undefined ||
+          evidenceRequirements !== undefined ||
+          reviewRequirements !== undefined ||
+          operationalScope !== undefined ||
+          priority !== undefined;
+        if (attemptingMandateMutation) {
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Campaign Managers cannot silently modify Candidate mandate title, instructions, targets, deadlines, or scope. Submit a clarification/change request instead.',
+            code: 'FORBIDDEN_MANDATE_MUTATION'
+          });
+        }
       }
 
       let canonicalPutStatus = null;
@@ -5351,7 +6327,6 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       const finalProgress = rawProgress !== undefined && rawProgress !== null && rawProgress !== '' ? Number(rawProgress) : null;
       const finalCompletedDoors = completedDoors !== undefined && completedDoors !== null && completedDoors !== '' ? Number(completedDoors) : null;
       const finalSubmissionNotes = submissionNotes !== undefined ? submissionNotes : (notes !== undefined ? notes : null);
-      // Review feedback may only be written by authorized reviewer roles (Candidate / candidate-scoped Admin / SuperAdmin)
       const canSetReviewFeedback = isSuper || role === 'candidate' || role === 'admin';
       const rawReviewFeedback = reviewFeedback !== undefined ? reviewFeedback : (reviewNotes !== undefined ? reviewNotes : (review_feedback !== undefined ? review_feedback : null));
       const finalReviewFeedback = canSetReviewFeedback ? rawReviewFeedback : null;
@@ -5366,6 +6341,12 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         parsedDueDate = dt;
       }
 
+      let parsedStartDate = null;
+      if (startDate !== undefined && startDate !== null && startDate !== '') {
+        const dt = new Date(startDate);
+        if (!isNaN(dt.getTime())) parsedStartDate = dt;
+      }
+
       const dbRes = await execScopedTasksDb(
         `UPDATE scoped_tasks
          SET title = COALESCE($1, title),
@@ -5376,13 +6357,17 @@ export function registerCampaignGovernanceRoutes(app, pool) {
              completed_doors = COALESCE($6, completed_doors),
              instructions = COALESCE($7, instructions),
              due_date = COALESCE($8, due_date),
-             operational_scope = COALESCE($9, operational_scope),
-             submission_notes = COALESCE($10, submission_notes),
-             attachment_url = COALESCE($11, attachment_url),
-             completion_evidence = COALESCE($12::jsonb, completion_evidence),
-             review_feedback = COALESCE($13, review_feedback),
+             start_date = COALESCE($9, start_date),
+             operational_scope = COALESCE($10, operational_scope),
+             submission_notes = COALESCE($11, submission_notes),
+             attachment_url = COALESCE($12, attachment_url),
+             completion_evidence = COALESCE($13::jsonb, completion_evidence),
+             review_feedback = COALESCE($14, review_feedback),
+             measurable_target = COALESCE($15, measurable_target),
+             evidence_requirements = COALESCE($16, evidence_requirements),
+             review_requirements = COALESCE($17, review_requirements),
              updated_at = CURRENT_TIMESTAMP
-         WHERE id = $14
+         WHERE id = $18
          RETURNING *;`,
         [
           title ?? null,
@@ -5393,11 +6378,15 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           Number.isFinite(finalCompletedDoors) ? finalCompletedDoors : null,
           instructions ?? null,
           parsedDueDate,
+          parsedStartDate,
           operationalScope ?? null,
           finalSubmissionNotes,
           attachmentUrl ?? null,
           serializedEvidence,
           finalReviewFeedback,
+          measurableTarget ?? null,
+          evidenceRequirements ?? null,
+          reviewRequirements ?? null,
           id
         ]
       );
@@ -5424,11 +6413,592 @@ export function registerCampaignGovernanceRoutes(app, pool) {
     }
   });
 
-  // POST /api/candidate/tasks/:id/submit (Manager submits work for candidate review)
+  // POST /api/campaign-managers/scoped-tasks/:id/acknowledge (Manager accepts/acknowledges Candidate mandate)
+  app.post('/api/campaign-managers/scoped-tasks/:id/acknowledge', requireAuth, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const user = req.user;
+      const role = normalizeActorRole(user.role);
+      const isSuper = isSuperAdmin(user);
+
+      if (!isSuper && role !== 'campaign_manager') {
+        return res.status(403).json({ success: false, error: 'Forbidden: Only assigned Campaign Manager can acknowledge mandates.', code: 'FORBIDDEN_ROLE' });
+      }
+
+      const taskRes = await execScopedTasksDb('SELECT * FROM scoped_tasks WHERE id = $1 LIMIT 1;', [id]);
+      const existingTask = taskRes.rows[0];
+      const access = await authorizeScopedTaskAction(user, existingTask, 'update');
+      if (!access.allowed) {
+        return res.status(access.status).json({ success: false, error: access.error, code: access.code });
+      }
+
+      const currentNorm = normalizeTaskStatus(existingTask.status) || 'Pending';
+      const nextStatus = (currentNorm === 'Pending' || currentNorm === 'Assigned') ? 'Accepted' : currentNorm;
+      const actorId = String(user.userId || user.dbId || user.id || '');
+
+      const dbRes = await execScopedTasksDb(
+        `UPDATE scoped_tasks
+         SET manager_acceptance_status = 'Accepted',
+             acknowledged_at = CURRENT_TIMESTAMP,
+             acknowledged_by_id = $1,
+             status = $2,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = $3
+         RETURNING *;`,
+        [actorId, nextStatus, id]
+      );
+
+      const updatedRecord = formatScopedTaskRow(dbRes.rows[0]);
+      inMemoryTasksMap.set(id, updatedRecord);
+
+      if (pool && existingTask.candidate_id) {
+        await pool.query(
+          `UPDATE tasks SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE task_code = $2 AND candidate_id = $3;`,
+          [nextStatus, id, existingTask.candidate_id]
+        ).catch(() => {});
+        const candUserId = await resolveCandidateRecipientUserId(existingTask.candidate_id);
+        await sendGovernanceNotification({
+          recipientUserId: candUserId,
+          candidateId: existingTask.candidate_id,
+          campaignId: existingTask.campaign_id,
+          type: 'MANDATE_ACKNOWLEDGED',
+          title: `Mandate Accepted: ${existingTask.title}`,
+          message: `${user.name || 'Campaign Manager'} acknowledged and accepted mandate "${existingTask.title}".`,
+          severity: 'info',
+          resourceType: 'scoped_task',
+          resourceId: id,
+          metadata: { taskId: id, managerId: actorId }
+        });
+      }
+
+      res.json({ success: true, message: 'Candidate mandate accepted and acknowledged.', id, data: updatedRecord });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/campaign-managers/scoped-tasks/:id/clarification (Manager requests clarification or change without mutating mandate)
+  app.post('/api/campaign-managers/scoped-tasks/:id/clarification', requireAuth, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { clarificationNotes, notes, changeRequest } = req.body || {};
+      const user = req.user;
+      const role = normalizeActorRole(user.role);
+      const isSuper = isSuperAdmin(user);
+
+      if (!isSuper && role !== 'campaign_manager') {
+        return res.status(403).json({ success: false, error: 'Forbidden: Only assigned Campaign Manager can submit clarification requests.', code: 'FORBIDDEN_ROLE' });
+      }
+
+      const taskRes = await execScopedTasksDb('SELECT * FROM scoped_tasks WHERE id = $1 LIMIT 1;', [id]);
+      const existingTask = taskRes.rows[0];
+      const access = await authorizeScopedTaskAction(user, existingTask, 'update');
+      if (!access.allowed) {
+        return res.status(access.status).json({ success: false, error: access.error, code: access.code });
+      }
+
+      const cleanNote = String(clarificationNotes || notes || changeRequest?.reason || '').trim();
+      if (!cleanNote && !changeRequest) {
+        return res.status(400).json({ success: false, error: 'Clarification note or change request details are required.' });
+      }
+
+      const existingReqs = safeParseJsonField(existingTask.mandate_change_requests, []);
+      const nextReqs = Array.isArray(existingReqs) ? [...existingReqs] : [];
+      if (changeRequest || cleanNote) {
+        nextReqs.push({
+          id: `mcr-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+          requestedById: String(user.userId || user.dbId || user.id || ''),
+          requestedByName: user.name || 'Campaign Manager',
+          requestedAt: new Date().toISOString(),
+          notes: cleanNote,
+          requestedDeadline: changeRequest?.requestedDeadline || null,
+          requestedTarget: changeRequest?.requestedTarget || null,
+          requestedScope: changeRequest?.requestedScope || null,
+          reason: changeRequest?.reason || cleanNote,
+          status: 'Pending Candidate Review'
+        });
+      }
+
+      const nextAcceptance = existingTask.manager_acceptance_status === 'Accepted'
+        ? 'Accepted'
+        : 'Clarification Requested';
+
+      const dbRes = await execScopedTasksDb(
+        `UPDATE scoped_tasks
+         SET clarification_notes = $1,
+             clarification_requested_at = CURRENT_TIMESTAMP,
+             mandate_change_requests = $2::jsonb,
+             manager_acceptance_status = $3,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = $4
+         RETURNING *;`,
+        [cleanNote, JSON.stringify(nextReqs), nextAcceptance, id]
+      );
+
+      const updatedRecord = formatScopedTaskRow(dbRes.rows[0]);
+      inMemoryTasksMap.set(id, updatedRecord);
+
+      const candUserId = await resolveCandidateRecipientUserId(existingTask.candidate_id);
+      await sendGovernanceNotification({
+        recipientUserId: candUserId,
+        candidateId: existingTask.candidate_id,
+        campaignId: existingTask.campaign_id,
+        type: 'MANDATE_CLARIFICATION_REQUESTED',
+        title: `Clarification / Change Request: ${existingTask.title}`,
+        message: `${user.name || 'Campaign Manager'} submitted a clarification/change request: ${cleanNote}`,
+        severity: 'warning',
+        resourceType: 'scoped_task',
+        resourceId: id,
+        metadata: { taskId: id }
+      });
+
+      res.json({ success: true, message: 'Clarification / change request submitted to Candidate.', id, data: updatedRecord });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/candidate/tasks/:id/change-requests/:reqId/resolve (Candidate approves/rejects CM mandate change request)
+  app.post('/api/candidate/tasks/:id/change-requests/:reqId/resolve', requireAuth, async (req, res) => {
+    try {
+      const { id, reqId } = req.params;
+      const { decision, responseNote } = req.body || {};
+      const user = req.user;
+      const role = normalizeActorRole(user.role);
+      const isSuper = isSuperAdmin(user);
+
+      if (!isSuper && role !== 'candidate' && role !== 'admin') {
+        return res.status(403).json({ success: false, error: 'Forbidden: Only Candidate can resolve mandate change requests.', code: 'FORBIDDEN_CANDIDATE_REVIEW' });
+      }
+
+      const taskRes = await execScopedTasksDb('SELECT * FROM scoped_tasks WHERE id = $1 LIMIT 1;', [id]);
+      const existingTask = taskRes.rows[0];
+      const access = await authorizeScopedTaskAction(user, existingTask, 'review');
+      if (!access.allowed) {
+        return res.status(access.status).json({ success: false, error: access.error, code: access.code });
+      }
+
+      const reqs = safeParseJsonField(existingTask.mandate_change_requests, []);
+      const idx = Array.isArray(reqs) ? reqs.findIndex(r => String(r.id) === String(reqId)) : -1;
+      if (idx === -1) {
+        return res.status(404).json({ success: false, error: 'Mandate change request not found.' });
+      }
+
+      const normDecision = String(decision || '').toLowerCase().trim() === 'approve' ? 'Approved' : 'Rejected';
+      const targetReq = reqs[idx];
+      reqs[idx] = {
+        ...targetReq,
+        status: normDecision,
+        resolvedByName: user.name || 'Candidate',
+        resolvedAt: new Date().toISOString(),
+        responseNote: responseNote || ''
+      };
+
+      const nextDueDate = normDecision === 'Approved' && targetReq.requestedDeadline
+        ? new Date(targetReq.requestedDeadline)
+        : existingTask.due_date;
+      const nextTarget = normDecision === 'Approved' && targetReq.requestedTarget
+        ? targetReq.requestedTarget
+        : existingTask.measurable_target;
+      const nextScope = normDecision === 'Approved' && targetReq.requestedScope
+        ? targetReq.requestedScope
+        : existingTask.operational_scope;
+
+      const dbRes = await execScopedTasksDb(
+        `UPDATE scoped_tasks
+         SET mandate_change_requests = $1::jsonb,
+             due_date = $2,
+             measurable_target = $3,
+             operational_scope = $4,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = $5
+         RETURNING *;`,
+        [JSON.stringify(reqs), nextDueDate, nextTarget, nextScope, id]
+      );
+
+      const updatedRecord = formatScopedTaskRow(dbRes.rows[0]);
+      inMemoryTasksMap.set(id, updatedRecord);
+
+      if (existingTask.manager_id) {
+        const mgrUserId = await resolveManagerRecipientUserId(existingTask.manager_id, existingTask.candidate_id);
+        await sendGovernanceNotification({
+          recipientUserId: mgrUserId,
+          candidateId: existingTask.candidate_id,
+          campaignId: existingTask.campaign_id,
+          type: 'MANDATE_CHANGE_RESOLVED',
+          title: `Change Request ${normDecision}: ${existingTask.title}`,
+          message: `${user.name || 'Candidate'} ${normDecision.toLowerCase()} your change request.${responseNote ? ` Note: ${responseNote}` : ''}`,
+          severity: 'info',
+          resourceType: 'scoped_task',
+          resourceId: id,
+          metadata: { taskId: id, reqId, decision: normDecision }
+        });
+      }
+
+      res.json({ success: true, message: `Change request ${normDecision.toLowerCase()}.`, id, data: updatedRecord });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/campaign-managers/scoped-tasks/:id/child-tasks (CM breaks down Parent Mandate into Child Volunteer Execution Task)
+  app.post('/api/campaign-managers/scoped-tasks/:id/child-tasks', requireAuth, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const {
+        title, description, priority, dueDate, ward, boothCode, boothId,
+        measurableTarget, evidenceRequirements, reviewRequirements,
+        volunteerIds, volunteer_ids, targetMetric, metricUnit
+      } = req.body || {};
+
+      const user = req.user;
+      const role = normalizeActorRole(user.role);
+      const isSuper = isSuperAdmin(user);
+
+      if (!isSuper && role !== 'campaign_manager' && role !== 'candidate' && role !== 'admin') {
+        return res.status(403).json({ success: false, error: 'Forbidden: Role cannot create child execution tasks.', code: 'FORBIDDEN_ROLE' });
+      }
+
+      const parentRes = await execScopedTasksDb('SELECT * FROM scoped_tasks WHERE id = $1 LIMIT 1;', [id]);
+      const parentTask = parentRes.rows[0];
+      const access = await authorizeScopedTaskAction(user, parentTask, 'update');
+      if (!access.allowed) {
+        return res.status(access.status).json({ success: false, error: access.error, code: access.code });
+      }
+
+      if (!title || !String(title).trim()) {
+        return res.status(400).json({ success: false, error: 'Child task title is required.' });
+      }
+
+      const rawVolIds = Array.isArray(volunteerIds) ? volunteerIds : (Array.isArray(volunteer_ids) ? volunteer_ids : []);
+      const cleanVolIds = Array.from(new Set(rawVolIds.map(v => String(v || '').trim()).filter(Boolean)));
+      if (cleanVolIds.length === 0) {
+        return res.status(400).json({ success: false, error: 'At least one verified volunteer must be assigned to the child execution task.' });
+      }
+
+      const verifiedVols = [];
+      for (const vid of cleanVolIds) {
+        const vCheck = await resolveAndVerifyVolunteerTarget(pool, user, { source: 'scoped_tasks', row: parentTask }, vid);
+        if (!vCheck.authorized) {
+          return res.status(vCheck.status || 403).json({ success: false, error: vCheck.error, code: vCheck.code || 'FORBIDDEN_VOLUNTEER_ACCESS' });
+        }
+        if (!verifiedVols.some(x => x.volunteerId === vCheck.volunteer.volunteerId)) {
+          verifiedVols.push(vCheck.volunteer);
+        }
+      }
+
+      const childCode = `ctsk-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+      const assignedLabel = verifiedVols.length === 1
+        ? verifiedVols[0].name
+        : `${verifiedVols[0].name} (+${verifiedVols.length - 1} more)`;
+      const childDue = dueDate || (parentTask.due_date ? new Date(parentTask.due_date).toISOString().split('T')[0] : null);
+      const childDeadline = dueDate ? new Date(dueDate) : parentTask.due_date;
+
+      const candCtx = parentTask.candidate_id ? await resolveVerifiedCandidateContext(parentTask.candidate_id).catch(() => null) : null;
+      const ec = candCtx?.electoralContext || {};
+
+      const client = await pool.connect();
+      let createdChild = null;
+      let b4Res = null;
+      try {
+        await client.query('BEGIN');
+        const insRes = await client.query(
+          `INSERT INTO tasks (
+             task_code, candidate_id, campaign_id_str, title, description,
+             assigned_to, priority, status, due_date, deadline, briefing_notes,
+             state_id, state_name, district_id, district_name, pc_id, pc_name,
+             ac_id, ac_name, ward, booth_code, booth_id,
+             target_metric, metric_unit,
+             task_route, parent_task_id, measurable_target, evidence_requirements, review_requirements,
+             assigning_authority, assigned_by_id, assigned_by_name, assignment_id,
+             created_at, updated_at
+           )
+           VALUES (
+             $1, $2, $3, $4, $5,
+             $6, $7, 'Assigned', $8, $9, $10,
+             $11, $12, $13, $14, $15, $16,
+             $17, $18, $19, $20, $21,
+             $22, $23,
+             'child_execution', $24, $25, $26, $27,
+             $28, $29, $30, $31,
+             CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+           )
+           RETURNING *;`,
+          [
+            childCode,
+            parentTask.candidate_id,
+            parentTask.campaign_id ? String(parentTask.campaign_id) : null,
+            String(title).trim(),
+            description || parentTask.description || '',
+            assignedLabel,
+            String(priority || parentTask.priority || 'medium').toLowerCase(),
+            childDue,
+            childDeadline,
+            parentTask.instructions || '',
+            ec.stateId || null,
+            ec.stateName || null,
+            ec.districtId || null,
+            ec.districtName || null,
+            ec.pcId || null,
+            ec.pcName || null,
+            ec.acId || null,
+            ec.acName || null,
+            ward || verifiedVols[0]?.ward || null,
+            boothCode || verifiedVols[0]?.assignedBooth || null,
+            boothId ? Number(boothId) : null,
+            targetMetric ? Number(targetMetric) : null,
+            metricUnit || null,
+            parentTask.id,
+            measurableTarget || parentTask.measurable_target || null,
+            evidenceRequirements || parentTask.evidence_requirements || null,
+            reviewRequirements || parentTask.review_requirements || null,
+            role === 'campaign_manager' ? 'campaign_manager' : 'candidate',
+            String(user.userId || user.dbId || user.id || ''),
+            user.name || 'Campaign Manager',
+            parentTask.assignment_id || access?.assignment?.id || null
+          ]
+        );
+        createdChild = insRes.rows[0];
+        b4Res = await assignVolunteersToTask(
+          client,
+          user,
+          { source: 'tasks', row: createdChild },
+          verifiedVols.map(v => v.volunteerId),
+          { notes: description || parentTask.instructions || null, operationalScope: ward || parentTask.operational_scope }
+        );
+        // Move parent mandate to In Progress if still Pending/Assigned/Accepted
+        const parentNorm = normalizeTaskStatus(parentTask.status) || 'Pending';
+        if (['Pending', 'Assigned', 'Accepted'].includes(parentNorm)) {
+          await client.query(
+            `UPDATE scoped_tasks SET status = 'In Progress', manager_acceptance_status = 'Accepted', acknowledged_at = COALESCE(acknowledged_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE id = $1;`,
+            [parentTask.id]
+          );
+        }
+        await client.query('COMMIT');
+      } catch (txErr) {
+        await client.query('ROLLBACK').catch(() => {});
+        return res.status(txErr.statusCode || 500).json({ success: false, error: txErr.message });
+      } finally {
+        client.release();
+      }
+
+      for (const v of verifiedVols) {
+        await sendGovernanceNotification({
+          recipientUserId: v.userId || null,
+          candidateId: parentTask.candidate_id,
+          campaignId: parentTask.campaign_id,
+          type: 'TASK_ASSIGNED',
+          title: `New Execution Task: ${createdChild.title}`,
+          message: `${user.name || 'Campaign Manager'} assigned you under mandate "${parentTask.title}".`,
+          severity: 'info',
+          resourceType: 'task',
+          resourceId: String(createdChild.id),
+          metadata: { taskId: createdChild.id, parentTaskId: parentTask.id, volunteerId: v.volunteerId }
+        });
+      }
+
+      res.status(201).json({
+        success: true,
+        message: 'Child execution task created and assigned to volunteers.',
+        data: {
+          ...createdChild,
+          assignments: b4Res?.assignments || [],
+          assignmentSummary: b4Res?.summary || null
+        }
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/campaign-managers/scoped-tasks/:id/child-review & /api/campaign-managers/child-tasks/:childTaskId/review
+  // Campaign Manager can review child volunteer submissions (request_correction or verify_forward), NEVER final parent approval!
+  const handleCmChildReview = async (req, res) => {
+    try {
+      const parentParamId = req.params.id || null;
+      const childTaskId = req.params.childTaskId || req.body?.childTaskId || req.body?.taskId;
+      const { decision, comments, feedback, correctionNote } = req.body || {};
+      const user = req.user;
+      const role = normalizeActorRole(user.role);
+      const isSuper = isSuperAdmin(user);
+
+      if (!isSuper && role !== 'campaign_manager' && role !== 'candidate' && role !== 'admin') {
+        return res.status(403).json({ success: false, error: 'Forbidden: Role cannot review child task submissions.', code: 'FORBIDDEN_ROLE' });
+      }
+
+      const normDecision = String(decision || '').toLowerCase().trim();
+      if (!isSuper && role === 'campaign_manager' && ['approve', 'approved', 'complete', 'completed', 'reject', 'rejected'].includes(normDecision)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Campaign Managers cannot perform terminal parent-mandate approval or final rejection. Use verify_forward or request_correction on child tasks.',
+          code: 'FORBIDDEN_CANDIDATE_REVIEW'
+        });
+      }
+
+      if (!['request_correction', 'correction_required', 'verify_forward', 'verify', 'forward'].includes(normDecision)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Invalid child review decision. Must be request_correction or verify_forward.'
+        });
+      }
+
+      const noteText = String(comments || feedback || correctionNote || '').trim();
+      const isCorrection = normDecision === 'request_correction' || normDecision === 'correction_required';
+      if (isCorrection && !noteText) {
+        return res.status(400).json({ success: false, error: 'Correction instructions are required when requesting corrections.' });
+      }
+
+      if (!childTaskId) {
+        return res.status(400).json({ success: false, error: 'childTaskId is required.' });
+      }
+
+      const childRes = await safeQuery(
+        `SELECT * FROM tasks WHERE CAST(id AS TEXT) = $1 OR task_code = $1 LIMIT 1;`,
+        [String(childTaskId)]
+      );
+      const childRow = childRes.rows[0];
+      if (!childRow) {
+        return res.status(404).json({ success: false, error: 'Child task not found.' });
+      }
+
+      if (parentParamId && childRow.parent_task_id && String(childRow.parent_task_id) !== String(parentParamId)) {
+        return res.status(400).json({ success: false, error: 'Child task does not belong to specified parent mandate.' });
+      }
+
+      if (!isSuper && role === 'campaign_manager') {
+        if (!childRow.assignment_id && childRow.parent_task_id) {
+          const parentCheckRes = await execScopedTasksDb('SELECT * FROM scoped_tasks WHERE id = $1 LIMIT 1;', [String(childRow.parent_task_id)]);
+          const parentAccess = await authorizeScopedTaskAction(user, parentCheckRes.rows[0], 'update');
+          if (!parentAccess.allowed) {
+            return res.status(parentAccess.status || 403).json({ success: false, error: parentAccess.error || 'Forbidden', code: parentAccess.code || 'FORBIDDEN_TASK_ACCESS' });
+          }
+          const childScopeAuth = await authorizeCampaignManagerForTask(pool, user, { source: 'tasks', row: childRow }, { requireExplicitTaskBinding: false });
+          if (!childScopeAuth.authorized) {
+            return res.status(childScopeAuth.status || 403).json({ success: false, error: childScopeAuth.reason || 'Forbidden', code: childScopeAuth.code });
+          }
+        } else {
+          const cmAuth = await authorizeCampaignManagerForTask(pool, user, { source: 'tasks', row: childRow }, { requireExplicitTaskBinding: true });
+          if (!cmAuth.authorized) {
+            return res.status(cmAuth.status || 403).json({ success: false, error: cmAuth.reason || 'Forbidden', code: cmAuth.code });
+          }
+        }
+      }
+
+      const nextStatus = isCorrection ? 'Correction Required' : 'Submitted for Review';
+      const canonicalDecision = isCorrection ? 'request_correction' : 'verify_forward';
+      const actorId = String(user.userId || user.dbId || user.id || '');
+      const actorName = user.name || 'Campaign Manager';
+
+      await safeQuery(
+        `UPDATE tasks
+         SET status = $1::text,
+             review_notes = COALESCE($2, review_notes),
+             correction_requested_at = CASE WHEN $1::text = 'Correction Required' THEN CURRENT_TIMESTAMP ELSE correction_requested_at END,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = $3;`,
+        [nextStatus, noteText || (isCorrection ? 'Correction requested by Campaign Manager.' : 'Verified by Campaign Manager and forwarded to Candidate.'), childRow.id]
+      );
+
+      if (isCorrection) {
+        await safeQuery(
+          `UPDATE task_assignments
+           SET status = 'Correction Required', updated_at = NOW()
+           WHERE task_source = 'tasks' AND task_id = $1 AND status IN ('Submitted for Review', 'Resubmitted', 'In Progress');`,
+          [String(childRow.id)]
+        );
+      }
+
+      await safeQuery(
+        `UPDATE task_submissions
+         SET review_decision = $1,
+             reviewed_by_id = $2,
+             reviewed_by_role = $3,
+             review_comments = $4,
+             reviewed_at = CURRENT_TIMESTAMP
+         WHERE id = (
+           SELECT id FROM task_submissions
+           WHERE task_source = 'tasks' AND task_id = $5
+           ORDER BY created_at DESC LIMIT 1
+         );`,
+        [canonicalDecision, actorId, role, noteText || canonicalDecision, String(childRow.id)]
+      );
+
+      await safeQuery(
+        `INSERT INTO task_review_history (
+           id, task_source, task_id, parent_task_id, candidate_id,
+           reviewer_user_id, reviewer_name, reviewer_role, decision, comments, created_at
+         ) VALUES ($1, 'tasks', $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP);`,
+        [
+          `rev-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+          String(childRow.id),
+          childRow.parent_task_id || parentParamId || null,
+          childRow.candidate_id,
+          actorId,
+          actorName,
+          role,
+          canonicalDecision,
+          noteText || (isCorrection ? 'Correction requested' : 'Verified and forwarded to Candidate')
+        ]
+      );
+
+      // Notify assigned volunteers
+      const asgVols = await safeQuery(
+        `SELECT volunteer_user_id FROM task_assignments WHERE task_source = 'tasks' AND task_id = $1 AND status NOT IN ('Reassigned', 'Cancelled');`,
+        [String(childRow.id)]
+      );
+      for (const av of (asgVols.rows || [])) {
+        if (av.volunteer_user_id) {
+          await sendGovernanceNotification({
+            recipientUserId: String(av.volunteer_user_id),
+            candidateId: childRow.candidate_id,
+            campaignId: childRow.campaign_id_str || childRow.campaign_id,
+            type: isCorrection ? 'TASK_CORRECTION_REQUIRED' : 'TASK_VERIFIED_FORWARDED',
+            title: isCorrection ? `Correction Required: ${childRow.title}` : `Submission Verified: ${childRow.title}`,
+            message: noteText || (isCorrection ? 'Campaign Manager requested revisions.' : 'Campaign Manager verified your work and forwarded it to the Candidate.'),
+            severity: isCorrection ? 'warning' : 'info',
+            resourceType: 'task',
+            resourceId: String(childRow.id)
+          });
+        }
+      }
+
+      res.json({
+        success: true,
+        message: isCorrection ? 'Correction requested from volunteer.' : 'Child submission verified and forwarded for Candidate review.',
+        data: { taskId: childRow.id, parentTaskId: childRow.parent_task_id, status: nextStatus, decision: canonicalDecision }
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  };
+  app.post('/api/campaign-managers/scoped-tasks/:id/child-review', requireAuth, handleCmChildReview);
+  app.post('/api/campaign-managers/child-tasks/:childTaskId/review', requireAuth, handleCmChildReview);
+
+  // GET /api/candidate/tasks/:id/review-history
+  app.get(['/api/candidate/tasks/:id/review-history', '/api/campaign-managers/scoped-tasks/:id/review-history'], requireAuth, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const taskRes = await execScopedTasksDb('SELECT * FROM scoped_tasks WHERE id = $1 LIMIT 1;', [id]);
+      const existingTask = taskRes.rows[0];
+      const access = await authorizeScopedTaskAction(req.user, existingTask, 'view');
+      if (!access.allowed) {
+        return res.status(access.status).json({ success: false, error: access.error, code: access.code });
+      }
+      const histRes = await safeQuery(
+        `SELECT * FROM task_review_history WHERE task_id = $1 OR parent_task_id = $1 ORDER BY created_at DESC;`,
+        [id]
+      );
+      res.json({ success: true, count: histRes.rows.length, data: histRes.rows });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/candidate/tasks/:id/submit (Manager submits consolidated report & recommends completion for Candidate review)
   app.post(['/api/candidate/tasks/:id/submit', '/api/campaign-managers/scoped-tasks/:id/submit'], requireAuth, async (req, res) => {
     try {
       const { id } = req.params;
-      const { submissionNotes, attachmentUrl, completionEvidence, completedDoors, progressPct } = req.body;
+      const { submissionNotes, consolidatedReport, recommendedCompletion, attachmentUrl, completionEvidence, completedDoors, progressPct } = req.body;
       const user = req.user;
       const isSuper = isSuperAdmin(user);
       const role = normalizeActorRole(user.role);
@@ -5461,6 +7031,9 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       const finalProgress = progressPct !== undefined && progressPct !== null ? Number(progressPct) : 100;
       const finalCompletedDoors = completedDoors !== undefined && completedDoors !== null ? Number(completedDoors) : null;
       const serializedEvidence = completionEvidence !== undefined && completionEvidence !== null ? JSON.stringify(completionEvidence) : null;
+      const finalConsolidatedReport = consolidatedReport ?? submissionNotes ?? null;
+      const finalRecommended = recommendedCompletion !== undefined ? Boolean(recommendedCompletion) : true;
+      const actorId = String(user.userId || user.dbId || user.id || '');
 
       const dbRes = await execScopedTasksDb(
         `UPDATE scoped_tasks
@@ -5468,15 +7041,22 @@ export function registerCampaignGovernanceRoutes(app, pool) {
              progress_pct = COALESCE($1, progress_pct, 100),
              completed_doors = COALESCE($2, completed_doors),
              submission_notes = COALESCE($3, submission_notes),
-             attachment_url = COALESCE($4, attachment_url),
-             completion_evidence = COALESCE($5::jsonb, completion_evidence),
+             consolidated_report = COALESCE($4, consolidated_report),
+             recommended_completion = $5,
+             recommended_by_id = $6,
+             recommended_at = CURRENT_TIMESTAMP,
+             attachment_url = COALESCE($7, attachment_url),
+             completion_evidence = COALESCE($8::jsonb, completion_evidence),
              updated_at = CURRENT_TIMESTAMP
-         WHERE id = $6
+         WHERE id = $9
          RETURNING *;`,
         [
           Number.isFinite(finalProgress) ? finalProgress : 100,
           Number.isFinite(finalCompletedDoors) ? finalCompletedDoors : null,
-          submissionNotes ?? null,
+          submissionNotes ?? consolidatedReport ?? null,
+          finalConsolidatedReport,
+          finalRecommended,
+          actorId,
           attachmentUrl ?? null,
           serializedEvidence,
           id
@@ -5491,12 +7071,22 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       inMemoryTasksMap.set(id, updatedRecord);
 
       if (pool && existingTask?.candidate_id) {
-        try {
-          await pool.query(
-            `UPDATE tasks SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE task_code = $2 AND candidate_id = $3;`,
-            ['Submitted for Review', id, existingTask.candidate_id]
-          );
-        } catch (_) {}
+        await pool.query(
+          `UPDATE tasks SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE task_code = $2 AND candidate_id = $3;`,
+          ['Submitted for Review', id, existingTask.candidate_id]
+        ).catch(() => {});
+        const candUserId = await resolveCandidateRecipientUserId(existingTask.candidate_id);
+        await sendGovernanceNotification({
+          recipientUserId: candUserId,
+          candidateId: existingTask.candidate_id,
+          campaignId: existingTask.campaign_id,
+          type: 'MANDATE_SUBMITTED_FOR_REVIEW',
+          title: `Ready for Review: ${existingTask.title}`,
+          message: `${user.name || 'Campaign Manager'} submitted the consolidated report and recommended completion.`,
+          severity: 'info',
+          resourceType: 'scoped_task',
+          resourceId: id
+        });
       }
 
       res.json({ success: true, message: 'Task submitted for candidate review', id, data: updatedRecord });
@@ -5509,7 +7099,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
   const handleScopedTaskReview = async (req, res) => {
     try {
       const { id } = req.params;
-      const { action, feedback, reviewFeedback, correctionNote, reason } = req.body || {};
+      const { action, decision, feedback, reviewFeedback, correctionNote, reason } = req.body || {};
       const user = req.user;
 
       const taskRes = await execScopedTasksDb('SELECT * FROM scoped_tasks WHERE id = $1 LIMIT 1;', [id]);
@@ -5525,7 +7115,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       }
 
       const reviewNote = String(feedback || reviewFeedback || correctionNote || reason || '').trim();
-      const normalizedAction = String(action || '').toLowerCase().trim();
+      const normalizedAction = String(action || decision || '').toLowerCase().trim();
 
       const validActions = new Set([
         'approve', 'approved', 'approve_only',
@@ -5535,7 +7125,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       if (!validActions.has(normalizedAction)) {
         return res.status(400).json({
           success: false,
-          error: `Invalid review action '${action || ''}'. Must be approve, reject, or request_revision.`
+          error: `Invalid review action '${action || decision || ''}'. Must be approve, approve_only, reject, or request_revision.`
         });
       }
 
@@ -5548,19 +7138,24 @@ export function registerCampaignGovernanceRoutes(app, pool) {
 
       let newStatus = 'Completed';
       let progressPct = 100;
+      let canonicalDecision = 'approve_complete';
 
       if (normalizedAction === 'approve_only') {
         newStatus = 'Approved';
         progressPct = 100;
+        canonicalDecision = 'approve';
       } else if (normalizedAction === 'approve' || normalizedAction === 'approved') {
         newStatus = 'Completed';
         progressPct = 100;
+        canonicalDecision = 'approve_complete';
       } else if (normalizedAction === 'reject' || normalizedAction === 'rejected') {
         newStatus = 'Rejected';
         progressPct = Number(existingTask.progress_pct ?? 0);
+        canonicalDecision = 'reject';
       } else {
         newStatus = 'Correction Required';
         progressPct = Math.min(Number(existingTask.progress_pct ?? 60), 80);
+        canonicalDecision = 'request_revision';
       }
 
       const reviewRole = isSuperAdmin(user) ? 'super_admin' : normalizeActorRole(user.role);
@@ -5575,7 +7170,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
 
       const cleanReviewerName = (user.name && String(user.name).trim() !== 'Campaign User') ? String(user.name).trim() : '';
       const cleanReviewerEmail = user.email ? String(user.email).trim() : '';
-      const cleanReviewerId = user.userId || user.dbId || user.id || '';
+      const cleanReviewerId = String(user.userId || user.dbId || user.id || '');
       const reviewerIdentity = String(
         cleanReviewerEmail && cleanReviewerName
           ? `${cleanReviewerName} (${cleanReviewerEmail})`
@@ -5595,11 +7190,14 @@ export function registerCampaignGovernanceRoutes(app, pool) {
              progress_pct = $2,
              review_feedback = $3,
              reviewed_by = $4,
+             reviewed_by_id = $5,
+             reviewed_by_role = $6,
+             review_decision = $7,
              reviewed_at = CURRENT_TIMESTAMP,
              updated_at = CURRENT_TIMESTAMP
-         WHERE id = $5
+         WHERE id = $8
          RETURNING *;`,
-        [newStatus, progressPct, persistedFeedback, reviewerIdentity, id]
+        [newStatus, progressPct, persistedFeedback, reviewerIdentity, cleanReviewerId || null, reviewRole, canonicalDecision, id]
       );
 
       if (dbRes.rows.length === 0) {
@@ -5610,12 +7208,55 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       inMemoryTasksMap.set(id, updatedRecord);
 
       if (pool && existingTask?.candidate_id) {
-        try {
-          await pool.query(
-            `UPDATE tasks SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE task_code = $2 AND candidate_id = $3;`,
-            [newStatus, id, existingTask.candidate_id]
-          );
-        } catch (_) {}
+        await pool.query(
+          `UPDATE tasks SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE task_code = $2 AND candidate_id = $3;`,
+          [newStatus, id, existingTask.candidate_id]
+        ).catch(() => {});
+
+        await pool.query(
+          `UPDATE task_submissions
+           SET review_decision = $1, reviewed_by_id = $2, reviewed_by_role = $3, review_comments = $4, reviewed_at = CURRENT_TIMESTAMP
+           WHERE id = (
+             SELECT id FROM task_submissions WHERE task_source = 'scoped_tasks' AND task_id = $5 ORDER BY created_at DESC LIMIT 1
+           );`,
+          [canonicalDecision, cleanReviewerId || null, reviewRole, persistedFeedback, id]
+        ).catch(() => {});
+
+        await pool.query(
+          `INSERT INTO task_review_history (
+             id, task_source, task_id, parent_task_id, candidate_id,
+             reviewer_user_id, reviewer_name, reviewer_role, decision, comments, created_at
+           ) VALUES ($1, 'scoped_tasks', $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP);`,
+          [
+            `rev-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+            id,
+            existingTask.parent_task_id || id,
+            existingTask.candidate_id,
+            cleanReviewerId || null,
+            cleanReviewerName || 'Candidate',
+            reviewRole,
+            canonicalDecision,
+            persistedFeedback
+          ]
+        ).catch(() => {});
+
+        if (existingTask.manager_id) {
+          const mgrUserId = await resolveManagerRecipientUserId(existingTask.manager_id, existingTask.candidate_id);
+          await sendGovernanceNotification({
+            recipientUserId: mgrUserId,
+            candidateId: existingTask.candidate_id,
+            campaignId: existingTask.campaign_id,
+            type: 'MANDATE_REVIEWED',
+            title: `Candidate Review (${newStatus}): ${existingTask.title}`,
+            message: persistedFeedback,
+            severity: newStatus === 'Correction Required' || newStatus === 'Rejected' ? 'warning' : 'info',
+            resourceType: 'scoped_task',
+            resourceId: id,
+            metadata: { taskId: id, decision: canonicalDecision, status: newStatus }
+          });
+        }
+
+        realtimeHub.publishToCandidate(existingTask.candidate_id, EVENT_TYPES.TASK_UPDATED || 'TASK_UPDATED', updatedRecord);
       }
 
       res.json({
@@ -5623,10 +7264,11 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         message: `Task review decision: ${newStatus}`,
         id,
         status: updatedRecord.status,
+        reviewDecision: canonicalDecision,
         reviewFeedback: updatedRecord.reviewFeedback,
         reviewedBy: updatedRecord.reviewedBy,
         reviewedById: cleanReviewerId || null,
-        reviewedByRole: user.role,
+        reviewedByRole: reviewRole,
         reviewedAt: updatedRecord.reviewedAt,
         data: updatedRecord
       });

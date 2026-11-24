@@ -151,7 +151,7 @@ export function registerCoreTaskRoutes(app, { getDbPool }) {
         });
       }
 
-      let sql = 'SELECT * FROM tasks WHERE 1=1';
+      let sql = "SELECT * FROM tasks WHERE COALESCE(task_route, 'direct_volunteer') != 'scoped_mirror'";
       const params = [];
 
       const reqCand = req.query.candidateId || req.query.candidate_id;
@@ -604,6 +604,11 @@ export function registerCoreTaskRoutes(app, { getDbPool }) {
 
       await client.query('BEGIN');
 
+      const taskRoute = t.taskRoute || (t.parentTaskId ? 'child_execution' : 'direct_volunteer');
+      const assigningAuthority = role === 'campaign_manager' ? 'Campaign Manager' : (role === 'candidate' ? 'Candidate' : 'Admin');
+      const assignedById = String(user.dbId ?? user.id ?? user.userId ?? '');
+      const assignedByName = user.name || user.email || assigningAuthority;
+
       const insertQuery = `
         INSERT INTO tasks (
           task_code, action_type, candidate_id, volunteer_id,
@@ -615,7 +620,9 @@ export function registerCoreTaskRoutes(app, { getDbPool }) {
           deadline, due_date, due_time,
           supervisor, briefing_notes, volunteer_notes,
           voter_feedback_tags, proof_photos, photos, history,
-          is_overdue, created_at, updated_at
+          is_overdue, task_route, parent_task_id, measurable_target, evidence_requirements, review_requirements,
+          assigning_authority, assigned_by_id, assigned_by_name,
+          created_at, updated_at
         ) VALUES (
           $1, $2, $3, $4,
           $5, $6, $7, $8, $9, $10,
@@ -626,7 +633,9 @@ export function registerCoreTaskRoutes(app, { getDbPool }) {
           $31, $32, $33,
           $34, $35, $36,
           $37, $38, $39, $40,
-          $41, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+          $41, $42, $43, $44, $45, $46,
+          $47, $48, $49,
+          CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
         )
         RETURNING *;
       `;
@@ -648,7 +657,15 @@ export function registerCoreTaskRoutes(app, { getDbPool }) {
         JSON.stringify(t.proofPhotos || []),
         JSON.stringify(t.photos || []),
         JSON.stringify(initialHistory),
-        false
+        false,
+        taskRoute,
+        t.parentTaskId || null,
+        t.measurableTarget || null,
+        t.evidenceRequirements || null,
+        t.reviewRequirements || null,
+        assigningAuthority,
+        assignedById || null,
+        assignedByName
       ];
 
       const inserted = await client.query(insertQuery, insertValues);
@@ -756,9 +773,9 @@ export function registerCoreTaskRoutes(app, { getDbPool }) {
     ];
     const sampleRow = [
       'door_knocking', 'Sample Voter Outreach Task',
-      'Distribute manifesto and engage households in sector 4', 'VOL-101', '',
-      'High', '100', '2026-10-10', '18:00', 'Uttar Pradesh',
-      'Lucknow', 'Lucknow Lok Sabha', 'Lucknow Central', 'Zone 1', 'Ward 12', 'Booth #44'
+      'Distribute manifesto and engage households in assigned ward', 'VOL-101', '',
+      'High', '100', '2026-10-10', '18:00', '<State>',
+      '<District>', '<Parliamentary Constituency>', '<Assembly Constituency>', '<Zone>', '<Ward>', '<Booth>'
     ];
     const csv = [headers.join(','), sampleRow.map(v => `"${v}"`).join(',')].join('\n');
     res.setHeader('Content-Type', 'text/csv');
@@ -775,9 +792,9 @@ export function registerCoreTaskRoutes(app, { getDbPool }) {
       ];
       const sampleRow = [
         'door_knocking', 'Sample Voter Outreach Task',
-        'Distribute manifesto and engage households in sector 4', 'VOL-101', '',
-        'High', 100, '2026-10-10', '18:00', 'Uttar Pradesh',
-        'Lucknow', 'Lucknow Lok Sabha', 'Lucknow Central', 'Zone 1', 'Ward 12', 'Booth #44'
+        'Distribute manifesto and engage households in assigned ward', 'VOL-101', '',
+        'High', 100, '2026-10-10', '18:00', '<State>',
+        '<District>', '<Parliamentary Constituency>', '<Assembly Constituency>', '<Zone>', '<Ward>', '<Booth>'
       ];
       const wb = XLSX.utils.book_new();
       const ws = XLSX.utils.aoa_to_sheet([headers, sampleRow]);

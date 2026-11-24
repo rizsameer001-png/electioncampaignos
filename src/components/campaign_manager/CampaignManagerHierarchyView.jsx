@@ -83,7 +83,7 @@ export const CampaignManagerHierarchyView = ({
               )}
 
               <img
-                src={node.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80'}
+                src={node.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(node.name || node.id || 'Node')}`}
                 alt={node.name}
                 className="w-10 h-10 rounded-xl object-cover border border-slate-200 shadow-2xs"
               />

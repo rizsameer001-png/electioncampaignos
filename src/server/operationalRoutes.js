@@ -186,7 +186,7 @@ export function registerOperationalRoutes(app, pool) {
       const id = b.id || `att-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
       const volunteerName = b.volunteerName || b.volunteer_name || user.name || 'Field Volunteer';
       const teamId = b.teamId || b.team_id || null;
-      const boothCode = b.boothCode || b.booth_code || 'BTH-101';
+      const boothCode = b.boothCode || b.booth_code || null;
       const boothName = b.boothName || b.booth_name || 'Assigned Polling Booth';
       const latitude = b.latitude || b.lat || null;
       const longitude = b.longitude || b.lng || null;
@@ -488,21 +488,23 @@ export function registerOperationalRoutes(app, pool) {
       const cmRes = await safeQuery(cmSql, isSuper ? [] : [targetCandidateId]);
       const totalManagers = parseInt(cmRes.rows[0]?.total_managers || '0', 10);
 
-      // 4. Tasks Metrics (SQL Aggregation)
+      // 4. Tasks Metrics (SQL Aggregation — excludes scoped_mirror rows to prevent double-counting)
       const taskSql = isSuper
         ? `SELECT 
              COUNT(*) AS total_tasks,
              COUNT(CASE WHEN status ILIKE '%complete%' OR status ILIKE '%approved%' THEN 1 END) AS completed_tasks,
-             COUNT(CASE WHEN status ILIKE '%in progress%' OR status ILIKE '%pending%' THEN 1 END) AS pending_tasks,
+             COUNT(CASE WHEN status ILIKE '%in progress%' OR status ILIKE '%pending%' OR status ILIKE '%accepted%' THEN 1 END) AS pending_tasks,
              COUNT(CASE WHEN is_overdue = true THEN 1 END) AS overdue_tasks
-           FROM tasks;`
+           FROM tasks
+           WHERE COALESCE(task_route, 'direct_volunteer') != 'scoped_mirror';`
         : `SELECT 
              COUNT(*) AS total_tasks,
              COUNT(CASE WHEN status ILIKE '%complete%' OR status ILIKE '%approved%' THEN 1 END) AS completed_tasks,
-             COUNT(CASE WHEN status ILIKE '%in progress%' OR status ILIKE '%pending%' THEN 1 END) AS pending_tasks,
+             COUNT(CASE WHEN status ILIKE '%in progress%' OR status ILIKE '%pending%' OR status ILIKE '%accepted%' THEN 1 END) AS pending_tasks,
              COUNT(CASE WHEN is_overdue = true THEN 1 END) AS overdue_tasks
            FROM tasks
-           WHERE (candidate_id = $1 OR candidate_id = (SELECT id FROM candidates WHERE id = $1 OR user_id = $1 OR candidate_code = $1 LIMIT 1));`;
+           WHERE COALESCE(task_route, 'direct_volunteer') != 'scoped_mirror'
+             AND (candidate_id = $1 OR candidate_id = (SELECT id FROM candidates WHERE id = $1 OR user_id = $1 OR candidate_code = $1 LIMIT 1));`;
       const taskRes = await safeQuery(taskSql, isSuper ? [] : [targetCandidateId]);
       const tStats = taskRes.rows[0] || {};
       const totalTasks = parseInt(tStats.total_tasks || '0', 10);
@@ -536,31 +538,34 @@ export function registerOperationalRoutes(app, pool) {
              (SELECT COUNT(*) FROM electoral_booths 
               WHERE ac_id IN (
                 SELECT ea.id FROM electoral_acs ea 
-                JOIN candidates c ON (c.ac_id = ea.ac_code OR c.constituency_name ILIKE '%' || ea.name || '%' OR ea.ac_number = 101)
+                JOIN candidates c ON (CAST(ea.id AS TEXT) = CAST(c.ac_id AS TEXT) OR c.ac_id = ea.ac_code OR LOWER(c.constituency_name) = LOWER(ea.name))
                 WHERE c.id = $1 OR c.user_id = $1 OR c.candidate_code = $1
               )
              ) as total_booths,
              (SELECT COUNT(DISTINCT assigned_booth_id) FROM volunteers WHERE (candidate_id = $1 OR user_id = $1) AND assigned_booth_id IS NOT NULL AND (is_deleted IS NULL OR is_deleted = false)) as covered_booths;`;
       const boothRes = await safeQuery(boothSql, isSuper ? [] : [targetCandidateId]);
       const bStats = boothRes.rows[0] || {};
-      const totalBooths = parseInt(bStats.total_booths || '0', 10) || (isSuper ? 150 : 342);
+      const totalBooths = parseInt(bStats.total_booths || '0', 10);
       const coveredBooths = parseInt(bStats.covered_booths || '0', 10);
       const boothCoveragePct = totalBooths > 0 ? Math.round((coveredBooths / totalBooths) * 1000) / 10 : 0;
 
-      // 7. Financial budget calculation from campaigns table
+      // 7. Financial budget & expenses calculation from PostgreSQL
       const campBudgetSql = isSuper
         ? `SELECT COALESCE(SUM(CAST(budget_allocated AS NUMERIC)), 0) as total_budget, COALESCE(SUM(CAST(budget AS NUMERIC)), 0) as budget FROM campaigns WHERE (campaign_status IS NULL OR campaign_status != 'deleted');`
         : `SELECT COALESCE(SUM(CAST(budget_allocated AS NUMERIC)), 0) as total_budget, COALESCE(SUM(CAST(budget AS NUMERIC)), 0) as budget FROM campaigns WHERE (campaign_status IS NULL OR campaign_status != 'deleted') AND (candidate_id = $1 OR candidate_id = (SELECT id FROM candidates WHERE id = $1 OR user_id = $1 OR candidate_code = $1 LIMIT 1));`;
       const campBudgetRes = await safeQuery(campBudgetSql, isSuper ? [] : [targetCandidateId]);
-      const totalBudget = Number(campBudgetRes.rows[0]?.total_budget || campBudgetRes.rows[0]?.budget || 1500000);
-      const spentBudget = Math.round(totalBudget * 0.642);
+      const totalBudget = Number(campBudgetRes.rows[0]?.total_budget || campBudgetRes.rows[0]?.budget || 0);
+      const expSql = isSuper
+        ? `SELECT COALESCE(SUM(amount), 0) AS spent FROM expenses;`
+        : `SELECT COALESCE(SUM(amount), 0) AS spent FROM expenses WHERE (candidate_id = $1 OR candidate_id = (SELECT id FROM candidates WHERE id = $1 OR user_id = $1 OR candidate_code = $1 LIMIT 1));`;
+      const expRes = await safeQuery(expSql, isSuper ? [] : [targetCandidateId]).catch(() => ({ rows: [{ spent: 0 }] }));
+      const spentBudget = Number(expRes.rows[0]?.spent || 0);
 
-      // 8. Recent Activity Trail
-      const auditRes = await safeQuery(`
-        SELECT * FROM permissions_audit_logs
-        ORDER BY id DESC
-        LIMIT 5;
-      `);
+      // 8. Recent Activity Trail (strictly scoped to candidate when not super_admin)
+      const auditSql = isSuper
+        ? `SELECT * FROM permissions_audit_logs ORDER BY id DESC LIMIT 5;`
+        : `SELECT * FROM permissions_audit_logs WHERE target_user = $1 OR details::text ILIKE '%' || $1 || '%' ORDER BY id DESC LIMIT 5;`;
+      const auditRes = await safeQuery(auditSql, isSuper ? [] : [String(targetCandidateId || '')]);
 
       res.json({
         success: true,
@@ -633,8 +638,8 @@ export function registerOperationalRoutes(app, pool) {
       const volRes = await safeQuery(volSql, isSuper ? [] : [targetId]);
 
       const taskSql = isSuper
-        ? `SELECT COUNT(*) AS total, COUNT(CASE WHEN status ILIKE '%complete%' OR status ILIKE '%approved%' THEN 1 END) AS comp FROM tasks;`
-        : `SELECT COUNT(*) AS total, COUNT(CASE WHEN status ILIKE '%complete%' OR status ILIKE '%approved%' THEN 1 END) AS comp FROM tasks WHERE candidate_id = $1;`;
+        ? `SELECT COUNT(*) AS total, COUNT(CASE WHEN status ILIKE '%complete%' OR status ILIKE '%approved%' THEN 1 END) AS comp FROM tasks WHERE COALESCE(task_route, 'direct_volunteer') != 'scoped_mirror';`
+        : `SELECT COUNT(*) AS total, COUNT(CASE WHEN status ILIKE '%complete%' OR status ILIKE '%approved%' THEN 1 END) AS comp FROM tasks WHERE COALESCE(task_route, 'direct_volunteer') != 'scoped_mirror' AND candidate_id = $1;`;
       const taskRes = await safeQuery(taskSql, isSuper ? [] : [targetId]);
 
       const boothSql = isSuper
@@ -705,11 +710,17 @@ export function registerOperationalRoutes(app, pool) {
         }
       }
 
-      const logsRes = await safeQuery(`
-        SELECT * FROM permissions_audit_logs
-        ORDER BY id DESC
-        LIMIT $1;
-      `, [parseInt(limit, 10) || 20]);
+      const scopedCandId = (!isSuper && user.role === 'candidate')
+        ? (user.candidateId || user.userId || String(user.id))
+        : (candidateId || user.assignedCandidateId || user.candidateId || null);
+
+      const logsSql = isSuper && !scopedCandId
+        ? `SELECT * FROM permissions_audit_logs ORDER BY id DESC LIMIT $1;`
+        : `SELECT * FROM permissions_audit_logs WHERE target_user = $1 OR details::text ILIKE '%' || $1 || '%' ORDER BY id DESC LIMIT $2;`;
+      const logsRes = await safeQuery(
+        logsSql,
+        isSuper && !scopedCandId ? [parseInt(limit, 10) || 20] : [String(scopedCandId || ''), parseInt(limit, 10) || 20]
+      );
 
       res.json({
         success: true,
@@ -738,15 +749,28 @@ export function registerOperationalRoutes(app, pool) {
         }
       }
 
-      const teleRes = await safeQuery(`
-        SELECT 
-          COUNT(*) AS total_volunteers,
-          COUNT(CASE WHEN is_online = true THEN 1 END) AS online_volunteers,
-          COALESCE(SUM(doors_knocked), 0) AS doors_knocked,
-          COALESCE(SUM(voters_surveyed), 0) AS voters_surveyed,
-          COALESCE(SUM(today_distance_km), 0) AS distance_covered_km
-        FROM volunteer_telemetries;
-      `);
+      const scopedCandId = (!isSuper && user.role === 'candidate')
+        ? (user.candidateId || user.userId || String(user.id))
+        : (candidateId || user.assignedCandidateId || user.candidateId || null);
+
+      const teleSql = isSuper && !scopedCandId
+        ? `SELECT 
+             COUNT(*) AS total_volunteers,
+             COUNT(CASE WHEN is_online = true THEN 1 END) AS online_volunteers,
+             COALESCE(SUM(doors_knocked), 0) AS doors_knocked,
+             COALESCE(SUM(voters_surveyed), 0) AS voters_surveyed,
+             COALESCE(SUM(today_distance_km), 0) AS distance_covered_km
+           FROM volunteer_telemetries;`
+        : `SELECT 
+             COUNT(*) AS total_volunteers,
+             COUNT(CASE WHEN vt.is_online = true THEN 1 END) AS online_volunteers,
+             COALESCE(SUM(vt.doors_knocked), 0) AS doors_knocked,
+             COALESCE(SUM(vt.voters_surveyed), 0) AS voters_surveyed,
+             COALESCE(SUM(vt.today_distance_km), 0) AS distance_covered_km
+           FROM volunteer_telemetries vt
+           LEFT JOIN volunteers v ON vt.volunteer_id = v.id
+           WHERE vt.candidate_id = $1 OR v.candidate_id = $1;`;
+      const teleRes = await safeQuery(teleSql, isSuper && !scopedCandId ? [] : [String(scopedCandId || '')]);
 
       res.json({
         success: true,

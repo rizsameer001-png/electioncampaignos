@@ -16,11 +16,17 @@ import {
 export const CandidateCampaignReviewTab = ({
   candidate,
   strategyData,
+  cmTasks = [],
+  onReviewCMTask,
+  onResolveChangeRequest,
   onApplyRecommendation,
   onNavigateTab
 }) => {
   const [activeSubTab, setActiveSubTab] = useState('all'); // 'all', 'strong', 'weak'
   const [appliedActions, setAppliedActions] = useState({});
+  const [reviewingId, setReviewingId] = useState(null);
+  const [reviewNotes, setReviewNotes] = useState('');
+  const [reviewActionError, setReviewActionError] = useState('');
 
   const handleApply = (weakAreaId) => {
     onApplyRecommendation(weakAreaId);
@@ -29,26 +35,50 @@ export const CandidateCampaignReviewTab = ({
 
   const strong = strategyData?.strongAreas || [];
   const weak = strategyData?.weakAreas || [];
+  const pendingSubmissions = (Array.isArray(cmTasks) ? cmTasks : []).filter((t) => String(t.status || '') === 'Submitted for Review');
+  const pendingChangeRequests = (Array.isArray(cmTasks) ? cmTasks : []).flatMap((t) =>
+    (Array.isArray(t.mandateChangeRequests) ? t.mandateChangeRequests : [])
+      .filter((cr) => cr.status === 'Pending')
+      .map((cr) => ({ ...cr, taskId: t.id, taskTitle: t.title }))
+  );
 
-  if (strong.length === 0 && weak.length === 0) {
+  const handleQuickDecision = async (task, action) => {
+    if (!onReviewCMTask) return;
+    if (action === 'request_revision' && !reviewNotes.trim()) {
+      setReviewActionError('Correction notes are mandatory when requesting revision.');
+      return;
+    }
+    setReviewActionError('');
+    setReviewingId(task.id);
+    try {
+      await onReviewCMTask(task.id, action, reviewNotes.trim(), { taskSource: task.source || 'scoped_tasks' });
+      setReviewNotes('');
+    } catch (err) {
+      setReviewActionError(err?.message || 'Review submission failed');
+    } finally {
+      setReviewingId(null);
+    }
+  };
+
+  if (strong.length === 0 && weak.length === 0 && pendingSubmissions.length === 0 && pendingChangeRequests.length === 0) {
     return (
       <div className="space-y-6 animate-in fade-in duration-200" id="candidate-review-root">
         <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-4">
           <div className="space-y-1">
             <h2 className="text-xl font-black text-slate-900 flex items-center space-x-2">
               <Sparkles className="w-5 h-5 text-indigo-600" />
-              <span>Campaign Strategic Review & AI Gap Analysis</span>
+              <span>Campaign Reports & Candidate Review Center</span>
             </h2>
             <p className="text-xs text-slate-500">
-              Data-verified constituency strengths, critical vulnerabilities, and 1-click strategic remedial actions
+              Data-verified constituency strengths, task completion sign-offs, and mandate change approvals
             </p>
           </div>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-16 text-center space-y-3 shadow-2xs">
           <Sparkles className="w-12 h-12 text-slate-300 mx-auto" />
-          <h3 className="text-base font-bold text-slate-800">No performance data available for your current constituency scope.</h3>
+          <h3 className="text-base font-bold text-slate-800">No performance data or pending reviews for your current constituency scope.</h3>
           <p className="text-xs text-slate-500 max-w-sm mx-auto">
-            Strategic review and gap analytics will populate automatically once PostgreSQL campaign actions and task progress are recorded.
+            Task sign-offs and strategic gap analytics will populate automatically once PostgreSQL campaign actions and task progress are recorded.
           </p>
         </div>
       </div>
@@ -57,6 +87,109 @@ export const CandidateCampaignReviewTab = ({
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200" id="candidate-review-root">
+      {(pendingSubmissions.length > 0 || pendingChangeRequests.length > 0) && (
+        <div className="bg-white rounded-2xl border border-amber-200 p-6 shadow-2xs space-y-4 text-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-black text-slate-900 flex items-center space-x-2">
+                <ShieldCheck className="w-5 h-5 text-amber-600" />
+                <span>Pending Candidate Task Sign-Offs ({pendingSubmissions.length}) & Change Requests ({pendingChangeRequests.length})</span>
+              </h3>
+              <p className="text-slate-500">Authoritative PostgreSQL review queue</p>
+            </div>
+            {onNavigateTab && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab('tasks')}
+                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl cursor-pointer"
+              >
+                Open Full Task Center →
+              </button>
+            )}
+          </div>
+
+          {reviewActionError && (
+            <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 font-bold">{reviewActionError}</div>
+          )}
+
+          <input
+            type="text"
+            placeholder="Optional approval note or mandatory correction reason..."
+            value={reviewNotes}
+            onChange={(e) => setReviewNotes(e.target.value)}
+            className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
+          />
+
+          <div className="space-y-3">
+            {pendingSubmissions.map((task) => (
+              <div key={task.id} className="p-4 bg-amber-50/40 border border-amber-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="font-black text-slate-900 text-sm">{task.title}</div>
+                  <div className="text-slate-600">
+                    Manager: <strong>{task.assignedManagerName || 'Campaign Manager'}</strong> • Scope: {task.operationalScope || 'Constituency'}
+                  </div>
+                  {(task.consolidatedReport || task.submissionNotes) && (
+                    <p className="text-slate-700 font-medium">{task.consolidatedReport || task.submissionNotes}</p>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={reviewingId === task.id}
+                    onClick={() => handleQuickDecision(task, 'approve')}
+                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg cursor-pointer"
+                  >
+                    ✓ Approve
+                  </button>
+                  <button
+                    type="button"
+                    disabled={reviewingId === task.id}
+                    onClick={() => handleQuickDecision(task, 'request_revision')}
+                    className="px-3 py-1.5 bg-orange-600 hover:bg-orange-700 text-white font-bold rounded-lg cursor-pointer"
+                  >
+                    ↻ Request Revision
+                  </button>
+                  <button
+                    type="button"
+                    disabled={reviewingId === task.id}
+                    onClick={() => handleQuickDecision(task, 'reject')}
+                    className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-lg cursor-pointer"
+                  >
+                    ✕ Reject
+                  </button>
+                </div>
+              </div>
+            ))}
+
+            {pendingChangeRequests.map((cr) => (
+              <div key={cr.id} className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="font-bold text-slate-900">Change Request on: {cr.taskTitle}</div>
+                  <div className="text-slate-600">[{cr.requestType}] {cr.notes}</div>
+                </div>
+                {typeof onResolveChangeRequest === 'function' && (
+                  <div className="flex items-center space-x-2">
+                    <button
+                      type="button"
+                      onClick={() => onResolveChangeRequest(cr.taskId, cr.id, 'approve', 'Approved by Candidate')}
+                      className="px-3 py-1.5 bg-emerald-600 text-white font-bold rounded-lg cursor-pointer"
+                    >
+                      Approve Request
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onResolveChangeRequest(cr.taskId, cr.id, 'reject', 'Mandate unchanged')}
+                      className="px-3 py-1.5 bg-rose-600 text-white font-bold rounded-lg cursor-pointer"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {/* Header Banner */}
       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">

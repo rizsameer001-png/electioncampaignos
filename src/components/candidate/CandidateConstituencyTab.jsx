@@ -475,7 +475,7 @@ export const CandidateConstituencyTab = ({
                 <span>GIS Polling Booths & Real-time Field Telemetry</span>
               </h3>
               <p className="text-xs text-slate-500">
-                Authorized electoral map for {constituency?.name || 'Lucknow Central (AC-101)'} • Live GPS coordinates from PostgreSQL database
+                Authorized electoral map for {constituency?.name || candidate?.constituencyName || 'Assigned Constituency'} • Live GPS coordinates from PostgreSQL database
               </p>
             </div>
           </div>

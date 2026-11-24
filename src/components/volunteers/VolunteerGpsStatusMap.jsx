@@ -32,6 +32,7 @@ const INITIAL_BREADCRUMBS = [];
 
 export const VolunteerGpsStatusMap = ({
   volunteerName = 'Ground Volunteer',
+  volunteerPhoto = null,
   boothName = 'Assigned Booth',
   wardName = 'Assigned Territory',
   constituency = 'Assembly Constituency',
@@ -44,15 +45,15 @@ export const VolunteerGpsStatusMap = ({
   const [signalStrength, setSignalStrength] = useState(96);
   const [speedKmh, setSpeedKmh] = useState(3.2);
   const [lastSeenSeconds, setLastSeenSeconds] = useState(3);
-  const [movementStatus, setMovementStatus] = useState('Active Canvassing'); // 'Active Canvassing', 'Stationary at Booth', 'In Transit', 'On Break'
+  const [movementStatus, setMovementStatus] = useState('Active Canvassing');
   
   // Coordinates & Location details
   const [currentCoords, setCurrentCoords] = useState({
-    lat: 28.5638,
-    lng: 77.2835,
-    x: 440,
-    y: 330,
-    address: 'Lane 12, Zakir Nagar, Near Jamia Community Hall'
+    lat: null,
+    lng: null,
+    x: 300,
+    y: 240,
+    address: `${wardName || 'Assigned Territory'}${boothName ? ` (${boothName})` : ''}`
   });
 
   const [breadcrumbs, setBreadcrumbs] = useState(INITIAL_BREADCRUMBS);
@@ -88,8 +89,8 @@ export const VolunteerGpsStatusMap = ({
         const deltaY = (Math.random() - 0.45) * 4;
         const newX = Math.max(100, Math.min(500, prev.x + deltaX));
         const newY = Math.max(100, Math.min(450, prev.y + deltaY));
-        const newLat = +(prev.lat + (Math.random() - 0.48) * 0.0001).toFixed(6);
-        const newLng = +(prev.lng + (Math.random() - 0.48) * 0.0001).toFixed(6);
+        const newLat = prev.lat !== null ? +(prev.lat + (Math.random() - 0.48) * 0.0001).toFixed(6) : null;
+        const newLng = prev.lng !== null ? +(prev.lng + (Math.random() - 0.48) * 0.0001).toFixed(6) : null;
 
         return {
           ...prev,
@@ -133,17 +134,14 @@ export const VolunteerGpsStatusMap = ({
           setTimeout(() => setPingNotification(null), 4000);
         },
         (err) => {
-          // Fallback simulation with realistic constituency lock
-          console.warn('Geolocation error / using high precision simulator:', err.message);
+          console.warn('Geolocation unavailable:', err.message);
           setCurrentCoords((prev) => ({
             ...prev,
-            lat: +(25.3552 + (Math.random() - 0.5) * 0.002).toFixed(6),
-            lng: +(82.9619 + (Math.random() - 0.5) * 0.002).toFixed(6),
             address: `${wardName || 'Assigned Territory'} (${boothName || 'Booth Sector'})`
           }));
           setLastSeenSeconds(0);
           setIsPinging(false);
-          setPingNotification(`GPS Ping Synced with ${wardName || 'Ward'} Operations Cell (GNSS Emulated)`);
+          setPingNotification(`Location synced to ${wardName || 'Ward'} (${boothName || 'Booth'})`);
           setTimeout(() => setPingNotification(null), 4000);
         },
         { timeout: 5000, enableHighAccuracy: true }
@@ -162,8 +160,8 @@ export const VolunteerGpsStatusMap = ({
   const handleSimulateStep = () => {
     const nextX = Math.min(520, currentCoords.x + 25);
     const nextY = Math.min(460, currentCoords.y + 20);
-    const nextLat = +(currentCoords.lat + 0.0006).toFixed(6);
-    const nextLng = +(currentCoords.lng + 0.0006).toFixed(6);
+    const nextLat = currentCoords.lat !== null ? +(currentCoords.lat + 0.0006).toFixed(6) : null;
+    const nextLng = currentCoords.lng !== null ? +(currentCoords.lng + 0.0006).toFixed(6) : null;
 
     const now = new Date();
     const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -243,7 +241,7 @@ export const VolunteerGpsStatusMap = ({
             <div className="relative">
               <div className="w-12 h-12 rounded-2xl bg-blue-600/30 border-2 border-blue-400/40 flex items-center justify-center p-0.5 shadow-inner">
                 <img
-                  src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80"
+                  src={volunteerPhoto || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(volunteerName)}`}
                   alt={volunteerName}
                   className="w-full h-full object-cover rounded-xl"
                 />
@@ -276,7 +274,9 @@ export const VolunteerGpsStatusMap = ({
                 </span>
                 <span className="text-slate-500 hidden sm:inline">•</span>
                 <span className="text-slate-400 font-mono text-[11px]">
-                  {currentCoords.lat}° N, {currentCoords.lng}° E
+                  {currentCoords.lat !== null && currentCoords.lng !== null
+                    ? `${currentCoords.lat}° N, ${currentCoords.lng}° E`
+                    : constituency}
                 </span>
               </div>
             </div>

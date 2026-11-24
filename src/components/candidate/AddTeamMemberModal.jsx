@@ -352,7 +352,7 @@ export const AddTeamMemberModal = ({
     if (selectedManagerId === candidate?.id || selectedManagerId === 'cand-apex') {
       return {
         id: candidate?.id || 'cand-apex',
-        name: candidate?.name || 'Z Basu',
+        name: candidate?.name || 'Candidate',
         designation: 'Candidate (Apex Commander)',
         role: 'candidate'
       };
@@ -360,7 +360,7 @@ export const AddTeamMemberModal = ({
     const found = eligibleSuperiors.find((m) => (m.id === selectedManagerId || m.memberId === selectedManagerId));
     return found || {
       id: candidate?.id || 'cand-apex',
-      name: candidate?.name || 'Z Basu',
+      name: candidate?.name || 'Candidate',
       designation: 'Candidate (Apex Commander)',
       role: 'candidate'
     };
@@ -564,7 +564,7 @@ export const AddTeamMemberModal = ({
                 </span>
               </div>
               <p className="text-xs text-slate-300">
-                Campaign Command: <span className="font-semibold text-white">{candidate?.name || 'Dr. Ananya Verma'}</span> • {candidate?.constituencyName || 'Varanasi'}
+                Campaign Command: <span className="font-semibold text-white">{candidate?.name || 'Candidate'}</span> • {candidate?.constituencyName || 'Authorized Constituency'}
               </p>
             </div>
           </div>
@@ -755,7 +755,7 @@ export const AddTeamMemberModal = ({
                     id="input-member-name"
                     type="text"
                     required
-                    placeholder="e.g. Ramesh Chandra Mishra"
+                    placeholder="Enter full name"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -798,7 +798,7 @@ export const AddTeamMemberModal = ({
                   <input
                     id="input-member-email"
                     type="email"
-                    placeholder="e.g. ramesh.mishra@campaign.in"
+                    placeholder="name@campaign.in"
                     value={email}
                     onChange={(e) => {
                       setEmail(e.target.value);
@@ -1056,7 +1056,7 @@ export const AddTeamMemberModal = ({
                 >
                   <optgroup label="Apex Authority">
                     <option value={candidate?.id || 'cand-apex'}>
-                      {candidate?.name || 'Z Basu'} — Candidate (Apex Commander)
+                      {candidate?.name || 'Candidate'} — Candidate (Apex Commander)
                     </option>
                   </optgroup>
 

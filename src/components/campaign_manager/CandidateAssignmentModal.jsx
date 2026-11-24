@@ -56,15 +56,15 @@ export const CandidateAssignmentModal = ({
   // Assignment Parameters
   const [electionType, setElectionType] = useState('assembly');
   const [candidateOption, setCandidateOption] = useState('assigned'); // 'assigned' or 'none_internal'
-  const [candidateName, setCandidateName] = useState('Dr. Ananya Verma (Candidate)');
-  const [constituencyName, setConstituencyName] = useState('New Delhi Assembly Constituency');
+  const [candidateName, setCandidateName] = useState('');
+  const [constituencyName, setConstituencyName] = useState('');
   const [operationalScope, setOperationalScope] = useState('zone_cluster');
-  const [operationalScopeLabel, setOperationalScopeLabel] = useState('Zone 3: Sarojini Nagar & Laxmibai Nagar');
-  const [operationalScopeDetails, setOperationalScopeDetails] = useState('Wards 12-14, Booths 45 to 80');
+  const [operationalScopeLabel, setOperationalScopeLabel] = useState('');
+  const [operationalScopeDetails, setOperationalScopeDetails] = useState('');
   const [designation, setDesignation] = useState(MANAGER_DESIGNATIONS[0]);
   const [purpose, setPurpose] = useState('Ground Mobilization, Door-to-Door Voter Outreach & Issue Mapping');
-  const [boothsCount, setBoothsCount] = useState(35);
-  const [wardsCount, setWardsCount] = useState(3);
+  const [boothsCount, setBoothsCount] = useState(10);
+  const [wardsCount, setWardsCount] = useState(2);
 
   // Selected Permissions
   const [selectedPermissions, setSelectedPermissions] = useState([
@@ -111,12 +111,12 @@ export const CandidateAssignmentModal = ({
           name: newName.trim(),
           email: valRes.cleanEmail,
           phone: valRes.formattedPhone,
-          avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80'
+          avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(newName.trim() || 'cm')}`
         },
         electionType,
-        candidateId: candidateOption === 'none_internal' || electionType === 'internal' ? null : 'cand-custom-01',
+        candidateId: candidateOption === 'none_internal' || electionType === 'internal' ? null : (existingManagers[0]?.assignments?.[0]?.candidateId || null),
         candidateName: candidateOption === 'none_internal' || electionType === 'internal' ? null : candidateName,
-        constituencyId: 'const-custom',
+        constituencyId: existingManagers[0]?.assignments?.[0]?.constituencyId || '',
         constituencyName,
         operationalScope,
         operationalScopeLabel,
@@ -133,9 +133,9 @@ export const CandidateAssignmentModal = ({
         isNewManager: false,
         newManagerData: null,
         electionType,
-        candidateId: candidateOption === 'none_internal' || electionType === 'internal' ? null : 'cand-custom-01',
+        candidateId: candidateOption === 'none_internal' || electionType === 'internal' ? null : (existingManagers[0]?.assignments?.[0]?.candidateId || null),
         candidateName: candidateOption === 'none_internal' || electionType === 'internal' ? null : candidateName,
-        constituencyId: 'const-custom',
+        constituencyId: existingManagers[0]?.assignments?.[0]?.constituencyId || '',
         constituencyName,
         operationalScope,
         operationalScopeLabel,

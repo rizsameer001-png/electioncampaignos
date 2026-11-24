@@ -173,9 +173,9 @@ export const LiveCommandCenter = ({ setActiveView }) => {
 
   // Booth Report Form
   const [boothReportForm, setBoothReportForm] = useState({
-    boothId: '104',
-    volunteerName: currentUser?.name || 'Ramesh Kumar',
-    turnoutPct: 58,
+    boothId: '',
+    volunteerName: currentUser?.name || '',
+    turnoutPct: 0,
     issueCategory: 'None',
     issueDetails: '',
     photoUrl: '',
@@ -194,9 +194,9 @@ export const LiveCommandCenter = ({ setActiveView }) => {
   // Public Survey Response Collector
   const [surveyForm, setSurveyForm] = useState({
     voterName: '',
-    ward: 'Ward #8 - Lanka Chowk',
+    ward: '',
     supportStatus: 'Firm Support',
-    keyConcern: 'Youth Jobs & Handloom Subsidies',
+    keyConcern: '',
     rating: 5
   });
 
@@ -436,7 +436,10 @@ export const LiveCommandCenter = ({ setActiveView }) => {
       setMediaRecorder(recorder);
       setIsRecordingVoice(true);
     } catch (err) {
-      alert('Microphone access denied or unavailable. You can upload audio directly instead.');
+      setBoothReportNotice({
+        type: 'warning',
+        text: 'Microphone access denied or unavailable. You can upload audio directly instead.'
+      });
     }
   };
 
@@ -500,9 +503,9 @@ export const LiveCommandCenter = ({ setActiveView }) => {
     }
 
     setBoothReportForm({
-      boothId: '104',
-      volunteerName: currentUser?.name || 'Ramesh Kumar',
-      turnoutPct: 58,
+      boothId: '',
+      volunteerName: currentUser?.name || '',
+      turnoutPct: 0,
       issueCategory: 'None',
       issueDetails: '',
       photoUrl: '',
@@ -541,9 +544,9 @@ export const LiveCommandCenter = ({ setActiveView }) => {
 
     setSurveyForm({
       voterName: '',
-      ward: 'Ward #8 - Lanka Chowk',
+      ward: '',
       supportStatus: 'Firm Support',
-      keyConcern: 'Youth Jobs & Handloom Subsidies',
+      keyConcern: '',
       rating: 5
     });
     setShowPublicSurveyModal(false);
@@ -1216,7 +1219,7 @@ export const LiveCommandCenter = ({ setActiveView }) => {
                                 <td className="p-2.5 pl-4 font-mono font-bold text-blue-600">{v.epic_no || v.epic}</td>
                                 <td className="p-2.5 font-bold text-slate-900">{v.name}</td>
                                 <td className="p-2.5">{v.age} / {v.gender}</td>
-                                <td className="p-2.5 text-slate-500">{v.locality || 'Dashaswamedh'}</td>
+                                <td className="p-2.5 text-slate-500">{v.locality || '—'}</td>
                                 <td className="p-2.5">
                                   <span className="px-1.5 py-0.5 rounded text-[10px] bg-slate-100 border border-slate-200 text-slate-800">
                                     {v.category || v.status_tag || 'General'}

@@ -33,24 +33,25 @@ export const SuperAdminCandidacyScopeModal = ({
   const [isAddingNew, setIsAddingNew] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [pendingDeleteCandId, setPendingDeleteCandId] = useState(null);
 
   const defaultFormState = {
     electionType: 'assembly',
     title: '',
-    state: 'Delhi (NCT)',
-    districtName: 'South East Delhi',
-    pcId: 'pc-dl-7',
-    pcName: 'South Delhi Lok Sabha',
-    acId: 'ac-dl-54',
-    acName: 'Okhla Assembly Constituency',
-    municipalBodyId: 'mcd-delhi',
-    municipalBodyName: 'Municipal Corporation of Delhi (MCD)',
-    wardId: 'ward-mcd-204',
-    wardName: 'Ward 204 - Okhla Industrial Area',
-    blockName: 'Jamia Nagar Block',
-    gramPanchayatName: 'Okhla Rural Gram Panchayat',
-    panchayatWard: 'Panchayat Ward 03',
-    partyName: 'Aam Aadmi Party',
+    state: '',
+    districtName: '',
+    pcId: '',
+    pcName: '',
+    acId: '',
+    acName: '',
+    municipalBodyId: '',
+    municipalBodyName: '',
+    wardId: '',
+    wardName: '',
+    blockName: '',
+    gramPanchayatName: '',
+    panchayatWard: '',
+    partyName: '',
     status: 'active',
     isPrimary: false
   };
@@ -125,8 +126,14 @@ export const SuperAdminCandidacyScopeModal = ({
     }
   };
 
-  const handleDelete = async (candId) => {
-    if (!window.confirm('Are you sure you want to remove this candidacy contest scope?')) return;
+  const handleDelete = (candId) => {
+    setPendingDeleteCandId(candId);
+  };
+
+  const confirmDelete = async () => {
+    const candId = pendingDeleteCandId;
+    setPendingDeleteCandId(null);
+    if (!candId) return;
     setLoading(true);
     try {
       await deleteCandidateCandidacyApi(candId, candidateId);
@@ -359,7 +366,7 @@ export const SuperAdminCandidacyScopeModal = ({
                         value={formData.pcName}
                         onChange={(e) => setFormData(p => ({ ...p, pcName: e.target.value }))}
                         className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs font-medium"
-                        placeholder="South Delhi Lok Sabha"
+                        placeholder="Parliamentary Constituency Name"
                       />
                     </div>
 
@@ -370,7 +377,7 @@ export const SuperAdminCandidacyScopeModal = ({
                         value={formData.pcId}
                         onChange={(e) => setFormData(p => ({ ...p, pcId: e.target.value }))}
                         className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs font-medium"
-                        placeholder="pc-dl-7"
+                        placeholder="PC ID"
                       />
                     </div>
                   </>
@@ -387,7 +394,7 @@ export const SuperAdminCandidacyScopeModal = ({
                         value={formData.acName}
                         onChange={(e) => setFormData(p => ({ ...p, acName: e.target.value }))}
                         className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs font-medium"
-                        placeholder="Okhla Assembly Constituency"
+                        placeholder="Assembly Constituency Name"
                       />
                     </div>
 
@@ -398,7 +405,7 @@ export const SuperAdminCandidacyScopeModal = ({
                         value={formData.acId}
                         onChange={(e) => setFormData(p => ({ ...p, acId: e.target.value }))}
                         className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs font-medium"
-                        placeholder="ac-dl-54"
+                        placeholder="AC ID"
                       />
                     </div>
                   </>
@@ -413,7 +420,7 @@ export const SuperAdminCandidacyScopeModal = ({
                         value={formData.municipalBodyName}
                         onChange={(e) => setFormData(p => ({ ...p, municipalBodyName: e.target.value }))}
                         className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs font-medium"
-                        placeholder="Municipal Corporation of Delhi (MCD)"
+                        placeholder="Municipal Corporation / Council"
                       />
                     </div>
 
@@ -424,7 +431,7 @@ export const SuperAdminCandidacyScopeModal = ({
                         value={formData.wardName}
                         onChange={(e) => setFormData(p => ({ ...p, wardName: e.target.value }))}
                         className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs font-medium"
-                        placeholder="Ward 204 - Okhla Industrial Area"
+                        placeholder="Ward Name & Number"
                       />
                     </div>
                   </>
@@ -439,7 +446,7 @@ export const SuperAdminCandidacyScopeModal = ({
                         value={formData.blockName}
                         onChange={(e) => setFormData(p => ({ ...p, blockName: e.target.value }))}
                         className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs font-medium"
-                        placeholder="Jamia Nagar Panchayat Samiti Block"
+                        placeholder="Panchayat Samiti Block"
                       />
                     </div>
 
@@ -450,7 +457,7 @@ export const SuperAdminCandidacyScopeModal = ({
                         value={formData.gramPanchayatName}
                         onChange={(e) => setFormData(p => ({ ...p, gramPanchayatName: e.target.value }))}
                         className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs font-medium"
-                        placeholder="Okhla Rural Gram Panchayat"
+                        placeholder="Gram Panchayat Name"
                       />
                     </div>
 
@@ -461,7 +468,7 @@ export const SuperAdminCandidacyScopeModal = ({
                         value={formData.panchayatWard}
                         onChange={(e) => setFormData(p => ({ ...p, panchayatWard: e.target.value }))}
                         className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs font-medium"
-                        placeholder="Ward 03 (Panchayat)"
+                        placeholder="Panchayat Ward"
                       />
                     </div>
                   </>
@@ -474,7 +481,7 @@ export const SuperAdminCandidacyScopeModal = ({
                     value={formData.partyName}
                     onChange={(e) => setFormData(p => ({ ...p, partyName: e.target.value }))}
                     className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs font-medium"
-                    placeholder="Aam Aadmi Party / Independent"
+                    placeholder="Party Name / Independent"
                   />
                 </div>
 
@@ -545,6 +552,33 @@ export const SuperAdminCandidacyScopeModal = ({
         </div>
 
       </div>
+
+      {pendingDeleteCandId && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 space-y-4">
+            <h4 className="text-sm font-black text-slate-900">Remove Candidacy Contest Scope?</h4>
+            <p className="text-xs text-slate-600">
+              Are you sure you want to remove this candidacy contest scope from PostgreSQL?
+            </p>
+            <div className="flex items-center justify-end space-x-2">
+              <button
+                type="button"
+                onClick={() => setPendingDeleteCandId(null)}
+                className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDelete}
+                className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold cursor-pointer"
+              >
+                Remove Scope
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

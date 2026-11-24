@@ -223,7 +223,7 @@ export const BulkImportHistoryModal = ({
               </div>
               <p className="text-xs text-slate-300 flex items-center space-x-1 mt-0.5">
                 <span>Authorized Candidate:</span>
-                <strong className="text-white font-semibold">{candidateName || 'Dr. Ananya Verma'}</strong>
+                <strong className="text-white font-semibold">{candidateName || 'Candidate'}</strong>
                 <span>•</span>
                 <span className="text-indigo-300 font-mono">ID: {candidateId}</span>
               </p>

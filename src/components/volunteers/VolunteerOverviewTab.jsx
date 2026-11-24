@@ -183,6 +183,7 @@ export const VolunteerOverviewTab = ({
       {/* 3. REAL-TIME GPS TRACKING STATUS DISPLAY & MAP */}
       <VolunteerGpsStatusMap
         volunteerName={profile?.name || 'Volunteer'}
+        volunteerPhoto={profile?.photo}
         boothName={profile?.booth || booth?.name || 'Booth Assigned'}
         wardName={profile?.ward || booth?.area || 'Ward Assigned'}
         constituency={profile?.constituency || 'Constituency HQ'}

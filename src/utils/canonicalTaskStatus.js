@@ -6,9 +6,11 @@
 export const CANONICAL_TASK_STATUSES = [
   'Pending',
   'Assigned',
+  'Accepted',
   'In Progress',
   'Submitted for Review',
   'Correction Required',
+  'Resubmitted',
   'Approved',
   'Completed',
   'Rejected',
@@ -18,9 +20,19 @@ export const CANONICAL_TASK_STATUSES = [
 export const ACTIVE_VOLUNTEER_STATUSES = new Set([
   'Pending',
   'Assigned',
+  'Accepted',
   'In Progress',
   'Submitted for Review',
-  'Correction Required'
+  'Correction Required',
+  'Resubmitted'
+]);
+
+export const ACTIVE_EXECUTION_STATUSES = new Set([
+  'Accepted',
+  'In Progress',
+  'Submitted for Review',
+  'Correction Required',
+  'Resubmitted'
 ]);
 
 export const TERMINAL_STATUSES = new Set([
@@ -46,6 +58,8 @@ export const NON_OVERDUE_STATUSES = new Set([
 export const VOLUNTEER_STATUS_MAPPING = {
   pending: 'Pending',
   assigned: 'Assigned',
+  accepted: 'Accepted',
+  acknowledged: 'Accepted',
   in_progress: 'In Progress',
   inprogress: 'In Progress',
   submitted: 'Submitted for Review',
@@ -54,6 +68,8 @@ export const VOLUNTEER_STATUS_MAPPING = {
   in_review: 'Submitted for Review',
   correction_required: 'Correction Required',
   correction_requested: 'Correction Required',
+  resubmitted: 'Resubmitted',
+  resubmit: 'Resubmitted',
   completed: 'Completed',
   approved: 'Approved',
   rejected: 'Rejected',
@@ -111,26 +127,37 @@ export function isTaskOverdue(task, referenceDate = new Date()) {
 
 const ALLOWED_TRANSITIONS = {
   Pending: {
-    volunteer: new Set(['Pending', 'In Progress']),
-    survey: new Set(['Pending', 'In Progress']),
-    coordinator: new Set(['Pending', 'Assigned', 'In Progress']),
-    booth_incharge: new Set(['Pending', 'Assigned', 'In Progress']),
-    booth_captain: new Set(['Pending', 'Assigned', 'In Progress']),
-    campaign_manager: new Set(['Pending', 'Assigned', 'In Progress', 'Submitted for Review']),
-    candidate: new Set(['Pending', 'Assigned', 'In Progress', 'Cancelled']),
-    admin: new Set(['Pending', 'Assigned', 'In Progress', 'Cancelled']),
-    super_admin: new Set(['Pending', 'Assigned', 'In Progress', 'Cancelled'])
+    volunteer: new Set(['Pending', 'Accepted', 'In Progress']),
+    survey: new Set(['Pending', 'Accepted', 'In Progress']),
+    coordinator: new Set(['Pending', 'Assigned', 'Accepted', 'In Progress']),
+    booth_incharge: new Set(['Pending', 'Assigned', 'Accepted', 'In Progress']),
+    booth_captain: new Set(['Pending', 'Assigned', 'Accepted', 'In Progress']),
+    campaign_manager: new Set(['Pending', 'Assigned', 'Accepted', 'In Progress', 'Submitted for Review']),
+    candidate: new Set(['Pending', 'Assigned', 'Accepted', 'In Progress', 'Cancelled']),
+    admin: new Set(['Pending', 'Assigned', 'Accepted', 'In Progress', 'Cancelled']),
+    super_admin: new Set(['Pending', 'Assigned', 'Accepted', 'In Progress', 'Cancelled'])
   },
   Assigned: {
-    volunteer: new Set(['Assigned', 'In Progress']),
-    survey: new Set(['Assigned', 'In Progress']),
-    coordinator: new Set(['Assigned', 'In Progress']),
-    booth_incharge: new Set(['Assigned', 'In Progress']),
-    booth_captain: new Set(['Assigned', 'In Progress']),
-    campaign_manager: new Set(['Assigned', 'In Progress', 'Submitted for Review', 'Correction Required']),
-    candidate: new Set(['Assigned', 'In Progress', 'Submitted for Review', 'Cancelled']),
-    admin: new Set(['Assigned', 'In Progress', 'Submitted for Review', 'Cancelled']),
-    super_admin: new Set(['Assigned', 'In Progress', 'Submitted for Review', 'Cancelled'])
+    volunteer: new Set(['Assigned', 'Accepted', 'In Progress']),
+    survey: new Set(['Assigned', 'Accepted', 'In Progress']),
+    coordinator: new Set(['Assigned', 'Accepted', 'In Progress']),
+    booth_incharge: new Set(['Assigned', 'Accepted', 'In Progress']),
+    booth_captain: new Set(['Assigned', 'Accepted', 'In Progress']),
+    campaign_manager: new Set(['Assigned', 'Accepted', 'In Progress', 'Submitted for Review', 'Correction Required']),
+    candidate: new Set(['Assigned', 'Accepted', 'In Progress', 'Submitted for Review', 'Cancelled']),
+    admin: new Set(['Assigned', 'Accepted', 'In Progress', 'Submitted for Review', 'Cancelled']),
+    super_admin: new Set(['Assigned', 'Accepted', 'In Progress', 'Submitted for Review', 'Cancelled'])
+  },
+  Accepted: {
+    volunteer: new Set(['Accepted', 'In Progress', 'Submitted for Review']),
+    survey: new Set(['Accepted', 'In Progress', 'Submitted for Review']),
+    coordinator: new Set(['Accepted', 'In Progress', 'Submitted for Review']),
+    booth_incharge: new Set(['Accepted', 'In Progress', 'Submitted for Review']),
+    booth_captain: new Set(['Accepted', 'In Progress', 'Submitted for Review']),
+    campaign_manager: new Set(['Accepted', 'In Progress', 'Submitted for Review', 'Correction Required']),
+    candidate: new Set(['Accepted', 'In Progress', 'Submitted for Review', 'Cancelled']),
+    admin: new Set(['Accepted', 'In Progress', 'Submitted for Review', 'Cancelled']),
+    super_admin: new Set(['Accepted', 'In Progress', 'Submitted for Review', 'Cancelled'])
   },
   'In Progress': {
     volunteer: new Set(['In Progress', 'Submitted for Review']),
@@ -155,15 +182,26 @@ const ALLOWED_TRANSITIONS = {
     super_admin: new Set(['Submitted for Review', 'In Progress', 'Correction Required', 'Approved', 'Completed', 'Rejected', 'Cancelled'])
   },
   'Correction Required': {
-    volunteer: new Set(['Correction Required', 'In Progress', 'Submitted for Review']),
-    survey: new Set(['Correction Required', 'In Progress', 'Submitted for Review']),
-    coordinator: new Set(['Correction Required', 'In Progress', 'Submitted for Review']),
-    booth_incharge: new Set(['Correction Required', 'In Progress', 'Submitted for Review']),
-    booth_captain: new Set(['Correction Required', 'In Progress', 'Submitted for Review']),
-    campaign_manager: new Set(['Correction Required', 'In Progress', 'Submitted for Review']),
-    candidate: new Set(['Correction Required', 'In Progress', 'Submitted for Review', 'Cancelled']),
-    admin: new Set(['Correction Required', 'In Progress', 'Submitted for Review', 'Cancelled']),
-    super_admin: new Set(['Correction Required', 'In Progress', 'Submitted for Review', 'Cancelled'])
+    volunteer: new Set(['Correction Required', 'In Progress', 'Submitted for Review', 'Resubmitted']),
+    survey: new Set(['Correction Required', 'In Progress', 'Submitted for Review', 'Resubmitted']),
+    coordinator: new Set(['Correction Required', 'In Progress', 'Submitted for Review', 'Resubmitted']),
+    booth_incharge: new Set(['Correction Required', 'In Progress', 'Submitted for Review', 'Resubmitted']),
+    booth_captain: new Set(['Correction Required', 'In Progress', 'Submitted for Review', 'Resubmitted']),
+    campaign_manager: new Set(['Correction Required', 'In Progress', 'Submitted for Review', 'Resubmitted']),
+    candidate: new Set(['Correction Required', 'In Progress', 'Submitted for Review', 'Resubmitted', 'Cancelled']),
+    admin: new Set(['Correction Required', 'In Progress', 'Submitted for Review', 'Resubmitted', 'Cancelled']),
+    super_admin: new Set(['Correction Required', 'In Progress', 'Submitted for Review', 'Resubmitted', 'Cancelled'])
+  },
+  Resubmitted: {
+    volunteer: new Set(['Resubmitted']),
+    survey: new Set(['Resubmitted']),
+    coordinator: new Set(['Resubmitted', 'In Progress', 'Correction Required']),
+    booth_incharge: new Set(['Resubmitted', 'In Progress', 'Correction Required']),
+    booth_captain: new Set(['Resubmitted', 'In Progress', 'Correction Required']),
+    campaign_manager: new Set(['Resubmitted', 'In Progress', 'Correction Required', 'Submitted for Review']),
+    candidate: new Set(['Resubmitted', 'In Progress', 'Correction Required', 'Approved', 'Completed', 'Rejected', 'Cancelled']),
+    admin: new Set(['Resubmitted', 'In Progress', 'Correction Required', 'Approved', 'Completed', 'Rejected', 'Cancelled']),
+    super_admin: new Set(['Resubmitted', 'In Progress', 'Correction Required', 'Approved', 'Completed', 'Rejected', 'Cancelled'])
   },
   Approved: {
     volunteer: new Set([]),

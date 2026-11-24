@@ -307,7 +307,7 @@ export function setupPerformanceRoutes(app, pool) {
         activityRes,
         mgrRes
       ] = await Promise.all([
-        // 1. Tasks (Lifetime cumulative task counts)
+        // 1. Tasks (Lifetime cumulative non-mirror task counts)
         safeQuery(`
           SELECT 
             COUNT(*) as total,
@@ -315,6 +315,7 @@ export function setupPerformanceRoutes(app, pool) {
             COUNT(CASE WHEN ((deadline::text IS NOT NULL AND deadline::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND deadline::timestamptz < CURRENT_TIMESTAMP) OR (due_date::text IS NOT NULL AND due_date::text ~ '^\\d{4}-\\d{2}-\\d{2}' AND due_date::timestamptz < CURRENT_TIMESTAMP)) AND status NOT IN ('completed', 'approved', 'Completed', 'Approved') THEN 1 END) as overdue
           FROM tasks
           WHERE candidate_id = ANY($1::text[])
+            AND COALESCE(task_route, 'direct_volunteer') != 'scoped_mirror'
         `, queryParams),
 
         // 2. Scoped Team Members (Lifetime cumulative roster)
@@ -485,7 +486,7 @@ export function setupPerformanceRoutes(app, pool) {
           },
           voterOutreach: {
             totalContacted,
-            contactedThisWeek: Math.round(totalContacted * 0.4),
+            contactedThisWeek: votersSurveyed,
             totalHouseholdsVisited: doorsKnocked,
             targetGoal: voterOutreachTarget,
             percentCompleted: outreachPercentCompleted,
@@ -498,7 +499,7 @@ export function setupPerformanceRoutes(app, pool) {
             upcomingCount: upcomingEvents,
             completionRatePercent: eventCompletionPercent,
             totalAttendance: totalEventTurnout,
-            pledgeCardsCollected: Math.round(totalEventTurnout * 0.35),
+            pledgeCardsCollected: supporterCount,
             averageAttendancePerEvent: completedEvents > 0 ? Math.round(totalEventTurnout / completedEvents) : 0
           },
           managers: {
@@ -506,12 +507,12 @@ export function setupPerformanceRoutes(app, pool) {
             activeManagers
           },
           campaignVelocity: {
-            daysToPolling: 18,
+            daysToPolling: null,
             compositeIndex: overallHealthScore,
             boothsCovered: boothAssignedVolunteers,
             totalBooths: totalBooths,
             boothCoveragePercent: boothAssignedPercent,
-            pollingDate: 'T-18 Days to Polling'
+            pollingDate: null
           },
           fieldActivity: {
             totalVolunteers: totalVolunteers,

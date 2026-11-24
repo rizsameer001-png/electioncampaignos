@@ -112,7 +112,7 @@ export const VolunteerProfileTab = ({
     setTimeout(() => setSaveSuccess(false), 3000);
   };
 
-  const activePhoto = formData.photo || profile?.photo || currentUser?.profilePhotoUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80';
+  const activePhoto = formData.photo || profile?.photo || currentUser?.profilePhotoUrl || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(formData.name || 'Volunteer')}`;
 
   return (
     <div className="space-y-6">
@@ -237,7 +237,7 @@ export const VolunteerProfileTab = ({
             </div>
             <div className="flex items-center space-x-2 text-slate-600">
               <Calendar className="w-3.5 h-3.5 text-slate-400" />
-              <span>Joined: {profile?.joinedDate || '12 Jan 2026'}</span>
+              <span>Joined: {profile?.joinedDate || 'Recent'}</span>
             </div>
           </div>
         </div>

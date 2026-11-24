@@ -57,41 +57,11 @@ export const resolvePartyName = (partyInput) => {
 
 // Authoritative Constituency Name Resolver
 export const resolveConstituencyName = (constInput, electionType = 'assembly') => {
-  if (!constInput) return 'Allahabad';
+  if (!constInput) return '';
   const str = String(constInput).trim();
-  const lower = str.toLowerCase();
-  const etLower = String(electionType || '').toLowerCase();
-  
-  if (str === '3' || str === '52' || lower === 'pc-up-52' || lower.includes('allahabad') || lower.includes('prayagraj')) {
-    if (etLower.includes('parliament') || etLower.includes('lok')) return 'Allahabad Parliamentary Constituency';
-    if (etLower.includes('municipal') || etLower.includes('ward')) return 'Allahabad Municipal Ward';
-    return 'Allahabad';
+  if (/^\d+$/.test(str)) {
+    return str;
   }
-  if (str === '808' || str === '262' || lower === 'ac-up-262' || lower.includes('allahabad south')) {
-    return 'Allahabad South';
-  }
-  if (str === '1029' || str === '101' || lower === 'ac-up-101' || lower.includes('lucknow central')) {
-    return 'Lucknow Central (AC-101)';
-  }
-  if (lower === 'pc-delhi-01' || lower.includes('new delhi')) {
-    return 'New Delhi';
-  }
-  if (lower === 'pc-dl-03' || lower.includes('east delhi')) {
-    return 'East Delhi';
-  }
-  if (str === '77' || lower === 'pc-up-77' || lower.includes('varanasi')) {
-    return 'Varanasi';
-  }
-  if (str === '43' || lower === 'pc-up-kanpur-43' || lower.includes('kanpur')) {
-    return 'Kanpur';
-  }
-  if (str === '31' || lower === 'pc-bihar-pataliputra-31' || lower.includes('pataliputra')) {
-    return 'Pataliputra';
-  }
-  if (str === '14' || lower === 'ward-mh-mumbai-14' || lower.includes('mumbai')) {
-    return 'Ward 14, Mumbai';
-  }
-  
   return str;
 };
 
@@ -139,7 +109,7 @@ export const buildCandidateProfileFromUser = (u) => {
     constituencyName = `${constituencyName} Assembly Constituency`;
   }
 
-  const state = (u.state && !/^\d+$/.test(String(u.state).trim())) ? u.state : 'Uttar Pradesh';
+  const state = (u.state && !/^\d+$/.test(String(u.state).trim())) ? u.state : (u.stateName || u.state_name || '');
   const constId = `const-${(rawConst || '').toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
 
   const resolvedSymbolUrl = u.symbolUrl || u.partySymbolUrl || u.symbol_url || (
@@ -151,7 +121,7 @@ export const buildCandidateProfileFromUser = (u) => {
       ? 'https://upload.wikimedia.org/wikipedia/commons/thumb/1/1e/Bharatiya_Janata_Party_logo.svg/300px-Bharatiya_Janata_Party_logo.svg.png'
       : partyShort === 'BSP'
       ? 'https://upload.wikimedia.org/wikipedia/commons/thumb/d/d2/Elephant_Bahujan_Samaj_Party.svg/320px-Elephant_Bahujan_Samaj_Party.svg.png'
-      : 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?w=100&auto=format&fit=crop&q=80'
+      : `https://api.dicebear.com/7.x/shapes/svg?seed=${encodeURIComponent(partyShort || name)}`
   );
 
   const rawCampaignId = u.campaignId ?? u.campaign_id ?? null;
@@ -181,14 +151,14 @@ export const buildCandidateProfileFromUser = (u) => {
     electionType: electionType,
     electionTypeName: electionTypeName,
     constituencyType: constituencyType,
-    parliamentaryConstituency: u.parliamentaryConstituency || u.pc_name || u.pcName || (constituencyName.toLowerCase().includes('lucknow central') ? 'Lucknow Lok Sabha (PC-35)' : ''),
-    pcName: u.parliamentaryConstituency || u.pc_name || u.pcName || (constituencyName.toLowerCase().includes('lucknow central') ? 'Lucknow Lok Sabha (PC-35)' : ''),
-    pcId: u.pc_id || u.pcId || (constituencyName.toLowerCase().includes('lucknow central') ? 2 : ''),
-    pcNumber: u.pc_number || u.pcNumber || (constituencyName.toLowerCase().includes('lucknow central') ? 35 : ''),
+    parliamentaryConstituency: u.parliamentaryConstituency || u.pc_name || u.pcName || '',
+    pcName: u.parliamentaryConstituency || u.pc_name || u.pcName || '',
+    pcId: u.pc_id || u.pcId || '',
+    pcNumber: u.pc_number || u.pcNumber || '',
     assemblyConstituency: u.assemblyConstituency || u.ac_name || u.acName || (electionType.toLowerCase().includes('assembly') ? constituencyName : ''),
     acName: u.assemblyConstituency || u.ac_name || u.acName || (electionType.toLowerCase().includes('assembly') ? constituencyName : ''),
-    acId: u.ac_id || u.acId || (/^\d+$/.test(String(u.constituencyId || '')) ? String(u.constituencyId) : '') || (constituencyName.toLowerCase().includes('lucknow central') ? 1029 : ''),
-    acNumber: u.ac_number || u.acNumber || (constituencyName.toLowerCase().includes('lucknow central') ? 101 : ''),
+    acId: u.ac_id || u.acId || (/^\d+$/.test(String(u.constituencyId || '')) ? String(u.constituencyId) : '') || '',
+    acNumber: u.ac_number || u.acNumber || '',
     district: u.district_name || u.districtName || u.district || '',
     districtName: u.district_name || u.districtName || u.district || '',
     districtId: u.district_id || u.districtId || '',
@@ -579,8 +549,8 @@ export const processProfileChangeRequest = async (requestId, decision, reviewNot
 export const getConstituencyDetails = (candidateId, candidateObj = null) => {
   const candidate = candidateObj || getCandidateById(candidateId);
   const constId = candidate?.constituencyId || candidate?.ac_id || candidate?.ac_code;
-  const cName = candidate?.constituencyName || candidate?.assemblyConstituency || candidate?.ac_name || candidate?.wardName || candidate?.title || 'Lucknow Central (AC-101)';
-  const cState = candidate?.state || candidate?.state_name || 'Uttar Pradesh';
+  const cName = candidate?.constituencyName || candidate?.assemblyConstituency || candidate?.ac_name || candidate?.wardName || candidate?.title || '';
+  const cState = candidate?.state || candidate?.state_name || '';
 
   // Authoritative baseline with clean zeros (no synthetic/mock contamination)
   return {
@@ -1174,7 +1144,12 @@ export const createCandidateTaskForCM = async (candidateId, taskData) => {
       status: canonicalStatus,
       dueDate: taskData.dueDate,
       startDate: taskData.startDate,
-      instructions: taskData.instructions
+      instructions: taskData.instructions,
+      taskRoute: taskData.taskRoute || (Array.isArray(taskData.volunteerIds) && taskData.volunteerIds.length > 0 && !taskData.assignedManagerId && !taskData.managerId ? 'direct_volunteer' : 'manager_mandate'),
+      measurableTarget: taskData.measurableTarget,
+      evidenceRequirements: taskData.evidenceRequirements,
+      reviewRequirements: taskData.reviewRequirements,
+      parentTaskId: taskData.parentTaskId
     })
   });
 
@@ -1230,6 +1205,8 @@ export const reviewCMTaskByCandidate = async (taskId, action, feedback, candidat
   if (!defaultFeedback) {
     if (normalizedAction === 'approve' || normalizedAction === 'approved') {
       defaultFeedback = 'Approved by Candidate. Direct operational sign-off completed.';
+    } else if (normalizedAction === 'approve_only') {
+      defaultFeedback = 'Approved by Candidate with review note logged.';
     } else if (normalizedAction === 'reject' || normalizedAction === 'rejected') {
       defaultFeedback = 'Rejected. Objectives not met.';
     }
@@ -1668,4 +1645,105 @@ export const deleteCandidateCandidacyApi = async (id, candidateId) => {
   }
 };
 
+export const resolveMandateChangeRequestApi = async (taskId, reqId, decision, responseNote = '') => {
+  const token = getCandidateAuthToken();
+  if (!token) throw new Error('Authentication required');
+  const res = await fetch(`/api/candidate/tasks/${encodeURIComponent(taskId)}/change-requests/${encodeURIComponent(reqId)}/resolve`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}`
+    },
+    body: JSON.stringify({ decision, responseNote })
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || `Failed to resolve change request (${res.status})`);
+  }
+  return json.data || json;
+};
 
+export const fetchTaskReviewHistoryApi = async (taskId) => {
+  const token = getCandidateAuthToken();
+  if (!token) throw new Error('Authentication required');
+  const res = await fetch(`/api/candidate/tasks/${encodeURIComponent(taskId)}/review-history`, {
+    headers: {
+      'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}`
+    }
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || `Failed to fetch review history (${res.status})`);
+  }
+  return Array.isArray(json.data) ? json.data : [];
+};
+
+export const fetchCommunicationConfigApi = async (candidateId, campaignId) => {
+  const token = getCandidateAuthToken();
+  if (!token) throw new Error('Authentication required');
+  const params = new URLSearchParams();
+  if (candidateId) params.set('candidateId', candidateId);
+  if (campaignId) params.set('campaignId', campaignId);
+  const res = await fetch(`/api/communication/config?${params.toString()}`, {
+    headers: {
+      'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}`
+    }
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || `Failed to fetch communication config (${res.status})`);
+  }
+  return json.data;
+};
+
+export const saveCommunicationConfigApi = async (payload) => {
+  const token = getCandidateAuthToken();
+  if (!token) throw new Error('Authentication required');
+  const res = await fetch('/api/communication/config', {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}`
+    },
+    body: JSON.stringify(payload || {})
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || `Failed to save communication config (${res.status})`);
+  }
+  return json.data;
+};
+
+export const fetchCampaignAdminDataApi = async (candidateId) => {
+  const token = getCandidateAuthToken();
+  if (!token) throw new Error('Authentication required');
+  const params = candidateId ? `?candidateId=${encodeURIComponent(candidateId)}` : '';
+  const res = await fetch(`/api/campaign-admin/data${params}`, {
+    headers: {
+      'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}`
+    }
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || `Failed to fetch campaign admin data (${res.status})`);
+  }
+  return json.data;
+};
+
+export const updateCampaignSetupApi = async (payload) => {
+  const token = getCandidateAuthToken();
+  if (!token) throw new Error('Authentication required');
+  const res = await fetch('/api/campaign-admin/update', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}`
+    },
+    body: JSON.stringify(payload || {})
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || `Failed to update campaign setup (${res.status})`);
+  }
+  return json;
+};

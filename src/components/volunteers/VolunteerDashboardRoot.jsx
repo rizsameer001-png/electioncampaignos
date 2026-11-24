@@ -26,6 +26,7 @@ import {
   getFieldActivities,
   recordFieldActivity,
   getVolunteerReports,
+  getVolunteerReportBundle,
   submitVolunteerIssue,
   updateReportStatus,
   getVolunteerEvents,
@@ -82,6 +83,7 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
   const [surveys, setSurveys] = useState([]);
   const [activities, setActivities] = useState([]);
   const [reports, setReports] = useState([]);
+  const [reportBundle, setReportBundle] = useState(null);
   const [events, setEvents] = useState([]);
   const [notifications, setNotifications] = useState([]);
   const [profileLoading, setProfileLoading] = useState(true);
@@ -93,13 +95,17 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
     try {
       setProfileLoading(true);
       setLoadError(null);
-      const data = await fetchVolunteerDashboardData();
+      const [data, bundleData] = await Promise.all([
+        fetchVolunteerDashboardData(),
+        getVolunteerReportBundle().catch(() => null)
+      ]);
       if (data && data.profile) {
         setProfile(data.profile);
         setBooth(data.booth || null);
         setSurveys(data.surveys || []);
         setActivities(data.activities || []);
-        setReports(data.reports || []);
+        setReports(bundleData?.reports || data.reports || []);
+        setReportBundle(bundleData || null);
         setEvents(data.events || []);
         setNotifications(data.notifications || []);
 
@@ -183,6 +189,12 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
           );
           if (matched) setActiveTaskModal(matched);
         }
+        getVolunteerReportBundle().then((b) => {
+          if (b) {
+            setReportBundle(b);
+            setReports(b.reports || []);
+          }
+        }).catch(() => {});
       } else {
         await loadDashboardData(taskView);
       }
@@ -370,7 +382,9 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
       {/* 3. MAIN CONTENT CONTAINER */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 w-full grow space-y-6">
         {/* User-scoped active election countdown */}
-        <UserElectionCountdown />
+        <UserElectionCountdown
+          candidateId={profile?.candidate?.id || null}
+        />
 
         {activeTab === 'overview' && (
           <VolunteerOverviewTab
@@ -425,6 +439,7 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
         {activeTab === 'activity' && (
           <VolunteerFieldActivityTab
             activities={activities}
+            tasks={safeTasks}
             onRecordActivity={handleRecordActivity}
             currentLocation={locationString}
           />
@@ -433,6 +448,14 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
         {activeTab === 'reports' && (
           <VolunteerReportsTab
             reports={reports}
+            reportBundle={reportBundle}
+            onRefreshReports={async () => {
+              const b = await getVolunteerReportBundle().catch(() => null);
+              if (b) {
+                setReportBundle(b);
+                setReports(b.reports || []);
+              }
+            }}
             onOpenReportIssue={() => setIsReportIssueModalOpen(true)}
             onUpdateReportStatus={handleUpdateReportStatus}
           />

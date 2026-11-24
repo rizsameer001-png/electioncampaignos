@@ -41,8 +41,8 @@ export const VolunteerHierarchyCard = ({ profile = {}, onOpenCandidateModal }) =
                 My Candidate
               </span>
               <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-white/10 text-white flex items-center space-x-1">
-                <span>{candidate.partySymbol || '🧹'}</span>
-                <span>{candidate.party || 'AAP'}</span>
+                {candidate.partySymbol && <span>{candidate.partySymbol}</span>}
+                <span>{candidate.party || 'Campaign'}</span>
               </span>
             </div>
 
@@ -62,13 +62,15 @@ export const VolunteerHierarchyCard = ({ profile = {}, onOpenCandidateModal }) =
               </div>
             </div>
 
-            <p className="text-[11px] text-emerald-100/80 italic line-clamp-2">
-              "{candidate.slogan || 'Kaam Kiya Hai, Kaam Karenge'}"
-            </p>
+            {candidate.slogan && (
+              <p className="text-[11px] text-emerald-100/80 italic line-clamp-2">
+                "{candidate.slogan}"
+              </p>
+            )}
           </div>
 
           <div className="pt-3 border-t border-white/10 flex items-center justify-between text-xs mt-2 relative z-10">
-            <span className="text-[11px] text-slate-300">Campaign 2026</span>
+            <span className="text-[11px] text-slate-300">{safeProfile.campaign || 'Active Campaign'}</span>
             <button
               onClick={() => onOpenCandidateModal && onOpenCandidateModal(candidate)}
               className="text-xs font-bold text-emerald-300 hover:text-emerald-200 flex items-center space-x-1 transition-colors"

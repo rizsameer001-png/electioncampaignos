@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   CheckSquare,
   Plus,
@@ -15,26 +15,59 @@ import {
   ChevronRight,
   ShieldCheck
 } from 'lucide-react';
+import {
+  createCandidateTaskForCM,
+  fetchCandidateCMTasksFromAPI,
+  updateCandidateCMTask
+} from '../../services/candidateDashboardService.js';
 
-export const CampaignAdminTasksView = ({ campaign, onAddTask, onUpdateTask }) => {
+export const CampaignAdminTasksView = ({ campaign, onAddTask, onUpdateTask, onRefreshCampaign }) => {
   const [tasks, setTasks] = useState(campaign.tasks || []);
   const [activeFilter, setActiveFilter] = useState('all'); // 'all', 'high', 'in_progress', 'completed', 'blocked', 'overdue'
   const [searchQuery, setSearchQuery] = useState('');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [actionError, setActionError] = useState('');
+
+  const candidateId = campaign?.candidate?.id || '';
+  const managersList = Array.isArray(campaign?.managersList) ? campaign.managersList : [];
+  const defaultManager = managersList[0] || campaign?.manager || null;
+  const defaultConstituency = campaign?.constituency?.name || 'Constituency Scope';
+
+  useEffect(() => {
+    setTasks(Array.isArray(campaign.tasks) ? campaign.tasks : []);
+  }, [campaign?.tasks]);
+
+  useEffect(() => {
+    if (!candidateId) return;
+    fetchCandidateCMTasksFromAPI(candidateId)
+      .then((rows) => {
+        if (Array.isArray(rows) && rows.length > 0) {
+          setTasks(rows.map((r) => ({
+            ...r,
+            assignedTo: r.assignedManagerName || r.assignedTo || defaultManager?.name || 'Assigned Team',
+            location: r.operationalScope || r.zone || defaultConstituency,
+            deadline: r.dueDate ? new Date(r.dueDate).toLocaleDateString() : 'Scheduled'
+          })));
+        }
+      })
+      .catch(() => {});
+  }, [candidateId]);
 
   // New Task Form
   const [newTask, setNewTask] = useState({
     title: '',
     task: '',
-    assignedTo: campaign.manager?.name ? `${campaign.manager.name} (${campaign.manager.role || 'Campaign Manager'})` : 'Campaign Manager',
+    assignedTo: defaultManager?.name || '',
+    managerId: defaultManager?.id || defaultManager?.managerId || '',
     assignedRole: 'Campaign Manager',
     priority: 'High',
     priorityCode: 'high',
-    deadline: '28 August 2026',
-    location: campaign.constituency?.name || 'Constituency',
+    deadline: new Date(Date.now() + 86400000 * 3).toISOString().split('T')[0],
+    location: defaultConstituency,
     description: '',
-    status: 'Pending',
-    statusCode: 'pending'
+    status: 'Assigned',
+    statusCode: 'assigned'
   });
 
   // Calculate task summary counts
@@ -60,52 +93,81 @@ export const CampaignAdminTasksView = ({ campaign, onAddTask, onUpdateTask }) =>
     return matchesFilter && matchesSearch;
   });
 
-  const handleCreateTask = (e) => {
+  const handleCreateTask = async (e) => {
     e.preventDefault();
-    if (!newTask.title || !newTask.assignedTo) return;
+    if (!newTask.title || isSaving) return;
+    setActionError('');
+    setIsSaving(true);
+    try {
+      const selectedMgr = managersList.find((m) => String(m.id || m.managerId) === String(newTask.managerId)) || defaultManager;
+      const created = candidateId
+        ? await createCandidateTaskForCM(candidateId, {
+            campaignId: campaign?.dbId || campaign?.id,
+            title: newTask.title.trim(),
+            description: newTask.description,
+            assignedManagerId: selectedMgr?.id || selectedMgr?.managerId || newTask.managerId || undefined,
+            assignedManagerName: selectedMgr?.name || newTask.assignedTo || undefined,
+            operationalScope: newTask.location || defaultConstituency,
+            priority: newTask.priority,
+            dueDate: newTask.deadline,
+            status: 'Assigned',
+            taskRoute: 'manager_mandate'
+          })
+        : { id: `tsk-${Date.now()}`, ...newTask, task: newTask.title };
 
-    const created = {
-      id: `tsk-${Date.now()}`,
-      ...newTask,
-      task: newTask.title
-    };
+      const normalizedCreated = {
+        ...created,
+        assignedTo: created.assignedManagerName || selectedMgr?.name || newTask.assignedTo || 'Assigned Team',
+        location: created.operationalScope || newTask.location || defaultConstituency,
+        deadline: created.dueDate ? new Date(created.dueDate).toLocaleDateString() : newTask.deadline
+      };
 
-    const updated = [created, ...tasks];
-    setTasks(updated);
-    if (onAddTask) onAddTask(created);
-    setIsCreateModalOpen(false);
-    setNewTask({
-      title: '',
-      task: '',
-      assignedTo: 'Rahul Kumar (Campaign Manager)',
-      assignedRole: 'Campaign Manager',
-      priority: 'High',
-      priorityCode: 'high',
-      deadline: '28 August 2026',
-      location: 'Ward 4 (Zakir Nagar)',
-      description: '',
-      status: 'Pending',
-      statusCode: 'pending'
-    });
+      setTasks((prev) => [normalizedCreated, ...prev]);
+      if (onAddTask) onAddTask(normalizedCreated);
+      if (typeof onRefreshCampaign === 'function') onRefreshCampaign();
+      setIsCreateModalOpen(false);
+      setNewTask({
+        title: '',
+        task: '',
+        assignedTo: defaultManager?.name || '',
+        managerId: defaultManager?.id || defaultManager?.managerId || '',
+        assignedRole: 'Campaign Manager',
+        priority: 'High',
+        priorityCode: 'high',
+        deadline: new Date(Date.now() + 86400000 * 3).toISOString().split('T')[0],
+        location: defaultConstituency,
+        description: '',
+        status: 'Assigned',
+        statusCode: 'assigned'
+      });
+    } catch (err) {
+      setActionError(err?.message || 'Failed to persist task in PostgreSQL');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const handleCycleStatus = (id, currentStatus) => {
-    // Cycle: Pending -> In Progress -> Completed
+  const handleCycleStatus = async (id, currentStatus) => {
     let nextStatus = 'In Progress';
     let nextCode = 'in_progress';
-    if (currentStatus === 'Pending' || currentStatus === 'pending') {
+    if (currentStatus === 'Pending' || currentStatus === 'pending' || currentStatus === 'Assigned') {
       nextStatus = 'In Progress';
       nextCode = 'in_progress';
     } else if (currentStatus === 'In Progress' || currentStatus === 'in_progress') {
-      nextStatus = 'Completed';
-      nextCode = 'completed';
+      nextStatus = 'Submitted for Review';
+      nextCode = 'submitted_for_review';
     } else {
-      nextStatus = 'Pending';
-      nextCode = 'pending';
+      nextStatus = 'Assigned';
+      nextCode = 'assigned';
     }
 
     const updated = tasks.map((t) => (t.id === id ? { ...t, status: nextStatus, statusCode: nextCode } : t));
     setTasks(updated);
+    if (candidateId) {
+      updateCandidateCMTask(id, { status: nextStatus }, candidateId).catch((err) => {
+        setActionError(err?.message || 'Failed to update task status');
+      });
+    }
     if (onUpdateTask) onUpdateTask(id, { status: nextStatus, statusCode: nextCode });
   };
 
@@ -367,17 +429,44 @@ export const CampaignAdminTasksView = ({ campaign, onAddTask, onUpdateTask }) =>
                 />
               </div>
 
+              {actionError && (
+                <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 font-bold">
+                  {actionError}
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-700 font-bold mb-1">Who is assigned? *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Survey Team, Rahul Kumar"
-                    value={newTask.assignedTo}
-                    onChange={(e) => setNewTask({ ...newTask, assignedTo: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-slate-900"
-                  />
+                  <label className="block text-slate-700 font-bold mb-1">Assign To Manager *</label>
+                  {managersList.length > 0 ? (
+                    <select
+                      value={newTask.managerId}
+                      onChange={(e) => {
+                        const m = managersList.find((item) => String(item.id || item.managerId) === e.target.value);
+                        setNewTask({
+                          ...newTask,
+                          managerId: e.target.value,
+                          assignedTo: m?.name || ''
+                        });
+                      }}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-slate-900 font-medium"
+                    >
+                      {managersList.map((m) => (
+                        <option key={m.id || m.managerId} value={m.id || m.managerId}>
+                          {m.name} ({m.role || 'Campaign Manager'})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      required
+                      placeholder="Select or enter manager name"
+                      value={newTask.assignedTo}
+                      onChange={(e) => setNewTask({ ...newTask, assignedTo: e.target.value })}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-slate-900"
+                    />
+                  )}
                 </div>
 
                 <div>
@@ -404,7 +493,7 @@ export const CampaignAdminTasksView = ({ campaign, onAddTask, onUpdateTask }) =>
                 <div>
                   <label className="block text-slate-700 font-bold mb-1">Target Deadline *</label>
                   <input
-                    type="text"
+                    type="date"
                     required
                     value={newTask.deadline}
                     onChange={(e) => setNewTask({ ...newTask, deadline: e.target.value })}

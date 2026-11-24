@@ -52,7 +52,7 @@ export const AccessControlInspectorModal = ({
         candidateName: activeAssignment?.candidateName,
         constituencyId: activeAssignment?.constituencyId,
         constituencyName: activeAssignment?.constituencyName,
-        ward: 'Ward 99 (Okhla Industrial Sector)',
+        ward: 'Ward 99 (Unassigned Territory)',
         requiredPermission: 'view_team'
       }
     },

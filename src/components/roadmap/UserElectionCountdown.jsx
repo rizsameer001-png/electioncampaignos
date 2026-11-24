@@ -98,43 +98,38 @@ export default function UserElectionCountdown({
   }
 
   if (!countdownPayload || countdownPayload.available !== true) {
-    const isProposedPending = countdownPayload?.lifecycleStatus === 'PROPOSED' || countdownPayload?.publicationStatus === 'UNPUBLISHED_PROPOSED';
-
-    if (isProposedPending) {
-      return (
-        <div className="bg-amber-50 border border-amber-300 text-amber-950 p-4 rounded-xl space-y-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center space-x-2">
-              <CalendarClock className="w-4 h-4 text-amber-700 shrink-0" />
-              <span className="text-xs font-black uppercase tracking-wider">Schedule Pending Official Publication</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              {countdownPayload.jurisdiction?.label && (
-                <span className="px-2 py-0.5 bg-amber-100 text-amber-900 rounded-md text-[10px] font-bold border border-amber-200">
-                  {countdownPayload.jurisdiction.label}
-                </span>
-              )}
-              <span className="px-2 py-0.5 bg-amber-200/80 text-amber-900 rounded-md text-[10px] font-black uppercase">
-                Status: {countdownPayload.lifecycleStatus || 'PROPOSED'}
-              </span>
-            </div>
-          </div>
-          {countdownPayload.electionName && (
-            <p className="text-xs font-bold text-amber-950">{countdownPayload.electionName}</p>
-          )}
-          <p className="text-xs text-amber-800">
-            {countdownPayload.unavailableReason || 'This proposed schedule has not been officially published or gazetted by ECI yet.'}
-          </p>
-        </div>
-      );
-    }
+    const isInvalidSchedule = countdownPayload?.unavailableCode === 'INVALID_ELECTION_SCHEDULE';
+    const isProposedPending =
+      countdownPayload?.lifecycleStatus === 'PROPOSED' ||
+      countdownPayload?.publicationStatus === 'UNPUBLISHED_PROPOSED' ||
+      countdownPayload?.publicationStatus === 'UNPUBLISHED_DRAFT';
 
     return (
-      <div className="bg-amber-50 border border-amber-200 text-amber-900 p-4 rounded-xl space-y-1">
-        <div className="flex items-center space-x-2">
-          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-          <span className="text-xs font-black uppercase tracking-wider">No Active Election</span>
+      <div className="bg-amber-50 border border-amber-200 text-amber-900 p-4 rounded-xl space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center space-x-2">
+            {isInvalidSchedule || isProposedPending ? (
+              <CalendarClock className="w-4 h-4 text-amber-700 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+            )}
+            <span className="text-xs font-black uppercase tracking-wider">
+              {isInvalidSchedule
+                ? 'Schedule Verification Required'
+                : isProposedPending
+                  ? 'Schedule Pending Official Notification'
+                  : 'No Active Election'}
+            </span>
+          </div>
+          {countdownPayload?.jurisdiction?.label && (
+            <span className="px-2 py-0.5 bg-amber-100 text-amber-900 rounded-md text-[10px] font-bold border border-amber-200">
+              {countdownPayload.jurisdiction.label}
+            </span>
+          )}
         </div>
+        {countdownPayload?.electionName && (
+          <p className="text-xs font-bold text-amber-950">{countdownPayload.electionName}</p>
+        )}
         <p className="text-xs text-amber-800">
           {countdownPayload?.unavailableReason || 'No authorized election schedule is currently available for your user scope.'}
         </p>
@@ -148,8 +143,23 @@ export default function UserElectionCountdown({
   const seconds = remainingSeconds % 60;
 
   const isCompleted = remainingSeconds <= 0 || countdownPayload.milestoneType === 'Election Completed';
-  const isOfficialEci = countdownPayload.isOfficialEci === true;
+  const isOfficialEci =
+    countdownPayload.isOfficialEci === true &&
+    countdownPayload.classification === 'OFFICIAL_ELECTION_COUNTDOWN' &&
+    countdownPayload.scheduleConsistency?.consistent !== false;
+
+  const isProposedPlanning =
+    !isOfficialEci &&
+    (countdownPayload.lifecycleStatus === 'PROPOSED' ||
+      countdownPayload.publicationStatus === 'PROPOSED_AWAITING_NOTIFICATION');
+
+  const planningBadgeLabel =
+    countdownPayload.classificationLabel ||
+    (isProposedPlanning ? 'Proposed — Awaiting Official Notification' : 'Internal Planning Estimate');
+
   const jurisdictionBadge = countdownPayload.jurisdiction?.label || countdownPayload.scope;
+  const hasConsistencyWarning =
+    countdownPayload.scheduleConsistency && countdownPayload.scheduleConsistency.consistent === false;
 
   return (
     <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white p-5 rounded-2xl border border-indigo-500/30 shadow-lg space-y-3 relative overflow-hidden">
@@ -159,13 +169,21 @@ export default function UserElectionCountdown({
         <div>
           <div className="flex flex-wrap items-center gap-2">
             {isOfficialEci ? (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-emerald-500/20 text-emerald-300 rounded-md text-[10px] font-black uppercase tracking-wider border border-emerald-500/30">
-                <ShieldCheck className="w-3 h-3" />
-                Official ECI Schedule
-              </span>
+              <>
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-emerald-500/20 text-emerald-300 rounded-md text-[10px] font-black uppercase tracking-wider border border-emerald-500/30">
+                  <ShieldCheck className="w-3 h-3" />
+                  Official Election Countdown
+                </span>
+                {countdownPayload.allowEciMandatoryBadge === true && (
+                  <span className="px-2 py-0.5 bg-rose-500/20 text-rose-200 rounded-md text-[10px] font-bold border border-rose-500/30">
+                    ECI Mandatory
+                  </span>
+                )}
+              </>
             ) : (
-              <span className="px-2.5 py-0.5 bg-amber-500/20 text-amber-300 rounded-md text-[10px] font-black uppercase tracking-wider border border-amber-500/30">
-                Internal Planning Estimate ({countdownPayload.lifecycleStatus || 'UNDER_PREPARATION'})
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-amber-500/20 text-amber-300 rounded-md text-[10px] font-black uppercase tracking-wider border border-amber-500/30">
+                <CalendarClock className="w-3 h-3" />
+                {planningBadgeLabel}
               </span>
             )}
             {jurisdictionBadge && (
@@ -182,17 +200,22 @@ export default function UserElectionCountdown({
             {countdownPayload.timesAvailable && countdownPayload.startTime && countdownPayload.endTime ? (
               <span className="text-emerald-300"> • {countdownPayload.startTime}–{countdownPayload.endTime} ({countdownPayload.timezone || 'Asia/Kolkata'})</span>
             ) : (
-              <span className="text-slate-400"> • Polling hours not specified ({countdownPayload.timezone || 'Asia/Kolkata'})</span>
+              <span className="text-slate-400"> • Polling hours unavailable — awaiting official schedule times ({countdownPayload.timezone || 'Asia/Kolkata'})</span>
             )}
             {countdownPayload.phaseName && (
               <span className="block text-[11px] text-slate-400 mt-0.5">{countdownPayload.phaseName}</span>
             )}
           </p>
+          {hasConsistencyWarning && (
+            <p className="text-[11px] text-amber-300/90 mt-1.5 font-medium">
+              Schedule Variance Notice: {countdownPayload.scheduleConsistency.summary || 'Parent and phase schedule metadata differ; displayed strictly as provisional planning until verified.'}
+            </p>
+          )}
         </div>
 
         <div className="text-left md:text-right shrink-0 bg-slate-800/90 p-3.5 rounded-xl border border-slate-700/80">
           <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">
-            {isCompleted ? 'Milestone Status' : (isOfficialEci ? 'Time Remaining (IST)' : 'Planning Countdown (IST)')}
+            {isCompleted ? 'Milestone Status' : (isOfficialEci ? 'Official Countdown (IST)' : 'Planning Countdown (IST)')}
           </span>
           {isCompleted ? (
             <span className="text-sm font-black text-emerald-400 block mt-1">

@@ -182,6 +182,65 @@ async function attachEvidenceAndSubmissionsToTasks(pool, taskList, volunteerFilt
   }
 }
 
+async function enrichTasksWithGovernanceContext(pool, taskList) {
+  if (!pool || !Array.isArray(taskList) || taskList.length === 0) return taskList || [];
+  try {
+    const parentIds = Array.from(new Set(taskList.map(t => t.parentTaskId).filter(Boolean).map(String)));
+    const campIds = Array.from(new Set(taskList.map(t => t.campaignId).filter(Boolean).map(String)));
+    const taskIds = Array.from(new Set(taskList.map(t => String(t.id)).filter(Boolean)));
+
+    const [parentRes, campRes, revRes] = await Promise.all([
+      parentIds.length > 0
+        ? pool.query(`SELECT id, title, assigned_to, manager_name FROM scoped_tasks WHERE id = ANY($1::text[]);`, [parentIds]).catch(() => ({ rows: [] }))
+        : Promise.resolve({ rows: [] }),
+      campIds.length > 0
+        ? pool.query(`SELECT id, campaign_code, title, campaign_name FROM campaigns WHERE CAST(id AS TEXT) = ANY($1::text[]) OR campaign_code = ANY($1::text[]);`, [campIds]).catch(() => ({ rows: [] }))
+        : Promise.resolve({ rows: [] }),
+      taskIds.length > 0
+        ? pool.query(`SELECT * FROM task_review_history WHERE task_id = ANY($1::text[]) ORDER BY created_at DESC;`, [taskIds]).catch(() => ({ rows: [] }))
+        : Promise.resolve({ rows: [] })
+    ]);
+
+    const parentMap = new Map((parentRes.rows || []).map(r => [String(r.id), r]));
+    const campMap = new Map();
+    for (const c of (campRes.rows || [])) {
+      campMap.set(String(c.id), c.title || c.campaign_name || '');
+      if (c.campaign_code) campMap.set(String(c.campaign_code), c.title || c.campaign_name || '');
+    }
+    const revMap = new Map();
+    for (const r of (revRes.rows || [])) {
+      const k = `${r.task_source || 'scoped_tasks'}::${String(r.task_id)}`;
+      if (!revMap.has(k)) revMap.set(k, []);
+      revMap.get(k).push({
+        id: r.id,
+        decision: r.decision,
+        comments: r.comments,
+        reviewerName: r.reviewer_name,
+        reviewerRole: r.reviewer_role,
+        assignmentId: r.assignment_id || null,
+        evidenceIds: Array.isArray(r.evidence_ids) ? r.evidence_ids : [],
+        createdAt: r.created_at
+      });
+    }
+
+    return taskList.map(t => {
+      const p = t.parentTaskId ? parentMap.get(String(t.parentTaskId)) : null;
+      const key = `${t.source || 'tasks'}::${String(t.id)}`;
+      const myAsgId = t.myAssignmentId || t.myAssignment?.id || null;
+      const revList = (revMap.get(key) || []).filter(r => !r.assignmentId || !myAsgId || r.assignmentId === myAsgId);
+      return {
+        ...t,
+        parentMandateTitle: p?.title || t.parentMandateTitle || null,
+        campaignName: (t.campaignId && campMap.get(String(t.campaignId))) || t.campaignName || null,
+        reviewHistory: revList
+      };
+    });
+  } catch (err) {
+    console.warn('[enrichTasksWithGovernanceContext] note:', err.message);
+    return taskList;
+  }
+}
+
 export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
   const router = express.Router();
 
@@ -261,15 +320,27 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
         avatar: null
       };
 
+      let candidateElectionType = null;
+      let candidateCampaignName = null;
       if (candidateId) {
         try {
-          const candUserRes = await pool.query(
-            `SELECT id, user_code, name, email, phone, party_affiliation, state, constituency_name, avatar_url 
-             FROM users 
-             WHERE user_code = $1 OR CAST(id AS TEXT) = $1
-             LIMIT 1;`,
-            [String(candidateId)]
-          );
+          const [candUserRes, candTableRes] = await Promise.all([
+            pool.query(
+              `SELECT id, user_code, name, email, phone, party_affiliation, state, constituency_name, avatar_url 
+               FROM users 
+               WHERE user_code = $1 OR CAST(id AS TEXT) = $1
+               LIMIT 1;`,
+              [String(candidateId)]
+            ),
+            pool.query(
+              `SELECT c.id, c.candidate_name, c.party_name, c.constituency_name, c.state, c.election_type, camp.title AS campaign_title, camp.campaign_name
+               FROM candidates c
+               LEFT JOIN campaigns camp ON (camp.candidate_id = c.id OR camp.candidate_id = c.user_id)
+               WHERE c.id = $1 OR c.user_id = $1 OR c.candidate_code = $1
+               LIMIT 1;`,
+              [String(candidateId)]
+            ).catch(() => ({ rows: [] }))
+          ]);
           if (candUserRes.rows[0]) {
             const candUser = candUserRes.rows[0];
             candidate.name = candUser.name || candidate.name;
@@ -278,6 +349,22 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
             candidate.email = candUser.email || candidate.email;
             candidate.constituency = candUser.constituency_name || candidate.constituency;
             candidate.avatar = candUser.avatar_url || null;
+          }
+          if (candTableRes.rows[0]) {
+            const ct = candTableRes.rows[0];
+            candidate.name = candidate.name || ct.candidate_name;
+            candidate.party = candidate.party || ct.party_name;
+            candidate.constituency = candidate.constituency || ct.constituency_name;
+            candidate.state = ct.state || candidate.state || null;
+            candidateCampaignName = ct.campaign_title || ct.campaign_name || null;
+            if (ct.election_type) {
+              const et = String(ct.election_type).toLowerCase();
+              candidateElectionType = (et.includes('lok') || et.includes('parliament'))
+                ? 'Lok Sabha (Parliamentary Election)'
+                : (et.includes('vidhan') || et.includes('assembly'))
+                  ? 'Vidhan Sabha (Assembly Election)'
+                  : ct.election_type;
+            }
           }
         } catch (_) {}
       }
@@ -411,6 +498,14 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
             source: 'tasks',
             candidateId: t.candidate_id || null,
             campaignId: t.campaign_id_str || asg.campaignId || null,
+            campaignName: candidateCampaignName || null,
+            parentTaskId: t.parent_task_id || null,
+            taskRoute: t.task_route || 'direct_volunteer',
+            assigningAuthority: t.assigning_authority || asg.assignedByRole || null,
+            assignedByName: t.assigned_by_name || asg.assignedByName || t.supervisor || null,
+            measurableTarget: t.measurable_target || null,
+            evidenceRequirements: t.evidence_requirements || null,
+            reviewRequirements: t.review_requirements || null,
             title: t.title,
             description: t.description,
             priority: t.priority || 'Medium',
@@ -445,6 +540,14 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
             source: 'scoped_tasks',
             candidateId: t.candidate_id || null,
             campaignId: t.campaign_id || asg.campaignId || null,
+            campaignName: candidateCampaignName || null,
+            parentTaskId: t.parent_task_id || null,
+            taskRoute: t.task_route || 'manager_mandate',
+            assigningAuthority: asg.assignedByRole || 'Campaign Manager',
+            assignedByName: asg.assignedByName || t.manager_name || null,
+            measurableTarget: t.measurable_target || null,
+            evidenceRequirements: t.evidence_requirements || null,
+            reviewRequirements: t.review_requirements || null,
             title: t.title,
             description: t.description,
             priority: t.priority || 'Medium',
@@ -472,7 +575,8 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
         const taskParams = [uIdNum, uId, uCode, vId, vUserId, uEmail];
         let tasksSql = `
           SELECT * FROM tasks 
-          WHERE (
+          WHERE COALESCE(task_route, 'direct_volunteer') != 'scoped_mirror'
+            AND (
             ($1::integer IS NOT NULL AND assigned_user_id = $1::integer)
             OR ($2 <> '' AND volunteer_id = $2)
             OR ($3 <> '' AND volunteer_id = $3)
@@ -501,6 +605,15 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
               taskCode: t.task_code || String(t.id),
               source: 'tasks',
               candidateId: t.candidate_id || null,
+              campaignId: t.campaign_id_str || null,
+              campaignName: candidateCampaignName || null,
+              parentTaskId: t.parent_task_id || null,
+              taskRoute: t.task_route || 'direct_volunteer',
+              assigningAuthority: t.assigning_authority || null,
+              assignedByName: t.assigned_by_name || t.supervisor || null,
+              measurableTarget: t.measurable_target || null,
+              evidenceRequirements: t.evidence_requirements || null,
+              reviewRequirements: t.review_requirements || null,
               title: t.title,
               description: t.description,
               priority: t.priority || 'Medium',
@@ -593,20 +706,27 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
         ];
 
         tasks = await attachEvidenceAndSubmissionsToTasks(pool, tasks, { dbUserIdNum: uIdNum });
+        tasks = await enrichTasksWithGovernanceContext(pool, tasks);
       } catch (tErr) {
         console.warn('Error fetching tasks for volunteer:', tErr.message);
       }
 
-      // 9. Fetch surveys from `surveys` table (real data only)
+      // 9. Fetch surveys from `surveys` table (strictly candidate-scoped)
       let surveys = [];
       try {
-        const surveyRes = await pool.query(
-          `SELECT s.*, 
-                  (SELECT COUNT(*) FROM survey_responses sr WHERE sr.survey_id = CAST(s.id AS TEXT)) as actual_responses
-           FROM surveys s
-           ORDER BY s.created_at DESC 
-           LIMIT 10;`
-        );
+        const canonicalCand = candidateId ? await resolveCanonicalCandidate(pool, candidateId).catch(() => null) : null;
+        const surveyCandIds = Array.from(new Set([...(canonicalCand?.allIdentifiers || []), ...(candidateId ? [String(candidateId)] : [])].filter(Boolean)));
+        const surveyRes = surveyCandIds.length > 0
+          ? await pool.query(
+              `SELECT s.*, 
+                      (SELECT COUNT(*) FROM survey_responses sr WHERE sr.survey_id = CAST(s.id AS TEXT)) as actual_responses
+               FROM surveys s
+               WHERE s.candidate_id = ANY($1::text[])
+               ORDER BY s.created_at DESC 
+               LIMIT 10;`,
+              [surveyCandIds]
+            )
+          : { rows: [] };
         if (surveyRes.rows && surveyRes.rows.length > 0) {
           surveys = surveyRes.rows.map((s) => {
             const assignedCount = s.sample_size || 0;
@@ -629,14 +749,20 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
         console.warn('Error fetching surveys:', sErr.message);
       }
 
-      // 10. Fetch real events from campaign_roadmap_events
+      // 10. Fetch real events from campaign_roadmap_events (strictly candidate-scoped)
       let events = [];
       try {
-        const eventsRes = await pool.query(
-          `SELECT * FROM campaign_roadmap_events 
-           ORDER BY event_date ASC 
-           LIMIT 10;`
-        );
+        const canonicalCand = candidateId ? await resolveCanonicalCandidate(pool, candidateId).catch(() => null) : null;
+        const eventCandIds = Array.from(new Set([...(canonicalCand?.allIdentifiers || []), ...(candidateId ? [String(candidateId)] : [])].filter(Boolean)));
+        const eventsRes = eventCandIds.length > 0
+          ? await pool.query(
+              `SELECT * FROM campaign_roadmap_events 
+               WHERE candidate_id = ANY($1::text[])
+               ORDER BY event_date ASC 
+               LIMIT 10;`,
+              [eventCandIds]
+            )
+          : { rows: [] };
         if (eventsRes.rows && eventsRes.rows.length > 0) {
           events = eventsRes.rows.map((e) => ({
             id: e.id,
@@ -769,12 +895,17 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
         if (actRes.rows && actRes.rows.length > 0) {
           activities = actRes.rows.map((a) => ({
             id: a.id,
-            type: a.interaction_type || 'Door-to-Door Visit',
-            notes: a.notes || `Visited ${a.voter_name || 'constituent'}. Sentiment: ${a.response_type || 'Contacted'}`,
-            location: a.booth_number ? `Booth #${a.booth_number}` : (booth ? `Booth #${boothNumber || booth}` : 'On Ground'),
-            time: a.created_at ? new Date(a.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recorded',
+            type: a.response_type || 'Door-to-Door Visit',
+            notes: a.notes || (a.voter_name ? `Visited ${a.voter_name}` : 'Field canvass logged'),
+            location: a.location_name || (a.booth_number ? `Booth #${a.booth_number}` : (booth ? `${booth}` : 'Assigned Territory')),
+            locationName: a.location_name || null,
+            relatedTaskId: a.related_task_id || null,
+            relatedTaskSource: a.related_task_source || null,
+            activityTimestamp: a.activity_timestamp || a.created_at || null,
+            time: (a.activity_timestamp || a.created_at) ? new Date(a.activity_timestamp || a.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recorded',
             gps: a.latitude && a.longitude ? `${a.latitude}° N, ${a.longitude}° E` : null,
-            photo: null
+            photo: a.evidence_url || null,
+            evidenceUrl: a.evidence_url || null
           }));
         }
       } catch (actErr) {
@@ -823,7 +954,8 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
         boothNumber: boothNumber || null,
         constituency: constituency || null,
         state: dbUser.state || candidate.state || null,
-        electionType: 'Vidhan Sabha (Assembly Election)',
+        electionType: candidateElectionType || null,
+        campaignName: candidateCampaignName || null,
         candidate,
         reportingManager,
         reportingHierarchy,
@@ -978,6 +1110,13 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
           source: 'tasks',
           candidateId: t.candidate_id || null,
           campaignId: t.campaign_id_str || asg.campaignId || null,
+          parentTaskId: t.parent_task_id || null,
+          taskRoute: t.task_route || 'direct_volunteer',
+          assigningAuthority: t.assigning_authority || asg.assignedByRole || null,
+          assignedByName: t.assigned_by_name || asg.assignedByName || t.supervisor || null,
+          measurableTarget: t.measurable_target || null,
+          evidenceRequirements: t.evidence_requirements || null,
+          reviewRequirements: t.review_requirements || null,
           title: t.title,
           description: t.description,
           priority: t.priority || 'Medium',
@@ -1012,6 +1151,13 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
           source: 'scoped_tasks',
           candidateId: t.candidate_id || null,
           campaignId: t.campaign_id || asg.campaignId || null,
+          parentTaskId: t.parent_task_id || null,
+          taskRoute: t.task_route || 'manager_mandate',
+          assigningAuthority: asg.assignedByRole || 'Campaign Manager',
+          assignedByName: asg.assignedByName || t.manager_name || null,
+          measurableTarget: t.measurable_target || null,
+          evidenceRequirements: t.evidence_requirements || null,
+          reviewRequirements: t.review_requirements || null,
           title: t.title,
           description: t.description,
           priority: t.priority || 'Medium',
@@ -1039,7 +1185,8 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
       const taskParams = [uIdNum, userId, userCode, vId, vUserId, userEmail];
       let tasksSql = `
         SELECT * FROM tasks 
-        WHERE (
+        WHERE COALESCE(task_route, 'direct_volunteer') != 'scoped_mirror'
+          AND (
           ($1::integer IS NOT NULL AND assigned_user_id = $1::integer)
           OR ($2 <> '' AND volunteer_id = $2)
           OR ($3 <> '' AND volunteer_id = $3)
@@ -1067,6 +1214,14 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
             taskCode: t.task_code || String(t.id),
             source: 'tasks',
             candidateId: t.candidate_id || null,
+            campaignId: t.campaign_id_str || null,
+            parentTaskId: t.parent_task_id || null,
+            taskRoute: t.task_route || 'direct_volunteer',
+            assigningAuthority: t.assigning_authority || null,
+            assignedByName: t.assigned_by_name || t.supervisor || null,
+            measurableTarget: t.measurable_target || null,
+            evidenceRequirements: t.evidence_requirements || null,
+            reviewRequirements: t.review_requirements || null,
             title: t.title,
             description: t.description,
             priority: t.priority || 'Medium',
@@ -1162,6 +1317,7 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
       combinedTasks = await attachEvidenceAndSubmissionsToTasks(pool, combinedTasks, {
         dbUserIdNum: callerKeys.dbUserIdNum ?? uIdNum
       });
+      combinedTasks = await enrichTasksWithGovernanceContext(pool, combinedTasks);
 
       const viewMode = String(req.query?.view || 'all').toLowerCase().trim();
       const myActiveCount = combinedTasks.filter(t => ACTIVE_VOLUNTEER_STATUSES.has(t.status)).length;
@@ -1735,26 +1891,33 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
         return res.status(409).json({ success: false, error: `Conflict: ${ctx.reason}`, code: 'AMBIGUOUS_VOLUNTEER_IDENTITY' });
       }
 
-      const params = [];
-      let whereClause = '';
-      if (!isSuperAdmin(req.user) && ctx.candidateId) {
+      let surveyRows = [];
+      if (isSuperAdmin(req.user)) {
+        const surveyRes = await pool.query(
+          `SELECT s.*,
+                  (SELECT COUNT(*) FROM survey_responses sr WHERE sr.survey_id = CAST(s.id AS TEXT)) AS actual_responses
+           FROM surveys s
+           ORDER BY s.created_at DESC
+           LIMIT 25;`
+        );
+        surveyRows = surveyRes.rows || [];
+      } else if (ctx.candidateId) {
         const canonical = await resolveCanonicalCandidate(pool, ctx.candidateId).catch(() => null);
         const ids = Array.from(new Set([...(canonical?.allIdentifiers || []), String(ctx.candidateId)].filter(Boolean)));
         if (ids.length > 0) {
-          params.push(ids);
-          whereClause = `WHERE (s.candidate_id IS NULL OR s.candidate_id = ANY($1))`;
+          const surveyRes = await pool.query(
+            `SELECT s.*,
+                    (SELECT COUNT(*) FROM survey_responses sr WHERE sr.survey_id = CAST(s.id AS TEXT)) AS actual_responses
+             FROM surveys s
+             WHERE s.candidate_id = ANY($1::text[])
+             ORDER BY s.created_at DESC
+             LIMIT 25;`,
+            [ids]
+          );
+          surveyRows = surveyRes.rows || [];
         }
       }
-
-      const surveyRes = await pool.query(
-        `SELECT s.*,
-                (SELECT COUNT(*) FROM survey_responses sr WHERE sr.survey_id = CAST(s.id AS TEXT)) AS actual_responses
-         FROM surveys s
-         ${whereClause}
-         ORDER BY s.created_at DESC
-         LIMIT 25;`,
-        params
-      );
+      const surveyRes = { rows: surveyRows };
 
       const surveys = (surveyRes.rows || []).map((s) => {
         const assignedCount = s.sample_size || 0;
@@ -1808,10 +1971,15 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
         id: a.id,
         type: a.response_type || 'Door-to-Door Visit',
         notes: a.notes || (a.voter_name ? `Visited ${a.voter_name}` : 'Field canvass logged'),
-        location: a.booth_number ? `Booth #${a.booth_number}` : (ctx.booth ? `${ctx.booth}` : 'On Ground'),
-        time: a.created_at ? new Date(a.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recorded',
+        location: a.location_name || (a.booth_number ? `Booth #${a.booth_number}` : (ctx.booth ? `${ctx.booth}` : 'Assigned Territory')),
+        locationName: a.location_name || null,
+        relatedTaskId: a.related_task_id || null,
+        relatedTaskSource: a.related_task_source || null,
+        activityTimestamp: a.activity_timestamp || a.created_at || null,
+        time: (a.activity_timestamp || a.created_at) ? new Date(a.activity_timestamp || a.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recorded',
         gps: a.latitude && a.longitude ? `${a.latitude}° N, ${a.longitude}° E` : null,
-        photo: null
+        photo: a.evidence_url || null,
+        evidenceUrl: a.evidence_url || null
       }));
 
       return res.json({ success: true, activities });
@@ -1822,7 +1990,7 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
   });
 
   // --------------------------------------------------------------------------
-  // POST /api/volunteer/activities (Persists to canvass_logs)
+  // POST /api/volunteer/activities (Persists to canvass_logs without auto-completing tasks)
   // --------------------------------------------------------------------------
   router.post('/activities', requireAuth, async (req, res) => {
     try {
@@ -1834,37 +2002,85 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
         return res.status(409).json({ success: false, error: `Conflict: ${ctx.reason}`, code: 'AMBIGUOUS_VOLUNTEER_IDENTITY' });
       }
 
-      const { type, notes, photo, location, gps, voterName, boothNumber, latitude, longitude } = req.body || {};
+      const VALID_ACTIVITY_TYPES = new Set([
+        'Door-to-Door Visit',
+        'Voter Contact',
+        'Booth Mobilization',
+        'Public Meeting',
+        'Grievance Collection',
+        'Leaflet / Material Distribution',
+        'Booth Coordination'
+      ]);
+
+      const {
+        type,
+        notes,
+        photo,
+        evidenceUrl,
+        location,
+        locationName,
+        gps,
+        voterName,
+        boothNumber,
+        latitude,
+        longitude,
+        relatedTaskId,
+        relatedTaskSource,
+        activityTimestamp
+      } = req.body || {};
+
+      const resolvedType = VALID_ACTIVITY_TYPES.has(String(type || '').trim())
+        ? String(type).trim()
+        : (type ? String(type).trim() : 'Door-to-Door Visit');
       const actId = `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const boothNumInt = /^\d+$/.test(String(boothNumber || ctx.boothNumber || ''))
         ? parseInt(String(boothNumber || ctx.boothNumber), 10)
         : null;
-      const latNum = latitude !== undefined && !Number.isNaN(Number(latitude)) ? Number(latitude) : null;
-      const lngNum = longitude !== undefined && !Number.isNaN(Number(longitude)) ? Number(longitude) : null;
+      const latNum = latitude !== undefined && latitude !== null && latitude !== '' && !Number.isNaN(Number(latitude)) ? Number(latitude) : null;
+      const lngNum = longitude !== undefined && longitude !== null && longitude !== '' && !Number.isNaN(Number(longitude)) ? Number(longitude) : null;
+      const cleanLocationName = String(locationName || location || (boothNumInt ? `Booth #${boothNumInt}` : (ctx.ward || 'Assigned Territory'))).trim();
+      const cleanEvidenceUrl = evidenceUrl || photo || null;
+      const parsedTimestamp = activityTimestamp && !Number.isNaN(new Date(activityTimestamp).getTime())
+        ? new Date(activityTimestamp).toISOString()
+        : new Date().toISOString();
 
       await pool.query(
-        `INSERT INTO canvass_logs (id, volunteer_id, voter_name, booth_number, response_type, notes, latitude, longitude, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW());`,
+        `INSERT INTO canvass_logs (
+           id, volunteer_id, candidate_id, voter_name, booth_number, response_type, notes,
+           latitude, longitude, related_task_id, related_task_source, location_name, evidence_url, activity_timestamp, created_at
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::timestamptz, $14::timestamptz);`,
         [
           actId,
           ctx.uId || ctx.uCode || ctx.vId || 'volunteer',
+          ctx.candidateId ? String(ctx.candidateId) : null,
           voterName || null,
           boothNumInt,
-          type || 'Door-to-Door Visit',
+          resolvedType,
           notes || '',
           latNum,
-          lngNum
+          lngNum,
+          relatedTaskId ? String(relatedTaskId) : null,
+          relatedTaskSource ? String(relatedTaskSource) : null,
+          cleanLocationName,
+          cleanEvidenceUrl,
+          parsedTimestamp
         ]
       );
 
       const newActivity = {
         id: actId,
-        type: type || 'Door-to-Door Visit',
+        type: resolvedType,
         notes: notes || '',
-        photo: photo || null,
-        location: location || (boothNumInt ? `Booth #${boothNumInt}` : 'Assigned Booth Sector'),
-        gps: gps || (latNum && lngNum ? `${latNum}° N, ${lngNum}° E` : 'Live GPS Fixed'),
-        time: 'Just now'
+        photo: cleanEvidenceUrl,
+        evidenceUrl: cleanEvidenceUrl,
+        location: cleanLocationName,
+        locationName: cleanLocationName,
+        relatedTaskId: relatedTaskId || null,
+        relatedTaskSource: relatedTaskSource || null,
+        activityTimestamp: parsedTimestamp,
+        gps: gps || (latNum !== null && lngNum !== null ? `${latNum}° N, ${lngNum}° E` : null),
+        time: new Date(parsedTimestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       };
 
       return res.json({ success: true, activity: newActivity });
@@ -1875,7 +2091,7 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
   });
 
   // --------------------------------------------------------------------------
-  // GET /api/volunteer/reports
+  // GET /api/volunteer/reports (Strict own-volunteer privacy + full personal execution report)
   // --------------------------------------------------------------------------
   router.get('/reports', requireAuth, async (req, res) => {
     try {
@@ -1889,15 +2105,18 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
 
       const phoneVal = ctx.dbUser.phone || ctx.volRecord.phone || '';
       const nameVal = ctx.dbUser.name || '';
+      const ownVolIds = Array.from(new Set([ctx.uId, ctx.uCode, ctx.vId, ctx.vUserId].filter(Boolean)));
+      const uIdNum = /^\d+$/.test(String(ctx.uId)) ? Number(ctx.uId) : null;
+
+      // 1. Personal issue/grievance reports (strictly owned by this volunteer)
       const issuesRes = await pool.query(
         `SELECT * FROM public_issues
-         WHERE ($1 <> '' AND ward_name = $1)
-            OR ($2 <> '' AND reported_phone = $2)
+         WHERE ($1 <> '' AND reported_phone = $1)
+            OR ($2 <> '' AND reported_by = $2)
             OR ($3 <> '' AND reported_by = $3)
-            OR ($4 <> '' AND reported_by = $4)
          ORDER BY created_at DESC
          LIMIT 50;`,
-        [ctx.ward, phoneVal, nameVal, ctx.userEmail]
+        [phoneVal, nameVal, ctx.userEmail]
       );
 
       const reports = (issuesRes.rows || []).map((i) => ({
@@ -1915,7 +2134,90 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
         votesImpacted: i.votes_impacted || 0
       }));
 
-      return res.json({ success: true, reports });
+      // 2. Own task assignments & status breakdown
+      const callerKeys = await collectVolunteerCallerKeys(pool, req.user);
+      const b4 = await fetchVolunteerBatch4TaskRecords(pool, callerKeys, []);
+      const allMyAssignments = [...(b4.tasks || []), ...(b4.scopedTasks || [])].map(item => ({
+        taskId: String(item.row.id),
+        taskSource: item.assignment.task_source,
+        title: item.row.title,
+        status: normalizeTaskStatus(item.assignment.status) || 'Assigned',
+        dueDate: item.row.due_date || item.row.deadline || null,
+        completedMetric: Number(item.assignment.completed_metric || 0)
+      }));
+
+      const byStatus = {};
+      for (const a of allMyAssignments) {
+        byStatus[a.status] = (byStatus[a.status] || 0) + 1;
+      }
+
+      // 3. Own submissions with version & review status + evidence counts
+      const subRes = await pool.query(
+        `SELECT ts.*,
+                COALESCE((SELECT COUNT(*) FROM task_evidence te WHERE te.submission_id = ts.id), 0)::int AS evidence_count
+         FROM task_submissions ts
+         WHERE ($1::integer IS NOT NULL AND ts.submitted_by_user_id = $1::integer)
+            OR ts.assignment_id IN (
+              SELECT id FROM task_assignments WHERE ($2::text[] IS NOT NULL AND volunteer_id = ANY($2::text[]))
+            )
+         ORDER BY ts.created_at DESC
+         LIMIT 50;`,
+        [uIdNum, ownVolIds.length > 0 ? ownVolIds : ['']]
+      ).catch(() => ({ rows: [] }));
+
+      const submissions = (subRes.rows || []).map(formatSubmissionRow).map((s, idx) => ({
+        ...s,
+        evidenceCount: Number(subRes.rows[idx]?.evidence_count || 0)
+      }));
+
+      // 4. Own linked field activities
+      const actRes = ownVolIds.length > 0
+        ? await pool.query(
+            `SELECT * FROM canvass_logs WHERE volunteer_id = ANY($1::text[]) ORDER BY created_at DESC LIMIT 50;`,
+            [ownVolIds]
+          ).catch(() => ({ rows: [] }))
+        : { rows: [] };
+
+      const linkedActivities = (actRes.rows || []).map(a => ({
+        id: a.id,
+        type: a.response_type || 'Door-to-Door Visit',
+        notes: a.notes || '',
+        relatedTaskId: a.related_task_id || null,
+        locationName: a.location_name || (a.booth_number ? `Booth #${a.booth_number}` : null),
+        evidenceUrl: a.evidence_url || null,
+        activityTimestamp: a.activity_timestamp || a.created_at
+      }));
+
+      // 5. Own attendance records (strictly filtered to own volunteer IDs)
+      const attRes = ownVolIds.length > 0
+        ? await pool.query(
+            `SELECT id, volunteer_id, booth_code, booth_name, check_in_at, status, location_name
+             FROM attendance
+             WHERE volunteer_id = ANY($1::text[])
+             ORDER BY check_in_at DESC
+             LIMIT 30;`,
+            [ownVolIds]
+          ).catch(() => ({ rows: [] }))
+        : { rows: [] };
+
+      return res.json({
+        success: true,
+        reports,
+        executionSummary: {
+          totalAssigned: allMyAssignments.length,
+          completedCount: (byStatus['Completed'] || 0) + (byStatus['Approved'] || 0),
+          inReviewCount: (byStatus['Submitted for Review'] || 0) + (byStatus['Resubmitted'] || 0),
+          correctionRequiredCount: byStatus['Correction Required'] || 0,
+          activeCount: (byStatus['Accepted'] || 0) + (byStatus['In Progress'] || 0),
+          submissionsCount: submissions.length,
+          fieldActivitiesCount: linkedActivities.length,
+          attendanceCount: (attRes.rows || []).length
+        },
+        taskBreakdown: byStatus,
+        submissions,
+        linkedActivities,
+        attendanceRecords: attRes.rows || []
+      });
     } catch (err) {
       console.error('Error fetching volunteer reports:', err);
       return res.status(500).json({ success: false, error: 'Failed to load volunteer reports.' });
@@ -2069,21 +2371,24 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
         return res.status(409).json({ success: false, error: `Conflict: ${ctx.reason}`, code: 'AMBIGUOUS_VOLUNTEER_IDENTITY' });
       }
 
-      const params = [];
-      let whereClause = '';
-      if (!isSuperAdmin(req.user) && ctx.candidateId) {
+      let eventRows = [];
+      if (isSuperAdmin(req.user)) {
+        const eventsRes = await pool.query(
+          `SELECT * FROM campaign_roadmap_events ORDER BY event_date ASC LIMIT 25;`
+        );
+        eventRows = eventsRes.rows || [];
+      } else if (ctx.candidateId) {
         const canonical = await resolveCanonicalCandidate(pool, ctx.candidateId).catch(() => null);
         const ids = Array.from(new Set([...(canonical?.allIdentifiers || []), String(ctx.candidateId)].filter(Boolean)));
         if (ids.length > 0) {
-          params.push(ids);
-          whereClause = `WHERE (candidate_id IS NULL OR candidate_id = ANY($1))`;
+          const eventsRes = await pool.query(
+            `SELECT * FROM campaign_roadmap_events WHERE candidate_id = ANY($1::text[]) ORDER BY event_date ASC LIMIT 25;`,
+            [ids]
+          );
+          eventRows = eventsRes.rows || [];
         }
       }
-
-      const eventsRes = await pool.query(
-        `SELECT * FROM campaign_roadmap_events ${whereClause} ORDER BY event_date ASC LIMIT 25;`,
-        params
-      );
+      const eventsRes = { rows: eventRows };
 
       const events = (eventsRes.rows || []).map((e) => ({
         id: e.id,

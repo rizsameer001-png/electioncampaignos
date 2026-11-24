@@ -358,7 +358,7 @@ export const CampaignManagerTeamView = ({
                     <td className="py-3.5 px-4">
                       <div className="flex items-center space-x-3">
                         <img
-                          src={member.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80'}
+                          src={member.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(member.name || member.id || 'M')}`}
                           alt={member.name}
                           className="w-9 h-9 rounded-xl object-cover border border-slate-200"
                         />
@@ -565,7 +565,7 @@ export const CampaignManagerTeamView = ({
             <div className="p-5 bg-gradient-to-r from-slate-900 to-slate-800 text-white flex items-center justify-between">
               <div className="flex items-center space-x-3.5">
                 <img
-                  src={selectedMember.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80'}
+                  src={selectedMember.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(selectedMember.name || selectedMember.id || 'M')}`}
                   alt={selectedMember.name}
                   className="w-12 h-12 rounded-xl object-cover border-2 border-white/20"
                 />

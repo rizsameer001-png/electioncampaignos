@@ -24,7 +24,8 @@ import {
   UserCheck,
   UserX,
   Layers,
-  ArrowRight
+  ArrowRight,
+  Database
 } from 'lucide-react';
 import { bulkImportTeamMembers } from '../../services/candidateTeamAuthorityService.js';
 import {
@@ -212,7 +213,7 @@ export const TeamBulkImportExportModal = ({
 
       const actor = currentActor || {
         id: candidateId,
-        name: candidate?.name || 'Dr. Ananya Verma',
+        name: candidate?.name || 'Candidate',
         role: 'candidate'
       };
 
@@ -274,7 +275,7 @@ export const TeamBulkImportExportModal = ({
               </div>
               <p className="text-xs text-blue-100 flex items-center space-x-1 mt-0.5">
                 <span>Active Campaign:</span>
-                <strong className="text-white">{candidate?.name || 'Dr. Ananya Verma'}</strong>
+                <strong className="text-white">{candidate?.name || 'Candidate'}</strong>
                 <span>•</span>
                 <span className="text-amber-300 font-semibold">{candidateContext.pcName}</span>
               </p>
@@ -1003,7 +1004,7 @@ export const TeamBulkImportExportModal = ({
                         `"${(m.assignedScope || m.scope || '').replace(/"/g, '""')}"`,
                         `"${m.ward || ''}"`,
                         `"${m.assignedBooth || ''}"`,
-                        `"${m.assignedManagerName || m.reportingManagerName || candidate?.name || 'Dr. Ananya Verma'}"`,
+                        `"${m.assignedManagerName || m.reportingManagerName || candidate?.name || 'Candidate'}"`,
                         `"${m.email || ''}"`,
                         `"${m.phone || ''}"`,
                         `"${m.status || 'Active'}"`

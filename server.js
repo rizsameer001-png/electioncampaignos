@@ -31,7 +31,7 @@ import { registerOperationalRoutes } from './src/server/operationalRoutes.js';
 import { registerCampaignFinanceRoutes } from './src/server/campaignFinanceRoutes.js';
 import { registerCampaignSurveysAlertsRoutes } from './src/server/campaignSurveysAlertsRoutes.js';
 import { registerDatabaseMigrationRoutes } from './src/server/databaseMigrationRoutes.js';
-import { registerCampaignGovernanceRoutes } from './src/server/campaignGovernanceRoutes.js';
+import { registerCampaignGovernanceRoutes, ensureCampaignGovernanceSchema } from './src/server/campaignGovernanceRoutes.js';
 import { registerCampaignCommunicationsRoutes } from './src/server/campaignCommunicationsRoutes.js';
 import { masterDatabaseSyncAndSeed } from './scripts/master-database-sync-and-seed.js';
 import { ensureFirstRunSuperAdmin } from './src/server/firstRunProvisioning.js';
@@ -4175,6 +4175,7 @@ async function startServer() {
       // Ensure Batch 3 Evidence & Submissions Schema and Batch 4 Multi-Volunteer Assignments Schema
       await ensureTaskEvidenceSchema(client);
       await ensureTaskAssignmentsSchema(client);
+      await ensureCampaignGovernanceSchema(client);
 
         // Seed Default Success Stories if empty
         try {
@@ -20867,6 +20868,7 @@ Respond strictly in JSON matching:
         await masterDatabaseSyncAndSeed(initPool);
         await ensureTaskEvidenceSchema(initPool);
         await ensureTaskAssignmentsSchema(initPool);
+        await ensureCampaignGovernanceSchema(initPool);
         await initPool.query(`
           CREATE TABLE IF NOT EXISTS telemetry (
             id VARCHAR(100) PRIMARY KEY,

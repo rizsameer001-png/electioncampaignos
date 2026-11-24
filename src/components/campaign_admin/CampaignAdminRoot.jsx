@@ -273,7 +273,9 @@ export const CampaignAdminRoot = ({ onNavigateGlobal, onOpenMyCampaignTeam }) =>
         dbId: persisted.dbId ?? prev.dbId,
         id: persisted.id || prev.id,
         campaignName: persisted.campaignName ?? prev.campaignName,
+        slogan: persisted.slogan ?? setupFields.slogan ?? prev.slogan,
         electionYear: persisted.electionYear ?? prev.electionYear,
+        objectives: Array.isArray(setupFields.objectives) ? setupFields.objectives : prev.objectives,
         constituency: {
           ...(prev.constituency || {}),
           targetVotes: persisted.targetVotes ?? prev.constituency?.targetVotes ?? 0,
@@ -281,6 +283,7 @@ export const CampaignAdminRoot = ({ onNavigateGlobal, onOpenMyCampaignTeam }) =>
         }
       };
     });
+    loadDashboardData(isSuper ? (selectedCandidateId || authorizedCandidateId) : undefined);
     return res;
   };
 
@@ -744,6 +747,7 @@ export const CampaignAdminRoot = ({ onNavigateGlobal, onOpenMyCampaignTeam }) =>
             campaign={campaignData}
             onAddTask={handleAddTask}
             onUpdateTask={handleUpdateCampaign}
+            onRefreshCampaign={() => loadDashboardData(selectedCandidateId)}
           />
         )}
 
@@ -774,7 +778,10 @@ export const CampaignAdminRoot = ({ onNavigateGlobal, onOpenMyCampaignTeam }) =>
         )}
 
         {activeTab === 'communication' && (
-          <CampaignAdminCommunicationView campaign={campaignData} />
+          <CampaignAdminCommunicationView
+            campaign={campaignData}
+            onConfigUpdated={() => loadDashboardData(selectedCandidateId)}
+          />
         )}
 
         {activeTab === 'alerts' && (

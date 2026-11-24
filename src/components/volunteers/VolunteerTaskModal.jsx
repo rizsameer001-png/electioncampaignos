@@ -10,10 +10,11 @@ import {
   ArrowRight,
   Upload,
   FileText,
-  Image as ImageIcon,
   Loader2,
   Trash2,
-  CheckCircle2
+  GitBranch,
+  ShieldCheck,
+  History
 } from 'lucide-react';
 import {
   normalizeTaskStatus,
@@ -21,7 +22,10 @@ import {
   isTaskOverdue
 } from '../../utils/canonicalTaskStatus.js';
 import { uploadAndVerifyTaskEvidence } from '../../services/cloudinaryService.js';
-import { submitVolunteerTask } from '../../services/volunteerDashboardService.js';
+import {
+  submitVolunteerTask,
+  fetchVolunteerTaskReviewHistory
+} from '../../services/volunteerDashboardService.js';
 import { isTrustedCloudinaryUrl } from '../../utils/evidenceContract.js';
 
 export const VolunteerTaskModal = ({
@@ -38,12 +42,15 @@ export const VolunteerTaskModal = ({
   const [notes, setNotes] = useState(initialNotes);
   const [householdsCovered, setHouseholdsCovered] = useState(initialCovered);
   const [evidenceItems, setEvidenceItems] = useState(Array.isArray(task?.evidence) ? task.evidence : []);
+  const [reviewHistory, setReviewHistory] = useState([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
+    let active = true;
     if (isOpen && task) {
       setStatus(normalizeTaskStatus(task.myAssignment?.status || task.status) || 'Pending');
       setNotes(task.myAssignment?.completionNotes || task.notes || task?.submissionNotes || '');
@@ -53,23 +60,42 @@ export const VolunteerTaskModal = ({
       setSaving(false);
       setIsUploading(false);
       setUploadProgress(0);
+
+      setLoadingHistory(true);
+      fetchVolunteerTaskReviewHistory(task.id)
+        .then((rows) => {
+          if (active) setReviewHistory(Array.isArray(rows) ? rows : []);
+        })
+        .catch(() => {
+          if (active) setReviewHistory([]);
+        })
+        .finally(() => {
+          if (active) setLoadingHistory(false);
+        });
     }
+    return () => { active = false; };
   }, [isOpen, task?.id, task?.source, task?.status, task?.myAssignment?.status, task?.evidence]);
 
   if (!isOpen || !task) return null;
 
   const taskSource = task.source || 'tasks';
   const currentCanonical = normalizeTaskStatus(task.myAssignment?.status || task.status) || 'Pending';
-  const nextOptions = getAllowedNextStatuses(currentCanonical, 'volunteer');
+  const rawNextOptions = getAllowedNextStatuses(currentCanonical, 'volunteer');
+  const nextOptions = currentCanonical === 'Correction Required'
+    ? rawNextOptions.filter((opt) => opt !== 'Submitted for Review')
+    : rawNextOptions;
   const statusOptions = Array.from(new Set([currentCanonical, ...nextOptions]));
   const overdue = Boolean(task.isOverdue) || isTaskOverdue({ ...task, status: currentCanonical });
   const scopeDisplay = task.myAssignment?.operationalScope || task.operationalScope || task.location || 'Assigned Territory';
   const assignedAtDisplay = task.myAssignment?.assignedAt
     ? new Date(task.myAssignment.assignedAt).toLocaleDateString()
     : null;
+  const assigningAuthority = task.myAssignment?.assignedByName || task.assignedByName || task.assigningAuthority || null;
+  const reviewFeedback = task.reviewNotes || task.myAssignment?.reviewNotes || null;
 
   const priorityColors = {
     High: 'bg-rose-100 text-rose-800 border-rose-200',
+    Urgent: 'bg-rose-100 text-rose-800 border-rose-200',
     Medium: 'bg-amber-100 text-amber-800 border-amber-200',
     Normal: 'bg-emerald-100 text-emerald-800 border-emerald-200'
   };
@@ -78,7 +104,10 @@ export const VolunteerTaskModal = ({
     if (!selected) return 'bg-white text-slate-700 hover:bg-slate-50 border-slate-200';
     switch (st) {
       case 'Submitted for Review':
+      case 'Resubmitted':
         return 'bg-purple-600 text-white border-purple-700 shadow-xs';
+      case 'Accepted':
+        return 'bg-cyan-600 text-white border-cyan-700 shadow-xs';
       case 'In Progress':
         return 'bg-blue-600 text-white border-blue-700 shadow-xs';
       case 'Completed':
@@ -131,18 +160,17 @@ export const VolunteerTaskModal = ({
     setError('');
     setSaving(true);
     try {
-      if (status === 'Submitted for Review') {
-        // Use dedicated submission pipeline
+      if (status === 'Submitted for Review' || status === 'Resubmitted') {
         const result = await submitVolunteerTask(task.id, {
           taskSource,
           completionNotes: notes,
           totalDoorsClaimed: Number(householdsCovered) || 0,
           evidenceIds: evidenceItems.map((e) => e.id)
         });
+        const finalSubmittedStatus = result?.status || status;
 
-        // Trigger parent state update and authoritative dashboard reload
         if (typeof onUpdateTaskStatus === 'function') {
-          await onUpdateTaskStatus(task.id, 'Submitted for Review', {
+          await onUpdateTaskStatus(task.id, finalSubmittedStatus, {
             taskSource,
             source: taskSource,
             alreadySubmitted: true,
@@ -171,9 +199,11 @@ export const VolunteerTaskModal = ({
     }
   };
 
+  const isSubmitAction = status === 'Submitted for Review' || status === 'Resubmitted';
+
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-150">
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 space-y-5 relative">
+      <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-xl w-full p-6 space-y-5 relative my-8 max-h-[92vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div className="flex items-center space-x-3">
@@ -181,7 +211,7 @@ export const VolunteerTaskModal = ({
               <CheckSquare className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center space-x-2">
+              <div className="flex items-center space-x-2 flex-wrap gap-y-1">
                 <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full border ${priorityColors[task.priority] || priorityColors.Normal}`}>
                   {task.priority || 'Normal'} Priority
                 </span>
@@ -213,9 +243,22 @@ export const VolunteerTaskModal = ({
               </span>
               <div className="flex items-center gap-2 text-[11px] text-slate-500 font-semibold">
                 {assignedAtDisplay && <span>Assigned {assignedAtDisplay}</span>}
-                {task.myAssignment?.assignedByName && <span>• By {task.myAssignment.assignedByName}</span>}
+                {assigningAuthority && (
+                  <span className="inline-flex items-center gap-1 text-slate-700">
+                    <ShieldCheck className="w-3 h-3 text-blue-600" />
+                    <span>By {assigningAuthority}</span>
+                  </span>
+                )}
               </div>
             </div>
+
+            {task.parentMandateTitle && (
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-indigo-800 bg-indigo-50 px-2.5 py-1.5 rounded-lg border border-indigo-200">
+                <GitBranch className="w-3.5 h-3.5 shrink-0" />
+                <span>Parent Candidate Mandate: {task.parentMandateTitle}</span>
+              </div>
+            )}
+
             <p className="text-slate-700 leading-relaxed font-medium">{task.description}</p>
 
             <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-200 text-slate-600">
@@ -228,7 +271,29 @@ export const VolunteerTaskModal = ({
                 <span className="font-semibold text-slate-800">{task.time || task.deadline || 'Scheduled'}</span>
               </div>
             </div>
+
+            {(task.campaignName || task.measurableTarget || task.evidenceRequirements || task.reviewRequirements) && (
+              <div className="pt-2 border-t border-slate-200 space-y-1 text-[11px] text-slate-700">
+                {task.campaignName && <div><strong>Campaign:</strong> {task.campaignName}</div>}
+                {task.measurableTarget && <div><strong>Measurable Target:</strong> {task.measurableTarget}</div>}
+                {task.evidenceRequirements && <div><strong>Evidence Required:</strong> {task.evidenceRequirements}</div>}
+                {task.reviewRequirements && <div><strong>Review Criteria:</strong> {task.reviewRequirements}</div>}
+              </div>
+            )}
           </div>
+
+          {reviewFeedback && (
+            <div className={`p-3 rounded-xl border text-xs font-medium ${
+              currentCanonical === 'Correction Required'
+                ? 'bg-orange-50 border-orange-200 text-orange-900'
+                : 'bg-blue-50 border-blue-200 text-blue-900'
+            }`}>
+              <strong className="block text-[11px] uppercase tracking-wide mb-0.5">
+                Leadership Review Feedback
+              </strong>
+              <span>{reviewFeedback}</span>
+            </div>
+          )}
 
           {error && (
             <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl font-bold flex items-center space-x-2">
@@ -265,7 +330,7 @@ export const VolunteerTaskModal = ({
           {(task.targetHouseholds || task.targetMetric || task.totalDoors) && (
             <div>
               <div className="flex justify-between font-bold text-slate-700 mb-1">
-                <span>Households / Doors Covered:</span>
+                <span>Households / Units Covered:</span>
                 <span className="text-blue-600">{householdsCovered} / {task.targetHouseholds || task.targetMetric || task.totalDoors}</span>
               </div>
               <input
@@ -315,7 +380,6 @@ export const VolunteerTaskModal = ({
               </label>
             </div>
 
-            {/* Evidence Gallery / List */}
             {evidenceItems.length > 0 && (
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
                 {evidenceItems.map((ev) => {
@@ -380,9 +444,42 @@ export const VolunteerTaskModal = ({
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g. Completed canvassing in assigned lane and submitted summary for coordinator review..."
+              placeholder="Summarize ground execution, voter outreach outcomes, or resolution steps..."
               className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden"
             />
+          </div>
+
+          {/* Review & Audit History */}
+          <div className="pt-2 border-t border-slate-100 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-slate-700 flex items-center gap-1.5">
+                <History className="w-3.5 h-3.5 text-slate-500" />
+                <span>Task Review & Audit Trail</span>
+              </span>
+              {loadingHistory && <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400" />}
+            </div>
+            {reviewHistory.length === 0 ? (
+              <p className="text-[11px] text-slate-400">No review actions recorded yet.</p>
+            ) : (
+              <div className="max-h-32 overflow-y-auto space-y-1.5 pr-1">
+                {reviewHistory.map((item, idx) => (
+                  <div key={item.id || idx} className="p-2 bg-slate-50 rounded-xl border border-slate-200/80 text-[11px] flex flex-col gap-0.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-800">{item.action || item.status || 'Update'}</span>
+                      <span className="text-[10px] text-slate-400">
+                        {item.createdAt || item.created_at ? new Date(item.createdAt || item.created_at).toLocaleString() : ''}
+                      </span>
+                    </div>
+                    {(item.actorName || item.actor_name) && (
+                      <span className="text-[10px] text-slate-500">By {item.actorName || item.actor_name}</span>
+                    )}
+                    {(item.notes || item.comment) && (
+                      <span className="text-slate-700">{item.notes || item.comment}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -403,7 +500,15 @@ export const VolunteerTaskModal = ({
             className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-extrabold rounded-xl shadow-xs transition-all text-xs flex items-center space-x-1.5 cursor-pointer"
           >
             {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            <span>{saving ? 'Saving...' : status === 'Submitted for Review' ? 'Submit for Review' : 'Update Task'}</span>
+            <span>
+              {saving
+                ? 'Saving...'
+                : status === 'Resubmitted'
+                  ? 'Resubmit for Review'
+                  : isSubmitAction
+                    ? 'Submit for Review'
+                    : 'Update Task'}
+            </span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>

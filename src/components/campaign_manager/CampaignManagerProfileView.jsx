@@ -7,13 +7,13 @@ export const CampaignManagerProfileView = ({ currentManager, activeAssignment })
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between border-b border-slate-100 pb-6 gap-4">
         <div className="flex items-center space-x-4">
           <img
-            src={currentManager?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80'}
-            alt={currentManager?.name}
+            src={currentManager?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(currentManager?.name || 'CM')}`}
+            alt={currentManager?.name || 'Campaign Manager'}
             className="w-20 h-20 rounded-2xl object-cover border-2 border-blue-500 shadow-md"
           />
           <div>
             <h2 className="text-2xl font-black text-slate-900 tracking-tight">
-              {currentManager?.name || 'Sameer Mangan'}
+              {currentManager?.name || 'Campaign Manager'}
             </h2>
             <div className="flex items-center space-x-2 mt-1">
               <span className="px-3 py-1 bg-blue-100 text-blue-800 text-xs font-black rounded-full border border-blue-200">
@@ -29,7 +29,7 @@ export const CampaignManagerProfileView = ({ currentManager, activeAssignment })
 
         <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1">
           <span className="text-slate-400 font-bold block uppercase tracking-wider">Identity Anchor</span>
-          <span className="text-slate-900 font-extrabold block">DB User ID: {currentManager?.id || 'cm-1790188392966'}</span>
+          <span className="text-slate-900 font-extrabold block">DB User ID: {currentManager?.id || '—'}</span>
           <span className="text-slate-500 block">Server Auth Verified</span>
         </div>
       </div>
@@ -45,7 +45,7 @@ export const CampaignManagerProfileView = ({ currentManager, activeAssignment })
           <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
             <div className="flex justify-between items-center">
               <span className="text-slate-500 font-bold">Full Name:</span>
-              <strong className="text-slate-900">{currentManager?.name || 'Sameer Mangan'}</strong>
+              <strong className="text-slate-900">{currentManager?.name || '—'}</strong>
             </div>
 
             <div className="flex justify-between items-center">
@@ -62,7 +62,7 @@ export const CampaignManagerProfileView = ({ currentManager, activeAssignment })
               <span className="text-slate-500 font-bold">Email Address:</span>
               <span className="text-slate-900 font-medium flex items-center space-x-1">
                 <Mail className="w-3.5 h-3.5 text-slate-400" />
-                <span>{currentManager?.email || 'mangancmanager@voterise.in'}</span>
+                <span>{currentManager?.email || '—'}</span>
               </span>
             </div>
 
@@ -70,7 +70,7 @@ export const CampaignManagerProfileView = ({ currentManager, activeAssignment })
               <span className="text-slate-500 font-bold">Phone Number:</span>
               <span className="text-slate-900 font-medium flex items-center space-x-1">
                 <Phone className="w-3.5 h-3.5 text-slate-400" />
-                <span>{currentManager?.phone || '+91 98765 43210'}</span>
+                <span>{currentManager?.phone || 'Not Provided'}</span>
               </span>
             </div>
           </div>
@@ -86,31 +86,31 @@ export const CampaignManagerProfileView = ({ currentManager, activeAssignment })
           <div className="p-4 bg-purple-50/50 rounded-xl border border-purple-200/80 space-y-3">
             <div className="flex justify-between items-center">
               <span className="text-slate-600 font-bold">Assigned Candidate:</span>
-              <strong className="text-slate-900">{activeAssignment?.candidateName || 'Z Basu'}</strong>
+              <strong className="text-slate-900">{activeAssignment?.candidateName || '—'}</strong>
             </div>
 
             <div className="flex justify-between items-center">
               <span className="text-slate-600 font-bold">Party Affiliation:</span>
-              <span className="px-2 py-0.5 bg-purple-100 text-purple-800 font-bold rounded">{activeAssignment?.candidateParty || 'Aam Aadmi Party'}</span>
+              <span className="px-2 py-0.5 bg-purple-100 text-purple-800 font-bold rounded">{activeAssignment?.candidateParty || 'Independent'}</span>
             </div>
 
             <div className="flex justify-between items-center">
               <span className="text-slate-600 font-bold">Election Type:</span>
-              <strong className="text-slate-900">{activeAssignment?.electionTypeName || 'Vidhan Sabha (Assembly MLA)'}</strong>
+              <strong className="text-slate-900">{activeAssignment?.electionTypeName || '—'}</strong>
             </div>
 
             <div className="flex justify-between items-center">
               <span className="text-slate-600 font-bold">Authorized Constituency:</span>
               <span className="text-slate-900 font-bold flex items-center space-x-1">
                 <MapPin className="w-3.5 h-3.5 text-purple-600" />
-                <span>{activeAssignment?.constituencyName || 'Lucknow Central (AC-101)'}</span>
+                <span>{activeAssignment?.constituencyName || 'Assigned Constituency'}</span>
               </span>
             </div>
 
             <div className="flex justify-between items-center">
               <span className="text-slate-600 font-bold">Operational Scope:</span>
               <span className="px-2 py-0.5 bg-blue-100 text-blue-800 font-bold uppercase rounded">
-                {activeAssignment?.operationalScopeLabel ? `${activeAssignment.operationalScopeLabel} (${activeAssignment.operationalScope})` : (activeAssignment?.operationalScope || 'assembly_segment')}
+                {activeAssignment?.operationalScopeLabel ? `${activeAssignment.operationalScopeLabel} (${activeAssignment.operationalScope})` : (activeAssignment?.operationalScope || 'Constituency Scope')}
               </span>
             </div>
           </div>

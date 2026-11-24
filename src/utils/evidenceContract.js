@@ -95,6 +95,16 @@ export function formatSubmissionRow(row) {
   const totalDoorsClaimed = Number(row.total_doors_claimed ?? row.totalDoorsClaimed ?? 0);
   const statusTransitionedTo = row.status_transitioned_to ?? row.statusTransitionedTo ?? 'Submitted for Review';
   const createdAt = row.created_at ?? row.createdAt ?? null;
+  const campaignId = row.campaign_id ?? row.campaignId ?? null;
+  const parentTaskId = row.parent_task_id ?? row.parentTaskId ?? null;
+  const attendanceId = row.attendance_id ?? row.attendanceId ?? null;
+  const fieldActivityId = row.field_activity_id ?? row.fieldActivityId ?? null;
+  const submissionVersion = Number(row.submission_version ?? row.submissionVersion ?? 1);
+  const reviewDecision = row.review_decision ?? row.reviewDecision ?? null;
+  const reviewedById = row.reviewed_by_id ?? row.reviewedById ?? null;
+  const reviewedByRole = row.reviewed_by_role ?? row.reviewedByRole ?? null;
+  const reviewComments = row.review_comments ?? row.reviewComments ?? null;
+  const reviewedAt = row.reviewed_at ?? row.reviewedAt ?? null;
 
   return {
     id: row.id ?? null,
@@ -106,6 +116,16 @@ export function formatSubmissionRow(row) {
     totalDoorsClaimed,
     statusTransitionedTo,
     createdAt,
+    campaignId,
+    parentTaskId,
+    attendanceId,
+    fieldActivityId,
+    submissionVersion,
+    reviewDecision,
+    reviewedById,
+    reviewedByRole,
+    reviewComments,
+    reviewedAt,
     task_source: taskSource,
     task_id: taskId,
     assignment_id: assignmentId,
@@ -113,6 +133,9 @@ export function formatSubmissionRow(row) {
     completion_notes: completionNotes,
     total_doors_claimed: totalDoorsClaimed,
     status_transitioned_to: statusTransitionedTo,
-    created_at: createdAt
+    created_at: createdAt,
+    submission_version: submissionVersion,
+    review_decision: reviewDecision,
+    review_comments: reviewComments
   };
 }

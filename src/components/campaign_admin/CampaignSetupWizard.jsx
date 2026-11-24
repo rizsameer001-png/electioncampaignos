@@ -24,6 +24,7 @@ import { CAMPAIGN_SETUP_WIZARD_STEPS } from '../../data/campaignAdminData.js';
 function buildFormState(campaign) {
   return {
     campaignName: campaign?.campaignName || campaign?.title || '',
+    slogan: campaign?.slogan || '',
     electionYear: campaign?.electionYear !== undefined && campaign?.electionYear !== null ? String(campaign.electionYear) : '',
     electionType: campaign?.electionType || '',
     candidateName: campaign?.candidate?.name || '',
@@ -45,10 +46,14 @@ export const CampaignSetupWizard = ({ campaign = {}, onUpdateCampaign, onNavigat
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
   const [validationError, setValidationError] = useState(null);
+  const [localObjectives, setLocalObjectives] = useState(() => Array.isArray(campaign?.objectives) ? campaign.objectives : []);
+  const [newObjTitle, setNewObjTitle] = useState('');
+  const [newObjTarget, setNewObjTarget] = useState('');
 
   // Reinitialize form state whenever the selected candidate or persisted campaign record changes
   useEffect(() => {
     setFormData(buildFormState(campaign));
+    setLocalObjectives(Array.isArray(campaign?.objectives) ? campaign.objectives : []);
     setSavedSuccess(false);
     setSaveError(null);
     setValidationError(null);
@@ -59,8 +64,10 @@ export const CampaignSetupWizard = ({ campaign = {}, onUpdateCampaign, onNavigat
     campaign?.id,
     campaign?.campaignName,
     campaign?.title,
+    campaign?.slogan,
     campaign?.electionYear,
-    campaign?.constituency?.targetVotes
+    campaign?.constituency?.targetVotes,
+    campaign?.objectives
   ]);
 
   // Map step icon strings to components
@@ -144,6 +151,7 @@ export const CampaignSetupWizard = ({ campaign = {}, onUpdateCampaign, onNavigat
       }
       const res = await onUpdateCampaign({
         campaignName: trimmedName,
+        slogan: String(formData.slogan || '').trim(),
         electionYear: parsedYear,
         targetVotes: parsedTargetVotes
       });
@@ -154,6 +162,7 @@ export const CampaignSetupWizard = ({ campaign = {}, onUpdateCampaign, onNavigat
         setFormData((prev) => ({
           ...prev,
           campaignName: res.campaign.campaignName ?? trimmedName,
+          slogan: res.campaign.slogan ?? String(formData.slogan || '').trim(),
           electionYear: res.campaign.electionYear !== undefined ? String(res.campaign.electionYear) : String(parsedYear),
           targetVotes: res.campaign.targetVotes !== undefined ? String(res.campaign.targetVotes) : String(parsedTargetVotes),
           registeredVoters: res.campaign.registeredVoters ?? prev.registeredVoters
@@ -164,6 +173,25 @@ export const CampaignSetupWizard = ({ campaign = {}, onUpdateCampaign, onNavigat
     } catch (err) {
       setSavedSuccess(false);
       setSaveError(err?.message || 'Failed to persist campaign setup changes to PostgreSQL.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSaveObjectives = async (nextObjectives) => {
+    if (!onUpdateCampaign || isSaving) return;
+    setIsSaving(true);
+    setSaveError(null);
+    try {
+      const res = await onUpdateCampaign({ objectives: nextObjectives });
+      if (!res || res.success !== true) {
+        throw new Error(res?.error || 'Failed to persist campaign objectives.');
+      }
+      setLocalObjectives(nextObjectives);
+      setSavedSuccess(true);
+      setTimeout(() => setSavedSuccess(false), 2500);
+    } catch (err) {
+      setSaveError(err?.message || 'Failed to save objectives.');
     } finally {
       setIsSaving(false);
     }
@@ -385,6 +413,17 @@ export const CampaignSetupWizard = ({ campaign = {}, onUpdateCampaign, onNavigat
                 min="0"
                 value={formData.targetVotes}
                 onChange={(e) => handleFieldChange('targetVotes', e.target.value)}
+                disabled={isSaving}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-slate-900 font-medium disabled:opacity-60"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-slate-700 font-bold mb-1">Campaign Slogan / Core Theme</label>
+              <input
+                type="text"
+                placeholder="Enter official campaign slogan stored in PostgreSQL"
+                value={formData.slogan}
+                onChange={(e) => handleFieldChange('slogan', e.target.value)}
                 disabled={isSaving}
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-slate-900 font-medium disabled:opacity-60"
               />
@@ -618,21 +657,72 @@ export const CampaignSetupWizard = ({ campaign = {}, onUpdateCampaign, onNavigat
         )}
 
         {activeStepId === 7 && (
-          <div className="space-y-3 text-xs">
-            <div className="font-bold text-slate-800">Strategic Targets:</div>
-            {objectives.length === 0 ? (
+          <div className="space-y-4 text-xs">
+            <div className="flex items-center justify-between">
+              <div className="font-bold text-slate-800">Strategic Targets & Objectives (PostgreSQL)</div>
+              <span className="text-[11px] font-bold text-slate-500">{localObjectives.length} Configured</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input
+                type="text"
+                placeholder="Objective title (e.g. Booth Coverage)"
+                value={newObjTitle}
+                onChange={(e) => setNewObjTitle(e.target.value)}
+                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-medium"
+              />
+              <input
+                type="text"
+                placeholder="Measurable target (e.g. 100% booths staffed)"
+                value={newObjTarget}
+                onChange={(e) => setNewObjTarget(e.target.value)}
+                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-medium"
+              />
+              <button
+                type="button"
+                disabled={!newObjTitle.trim() || isSaving}
+                onClick={() => {
+                  const next = [
+                    ...localObjectives,
+                    {
+                      id: `obj-${Date.now()}`,
+                      title: newObjTitle.trim(),
+                      target: newObjTarget.trim() || '100%',
+                      current: '0',
+                      progress: 0,
+                      status: 'Active'
+                    }
+                  ];
+                  setNewObjTitle('');
+                  setNewObjTarget('');
+                  handleSaveObjectives(next);
+                }}
+                className="px-3 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold rounded-xl cursor-pointer"
+              >
+                {isSaving ? 'Saving...' : '+ Add & Save Objective'}
+              </button>
+            </div>
+            {localObjectives.length === 0 ? (
               <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl text-slate-600">
-                No strategic objectives configured yet.
+                No strategic objectives configured yet. Add an objective above to persist to PostgreSQL.
               </div>
             ) : (
               <div className="space-y-2">
-                {objectives.map((obj) => (
+                {localObjectives.map((obj) => (
                   <div key={obj.id} className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
                     <div>
                       <span className="font-bold text-slate-900">{obj.title}</span>
-                      <span className="text-slate-500 ml-2">Target: {obj.target} (Current: {obj.current})</span>
+                      <span className="text-slate-500 ml-2">Target: {obj.target} (Current: {obj.current ?? 0})</span>
                     </div>
-                    <span className="font-black text-blue-600">{obj.progress ?? obj.currentNum ?? 0}%</span>
+                    <div className="flex items-center space-x-3">
+                      <span className="font-black text-blue-600">{obj.progress ?? obj.currentNum ?? 0}%</span>
+                      <button
+                        type="button"
+                        onClick={() => handleSaveObjectives(localObjectives.filter((o) => o.id !== obj.id))}
+                        className="text-rose-600 hover:text-rose-800 font-bold cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -705,17 +795,28 @@ export const CampaignSetupWizard = ({ campaign = {}, onUpdateCampaign, onNavigat
         {activeStepId === 10 && (
           <div className="space-y-4 text-xs">
             <div className="font-bold text-slate-800">Voter Communication & Broadcast Setup</div>
-            <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl text-slate-600 space-y-2">
-              <div className="font-bold text-slate-800">Communication Gateway Status: Not Configured</div>
+            <div className={`p-4 border rounded-xl space-y-2 ${campaign?.communicationConfig?.isConfigured ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-slate-50 border-slate-200 text-slate-600'}`}>
+              <div className="font-bold flex items-center justify-between">
+                <span>
+                  Communication Gateway Status: {campaign?.communicationConfig?.isConfigured ? 'Configured' : 'Not Configured'}
+                </span>
+                {campaign?.communicationConfig?.smsProvider && (
+                  <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-black text-slate-800">
+                    {campaign.communicationConfig.smsProvider} • {campaign.communicationConfig.whatsappMode || 'Manual Share'}
+                  </span>
+                )}
+              </div>
               <p>
-                No verified WhatsApp Business or DLT SMS gateway configuration is stored in PostgreSQL for this campaign yet.
+                {campaign?.communicationConfig?.isConfigured
+                  ? `Active SMS provider ${campaign.communicationConfig.smsProvider || 'Fast2SMS'}${campaign.communicationConfig.senderId ? ` (Sender: ${campaign.communicationConfig.senderId})` : ''} and WhatsApp mode (${campaign.communicationConfig.whatsappMode || 'Manual Share'}) are persisted in PostgreSQL.`
+                  : 'No verified WhatsApp Business or DLT SMS gateway configuration is stored in PostgreSQL for this campaign yet.'}
               </p>
               {onNavigateTab && (
                 <button
                   onClick={() => onNavigateTab('communication')}
                   className="px-3 py-1.5 bg-blue-600 text-white font-bold rounded-lg cursor-pointer inline-flex items-center space-x-1"
                 >
-                  <span>Open Communication Tab</span>
+                  <span>{campaign?.communicationConfig?.isConfigured ? 'Manage Communication Settings' : 'Open Communication Tab'}</span>
                   <ArrowRight className="w-3 h-3" />
                 </button>
               )}

@@ -17,8 +17,14 @@ import {
   AlertTriangle,
   Play,
   Pause,
-  HelpCircle
+  HelpCircle,
+  Settings,
+  Save
 } from 'lucide-react';
+import {
+  fetchCommunicationConfigApi,
+  saveCommunicationConfigApi
+} from '../../services/candidateDashboardService.js';
 
 function getAuthHeaders(includeJson = false) {
   const token =
@@ -40,13 +46,26 @@ function parseValidPositiveInt(val) {
   return Number.isSafeInteger(num) && num > 0 ? num : null;
 }
 
-export const CampaignAdminCommunicationView = ({ campaign }) => {
+export const CampaignAdminCommunicationView = ({ campaign, onConfigUpdated }) => {
   const [channel, setChannel] = useState('SMS'); // 'SMS' or 'WhatsApp'
   const [operatingMode, setOperatingMode] = useState('Pay-as-you-go'); // 'Free Testing', 'Pay-as-you-go', 'Manual Share'
   const [targetAudience, setTargetAudience] = useState('all_volunteers');
   const [messageText, setMessageText] = useState('');
   const [templateId, setTemplateId] = useState('');
   const [apiKey, setApiKey] = useState('');
+
+  // Persisted Communication Gateway Configuration (Step 10)
+  const [commConfig, setCommConfig] = useState({
+    smsProvider: 'Fast2SMS',
+    senderId: '',
+    dltEntityId: '',
+    whatsappMode: 'Manual Share',
+    whatsappBusinessNumber: '',
+    defaultOperatingMode: 'Pay-as-you-go',
+    dailySmsLimit: 5000,
+    isConfigured: false
+  });
+  const [savingConfig, setSavingConfig] = useState(false);
 
   // Audience preview state
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -126,10 +145,56 @@ export const CampaignAdminCommunicationView = ({ campaign }) => {
     }
   };
 
+  const loadConfig = async () => {
+    if (!candidateId) return;
+    try {
+      const cfg = await fetchCommunicationConfigApi(candidateId, campaignId);
+      if (cfg) {
+        setCommConfig({
+          smsProvider: cfg.smsProvider || 'Fast2SMS',
+          senderId: cfg.senderId || '',
+          dltEntityId: cfg.dltEntityId || '',
+          whatsappMode: cfg.whatsappMode || 'Manual Share',
+          whatsappBusinessNumber: cfg.whatsappBusinessNumber || '',
+          defaultOperatingMode: cfg.defaultOperatingMode || 'Pay-as-you-go',
+          dailySmsLimit: Number(cfg.dailySmsLimit) || 5000,
+          isConfigured: Boolean(cfg.isConfigured)
+        });
+        if (cfg.defaultOperatingMode && channel === 'SMS') {
+          setOperatingMode(cfg.defaultOperatingMode);
+        }
+      }
+    } catch (_) {}
+  };
+
+  const handleSaveConfig = async (e) => {
+    e.preventDefault();
+    if (!candidateId || savingConfig) return;
+    setSavingConfig(true);
+    try {
+      const saved = await saveCommunicationConfigApi({
+        candidateId,
+        campaignId,
+        ...commConfig,
+        isConfigured: true
+      });
+      setCommConfig((prev) => ({ ...prev, ...(saved || {}), isConfigured: true }));
+      showToast('Communication gateway configuration saved to PostgreSQL.');
+      if (typeof onConfigUpdated === 'function') {
+        onConfigUpdated();
+      }
+    } catch (err) {
+      showToast(err.message || 'Failed to save communication configuration', 'error');
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
   useEffect(() => {
     if (!candidateId) return;
     fetchAudience();
     loadDispatches();
+    loadConfig();
   }, [targetAudience, candidateId, campaignId]);
 
   // Handle Dispatch Submission
@@ -309,6 +374,74 @@ export const CampaignAdminCommunicationView = ({ campaign }) => {
             <span>TRAI/DLT Compliant • Secure Server Key Storage</span>
           </div>
         </div>
+
+        {/* Gateway Configuration (PostgreSQL Persisted) */}
+        <form onSubmit={handleSaveConfig} className="bg-slate-50/70 border border-slate-200 rounded-xl p-4 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center space-x-2 font-black text-slate-800">
+              <Settings className="w-4 h-4 text-blue-600" />
+              <span>Campaign Gateway & DLT / WhatsApp Configuration</span>
+            </div>
+            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${commConfig.isConfigured ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+              {commConfig.isConfigured ? 'Configured in PostgreSQL' : 'Not Configured'}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">SMS Provider</label>
+              <select
+                value={commConfig.smsProvider}
+                onChange={(e) => setCommConfig({ ...commConfig, smsProvider: e.target.value })}
+                className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 font-medium"
+              >
+                <option value="Fast2SMS">Fast2SMS</option>
+                <option value="MSG91">MSG91</option>
+                <option value="Twilio">Twilio</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">DLT Sender ID</label>
+              <input
+                type="text"
+                placeholder="e.g. VTRISE"
+                value={commConfig.senderId}
+                onChange={(e) => setCommConfig({ ...commConfig, senderId: e.target.value })}
+                className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 font-medium"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">DLT Entity ID</label>
+              <input
+                type="text"
+                placeholder="TRAI DLT Principal ID"
+                value={commConfig.dltEntityId}
+                onChange={(e) => setCommConfig({ ...commConfig, dltEntityId: e.target.value })}
+                className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 font-medium"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">WhatsApp Mode</label>
+              <select
+                value={commConfig.whatsappMode}
+                onChange={(e) => setCommConfig({ ...commConfig, whatsappMode: e.target.value })}
+                className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 font-medium"
+              >
+                <option value="Manual Share">Sequential Manual Share</option>
+                <option value="Business API">WhatsApp Business API</option>
+              </select>
+            </div>
+            <div className="flex items-end">
+              <button
+                type="submit"
+                disabled={savingConfig}
+                className="w-full px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg flex items-center justify-center space-x-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{savingConfig ? 'Saving...' : 'Save Config'}</span>
+              </button>
+            </div>
+          </div>
+        </form>
 
         {/* Quick Dispatch Composer Form */}
         <form onSubmit={handleDispatch} className="pt-2 border-t border-slate-100 space-y-4 text-xs">

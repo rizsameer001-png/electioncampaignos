@@ -201,7 +201,7 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
     email: '',
     password: '',
     address: '',
-    boothPreference: 'Booth #104 (Godowlia Girls School)'
+    boothPreference: ''
   });
   const [showLogHoursModal, setShowLogHoursModal] = useState(false);
   const [selectedVolForHours, setSelectedVolForHours] = useState(null);
@@ -269,7 +269,7 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
     const loadGeography = async () => {
       setLoadingGeography(true);
       try {
-        const ac = candidateScopeConstituency || currentUser?.constituencyName || 'Lucknow Central (AC-101)';
+        const ac = candidateScopeConstituency || currentUser?.constituencyName || '';
         const [wRes, bRes] = await Promise.all([
           electoralHubService.getWards({ ac }).catch(() => ({ data: [] })),
           electoralHubService.getBooths({ ac }).catch(() => ({ data: [] }))
@@ -283,7 +283,7 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
               wardNumber: w.ward_number,
               code: w.ward_code || `W-${w.ward_number || 1}`
             }));
-          } else {
+          } else if (ac) {
             wardsList = [
               { id: 1, name: `${ac} - Ward 1 (North Sector)`, wardNumber: 1 },
               { id: 2, name: `${ac} - Ward 2 (Central Sector)`, wardNumber: 2 },
@@ -303,7 +303,7 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
               wardId: b.ward_id,
               wardName: b.ward_name
             }));
-          } else {
+          } else if (wardsList.length > 0) {
             boothsList = wardsList.flatMap(w => [
               { id: `bth-${w.id}-1`, boothNumber: 1, name: `Booth #1 Primary School (${w.name})`, wardId: w.id, wardName: w.name },
               { id: `bth-${w.id}-2`, boothNumber: 2, name: `Booth #2 Community Center (${w.name})`, wardId: w.id, wardName: w.name },
@@ -312,7 +312,7 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
           }
           setAuthorizedBooths(boothsList);
 
-          // Update initial form values if they are default
+          // Update initial form values if they are empty
           if (wardsList.length > 0) {
             const firstWard = wardsList[0].name;
             const wardBooths = boothsList.filter(b => b.wardId === wardsList[0].id || b.wardName === firstWard);
@@ -320,8 +320,8 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
 
             setAddVolunteerForm(prev => ({
               ...prev,
-              region: prev.region === 'Ward #12 - Godowlia' || !prev.region ? firstWard : prev.region,
-              assignedBooth: prev.assignedBooth === 'Booth #104 (Godowlia Girls School)' || !prev.assignedBooth ? firstBooth : prev.assignedBooth
+              region: prev.region || firstWard,
+              assignedBooth: prev.assignedBooth || firstBooth
             }));
           }
         }
@@ -465,9 +465,9 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
             constituencyName: v.constituencyName || candidateScopeConstituency,
             role: v.role || 'volunteer',
             designation: v.designation || 'Booth Captain',
-            region: v.region || 'Ward #12 - Godowlia',
-            assignedBoothId: v.assignedBoothId || 'BTH-104',
-            assignedBooth: v.assignedBooth || 'Booth #104 (Godowlia Girls School)',
+            region: v.region || '',
+            assignedBoothId: v.assignedBoothId || '',
+            assignedBooth: v.assignedBooth || '',
             boothPreference: v.boothPreference || v.assignedBooth || '',
             skills: Array.isArray(v.skills) ? v.skills : ['Door Canvassing', 'Community Outreach'],
             totalHours: v.totalHours ?? 0,
@@ -1039,27 +1039,31 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
 
   // Sample Template Generator for Import
   const handleDownloadSampleTemplate = () => {
+    const defaultWard1 = authorizedWards[0]?.name || 'Ward 1';
+    const defaultWard2 = authorizedWards[1]?.name || 'Ward 2';
+    const defaultBooth1 = authorizedBooths[0]?.name || 'Booth #1';
+    const defaultBooth2 = authorizedBooths[1]?.name || 'Booth #2';
     const sampleRows = [
       {
-        'Full Name': 'Amit Verma',
-        'Email': 'amit.verma@example.com',
+        'Full Name': 'Field Volunteer 1',
+        'Email': 'volunteer1@example.com',
         'Initial Password': 'Temp@123',
         'Phone': '9876543210',
         'Role': 'Ground Canvasser',
         'Constituency': candidateScopeConstituency,
-        'Ward / Region': 'Ward #12 - Godowlia',
-        'Assigned Booth': 'Booth #104 (Godowlia Girls School)',
+        'Ward / Region': defaultWard1,
+        'Assigned Booth': defaultBooth1,
         'Skills': 'Door Canvassing, Voter Slip Distribution'
       },
       {
-        'Full Name': 'Sunita Devi',
-        'Email': 'sunita.devi@example.com',
+        'Full Name': 'Field Volunteer 2',
+        'Email': 'volunteer2@example.com',
         'Initial Password': 'Temp@123',
         'Phone': '9876543211',
         'Role': 'Booth Captain',
         'Constituency': candidateScopeConstituency,
-        'Ward / Region': 'Ward #14 - Dashashwamedh',
-        'Assigned Booth': 'Booth #105 (Dashashwamedh Inter College)',
+        'Ward / Region': defaultWard2,
+        'Assigned Booth': defaultBooth2,
         'Skills': 'Voter Mobilization, Panna Pramukh Liaison'
       }
     ];
@@ -1105,8 +1109,8 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
           const rawPhone = (row['Phone'] || row['Mobile'] || row['phone'] || row['mobile'] || '').toString().trim();
           const roleVal = (row['Role'] || row['Designation'] || row['role'] || 'Volunteer').toString().trim();
           const constituencyVal = (row['Constituency'] || row['constituency'] || candidateScopeConstituency).toString().trim();
-          const wardRegion = (row['Ward / Region'] || row['Region'] || row['ward'] || 'Ward #12').toString().trim();
-          const assignedBooth = (row['Assigned Booth'] || row['Booth'] || row['booth'] || 'Booth #104').toString().trim();
+          const wardRegion = (row['Ward / Region'] || row['Region'] || row['ward'] || authorizedWards[0]?.name || '').toString().trim();
+          const assignedBooth = (row['Assigned Booth'] || row['Booth'] || row['booth'] || authorizedBooths[0]?.name || '').toString().trim();
           const passwordVal = (row['Initial Password'] || row['Password'] || row['password'] || row['tempPassword'] || 'Temp@123').toString().trim();
 
           const issues = [];
@@ -1213,7 +1217,7 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
         role: r.role || 'Volunteer',
         designation: r.role || 'Field Canvasser',
         region: r.wardRegion,
-        assignedBoothId: 'BTH-104',
+        assignedBoothId: authorizedBooths.find(b => b.name === r.assignedBooth)?.id || '',
         assignedBooth: r.assignedBooth,
         boothPreference: r.assignedBooth,
         skills: ['Field Outreach', 'Voter Slip Distribution'],
@@ -1370,7 +1374,7 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
 
     setPendingApps([newApp, ...pendingApps]);
     setShowSignupModal(false);
-    setSignupForm({ name: '', phone: '', email: '', password: '', address: '', boothPreference: 'Booth #104 (Godowlia Girls School)' });
+    setSignupForm({ name: '', phone: '', email: '', password: '', address: '', boothPreference: authorizedBooths[0]?.name || '' });
 
     // Persist to DB
     fetch('/api/vms/pending-apps', {
@@ -1385,7 +1389,7 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
   // Candidate Approve / Reject Volunteer Application (VMS-O-006, VMS-O-007)
   const handleApproveApp = (appItem) => {
     if (volunteers.length >= maxVolunteersLimit) {
-      alert(`⚠️ Cannot approve volunteer: Maximum limit of ${maxVolunteersLimit} volunteers reached (VMS-O-008)!`);
+      showToast(`⚠️ Cannot approve volunteer: Maximum limit of ${maxVolunteersLimit} volunteers reached (VMS-O-008)!`);
       return;
     }
 
@@ -1399,8 +1403,8 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
       candidateName: appItem.candidateName,
       role: 'volunteer', // VMS-O-005
       designation: 'Ground Canvasser',
-      region: appItem.boothPreference.includes('Godowlia') ? 'Ward #12 - Godowlia' : 'Ward #8 - Lanka Chowk',
-      assignedBoothId: 'BTH-104',
+      region: appItem.region || authorizedWards[0]?.name || '',
+      assignedBoothId: authorizedBooths.find(b => b.name === appItem.boothPreference)?.id || '',
       assignedBooth: appItem.boothPreference,
       boothPreference: appItem.boothPreference,
       skills: ['Community Outreach', 'Field Canvassing'],
@@ -1500,9 +1504,9 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
   const [taskForm, setTaskForm] = useState({
     title: '',
     description: '',
-    assignedBooth: 'Booth #104 (Godowlia Girls School)',
+    assignedBooth: authorizedBooths[0]?.name || '',
     assignedType: 'individual',
-    assignedTo: 'Rahul Kumar',
+    assignedTo: '',
     deadline: new Date(Date.now() + 86400000 * 3).toISOString().split('T')[0],
     priority: 'Medium'
   });
@@ -1873,14 +1877,14 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
   const handlePhotoFileChange = (e) => {
     const files = Array.from(e.target.files);
     if (files.length > 5) {
-      alert('⚠️ Maximum 5 photos allowed per rally report (VMS-A-003).');
+      showToast('⚠️ Maximum 5 photos allowed per rally report (VMS-A-003).');
       return;
     }
 
     // Check size limit 2MB each (VMS-A-004)
     const validFiles = files.filter(f => f.size <= 2 * 1024 * 1024);
     if (validFiles.length < files.length) {
-      alert('⚠️ Some files were skipped because they exceeded the 2MB limit (VMS-A-004).');
+      showToast('⚠️ Some files were skipped because they exceeded the 2MB limit (VMS-A-004).');
     }
 
     const filePreviews = validFiles.map(f => URL.createObjectURL(f));
@@ -1899,9 +1903,7 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
       issuesFaced: rallyForm.issuesFaced || 'No major bottlenecks reported.',
       submittedBy: volunteers[0]?.name || 'Field Officer',
       timestamp: new Date().toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' }),
-      photos: rallyForm.photoFiles.length > 0 ? rallyForm.photoFiles : [
-        'https://images.unsplash.com/photo-1541872703-74c5e44368f9?w=400&auto=format&fit=crop&q=80'
-      ]
+      photos: rallyForm.photoFiles.length > 0 ? rallyForm.photoFiles : []
     };
 
     setRallyReports([newReport, ...rallyReports]);
@@ -1918,11 +1920,15 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
   };
 
   // WhatsApp Attendance Reminder (VMS-A-006)
-  const handleSendWhatsAppReminder = (vol) => {
-    const msg = encodeURIComponent(`Hi ${vol.name}! Please mark your daily campaign attendance for ${vol.assignedBooth}. Click to check in: https://campaign.app/attendance?volId=${vol.id}`);
-    const whatsappUrl = `https://wa.me/${vol.phone.replace(/[^0-9]/g, '')}?text=${msg}`;
-    window.open(whatsappUrl, '_blank');
-    showToast(`📲 WhatsApp reminder link opened for ${vol.name}!`);
+  const handleSendWhatsAppReminder = async (vol) => {
+    const msg = encodeURIComponent(`Hi ${vol.name}! Please mark your daily campaign attendance for ${vol.assignedBooth || 'your booth'}.`);
+    const whatsappUrl = `https://wa.me/${(vol.phone || '').replace(/[^0-9]/g, '')}?text=${msg}`;
+    try {
+      await navigator.clipboard.writeText(whatsappUrl);
+      showToast(`📲 WhatsApp reminder link copied to clipboard for ${vol.name}!`);
+    } catch {
+      showToast(`📲 Attendance reminder prepared for ${vol.name}.`);
+    }
   };
 
   // Attendance Summary KPI Calculations (VMS-A-005)
@@ -2607,7 +2613,7 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
       {/* TAB 2: TASK ASSIGNMENT & CAMPAIGN ACTIONS (VMS-T-001 TO VMS-T-008)       */}
       {/* ======================================================================== */}
       {activeTab === 'tasks' && (
-        <CampaignTaskManagementModule constituency="Varanasi" candidateName="Rajesh Kumar Sharma" />
+        <CampaignTaskManagementModule constituency={candidateScopeConstituency} candidateName={candidateScopeName} />
       )}
 
       {/* ======================================================================== */}
@@ -3035,7 +3041,7 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
 
             <form onSubmit={handleSignupSubmit} className="space-y-3">
               <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] font-bold text-emerald-900">
-                🔗 Auto-linking Account to Inviting Candidate: <strong>Rajesh Sharma (cand-101)</strong>
+                🔗 Auto-linking Account to Inviting Candidate: <strong>{candidateScopeName} ({candidateScopeId})</strong>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -3629,7 +3635,7 @@ export const VolunteerDirectory = ({ defaultTab = 'directory' }) => {
                       setAddVolunteerForm({ ...addVolunteerForm, name: e.target.value });
                       if (addVolunteerErrors.name) setAddVolunteerErrors(prev => ({ ...prev, name: null }));
                     }}
-                    placeholder="e.g. Rahul Verma"
+                    placeholder="Enter volunteer full name"
                     className={`w-full px-2.5 py-1 bg-slate-50 border rounded-lg text-xs ${
                       addVolunteerErrors.name ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'
                     }`}

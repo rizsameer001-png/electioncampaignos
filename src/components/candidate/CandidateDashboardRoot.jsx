@@ -1,16 +1,10 @@
 import { campaignFinanceService } from '../../services/campaignFinanceService.js';
 import React, { useState, useEffect } from 'react';
 import {
-  CANDIDATE_PRESETS,
-  TODAY_CAMPAIGN_ACTIVITIES,
-  UPCOMING_CAMPAIGN_PROGRAMS,
-  COMPLETED_ACTIVITIES_LOG,
-  SURVEY_INTELLIGENCE,
-  STRATEGY_INSIGHTS,
-  CAMPAIGN_BUDGET_PROGRESS
+  SURVEY_INTELLIGENCE
 } from '../../data/candidateDashboardData.js';
 import electoralHubService from '../../services/electoralHubService.js';
-import { getConstituenciesApi } from '../../services/api.js';
+import { getConstituenciesApi, getConstituencyByIdApi } from '../../services/api.js';
 
 import {
   getStoredCandidates,
@@ -43,7 +37,8 @@ import {
   getCandidateAlerts,
   markAlertAsRead,
   applyAIRecommendedAction,
-  fetchCandidateCandidaciesApi
+  fetchCandidateCandidaciesApi,
+  resolveMandateChangeRequestApi
 } from '../../services/candidateDashboardService.js';
 
 import { SuperAdminCandidacyScopeModal } from './SuperAdminCandidacyScopeModal.jsx';
@@ -183,8 +178,8 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
         panchayatWard: activeCandScope.panchayat_ward || '',
         party: activeCandScope.party_name,
         partyShort: activeCandScope.party_code || activeCandScope.party_name,
-        state: activeCandScope.state_name || activeCandScope.state || 'Uttar Pradesh',
-        stateName: activeCandScope.state_name || activeCandScope.state || 'Uttar Pradesh',
+        state: activeCandScope.state_name || activeCandScope.state || '',
+        stateName: activeCandScope.state_name || activeCandScope.state || '',
         symbol: activeCandScope.symbol_name,
         symbolName: activeCandScope.symbol_name,
         symbolUrl: activeCandScope.party_symbol || activeCandScope.symbol_url,
@@ -411,44 +406,33 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
 
       // 3. Fetch 20-field PostgreSQL constituency intelligence & real electoral hierarchy
       try {
-        const targetQ = activeCand?.assemblyConstituency || activeCand?.constituencyName || activeCandScope?.ac_name || 'Lucknow Central';
-        const constRes = await getConstituenciesApi({ q: targetQ }).catch(() => null);
+        const targetQ = activeCand?.assemblyConstituency || activeCand?.constituencyName || activeCandScope?.ac_name || '';
+        const constRes = targetQ ? await getConstituenciesApi({ q: targetQ }).catch(() => null) : null;
         if (constRes && constRes.success && Array.isArray(constRes.data) && constRes.data.length > 0) {
           const matched = constRes.data.find(c =>
-            c.name.toLowerCase().includes('lucknow') ||
-            c.constituencyMLA?.toLowerCase().includes('lucknow') ||
-            (targetQ && (c.name.toLowerCase().includes(targetQ.toLowerCase()) || targetQ.toLowerCase().includes(c.name.toLowerCase())))
+            targetQ && (c.name?.toLowerCase() === targetQ.toLowerCase() || c.name?.toLowerCase().includes(targetQ.toLowerCase()) || targetQ.toLowerCase().includes(c.name?.toLowerCase()))
           ) || constRes.data[0];
 
           if (matched) {
-            // Fetch detailed single-constituency record with PostgreSQL electoral hierarchy (wards & booths)
             const detailRes = await getConstituencyByIdApi(matched.id).catch(() => null);
             const hierarchy = detailRes?.electoralHierarchy || null;
 
-            const voterNum = matched.voterCount || 392000;
-            const popNum = matched.population || 485000;
-            const boothsNum = hierarchy?.boothsCount || matched.totalBooths || 342;
-            const mappedBooths = hierarchy?.mappedBoothsCount || 16;
-            const wardsList = hierarchy?.wards || [];
+            const voterNum = Number(matched.voterCount) || 0;
+            const popNum = Number(matched.population) || (voterNum ? Math.round(voterNum * 1.25) : 0);
+            const boothsNum = Number(hierarchy?.boothsCount || matched.totalBooths) || 0;
+            const mappedBooths = Number(hierarchy?.mappedBoothsCount) || 0;
+            const wardsList = Array.isArray(hierarchy?.wards) ? hierarchy.wards : [];
 
-            const dynamicZones = wardsList.length > 0
-              ? wardsList.map((w, idx) => ({
-                  id: `zone-${w.id}`,
-                  name: w.name,
-                  wardsCount: 1,
-                  boothsCount: Math.round(boothsNum / wardsList.length),
-                  coveredBooths: Math.round(mappedBooths / wardsList.length) || 2,
-                  voterCount: w.voters || Math.round(voterNum / wardsList.length),
-                  leadManager: `Zone #${idx + 1} Command Lead`,
-                  coveragePercent: 88 + (idx % 8)
-                }))
-              : [
-                  { id: 'zone-lko-1', name: 'Hazratganj & Capital Core', wardsCount: 2, boothsCount: 68, coveredBooths: 65, voterCount: 90800, leadManager: 'Zone #1 Command Lead', coveragePercent: 95 },
-                  { id: 'zone-lko-2', name: 'Aminabad Trade Hub', wardsCount: 2, boothsCount: 72, coveredBooths: 68, voterCount: 87900, leadManager: 'Zone #2 Command Lead', coveragePercent: 94 },
-                  { id: 'zone-lko-3', name: 'Chowk Heritage Basin', wardsCount: 2, boothsCount: 65, coveredBooths: 58, voterCount: 85400, leadManager: 'Zone #3 Command Lead', coveragePercent: 89 },
-                  { id: 'zone-lko-4', name: 'Kaiserbagh Institutional Belt', wardsCount: 1, boothsCount: 62, coveredBooths: 54, voterCount: 78700, leadManager: 'Zone #4 Command Lead', coveragePercent: 87 },
-                  { id: 'zone-lko-5', name: 'Nishatganj South Extension', wardsCount: 1, boothsCount: 75, coveredBooths: 66, voterCount: 49200, leadManager: 'Zone #5 Command Lead', coveragePercent: 88 }
-                ];
+            const dynamicZones = wardsList.map((w, idx) => ({
+              id: `zone-${w.id}`,
+              name: w.name,
+              wardsCount: 1,
+              boothsCount: w.boothsCount || (wardsList.length > 0 ? Math.round(boothsNum / wardsList.length) : 0),
+              coveredBooths: w.coveredBooths || (wardsList.length > 0 ? Math.round(mappedBooths / wardsList.length) : 0),
+              voterCount: w.voters || (wardsList.length > 0 ? Math.round(voterNum / wardsList.length) : 0),
+              leadManager: `Ward #${idx + 1} Scope`,
+              coveragePercent: boothsNum > 0 ? Math.min(100, Math.round((mappedBooths / boothsNum) * 100)) : 0
+            }));
 
             setConstituency(prev => ({
               ...prev,
@@ -457,17 +441,17 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
               state: matched.state || prev?.state,
               demographics: {
                 ...prev?.demographics,
-                totalPopulation: popNum,
-                registeredVoters: voterNum,
-                maleVoters: Math.round(voterNum * 0.52),
-                femaleVoters: Math.round(voterNum * 0.48),
-                genderRatio: matched.genderRatio || 924,
-                literacyRate: matched.literacyRate || 82.5,
-                urbanPercent: matched.urbanPct !== undefined ? matched.urbanPct : 92,
-                ruralPercent: matched.ruralPct !== undefined ? matched.ruralPct : 8,
-                youthPercent: matched.youthPct || 38,
-                agriculturePercent: matched.agriculturePct || 5,
-                workingClassPercent: matched.workingClassPct || 48,
+                totalPopulation: popNum || prev?.demographics?.totalPopulation || 0,
+                registeredVoters: voterNum || prev?.demographics?.registeredVoters || 0,
+                maleVoters: voterNum ? Math.round(voterNum * 0.52) : (prev?.demographics?.maleVoters || 0),
+                femaleVoters: voterNum ? Math.round(voterNum * 0.48) : (prev?.demographics?.femaleVoters || 0),
+                genderRatio: matched.genderRatio || prev?.demographics?.genderRatio || 0,
+                literacyRate: matched.literacyRate || prev?.demographics?.literacyRate || 0,
+                urbanPercent: matched.urbanPct !== undefined ? matched.urbanPct : (prev?.demographics?.urbanPercent || 0),
+                ruralPercent: matched.ruralPct !== undefined ? matched.ruralPct : (prev?.demographics?.ruralPercent || 0),
+                youthPercent: matched.youthPct || 0,
+                agriculturePercent: matched.agriculturePct || 0,
+                workingClassPercent: matched.workingClassPct || 0,
                 ageGroups: matched.demographicsData?.agePyramid?.map(a => ({
                   label: a.ageGroup,
                   count: a.count || Math.round(voterNum * (a.percentage / 100)),
@@ -481,9 +465,9 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
               },
               electoralStructure: {
                 ...prev?.electoralStructure,
-                totalBooths: boothsNum,
+                totalBooths: boothsNum || prev?.electoralStructure?.totalBooths || 0,
                 totalZones: dynamicZones.length,
-                totalWards: wardsList.length || 8,
+                totalWards: wardsList.length,
                 coveredBooths: mappedBooths,
                 uncoveredBooths: Math.max(0, boothsNum - mappedBooths),
                 zones: dynamicZones
@@ -491,14 +475,14 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
               historicalResults: (matched.electionHistory && matched.electionHistory.length > 0)
                 ? matched.electionHistory.map(h => ({
                     year: h.year,
-                    winner: `${h.winner} (${h.party})`,
-                    winnerVotes: h.votes || 104488,
-                    winnerVoteShare: 52.4,
-                    runnerUp: `${h.runnerUp || 'Opponent'} (${h.runnerUpParty || 'BJP'})`,
-                    runnerUpVotes: h.runnerUpVotes || 93553,
-                    runnerUpVoteShare: 47.0,
-                    margin: h.margin || 10935,
-                    turnout: h.turnoutPct || 58.4
+                    winner: `${h.winner} (${h.party || '—'})`,
+                    winnerVotes: Number(h.votes) || 0,
+                    winnerVoteShare: h.voteShare ?? 0,
+                    runnerUp: h.runnerUp ? `${h.runnerUp}${h.runnerUpParty ? ` (${h.runnerUpParty})` : ''}` : '—',
+                    runnerUpVotes: Number(h.runnerUpVotes) || 0,
+                    runnerUpVoteShare: h.runnerUpVoteShare ?? 0,
+                    margin: Number(h.margin) || 0,
+                    turnout: h.turnoutPct ?? 0
                   }))
                 : prev?.historicalResults || [],
               topIssues: matched.topKeyLocalIssues || prev?.topIssues || []
@@ -617,6 +601,11 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
 
   const handleDeleteCMTask = async (taskId) => {
     await deleteCandidateCMTask(taskId, candidate.id);
+    await refreshAllData(candidate.id);
+  };
+
+  const handleResolveChangeRequest = async (taskId, reqId, decision, responseNote) => {
+    await resolveMandateChangeRequestApi(taskId, reqId, decision, responseNote);
     await refreshAllData(candidate.id);
   };
 
@@ -788,7 +777,7 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
 
       {/* User-scoped active election countdown */}
       <UserElectionCountdown
-        campaignId={candidate?.campaignId || activeCandidacyId || null}
+        campaignId={candidate?.campaignId || null}
         candidateId={candidate?.id || authorizedCandidateId || null}
       />
 
@@ -816,8 +805,8 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
           managers={managers}
           personalTasks={personalTasks}
           cmTasks={cmTasks}
-          todayActivities={TODAY_CAMPAIGN_ACTIVITIES}
-          upcomingPrograms={UPCOMING_CAMPAIGN_PROGRAMS}
+          todayActivities={todayActivities}
+          upcomingPrograms={[]}
           surveyData={surveyData}
           publicIssues={publicIssues}
           budgetData={budgetData}
@@ -910,6 +899,7 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
           onReviewCMTask={handleReviewCMTask}
           onUpdateCMTask={handleUpdateCMTask}
           onDeleteCMTask={handleDeleteCMTask}
+          onResolveChangeRequest={handleResolveChangeRequest}
         />
       )}
 
@@ -939,6 +929,9 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
         <CandidateCampaignReviewTab
           candidate={candidate}
           strategyData={strategyData}
+          cmTasks={cmTasks}
+          onReviewCMTask={handleReviewCMTask}
+          onResolveChangeRequest={handleResolveChangeRequest}
           onApplyRecommendation={handleApplyRecommendation}
           onNavigateTab={setActiveTab}
         />

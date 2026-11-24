@@ -85,6 +85,23 @@ export const COMMUNICATIONS_SCHEMA_DDL = `
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
   );
 
+  CREATE TABLE IF NOT EXISTS campaign_communication_configs (
+    id VARCHAR(120) PRIMARY KEY,
+    candidate_id VARCHAR(120) UNIQUE NOT NULL,
+    campaign_id INTEGER,
+    provider_name VARCHAR(100) DEFAULT 'MSG91',
+    route VARCHAR(64) DEFAULT 'transactional',
+    sender_id VARCHAR(64),
+    dlt_entity_id VARCHAR(120),
+    auth_key TEXT,
+    whatsapp_mode VARCHAR(64) DEFAULT 'disabled',
+    is_active BOOLEAN NOT NULL DEFAULT false,
+    verified_at TIMESTAMPTZ,
+    updated_by VARCHAR(120),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+
   CREATE INDEX IF NOT EXISTS idx_comm_disp_candidate ON communication_dispatches (candidate_id);
   CREATE INDEX IF NOT EXISTS idx_comm_recip_dispatch ON communication_dispatch_recipients (dispatch_id);
   CREATE INDEX IF NOT EXISTS idx_comm_supp_phone ON communication_suppression_list (destination_phone);
@@ -738,17 +755,32 @@ export function registerCampaignCommunicationsRoutes(app, dbBridge) {
       if (channel === 'SMS') {
         const phoneNumbers = eligibleRecipients.map((r) => r.phone);
         let keyToUse = apiKey;
+        let resolvedRoute = route;
+        let resolvedSenderId = senderId;
         if (!keyToUse) {
-          const cfgRes = await pool.query(`SELECT auth_key, sender_id, route FROM sms_gateway_configs WHERE is_active = true LIMIT 1;`);
-          keyToUse = cfgRes.rows?.[0]?.auth_key || process.env.FAST2SMS_API_KEY || 'test_api_key_sandbox';
+          const campCfgRes = await pool.query(
+            `SELECT auth_key, sender_id, route, is_active FROM campaign_communication_configs WHERE candidate_id = ANY($1::text[]) AND is_active = true LIMIT 1;`,
+            [scope.ownershipIds]
+          ).catch(() => ({ rows: [] }));
+          if (campCfgRes.rows?.[0]) {
+            keyToUse = campCfgRes.rows[0].auth_key || null;
+            if (!resolvedSenderId && campCfgRes.rows[0].sender_id) resolvedSenderId = campCfgRes.rows[0].sender_id;
+            if (!resolvedRoute && campCfgRes.rows[0].route) resolvedRoute = campCfgRes.rows[0].route;
+          }
+          if (!keyToUse) {
+            const cfgRes = await pool.query(`SELECT auth_key, sender_id, route FROM sms_gateway_configs WHERE is_active = true LIMIT 1;`);
+            keyToUse = cfgRes.rows?.[0]?.auth_key || process.env.FAST2SMS_API_KEY || 'test_api_key_sandbox';
+            if (!resolvedSenderId && cfgRes.rows?.[0]?.sender_id) resolvedSenderId = cfgRes.rows[0].sender_id;
+            if (!resolvedRoute && cfgRes.rows?.[0]?.route) resolvedRoute = cfgRes.rows[0].route;
+          }
         }
         try {
           smsResult = await sendFast2Sms({
             apiKey: keyToUse,
             numbers: phoneNumbers,
             message: messageContent.trim(),
-            route: route || 'v3',
-            senderId: senderId || 'TXTIND'
+            route: resolvedRoute || 'v3',
+            senderId: resolvedSenderId || 'TXTIND'
           });
         } catch (err) {
           smsError = err;
@@ -1068,6 +1100,183 @@ export function registerCampaignCommunicationsRoutes(app, dbBridge) {
       res.json({ success: true, status: 'received' });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // 6. GET /api/communication/config — Candidate/Campaign-scoped communication configuration (masks authKey)
+  app.get('/api/communication/config', requireAuth, async (req, res) => {
+    const pool = getPool();
+    if (!pool) {
+      return res.status(500).json({ success: false, error: 'PostgreSQL database pool unavailable.' });
+    }
+    try {
+      const scope = await resolveCommunicationScope(req, res, pool, { requireCandidateId: false, requireCampaignId: false });
+      if (!scope) return;
+
+      const cfgRes = await pool.query(
+        `SELECT id, candidate_id, campaign_id, provider_name, route, sender_id, dlt_entity_id,
+                whatsapp_mode, is_active, verified_at, updated_by, created_at, updated_at,
+                (auth_key IS NOT NULL AND TRIM(auth_key) <> '') AS has_auth_key,
+                CASE WHEN auth_key IS NOT NULL AND LENGTH(TRIM(auth_key)) > 4
+                     THEN CONCAT('****', RIGHT(TRIM(auth_key), 4))
+                     WHEN auth_key IS NOT NULL AND TRIM(auth_key) <> '' THEN '****'
+                     ELSE NULL END AS auth_key_masked
+         FROM campaign_communication_configs
+         WHERE candidate_id = ANY($1::text[])
+         ORDER BY updated_at DESC
+         LIMIT 1;`,
+        [scope.ownershipIds.length > 0 ? scope.ownershipIds : [scope.canonicalCandidateId || '']]
+      );
+
+      const row = cfgRes.rows?.[0] || null;
+      return res.json({
+        success: true,
+        data: row ? {
+          id: row.id,
+          candidateId: row.candidate_id,
+          campaignId: row.campaign_id,
+          providerName: row.provider_name || 'MSG91',
+          route: row.route || 'transactional',
+          senderId: row.sender_id || '',
+          dltEntityId: row.dlt_entity_id || '',
+          hasAuthKey: Boolean(row.has_auth_key),
+          authKeyMasked: row.auth_key_masked || null,
+          whatsappMode: row.whatsapp_mode || 'disabled',
+          isActive: Boolean(row.is_active),
+          verifiedAt: row.verified_at || null,
+          updatedBy: row.updated_by || null,
+          updatedAt: row.updated_at || null
+        } : {
+          candidateId: scope.canonicalCandidateId,
+          campaignId: scope.campaignIdInt,
+          providerName: 'MSG91',
+          route: 'transactional',
+          senderId: '',
+          dltEntityId: '',
+          hasAuthKey: false,
+          authKeyMasked: null,
+          whatsappMode: 'disabled',
+          isActive: false,
+          verifiedAt: null
+        }
+      });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // 7. PUT /api/communication/config — Update Candidate/Campaign-scoped communication configuration
+  app.put('/api/communication/config', requireAuth, async (req, res) => {
+    const pool = getPool();
+    if (!pool) {
+      return res.status(500).json({ success: false, error: 'PostgreSQL database pool unavailable.' });
+    }
+    try {
+      const user = req.user;
+      const role = String(user?.role || '').toLowerCase().trim();
+      if (!isSuperAdmin(user) && role !== 'candidate' && role !== 'admin' && role !== 'party_admin') {
+        return res.status(403).json({
+          success: false,
+          code: 'FORBIDDEN_ROLE_ACCESS',
+          error: 'Forbidden: Only Candidate or authorized Admin can configure campaign communication channels.'
+        });
+      }
+
+      const scope = await resolveCommunicationScope(req, res, pool, { requireCandidateId: false, requireCampaignId: false });
+      if (!scope || !scope.canonicalCandidateId) {
+        if (!res.headersSent) {
+          return res.status(400).json({ success: false, error: 'Unable to resolve candidate ownership for communication config.' });
+        }
+        return;
+      }
+
+      const {
+        providerName = 'MSG91',
+        route = 'transactional',
+        senderId = '',
+        dltEntityId = '',
+        authKey,
+        whatsappMode = 'disabled',
+        isActive = true
+      } = req.body || {};
+
+      const cleanSender = String(senderId || '').trim().slice(0, 64);
+      const cleanDlt = String(dltEntityId || '').trim().slice(0, 120);
+      const cleanProvider = String(providerName || 'MSG91').trim().slice(0, 100);
+      const cleanRoute = String(route || 'transactional').trim().slice(0, 64);
+      const cleanWhatsapp = String(whatsappMode || 'disabled').trim().slice(0, 64);
+      const cleanAuthKey = authKey !== undefined && authKey !== null && String(authKey).trim() !== '' && !String(authKey).startsWith('****')
+        ? String(authKey).trim()
+        : null;
+      const activeBool = Boolean(isActive);
+      const cfgId = `commcfg_${scope.canonicalCandidateId}`;
+
+      const upsertRes = await pool.query(
+        `INSERT INTO campaign_communication_configs (
+           id, candidate_id, campaign_id, provider_name, route, sender_id, dlt_entity_id,
+           auth_key, whatsapp_mode, is_active, verified_at, updated_by, created_at, updated_at
+         ) VALUES (
+           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+           CASE WHEN $10 = true THEN NOW() ELSE NULL END,
+           $11, NOW(), NOW()
+         )
+         ON CONFLICT (candidate_id) DO UPDATE SET
+           campaign_id = COALESCE(EXCLUDED.campaign_id, campaign_communication_configs.campaign_id),
+           provider_name = EXCLUDED.provider_name,
+           route = EXCLUDED.route,
+           sender_id = EXCLUDED.sender_id,
+           dlt_entity_id = EXCLUDED.dlt_entity_id,
+           auth_key = COALESCE(EXCLUDED.auth_key, campaign_communication_configs.auth_key),
+           whatsapp_mode = EXCLUDED.whatsapp_mode,
+           is_active = EXCLUDED.is_active,
+           verified_at = CASE WHEN EXCLUDED.is_active = true THEN COALESCE(campaign_communication_configs.verified_at, NOW()) ELSE NULL END,
+           updated_by = EXCLUDED.updated_by,
+           updated_at = NOW()
+         RETURNING id, candidate_id, campaign_id, provider_name, route, sender_id, dlt_entity_id,
+                   whatsapp_mode, is_active, verified_at, updated_by, updated_at,
+                   (auth_key IS NOT NULL AND TRIM(auth_key) <> '') AS has_auth_key,
+                   CASE WHEN auth_key IS NOT NULL AND LENGTH(TRIM(auth_key)) > 4
+                        THEN CONCAT('****', RIGHT(TRIM(auth_key), 4))
+                        WHEN auth_key IS NOT NULL AND TRIM(auth_key) <> '' THEN '****'
+                        ELSE NULL END AS auth_key_masked;`,
+        [
+          cfgId,
+          scope.canonicalCandidateId,
+          scope.campaignIdInt || scope.candidateRow?.campaign_id || null,
+          cleanProvider,
+          cleanRoute,
+          cleanSender,
+          cleanDlt,
+          cleanAuthKey,
+          cleanWhatsapp,
+          activeBool,
+          String(user.email || user.name || user.id)
+        ]
+      );
+
+      const saved = upsertRes.rows[0];
+      return res.json({
+        success: true,
+        message: 'Campaign communication configuration saved to PostgreSQL.',
+        data: {
+          id: saved.id,
+          candidateId: saved.candidate_id,
+          campaignId: saved.campaign_id,
+          providerName: saved.provider_name,
+          route: saved.route,
+          senderId: saved.sender_id || '',
+          dltEntityId: saved.dlt_entity_id || '',
+          hasAuthKey: Boolean(saved.has_auth_key),
+          authKeyMasked: saved.auth_key_masked || null,
+          whatsappMode: saved.whatsapp_mode,
+          isActive: Boolean(saved.is_active),
+          verifiedAt: saved.verified_at || null,
+          updatedBy: saved.updated_by || null,
+          updatedAt: saved.updated_at || null
+        }
+      });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
     }
   });
 }

@@ -203,6 +203,35 @@ export const getVolunteerReports = async (token) => {
   return Array.isArray(data.reports) ? data.reports : [];
 };
 
+export const getVolunteerReportBundle = async (token) => {
+  const res = await fetch('/api/volunteer/reports', {
+    headers: getAuthHeaders(token)
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || `Failed to load volunteer report bundle (${res.status})`);
+  }
+  return {
+    reports: Array.isArray(data.reports) ? data.reports : [],
+    executionSummary: data.executionSummary || null,
+    taskBreakdown: data.taskBreakdown || {},
+    submissions: Array.isArray(data.submissions) ? data.submissions : [],
+    linkedActivities: Array.isArray(data.linkedActivities) ? data.linkedActivities : [],
+    attendanceRecords: Array.isArray(data.attendanceRecords) ? data.attendanceRecords : []
+  };
+};
+
+export const fetchVolunteerTaskReviewHistory = async (taskId, token) => {
+  const res = await fetch(`/api/candidate/tasks/${encodeURIComponent(taskId)}/review-history`, {
+    headers: getAuthHeaders(token)
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    return [];
+  }
+  return Array.isArray(data.data) ? data.data : [];
+};
+
 export const submitVolunteerIssue = async (issueData, token) => {
   const res = await fetch('/api/volunteer/reports', {
     method: 'POST',

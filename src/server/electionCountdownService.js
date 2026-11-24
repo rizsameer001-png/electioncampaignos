@@ -11,15 +11,17 @@
  * Lifecycle & Publication Eligibility Policy (Database Schema Truth):
  *   Note: `elections` and `polling_phases` currently have `status` (no separate `is_published`,
  *   `approved_by`, `start_time`, `end_time`, or `timezone` columns unless present on optional extensions).
- *   1. Official ECI Countdown Display (`GAZETTED_ECI`, `ACTIVE`, unless explicit `is_published === false`):
- *      - `available: true`, `isOfficialEci: true`, `publicationStatus: 'PUBLISHED'`, `scheduleTier: 'OFFICIAL_ECI'`
- *   2. Internal Planning Display (`UNDER_PREPARATION`):
- *      - `available: true`, `isOfficialEci: false`, `publicationStatus: 'INTERNAL_PLANNING'`, `scheduleTier: 'INTERNAL_PLANNING'`
- *      - Explicitly separated from Official ECI / ECI Mandatory labels.
- *   3. Draft / Proposed Proposal (`PROPOSED`, `DRAFT`, `PENDING_APPROVAL`, or unapproved/unpublished):
- *      - `available: false`, `isOfficialEci: false`, `publicationStatus: 'UNPUBLISHED_PROPOSED'`, `scheduleTier: 'PROPOSED_UNPUBLISHED'`
- *      - Safe unavailable/pending state; NEVER presented as Official ECI or active polling countdown.
- *   4. Concluded / Cancelled (`CONCLUDED`, `CANCELLED`, `ARCHIVED`, `SUSPENDED`):
+ *   1. Official Election Countdown (`GAZETTED_ECI`, `ACTIVE`, `PUBLISHED`, `NOTIFIED` with consistent dates & published):
+ *      - `classification: 'OFFICIAL_ELECTION_COUNTDOWN'`, `isOfficialEci: true`, `allowEciMandatoryBadge: true`
+ *   2. Election Planning Countdown — Internal Planning (`UNDER_PREPARATION`):
+ *      - `classification: 'ELECTION_PLANNING_COUNTDOWN'`, `classificationLabel: 'Internal Planning Estimate'`
+ *      - `isOfficialEci: false`, `allowEciMandatoryBadge: false`
+ *   3. Election Planning Countdown — Proposed (`PROPOSED` with valid covered phase/schedule):
+ *      - `classification: 'ELECTION_PLANNING_COUNTDOWN'`, `classificationLabel: 'Proposed — Awaiting Official Notification'`
+ *      - `isOfficialEci: false`, `allowEciMandatoryBadge: false`
+ *   4. Draft / Pending Approval / Unverified (`DRAFT`, `PENDING_APPROVAL`, `UNPUBLISHED`, unknown, or invalid dates):
+ *      - Fails safe; never presented as an official verified ECI countdown.
+ *   5. Concluded / Cancelled (`CONCLUDED`, `COMPLETED`, `CANCELLED`, `ARCHIVED`, `SUSPENDED`):
  *      - Excluded from active elections.
  */
 
@@ -34,10 +36,13 @@ const INACTIVE_CAMPAIGN_STATUSES = new Set(['deleted', 'suspended', 'cancelled',
 const INACTIVE_TEAM_STATUSES = new Set(['inactive', 'revoked', 'suspended', 'rejected', 'deleted', 'banned', 'invited']);
 const ACTIVE_TEAM_STATUSES = new Set(['active', 'approved', 'verified']);
 const INACTIVE_PHASE_STATUSES = new Set(['cancelled', 'canceled', 'suspended', 'draft', 'deleted']);
+const REVOKED_TASK_ASSIGNMENT_STATUSES = new Set(['reassigned', 'cancelled', 'canceled', 'revoked', 'deleted', 'inactive']);
+const INACTIVE_PROGRAM_ASSIGNMENT_STATUSES = new Set(['removed', 'cancelled', 'canceled', 'revoked', 'deleted', 'inactive']);
 
 const OFFICIAL_ELECTION_STATUSES = new Set(['GAZETTED_ECI', 'ACTIVE', 'PUBLISHED', 'NOTIFIED']);
 const INTERNAL_PLANNING_STATUSES = new Set(['UNDER_PREPARATION']);
-const PROPOSED_ELECTION_STATUSES = new Set(['PROPOSED', 'DRAFT', 'PENDING_APPROVAL', 'UNPUBLISHED']);
+const PROPOSED_PLANNING_STATUSES = new Set(['PROPOSED']);
+const UNPUBLISHED_DRAFT_STATUSES = new Set(['DRAFT', 'PENDING_APPROVAL', 'UNPUBLISHED']);
 const CONCLUDED_ELECTION_STATUSES = new Set(['CONCLUDED', 'COMPLETED', 'CANCELLED', 'ARCHIVED', 'SUSPENDED']);
 
 function cleanStr(val) {
@@ -219,49 +224,65 @@ export function normalizeElectionTypeCategory(rawType, metaRow = null) {
 }
 
 /**
- * Classify election lifecycle and publication/approval policy strictly without conflating
- * PROPOSED with UNDER_PREPARATION or GAZETTED_ECI.
+ * Classify election lifecycle into:
+ *  - OFFICIAL_ELECTION_COUNTDOWN (verified published/notified only)
+ *  - ELECTION_PLANNING_COUNTDOWN ('Proposed — Awaiting Official Notification' or 'Internal Planning Estimate')
+ *  - Unavailable/Concluded/Draft
  */
 export function classifyElectionLifecycle(election) {
   const rawStatus = cleanStr(election?.status).toUpperCase() || 'UNKNOWN';
   const explicitPublished = election?.is_published;
   const explicitApproval = cleanStr(election?.approval_status).toUpperCase();
 
-  if (CONCLUDED_ELECTION_STATUSES.has(rawStatus)) {
+  if (CONCLUDED_ELECTION_STATUSES.has(rawStatus) || explicitApproval === 'REJECTED') {
     return {
       lifecycleStatus: rawStatus,
+      classification: 'CONCLUDED',
+      classificationLabel: 'Election Concluded',
       publicationStatus: 'CONCLUDED',
       scheduleTier: 'CONCLUDED',
       displayCategory: 'CONCLUDED',
       eligibleForCountdown: false,
       isOfficialEci: false,
+      isProvisionalPlanning: false,
+      allowEciMandatoryBadge: false,
       tierRank: 99,
       unavailableCode: 'ELECTION_CONCLUDED'
     };
   }
 
-  // Respect explicit publication/approval gates if schema/records carry them
-  if (explicitPublished === false || explicitApproval === 'PENDING' || explicitApproval === 'REJECTED' || explicitApproval === 'DRAFT') {
+  // Respect explicit publication/approval blocks on supposedly official rows
+  if (explicitPublished === false || explicitApproval === 'PENDING' || explicitApproval === 'DRAFT') {
     return {
       lifecycleStatus: rawStatus,
+      classification: PROPOSED_PLANNING_STATUSES.has(rawStatus) ? 'ELECTION_PLANNING_COUNTDOWN' : 'UNPUBLISHED_DRAFT',
+      classificationLabel: PROPOSED_PLANNING_STATUSES.has(rawStatus)
+        ? 'Proposed — Awaiting Official Notification'
+        : 'Schedule Pending Verification',
       publicationStatus: 'UNPUBLISHED_PROPOSED',
-      scheduleTier: 'PROPOSED_UNPUBLISHED',
-      displayCategory: 'PENDING_PUBLICATION',
-      eligibleForCountdown: false,
+      scheduleTier: PROPOSED_PLANNING_STATUSES.has(rawStatus) ? 'PROPOSED_PLANNING' : 'UNVERIFIED',
+      displayCategory: PROPOSED_PLANNING_STATUSES.has(rawStatus) ? 'PROPOSED_PLANNING' : 'PENDING_PUBLICATION',
+      eligibleForCountdown: PROPOSED_PLANNING_STATUSES.has(rawStatus),
       isOfficialEci: false,
-      tierRank: 3,
-      unavailableCode: 'ELECTION_PROPOSED_UNPUBLISHED'
+      isProvisionalPlanning: PROPOSED_PLANNING_STATUSES.has(rawStatus),
+      allowEciMandatoryBadge: false,
+      tierRank: PROPOSED_PLANNING_STATUSES.has(rawStatus) ? 3 : 4,
+      unavailableCode: PROPOSED_PLANNING_STATUSES.has(rawStatus) ? null : 'ELECTION_PROPOSED_UNPUBLISHED'
     };
   }
 
   if (OFFICIAL_ELECTION_STATUSES.has(rawStatus)) {
     return {
       lifecycleStatus: rawStatus,
+      classification: 'OFFICIAL_ELECTION_COUNTDOWN',
+      classificationLabel: 'Official Election Countdown',
       publicationStatus: 'PUBLISHED',
       scheduleTier: 'OFFICIAL_ECI',
       displayCategory: 'OFFICIAL_ECI',
       eligibleForCountdown: true,
       isOfficialEci: true,
+      isProvisionalPlanning: false,
+      allowEciMandatoryBadge: true,
       tierRank: 1,
       unavailableCode: null
     };
@@ -270,38 +291,67 @@ export function classifyElectionLifecycle(election) {
   if (INTERNAL_PLANNING_STATUSES.has(rawStatus)) {
     return {
       lifecycleStatus: rawStatus,
+      classification: 'ELECTION_PLANNING_COUNTDOWN',
+      classificationLabel: 'Internal Planning Estimate',
       publicationStatus: 'INTERNAL_PLANNING',
       scheduleTier: 'INTERNAL_PLANNING',
       displayCategory: 'INTERNAL_PLANNING',
       eligibleForCountdown: true,
       isOfficialEci: false,
+      isProvisionalPlanning: true,
+      allowEciMandatoryBadge: false,
       tierRank: 2,
       unavailableCode: null
     };
   }
 
-  if (PROPOSED_ELECTION_STATUSES.has(rawStatus)) {
+  if (PROPOSED_PLANNING_STATUSES.has(rawStatus)) {
     return {
       lifecycleStatus: rawStatus,
-      publicationStatus: 'UNPUBLISHED_PROPOSED',
-      scheduleTier: 'PROPOSED_UNPUBLISHED',
+      classification: 'ELECTION_PLANNING_COUNTDOWN',
+      classificationLabel: 'Proposed — Awaiting Official Notification',
+      publicationStatus: 'PROPOSED_AWAITING_NOTIFICATION',
+      scheduleTier: 'PROPOSED_PLANNING',
+      displayCategory: 'PROPOSED_PLANNING',
+      eligibleForCountdown: true,
+      isOfficialEci: false,
+      isProvisionalPlanning: true,
+      allowEciMandatoryBadge: false,
+      tierRank: 3,
+      unavailableCode: null
+    };
+  }
+
+  if (UNPUBLISHED_DRAFT_STATUSES.has(rawStatus)) {
+    return {
+      lifecycleStatus: rawStatus,
+      classification: 'UNPUBLISHED_DRAFT',
+      classificationLabel: 'Draft — Not Published',
+      publicationStatus: 'UNPUBLISHED_DRAFT',
+      scheduleTier: 'UNPUBLISHED_DRAFT',
       displayCategory: 'PENDING_PUBLICATION',
       eligibleForCountdown: false,
       isOfficialEci: false,
-      tierRank: 3,
-      unavailableCode: 'ELECTION_PROPOSED_UNPUBLISHED'
+      isProvisionalPlanning: false,
+      allowEciMandatoryBadge: false,
+      tierRank: 4,
+      unavailableCode: 'ELECTION_DRAFT_UNPUBLISHED'
     };
   }
 
   // Unknown lifecycle status fails safe as unapproved/pending rather than inventing approval
   return {
     lifecycleStatus: rawStatus,
+    classification: 'UNVERIFIED',
+    classificationLabel: 'Schedule Status Unverified',
     publicationStatus: 'UNVERIFIED_UNPUBLISHED',
     scheduleTier: 'UNVERIFIED',
     displayCategory: 'PENDING_PUBLICATION',
     eligibleForCountdown: false,
     isOfficialEci: false,
-    tierRank: 4,
+    isProvisionalPlanning: false,
+    allowEciMandatoryBadge: false,
+    tierRank: 5,
     unavailableCode: 'ELECTION_STATUS_UNVERIFIED'
   };
 }
@@ -678,14 +728,16 @@ export async function resolveAuthorizedCountdownScope(db, authUser, options = {}
         unavailableReason: 'Forbidden: Requested campaign does not belong to your active candidacy.'
       };
     }
-    if (campRes.hasAnyCampaignRows && !campRes.campaign) {
+    if (!campRes.campaign) {
       return {
         authorized: true,
         available: false,
         role,
         dbUser,
-        unavailableCode: 'CAMPAIGN_INACTIVE',
-        unavailableReason: 'No active campaign is currently available for your candidacy.'
+        unavailableCode: campRes.hasAnyCampaignRows ? 'CAMPAIGN_INACTIVE' : 'CAMPAIGN_MISSING',
+        unavailableReason: campRes.hasAnyCampaignRows
+          ? 'No active campaign is currently available for your candidacy.'
+          : 'No verified active campaign ownership record exists for this candidacy.'
       };
     }
 
@@ -812,6 +864,17 @@ export async function resolveAuthorizedCountdownScope(db, authUser, options = {}
       }
     }
 
+    if (selectedAssignment.campaign_id && requestedCampaignId) {
+      if (cleanStr(selectedAssignment.campaign_id).toLowerCase() !== requestedCampaignId.toLowerCase()) {
+        return {
+          authorized: false,
+          httpStatus: 403,
+          unavailableCode: 'FORBIDDEN_CAMPAIGN_ACCESS',
+          unavailableReason: 'Forbidden: Requested campaign does not match your active manager assignment.'
+        };
+      }
+    }
+
     const campRes = await resolveCandidateActiveCampaign(
       db,
       candidate,
@@ -826,14 +889,16 @@ export async function resolveAuthorizedCountdownScope(db, authUser, options = {}
         unavailableReason: 'Forbidden: Requested campaign does not match your active manager assignment.'
       };
     }
-    if (campRes.hasAnyCampaignRows && !campRes.campaign) {
+    if (!campRes.campaign) {
       return {
         authorized: true,
         available: false,
         role,
         dbUser,
-        unavailableCode: 'CAMPAIGN_INACTIVE',
-        unavailableReason: 'Assigned campaign is inactive or suspended.'
+        unavailableCode: campRes.hasAnyCampaignRows ? 'CAMPAIGN_INACTIVE' : 'CAMPAIGN_MISSING',
+        unavailableReason: campRes.hasAnyCampaignRows
+          ? 'Assigned campaign is inactive or suspended.'
+          : 'No active owning campaign exists for your manager assignment.'
       };
     }
 
@@ -849,6 +914,8 @@ export async function resolveAuthorizedCountdownScope(db, authUser, options = {}
   }
 
   // 5. VOLUNTEER / COORDINATOR / BOOTH INCHARGE / SURVEY
+  //    Strictly requires BOTH a verified active volunteer assignment AND an active owning campaign.
+  //    A volunteer master row alone is insufficient.
   if (role === 'volunteer') {
     const idKeysLower = new Set(userIdKeys.map(k => k.toLowerCase()));
 
@@ -878,23 +945,69 @@ export async function resolveAuthorizedCountdownScope(db, authUser, options = {}
       if (!isMissingRelationError(err)) throw err;
     }
 
-    // Build expanded keys from verified scoped_team_members IDs (handles imported vol-tm-* / usr-tm-* aliases)
-    const stmIdKeysLower = new Set(idKeysLower);
+    // Build expanded keys from verified scoped_team_members & volunteers IDs (handles vol-tm-* / usr-tm-* aliases)
+    const expandedKeysSet = new Set(userIdKeys);
+    const expandedKeysLower = new Set(idKeysLower);
+    const addAliasKey = (raw) => {
+      const c = cleanStr(raw);
+      if (!c) return;
+      expandedKeysSet.add(c);
+      expandedKeysLower.add(c.toLowerCase());
+    };
+
     for (const tm of stmRows) {
       const m = recordMatchesByIdOrVerifiedEmail(tm, ['member_id', 'id'], idKeysLower, dbEmail);
       if (m.matched && tm.id) {
-        stmIdKeysLower.add(cleanStr(tm.id).toLowerCase());
-        stmIdKeysLower.add(`vol-${cleanStr(tm.id).toLowerCase()}`);
-        stmIdKeysLower.add(`usr-${cleanStr(tm.id).toLowerCase()}`);
+        addAliasKey(tm.id);
+        addAliasKey(tm.member_id);
+        addAliasKey(`vol-${cleanStr(tm.id)}`);
+        addAliasKey(`usr-${cleanStr(tm.id)}`);
+      }
+    }
+    for (const v of volRows) {
+      const m = recordMatchesByIdOrVerifiedEmail(v, ['user_id', 'id', 'volunteer_code'], expandedKeysLower, dbEmail);
+      if (m.matched) {
+        addAliasKey(v.id);
+        addAliasKey(v.user_id);
+        addAliasKey(v.volunteer_code);
       }
     }
 
-    // Prioritize ID matches over email fallback, and validate email matches aren't pointing to a different real user
+    const expandedKeys = Array.from(expandedKeysSet);
+
+    let taskAsgRows = [];
+    try {
+      const dbUserIdNum = toIntOrNull(dbUser.id);
+      const taRes = await db.query(
+        `SELECT * FROM task_assignments
+         WHERE volunteer_id = ANY($1)
+            OR scoped_member_id = ANY($1)
+            OR ($2::int IS NOT NULL AND volunteer_user_id = $2::int)
+            OR ($3 <> '' AND volunteer_email IS NOT NULL AND LOWER(TRIM(volunteer_email)) = $3);`,
+        [expandedKeys, dbUserIdNum, dbEmail]
+      );
+      taskAsgRows = taRes?.rows || [];
+    } catch (err) {
+      if (!isMissingRelationError(err)) throw err;
+    }
+
+    let progAsgRows = [];
+    try {
+      const cpRes = await db.query(
+        `SELECT * FROM campaign_program_volunteer_assignments
+         WHERE volunteer_id = ANY($1);`,
+        [expandedKeys]
+      );
+      progAsgRows = cpRes?.rows || [];
+    } catch (err) {
+      if (!isMissingRelationError(err)) throw err;
+    }
+
+    // Prioritize ID matches over email fallback, and validate email matches agree with user candidate context when set
     const matchedVols = volRows.filter(v => {
-      const m = recordMatchesByIdOrVerifiedEmail(v, ['user_id', 'id', 'volunteer_code'], stmIdKeysLower, dbEmail);
+      const m = recordMatchesByIdOrVerifiedEmail(v, ['user_id', 'id', 'volunteer_code'], expandedKeysLower, dbEmail);
       if (!m.matched) return false;
       if (m.by === 'email' && dbUser.assigned_candidate_id && v.candidate_id) {
-        // Ensure verified email match agrees with user's assigned candidate context when present
         const dbCandLower = cleanStr(dbUser.assigned_candidate_id).toLowerCase();
         const vCandLower = cleanStr(v.candidate_id).toLowerCase();
         if (dbCandLower !== vCandLower) return false;
@@ -903,10 +1016,17 @@ export async function resolveAuthorizedCountdownScope(db, authUser, options = {}
     });
 
     const activeVols = matchedVols.filter(isVolunteerRecordActive);
-    const matchedStms = stmRows.filter(tm => recordMatchesByIdOrVerifiedEmail(tm, ['member_id', 'id'], idKeysLower, dbEmail).matched);
+    const matchedStms = stmRows.filter(tm => recordMatchesByIdOrVerifiedEmail(tm, ['member_id', 'id'], expandedKeysLower, dbEmail).matched);
     const activeStms = matchedStms.filter(isScopedMemberRecordActive);
 
-    // Fail closed if volunteer record exists and ALL are inactive/deleted/revoked
+    const activeTaskAssignments = taskAsgRows.filter(
+      ta => !REVOKED_TASK_ASSIGNMENT_STATUSES.has(cleanStr(ta.status).toLowerCase())
+    );
+    const activeProgramAssignments = progAsgRows.filter(
+      pa => !pa.removed_at && !INACTIVE_PROGRAM_ASSIGNMENT_STATUSES.has(cleanStr(pa.status || 'active').toLowerCase())
+    );
+
+    // Fail closed if volunteer master rows exist and ALL are inactive/deleted/revoked
     if (matchedVols.length > 0 && activeVols.length === 0) {
       return {
         authorized: true,
@@ -914,27 +1034,47 @@ export async function resolveAuthorizedCountdownScope(db, authUser, options = {}
         role,
         dbUser,
         unavailableCode: 'VOLUNTEER_ASSIGNMENT_INACTIVE',
-        unavailableReason: 'Your volunteer assignment is currently inactive, revoked, or removed.'
+        unavailableReason: 'Your volunteer profile is currently inactive, revoked, or removed.'
       };
     }
 
-    // Fail closed if no active volunteer record and either no scoped_team_members or all inactive
-    if (activeVols.length === 0 && activeStms.length === 0) {
+    // Fail closed if scoped_team_members assignment exists and ALL matched team assignments are inactive/revoked/suspended
+    if (matchedStms.length > 0 && activeStms.length === 0) {
       return {
         authorized: true,
         available: false,
         role,
         dbUser,
-        unavailableCode: matchedStms.length > 0 ? 'VOLUNTEER_ASSIGNMENT_INACTIVE' : 'VOLUNTEER_ASSIGNMENT_MISSING',
-        unavailableReason:
-          matchedStms.length > 0
-            ? 'Your team member assignment is currently inactive or revoked.'
-            : 'No active volunteer or team assignment is linked to your account.'
+        unavailableCode: 'VOLUNTEER_ASSIGNMENT_INACTIVE',
+        unavailableReason: 'Your team assignment is currently inactive, suspended, or revoked.'
       };
     }
 
-    const activeMemberRecord = activeVols[0] || activeStms[0];
-    const candKey = cleanStr(activeMemberRecord.candidate_id);
+    // Require at least one verified active volunteer assignment (a volunteer master row alone is insufficient)
+    const hasVerifiedActiveAssignment =
+      activeStms.length > 0 || activeTaskAssignments.length > 0 || activeProgramAssignments.length > 0;
+
+    if (!hasVerifiedActiveAssignment) {
+      const hadRevokedTaskAsg = taskAsgRows.length > 0 && activeTaskAssignments.length === 0;
+      return {
+        authorized: true,
+        available: false,
+        role,
+        dbUser,
+        unavailableCode: hadRevokedTaskAsg ? 'VOLUNTEER_ASSIGNMENT_INACTIVE' : 'VOLUNTEER_ASSIGNMENT_REQUIRED',
+        unavailableReason: hadRevokedTaskAsg
+          ? 'Your volunteer task assignment has been revoked or cancelled.'
+          : 'A volunteer master record alone is insufficient; an active verified team or task assignment is required.'
+      };
+    }
+
+    const activeMemberRecord = activeStms[0] || activeVols[0] || activeTaskAssignments[0] || activeProgramAssignments[0];
+    const candKey = cleanStr(
+      activeStms[0]?.candidate_id ||
+      activeTaskAssignments[0]?.candidate_id ||
+      activeProgramAssignments[0]?.candidate_id ||
+      activeVols[0]?.candidate_id
+    );
     if (!candKey) {
       return {
         authorized: true,
@@ -970,10 +1110,17 @@ export async function resolveAuthorizedCountdownScope(db, authUser, options = {}
       }
     }
 
+    const campHints = [
+      activeStms[0]?.campaign_id,
+      activeTaskAssignments[0]?.campaign_id,
+      activeProgramAssignments[0]?.campaign_id,
+      activeVols[0]?.campaign_id
+    ].filter(Boolean);
+
     const campRes = await resolveCandidateActiveCampaign(
       db,
       candidate,
-      [activeMemberRecord.campaign_id].filter(Boolean),
+      campHints,
       requestedCampaignId || null
     );
     if (campRes.requestedMismatch) {
@@ -984,14 +1131,16 @@ export async function resolveAuthorizedCountdownScope(db, authUser, options = {}
         unavailableReason: 'Forbidden: Requested campaign is outside your assigned team scope.'
       };
     }
-    if (campRes.hasAnyCampaignRows && !campRes.campaign) {
+    if (!campRes.campaign) {
       return {
         authorized: true,
         available: false,
         role,
         dbUser,
-        unavailableCode: 'CAMPAIGN_INACTIVE',
-        unavailableReason: 'Your assigned campaign is inactive or suspended.'
+        unavailableCode: campRes.hasAnyCampaignRows ? 'CAMPAIGN_INACTIVE' : 'CAMPAIGN_MISSING',
+        unavailableReason: campRes.hasAnyCampaignRows
+          ? 'Your assigned campaign is inactive or suspended.'
+          : 'No active owning campaign is provisioned for your volunteer assignment.'
       };
     }
 
@@ -1052,9 +1201,9 @@ export async function resolveCanonicalJurisdiction(db, scopeCtx) {
   const wardId = cleanStr(candidate?.ward_id) || null;
   const rawStateName = cleanStr(campaign?.state_name) || cleanStr(candidate?.state);
   const electionTypeRaw =
-    cleanStr(assignment?.election_type) ||
     cleanStr(campaign?.election_type) ||
     cleanStr(candidate?.election_type) ||
+    cleanStr(assignment?.election_type) ||
     cleanStr(dbUser?.election_type);
 
   const electionTypeCategory = normalizeElectionTypeCategory(electionTypeRaw);
@@ -1200,7 +1349,10 @@ async function selectMatchingElection(db, jurisdiction, scopeCtx) {
             s.name as state_name, s.state_code as state_code
      FROM elections e
      LEFT JOIN electoral_election_types t ON (
-       e.election_type_id = t.id OR e.election_type_id = t.code OR e.election_type_id = t.label OR e.election_type_id = t.name
+       LOWER(COALESCE(e.election_type_id, '')) = LOWER(COALESCE(t.id, ''))
+       OR LOWER(COALESCE(e.election_type_id, '')) = LOWER(COALESCE(t.code, ''))
+       OR LOWER(COALESCE(e.election_type_id, '')) = LOWER(COALESCE(t.label, ''))
+       OR LOWER(COALESCE(e.election_type_id, '')) = LOWER(COALESCE(t.name, ''))
      )
      LEFT JOIN electoral_states s ON e.state_id = s.id
      ORDER BY e.election_year ASC, e.polling_start_date ASC NULLS LAST, e.id ASC;`
@@ -1441,28 +1593,30 @@ async function resolvePhaseAndNextEvent(db, election, jurisdiction, nowMs) {
     const targetMs = ev.startEpoch ?? computeIstEpochMs(ev.milestoneDate, '00:00:00');
     const remainingSeconds = targetMs !== null ? Math.max(0, Math.floor((targetMs - nowMs) / 1000)) : 0;
 
-    return {
-      constituencyNotCovered: false,
-      phase: ev.phase,
-      milestoneType: ev.milestoneType,
-      milestoneDate: ev.milestoneDate,
-      startTime: ev.startTimeObj ? ev.startTimeObj.display12 : null,
-      endTime: ev.endTimeObj ? ev.endTimeObj.display12 : null,
-      timesAvailable: ev.timesAvailable,
-      remainingSeconds,
-      eventStatus: ev.eventStatus,
-      nextEvent: {
-        type: ev.milestoneType,
-        date: ev.milestoneDate,
+      return {
+        constituencyNotCovered: false,
+        invalidSchedule: false,
+        matchedPhases,
+        phase: ev.phase,
+        milestoneType: ev.milestoneType,
+        milestoneDate: ev.milestoneDate,
         startTime: ev.startTimeObj ? ev.startTimeObj.display12 : null,
         endTime: ev.endTimeObj ? ev.endTimeObj.display12 : null,
         timesAvailable: ev.timesAvailable,
-        timezone: CANONICAL_TIMEZONE,
-        phaseId: ev.phase.id,
-        phaseNumber: ev.phase.phase_number,
-        phaseName: cleanStr(ev.phase.phase_name) || `Phase ${ev.phase.phase_number}`
-      }
-    };
+        remainingSeconds,
+        eventStatus: ev.eventStatus,
+        nextEvent: {
+          type: ev.milestoneType,
+          date: ev.milestoneDate,
+          startTime: ev.startTimeObj ? ev.startTimeObj.display12 : null,
+          endTime: ev.endTimeObj ? ev.endTimeObj.display12 : null,
+          timesAvailable: ev.timesAvailable,
+          timezone: CANONICAL_TIMEZONE,
+          phaseId: ev.phase.id,
+          phaseNumber: ev.phase.phase_number,
+          phaseName: cleanStr(ev.phase.phase_name) || `Phase ${ev.phase.phase_number}`
+        }
+      };
   }
 
   // If matched constituency phase(s) already polled, evaluate post-poll phase/election statutory milestones
@@ -1491,18 +1645,32 @@ async function resolvePhaseAndNextEvent(db, election, jurisdiction, nowMs) {
   }
 
   const upcomingMilestone = statutoryMilestones
-    .filter(m => m.date >= todayIST)
+    .filter(m => {
+      if (m.type === 'Polling Start') {
+        const endT = normalizeTimeValue(election.end_time || election.poll_end_time || election.polling_end_time);
+        const endEp = computeIstEpochMs(m.date, endT ? endT.time24 : '23:59:59');
+        return endEp !== null ? nowMs <= endEp : m.date >= todayIST;
+      }
+      return m.date >= todayIST;
+    })
     .sort((a, b) => a.date.localeCompare(b.date))[0] || null;
 
   if (upcomingMilestone) {
-    const startTimeObj = normalizeTimeValue(election.start_time || election.poll_start_time);
-    const endTimeObj = normalizeTimeValue(election.end_time || election.poll_end_time);
+    const isPollingMilestone = upcomingMilestone.type === 'Polling Start';
+    const startTimeObj = isPollingMilestone
+      ? normalizeTimeValue(election.start_time || election.poll_start_time || election.polling_start_time)
+      : null;
+    const endTimeObj = isPollingMilestone
+      ? normalizeTimeValue(election.end_time || election.poll_end_time || election.polling_end_time)
+      : null;
     const timesAvailable = Boolean(startTimeObj && endTimeObj);
     const targetMs = computeIstEpochMs(upcomingMilestone.date, startTimeObj ? startTimeObj.time24 : '00:00:00');
     const remainingSeconds = targetMs !== null ? Math.max(0, Math.floor((targetMs - nowMs) / 1000)) : 0;
 
     return {
       constituencyNotCovered: false,
+      invalidSchedule: false,
+      matchedPhases,
       phase: lastMatchedPhase,
       milestoneType: upcomingMilestone.type,
       milestoneDate: upcomingMilestone.date,
@@ -1535,6 +1703,8 @@ async function resolvePhaseAndNextEvent(db, election, jurisdiction, nowMs) {
 
   return {
     constituencyNotCovered: false,
+    invalidSchedule: false,
+    matchedPhases,
     phase: lastMatchedPhase,
     milestoneType: 'Election Completed',
     milestoneDate: lastDate,
@@ -1556,6 +1726,175 @@ async function resolvePhaseAndNextEvent(db, election, jurisdiction, nowMs) {
           phaseName: cleanStr(lastMatchedPhase?.phase_name) || null
         }
       : null
+  };
+}
+
+/**
+ * Analyze internal parent dates, phase dates, and parent-vs-phase divergence generically.
+ * Never auto-corrects production dates or hardcodes specific election IDs.
+ */
+export function analyzeScheduleConsistency(election, matchedPhases, eventRes, lifecycle) {
+  const warnings = [];
+  let hasParentInternalError = false;
+  let hasParentPhaseDivergence = false;
+  let hasSelectedPhaseInvalidDates = false;
+
+  const pPollStart = normalizeDateStr(election?.polling_start_date);
+  const pPollEnd = normalizeDateStr(election?.polling_end_date);
+  const pCounting = normalizeDateStr(election?.counting_date);
+  const pResult = normalizeDateStr(election?.result_declaration_date);
+  const pNomStart = normalizeDateStr(election?.nomination_start_date);
+  const pNomEnd = normalizeDateStr(election?.nomination_end_date);
+  const pScrutiny = normalizeDateStr(election?.scrutiny_date);
+  const pWithdrawal = normalizeDateStr(election?.withdrawal_end_date);
+
+  if (pNomStart && pNomEnd && pNomEnd < pNomStart) {
+    hasParentInternalError = true;
+    warnings.push({
+      code: 'PARENT_NOMINATION_RANGE_INVALID',
+      message: `Parent election nomination_end_date (${pNomEnd}) precedes nomination_start_date (${pNomStart}).`
+    });
+  }
+  if (pNomEnd && pScrutiny && pScrutiny < pNomEnd) {
+    hasParentInternalError = true;
+    warnings.push({
+      code: 'PARENT_SCRUTINY_BEFORE_NOMINATION_END',
+      message: `Parent election scrutiny_date (${pScrutiny}) precedes nomination_end_date (${pNomEnd}).`
+    });
+  }
+  if (pScrutiny && pWithdrawal && pWithdrawal < pScrutiny) {
+    hasParentInternalError = true;
+    warnings.push({
+      code: 'PARENT_WITHDRAWAL_BEFORE_SCRUTINY',
+      message: `Parent election withdrawal_end_date (${pWithdrawal}) precedes scrutiny_date (${pScrutiny}).`
+    });
+  }
+  if (pPollStart && pPollEnd && pPollEnd < pPollStart) {
+    hasParentInternalError = true;
+    warnings.push({
+      code: 'PARENT_POLLING_RANGE_INVALID',
+      message: `Parent election polling_end_date (${pPollEnd}) precedes polling_start_date (${pPollStart}).`
+    });
+  }
+  if (pPollStart && pCounting && pCounting < pPollStart) {
+    hasParentInternalError = true;
+    warnings.push({
+      code: 'PARENT_COUNTING_BEFORE_POLLING',
+      message: `Parent election counting_date (${pCounting}) precedes polling_start_date (${pPollStart}).`
+    });
+  }
+  if (pCounting && pResult && pResult < pCounting) {
+    hasParentInternalError = true;
+    warnings.push({
+      code: 'PARENT_RESULT_BEFORE_COUNTING',
+      message: `Parent election result_declaration_date (${pResult}) precedes counting_date (${pCounting}).`
+    });
+  }
+  if (pPollStart && pResult && pResult < pPollStart) {
+    hasParentInternalError = true;
+    warnings.push({
+      code: 'PARENT_RESULT_BEFORE_POLLING',
+      message: `Parent election result_declaration_date (${pResult}) precedes polling_start_date (${pPollStart}).`
+    });
+  }
+
+  const selectedPhaseId = eventRes?.phase?.id || null;
+  for (const ep of (matchedPhases || [])) {
+    const ph = ep.phase || ep;
+    const isSel = selectedPhaseId && ph.id === selectedPhaseId;
+    const phNotif = normalizeDateStr(ph.notification_date);
+    const phNomLast = normalizeDateStr(ph.nomination_last_date);
+    const phScrutiny = normalizeDateStr(ph.scrutiny_date);
+    const phWithdraw = normalizeDateStr(ph.withdrawal_last_date);
+    const phPoll = normalizeDateStr(ph.poll_date);
+    const phCount = normalizeDateStr(ph.counting_date);
+
+    if (ph.poll_date && !phPoll) {
+      if (isSel) hasSelectedPhaseInvalidDates = true;
+      warnings.push({
+        code: 'PHASE_POLL_DATE_INVALID',
+        message: `Phase ${ph.phase_number} poll_date (${ph.poll_date}) is not a valid date.`
+      });
+    }
+    if (phNotif && phNomLast && phNomLast < phNotif) {
+      if (isSel) hasSelectedPhaseInvalidDates = true;
+      warnings.push({
+        code: 'PHASE_NOMINATION_BEFORE_NOTIFICATION',
+        message: `Phase ${ph.phase_number} nomination_last_date (${phNomLast}) precedes notification_date (${phNotif}).`
+      });
+    }
+    if (phNomLast && phScrutiny && phScrutiny < phNomLast) {
+      if (isSel) hasSelectedPhaseInvalidDates = true;
+      warnings.push({
+        code: 'PHASE_SCRUTINY_BEFORE_NOMINATION',
+        message: `Phase ${ph.phase_number} scrutiny_date (${phScrutiny}) precedes nomination_last_date (${phNomLast}).`
+      });
+    }
+    if (phScrutiny && phWithdraw && phWithdraw < phScrutiny) {
+      if (isSel) hasSelectedPhaseInvalidDates = true;
+      warnings.push({
+        code: 'PHASE_WITHDRAWAL_BEFORE_SCRUTINY',
+        message: `Phase ${ph.phase_number} withdrawal_last_date (${phWithdraw}) precedes scrutiny_date (${phScrutiny}).`
+      });
+    }
+    if (phWithdraw && phPoll && phPoll < phWithdraw) {
+      if (isSel) hasSelectedPhaseInvalidDates = true;
+      warnings.push({
+        code: 'PHASE_POLL_BEFORE_WITHDRAWAL',
+        message: `Phase ${ph.phase_number} poll_date (${phPoll}) precedes withdrawal_last_date (${phWithdraw}).`
+      });
+    }
+    if (phPoll && phCount && phCount < phPoll) {
+      if (isSel) hasSelectedPhaseInvalidDates = true;
+      warnings.push({
+        code: 'PHASE_COUNTING_BEFORE_POLL',
+        message: `Phase ${ph.phase_number} counting_date (${phCount}) precedes poll_date (${phPoll}).`
+      });
+    }
+
+    // Parent vs Phase divergence
+    if (pPollStart && phPoll && phPoll < pPollStart) {
+      hasParentPhaseDivergence = true;
+      warnings.push({
+        code: 'PHASE_POLL_BEFORE_PARENT_START',
+        message: `Phase ${ph.phase_number} poll_date (${phPoll}) precedes parent polling_start_date (${pPollStart}).`
+      });
+    }
+    if (pPollEnd && phPoll && phPoll > pPollEnd) {
+      hasParentPhaseDivergence = true;
+      warnings.push({
+        code: 'PHASE_POLL_AFTER_PARENT_END',
+        message: `Phase ${ph.phase_number} poll_date (${phPoll}) is after parent polling_end_date (${pPollEnd}).`
+      });
+    }
+    if (pCounting && phCount && phCount !== pCounting) {
+      hasParentPhaseDivergence = true;
+      warnings.push({
+        code: 'PHASE_COUNTING_DIFFERS_FROM_PARENT',
+        message: `Phase ${ph.phase_number} counting_date (${phCount}) differs from parent counting_date (${pCounting}).`
+      });
+    }
+
+    const phStatus = cleanStr(ph.status).toLowerCase();
+    if (
+      (lifecycle?.lifecycleStatus === 'PROPOSED' || lifecycle?.lifecycleStatus === 'DRAFT') &&
+      (phStatus === 'active' || phStatus === 'completed')
+    ) {
+      hasParentPhaseDivergence = true;
+      warnings.push({
+        code: 'PHASE_STATUS_AHEAD_OF_PROPOSED_PARENT',
+        message: `Phase ${ph.phase_number} status is "${ph.status}" while parent election lifecycle is "${lifecycle.lifecycleStatus}".`
+      });
+    }
+  }
+
+  return {
+    consistent: warnings.length === 0,
+    hasParentInternalError,
+    hasParentPhaseDivergence,
+    hasSelectedPhaseInvalidDates,
+    warnings,
+    summary: warnings.length > 0 ? warnings.map(w => w.message).join(' ') : null
   };
 }
 
@@ -1589,7 +1928,8 @@ function buildUnavailablePayload({
   unavailableReason,
   election = null,
   lifecycle = null,
-  jurisdiction = null
+  jurisdiction = null,
+  scheduleConsistency = null
 }) {
   const stateName = election?.state_name || jurisdiction?.stateName || null;
   const stateId = election?.state_id ?? jurisdiction?.stateId ?? null;
@@ -1620,9 +1960,15 @@ function buildUnavailablePayload({
     timesAvailable: false,
     timezone: CANONICAL_TIMEZONE,
     eventStatus: lifecycle?.publicationStatus === 'UNPUBLISHED_PROPOSED' ? 'PENDING_PUBLICATION' : 'UNAVAILABLE',
+    classification: lifecycle?.classification || 'UNAVAILABLE',
+    classificationLabel: lifecycle?.classificationLabel || 'Unavailable',
     lifecycleStatus: lifecycle?.lifecycleStatus || null,
     publicationStatus: lifecycle?.publicationStatus || 'UNAVAILABLE',
+    scheduleTier: lifecycle?.scheduleTier || 'UNAVAILABLE',
     isOfficialEci: false,
+    isProvisionalPlanning: false,
+    allowEciMandatoryBadge: false,
+    scheduleConsistency: scheduleConsistency || null,
     remainingSeconds: null,
     nextEvent: null
   };
@@ -1676,17 +2022,15 @@ export async function resolveUserActiveElectionCountdown(db, authUser, options =
     };
   }
 
-  // Enforce publication/approval policy: NEVER present PROPOSED or unapproved elections as active/official countdowns!
+  // Enforce publication/approval policy for drafts/unverified statuses
   if (!lifecycle.eligibleForCountdown) {
     return {
       httpStatus: 200,
       success: true,
       data: buildUnavailablePayload({
-        unavailableCode: lifecycle.unavailableCode || 'ELECTION_PROPOSED_UNPUBLISHED',
+        unavailableCode: lifecycle.unavailableCode || 'ELECTION_DRAFT_UNPUBLISHED',
         unavailableReason:
-          lifecycle.lifecycleStatus === 'PROPOSED'
-            ? `Election "${election.title}" is currently in PROPOSED status and has not been officially published or gazetted by ECI.`
-            : `Election "${election.title}" (${lifecycle.lifecycleStatus}) is not approved or published for active countdown display.`,
+          `Election "${election.title}" (${lifecycle.lifecycleStatus}) is not eligible or approved for countdown display.`,
         election,
         lifecycle,
         jurisdiction
@@ -1701,11 +2045,53 @@ export async function resolveUserActiveElectionCountdown(db, authUser, options =
       success: true,
       data: buildUnavailablePayload({
         unavailableCode: 'CONSTITUENCY_NOT_IN_PHASE',
-        unavailableReason: `Your constituency (${jurisdiction.acName || jurisdiction.pcName || 'assigned seat'}) is not mapped to any published polling phase in "${election.title}".`,
+        unavailableReason: `Your constituency (${jurisdiction.acName || jurisdiction.pcName || 'assigned seat'}) is not mapped to any polling phase in "${election.title}".`,
         election,
         lifecycle,
         jurisdiction
       })
+    };
+  }
+
+  const consistency = analyzeScheduleConsistency(election, eventRes.matchedPhases, eventRes, lifecycle);
+
+  // If the selected phase's own chronology is broken, or an unphased election has invalid parent chronology for the event,
+  // refuse to present an invalid schedule as a verified countdown.
+  if (
+    consistency.hasSelectedPhaseInvalidDates ||
+    ((!eventRes.matchedPhases || eventRes.matchedPhases.length === 0) && consistency.hasParentInternalError)
+  ) {
+    return {
+      httpStatus: 200,
+      success: true,
+      data: buildUnavailablePayload({
+        unavailableCode: 'INVALID_ELECTION_SCHEDULE',
+        unavailableReason: `Schedule dates for "${election.title}" contain chronological inconsistencies and cannot be verified (${consistency.summary}).`,
+        election,
+        lifecycle: {
+          ...lifecycle,
+          isOfficialEci: false,
+          allowEciMandatoryBadge: false
+        },
+        jurisdiction,
+        scheduleConsistency: consistency
+      })
+    };
+  }
+
+  // Requirement I: Invalid or inconsistent schedules MUST NEVER be presented as verified official events
+  let effectiveLifecycle = { ...lifecycle };
+  if (!consistency.consistent && effectiveLifecycle.isOfficialEci) {
+    effectiveLifecycle = {
+      ...effectiveLifecycle,
+      classification: 'ELECTION_PLANNING_COUNTDOWN',
+      classificationLabel: 'Provisional — Schedule Verification Pending',
+      publicationStatus: 'INCONSISTENT_SCHEDULE_UNVERIFIED',
+      scheduleTier: 'UNVERIFIED_PLANNING',
+      displayCategory: 'PROPOSED_PLANNING',
+      isOfficialEci: false,
+      isProvisionalPlanning: true,
+      allowEciMandatoryBadge: false
     };
   }
 
@@ -1738,13 +2124,19 @@ export async function resolveUserActiveElectionCountdown(db, authUser, options =
       timesAvailable: eventRes.timesAvailable,
       timezone: CANONICAL_TIMEZONE,
       eventStatus: eventRes.eventStatus,
-      lifecycleStatus: lifecycle.lifecycleStatus,
-      publicationStatus: lifecycle.publicationStatus,
-      isOfficialEci: lifecycle.isOfficialEci,
+      classification: effectiveLifecycle.classification,
+      classificationLabel: effectiveLifecycle.classificationLabel,
+      lifecycleStatus: effectiveLifecycle.lifecycleStatus,
+      publicationStatus: effectiveLifecycle.publicationStatus,
+      scheduleTier: effectiveLifecycle.scheduleTier,
+      isOfficialEci: effectiveLifecycle.isOfficialEci,
+      isProvisionalPlanning: effectiveLifecycle.isProvisionalPlanning,
+      allowEciMandatoryBadge: effectiveLifecycle.allowEciMandatoryBadge,
+      scheduleConsistency: consistency,
       remainingSeconds: eventRes.remainingSeconds,
       nextEvent: eventRes.nextEvent,
       // Backward compatibility alias
-      status: lifecycle.lifecycleStatus
+      status: effectiveLifecycle.lifecycleStatus
     }
   };
 }

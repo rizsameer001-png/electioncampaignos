@@ -36,6 +36,7 @@ export const TeamBulkActionFloatingBar = ({
 }) => {
   const [activeModal, setActiveModal] = useState(null); // 'status' | 'role' | 'reassign' | 'remove' | null
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [modalError, setModalError] = useState('');
 
   // Status Modal State
   const [targetStatus, setTargetStatus] = useState('Active');
@@ -74,13 +75,14 @@ export const TeamBulkActionFloatingBar = ({
 
   // Submit Status Update
   const handleExecuteStatusUpdate = async () => {
+    setModalError('');
     setIsSubmitting(true);
     try {
       await onBulkStatusUpdate(selectedMemberIds, targetStatus, statusReason);
       setActiveModal(null);
       setStatusReason('');
     } catch (err) {
-      alert(err.message || 'Bulk status update failed');
+      setModalError(err.message || 'Bulk status update failed');
     } finally {
       setIsSubmitting(false);
     }
@@ -88,6 +90,7 @@ export const TeamBulkActionFloatingBar = ({
 
   // Submit Role Update
   const handleExecuteRoleUpdate = async () => {
+    setModalError('');
     setIsSubmitting(true);
     try {
       const options = {};
@@ -101,7 +104,7 @@ export const TeamBulkActionFloatingBar = ({
       await onBulkRoleUpdate(selectedMemberIds, targetRole, targetDesignation, options);
       setActiveModal(null);
     } catch (err) {
-      alert(err.message || 'Bulk role update failed');
+      setModalError(err.message || 'Bulk role update failed');
     } finally {
       setIsSubmitting(false);
     }
@@ -109,13 +112,14 @@ export const TeamBulkActionFloatingBar = ({
 
   // Submit Manager Reassign
   const handleExecuteReassign = async () => {
+    setModalError('');
     if (!targetManagerId) {
-      alert('Please select a campaign manager to assign.');
+      setModalError('Please select a campaign manager to assign.');
       return;
     }
     const mgr = activeManagers.find(m => (m.id === targetManagerId || m.memberId === targetManagerId));
     if (!mgr) {
-      alert('Selected manager not found.');
+      setModalError('Selected manager not found.');
       return;
     }
     setIsSubmitting(true);
@@ -123,7 +127,7 @@ export const TeamBulkActionFloatingBar = ({
       await onBulkReassignManager(selectedMemberIds, mgr.id || mgr.memberId, mgr.name);
       setActiveModal(null);
     } catch (err) {
-      alert(err.message || 'Reassign failed');
+      setModalError(err.message || 'Reassign failed');
     } finally {
       setIsSubmitting(false);
     }
@@ -131,13 +135,14 @@ export const TeamBulkActionFloatingBar = ({
 
   // Submit Remove
   const handleExecuteRemove = async () => {
+    setModalError('');
     setIsSubmitting(true);
     try {
       await onBulkRemove(selectedMemberIds, removeReason);
       setActiveModal(null);
       setRemoveReason('');
     } catch (err) {
-      alert(err.message || 'Bulk removal failed');
+      setModalError(err.message || 'Bulk removal failed');
     } finally {
       setIsSubmitting(false);
     }
@@ -186,7 +191,7 @@ export const TeamBulkActionFloatingBar = ({
             
             {/* Update Status Button */}
             <button
-              onClick={() => setActiveModal('status')}
+              onClick={() => { setModalError(''); setActiveModal('status'); }}
               className="flex items-center space-x-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 active:bg-slate-900 text-slate-200 hover:text-white rounded-xl text-xs font-bold transition-all border border-slate-700 shadow-2xs cursor-pointer"
               title="Bulk update operational status for selected members"
             >
@@ -196,7 +201,7 @@ export const TeamBulkActionFloatingBar = ({
 
             {/* Change Role Button */}
             <button
-              onClick={() => setActiveModal('role')}
+              onClick={() => { setModalError(''); setActiveModal('role'); }}
               className="flex items-center space-x-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm shadow-blue-500/30 cursor-pointer"
               title="Change role and designation for selected members"
             >
@@ -206,7 +211,7 @@ export const TeamBulkActionFloatingBar = ({
 
             {/* Reassign Manager Button */}
             <button
-              onClick={() => setActiveModal('reassign')}
+              onClick={() => { setModalError(''); setActiveModal('reassign'); }}
               className="flex items-center space-x-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 active:bg-slate-900 text-slate-200 hover:text-white rounded-xl text-xs font-bold transition-all border border-slate-700 shadow-2xs cursor-pointer"
               title="Reassign reporting manager in hierarchy"
             >
@@ -216,7 +221,7 @@ export const TeamBulkActionFloatingBar = ({
 
             {/* Bulk Remove Button */}
             <button
-              onClick={() => setActiveModal('remove')}
+              onClick={() => { setModalError(''); setActiveModal('remove'); }}
               className="flex items-center space-x-1.5 px-2.5 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 active:bg-rose-500/30 text-rose-400 hover:text-rose-300 rounded-xl text-xs font-bold transition-all border border-rose-500/30 cursor-pointer"
               title="Remove selected members from campaign"
             >
@@ -267,6 +272,9 @@ export const TeamBulkActionFloatingBar = ({
 
               {/* Body */}
               <div className="p-6 space-y-4">
+                {modalError && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">{modalError}</div>
+                )}
                 {/* Selected Members Chips Preview */}
                 <div className="bg-slate-50 rounded-xl p-3 border border-slate-200">
                   <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">
@@ -397,6 +405,9 @@ export const TeamBulkActionFloatingBar = ({
 
               {/* Body */}
               <div className="p-6 space-y-4">
+                {modalError && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">{modalError}</div>
+                )}
                 {/* Target Members Preview */}
                 <div className="bg-slate-50 rounded-xl p-3 border border-slate-200">
                   <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">
@@ -556,6 +567,9 @@ export const TeamBulkActionFloatingBar = ({
 
               {/* Body */}
               <div className="p-6 space-y-4">
+                {modalError && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">{modalError}</div>
+                )}
                 <div className="text-xs text-slate-600">
                   Select the campaign manager who will directly supervise and assign field tasks to the <span className="font-bold text-slate-900">{selectedCount} selected team members</span>.
                 </div>
@@ -642,6 +656,9 @@ export const TeamBulkActionFloatingBar = ({
 
               {/* Body */}
               <div className="p-6 space-y-4">
+                {modalError && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">{modalError}</div>
+                )}
                 <div className="p-3.5 bg-rose-50/70 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-start space-x-2.5">
                   <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                   <div className="leading-relaxed">

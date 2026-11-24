@@ -29,13 +29,13 @@ export const ReassignManagerModal = ({
 
   if (!isOpen || !member) return null;
 
-  const candidateId = candidate?.id || candidate?.userId || 'usr-cand-1787300039192';
+  const candidateId = candidate?.id || candidate?.userId || '';
 
   const newManagerObj = availableManagers.find(
     m => m.id === selectedManagerId || m.memberId === selectedManagerId
   ) || {
     id: candidateId,
-    name: candidate?.name || 'Dr. Ananya Verma',
+    name: candidate?.name || 'Candidate',
     designation: 'Candidate (Apex Commander)'
   };
 
@@ -134,7 +134,7 @@ export const ReassignManagerModal = ({
               className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium"
             >
               <option value={candidateId}>
-                {candidate?.name || 'Dr. Ananya Verma'} (Candidate - Supreme Commander)
+                {candidate?.name || 'Candidate'} (Candidate - Supreme Commander)
               </option>
               {availableManagers
                 .filter(m => (m.id || m.memberId) !== (member.id || member.memberId))
@@ -154,7 +154,7 @@ export const ReassignManagerModal = ({
               rows={2}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. Assigned to supervise Godowlia-Chowk sector expansion"
+              placeholder="Enter reason for reporting line realignment"
               className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>

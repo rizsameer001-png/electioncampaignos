@@ -99,19 +99,20 @@ export const CandidateProfileTab = ({
 
   // Official public service details
   const [officialInfo, setOfficialInfo] = useState({
-    publicExperience: candidate?.officialInfo?.publicExperience || candidate?.official_info?.publicExperience || '12+ years of dedicated community service, grassroots organizing, and public advocacy.',
-    keyAchievements: candidate?.officialInfo?.keyAchievements || candidate?.official_info?.keyAchievements || [
-      'Facilitated free primary medical outreach camps benefiting over 25,000 residents.',
-      'Led the constituency-wide clean drinking water and pipeline rejuvenation project.',
-      'Established youth skilling center creating certified employment for 1,200 local youths.'
-    ],
-    visionMission: candidate?.officialInfo?.visionMission || candidate?.official_info?.visionMission || 'To build a transparent, technologically advanced, and inclusive constituency where quality public healthcare, modern infrastructure, and youth employment opportunities reach every single household without bureaucratic delays.',
-    constituencyFocus: candidate?.officialInfo?.constituencyFocus || candidate?.official_info?.constituencyFocus || 'Clean sanitation, 24x7 water supply, smart educational centers, and economic revitalization of local trade markets.'
+    publicExperience: candidate?.officialInfo?.publicExperience || candidate?.official_info?.publicExperience || '',
+    keyAchievements: Array.isArray(candidate?.officialInfo?.keyAchievements)
+      ? candidate.officialInfo.keyAchievements
+      : Array.isArray(candidate?.official_info?.keyAchievements)
+      ? candidate.official_info.keyAchievements
+      : [],
+    visionMission: candidate?.officialInfo?.visionMission || candidate?.official_info?.visionMission || '',
+    constituencyFocus: candidate?.officialInfo?.constituencyFocus || candidate?.official_info?.constituencyFocus || ''
   });
 
   const [savingDirect, setSavingDirect] = useState(false);
   const [directSaveMsg, setDirectSaveMsg] = useState(null);
   const [submittingRequest, setSubmittingRequest] = useState(false);
+  const [pendingDeletePhotoId, setPendingDeletePhotoId] = useState(null);
 
   // Photos list safely computed
   const candidatePhotos = Array.isArray(candidate?.photos) && candidate.photos.length > 0
@@ -128,7 +129,7 @@ export const CandidateProfileTab = ({
     : [];
 
   const primaryPhoto = candidatePhotos.find(p => p.is_primary) || candidatePhotos[0] || {
-    url: candidate?.profilePhotoUrl || 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=400&auto=format&fit=crop&q=80',
+    url: candidate?.profilePhotoUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(candidate?.name || 'Candidate')}`,
     caption: 'Official Portrait'
   };
 
@@ -195,9 +196,14 @@ export const CandidateProfileTab = ({
     }
   };
 
-  const handleDeletePhoto = async (photoId) => {
-    if (!window.confirm('Are you sure you want to delete this photograph from your official gallery?')) return;
-    if (!onDeletePhoto) return;
+  const handleDeletePhoto = (photoId) => {
+    setPendingDeletePhotoId(photoId);
+  };
+
+  const confirmDeletePhoto = async () => {
+    const photoId = pendingDeletePhotoId;
+    setPendingDeletePhotoId(null);
+    if (!photoId || !onDeletePhoto) return;
     try {
       await onDeletePhoto(photoId);
       setUploadSuccess('Photograph successfully removed from database.');
@@ -212,11 +218,12 @@ export const CandidateProfileTab = ({
     e.preventDefault();
     setSavingDirect(true);
     setDirectSaveMsg(null);
+    setUploadError(null);
 
     if (directContact.email) {
       const emailVal = validateEmail(directContact.email, true);
       if (!emailVal.isValid) {
-        alert(emailVal.error);
+        setUploadError(emailVal.error);
         setSavingDirect(false);
         return;
       }
@@ -226,7 +233,7 @@ export const CandidateProfileTab = ({
     if (directContact.phone) {
       const phoneVal = validateIndianMobile(directContact.phone, true);
       if (!phoneVal.isValid) {
-        alert(phoneVal.error);
+        setUploadError(phoneVal.error);
         setSavingDirect(false);
         return;
       }
@@ -255,7 +262,7 @@ export const CandidateProfileTab = ({
       setTimeout(() => setDirectSaveMsg(null), 4500);
     } catch (err) {
       console.error(err);
-      alert('Failed to save profile changes: ' + err.message);
+      setUploadError('Failed to save profile changes: ' + err.message);
     } finally {
       setSavingDirect(false);
     }
@@ -264,6 +271,7 @@ export const CandidateProfileTab = ({
   // Submit Sensitive Field Edits for Admin Approval
   const handleSubmitSensitiveChanges = async (e) => {
     e.preventDefault();
+    setUploadError(null);
     const fieldsChanged = {};
 
     if (formData.name && formData.name.trim() !== candidate.name) {
@@ -286,7 +294,7 @@ export const CandidateProfileTab = ({
     }
 
     if (Object.keys(fieldsChanged).length === 0) {
-      alert('No modifications detected. Please alter at least one sensitive field to submit an administrative change request.');
+      setUploadError('No modifications detected. Please alter at least one sensitive field to submit an administrative change request.');
       return;
     }
 
@@ -300,7 +308,7 @@ export const CandidateProfileTab = ({
       setUploadSuccess('Change request successfully queued in PostgreSQL. Awaiting SuperAdmin clearance.');
       setTimeout(() => setUploadSuccess(null), 5000);
     } catch (err) {
-      alert('Failed to submit change request: ' + err.message);
+      setUploadError('Failed to submit change request: ' + err.message);
     } finally {
       setSubmittingRequest(false);
     }
@@ -541,7 +549,7 @@ export const CandidateProfileTab = ({
 
                 <div className="flex items-center justify-between py-1.5">
                   <span className="text-slate-500 font-medium">State / UT</span>
-                  <span className="font-bold text-slate-900">{candidate?.state || candidate?.stateName || 'Uttar Pradesh'}</span>
+                  <span className="font-bold text-slate-900">{candidate?.state || candidate?.stateName || '—'}</span>
                 </div>
               </div>
             </div>
@@ -1274,6 +1282,33 @@ export const CandidateProfileTab = ({
                   Close
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Inline Delete Photo Confirmation Modal */}
+      {pendingDeletePhotoId && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <h4 className="text-sm font-black text-slate-900">Delete Official Photograph?</h4>
+            <p className="text-xs text-slate-600">
+              Are you sure you want to delete this photograph from your official gallery?
+            </p>
+            <div className="flex items-center justify-end space-x-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setPendingDeletePhotoId(null)}
+                className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeletePhoto}
+                className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl cursor-pointer"
+              >
+                Delete Photo
+              </button>
             </div>
           </div>
         </div>

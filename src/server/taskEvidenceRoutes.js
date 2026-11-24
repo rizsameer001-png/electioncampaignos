@@ -141,6 +141,17 @@ export async function ensureTaskEvidenceSchema(pool) {
       CREATE INDEX IF NOT EXISTS idx_task_evidence_lookup ON task_evidence (task_source, task_id);
       CREATE INDEX IF NOT EXISTS idx_task_evidence_submission ON task_evidence (submission_id);
       CREATE UNIQUE INDEX IF NOT EXISTS uq_task_evidence_public_id ON task_evidence (public_id);
+
+      ALTER TABLE task_submissions ADD COLUMN IF NOT EXISTS campaign_id VARCHAR(100);
+      ALTER TABLE task_submissions ADD COLUMN IF NOT EXISTS parent_task_id VARCHAR(100);
+      ALTER TABLE task_submissions ADD COLUMN IF NOT EXISTS attendance_id VARCHAR(100);
+      ALTER TABLE task_submissions ADD COLUMN IF NOT EXISTS field_activity_id VARCHAR(100);
+      ALTER TABLE task_submissions ADD COLUMN IF NOT EXISTS submission_version INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE task_submissions ADD COLUMN IF NOT EXISTS review_decision VARCHAR(64);
+      ALTER TABLE task_submissions ADD COLUMN IF NOT EXISTS reviewed_by_id VARCHAR(100);
+      ALTER TABLE task_submissions ADD COLUMN IF NOT EXISTS reviewed_by_role VARCHAR(64);
+      ALTER TABLE task_submissions ADD COLUMN IF NOT EXISTS review_comments TEXT;
+      ALTER TABLE task_submissions ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
     `);
     console.log('[Batch 3.4] task_evidence and task_submissions schema verified successfully.');
   } catch (err) {
@@ -655,7 +666,14 @@ export function registerTaskEvidenceRoutes(app, { getDbPool, requireAuth = defau
       const pool = client;
 
       const taskId = req.params.id;
-      const { taskSource: bodyTaskSource, completionNotes, totalDoorsClaimed, evidenceIds = [] } = req.body || {};
+      const {
+        taskSource: bodyTaskSource,
+        completionNotes,
+        totalDoorsClaimed,
+        evidenceIds = [],
+        attendanceId = null,
+        fieldActivityId = null
+      } = req.body || {};
       const requestedSource = bodyTaskSource ?? req.query?.taskSource;
       const user = req.user || {};
       const userId = user.dbId || user.userId || null;
@@ -713,22 +731,32 @@ export function registerTaskEvidenceRoutes(app, { getDbPool, requireAuth = defau
         }
 
         const currentAsgStatus = normalizeTaskStatus(auth.activeAssignment.status) || 'Assigned';
-        if (!canTransitionTaskStatus(currentAsgStatus, 'Submitted for Review', effectiveRole)) {
+        const targetSubmitStatus = currentAsgStatus === 'Correction Required' ? 'Resubmitted' : 'Submitted for Review';
+        if (!canTransitionTaskStatus(currentAsgStatus, targetSubmitStatus, effectiveRole)) {
           await client.query('ROLLBACK');
           return res.status(400).json({
             success: false,
             code: 'INVALID_TASK_TRANSITION',
-            error: `Cannot transition assignment from '${currentAsgStatus}' to 'Submitted for Review'`
+            error: `Cannot transition assignment from '${currentAsgStatus}' to '${targetSubmitStatus}'`
           });
         }
+
+        const verRes = await pool.query(
+          `SELECT COALESCE(MAX(submission_version), 0)::int AS max_ver FROM task_submissions WHERE task_source = $1 AND task_id = $2 AND assignment_id = $3;`,
+          [taskEntry.source, String(taskEntry.row.id), auth.activeAssignment.id]
+        ).catch(() => ({ rows: [{ max_ver: 0 }] }));
+        const nextVersion = Number(verRes?.rows?.[0]?.max_ver || 0) + 1;
+        const campaignIdVal = auth.activeAssignment.campaign_id || taskEntry.row.campaign_id_str || taskEntry.row.campaign_id || null;
+        const parentTaskIdVal = taskEntry.row.parent_task_id || null;
 
         const submissionId = `sub_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
         const doorsCount = Number(totalDoorsClaimed) || Number(auth.activeAssignment.completed_metric) || 0;
 
         await pool.query(
           `INSERT INTO task_submissions (
-            id, task_source, task_id, assignment_id, submitted_by_user_id, completion_notes, total_doors_claimed, status_transitioned_to
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8);`,
+            id, task_source, task_id, assignment_id, submitted_by_user_id, completion_notes, total_doors_claimed, status_transitioned_to,
+            campaign_id, parent_task_id, attendance_id, field_activity_id, submission_version
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13);`,
           [
             submissionId,
             taskEntry.source,
@@ -737,14 +765,19 @@ export function registerTaskEvidenceRoutes(app, { getDbPool, requireAuth = defau
             userId || null,
             completionNotes || 'Task submitted for review with attached evidence.',
             doorsCount,
-            'Submitted for Review'
+            targetSubmitStatus,
+            campaignIdVal ? String(campaignIdVal) : null,
+            parentTaskIdVal ? String(parentTaskIdVal) : null,
+            attendanceId ? String(attendanceId) : null,
+            fieldActivityId ? String(fieldActivityId) : null,
+            nextVersion
           ]
         );
 
         if (Array.isArray(evidenceIds) && evidenceIds.length > 0) {
           await pool.query(
             `UPDATE task_evidence
-             SET submission_id = $1,
+             SET submission_id = COALESCE(submission_id, $1),
                  assignment_id = COALESCE(assignment_id, $5)
              WHERE task_source = $2 AND task_id = $3 AND id = ANY($4);`,
             [submissionId, taskEntry.source, String(taskEntry.row.id), evidenceIds, auth.activeAssignment.id]
@@ -756,7 +789,7 @@ export function registerTaskEvidenceRoutes(app, { getDbPool, requireAuth = defau
           user,
           taskEntry,
           auth.activeAssignment.id,
-          'Submitted for Review',
+          targetSubmitStatus,
           {
             notes: completionNotes || null,
             completedMetric: doorsCount
@@ -828,13 +861,14 @@ export function registerTaskEvidenceRoutes(app, { getDbPool, requireAuth = defau
 
       // Legacy single-assignee path (when task has no Batch 4 task_assignments rows)
       const currentStatus = normalizeTaskStatus(taskEntry.row.status) || 'Pending';
+      const targetSubmitStatus = currentStatus === 'Correction Required' ? 'Resubmitted' : 'Submitted for Review';
 
-      if (!canTransitionTaskStatus(currentStatus, 'Submitted for Review', effectiveRole)) {
+      if (!canTransitionTaskStatus(currentStatus, targetSubmitStatus, effectiveRole)) {
         await client.query('ROLLBACK');
         return res.status(400).json({
           success: false,
           code: 'INVALID_TASK_TRANSITION',
-          error: `Cannot transition task from '${currentStatus}' to 'Submitted for Review'`
+          error: `Cannot transition task from '${currentStatus}' to '${targetSubmitStatus}'`
         });
       }
 
@@ -853,14 +887,23 @@ export function registerTaskEvidenceRoutes(app, { getDbPool, requireAuth = defau
         }
       }
 
+      const verRes = await pool.query(
+        `SELECT COALESCE(MAX(submission_version), 0)::int AS max_ver FROM task_submissions WHERE task_source = $1 AND task_id = $2;`,
+        [taskEntry.source, String(taskEntry.row.id)]
+      ).catch(() => ({ rows: [{ max_ver: 0 }] }));
+      const nextVersion = Number(verRes?.rows?.[0]?.max_ver || 0) + 1;
+      const campaignIdVal = taskEntry.row.campaign_id_str || taskEntry.row.campaign_id || null;
+      const parentTaskIdVal = taskEntry.row.parent_task_id || null;
+
       const submissionId = `sub_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
       const doorsCount = Number(totalDoorsClaimed) || Number(taskEntry.row.completed_doors) || Number(taskEntry.row.completed_metric) || 0;
 
       // Insert immutable submission record
       await pool.query(
         `INSERT INTO task_submissions (
-          id, task_source, task_id, submitted_by_user_id, completion_notes, total_doors_claimed, status_transitioned_to
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7);`,
+          id, task_source, task_id, submitted_by_user_id, completion_notes, total_doors_claimed, status_transitioned_to,
+          campaign_id, parent_task_id, attendance_id, field_activity_id, submission_version
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12);`,
         [
           submissionId,
           taskEntry.source,
@@ -868,14 +911,19 @@ export function registerTaskEvidenceRoutes(app, { getDbPool, requireAuth = defau
           userId || null,
           completionNotes || 'Task submitted for review with attached evidence.',
           doorsCount,
-          'Submitted for Review'
+          targetSubmitStatus,
+          campaignIdVal ? String(campaignIdVal) : null,
+          parentTaskIdVal ? String(parentTaskIdVal) : null,
+          attendanceId ? String(attendanceId) : null,
+          fieldActivityId ? String(fieldActivityId) : null,
+          nextVersion
         ]
       );
 
       // Link evidence items strictly within the same (task_source, task_id)
       if (Array.isArray(evidenceIds) && evidenceIds.length > 0) {
         await pool.query(
-          `UPDATE task_evidence SET submission_id = $1 WHERE task_source = $2 AND task_id = $3 AND id = ANY($4);`,
+          `UPDATE task_evidence SET submission_id = COALESCE(submission_id, $1) WHERE task_source = $2 AND task_id = $3 AND id = ANY($4);`,
           [submissionId, taskEntry.source, String(taskEntry.row.id), evidenceIds]
         );
       }
@@ -885,43 +933,43 @@ export function registerTaskEvidenceRoutes(app, { getDbPool, requireAuth = defau
       if (taskEntry.source === 'scoped_tasks') {
         const updateRes = await pool.query(
           `UPDATE scoped_tasks
-           SET status = 'Submitted for Review',
+           SET status = $4,
                submission_notes = COALESCE($1, submission_notes),
                completed_doors = GREATEST(completed_doors, $2),
                progress_pct = CASE WHEN total_doors > 0 THEN LEAST(100, ROUND((GREATEST(completed_doors, $2)::NUMERIC / total_doors) * 100)) ELSE progress_pct END,
                updated_at = CURRENT_TIMESTAMP
            WHERE id = $3
            RETURNING *;`,
-          [completionNotes || null, doorsCount, taskEntry.row.id]
+          [completionNotes || null, doorsCount, taskEntry.row.id, targetSubmitStatus]
         );
         updatedTask = updateRes.rows[0];
 
         if (taskEntry.row.candidate_id) {
           try {
             await pool.query(
-              `UPDATE tasks SET status = 'Submitted for Review', completion_notes = COALESCE($1, completion_notes), updated_at = CURRENT_TIMESTAMP WHERE task_code = $2 AND candidate_id = $3;`,
-              [completionNotes || null, String(taskEntry.row.id), taskEntry.row.candidate_id]
+              `UPDATE tasks SET status = $4, completion_notes = COALESCE($1, completion_notes), updated_at = CURRENT_TIMESTAMP WHERE task_code = $2 AND candidate_id = $3;`,
+              [completionNotes || null, String(taskEntry.row.id), taskEntry.row.candidate_id, targetSubmitStatus]
             );
           } catch (_) {}
         }
       } else {
         const updateRes = await pool.query(
           `UPDATE tasks
-           SET status = 'Submitted for Review',
+           SET status = $4,
                completion_notes = COALESCE($1, completion_notes),
                completed_metric = GREATEST(completed_metric, $2),
                updated_at = CURRENT_TIMESTAMP
            WHERE id = $3
            RETURNING *;`,
-          [completionNotes || null, doorsCount, taskEntry.row.id]
+          [completionNotes || null, doorsCount, taskEntry.row.id, targetSubmitStatus]
         );
         updatedTask = updateRes.rows[0];
 
         if (updatedTask?.task_code && updatedTask?.candidate_id) {
           try {
             await pool.query(
-              `UPDATE scoped_tasks SET status = 'Submitted for Review', submission_notes = COALESCE($1, submission_notes), updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND candidate_id = $3;`,
-              [completionNotes || null, updatedTask.task_code, updatedTask.candidate_id]
+              `UPDATE scoped_tasks SET status = $4, submission_notes = COALESCE($1, submission_notes), updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND candidate_id = $3;`,
+              [completionNotes || null, updatedTask.task_code, updatedTask.candidate_id, targetSubmitStatus]
             );
           } catch (_) {}
         }
@@ -944,7 +992,7 @@ export function registerTaskEvidenceRoutes(app, { getDbPool, requireAuth = defau
         task: {
           ...updatedTask,
           source: taskEntry.source,
-          status: 'Submitted for Review',
+          status: targetSubmitStatus,
           evidence: (evRes.rows || []).map(formatEvidenceRow),
           submissions: (subRes.rows || []).map(formatSubmissionRow)
         }

@@ -211,7 +211,7 @@ export const CandidateCampaignManagersTab = ({
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center space-x-3 min-w-0">
                   <img
-                    src={mgr.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200'}
+                    src={mgr.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(mgr.name || mgr.id || 'cm')}`}
                     alt={mgr.name}
                     className="w-12 h-12 rounded-2xl object-cover border-2 border-slate-100 shrink-0"
                   />
@@ -228,7 +228,7 @@ export const CandidateCampaignManagersTab = ({
                 </div>
 
                 <div className="text-right shrink-0">
-                  <span className="text-sm font-black text-slate-900 block">{mgr.performanceScore || 88}%</span>
+                  <span className="text-sm font-black text-slate-900 block">{mgr.performanceScore ?? 0}%</span>
                   <span className="text-[10px] text-slate-400 font-bold uppercase">Readiness</span>
                 </div>
               </div>
@@ -240,11 +240,11 @@ export const CandidateCampaignManagersTab = ({
                   <span className="font-bold text-slate-900 truncate">{mgr.operationalScope}</span>
                 </div>
                 <div className="text-[11px] text-slate-500 pl-5 flex items-center justify-between font-medium">
-                  <span>{mgr.boothsCount || 10} Polling Booths</span>
+                  <span>{mgr.boothsCount ?? 0} Polling Booths</span>
                   <span>•</span>
-                  <span>{mgr.wardsCount || 1} Wards</span>
+                  <span>{mgr.wardsCount ?? 0} Wards</span>
                   <span>•</span>
-                  <span className="text-blue-600 font-bold">{mgr.assignedVolunteersCount || 24} Cadres</span>
+                  <span className="text-blue-600 font-bold">{mgr.assignedVolunteersCount ?? 0} Cadres</span>
                 </div>
               </div>
 
@@ -270,15 +270,15 @@ export const CandidateCampaignManagersTab = ({
               <div className="grid grid-cols-3 gap-2 text-center text-xs pt-1">
                 <div className="p-2 bg-slate-50 rounded-xl border border-slate-200">
                   <span className="text-[9px] text-slate-400 font-bold block uppercase">Cadres</span>
-                  <span className="font-black text-slate-900 text-sm">{mgr.assignedVolunteersCount || 24}</span>
+                  <span className="font-black text-slate-900 text-sm">{mgr.assignedVolunteersCount ?? 0}</span>
                 </div>
                 <div className="p-2 bg-blue-50 rounded-xl border border-blue-200">
                   <span className="text-[9px] text-blue-600 font-bold block uppercase">Active Tasks</span>
-                  <span className="font-black text-blue-700 text-sm">{mgr.activeTasksCount || 12}</span>
+                  <span className="font-black text-blue-700 text-sm">{mgr.activeTasksCount ?? 0}</span>
                 </div>
                 <div className="p-2 bg-emerald-50 rounded-xl border border-emerald-200">
                   <span className="text-[9px] text-emerald-600 font-bold block uppercase">Completed</span>
-                  <span className="font-black text-emerald-700 text-sm">{mgr.completedTasksCount || 42}</span>
+                  <span className="font-black text-emerald-700 text-sm">{mgr.completedTasksCount ?? 0}</span>
                 </div>
               </div>
             </div>

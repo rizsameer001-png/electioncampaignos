@@ -27,6 +27,8 @@ export const ViewMemberDetailsModal = ({
   onReactivate,
   onRemove
 }) => {
+  const [confirmingRemove, setConfirmingRemove] = React.useState(false);
+
   if (!isOpen || !member) return null;
 
   const isManager = member.role === 'campaign_manager';
@@ -87,7 +89,7 @@ export const ViewMemberDetailsModal = ({
             </div>
             <div className="flex items-center space-x-2 text-slate-600">
               <Calendar className="w-4 h-4 text-purple-600 shrink-0" />
-              <span>Assigned: {member.assignedDate || member.joinedDate || '2026-02-15'}</span>
+              <span>Assigned: {member.assignedDate || member.joinedDate || 'N/A'}</span>
             </div>
             <div className="flex items-center space-x-2 text-slate-600">
               <Clock className="w-4 h-4 text-amber-600 shrink-0" />
@@ -112,7 +114,7 @@ export const ViewMemberDetailsModal = ({
                 <div className="flex justify-between">
                   <span className="text-slate-500">Coverage Capacity:</span>
                   <span className="font-semibold text-slate-800">
-                    {member.boothsCount || 15} Booths • {member.wardsCount || 2} Wards
+                    {member.boothsCount ?? 0} Booths • {member.wardsCount ?? 0} Wards
                   </span>
                 </div>
               )}
@@ -137,7 +139,7 @@ export const ViewMemberDetailsModal = ({
           <div className="grid grid-cols-3 gap-3 text-center">
             <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl">
               <div className="text-lg font-bold text-blue-800">
-                {isManager ? member.metrics?.teamMembers || 18 : member.tasksCompleted || 24}
+                {isManager ? (member.metrics?.teamMembers ?? 0) : (member.tasksCompleted ?? 0)}
               </div>
               <div className="text-[11px] text-blue-600 font-medium">
                 {isManager ? 'Team Volunteers' : 'Tasks Done'}
@@ -145,7 +147,7 @@ export const ViewMemberDetailsModal = ({
             </div>
             <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl">
               <div className="text-lg font-bold text-emerald-800">
-                {isManager ? member.metrics?.performancePercent || 92 : member.attendanceRate || 98}%
+                {isManager ? (member.metrics?.performancePercent ?? 0) : (member.attendanceRate ?? 0)}%
               </div>
               <div className="text-[11px] text-emerald-600 font-medium">
                 Performance Rating
@@ -153,7 +155,7 @@ export const ViewMemberDetailsModal = ({
             </div>
             <div className="p-3 bg-purple-50 border border-purple-200 rounded-xl">
               <div className="text-lg font-bold text-purple-800">
-                {isManager ? member.boothsCount || 40 : member.hoursLogged || 112}
+                {isManager ? (member.boothsCount ?? 0) : (member.hoursLogged ?? 0)}
               </div>
               <div className="text-[11px] text-purple-600 font-medium">
                 {isManager ? 'Booths Scoped' : 'Hours Logged'}
@@ -201,18 +203,37 @@ export const ViewMemberDetailsModal = ({
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  if (window.confirm(`Are you sure you want to remove ${member.name} from the campaign team? This will immediately revoke their campaign access.`)) {
-                    onClose();
-                    onRemove(member);
-                  }
-                }}
-                className="px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 transition-colors"
-              >
-                Remove from Campaign
-              </button>
+              {confirmingRemove ? (
+                <div className="flex items-center space-x-1.5 bg-red-50 border border-red-200 rounded-xl px-2.5 py-1">
+                  <span className="text-[11px] text-red-800 font-bold">Confirm revoke?</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmingRemove(false);
+                      onClose();
+                      onRemove(member);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    Yes, Remove
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingRemove(false)}
+                    className="px-2 py-1 rounded-lg bg-white text-slate-700 border border-slate-200 text-[11px] font-bold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmingRemove(true)}
+                  className="px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 transition-colors cursor-pointer"
+                >
+                  Remove from Campaign
+                </button>
+              )}
             </div>
 
             <button

@@ -65,9 +65,11 @@ export async function ensureTaskAssignmentsSchema(pool) {
           status IN (
             'Pending',
             'Assigned',
+            'Accepted',
             'In Progress',
             'Submitted for Review',
             'Correction Required',
+            'Resubmitted',
             'Approved',
             'Completed',
             'Rejected',
@@ -147,6 +149,13 @@ export async function ensureTaskAssignmentsSchema(pool) {
       CREATE INDEX IF NOT EXISTS idx_task_evidence_assignment ON task_evidence (assignment_id);
       ALTER TABLE task_submissions ADD COLUMN IF NOT EXISTS assignment_id VARCHAR(100);
       CREATE INDEX IF NOT EXISTS idx_task_submissions_assignment ON task_submissions (assignment_id);
+      ALTER TABLE task_assignments DROP CONSTRAINT IF EXISTS task_assignments_status_check;
+      ALTER TABLE task_assignments ADD CONSTRAINT task_assignments_status_check CHECK (
+        status IN (
+          'Pending', 'Assigned', 'Accepted', 'In Progress', 'Submitted for Review',
+          'Correction Required', 'Resubmitted', 'Approved', 'Completed', 'Rejected', 'Reassigned', 'Cancelled'
+        )
+      );
     `);
   } catch (err) {
     console.warn('[Batch 4] Schema initialization warning:', err.message);
@@ -221,11 +230,14 @@ function getAssignmentProgressWeight(status) {
     case 'Approved':
       return 100;
     case 'Submitted for Review':
+    case 'Resubmitted':
       return 85;
     case 'In Progress':
       return 50;
     case 'Correction Required':
       return 40;
+    case 'Accepted':
+      return 10;
     case 'Assigned':
     case 'Pending':
     case 'Rejected':
@@ -241,11 +253,14 @@ export function computeAssignmentSummary(assignmentRows = [], fallbackTaskStatus
   const cancelledCount = formatted.filter(a => a.status === 'Cancelled').length;
 
   const totalAssigned = active.length;
+  const acceptedCount = active.filter(a => a.status === 'Accepted').length;
   const inProgressCount = active.filter(a => a.status === 'In Progress').length;
   const submittedCount = active.filter(a => a.status === 'Submitted for Review').length;
+  const resubmittedCount = active.filter(a => a.status === 'Resubmitted').length;
   const correctionCount = active.filter(a => a.status === 'Correction Required').length;
   const completedCount = active.filter(a => a.status === 'Completed' || a.status === 'Approved').length;
   const pendingOrAssignedCount = active.filter(a => a.status === 'Assigned' || a.status === 'Pending').length;
+  const activeExecutionCount = acceptedCount + inProgressCount + submittedCount + resubmittedCount + correctionCount;
   const rejectedCount = active.filter(a => a.status === 'Rejected').length;
 
   const normalizedFallback = normalizeTaskStatus(fallbackTaskStatus);
@@ -266,14 +281,17 @@ export function computeAssignmentSummary(assignmentRows = [], fallbackTaskStatus
     } else if (totalAssigned === 1) {
       derivedTaskStatus = normalizeTaskStatus(active[0].status) || derivedTaskStatus;
     } else {
+      const reviewQueueCount = submittedCount + resubmittedCount;
       if (completedCount === totalAssigned) {
         derivedTaskStatus = active.every(a => a.status === 'Approved') ? 'Approved' : 'Completed';
       } else if (rejectedCount === totalAssigned) {
         derivedTaskStatus = 'Rejected';
-      } else if (submittedCount > 0 && (submittedCount + completedCount) === totalAssigned) {
-        derivedTaskStatus = 'Submitted for Review';
-      } else if (inProgressCount > 0 || submittedCount > 0 || completedCount > 0 || correctionCount > 0) {
+      } else if (reviewQueueCount > 0 && (reviewQueueCount + completedCount) === totalAssigned) {
+        derivedTaskStatus = resubmittedCount > 0 && submittedCount === 0 ? 'Resubmitted' : 'Submitted for Review';
+      } else if (inProgressCount > 0 || reviewQueueCount > 0 || completedCount > 0 || correctionCount > 0) {
         derivedTaskStatus = 'In Progress';
+      } else if (acceptedCount > 0) {
+        derivedTaskStatus = 'Accepted';
       } else if (pendingOrAssignedCount > 0) {
         derivedTaskStatus = 'Assigned';
       }
@@ -284,9 +302,13 @@ export function computeAssignmentSummary(assignmentRows = [], fallbackTaskStatus
     totalAssigned,
     activeCount: totalAssigned,
     pendingOrAssignedCount,
+    assignedUnacceptedCount: pendingOrAssignedCount,
+    acceptedCount,
     inProgressCount,
     submittedCount,
+    resubmittedCount,
     correctionCount,
+    activeExecutionCount,
     completedCount,
     rejectedCount,
     reassignedCount,
@@ -937,12 +959,15 @@ export async function recomputeParentTaskRollup(db, taskSource, taskId) {
     }
 
     let nextStatus = curStatus;
+    const reviewQueueCount = summary.submittedCount + summary.resubmittedCount;
     if (summary.completedCount === summary.totalAssigned) {
       nextStatus = summary.derivedTaskStatus;
-    } else if (summary.submittedCount > 0 && (summary.submittedCount + summary.completedCount) === summary.totalAssigned) {
-      nextStatus = 'Submitted for Review';
-    } else if (summary.inProgressCount > 0 || summary.submittedCount > 0 || summary.completedCount > 0 || summary.correctionCount > 0) {
+    } else if (reviewQueueCount > 0 && (reviewQueueCount + summary.completedCount) === summary.totalAssigned) {
+      nextStatus = summary.resubmittedCount > 0 && summary.submittedCount === 0 ? 'Resubmitted' : 'Submitted for Review';
+    } else if (summary.inProgressCount > 0 || reviewQueueCount > 0 || summary.completedCount > 0 || summary.correctionCount > 0) {
       nextStatus = 'In Progress';
+    } else if (summary.acceptedCount > 0) {
+      nextStatus = 'Accepted';
     } else if (curStatus === 'Pending' || curStatus === 'Submitted for Review') {
       nextStatus = 'Assigned';
     }
@@ -969,12 +994,15 @@ export async function recomputeParentTaskRollup(db, taskSource, taskId) {
     }
 
     let nextStatus = curStatus;
+    const reviewQueueCount = summary.submittedCount + summary.resubmittedCount;
     if (summary.completedCount === summary.totalAssigned) {
       nextStatus = summary.derivedTaskStatus;
-    } else if (summary.submittedCount > 0 && (summary.submittedCount + summary.completedCount) === summary.totalAssigned) {
-      nextStatus = 'Submitted for Review';
-    } else if (summary.inProgressCount > 0 || summary.submittedCount > 0 || summary.completedCount > 0 || summary.correctionCount > 0) {
+    } else if (reviewQueueCount > 0 && (reviewQueueCount + summary.completedCount) === summary.totalAssigned) {
+      nextStatus = summary.resubmittedCount > 0 && summary.submittedCount === 0 ? 'Resubmitted' : 'Submitted for Review';
+    } else if (summary.inProgressCount > 0 || reviewQueueCount > 0 || summary.completedCount > 0 || summary.correctionCount > 0) {
       nextStatus = 'In Progress';
+    } else if (summary.acceptedCount > 0) {
+      nextStatus = 'Accepted';
     } else if (curStatus === 'Pending' || curStatus === 'Submitted for Review') {
       nextStatus = 'Assigned';
     }
@@ -1539,12 +1567,13 @@ export async function updateIndividualAssignmentStatus(db, actorUser, taskEntry,
 
   const upd = await db.query(
     `UPDATE task_assignments
-     SET status = $1,
+     SET status = $1::text,
          completion_notes = COALESCE($2, completion_notes),
          completed_metric = COALESCE($3, completed_metric),
-         started_at = CASE WHEN $1 = 'In Progress' AND started_at IS NULL THEN NOW() ELSE started_at END,
-         submitted_at = CASE WHEN $1 = 'Submitted for Review' THEN NOW() ELSE submitted_at END,
-         completed_at = CASE WHEN $1 IN ('Completed', 'Approved') THEN NOW() ELSE completed_at END,
+         accepted_at = CASE WHEN $1::text IN ('Accepted', 'In Progress') AND accepted_at IS NULL THEN NOW() ELSE accepted_at END,
+         started_at = CASE WHEN $1::text = 'In Progress' AND started_at IS NULL THEN NOW() ELSE started_at END,
+         submitted_at = CASE WHEN $1::text IN ('Submitted for Review', 'Resubmitted') THEN NOW() ELSE submitted_at END,
+         completed_at = CASE WHEN $1::text IN ('Completed', 'Approved') THEN NOW() ELSE completed_at END,
          updated_at = NOW()
      WHERE id = $4
      RETURNING *;`,
@@ -1564,7 +1593,7 @@ export async function updateIndividualAssignmentStatus(db, actorUser, taskEntry,
   const actorName = cleanStr(actorUser?.name || actorUser?.email || 'User');
   const isReviewAction = (isSuper || role === 'candidate' || role === 'admin') &&
     (TERMINAL_STATUSES.has(nextStatus) || nextStatus === 'Correction Required');
-  const histAction = nextStatus === 'Submitted for Review'
+  const histAction = (nextStatus === 'Submitted for Review' || nextStatus === 'Resubmitted')
     ? 'SUBMITTED'
     : (isReviewAction ? 'REVIEWED' : 'STATUS_CHANGED');
 
