@@ -684,7 +684,7 @@ export const AuthProvider = ({ children }) => {
       canonicalMatrixId = 'electoral_heatmap';
     }
     // Action & Task Assignments
-    else if (['action_task_assignments', 'action-task-assignments', 'volunteer-tasks', 'volunteer_tasks', 'campaign_actions', 'campaign-actions', 'task-assignment'].includes(normalizedKey)) {
+    else if (['action_task_assignments', 'action-task-assignments', 'volunteer-tasks', 'volunteer_tasks', 'volunteer-activity', 'volunteer_activity', 'field-activity', 'field_activity', 'campaign_actions', 'campaign-actions', 'task-assignment'].includes(normalizedKey)) {
       canonicalMatrixId = 'action_task_assignments';
     }
     // Voter Database & Canvassing

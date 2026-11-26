@@ -63,6 +63,8 @@ export const CampaignAdminCommunicationView = ({ campaign, onConfigUpdated }) =>
     whatsappBusinessNumber: '',
     defaultOperatingMode: 'Pay-as-you-go',
     dailySmsLimit: 5000,
+    authKey: '',
+    hasAuthKey: false,
     isConfigured: false
   });
   const [savingConfig, setSavingConfig] = useState(false);
@@ -151,14 +153,16 @@ export const CampaignAdminCommunicationView = ({ campaign, onConfigUpdated }) =>
       const cfg = await fetchCommunicationConfigApi(candidateId, campaignId);
       if (cfg) {
         setCommConfig({
-          smsProvider: cfg.smsProvider || 'Fast2SMS',
+          smsProvider: cfg.smsProvider || cfg.providerName || 'Fast2SMS',
           senderId: cfg.senderId || '',
           dltEntityId: cfg.dltEntityId || '',
           whatsappMode: cfg.whatsappMode || 'Manual Share',
           whatsappBusinessNumber: cfg.whatsappBusinessNumber || '',
           defaultOperatingMode: cfg.defaultOperatingMode || 'Pay-as-you-go',
           dailySmsLimit: Number(cfg.dailySmsLimit) || 5000,
-          isConfigured: Boolean(cfg.isConfigured)
+          authKey: '',
+          hasAuthKey: Boolean(cfg.hasAuthKey),
+          isConfigured: Boolean(cfg.isConfigured ?? cfg.isActive)
         });
         if (cfg.defaultOperatingMode && channel === 'SMS') {
           setOperatingMode(cfg.defaultOperatingMode);
@@ -175,11 +179,28 @@ export const CampaignAdminCommunicationView = ({ campaign, onConfigUpdated }) =>
       const saved = await saveCommunicationConfigApi({
         candidateId,
         campaignId,
-        ...commConfig,
-        isConfigured: true
+        providerName: commConfig.smsProvider,
+        smsProvider: commConfig.smsProvider,
+        senderId: commConfig.senderId,
+        dltEntityId: commConfig.dltEntityId,
+        whatsappMode: commConfig.whatsappMode,
+        authKey: commConfig.authKey?.trim() || undefined
       });
-      setCommConfig((prev) => ({ ...prev, ...(saved || {}), isConfigured: true }));
-      showToast('Communication gateway configuration saved to PostgreSQL.');
+      const configured = Boolean(saved?.isConfigured ?? saved?.isActive);
+      setCommConfig((prev) => ({
+        ...prev,
+        ...(saved || {}),
+        smsProvider: saved?.smsProvider || saved?.providerName || prev.smsProvider,
+        authKey: '',
+        hasAuthKey: Boolean(saved?.hasAuthKey ?? prev.hasAuthKey),
+        isConfigured: configured
+      }));
+      showToast(
+        configured
+          ? 'Communication gateway verified and activated in PostgreSQL.'
+          : 'Configuration draft saved in PostgreSQL (still incomplete for Gate 10).',
+        configured ? 'success' : 'error'
+      );
       if (typeof onConfigUpdated === 'function') {
         onConfigUpdated();
       }
@@ -429,6 +450,18 @@ export const CampaignAdminCommunicationView = ({ campaign, onConfigUpdated }) =>
                 <option value="Manual Share">Sequential Manual Share</option>
                 <option value="Business API">WhatsApp Business API</option>
               </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                Gateway API / Auth Key {commConfig.hasAuthKey ? '(Stored)' : ''}
+              </label>
+              <input
+                type="password"
+                placeholder={commConfig.hasAuthKey ? 'Stored securely (leave blank to keep)' : 'Provider API Key'}
+                value={commConfig.authKey}
+                onChange={(e) => setCommConfig({ ...commConfig, authKey: e.target.value })}
+                className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 font-medium"
+              />
             </div>
             <div className="flex items-end">
               <button

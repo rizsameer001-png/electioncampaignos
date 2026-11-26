@@ -21,13 +21,34 @@ export const calculateDistanceKm = (lat1, lon1, lat2, lon2) => {
   return R * c;
 };
 
+function getAuthHeaders(extra = {}) {
+  let token = '';
+  try {
+    token =
+      localStorage.getItem('campaign_os_token') ||
+      localStorage.getItem('auth_token') ||
+      localStorage.getItem('token') ||
+      localStorage.getItem('campaign_os_auth_token') ||
+      '';
+  } catch (_) {
+    token = '';
+  }
+  const headers = { ...extra };
+  if (token) {
+    headers['Authorization'] = token.startsWith('Bearer ') ? token : `Bearer ${token}`;
+  }
+  return headers;
+}
+
 // Calculate Field Coverage Statistics across all active field volunteers and wards
 export const getFieldCoverageStats = (volunteers = INITIAL_GPS_VOLUNTEERS, wards = []) => {
   const totalVolunteers = volunteers.length;
-  const activeCanvassing = volunteers.filter(v => v.status === 'Active Canvassing' || v.status === 'Voter Survey' || v.status === 'Pamphlet Drop' || v.isOnline).length;
+  const activeCanvassing = volunteers.filter(
+    (v) => v.isLive === true || v.status === 'Active Canvassing' || v.status === 'Voter Survey' || v.status === 'Pamphlet Drop' || v.isOnline === true
+  ).length;
   const onBreak = volunteers.filter(v => v.status === 'On Break' || v.status === 'Lunch Break').length;
   const soloDuty = volunteers.filter(v => v.status === 'Solo Field Duty').length;
-  const lowBatteryCount = volunteers.filter(v => v.batteryLevel < 25).length;
+  const lowBatteryCount = volunteers.filter(v => typeof v.batteryLevel === 'number' && v.batteryLevel > 0 && v.batteryLevel < 25).length;
 
   const totalDoorsKnocked = volunteers.reduce((acc, v) => acc + (v.doorsKnocked || 0), 0);
   const totalVotersSurveyed = volunteers.reduce((acc, v) => acc + (v.votersSurveyed || 0), 0);
@@ -62,7 +83,7 @@ export const getFieldCoverageStats = (volunteers = INITIAL_GPS_VOLUNTEERS, wards
     totalPamphlets,
     totalDistanceKm: totalDistanceKm.toFixed(1),
     wardCoverageMap,
-    overallCoveragePct: totalVolunteers > 0 ? Math.min(100, Math.round((activeCanvassing / totalVolunteers) * 88 + 12)) : 0
+    overallCoveragePct: totalVolunteers > 0 ? Math.min(100, Math.round((activeCanvassing / totalVolunteers) * 100)) : 0
   };
 };
 
@@ -71,13 +92,8 @@ export const getFieldCoverageStats = (volunteers = INITIAL_GPS_VOLUNTEERS, wards
  */
 export const fetchLiveGpsVolunteers = async (filters = {}) => {
   try {
-    const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token') || '';
-    const headers = {};
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
-    }
-    
-    // Build query parameters from dynamic geographic selection
+    const headers = getAuthHeaders();
+
     const queryParams = new URLSearchParams();
     Object.entries(filters).forEach(([key, value]) => {
       if (value !== undefined && value !== null && value !== 'All' && value !== '') {
@@ -108,13 +124,13 @@ export const fetchLiveGpsVolunteers = async (filters = {}) => {
 
 /**
  * Send live volunteer device telemetry (lat, lng, battery %, timestamp, metrics)
- * to POST /api/telemetry/update (upserts directly to Neon PostgreSQL 'gps_tracking' table)
+ * to POST /api/telemetry/update
  */
 export const updateVolunteerGpsTracking = async (payload) => {
   try {
     const res = await fetch('/api/telemetry/update', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(payload)
     });
     return await res.json();
@@ -125,11 +141,13 @@ export const updateVolunteerGpsTracking = async (payload) => {
 };
 
 /**
- * Fetch all records from 'gps_tracking' table via GET /api/telemetry/update
+ * Fetch records from 'gps_tracking' table via GET /api/telemetry/update
  */
 export const fetchGpsTrackingTableData = async () => {
   try {
-    const res = await fetch('/api/telemetry/update');
+    const res = await fetch('/api/telemetry/update', {
+      headers: getAuthHeaders()
+    });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
     return json.data || [];
@@ -146,7 +164,7 @@ export const sendGpsTelemetryPing = async (payload) => {
   try {
     const res = await fetch('/api/gps/telemetry/ping', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(payload)
     });
     return await res.json();
@@ -163,7 +181,7 @@ export const logCanvassInteraction = async (payload) => {
   try {
     const res = await fetch('/api/gps/canvass/log', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(payload)
     });
     return await res.json();
@@ -178,7 +196,9 @@ export const logCanvassInteraction = async (payload) => {
  */
 export const fetchCanvassLogs = async () => {
   try {
-    const res = await fetch('/api/gps/canvass/logs');
+    const res = await fetch('/api/gps/canvass/logs', {
+      headers: getAuthHeaders()
+    });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
     return json.data || [];
@@ -195,7 +215,7 @@ export const dispatchVolunteerToBooth = async (payload) => {
   try {
     const res = await fetch('/api/gps/dispatch', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(payload)
     });
     return await res.json();
@@ -223,5 +243,5 @@ export const getDeviceBatteryStatus = async () => {
       // ignore
     }
   }
-  return { supported: false, level: 85, charging: false };
+  return { supported: false, level: null, charging: false };
 };

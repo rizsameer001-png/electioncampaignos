@@ -166,16 +166,15 @@ export const AuthContainer = ({ children, activeView, setActiveView }) => {
     return true;
   };
 
-  // Ensure logged-in user lands on their role dashboard on initial load if activeView is public-landing or unset
+  // Ensure logged-in user lands on their role dashboard on initial load only if activeView is public-landing or unset
   useEffect(() => {
     if (currentUser && currentUser.role && currentUser.role !== 'public') {
-      const storedView = sessionStorage.getItem('campaign_os_active_view');
-      if (!storedView || storedView === 'public-landing') {
+      if (!activeView || activeView === 'public-landing') {
         const target = DEFAULT_ROLE_VIEWS[(currentUser.role || '').toLowerCase()] || 'dashboard';
         setActiveView(target);
       }
     }
-  }, [currentUser]);
+  }, [currentUser, activeView]);
 
   // Handle automatic redirection when activeView is not permitted for the user's role
   useEffect(() => {

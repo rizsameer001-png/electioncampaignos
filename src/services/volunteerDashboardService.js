@@ -167,15 +167,43 @@ export const submitSurveyResponse = async (surveyId, responseData, token) => {
 };
 
 // 6. Field Activities
-export const getFieldActivities = async (token) => {
-  const res = await fetch('/api/volunteer/activities', {
+export const getFieldActivitiesPage = async (params = {}, token) => {
+  const qs = new URLSearchParams();
+  if (params && typeof params === 'object') {
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '' && v !== 'all') {
+        qs.append(k, String(v));
+      }
+    });
+  }
+  const url = qs.toString() ? `/api/volunteer/activities?${qs.toString()}` : '/api/volunteer/activities';
+  const res = await fetch(url, {
     headers: getAuthHeaders(token)
   });
   const data = await parseJsonSafe(res);
   if (!res.ok || !data?.success) {
-    throw new Error(data?.error || `Failed to load field activities (${res.status})`);
+    const err = new Error(data?.error || `Failed to load field activities (${res.status})`);
+    err.status = res.status;
+    err.code = data?.code;
+    throw err;
   }
-  return Array.isArray(data.activities) ? data.activities : [];
+  return {
+    activities: Array.isArray(data.activities) ? data.activities : [],
+    pagination: data.pagination || { page: 1, limit: 15, total: 0, totalPages: 1 },
+    summary: data.summary || { totalLogs: 0, gpsCapturedCount: 0, evidenceCount: 0, linkedTaskCount: 0 },
+    volunteerScope: data.volunteerScope || null
+  };
+};
+
+export const getFieldActivities = async (tokenOrParams, maybeToken) => {
+  let token = tokenOrParams;
+  let params = {};
+  if (tokenOrParams && typeof tokenOrParams === 'object') {
+    params = tokenOrParams;
+    token = maybeToken;
+  }
+  const page = await getFieldActivitiesPage(params, token);
+  return page.activities;
 };
 
 export const recordFieldActivity = async (activity, token) => {
@@ -186,9 +214,91 @@ export const recordFieldActivity = async (activity, token) => {
   });
   const data = await parseJsonSafe(res);
   if (!res.ok || !data?.success) {
-    throw new Error(data?.error || `Failed to record field activity (${res.status})`);
+    const err = new Error(data?.error || `Failed to record field activity (${res.status})`);
+    err.status = res.status;
+    err.code = data?.code;
+    err.details = data?.details;
+    throw err;
   }
   return data;
+};
+
+// 6b. Consent-based Live GPS Sharing
+export function normalizeGpsTrackingPayload(tracking, root = null) {
+  if (!tracking || typeof tracking !== 'object') return null;
+  const consentGranted = Boolean(tracking.consentGranted ?? tracking.consentAccepted ?? false);
+  const accuracy = tracking.accuracy !== undefined && tracking.accuracy !== null
+    ? Number(tracking.accuracy)
+    : (tracking.gpsAccuracyMeters !== undefined && tracking.gpsAccuracyMeters !== null ? Number(tracking.gpsAccuracyMeters) : null);
+  const schemaMigrationRequired = Boolean(
+    root?.schemaMigrationRequired ??
+    tracking.schemaMigrationRequired ??
+    (tracking.consentSchemaReady === false)
+  );
+  const consentSchemaReady = tracking.consentSchemaReady !== undefined
+    ? Boolean(tracking.consentSchemaReady)
+    : !schemaMigrationRequired;
+
+  return {
+    ...tracking,
+    consentGranted,
+    consentAccepted: consentGranted,
+    consentSchemaReady,
+    schemaMigrationRequired,
+    accuracy,
+    gpsAccuracyMeters: accuracy,
+    trackingState: consentGranted ? (tracking.trackingState || 'stopped') : 'stopped',
+    latitude: consentGranted ? (tracking.latitude ?? null) : null,
+    longitude: consentGranted ? (tracking.longitude ?? null) : null,
+    breadcrumbs: consentGranted && Array.isArray(tracking.breadcrumbs) ? tracking.breadcrumbs : []
+  };
+}
+
+export const getVolunteerGpsTrackingStatus = async (token) => {
+  const res = await fetch('/api/volunteer/gps-tracking/status', {
+    headers: getAuthHeaders(token)
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    const err = new Error(data?.error || `Failed to load GPS tracking status (${res.status})`);
+    err.status = res.status;
+    err.code = data?.code;
+    throw err;
+  }
+  return normalizeGpsTrackingPayload(data.tracking, data);
+};
+
+export const updateVolunteerGpsConsent = async (action, consentAccepted = false, token) => {
+  const res = await fetch('/api/volunteer/gps-tracking/consent', {
+    method: 'POST',
+    headers: getAuthHeaders(token),
+    body: JSON.stringify({ action, consentAccepted: Boolean(consentAccepted) })
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    const err = new Error(data?.error || `Failed to update GPS tracking consent (${res.status})`);
+    err.status = res.status;
+    err.code = data?.code;
+    throw err;
+  }
+  return normalizeGpsTrackingPayload(data.tracking, data);
+};
+
+export const sendVolunteerLiveGpsPing = async (payload, token) => {
+  const res = await fetch('/api/volunteer/gps-tracking/ping', {
+    method: 'POST',
+    headers: getAuthHeaders(token),
+    body: JSON.stringify(payload || {})
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.success) {
+    const err = new Error(data?.error || `Failed to send live GPS ping (${res.status})`);
+    err.status = res.status;
+    err.code = data?.code;
+    err.schemaMigrationRequired = Boolean(data?.schemaMigrationRequired);
+    throw err;
+  }
+  return normalizeGpsTrackingPayload(data.tracking, data);
 };
 
 // 7. Reports & Issues

@@ -21,7 +21,6 @@ import {
   dismissBatteryAlert,
   dispatchPowerBankAssistance,
   markVolunteerContacted,
-  simulateBatteryDrop,
   clearAllBatteryAlerts,
   isBatteryAlertSoundEnabled,
   setBatteryAlertSoundEnabled,
@@ -59,14 +58,9 @@ export function BatteryAlertBanner({ setActiveView, compact = false }) {
   };
 
   const handleCallVolunteer = (alert) => {
+    if (!alert?.phone) return;
     markVolunteerContacted(alert.id, `Campaign manager called ${alert.phone}`);
     window.open(`tel:${alert.phone}`);
-  };
-
-  const handleSimulateTest = (pct = 11) => {
-    simulateBatteryDrop('vol-104', 'Vikram Singh (Booth Lead)', pct, 'Booth #112 (Assi Ghat Primary School)');
-    setActionSuccessMsg(`Simulated battery drop to ${pct}% for Vikram Singh triggered!`);
-    setTimeout(() => setActionSuccessMsg(null), 4000);
   };
 
   if (alerts.length === 0) {
@@ -246,14 +240,16 @@ export function BatteryAlertBanner({ setActiveView, compact = false }) {
                   <span>{isPowerBankDispatched ? 'Dispatched' : 'Dispatch Power Bank'}</span>
                 </button>
 
-                <button
-                  onClick={() => handleCallVolunteer(alert)}
-                  className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-xl font-bold text-xs flex items-center space-x-1 border border-white/20 transition-all cursor-pointer"
-                  title="Direct phone call to volunteer"
-                >
-                  <Phone className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Call</span>
-                </button>
+                {alert.phone && (
+                  <button
+                    onClick={() => handleCallVolunteer(alert)}
+                    className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-xl font-bold text-xs flex items-center space-x-1 border border-white/20 transition-all cursor-pointer"
+                    title="Direct phone call to volunteer"
+                  >
+                    <Phone className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Call</span>
+                  </button>
+                )}
 
                 {setActiveView && (
                   <button
@@ -279,27 +275,11 @@ export function BatteryAlertBanner({ setActiveView, compact = false }) {
         })}
       </div>
 
-      {/* Simulator Test Helper Bar (allows live testing drop below 15%) */}
+      {/* Real-time Telemetry Threshold Notice */}
       <div className="mt-3 pt-3 border-t border-rose-700/60 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-300">
         <div className="flex items-center space-x-2">
           <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-          <span>Real-time GPS telemetry listener active: alerts auto-trigger when battery &lt; 15%</span>
-        </div>
-
-        <div className="flex items-center space-x-2">
-          <span className="text-[11px] text-rose-300">Test Simulation:</span>
-          <button
-            onClick={() => handleSimulateTest(8)}
-            className="px-2 py-0.5 bg-rose-950 hover:bg-rose-900 text-amber-300 text-[10px] font-bold rounded-md border border-rose-600"
-          >
-            Drop to 8%
-          </button>
-          <button
-            onClick={() => handleSimulateTest(12)}
-            className="px-2 py-0.5 bg-rose-950 hover:bg-rose-900 text-amber-300 text-[10px] font-bold rounded-md border border-rose-600"
-          >
-            Drop to 12%
-          </button>
+          <span>Real-time telemetry monitor active: alerts trigger automatically when reported battery falls below {CRITICAL_BATTERY_THRESHOLD}%</span>
         </div>
       </div>
     </div>

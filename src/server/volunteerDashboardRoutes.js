@@ -1,11 +1,30 @@
 // src/server/volunteerDashboardRoutes.js
 // Authoritative PostgreSQL-backed API routes for authenticated Volunteer Dashboard
 
+import crypto from 'crypto';
 import express from 'express';
 import { requireAuth, isSuperAdmin, isOwnCandidate, isOwnCampaign } from './authMiddleware.js';
 import { resolveCanonicalCandidate } from './canonicalCandidateResolver.js';
-import { formatEvidenceRow, formatSubmissionRow } from '../utils/evidenceContract.js';
+import { formatEvidenceRow, formatSubmissionRow, isTrustedCloudinaryUrl } from '../utils/evidenceContract.js';
 import { authorizeCampaignManagerForTask } from './cmScopeAuth.js';
+import { findTaskRecord, authorizeTaskAccess } from './taskEvidenceRoutes.js';
+import { realtimeHub } from './realtimeHub.js';
+import {
+  getSchemaCapabilities,
+  VALID_FIELD_ACTIVITY_TYPES,
+  VALID_FIELD_ACTIVITY_TYPE_SET,
+  sanitizePlainText,
+  validateGpsCoordinates,
+  isValidHttpsUrl
+} from './schemaCapabilities.js';
+import {
+  evaluateConsentAndTrackingState,
+  fetchVolunteerTelemetryStateStrict,
+  fetchVolunteerBreadcrumbsStrict,
+  insertLocationBreadcrumbStrict,
+  verifyVolunteerActiveConsentForWrite,
+  formatVolunteerTrackingPayload
+} from './gpsConsentGuard.js';
 import {
   normalizeTaskStatus,
   isValidTaskStatus,
@@ -23,6 +42,19 @@ import {
   formatAssignmentRow,
   updateIndividualAssignmentStatus
 } from './taskAssignmentService.js';
+
+const recentActivitySubmitCache = new Map();
+const DUPLICATE_SUBMIT_TTL_MS = 2 * 60 * 1000;
+
+function cleanupRecentSubmitCache() {
+  if (recentActivitySubmitCache.size < 250) return;
+  const now = Date.now();
+  for (const [k, entry] of recentActivitySubmitCache.entries()) {
+    if (now - entry.createdAt > DUPLICATE_SUBMIT_TTL_MS) {
+      recentActivitySubmitCache.delete(k);
+    }
+  }
+}
 
 async function resolveVolunteerIdentityStrict(pool, userEmail, userId, userCode) {
   const volRes = await pool.query(
@@ -336,7 +368,16 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
               `SELECT c.id, c.candidate_name, c.party_name, c.constituency_name, c.state, c.election_type, camp.title AS campaign_title, camp.campaign_name
                FROM candidates c
                LEFT JOIN campaigns camp ON (camp.candidate_id = c.id OR camp.candidate_id = c.user_id)
-               WHERE c.id = $1 OR c.user_id = $1 OR c.candidate_code = $1
+                WHERE c.id = $1 OR c.user_id = $1 OR c.candidate_code = $1
+                LIMIT 1;`,
+              [String(candidateId)]
+            ).catch(() => ({ rows: [] })),
+            pool.query(
+              `SELECT url FROM candidate_photos 
+               WHERE candidate_id = $1 
+                  OR candidate_id = (SELECT user_code FROM users WHERE user_code = $1 OR CAST(id AS TEXT) = $1 LIMIT 1)
+                  OR candidate_id = (SELECT user_id FROM candidates WHERE id = $1 OR user_id = $1 OR candidate_code = $1 LIMIT 1)
+               ORDER BY is_primary DESC, order_index ASC, created_at DESC 
                LIMIT 1;`,
               [String(candidateId)]
             ).catch(() => ({ rows: [] }))
@@ -350,6 +391,23 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
             candidate.constituency = candUser.constituency_name || candidate.constituency;
             candidate.avatar = candUser.avatar_url || null;
           }
+          if (candPhotosRes.rows && candPhotosRes.rows[0]?.url) {
+            candidate.avatar = candPhotosRes.rows[0].url;
+          }
+          if (!candidate.avatar) {
+            try {
+              const cpRes = await pool.query(
+                `SELECT profile_photo_url FROM candidate_profiles 
+                 WHERE id = $1 OR user_id = $1 OR candidate_name ILIKE $2
+                 LIMIT 1;`,
+                [String(candidateId), candidate.name || '']
+              );
+              if (cpRes.rows[0]?.profile_photo_url) {
+                candidate.avatar = cpRes.rows[0].profile_photo_url;
+              }
+            } catch (_) {}
+          }
+          candidate.photo = candidate.avatar;
           if (candTableRes.rows[0]) {
             const ct = candTableRes.rows[0];
             candidate.name = candidate.name || ct.candidate_name;
@@ -413,12 +471,66 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
       }
 
       const reportingManagerName = managerUserRow?.name || scopedMember.reporting_manager_name || volRecord.reporting_manager_name || null;
+      let managerAvatar = managerUserRow?.avatar_url || null;
+      let managerPhone = managerUserRow?.phone || null;
+      let managerEmail = managerUserRow?.email || null;
+      let managerRole = managerUserRow?.role || null;
+
+      // Authoritative lookup across scoped_team_members, volunteers, and users if managerUserRow was null or missing avatar/phone
+      if (reportingManagerName && (!managerAvatar || !managerPhone)) {
+        try {
+          const uMgrRes = await pool.query(
+            `SELECT id, user_code, name, email, phone, role, avatar_url 
+             FROM users 
+             WHERE LOWER(TRIM(name)) = LOWER(TRIM($1))
+             ORDER BY id DESC LIMIT 1;`,
+            [reportingManagerName]
+          );
+          if (uMgrRes.rows[0]) {
+            managerPhone = managerPhone || uMgrRes.rows[0].phone;
+            managerEmail = managerEmail || uMgrRes.rows[0].email;
+            managerAvatar = managerAvatar || uMgrRes.rows[0].avatar_url;
+            managerRole = managerRole || uMgrRes.rows[0].role;
+          }
+
+          const stmMgrRes = await pool.query(
+            `SELECT id, member_id, name, email, phone, role, designation, avatar 
+             FROM scoped_team_members 
+             WHERE LOWER(TRIM(name)) = LOWER(TRIM($1)) OR member_id = $1
+             ORDER BY id DESC LIMIT 1;`,
+            [reportingManagerName]
+          );
+          if (stmMgrRes.rows[0]) {
+            managerPhone = managerPhone || stmMgrRes.rows[0].phone;
+            managerEmail = managerEmail || stmMgrRes.rows[0].email;
+            managerAvatar = managerAvatar || stmMgrRes.rows[0].avatar;
+            managerRole = managerRole || stmMgrRes.rows[0].designation || stmMgrRes.rows[0].role;
+          }
+
+          if (!managerAvatar || !managerPhone) {
+            const volMgrRes = await pool.query(
+              `SELECT id, user_id, name, email, phone, role, designation, avatar 
+               FROM volunteers 
+               WHERE LOWER(TRIM(name)) = LOWER(TRIM($1)) OR user_id = $1
+               ORDER BY id DESC LIMIT 1;`,
+              [reportingManagerName]
+            );
+            if (volMgrRes.rows[0]) {
+              managerPhone = managerPhone || volMgrRes.rows[0].phone;
+              managerEmail = managerEmail || volMgrRes.rows[0].email;
+              managerAvatar = managerAvatar || volMgrRes.rows[0].avatar;
+              managerRole = managerRole || volMgrRes.rows[0].designation || volMgrRes.rows[0].role;
+            }
+          }
+        } catch (_) {}
+      }
+
       const reportingManager = {
         name: reportingManagerName,
-        role: reportingManagerName ? 'Campaign Manager' : null,
-        phone: managerUserRow?.phone || null,
-        email: managerUserRow?.email || null,
-        avatar: managerUserRow?.avatar_url || null
+        role: (managerRole && managerRole !== 'volunteer') ? managerRole : (reportingManagerName ? 'Campaign Manager' : null),
+        phone: managerPhone,
+        email: managerEmail,
+        avatar: managerAvatar
       };
 
       // 7. Resolve Leadership Hierarchy (Candidate -> Campaign Manager -> Field Volunteer)
@@ -432,6 +544,7 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
           phone: candidate.phone,
           email: candidate.email,
           avatar: candidate.avatar,
+          photo: candidate.avatar,
           description: constituency ? `Campaign Leader for ${constituency}` : 'Campaign Leader'
         });
       }
@@ -444,6 +557,7 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
           phone: reportingManager.phone,
           email: reportingManager.email,
           avatar: reportingManager.avatar,
+          photo: reportingManager.avatar,
           description: 'Operations & Ground Strategy Lead',
           isDirectManager: true
         });
@@ -456,6 +570,7 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
         phone: dbUser.phone || volRecord.phone || null,
         email: dbUser.email,
         avatar: dbUser.avatar_url || scopedMember.avatar || null,
+        photo: dbUser.avatar_url || scopedMember.avatar || null,
         description: ward && booth ? `${ward} • ${booth} Assigned Volunteer` : (ward || booth || 'Assigned Volunteer'),
         isCurrent: true
       });
@@ -866,9 +981,10 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
         console.warn('Error fetching issues:', iErr.message);
       }
 
+      const boothLeadMember = teamMembers.find(m => /in-charge|lead|coordinator/i.test(m.role || '')) || null;
       const boothDetails = {
         number: boothNumber,
-        name: booth ? `${booth}${ward ? ` (${ward})` : ''}` : (ward ? `Ward ${ward}` : 'Assigned Territory'),
+        name: booth ? (booth.includes(ward) ? booth : `${booth}${ward ? ` (${ward})` : ''}`) : (ward ? `Ward ${ward}` : 'Assigned Territory'),
         area: ward || '',
         address: ward ? `${ward}, ${constituency || 'Constituency'}` : (constituency || ''),
         constituency,
@@ -876,37 +992,64 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
         todayActivity: todayActivityCount,
         surveysCompleted: surveysCompletedCount,
         issuesReported: reports.length,
+        inCharge: boothLeadMember ? {
+          name: boothLeadMember.name,
+          role: boothLeadMember.role,
+          phone: boothLeadMember.phone,
+          avatar: boothLeadMember.avatar
+        } : null,
         teamMembers
       };
 
-      // 13. Authoritative field activities from canvass_logs
+      // 13. Authoritative field activities from canvass_logs (schema-aware enrichment)
       let activities = [];
       try {
         const uId = String(dbUser.id);
         const vId = volRecord.id ? String(volRecord.id) : '';
         const vUserId = volRecord.user_id ? String(volRecord.user_id) : '';
         const actRes = await pool.query(
-          `SELECT * FROM canvass_logs 
-           WHERE volunteer_id = $1 OR volunteer_id = $2 OR volunteer_id = $3
-           ORDER BY created_at DESC 
+          `SELECT cl.*, COALESCE(st.title, t.title) AS related_task_title,
+                  COALESCE(st.status, t.status) AS related_task_status
+           FROM canvass_logs cl
+           LEFT JOIN scoped_tasks st ON cl.related_task_source = 'scoped_tasks' AND st.id = cl.related_task_id
+           LEFT JOIN tasks t ON (cl.related_task_source = 'tasks' OR cl.related_task_source IS NULL)
+             AND (CAST(t.id AS TEXT) = cl.related_task_id OR t.task_code = cl.related_task_id)
+           WHERE cl.volunteer_id = $1 OR ($2 <> '' AND cl.volunteer_id = $2) OR ($3 <> '' AND cl.volunteer_id = $3)
+           ORDER BY COALESCE(cl.activity_timestamp, cl.created_at) DESC
            LIMIT 10;`,
           [uId, vId, vUserId]
         );
         if (actRes.rows && actRes.rows.length > 0) {
-          activities = actRes.rows.map((a) => ({
-            id: a.id,
-            type: a.response_type || 'Door-to-Door Visit',
-            notes: a.notes || (a.voter_name ? `Visited ${a.voter_name}` : 'Field canvass logged'),
-            location: a.location_name || (a.booth_number ? `Booth #${a.booth_number}` : (booth ? `${booth}` : 'Assigned Territory')),
-            locationName: a.location_name || null,
-            relatedTaskId: a.related_task_id || null,
-            relatedTaskSource: a.related_task_source || null,
-            activityTimestamp: a.activity_timestamp || a.created_at || null,
-            time: (a.activity_timestamp || a.created_at) ? new Date(a.activity_timestamp || a.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recorded',
-            gps: a.latitude && a.longitude ? `${a.latitude}° N, ${a.longitude}° E` : null,
-            photo: a.evidence_url || null,
-            evidenceUrl: a.evidence_url || null
-          }));
+          activities = actRes.rows.map((a) => {
+            const latVal = a.latitude !== null && a.latitude !== undefined ? Number(a.latitude) : null;
+            const lngVal = a.longitude !== null && a.longitude !== undefined ? Number(a.longitude) : null;
+            const hasGps = Number.isFinite(latVal) && Number.isFinite(lngVal) && !(Math.abs(latVal) < 0.0001 && Math.abs(lngVal) < 0.0001);
+            const evItems = Array.isArray(a.evidence_items) ? a.evidence_items : (a.evidence_url ? [{ secureUrl: a.evidence_url, resourceType: String(a.evidence_url).toLowerCase().includes('.pdf') ? 'raw' : 'image' }] : []);
+            return {
+              id: a.id,
+              type: a.response_type || 'Door-to-Door Visit',
+              notes: a.notes || (a.voter_name ? `Visited ${a.voter_name}` : 'Field canvass logged'),
+              location: a.location_name || (a.booth_number ? `Booth #${a.booth_number}` : (booth ? `${booth}` : 'Assigned Territory')),
+              locationName: a.location_name || null,
+              wardName: a.ward_name || ward || null,
+              boothNumber: a.booth_number || boothNumber || null,
+              relatedTaskId: a.related_task_id || null,
+              relatedTaskSource: a.related_task_source || null,
+              relatedTaskTitle: a.related_task_title || null,
+              relatedTaskStatus: a.related_task_status || null,
+              activityTimestamp: a.activity_timestamp || a.created_at || null,
+              time: (a.activity_timestamp || a.created_at) ? new Date(a.activity_timestamp || a.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recorded',
+              latitude: hasGps ? latVal : null,
+              longitude: hasGps ? lngVal : null,
+              gpsAccuracy: a.gps_accuracy !== undefined && a.gps_accuracy !== null ? Number(a.gps_accuracy) : null,
+              gpsCapturedAt: a.gps_captured_at || null,
+              gps: hasGps ? `${latVal.toFixed(6)}° N, ${lngVal.toFixed(6)}° E` : null,
+              photo: a.evidence_url || evItems[0]?.secureUrl || null,
+              evidenceUrl: a.evidence_url || evItems[0]?.secureUrl || null,
+              evidenceItems: evItems,
+              reviewStatus: a.review_status || 'logged'
+            };
+          });
         }
       } catch (actErr) {
         console.warn('Error fetching activities:', actErr.message);
@@ -1751,7 +1894,8 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
       email: userEmail,
       phone: sessionUser.phone || '',
       constituency_name: sessionUser.constituencyName || sessionUser.constituency || '',
-      assigned_candidate_id: sessionUser.candidateId || sessionUser.assignedCandidateId || null
+      assigned_candidate_id: sessionUser.candidateId || sessionUser.assignedCandidateId || null,
+      assigned_candidate_name: sessionUser.candidateName || null
     };
 
     const identity = await resolveVolunteerIdentityStrict(pool, userEmail, String(dbUser.id || ''), dbUser.user_code || '');
@@ -1764,6 +1908,32 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
     const booth = scopedMember.assigned_booth || volRecord.assigned_booth || (scopedMember.assigned_scope?.split('•')?.[1]?.trim()) || '';
     const constituency = dbUser.constituency_name || sessionUser.constituencyName || 'Constituency';
     const candidateId = dbUser.assigned_candidate_id || volRecord.candidate_id || scopedMember.candidate_id || sessionUser.candidateId || null;
+    const candidateName = dbUser.assigned_candidate_name || volRecord.candidate_name || scopedMember.candidate_name || null;
+    let campaignId = scopedMember.campaign_id || volRecord.campaign_id || sessionUser.campaignId || null;
+    let reportingManagerName = scopedMember.reporting_manager_name || volRecord.reporting_manager_name || null;
+
+    if (!campaignId && candidateId) {
+      try {
+        const campRes = await pool.query(
+          `SELECT id FROM campaigns WHERE candidate_id = $1 AND (campaign_status IS NULL OR campaign_status != 'deleted') ORDER BY id DESC LIMIT 1;`,
+          [String(candidateId)]
+        );
+        if (campRes.rows?.[0]?.id) {
+          campaignId = campRes.rows[0].id;
+        }
+      } catch (_) {}
+    }
+
+    if (!reportingManagerName && (scopedMember.reporting_manager_id || volRecord.reporting_manager_id || volRecord.manager_id)) {
+      const mId = scopedMember.reporting_manager_id || volRecord.reporting_manager_id || volRecord.manager_id;
+      try {
+        const mRes = await pool.query(
+          `SELECT name FROM users WHERE user_code = $1 OR CAST(id AS TEXT) = $1 LIMIT 1;`,
+          [String(mId)]
+        );
+        if (mRes.rows?.[0]?.name) reportingManagerName = mRes.rows[0].name;
+      } catch (_) {}
+    }
 
     return {
       ambiguous: false,
@@ -1776,6 +1946,10 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
       boothNumber: extractNumber(booth) || '',
       constituency,
       candidateId,
+      candidateName,
+      campaignId,
+      reportingManagerName,
+      designation: scopedMember.designation || volRecord.designation || 'Field Volunteer',
       userEmail,
       uId: String(dbUser.id || ''),
       uCode: String(dbUser.user_code || userCode || ''),
@@ -1945,6 +2119,7 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
 
   // --------------------------------------------------------------------------
   // GET /api/volunteer/activities
+  // Filterable, paginated Recent Field Activity Logs for authenticated volunteer
   // --------------------------------------------------------------------------
   router.get('/activities', requireAuth, async (req, res) => {
     try {
@@ -1956,33 +2131,183 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
         return res.status(409).json({ success: false, error: `Conflict: ${ctx.reason}`, code: 'AMBIGUOUS_VOLUNTEER_IDENTITY' });
       }
 
-      const actRes = await pool.query(
-        `SELECT * FROM canvass_logs
-         WHERE ($1 <> '' AND volunteer_id = $1)
-            OR ($2 <> '' AND volunteer_id = $2)
-            OR ($3 <> '' AND volunteer_id = $3)
-            OR ($4 <> '' AND volunteer_id = $4)
-         ORDER BY created_at DESC
-         LIMIT 50;`,
-        [ctx.uId, ctx.uCode, ctx.vId, ctx.vUserId]
+      const caps = await getSchemaCapabilities(pool);
+      const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+      const limit = Math.max(1, Math.min(50, parseInt(req.query.limit, 10) || 20));
+      const offset = (page - 1) * limit;
+
+      const filterType = String(req.query.type || '').trim();
+      const filterTaskLink = String(req.query.taskLink || 'all').trim().toLowerCase();
+      const filterGps = String(req.query.gpsStatus || 'all').trim().toLowerCase();
+      const filterDateFrom = String(req.query.dateFrom || '').trim();
+      const filterDateTo = String(req.query.dateTo || '').trim();
+      const searchQ = String(req.query.q || '').trim();
+
+      const params = [ctx.uId, ctx.uCode, ctx.vId, ctx.vUserId];
+      const whereParts = [
+        `(
+          ($1 <> '' AND cl.volunteer_id = $1)
+          OR ($2 <> '' AND cl.volunteer_id = $2)
+          OR ($3 <> '' AND cl.volunteer_id = $3)
+          OR ($4 <> '' AND cl.volunteer_id = $4)
+        )`
+      ];
+
+      if (filterType && filterType !== 'all') {
+        params.push(filterType);
+        whereParts.push(`LOWER(COALESCE(cl.response_type, '')) = LOWER($${params.length})`);
+      }
+
+      if (filterTaskLink === 'linked') {
+        whereParts.push(`cl.related_task_id IS NOT NULL AND TRIM(cl.related_task_id) <> ''`);
+      } else if (filterTaskLink === 'standalone') {
+        whereParts.push(`(cl.related_task_id IS NULL OR TRIM(cl.related_task_id) = '')`);
+      }
+
+      if (filterGps === 'with_gps') {
+        whereParts.push(`cl.latitude IS NOT NULL AND cl.longitude IS NOT NULL AND NOT (ABS(cl.latitude) < 0.0001 AND ABS(cl.longitude) < 0.0001)`);
+      } else if (filterGps === 'without_gps') {
+        whereParts.push(`(cl.latitude IS NULL OR cl.longitude IS NULL)`);
+      }
+
+      if (filterDateFrom && !Number.isNaN(new Date(filterDateFrom).getTime())) {
+        params.push(new Date(filterDateFrom).toISOString());
+        whereParts.push(`COALESCE(cl.activity_timestamp, cl.created_at) >= $${params.length}::timestamptz`);
+      }
+
+      if (filterDateTo && !Number.isNaN(new Date(filterDateTo).getTime())) {
+        const endDate = new Date(filterDateTo);
+        endDate.setHours(23, 59, 59, 999);
+        params.push(endDate.toISOString());
+        whereParts.push(`COALESCE(cl.activity_timestamp, cl.created_at) <= $${params.length}::timestamptz`);
+      }
+
+      if (searchQ) {
+        params.push(`%${searchQ}%`);
+        whereParts.push(`(COALESCE(cl.notes, '') ILIKE $${params.length} OR COALESCE(cl.location_name, '') ILIKE $${params.length} OR COALESCE(cl.response_type, '') ILIKE $${params.length})`);
+      }
+
+      const whereSql = whereParts.join(' AND ');
+
+      const countRes = await pool.query(
+        `SELECT
+           COUNT(*)::int AS total,
+           COUNT(CASE WHEN cl.latitude IS NOT NULL AND cl.longitude IS NOT NULL AND NOT (ABS(cl.latitude) < 0.0001 AND ABS(cl.longitude) < 0.0001) THEN 1 END)::int AS with_gps,
+           COUNT(CASE WHEN cl.related_task_id IS NOT NULL AND TRIM(cl.related_task_id) <> '' THEN 1 END)::int AS linked_tasks,
+           COUNT(CASE WHEN cl.evidence_url IS NOT NULL AND TRIM(cl.evidence_url) <> '' THEN 1 END)::int AS with_evidence
+         FROM canvass_logs cl
+         WHERE ${whereSql};`,
+        params
       );
 
-      const activities = (actRes.rows || []).map((a) => ({
-        id: a.id,
-        type: a.response_type || 'Door-to-Door Visit',
-        notes: a.notes || (a.voter_name ? `Visited ${a.voter_name}` : 'Field canvass logged'),
-        location: a.location_name || (a.booth_number ? `Booth #${a.booth_number}` : (ctx.booth ? `${ctx.booth}` : 'Assigned Territory')),
-        locationName: a.location_name || null,
-        relatedTaskId: a.related_task_id || null,
-        relatedTaskSource: a.related_task_source || null,
-        activityTimestamp: a.activity_timestamp || a.created_at || null,
-        time: (a.activity_timestamp || a.created_at) ? new Date(a.activity_timestamp || a.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recorded',
-        gps: a.latitude && a.longitude ? `${a.latitude}° N, ${a.longitude}° E` : null,
-        photo: a.evidence_url || null,
-        evidenceUrl: a.evidence_url || null
-      }));
+      const summaryRow = countRes.rows?.[0] || {};
+      const total = Number(summaryRow.total || 0);
+      const totalPages = Math.max(1, Math.ceil(total / limit));
 
-      return res.json({ success: true, activities });
+      const pagedParams = [...params, limit, offset];
+      const actRes = await pool.query(
+        `SELECT cl.*,
+                COALESCE(st.title, t.title) AS related_task_title,
+                COALESCE(st.status, t.status) AS related_task_status
+         FROM canvass_logs cl
+         LEFT JOIN scoped_tasks st ON cl.related_task_source = 'scoped_tasks' AND st.id = cl.related_task_id
+         LEFT JOIN tasks t ON (cl.related_task_source = 'tasks' OR cl.related_task_source IS NULL)
+           AND (CAST(t.id AS TEXT) = cl.related_task_id OR t.task_code = cl.related_task_id)
+         WHERE ${whereSql}
+         ORDER BY COALESCE(cl.activity_timestamp, cl.created_at) DESC
+         LIMIT $${pagedParams.length - 1} OFFSET $${pagedParams.length};`,
+        pagedParams
+      );
+
+      const actRows = actRes.rows || [];
+      let fieldEvidenceByActivity = new Map();
+      if (caps.hasFieldActivityEvidenceTable && actRows.length > 0) {
+        try {
+          const actIds = actRows.map((a) => String(a.id));
+          const evRes = await pool.query(
+            `SELECT * FROM field_activity_evidence WHERE field_activity_id = ANY($1::text[]) ORDER BY created_at ASC;`,
+            [actIds]
+          );
+          for (const ev of evRes.rows || []) {
+            const k = String(ev.field_activity_id);
+            if (!fieldEvidenceByActivity.has(k)) fieldEvidenceByActivity.set(k, []);
+            fieldEvidenceByActivity.get(k).push({
+              id: ev.id,
+              publicId: ev.public_id,
+              secureUrl: ev.secure_url,
+              resourceType: ev.resource_type || 'image',
+              format: ev.format || null,
+              bytes: Number(ev.bytes || 0),
+              originalFilename: ev.original_filename || null,
+              createdAt: ev.created_at
+            });
+          }
+        } catch (_) {}
+      }
+
+      const activities = actRows.map((a) => {
+        const latVal = a.latitude !== null && a.latitude !== undefined ? Number(a.latitude) : null;
+        const lngVal = a.longitude !== null && a.longitude !== undefined ? Number(a.longitude) : null;
+        const hasGps = Number.isFinite(latVal) && Number.isFinite(lngVal) && !(Math.abs(latVal) < 0.0001 && Math.abs(lngVal) < 0.0001);
+        const tableEvidence = fieldEvidenceByActivity.get(String(a.id)) || [];
+        const columnEvidence = Array.isArray(a.evidence_items) ? a.evidence_items : [];
+        const fallbackSingle = a.evidence_url
+          ? [{
+              id: `legacy_${a.id}`,
+              secureUrl: a.evidence_url,
+              resourceType: String(a.evidence_url).toLowerCase().includes('.pdf') ? 'raw' : 'image',
+              format: String(a.evidence_url).toLowerCase().includes('.pdf') ? 'pdf' : 'jpg',
+              originalFilename: 'Field Evidence'
+            }]
+          : [];
+        const evidenceItems = tableEvidence.length > 0 ? tableEvidence : (columnEvidence.length > 0 ? columnEvidence : fallbackSingle);
+
+        return {
+          id: a.id,
+          type: a.response_type || 'Door-to-Door Visit',
+          notes: a.notes || (a.voter_name ? `Visited ${a.voter_name}` : 'Field canvass logged'),
+          location: a.location_name || (a.booth_number ? `Booth #${a.booth_number}` : (ctx.booth ? `${ctx.booth}` : 'Assigned Territory')),
+          locationName: a.location_name || null,
+          wardName: a.ward_name || ctx.ward || null,
+          boothNumber: a.booth_number || ctx.boothNumber || null,
+          relatedTaskId: a.related_task_id || null,
+          relatedTaskSource: a.related_task_source || null,
+          relatedTaskTitle: a.related_task_title || null,
+          relatedTaskStatus: a.related_task_status || null,
+          submissionId: a.submission_id || null,
+          reviewStatus: a.review_status || 'logged',
+          activityTimestamp: a.activity_timestamp || a.created_at || null,
+          time: (a.activity_timestamp || a.created_at) ? new Date(a.activity_timestamp || a.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recorded',
+          latitude: hasGps ? latVal : null,
+          longitude: hasGps ? lngVal : null,
+          gpsAccuracy: a.gps_accuracy !== undefined && a.gps_accuracy !== null ? Number(a.gps_accuracy) : null,
+          gpsCapturedAt: a.gps_captured_at || null,
+          gps: hasGps ? `${latVal.toFixed(6)}° N, ${lngVal.toFixed(6)}° E` : null,
+          photo: a.evidence_url || evidenceItems[0]?.secureUrl || null,
+          evidenceUrl: a.evidence_url || evidenceItems[0]?.secureUrl || null,
+          evidenceItems
+        };
+      });
+
+      return res.json({
+        success: true,
+        activities,
+        pagination: { page, limit, total, totalPages },
+        summary: {
+          total,
+          withGps: Number(summaryRow.with_gps || 0),
+          linkedTasks: Number(summaryRow.linked_tasks || 0),
+          withEvidence: Number(summaryRow.with_evidence || 0)
+        },
+        volunteerScope: {
+          name: ctx.dbUser?.name || null,
+          designation: ctx.designation || 'Field Volunteer',
+          ward: ctx.ward || null,
+          booth: ctx.booth || null,
+          candidateName: ctx.candidateName || null,
+          reportingManagerName: ctx.reportingManagerName || null
+        }
+      });
     } catch (err) {
       console.error('Error fetching volunteer activities:', err);
       return res.status(500).json({ success: false, error: 'Failed to load field activities.' });
@@ -1990,7 +2315,8 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
   });
 
   // --------------------------------------------------------------------------
-  // POST /api/volunteer/activities (Persists to canvass_logs without auto-completing tasks)
+  // POST /api/volunteer/activities (Validated, Duplicate-Protected, Task-Safe)
+  // Persists to canvass_logs without auto-completing or mutating task statuses
   // --------------------------------------------------------------------------
   router.post('/activities', requireAuth, async (req, res) => {
     try {
@@ -2002,91 +2328,751 @@ export function registerVolunteerDashboardRoutes(app, { getDbPool }) {
         return res.status(409).json({ success: false, error: `Conflict: ${ctx.reason}`, code: 'AMBIGUOUS_VOLUNTEER_IDENTITY' });
       }
 
-      const VALID_ACTIVITY_TYPES = new Set([
-        'Door-to-Door Visit',
-        'Voter Contact',
-        'Booth Mobilization',
-        'Public Meeting',
-        'Grievance Collection',
-        'Leaflet / Material Distribution',
-        'Booth Coordination'
-      ]);
-
       const {
         type,
         notes,
         photo,
         evidenceUrl,
+        evidenceItems: rawEvidenceItems,
         location,
         locationName,
         gps,
         voterName,
         boothNumber,
+        wardName,
         latitude,
         longitude,
+        gpsAccuracy,
+        gpsCapturedAt,
         relatedTaskId,
         relatedTaskSource,
-        activityTimestamp
+        activityTimestamp,
+        clientRequestId
       } = req.body || {};
 
-      const resolvedType = VALID_ACTIVITY_TYPES.has(String(type || '').trim())
-        ? String(type).trim()
-        : (type ? String(type).trim() : 'Door-to-Door Visit');
-      const actId = `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      // 1. Validate Activity Type
+      const trimmedType = String(type || '').trim();
+      if (!trimmedType || !VALID_FIELD_ACTIVITY_TYPE_SET.has(trimmedType)) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_ACTIVITY_TYPE',
+          error: `Invalid activity type. Allowed types: ${VALID_FIELD_ACTIVITY_TYPES.join(', ')}`
+        });
+      }
+
+      // 2. Sanitize & Validate Notes (5 - 2000 chars plain text)
+      const cleanNotes = sanitizePlainText(notes, 2000);
+      if (!cleanNotes || cleanNotes.length < 5) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_ACTIVITY_NOTES',
+          error: 'Activity notes must be at least 5 characters of valid plain text.'
+        });
+      }
+
+      // 3. Sanitize Location Name
+      const defaultLoc = boothNumber || ctx.boothNumber
+        ? `Booth #${boothNumber || ctx.boothNumber}`
+        : (ctx.ward || '');
+      const cleanLocationName = sanitizePlainText(locationName || location || defaultLoc, 255);
+      if (!cleanLocationName) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_LOCATION_NAME',
+          error: 'Location or booth description is required.'
+        });
+      }
+
+      // 4. Validate GPS Coordinates (if provided)
+      const gpsCheck = validateGpsCoordinates(latitude, longitude, gpsAccuracy);
+      if (!gpsCheck.valid) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_GPS_COORDINATES',
+          error: gpsCheck.error
+        });
+      }
+
+      let cleanGpsCapturedAt = null;
+      if (gpsCapturedAt) {
+        const parsedGpsTime = new Date(gpsCapturedAt);
+        if (Number.isNaN(parsedGpsTime.getTime())) {
+          return res.status(400).json({
+            success: false,
+            code: 'INVALID_GPS_TIMESTAMP',
+            error: 'gpsCapturedAt must be a valid ISO timestamp.'
+          });
+        }
+        cleanGpsCapturedAt = parsedGpsTime.toISOString();
+      } else if (gpsCheck.provided) {
+        cleanGpsCapturedAt = new Date().toISOString();
+      }
+
+      // 5. Validate Evidence URLs & Items (strict HTTPS, reject javascript:/data:/http:)
+      const normalizedEvidenceItems = [];
+      if (Array.isArray(rawEvidenceItems)) {
+        for (const item of rawEvidenceItems.slice(0, 10)) {
+          if (!item || typeof item !== 'object') continue;
+          const url = String(item.secureUrl || item.secure_url || item.url || '').trim();
+          if (!url || (!isTrustedCloudinaryUrl(url) && !isValidHttpsUrl(url))) {
+            return res.status(400).json({
+              success: false,
+              code: 'INVALID_EVIDENCE_URL',
+              error: 'All evidence URLs must be valid HTTPS URLs.'
+            });
+          }
+          normalizedEvidenceItems.push({
+            id: item.id ? sanitizePlainText(item.id, 100) : null,
+            publicId: item.publicId ? sanitizePlainText(item.publicId, 255) : null,
+            secureUrl: url,
+            resourceType: item.resourceType === 'raw' ? 'raw' : 'image',
+            format: item.format ? sanitizePlainText(item.format, 24).toLowerCase() : null,
+            bytes: Number.isFinite(Number(item.bytes)) ? Number(item.bytes) : 0,
+            originalFilename: item.originalFilename ? sanitizePlainText(item.originalFilename, 255) : 'evidence_file'
+          });
+        }
+      }
+
+      const rawSingleEvidence = String(evidenceUrl || photo || '').trim();
+      if (rawSingleEvidence && !isTrustedCloudinaryUrl(rawSingleEvidence) && !isValidHttpsUrl(rawSingleEvidence)) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_EVIDENCE_URL',
+          error: 'Evidence URL must be a valid HTTPS URL.'
+        });
+      }
+      const cleanEvidenceUrl = rawSingleEvidence || normalizedEvidenceItems[0]?.secureUrl || null;
+      if (cleanEvidenceUrl && normalizedEvidenceItems.length === 0) {
+        normalizedEvidenceItems.push({
+          id: null,
+          publicId: null,
+          secureUrl: cleanEvidenceUrl,
+          resourceType: cleanEvidenceUrl.toLowerCase().includes('.pdf') ? 'raw' : 'image',
+          format: cleanEvidenceUrl.toLowerCase().includes('.pdf') ? 'pdf' : 'jpg',
+          bytes: 0,
+          originalFilename: 'Field Evidence'
+        });
+      }
+
+      // 6. Validate Related Task Ownership (never mutates or auto-completes task status)
+      let verifiedTaskId = null;
+      let verifiedTaskSource = null;
+      let verifiedTaskTitle = null;
+      let verifiedTaskStatus = null;
+      if (relatedTaskId !== undefined && relatedTaskId !== null && String(relatedTaskId).trim() !== '') {
+        const taskEntry = await findTaskRecord(pool, relatedTaskId, relatedTaskSource);
+        if (taskEntry?.invalidSource) {
+          return res.status(400).json({ success: false, code: 'INVALID_TASK_SOURCE', error: taskEntry.error });
+        }
+        if (taskEntry?.ambiguous) {
+          return res.status(409).json({
+            success: false,
+            code: 'AMBIGUOUS_TASK_SOURCE',
+            error: taskEntry.error,
+            sources: taskEntry.sources
+          });
+        }
+        if (!taskEntry) {
+          return res.status(404).json({ success: false, code: 'TASK_NOT_FOUND', error: 'Linked task was not found.' });
+        }
+        const taskAuth = await authorizeTaskAccess(pool, req.user, taskEntry, 'activity_log');
+        if (!taskAuth.authorized) {
+          return res.status(taskAuth.status || 403).json({
+            success: false,
+            code: taskAuth.code || 'FORBIDDEN_TASK_LINK',
+            error: taskAuth.reason || 'You are not assigned to the linked task.'
+          });
+        }
+        verifiedTaskId = String(taskEntry.row.id);
+        verifiedTaskSource = taskEntry.source;
+        verifiedTaskTitle = taskEntry.row.title || null;
+        verifiedTaskStatus = taskAuth.activeAssignment?.status || taskEntry.row.status || null;
+      }
+
+      // 7. Duplicate submission protection
+      cleanupRecentSubmitCache();
+      const cleanRequestId = clientRequestId ? sanitizePlainText(clientRequestId, 120) : '';
+      const callerVolId = ctx.uId || ctx.uCode || ctx.vId || 'volunteer';
+      const caps = await getSchemaCapabilities(pool);
+
+      if (cleanRequestId) {
+        const cacheKey = `${callerVolId}::${cleanRequestId}`;
+        if (recentActivitySubmitCache.has(cacheKey)) {
+          return res.status(409).json({
+            success: false,
+            code: 'DUPLICATE_ACTIVITY_SUBMISSION',
+            error: 'Duplicate field activity submission detected for this request ID.',
+            activity: recentActivitySubmitCache.get(cacheKey).activity
+          });
+        }
+        if (caps.canvassLogsColumns.has('client_request_id')) {
+          const dupRes = await pool.query(
+            `SELECT id FROM canvass_logs WHERE client_request_id = $1 LIMIT 1;`,
+            [cleanRequestId]
+          ).catch(() => ({ rows: [] }));
+          if (dupRes.rows?.[0]) {
+            return res.status(409).json({
+              success: false,
+              code: 'DUPLICATE_ACTIVITY_SUBMISSION',
+              error: 'A field activity log with this request ID has already been recorded.'
+            });
+          }
+        }
+      }
+
+      // Guard rapid identical double-submit within 10s
+      const volCandidates = Array.from(new Set([ctx.uId, ctx.uCode, ctx.vId, ctx.vUserId].filter(Boolean)));
+      if (volCandidates.length > 0) {
+        const recentSameRes = await pool.query(
+          `SELECT id FROM canvass_logs
+           WHERE volunteer_id = ANY($1::text[])
+             AND response_type = $2
+             AND notes = $3
+             AND location_name = $4
+             AND created_at >= NOW() - INTERVAL '10 seconds'
+           LIMIT 1;`,
+          [volCandidates, trimmedType, cleanNotes, cleanLocationName]
+        ).catch(() => ({ rows: [] }));
+        if (recentSameRes.rows?.[0]) {
+          return res.status(409).json({
+            success: false,
+            code: 'DUPLICATE_ACTIVITY_SUBMISSION',
+            error: 'Identical field activity was just logged a few seconds ago.'
+          });
+        }
+      }
+
+      const actId = `act-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
       const boothNumInt = /^\d+$/.test(String(boothNumber || ctx.boothNumber || ''))
         ? parseInt(String(boothNumber || ctx.boothNumber), 10)
         : null;
-      const latNum = latitude !== undefined && latitude !== null && latitude !== '' && !Number.isNaN(Number(latitude)) ? Number(latitude) : null;
-      const lngNum = longitude !== undefined && longitude !== null && longitude !== '' && !Number.isNaN(Number(longitude)) ? Number(longitude) : null;
-      const cleanLocationName = String(locationName || location || (boothNumInt ? `Booth #${boothNumInt}` : (ctx.ward || 'Assigned Territory'))).trim();
-      const cleanEvidenceUrl = evidenceUrl || photo || null;
+      const cleanWardName = sanitizePlainText(wardName || ctx.ward || '', 120) || null;
+      const cleanVoterName = voterName ? sanitizePlainText(voterName, 160) : null;
       const parsedTimestamp = activityTimestamp && !Number.isNaN(new Date(activityTimestamp).getTime())
         ? new Date(activityTimestamp).toISOString()
         : new Date().toISOString();
 
+      // Dynamic schema-aware INSERT (never stuffs JSON into key_issues!)
+      const cols = [
+        'id', 'volunteer_id', 'candidate_id', 'voter_name', 'booth_number',
+        'response_type', 'notes', 'latitude', 'longitude',
+        'related_task_id', 'related_task_source', 'location_name',
+        'evidence_url', 'activity_timestamp', 'created_at'
+      ];
+      const vals = [
+        actId,
+        callerVolId,
+        ctx.candidateId ? String(ctx.candidateId) : null,
+        cleanVoterName,
+        boothNumInt,
+        trimmedType,
+        cleanNotes,
+        gpsCheck.lat,
+        gpsCheck.lng,
+        verifiedTaskId,
+        verifiedTaskSource,
+        cleanLocationName,
+        cleanEvidenceUrl,
+        parsedTimestamp,
+        parsedTimestamp
+      ];
+      const placeholders = vals.map((_, i) => {
+        const p = `$${i + 1}`;
+        return i >= 13 ? `${p}::timestamptz` : p;
+      });
+
+      if (caps.canvassLogsColumns.has('ward_name')) {
+        cols.push('ward_name');
+        vals.push(cleanWardName);
+        placeholders.push(`$${vals.length}`);
+      }
+      if (caps.canvassLogsColumns.has('gps_accuracy')) {
+        cols.push('gps_accuracy');
+        vals.push(gpsCheck.accuracy);
+        placeholders.push(`$${vals.length}`);
+      }
+      if (caps.canvassLogsColumns.has('gps_captured_at')) {
+        cols.push('gps_captured_at');
+        vals.push(cleanGpsCapturedAt);
+        placeholders.push(`$${vals.length}::timestamptz`);
+      }
+      if (caps.canvassLogsColumns.has('evidence_items')) {
+        cols.push('evidence_items');
+        vals.push(JSON.stringify(normalizedEvidenceItems));
+        placeholders.push(`$${vals.length}::jsonb`);
+      }
+      if (caps.canvassLogsColumns.has('client_request_id') && cleanRequestId) {
+        cols.push('client_request_id');
+        vals.push(cleanRequestId);
+        placeholders.push(`$${vals.length}`);
+      }
+      if (caps.canvassLogsColumns.has('review_status')) {
+        cols.push('review_status');
+        vals.push('logged');
+        placeholders.push(`$${vals.length}`);
+      }
+
       await pool.query(
-        `INSERT INTO canvass_logs (
-           id, volunteer_id, candidate_id, voter_name, booth_number, response_type, notes,
-           latitude, longitude, related_task_id, related_task_source, location_name, evidence_url, activity_timestamp, created_at
-         )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::timestamptz, $14::timestamptz);`,
-        [
-          actId,
-          ctx.uId || ctx.uCode || ctx.vId || 'volunteer',
-          ctx.candidateId ? String(ctx.candidateId) : null,
-          voterName || null,
-          boothNumInt,
-          resolvedType,
-          notes || '',
-          latNum,
-          lngNum,
-          relatedTaskId ? String(relatedTaskId) : null,
-          relatedTaskSource ? String(relatedTaskSource) : null,
-          cleanLocationName,
-          cleanEvidenceUrl,
-          parsedTimestamp
-        ]
+        `INSERT INTO canvass_logs (${cols.join(', ')}) VALUES (${placeholders.join(', ')});`,
+        vals
       );
+
+      // Link uploaded field_activity_evidence rows if table exists
+      if (caps.hasFieldActivityEvidenceTable && normalizedEvidenceItems.length > 0) {
+        const evIds = normalizedEvidenceItems.map((e) => e.id).filter(Boolean);
+        const pubIds = normalizedEvidenceItems.map((e) => e.publicId).filter(Boolean);
+        if (evIds.length > 0 || pubIds.length > 0) {
+          await pool.query(
+            `UPDATE field_activity_evidence
+             SET field_activity_id = $1
+             WHERE ($2::text[] IS NOT NULL AND id = ANY($2::text[]))
+                OR ($3::text[] IS NOT NULL AND public_id = ANY($3::text[]));`,
+            [actId, evIds.length > 0 ? evIds : null, pubIds.length > 0 ? pubIds : null]
+          ).catch(() => {});
+        }
+      }
 
       const newActivity = {
         id: actId,
-        type: resolvedType,
-        notes: notes || '',
+        type: trimmedType,
+        notes: cleanNotes,
         photo: cleanEvidenceUrl,
         evidenceUrl: cleanEvidenceUrl,
+        evidenceItems: normalizedEvidenceItems,
         location: cleanLocationName,
         locationName: cleanLocationName,
-        relatedTaskId: relatedTaskId || null,
-        relatedTaskSource: relatedTaskSource || null,
+        wardName: cleanWardName,
+        boothNumber: boothNumInt,
+        relatedTaskId: verifiedTaskId,
+        relatedTaskSource: verifiedTaskSource,
+        relatedTaskTitle: verifiedTaskTitle,
+        relatedTaskStatus: verifiedTaskStatus,
+        reviewStatus: 'logged',
         activityTimestamp: parsedTimestamp,
-        gps: gps || (latNum !== null && lngNum !== null ? `${latNum}° N, ${lngNum}° E` : null),
+        latitude: gpsCheck.lat,
+        longitude: gpsCheck.lng,
+        gpsAccuracy: gpsCheck.accuracy,
+        gpsAccuracyStatus: gpsCheck.accuracyStatus,
+        gpsCapturedAt: cleanGpsCapturedAt,
+        gps: gpsCheck.provided ? `${gpsCheck.lat.toFixed(6)}° N, ${gpsCheck.lng.toFixed(6)}° E` : (gps || null),
         time: new Date(parsedTimestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       };
+
+      if (cleanRequestId) {
+        recentActivitySubmitCache.set(`${callerVolId}::${cleanRequestId}`, {
+          createdAt: Date.now(),
+          activity: newActivity
+        });
+      }
+
+      try {
+        realtimeHub.publishFieldActivity(ctx.candidateId, ctx.campaignId, {
+          ...newActivity,
+          volunteerId: callerVolId,
+          volunteerName: ctx.dbUser?.name || 'Field Volunteer'
+        });
+      } catch (_) {}
 
       return res.json({ success: true, activity: newActivity });
     } catch (err) {
       console.error('Error recording volunteer activity:', err);
       return res.status(500).json({ success: false, error: 'Failed to record activity.' });
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // CONSENT-BASED REAL-TIME VOLUNTEER GPS TRACKING ROUTES
+  // GET /api/volunteer/gps-tracking/status
+  // POST /api/volunteer/gps-tracking/consent
+  // POST /api/volunteer/gps-tracking/ping
+  // --------------------------------------------------------------------------
+  router.get('/gps-tracking/status', requireAuth, async (req, res) => {
+    try {
+      const pool = getPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database unavailable' });
+
+      const ctx = await loadVolunteerScopeContext(pool, req.user);
+      if (ctx.ambiguous) {
+        return res.status(409).json({ success: false, error: `Conflict: ${ctx.reason}`, code: 'AMBIGUOUS_VOLUNTEER_IDENTITY' });
+      }
+
+      const caps = await getSchemaCapabilities(pool);
+      if (caps.schemaCheckFailed) {
+        return res.status(500).json({ success: false, code: 'SCHEMA_CHECK_FAILED', error: 'Unable to inspect database schema capabilities.' });
+      }
+
+      const volKeys = Array.from(new Set([ctx.uId, ctx.uCode, ctx.vId, ctx.vUserId].filter(Boolean)));
+      const row = await fetchVolunteerTelemetryStateStrict(pool, volKeys);
+      const evalState = evaluateConsentAndTrackingState(row, caps);
+      const breadcrumbs = evalState.consentGranted
+        ? await fetchVolunteerBreadcrumbsStrict(pool, volKeys, { limit: 50 })
+        : [];
+
+      return res.json({
+        success: true,
+        schemaMigrationRequired: !evalState.schemaReady,
+        tracking: formatVolunteerTrackingPayload(row, ctx, caps, breadcrumbs)
+      });
+    } catch (err) {
+      console.error('Error loading GPS tracking status:', err);
+      return res.status(500).json({ success: false, error: 'Failed to load GPS tracking status.' });
+    }
+  });
+
+  router.post('/gps-tracking/consent', requireAuth, async (req, res) => {
+    try {
+      const pool = getPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database unavailable' });
+
+      const ctx = await loadVolunteerScopeContext(pool, req.user);
+      if (ctx.ambiguous) {
+        return res.status(409).json({ success: false, error: `Conflict: ${ctx.reason}`, code: 'AMBIGUOUS_VOLUNTEER_IDENTITY' });
+      }
+
+      const { action, consentAccepted } = req.body || {};
+      const normalizedAction = String(action || '').trim().toLowerCase();
+      if (!['grant', 'start', 'pause', 'resume', 'stop', 'withdraw'].includes(normalizedAction)) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_TRACKING_ACTION',
+          error: 'Action must be one of: grant, start, pause, resume, stop, withdraw.'
+        });
+      }
+
+      const canonicalAction = normalizedAction === 'withdraw' ? 'stop' : normalizedAction;
+
+      const caps = await getSchemaCapabilities(pool);
+      if (caps.schemaCheckFailed) {
+        return res.status(500).json({ success: false, code: 'SCHEMA_CHECK_FAILED', error: 'Unable to inspect database schema capabilities.' });
+      }
+
+      const vtCols = caps.volunteerTelemetriesColumns;
+      const volKeys = Array.from(new Set([ctx.uId, ctx.uCode, ctx.vId, ctx.vUserId].filter(Boolean)));
+      const existing = await fetchVolunteerTelemetryStateStrict(pool, volKeys);
+      const preEval = evaluateConsentAndTrackingState(existing, caps);
+
+      if (!preEval.schemaReady && canonicalAction !== 'stop') {
+        return res.status(409).json({
+          success: false,
+          code: 'CONSENT_SCHEMA_MIGRATION_REQUIRED',
+          schemaMigrationRequired: true,
+          error: 'Consent tracking schema migration is pending approval. Live GPS consent and tracking actions cannot be persisted until migration is applied.'
+        });
+      }
+
+      if (canonicalAction === 'grant' && consentAccepted !== true) {
+        return res.status(400).json({
+          success: false,
+          code: 'CONSENT_REQUIRED',
+          error: 'Explicit location-sharing consent is required.'
+        });
+      }
+
+      if (canonicalAction === 'start' && consentAccepted !== true && !preEval.consentGranted) {
+        return res.status(400).json({
+          success: false,
+          code: 'CONSENT_REQUIRED',
+          error: 'Explicit location-sharing consent is required before starting live GPS tracking.'
+        });
+      }
+
+      if (canonicalAction === 'resume' && !preEval.consentGranted && consentAccepted !== true) {
+        return res.status(400).json({
+          success: false,
+          code: 'CONSENT_REQUIRED',
+          error: 'Location-sharing consent must be re-confirmed before resuming tracking.'
+        });
+      }
+
+      const isWithdrawing = canonicalAction === 'stop';
+      const targetState = canonicalAction === 'start' || canonicalAction === 'resume'
+        ? 'active'
+        : canonicalAction === 'pause'
+        ? 'paused'
+        : 'stopped';
+      const isOnline = targetState === 'active';
+      const statusText = targetState === 'active'
+        ? 'Live Sharing'
+        : targetState === 'paused'
+        ? 'Paused'
+        : 'Stopped';
+
+      const canonicalVolId = ctx.vId || ctx.uId || ctx.uCode;
+      const teleRowId = existing?.id || `vol-gps-${canonicalVolId}`;
+      const nowIso = new Date().toISOString();
+
+      let updatedRow = null;
+      if (existing) {
+        const setCols = [];
+        const setVals = [teleRowId];
+
+        const pushSet = (col, val, cast = '') => {
+          if (!vtCols.has(col)) return;
+          setVals.push(val);
+          setCols.push(`${col} = $${setVals.length}${cast}`);
+        };
+
+        pushSet('status', statusText);
+        pushSet('is_online', isOnline);
+        if (vtCols.has('updated_at')) {
+          setCols.push('updated_at = NOW()');
+        }
+        pushSet('tracking_state', targetState);
+        pushSet('consent_granted', !isWithdrawing);
+        if (canonicalAction === 'grant' || canonicalAction === 'start' || canonicalAction === 'resume') {
+          pushSet('consent_at', nowIso, '::timestamptz');
+        }
+        if (vtCols.has('stopped_at')) {
+          pushSet('stopped_at', isWithdrawing ? nowIso : null, '::timestamptz');
+        }
+        if (isWithdrawing) {
+          pushSet('latitude', null);
+          pushSet('longitude', null);
+          pushSet('gps_accuracy', null);
+          pushSet('speed_kmh', null);
+        }
+
+        if (setCols.length > 0) {
+          const updRes = await pool.query(
+            `UPDATE volunteer_telemetries SET ${setCols.join(', ')} WHERE id = $1 RETURNING *;`,
+            setVals
+          );
+          updatedRow = updRes.rows?.[0] || existing;
+        } else {
+          updatedRow = existing;
+        }
+      } else {
+        const insCols = [];
+        const insVals = [];
+        const insPlaceholders = [];
+
+        const pushIns = (col, val, cast = '') => {
+          if (!vtCols.has(col)) return;
+          insCols.push(col);
+          insVals.push(val);
+          insPlaceholders.push(`$${insVals.length}${cast}`);
+        };
+        const pushInsNow = (col) => {
+          if (!vtCols.has(col)) return;
+          insCols.push(col);
+          insPlaceholders.push('NOW()');
+        };
+
+        pushIns('id', teleRowId);
+        pushIns('volunteer_id', canonicalVolId);
+        pushIns('candidate_id', ctx.candidateId ? String(ctx.candidateId) : null);
+        pushIns('campaign_id', ctx.campaignId ? String(ctx.campaignId) : null);
+        pushIns('name', ctx.dbUser?.name || null);
+        pushIns('phone', ctx.dbUser?.phone || ctx.volRecord?.phone || null);
+        pushIns('ward_id', null);
+        pushIns('ward_code', null);
+        pushIns('ward_name', ctx.ward || null);
+        pushIns('assigned_booth', ctx.booth || null);
+        pushIns('status', statusText);
+        pushIns('is_online', isOnline);
+        // Explicitly neutralize legacy Neon column defaults (e.g., hardcoded Varanasi coordinates)
+        pushIns('latitude', null);
+        pushIns('longitude', null);
+        pushIns('map_x', null);
+        pushIns('map_y', null);
+        pushIns('battery_level', null);
+        pushIns('gps_accuracy', null);
+        pushIns('speed_kmh', null);
+        pushIns('heading', null);
+        pushIns('today_distance_km', 0);
+        pushIns('doors_knocked', 0);
+        pushIns('device_model', null);
+        pushIns('current_assignment', null);
+        pushIns('coverage_radius_meters', null);
+        pushIns('last_ping_at', null);
+        pushInsNow('created_at');
+        pushInsNow('updated_at');
+
+        pushIns('tracking_state', targetState);
+        pushIns('consent_granted', !isWithdrawing);
+        if (canonicalAction !== 'stop') {
+          pushIns('consent_at', nowIso, '::timestamptz');
+        }
+        if (isWithdrawing) {
+          pushIns('stopped_at', nowIso, '::timestamptz');
+        }
+
+        const insRes = await pool.query(
+          `INSERT INTO volunteer_telemetries (${insCols.join(', ')}) VALUES (${insPlaceholders.join(', ')}) RETURNING *;`,
+          insVals
+        );
+        updatedRow = insRes.rows?.[0] || null;
+      }
+
+      // Sync gps_tracking status using inspected columns only
+      if (volKeys.length > 0 && caps.gpsTrackingColumns.size > 0) {
+        const gtSets = [];
+        const gtVals = [volKeys];
+        if (caps.gpsTrackingColumns.has('status')) {
+          gtVals.push(targetState);
+          gtSets.push(`status = $${gtVals.length}`);
+        }
+        if (caps.gpsTrackingColumns.has('tracking_state')) {
+          gtVals.push(targetState);
+          gtSets.push(`tracking_state = $${gtVals.length}`);
+        }
+        if (caps.gpsTrackingColumns.has('tracking_consent_granted')) {
+          gtVals.push(!isWithdrawing);
+          gtSets.push(`tracking_consent_granted = $${gtVals.length}`);
+        }
+        if (gtSets.length > 0) {
+          await pool.query(
+            `UPDATE gps_tracking SET ${gtSets.join(', ')} WHERE volunteer_id = ANY($1::text[]);`,
+            gtVals
+          );
+        }
+      }
+
+      const evalAfter = evaluateConsentAndTrackingState(updatedRow, caps);
+      const breadcrumbs = evalAfter.consentGranted
+        ? await fetchVolunteerBreadcrumbsStrict(pool, volKeys, { limit: 50 })
+        : [];
+      const tracking = formatVolunteerTrackingPayload(updatedRow, ctx, caps, breadcrumbs);
+
+      try {
+        realtimeHub.publishTelemetry(ctx.candidateId, {
+          ...tracking,
+          volunteer_id: tracking.volunteerId,
+          tracking_state: tracking.trackingState,
+          consent_granted: tracking.consentGranted,
+          name: ctx.dbUser?.name || null,
+          campaignId: ctx.campaignId || null
+        }, ctx.campaignId);
+      } catch (_) {}
+
+      return res.json({
+        success: true,
+        schemaMigrationRequired: !evalAfter.schemaReady,
+        tracking
+      });
+    } catch (err) {
+      console.error('Error updating GPS consent state:', err);
+      return res.status(500).json({ success: false, error: 'Failed to update location sharing preference.' });
+    }
+  });
+
+  router.post('/gps-tracking/ping', requireAuth, async (req, res) => {
+    try {
+      const pool = getPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database unavailable' });
+
+      const ctx = await loadVolunteerScopeContext(pool, req.user);
+      if (ctx.ambiguous) {
+        return res.status(409).json({ success: false, error: `Conflict: ${ctx.reason}`, code: 'AMBIGUOUS_VOLUNTEER_IDENTITY' });
+      }
+
+      const caps = await getSchemaCapabilities(pool);
+      const primaryVolKey = ctx.vId || ctx.uId || ctx.uCode;
+      const guard = await verifyVolunteerActiveConsentForWrite(pool, primaryVolKey, caps, [ctx.uId, ctx.uCode, ctx.vId, ctx.vUserId]);
+      if (!guard.allowed) {
+        return res.status(guard.httpStatus).json({
+          success: false,
+          code: guard.code,
+          error: guard.error,
+          schemaMigrationRequired: Boolean(guard.schemaMigrationRequired)
+        });
+      }
+
+      const {
+        latitude,
+        lat,
+        longitude,
+        lng,
+        accuracy,
+        speedKmh,
+        heading,
+        batteryLevel,
+        isCharging,
+        deviceModel
+      } = req.body || {};
+
+      const gpsCheck = validateGpsCoordinates(
+        latitude !== undefined ? latitude : lat,
+        longitude !== undefined ? longitude : lng,
+        accuracy
+      );
+      if (!gpsCheck.provided || !gpsCheck.valid) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_GPS_COORDINATES',
+          error: gpsCheck.error || 'Valid latitude and longitude coordinates are required.'
+        });
+      }
+
+      const cleanBattery = batteryLevel !== undefined && batteryLevel !== null && !Number.isNaN(Number(batteryLevel))
+        ? Math.max(0, Math.min(100, Math.round(Number(batteryLevel))))
+        : null;
+      const cleanSpeed = speedKmh !== undefined && speedKmh !== null && !Number.isNaN(Number(speedKmh))
+        ? Math.max(0, Number(Number(speedKmh).toFixed(2)))
+        : null;
+      const cleanHeading = heading !== undefined && heading !== null && !Number.isNaN(Number(heading))
+        ? Number(Number(heading).toFixed(1))
+        : null;
+
+      const updRes = await pool.query(
+        `UPDATE volunteer_telemetries SET
+           latitude = $2,
+           longitude = $3,
+           gps_accuracy = COALESCE($4, gps_accuracy),
+           speed_kmh = COALESCE($5, speed_kmh),
+           heading = COALESCE($6, heading),
+           battery_level = COALESCE($7, battery_level),
+           is_charging = COALESCE($8, is_charging),
+           device_model = COALESCE($9, device_model),
+           ward_name = COALESCE($10, ward_name),
+           assigned_booth = COALESCE($11, assigned_booth),
+           is_online = true,
+           status = 'Live Sharing',
+           last_ping_at = NOW(),
+           updated_at = NOW()
+         WHERE id = $1
+         RETURNING *;`,
+        [
+          guard.row.id,
+          gpsCheck.lat,
+          gpsCheck.lng,
+          gpsCheck.accuracy,
+          cleanSpeed,
+          cleanHeading,
+          cleanBattery,
+          typeof isCharging === 'boolean' ? isCharging : null,
+          deviceModel ? sanitizePlainText(deviceModel, 100) : null,
+          ctx.ward || null,
+          ctx.booth || null
+        ]
+      );
+      const updatedRow = updRes.rows?.[0] || guard.row;
+      const canonicalVolId = updatedRow.volunteer_id || guard.identity.primaryId || primaryVolKey;
+
+      await insertLocationBreadcrumbStrict(pool, {
+        volunteerId: canonicalVolId,
+        latitude: gpsCheck.lat,
+        longitude: gpsCheck.lng
+      });
+
+      const breadcrumbs = await fetchVolunteerBreadcrumbsStrict(pool, guard.identity.allKeys, { limit: 50 });
+      const tracking = formatVolunteerTrackingPayload(updatedRow, ctx, guard.caps, breadcrumbs);
+
+      try {
+        realtimeHub.publishTelemetry(ctx.candidateId, {
+          ...tracking,
+          volunteer_id: tracking.volunteerId,
+          tracking_state: tracking.trackingState,
+          consent_granted: tracking.consentGranted,
+          name: ctx.dbUser?.name || null,
+          campaignId: ctx.campaignId || null
+        }, ctx.campaignId);
+      } catch (_) {}
+
+      return res.json({ success: true, tracking });
+    } catch (err) {
+      console.error('Error recording live GPS ping:', err);
+      return res.status(500).json({ success: false, error: 'Failed to record live GPS ping.' });
     }
   });
 

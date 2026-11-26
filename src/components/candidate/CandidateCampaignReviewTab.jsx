@@ -124,12 +124,34 @@ export const CandidateCampaignReviewTab = ({
             {pendingSubmissions.map((task) => (
               <div key={task.id} className="p-4 bg-amber-50/40 border border-amber-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
-                  <div className="font-black text-slate-900 text-sm">{task.title}</div>
+                  <div className="flex items-center space-x-2">
+                    <span className="font-black text-slate-900 text-sm">{task.title}</span>
+                    <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded border ${
+                      task.taskRoute === 'direct_volunteer'
+                        ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                        : 'bg-blue-50 text-blue-800 border-blue-200'
+                    }`}>
+                      {task.taskRoute === 'direct_volunteer' ? 'Direct Volunteer' : 'Manager Mandate'}
+                    </span>
+                  </div>
                   <div className="text-slate-600">
-                    Manager: <strong>{task.assignedManagerName || 'Campaign Manager'}</strong> • Scope: {task.operationalScope || 'Constituency'}
+                    {task.taskRoute === 'direct_volunteer' ? (
+                      <span>Assigned: <strong>{task.assignedTo || 'Field Volunteer'}</strong> • Scope: {task.operationalScope || 'Constituency'}</span>
+                    ) : (
+                      <span>Manager: <strong>{task.assignedManagerName || 'Campaign Manager'}</strong> • Scope: {task.operationalScope || 'Constituency'}</span>
+                    )}
                   </div>
                   {(task.consolidatedReport || task.submissionNotes) && (
                     <p className="text-slate-700 font-medium">{task.consolidatedReport || task.submissionNotes}</p>
+                  )}
+                  {Array.isArray(task.evidence) && task.evidence.length > 0 && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {task.evidence.map((ev) => (
+                        <span key={ev.id || ev.publicId} className="px-2 py-0.5 bg-white border border-amber-300 rounded text-[10px] font-semibold text-amber-900">
+                          Proof: {ev.originalFilename || 'evidence.jpg'}
+                        </span>
+                      ))}
+                    </div>
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">

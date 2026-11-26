@@ -9,9 +9,26 @@ import { INITIAL_GPS_VOLUNTEERS } from './gpsTrackingService.js';
  * Fetch aggregated volunteer metrics from PostgreSQL database
  * Returns total distance, doors knocked, survey counts, online/offline status, and battery metrics.
  */
+function getMetricsAuthHeaders() {
+  let token = '';
+  try {
+    token =
+      localStorage.getItem('campaign_os_token') ||
+      localStorage.getItem('auth_token') ||
+      localStorage.getItem('token') ||
+      localStorage.getItem('campaign_os_auth_token') ||
+      '';
+  } catch (_) {
+    token = '';
+  }
+  return token ? { Authorization: token.startsWith('Bearer ') ? token : `Bearer ${token}` } : {};
+}
+
 export const fetchAggregatedVolunteerMetrics = async () => {
   try {
-    const res = await fetch('/api/volunteers/aggregated-metrics');
+    const res = await fetch('/api/volunteers/aggregated-metrics', {
+      headers: getMetricsAuthHeaders()
+    });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     if (data.success && data.metrics) {
@@ -25,13 +42,11 @@ export const fetchAggregatedVolunteerMetrics = async () => {
     console.warn('Aggregated metrics database query fallback:', err.message);
   }
 
-  // Client-side calculation fallback using initial or local cached data
   return calculateVolunteerAggregations(INITIAL_GPS_VOLUNTEERS);
 };
 
 /**
  * Pure calculation utility to aggregate metrics from raw volunteer telemetry records
- * Calculates: total distance (km), doors knocked, survey counts, online/offline status, average battery percentage
  */
 export const calculateVolunteerAggregations = (volunteers = [], canvassLogs = []) => {
   if (!Array.isArray(volunteers) || volunteers.length === 0) {
@@ -58,26 +73,24 @@ export const calculateVolunteerAggregations = (volunteers = [], canvassLogs = []
   let totalSurveys = 0;
   let onlineCount = 0;
   let totalBattery = 0;
+  let batteryCount = 0;
   let lowBatteryCount = 0;
   let supporterCount = 0;
   let undecidedCount = 0;
   let oppositionCount = 0;
 
   volunteers.forEach(v => {
-    // Distance (supports todayDistanceKm, distanceKm, or activityMetrics)
     const dist = parseFloat(v.todayDistanceKm || v.distanceKm || v.distance_km || 0) || 0;
     totalDistance += dist;
 
-    // Doors knocked
     const doors = parseInt(v.doorsKnocked || v.doors_knocked || 0, 10) || 0;
     totalDoors += doors;
 
-    // Survey counts
     const surveys = parseInt(v.votersSurveyed || v.voters_surveyed || v.surveysLogged || 0, 10) || 0;
     totalSurveys += surveys;
 
-    // Online / Offline determination
-    const isOnline = v.isOnline === true ||
+    const isOnline = v.isLive === true ||
+      v.isOnline === true ||
       v.is_online === true ||
       v.status === 'Active Canvassing' ||
       v.status === 'Voter Survey' ||
@@ -90,17 +103,18 @@ export const calculateVolunteerAggregations = (volunteers = [], canvassLogs = []
       onlineCount += 1;
     }
 
-    // Battery
     const batt = typeof v.batteryPercentage === 'number'
       ? v.batteryPercentage
-      : (typeof v.batteryLevel === 'number' ? v.batteryLevel : (v.battery_level || 75));
-    
-    totalBattery += batt;
-    if (batt <= 20) {
-      lowBatteryCount += 1;
+      : (typeof v.batteryLevel === 'number' ? v.batteryLevel : (typeof v.battery_level === 'number' ? v.battery_level : null));
+
+    if (batt !== null && Number.isFinite(batt)) {
+      totalBattery += batt;
+      batteryCount += 1;
+      if (batt > 0 && batt <= 20) {
+        lowBatteryCount += 1;
+      }
     }
 
-    // Sentiment breakdown
     if (v.sentimentBreakdown) {
       supporterCount += (v.sentimentBreakdown.supporter || 0);
       undecidedCount += (v.sentimentBreakdown.undecided || 0);
@@ -112,7 +126,6 @@ export const calculateVolunteerAggregations = (volunteers = [], canvassLogs = []
     }
   });
 
-  // Include any extra logs if provided
   if (Array.isArray(canvassLogs) && canvassLogs.length > 0) {
     if (totalDoors < canvassLogs.length) {
       totalDoors = canvassLogs.length;
@@ -127,17 +140,17 @@ export const calculateVolunteerAggregations = (volunteers = [], canvassLogs = []
 
   const totalVolunteers = volunteers.length;
   const offlineVolunteers = Math.max(0, totalVolunteers - onlineCount);
-  const avgBattery = totalVolunteers > 0 ? Math.round(totalBattery / totalVolunteers) : 0;
+  const avgBattery = batteryCount > 0 ? Math.round(totalBattery / batteryCount) : 0;
   const totalSentiment = supporterCount + undecidedCount + oppositionCount;
-  const positivePercentage = totalSentiment > 0 ? Math.round((supporterCount / totalSentiment) * 100) : 70;
+  const positivePercentage = totalSentiment > 0 ? Math.round((supporterCount / totalSentiment) * 100) : 0;
 
   return {
     totalDistanceKm: parseFloat(totalDistance.toFixed(2)),
     totalDistanceFormatted: `${totalDistance.toFixed(1)} km`,
     totalDoorsKnocked: totalDoors,
     doorsKnockedFormatted: totalDoors.toLocaleString(),
-    totalSurveyCounts: totalSurveys || totalDoors,
-    surveyCountsFormatted: (totalSurveys || totalDoors).toLocaleString(),
+    totalSurveyCounts: totalSurveys,
+    surveyCountsFormatted: totalSurveys.toLocaleString(),
     totalVolunteers,
     onlineVolunteers: onlineCount,
     offlineVolunteers,
@@ -159,9 +172,9 @@ export const calculateVolunteerAggregations = (volunteers = [], canvassLogs = []
  * Fetch live volunteer telemetry roster with unified online/offline and battery mapping
  */
 export const fetchVolunteerTelemetryRoster = async () => {
+  const headers = getMetricsAuthHeaders();
   try {
-    // 1. First fetch full telemetries
-    const res = await fetch('/api/gps/volunteers');
+    const res = await fetch('/api/gps/volunteers', { headers });
     if (res.ok) {
       const data = await res.json();
       if (data.success && Array.isArray(data.data) && data.data.length > 0) {
@@ -172,32 +185,29 @@ export const fetchVolunteerTelemetryRoster = async () => {
     console.warn('Telemetry roster fetch fallback:', err.message);
   }
 
-  // 2. Try gps_tracking table endpoint
   try {
-    const resGps = await fetch('/api/telemetry/update');
+    const resGps = await fetch('/api/telemetry/update', { headers });
     if (resGps.ok) {
       const dataGps = await resGps.json();
       if (dataGps.data && Array.isArray(dataGps.data) && dataGps.data.length > 0) {
         return dataGps.data.map((r, idx) => ({
           id: r.id || `vol-gps-${idx + 1}`,
-          volunteerId: r.volunteerId || `vol-${101 + idx}`,
+          volunteerId: r.volunteerId || `vol-${idx + 1}`,
           name: r.name || `Volunteer ${r.volunteerId || idx + 1}`,
-          batteryLevel: r.batteryPercentage || 80,
-          batteryPercentage: r.batteryPercentage || 80,
+          batteryLevel: typeof r.batteryPercentage === 'number' ? r.batteryPercentage : null,
+          batteryPercentage: typeof r.batteryPercentage === 'number' ? r.batteryPercentage : null,
           isOnline: r.activityStatus === 'active' || r.activityStatus === 'canvassing',
-          status: r.activityStatus || 'Active Canvassing',
-          todayDistanceKm: r.activityMetrics?.distance_km || 4.2,
-          doorsKnocked: r.activityMetrics?.doors_knocked || 30,
-          votersSurveyed: r.activityMetrics?.voters_surveyed || 25,
-          lat: r.latitude,
-          lng: r.longitude,
-          lastPing: r.updatedAt ? new Date(r.updatedAt).toLocaleTimeString() : 'Just now'
+          status: r.activityStatus || 'Unshared',
+          todayDistanceKm: Number(r.activityMetrics?.distance_km || 0),
+          doorsKnocked: Number(r.activityMetrics?.doors_knocked || 0),
+          votersSurveyed: Number(r.activityMetrics?.voters_surveyed || 0),
+          lat: r.latitude ?? null,
+          lng: r.longitude ?? null,
+          lastPing: r.updatedAt ? new Date(r.updatedAt).toLocaleTimeString() : null
         }));
       }
     }
-  } catch (err) {
-    // ignore
-  }
+  } catch (_) {}
 
   return INITIAL_GPS_VOLUNTEERS;
 };
@@ -208,16 +218,17 @@ export const fetchVolunteerTelemetryRoster = async () => {
 export const fetchVolunteerTelemetryMap = async () => {
   const list = await fetchVolunteerTelemetryRoster();
   const map = {};
-  
+
   if (Array.isArray(list)) {
     list.forEach(v => {
       const id = v.volunteerId || v.id;
       if (id) {
         const battery = typeof v.batteryPercentage === 'number'
           ? v.batteryPercentage
-          : (typeof v.batteryLevel === 'number' ? v.batteryLevel : 85);
+          : (typeof v.batteryLevel === 'number' ? v.batteryLevel : null);
 
-        const isOnline = v.isOnline === true ||
+        const isOnline = v.isLive === true ||
+          v.isOnline === true ||
           v.is_online === true ||
           v.status === 'Active Canvassing' ||
           v.status === 'Voter Survey' ||
@@ -231,11 +242,13 @@ export const fetchVolunteerTelemetryMap = async () => {
           batteryLevel: battery,
           isCharging: !!v.isCharging,
           isOnline,
+          isLive: Boolean(v.isLive),
+          isStale: Boolean(v.isStale),
           status: v.status || (isOnline ? 'Online' : 'Offline'),
-          todayDistanceKm: v.todayDistanceKm || v.distanceKm || 0,
-          doorsKnocked: v.doorsKnocked || 0,
-          votersSurveyed: v.votersSurveyed || 0,
-          lastPing: v.lastPing || 'Recent'
+          todayDistanceKm: Number(v.todayDistanceKm || v.distanceKm || 0),
+          doorsKnocked: Number(v.doorsKnocked || 0),
+          votersSurveyed: Number(v.votersSurveyed || 0),
+          lastPing: v.lastPing || null
         };
       }
     });

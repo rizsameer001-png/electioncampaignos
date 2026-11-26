@@ -55,24 +55,36 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import UserElectionCountdown from '../roadmap/UserElectionCountdown.jsx';
 import { normalizeTaskStatus } from '../../utils/canonicalTaskStatus.js';
 
-export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
+const TAB_TO_VIEW_MAP = {
+  overview: 'dashboard',
+  tasks: 'volunteer-tasks',
+  surveys: 'volunteer-surveys',
+  events: 'volunteer-events',
+  booth: 'volunteer-booth',
+  activity: 'volunteer-activity',
+  reports: 'volunteer-reports',
+  profile: 'volunteer-profile'
+};
+
+export const VolunteerDashboardRoot = ({ initialTab = 'overview', onTabRouteChange }) => {
   const { currentUser } = useAuth();
 
-  // Navigation State (Strict 8 items)
-  const [activeTab, setActiveTab] = useState(() => {
-    const savedTab = sessionStorage.getItem('volunteer_active_tab');
-    if (savedTab) {
-      sessionStorage.removeItem('volunteer_active_tab');
-      return savedTab;
-    }
-    return initialTab;
-  });
+  // Navigation State (Strict 8 items + contributions)
+  const [activeTab, setActiveTab] = useState(initialTab || 'overview');
 
   useEffect(() => {
     if (initialTab) {
       setActiveTab(initialTab);
     }
   }, [initialTab]);
+
+  const selectTab = (tabId) => {
+    setActiveTab(tabId);
+    const mappedView = TAB_TO_VIEW_MAP[tabId];
+    if (mappedView && typeof onTabRouteChange === 'function') {
+      onTabRouteChange(mappedView);
+    }
+  };
 
   // Live authoritative data states from backend API
   const [profile, setProfile] = useState(null);
@@ -339,7 +351,7 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
         onMarkNotificationRead={handleMarkNotificationRead}
         onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
         onOpenReportIssue={() => setIsReportIssueModalOpen(true)}
-        onNavigateTab={(tab) => setActiveTab(tab)}
+        onNavigateTab={selectTab}
       />
 
       {/* 2. SECONDARY SUB-NAV BAR (Strict 8 Items) */}
@@ -352,8 +364,8 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
               return (
                 <button
                   key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center space-x-1.5 px-3.5 py-2 rounded-xl whitespace-nowrap transition-all ${
+                  onClick={() => selectTab(tab.id)}
+                  className={`flex items-center space-x-1.5 px-3.5 py-2 min-h-[40px] rounded-xl whitespace-nowrap transition-all ${
                     isActive
                       ? 'bg-blue-600 text-white shadow-xs font-extrabold'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -395,7 +407,7 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
             booth={safeBooth}
             reports={reports}
             notifications={notifications}
-            onNavigateTab={(tab) => setActiveTab(tab)}
+            onNavigateTab={selectTab}
             onOpenReportIssue={() => setIsReportIssueModalOpen(true)}
             onOpenTaskModal={(tsk) => setActiveTaskModal(tsk)}
             onOpenSurveyModal={(srv) => setActiveSurveyModal(srv)}
@@ -438,6 +450,7 @@ export const VolunteerDashboardRoot = ({ initialTab = 'overview' }) => {
 
         {activeTab === 'activity' && (
           <VolunteerFieldActivityTab
+            profile={profile}
             activities={activities}
             tasks={safeTasks}
             onRecordActivity={handleRecordActivity}

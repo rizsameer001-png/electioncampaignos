@@ -1,6 +1,4 @@
-// src/components/volunteers/VolunteerBoothTab.jsx
-
-import React from 'react';
+import React, { useState } from 'react';
 import {
   MapPin,
   Users,
@@ -12,6 +10,39 @@ import {
   Navigation,
   ShieldCheck
 } from 'lucide-react';
+
+const BoothLeadAvatar = ({ src, name }) => {
+  const [hasError, setHasError] = useState(false);
+
+  const getInitials = (n) => {
+    if (!n) return '?';
+    const parts = n.trim().split(/\s+/);
+    if (parts.length >= 2) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+    return parts[0].slice(0, 2).toUpperCase();
+  };
+
+  const imageSrc = src && String(src).trim();
+
+  if (imageSrc && !hasError) {
+    return (
+      <img
+        src={imageSrc}
+        alt={name || 'Booth In-Charge'}
+        onError={() => setHasError(true)}
+        className="w-12 h-12 rounded-xl object-cover ring-2 ring-blue-500/20 shadow-2xs"
+      />
+    );
+  }
+
+  return (
+    <div
+      className="w-12 h-12 rounded-xl bg-blue-100 text-blue-800 flex items-center justify-center font-black ring-2 ring-blue-500/20 shadow-2xs select-none"
+      title={name || 'Booth In-Charge'}
+    >
+      <span className="text-xs font-black tracking-wider">{getInitials(name)}</span>
+    </div>
+  );
+};
 
 export const VolunteerBoothTab = ({ booth = {}, profile = {} }) => {
   const safeBooth = booth || {};
@@ -91,15 +122,14 @@ export const VolunteerBoothTab = ({ booth = {}, profile = {} }) => {
           </div>
 
           <div className="flex items-center space-x-3">
-            <img
-              src={profile.reportingManager?.avatar}
-              alt={profile.reportingManager?.name}
-              className="w-12 h-12 rounded-xl object-cover ring-2 ring-blue-500/20"
+            <BoothLeadAvatar
+              src={booth.inCharge?.avatar || profile.reportingManager?.avatar}
+              name={booth.inCharge?.name || profile.reportingManager?.name || 'In-Charge'}
             />
             <div>
-              <h4 className="text-sm font-black text-slate-900">{profile.reportingManager?.name || 'Not assigned'}</h4>
-              <p className="text-xs text-blue-600 font-bold">{profile.reportingManager?.role || 'Lead Coordinator'}</p>
-              <p className="text-[11px] text-slate-500">{profile.reportingManager?.phone || 'Not assigned'}</p>
+              <h4 className="text-sm font-black text-slate-900">{booth.inCharge?.name || profile.reportingManager?.name || 'Not assigned'}</h4>
+              <p className="text-xs text-blue-600 font-bold">{booth.inCharge?.role || profile.reportingManager?.role || 'Lead Coordinator'}</p>
+              <p className="text-[11px] text-slate-500">{booth.inCharge?.phone || profile.reportingManager?.phone || 'Not assigned'}</p>
             </div>
           </div>
 

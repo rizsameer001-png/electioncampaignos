@@ -23,6 +23,7 @@ import {
   formatAssignmentRow,
   updateIndividualAssignmentStatus
 } from './taskAssignmentService.js';
+import { getSchemaCapabilities } from './schemaCapabilities.js';
 
 export { formatEvidenceRow };
 
@@ -359,41 +360,93 @@ export function registerTaskEvidenceRoutes(app, { getDbPool, requireAuth = defau
     return getDbPool;
   };
 
+  // 0. GET /api/media/config-status — Honest Cloudinary upload readiness status (never exposes apiSecret)
+  app.get('/api/media/config-status', requireAuth, async (req, res) => {
+    try {
+      const pool = getPool();
+      const creds = await resolveCloudinaryCredentials(pool);
+      return res.json({
+        success: true,
+        configured: creds.configured,
+        code: creds.configured ? 'CLOUDINARY_READY' : 'CLOUDINARY_NOT_CONFIGURED',
+        cloudName: creds.configured ? creds.cloudName : null,
+        maxImageBytes: DEFAULT_MAX_IMAGE_BYTES,
+        maxPdfBytes: DEFAULT_MAX_PDF_BYTES,
+        allowedImageFormats: ['jpg', 'jpeg', 'png', 'webp'],
+        allowedRawFormats: ['pdf'],
+        reason: creds.configured
+          ? 'Signed Cloudinary media uploads are enabled.'
+          : 'Cloudinary media credentials (CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET) are not configured on the server.'
+      });
+    } catch (err) {
+      return res.status(500).json({ success: false, configured: false, error: err.message });
+    }
+  });
+
   // 1. POST /api/media/sign — Generate Secure Cloudinary Upload Signature & Token
   app.post('/api/media/sign', requireAuth, async (req, res) => {
     try {
       const pool = getPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database unavailable' });
 
-      const { taskId, taskSource, resourceType = 'image', originalFilename = 'evidence.jpg' } = req.body || {};
-      if (!taskId) {
+      const {
+        taskId,
+        taskSource,
+        scope = 'task',
+        resourceType = 'image',
+        originalFilename = 'evidence.jpg'
+      } = req.body || {};
+
+      const normalizedScope = String(scope || 'task').trim().toLowerCase();
+      const isFieldActivityScope = normalizedScope === 'field_activity';
+
+      if (!taskId && !isFieldActivityScope) {
         return res.status(400).json({ success: false, error: 'Task ID is required for evidence signing' });
       }
 
-      const taskEntry = await findTaskRecord(pool, taskId, taskSource);
-      if (taskEntry?.invalidSource) {
-        return res.status(400).json({ success: false, code: 'INVALID_TASK_SOURCE', error: taskEntry.error });
-      }
-      if (taskEntry?.ambiguous) {
-        return res.status(409).json({
-          success: false,
-          code: 'AMBIGUOUS_TASK_SOURCE',
-          error: taskEntry.error,
-          sources: taskEntry.sources
-        });
-      }
-      if (!taskEntry) {
-        return res.status(404).json({ success: false, error: 'Task not found in database' });
-      }
-
       const user = req.user || {};
-      const auth = await authorizeTaskAccess(pool, user, taskEntry, 'sign');
-      if (!auth.authorized) {
-        return res.status(auth.status || 403).json({
-          success: false,
-          ...(auth.code ? { code: auth.code } : {}),
-          error: auth.reason
-        });
+      const callerRole = normalizeActorRole(user.role);
+      const userId = user.dbId || user.userId || null;
+      let taskEntry = null;
+
+      if (taskId) {
+        taskEntry = await findTaskRecord(pool, taskId, taskSource);
+        if (taskEntry?.invalidSource) {
+          return res.status(400).json({ success: false, code: 'INVALID_TASK_SOURCE', error: taskEntry.error });
+        }
+        if (taskEntry?.ambiguous) {
+          return res.status(409).json({
+            success: false,
+            code: 'AMBIGUOUS_TASK_SOURCE',
+            error: taskEntry.error,
+            sources: taskEntry.sources
+          });
+        }
+        if (!taskEntry) {
+          return res.status(404).json({ success: false, error: 'Task not found in database' });
+        }
+
+        const auth = await authorizeTaskAccess(pool, user, taskEntry, 'sign');
+        if (!auth.authorized) {
+          return res.status(auth.status || 403).json({
+            success: false,
+            ...(auth.code ? { code: auth.code } : {}),
+            error: auth.reason
+          });
+        }
+      } else {
+        // Standalone field activity upload scope
+        const allowedFieldRoles = new Set([
+          'volunteer', 'survey', 'coordinator', 'booth_incharge',
+          'candidate', 'campaign_manager', 'admin', 'super_admin'
+        ]);
+        if (!allowedFieldRoles.has(callerRole) && !isSuperAdmin(user)) {
+          return res.status(403).json({
+            success: false,
+            code: 'FORBIDDEN_FIELD_EVIDENCE_SIGN',
+            error: 'Your role is not authorized to upload field activity evidence.'
+          });
+        }
       }
 
       const creds = await resolveCloudinaryCredentials(pool);
@@ -406,11 +459,25 @@ export function registerTaskEvidenceRoutes(app, { getDbPool, requireAuth = defau
         });
       }
 
-      const userId = user.dbId || user.userId || null;
       const timestamp = Math.round(Date.now() / 1000);
-      const isPdf = String(originalFilename).toLowerCase().endsWith('.pdf') || resourceType === 'raw';
+      const lowerFilename = String(originalFilename || '').toLowerCase().trim();
+      const isPdf = lowerFilename.endsWith('.pdf') || resourceType === 'raw';
+      if (!isPdf && resourceType === 'image') {
+        const extMatch = lowerFilename.match(/\.([a-z0-9]+)$/);
+        if (extMatch && !['jpg', 'jpeg', 'png', 'webp'].includes(extMatch[1])) {
+          return res.status(400).json({
+            success: false,
+            code: 'INVALID_FILE_FORMAT',
+            error: `Disallowed file extension '.${extMatch[1]}'. Allowed image formats: jpg, jpeg, png, webp, or PDF.`
+          });
+        }
+      }
+
       const effectiveResourceType = isPdf ? 'raw' : 'image';
-      const folder = `voterise/evidence/${taskEntry.row.candidate_id || 'general'}/${taskEntry.source}_${taskEntry.row.id}`;
+      const candScope = taskEntry?.row?.candidate_id || user.candidateId || user.assignedCandidateId || 'general';
+      const folder = taskEntry
+        ? `voterise/evidence/${candScope}/${taskEntry.source}_${taskEntry.row.id}`
+        : `voterise/field_activity/${String(candScope).replace(/[^a-zA-Z0-9_-]/g, '_')}/${String(userId || 'vol').replace(/[^a-zA-Z0-9_-]/g, '_')}`;
       const assetLeafId = `ev_${Date.now()}_${crypto.randomBytes(4).toString('hex')}${isPdf ? '.pdf' : ''}`;
       const canonicalPublicId = buildCanonicalPublicId(folder, assetLeafId);
 
@@ -425,8 +492,10 @@ export function registerTaskEvidenceRoutes(app, { getDbPool, requireAuth = defau
       const uploadToken = generateUploadToken(
         {
           userId,
-          taskSource: taskEntry.source,
-          taskId: String(taskEntry.row.id),
+          scope: isFieldActivityScope ? 'field_activity' : 'task',
+          candidateId: candScope ? String(candScope) : null,
+          taskSource: taskEntry ? taskEntry.source : null,
+          taskId: taskEntry ? String(taskEntry.row.id) : null,
           folder,
           publicId: canonicalPublicId,
           resourceType: effectiveResourceType,
@@ -439,6 +508,7 @@ export function registerTaskEvidenceRoutes(app, { getDbPool, requireAuth = defau
 
       return res.json({
         success: true,
+        scope: isFieldActivityScope ? 'field_activity' : 'task',
         cloudName: creds.cloudName,
         apiKey: creds.apiKey,
         timestamp,
@@ -472,7 +542,8 @@ export function registerTaskEvidenceRoutes(app, { getDbPool, requireAuth = defau
         return res.status(403).json({ success: false, error: 'Invalid or expired upload verification token' });
       }
 
-      const { taskSource, taskId, userId, folder, publicId: rawExpectedPublicId } = tokenPayload;
+      const { scope: tokenScope = 'task', taskSource, taskId, userId, candidateId: tokenCandidateId, folder, publicId: rawExpectedPublicId } = tokenPayload;
+      const isStandaloneFieldActivity = tokenScope === 'field_activity' && !taskId;
       const expectedPublicId = normalizeCloudinaryPublicId(rawExpectedPublicId);
       const normalizedSubmittedPublicId = normalizeCloudinaryPublicId(publicId);
 
@@ -488,31 +559,64 @@ export function registerTaskEvidenceRoutes(app, { getDbPool, requireAuth = defau
         }
       }
 
-      const taskEntry = await findTaskRecord(pool, taskId, taskSource);
-      if (!taskEntry || taskEntry.source !== taskSource) {
-        return res.status(404).json({ success: false, error: 'Associated task no longer exists' });
-      }
+      let taskEntry = null;
+      let auth = { authorized: true, activeAssignment: null };
+      if (!isStandaloneFieldActivity) {
+        taskEntry = await findTaskRecord(pool, taskId, taskSource);
+        if (!taskEntry || taskEntry.source !== taskSource) {
+          return res.status(404).json({ success: false, error: 'Associated task no longer exists' });
+        }
 
-      const auth = await authorizeTaskAccess(pool, user, taskEntry, 'complete');
-      if (!auth.authorized) {
-        return res.status(auth.status || 403).json({
-          success: false,
-          ...(auth.code ? { code: auth.code } : {}),
-          error: auth.reason
-        });
-      }
+        auth = await authorizeTaskAccess(pool, user, taskEntry, 'complete');
+        if (!auth.authorized) {
+          return res.status(auth.status || 403).json({
+            success: false,
+            ...(auth.code ? { code: auth.code } : {}),
+            error: auth.reason
+          });
+        }
 
-      // Idempotency: If this public_id has already been verified and persisted, return existing normalized row
-      const existingRes = await pool.query(
-        'SELECT * FROM task_evidence WHERE public_id = $1 LIMIT 1;',
-        [expectedPublicId]
-      );
-      if (existingRes.rows && existingRes.rows[0]) {
-        return res.json({
-          success: true,
-          idempotent: true,
-          evidence: formatEvidenceRow(existingRes.rows[0])
-        });
+        // Idempotency: If this public_id has already been verified and persisted, return existing normalized row
+        const existingRes = await pool.query(
+          'SELECT * FROM task_evidence WHERE public_id = $1 LIMIT 1;',
+          [expectedPublicId]
+        );
+        if (existingRes.rows && existingRes.rows[0]) {
+          return res.json({
+            success: true,
+            idempotent: true,
+            evidence: formatEvidenceRow(existingRes.rows[0])
+          });
+        }
+      } else {
+        const caps = await getSchemaCapabilities(pool);
+        if (caps.hasFieldActivityEvidenceTable) {
+          const existingFieldRes = await pool.query(
+            'SELECT * FROM field_activity_evidence WHERE public_id = $1 LIMIT 1;',
+            [expectedPublicId]
+          ).catch(() => ({ rows: [] }));
+          if (existingFieldRes.rows && existingFieldRes.rows[0]) {
+            const row = existingFieldRes.rows[0];
+            return res.json({
+              success: true,
+              idempotent: true,
+              persistedInEvidenceTable: true,
+              evidence: {
+                id: row.id,
+                scope: 'field_activity',
+                fieldActivityId: row.field_activity_id || null,
+                publicId: row.public_id,
+                secureUrl: row.secure_url,
+                resourceType: row.resource_type,
+                format: row.format,
+                bytes: Number(row.bytes || 0),
+                originalFilename: row.original_filename,
+                uploadedByUserId: row.uploaded_by_user_id,
+                createdAt: row.created_at
+              }
+            });
+          }
+        }
       }
 
       const creds = await resolveCloudinaryCredentials(pool);
@@ -615,7 +719,71 @@ export function registerTaskEvidenceRoutes(app, { getDbPool, requireAuth = defau
         });
       }
 
-      const evidenceId = `evid_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+      const evidenceId = `${isStandaloneFieldActivity ? 'fevid' : 'evid'}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+      const cleanOriginalFilename = originalFilename || verifiedAsset.original_filename || 'evidence_file';
+
+      if (isStandaloneFieldActivity) {
+        const caps = await getSchemaCapabilities(pool);
+        if (caps.hasFieldActivityEvidenceTable) {
+          const insFieldRes = await pool.query(
+            `INSERT INTO field_activity_evidence (
+              id, candidate_id, volunteer_id, public_id, secure_url, resource_type, format, bytes, original_filename, uploaded_by_user_id
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+            RETURNING *;`,
+            [
+              evidenceId,
+              tokenCandidateId || user.candidateId || null,
+              user.userId || String(userId || ''),
+              expectedPublicId,
+              verifiedSecureUrl,
+              effectiveResourceType,
+              assetFormat,
+              assetBytes,
+              cleanOriginalFilename,
+              /^\d+$/.test(String(userId || '')) ? Number(userId) : null
+            ]
+          );
+          const row = insFieldRes.rows[0];
+          return res.json({
+            success: true,
+            persistedInEvidenceTable: true,
+            evidence: {
+              id: row.id,
+              scope: 'field_activity',
+              fieldActivityId: row.field_activity_id || null,
+              publicId: row.public_id,
+              secureUrl: row.secure_url,
+              resourceType: row.resource_type,
+              format: row.format,
+              bytes: Number(row.bytes || 0),
+              originalFilename: row.original_filename,
+              uploadedByUserId: row.uploaded_by_user_id,
+              createdAt: row.created_at
+            }
+          });
+        }
+
+        // Fallback when field_activity_evidence table is awaiting migration: return Cloudinary-verified metadata only
+        return res.json({
+          success: true,
+          persistedInEvidenceTable: false,
+          evidence: {
+            id: evidenceId,
+            scope: 'field_activity',
+            taskSource: null,
+            taskId: null,
+            publicId: expectedPublicId,
+            secureUrl: verifiedSecureUrl,
+            resourceType: effectiveResourceType,
+            format: assetFormat,
+            bytes: assetBytes,
+            originalFilename: cleanOriginalFilename,
+            uploadedByUserId: userId || null,
+            createdAt: new Date().toISOString()
+          }
+        });
+      }
+
       const insertRes = await pool.query(
         `INSERT INTO task_evidence (
           id, task_source, task_id, public_id, secure_url, resource_type, format, bytes, original_filename, uploaded_by_user_id
@@ -630,7 +798,7 @@ export function registerTaskEvidenceRoutes(app, { getDbPool, requireAuth = defau
           effectiveResourceType,
           assetFormat,
           assetBytes,
-          originalFilename || verifiedAsset.original_filename || 'evidence_file',
+          cleanOriginalFilename,
           userId || null
         ]
       );

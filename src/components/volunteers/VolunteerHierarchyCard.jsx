@@ -17,6 +17,43 @@ import {
   ArrowDown
 } from 'lucide-react';
 
+const HierarchyAvatar = ({ src, name, className = 'w-12 h-12 rounded-xl', ringClass = '', isMe = false }) => {
+  const [hasError, setHasError] = useState(false);
+
+  const getInitials = (n) => {
+    if (!n) return '?';
+    const parts = n.trim().split(/\s+/);
+    if (parts.length >= 2) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+    return parts[0].slice(0, 2).toUpperCase();
+  };
+
+  const imageSrc = src && String(src).trim();
+
+  if (imageSrc && !hasError) {
+    return (
+      <img
+        src={imageSrc}
+        alt={name || 'Profile'}
+        onError={() => setHasError(true)}
+        className={`${className} object-cover ${ringClass}`}
+      />
+    );
+  }
+
+  return (
+    <div
+      className={`${className} flex items-center justify-center font-black select-none ${ringClass} ${
+        isMe
+          ? 'bg-blue-800 text-white shadow-inner'
+          : 'bg-slate-200 text-slate-800 border border-slate-300'
+      }`}
+      title={name || 'Profile'}
+    >
+      <span className="text-xs font-black tracking-wider">{getInitials(name)}</span>
+    </div>
+  );
+};
+
 export const VolunteerHierarchyCard = ({ profile = {}, onOpenCandidateModal }) => {
   const [isHierarchyExpanded, setIsHierarchyExpanded] = useState(true);
   const [selectedLeader, setSelectedLeader] = useState(null);
@@ -47,10 +84,11 @@ export const VolunteerHierarchyCard = ({ profile = {}, onOpenCandidateModal }) =
             </div>
 
             <div className="flex items-center space-x-3">
-              <img
-                src={candidate.photo || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(candidate.name || 'Candidate')}`}
-                alt={candidate.name || 'Candidate'}
-                className="w-12 h-12 rounded-xl object-cover ring-2 ring-emerald-400/40 shadow-xs"
+              <HierarchyAvatar
+                src={candidate.photo || candidate.avatar}
+                name={candidate.name || 'Candidate'}
+                className="w-12 h-12 rounded-xl"
+                ringClass="ring-2 ring-emerald-400/40 shadow-xs"
               />
               <div>
                 <h3 className="text-base font-black text-white">{candidate.name || 'Not assigned'}</h3>
@@ -93,10 +131,11 @@ export const VolunteerHierarchyCard = ({ profile = {}, onOpenCandidateModal }) =
           </div>
 
           <div className="flex items-center space-x-3">
-            <img
-              src={reportingManager.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(reportingManager.name || 'Manager')}`}
-              alt={reportingManager.name || 'Manager'}
-              className="w-12 h-12 rounded-xl object-cover ring-2 ring-blue-500/20 shadow-2xs"
+            <HierarchyAvatar
+              src={reportingManager.avatar || reportingManager.photo}
+              name={reportingManager.name || 'Manager'}
+              className="w-12 h-12 rounded-xl"
+              ringClass="ring-2 ring-blue-500/20 shadow-2xs"
             />
             <div>
               <h3 className="text-base font-black text-slate-900">{reportingManager.name || 'Not assigned'}</h3>
@@ -224,12 +263,12 @@ export const VolunteerHierarchyCard = ({ profile = {}, onOpenCandidateModal }) =
                     >
                       <div className="flex items-center space-x-3.5">
                         <div className="relative">
-                          <img
-                            src={item.avatar}
-                            alt={item.name}
-                            className={`w-11 h-11 rounded-xl object-cover ${
-                              isMe ? 'ring-2 ring-white/60' : 'ring-1 ring-slate-200'
-                            }`}
+                          <HierarchyAvatar
+                            src={item.avatar || item.photo}
+                            name={item.name}
+                            className="w-11 h-11 rounded-xl"
+                            ringClass={isMe ? 'ring-2 ring-white/60' : 'ring-1 ring-slate-200'}
+                            isMe={isMe}
                           />
                           {isDirect && (
                             <span className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-amber-500 rounded-full border-2 border-white" title="Direct Reporting Manager" />
@@ -316,10 +355,11 @@ export const VolunteerHierarchyCard = ({ profile = {}, onOpenCandidateModal }) =
                   </button>
                 </div>
                 <div className="flex items-center space-x-3 pt-1">
-                  <img
-                    src={selectedLeader.avatar}
-                    alt={selectedLeader.name}
-                    className="w-10 h-10 rounded-xl object-cover ring-1 ring-slate-700"
+                  <HierarchyAvatar
+                    src={selectedLeader.avatar || selectedLeader.photo}
+                    name={selectedLeader.name}
+                    className="w-10 h-10 rounded-xl"
+                    ringClass="ring-1 ring-slate-700"
                   />
                   <div>
                     <h5 className="text-sm font-bold text-white">{selectedLeader.name}</h5>

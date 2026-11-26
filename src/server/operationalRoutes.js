@@ -11,6 +11,15 @@
 import { Router } from 'express';
 import { requireAuth, isSuperAdmin, isOwnCandidate, isOwnCampaign, isOwnConstituency } from './authMiddleware.js';
 import { realtimeHub, EVENT_TYPES } from './realtimeHub.js';
+import { getSchemaCapabilities, validateGpsCoordinates, classifyTrackingFreshness } from './schemaCapabilities.js';
+import { resolveStrictManagerContext, candidatesEquivalent } from './cmScopeAuth.js';
+import {
+  isVolunteerGpsRole,
+  resolveVolunteerGpsIdentity,
+  verifyVolunteerActiveConsentForWrite,
+  fetchConsentedTelemetryMapStrict,
+  evaluateConsentAndTrackingState
+} from './gpsConsentGuard.js';
 
 export function registerOperationalRoutes(app, pool) {
   const router = Router();
@@ -300,36 +309,121 @@ export function registerOperationalRoutes(app, pool) {
   // POST /api/telemetry/record & /api/gps/ping
   const handleRecordTelemetry = async (req, res) => {
     try {
-      const user = req.user;
+      if (!pool) return res.status(500).json({ success: false, error: 'Database unavailable' });
+
+      const user = req.user || {};
       const isSuper = isSuperAdmin(user);
+      const roleLower = String(user.role || '').toLowerCase();
       const b = req.body || {};
 
-      const volunteerId = b.volunteerId || b.volunteer_id || (user.role === 'volunteer' ? (user.volunteerId || user.userId) : null);
-      let candidateId = b.candidateId || b.candidate_id;
-      let campaignId = b.campaignId || b.campaign_id;
+      let volunteerId = b.volunteerId || b.volunteer_id || null;
+      let candidateId = b.candidateId || b.candidate_id || null;
+      let campaignId = b.campaignId || b.campaign_id || null;
 
-      if (!isSuper && user.role === 'candidate') {
+      let callerVolIds = [];
+      if (!isSuper && isVolunteerGpsRole(roleLower)) {
+        callerVolIds = [user.volunteerId, user.userId, user.dbId, user.id]
+          .filter((v) => v !== undefined && v !== null && String(v).trim() !== '')
+          .map((v) => String(v).trim());
+        const callerIdentity = await resolveVolunteerGpsIdentity(pool, callerVolIds[0] || null, callerVolIds);
+        const allowedSelfKeys = new Set([...callerVolIds, ...callerIdentity.allKeys]);
+        if (volunteerId && !allowedSelfKeys.has(String(volunteerId).trim())) {
+          return res.status(403).json({
+            success: false,
+            code: 'FORBIDDEN_VOLUNTEER_TELEMETRY',
+            error: 'Forbidden: Volunteers can only submit telemetry for their own account.'
+          });
+        }
+        volunteerId = callerIdentity.primaryId || callerVolIds[0] || null;
+        candidateId = user.candidateId || user.assignedCandidateId || callerIdentity.candidateId || candidateId || null;
+      } else if (!isSuper && roleLower === 'candidate') {
         if (candidateId && !isOwnCandidate(user, candidateId)) {
           return res.status(403).json({ success: false, error: 'Forbidden: Cross-candidate telemetry blocked.' });
         }
         candidateId = user.candidateId || user.userId;
+      } else if (!isSuper && roleLower === 'campaign_manager') {
+        const mgrCtx = await resolveStrictManagerContext(pool, user);
+        if (mgrCtx.managerAccountDisabled || mgrCtx.ownedCandidateIds.length === 0) {
+          return res.status(403).json({ success: false, error: 'Forbidden: No active Campaign Manager assignment.' });
+        }
+        if (candidateId) {
+          const matchesOwn = await Promise.all(
+            mgrCtx.ownedCandidateIds.map((cId) => candidatesEquivalent(pool, cId, candidateId))
+          );
+          if (!matchesOwn.some(Boolean)) {
+            return res.status(403).json({ success: false, error: 'Forbidden: Cross-candidate telemetry blocked.' });
+          }
+        } else {
+          candidateId = mgrCtx.ownedCandidateIds[0];
+        }
+      } else if (!isSuper) {
+        return res.status(403).json({ success: false, error: 'Forbidden: Role cannot submit GPS telemetry.' });
       }
+
+      if (!volunteerId) {
+        return res.status(400).json({ success: false, error: 'volunteerId is required.' });
+      }
+
+      // Enforce target volunteer tenant ownership for Candidate / Campaign Manager writes
+      if (!isSuper && (roleLower === 'candidate' || roleLower === 'campaign_manager')) {
+        const targetIdentity = await resolveVolunteerGpsIdentity(pool, volunteerId);
+        if (targetIdentity.candidateId) {
+          if (roleLower === 'candidate' && !isOwnCandidate(user, targetIdentity.candidateId)) {
+            return res.status(403).json({ success: false, error: 'Forbidden: Cross-candidate volunteer telemetry blocked.' });
+          }
+          if (roleLower === 'campaign_manager') {
+            const mgrCtx = await resolveStrictManagerContext(pool, user);
+            const allowed = await Promise.all(
+              mgrCtx.ownedCandidateIds.map((cId) => candidatesEquivalent(pool, cId, targetIdentity.candidateId))
+            );
+            if (!allowed.some(Boolean)) {
+              return res.status(403).json({ success: false, error: 'Forbidden: Cross-candidate volunteer telemetry blocked.' });
+            }
+          }
+        }
+      }
+
+      const gpsCheck = validateGpsCoordinates(
+        b.latitude !== undefined ? b.latitude : b.lat,
+        b.longitude !== undefined ? b.longitude : b.lng,
+        b.accuracy !== undefined ? b.accuracy : b.gps_accuracy
+      );
+      if (!gpsCheck.provided || !gpsCheck.valid) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_GPS_COORDINATES',
+          error: gpsCheck.error || 'Valid latitude and longitude numbers are required.'
+        });
+      }
+
+      // Fail-closed consent verification BEFORE writing to telemetry or volunteer_telemetries
+      const caps = await getSchemaCapabilities(pool);
+      const guard = await verifyVolunteerActiveConsentForWrite(pool, volunteerId, caps, callerVolIds);
+      if (!guard.allowed) {
+        return res.status(guard.httpStatus).json({
+          success: false,
+          code: guard.code,
+          error: guard.error,
+          schemaMigrationRequired: Boolean(guard.schemaMigrationRequired)
+        });
+      }
+
+      const canonicalVolId = guard.identity.primaryId || String(volunteerId);
+      candidateId = candidateId || guard.identity.candidateId || null;
 
       const id = b.id || `tel-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
-      const latitude = parseFloat(b.latitude || b.lat);
-      const longitude = parseFloat(b.longitude || b.lng);
-
-      if (isNaN(latitude) || isNaN(longitude)) {
-        return res.status(400).json({ success: false, error: 'Valid latitude and longitude numbers are required.' });
-      }
-
-      const accuracy = b.accuracy ? parseFloat(b.accuracy) : 5.0;
-      const speed = b.speed ? parseFloat(b.speed) : 0.0;
-      const heading = b.heading ? parseFloat(b.heading) : 0.0;
-      const batteryLevel = b.batteryLevel !== undefined ? parseFloat(b.batteryLevel) : (b.battery_level !== undefined ? parseFloat(b.battery_level) : 85.0);
+      const latitude = gpsCheck.lat;
+      const longitude = gpsCheck.lng;
+      const accuracy = gpsCheck.accuracy;
+      const speed = b.speed !== undefined && b.speed !== null && !Number.isNaN(Number(b.speed)) ? Number(b.speed) : null;
+      const heading = b.heading !== undefined && b.heading !== null && !Number.isNaN(Number(b.heading)) ? Number(b.heading) : null;
+      const rawBattery = b.batteryLevel !== undefined ? b.batteryLevel : b.battery_level;
+      const batteryLevel = rawBattery !== undefined && rawBattery !== null && !Number.isNaN(Number(rawBattery))
+        ? Math.max(0, Math.min(100, Math.round(Number(rawBattery))))
+        : null;
       const boothId = b.boothId || b.booth_id || null;
       const wardId = b.wardId || b.ward_id || null;
-      const activityType = b.activityType || b.activity_type || 'door_canvassing';
+      const activityType = b.activityType || b.activity_type || 'field_activity';
       const deviceId = b.deviceId || b.device_id || 'mobile-gps';
 
       const insertSql = `
@@ -341,29 +435,32 @@ export function registerOperationalRoutes(app, pool) {
         RETURNING *;
       `;
 
-      const result = await safeQuery(insertSql, [
-        id, candidateId, campaignId, volunteerId, latitude, longitude,
+      const result = await pool.query(insertSql, [
+        id, candidateId, campaignId, canonicalVolId, latitude, longitude,
         accuracy, speed, heading, batteryLevel, boothId, wardId, activityType, deviceId
       ]);
 
-      // Update volunteer_telemetries table with latest ping
-      if (volunteerId) {
-        await safeQuery(`
-          UPDATE volunteer_telemetries SET
-            latitude = $1,
-            longitude = $2,
-            battery_level = $3,
-            is_online = true,
-            last_ping_at = CURRENT_TIMESTAMP
-          WHERE volunteer_id = $4;
-        `, [latitude, longitude, Math.round(batteryLevel), volunteerId]);
-      }
+      // Update authoritative volunteer_telemetries row directly (no swallowed error)
+      await pool.query(`
+        UPDATE volunteer_telemetries SET
+          latitude = $1,
+          longitude = $2,
+          gps_accuracy = COALESCE($3, gps_accuracy),
+          battery_level = COALESCE($4, battery_level),
+          is_online = true,
+          last_ping_at = CURRENT_TIMESTAMP,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE id = $5;
+      `, [latitude, longitude, accuracy, batteryLevel, guard.row.id]);
 
-      const telemetryRow = result.rows[0] || { id, volunteer_id: volunteerId, latitude, longitude, battery_level: batteryLevel };
-      
-      // Phase 4A: Throttled broadcast of real-time telemetry coordinate
-      if (candidateId) {
-        realtimeHub.publishTelemetry(candidateId, telemetryRow);
+      const telemetryRow = result.rows[0] || { id, volunteer_id: canonicalVolId, latitude, longitude, battery_level: batteryLevel, accuracy };
+
+      if (candidateId || campaignId) {
+        realtimeHub.publishTelemetry(candidateId, {
+          ...telemetryRow,
+          tracking_state: 'active',
+          consent_granted: true
+        }, campaignId);
       }
 
       res.status(201).json({
@@ -383,37 +480,96 @@ export function registerOperationalRoutes(app, pool) {
   // GET /api/telemetry/live
   app.get('/api/telemetry/live', requireAuth, async (req, res) => {
     try {
-      const user = req.user;
+      if (!pool) return res.status(500).json({ success: false, error: 'Database unavailable' });
+
+      const user = req.user || {};
       const isSuper = isSuperAdmin(user);
+      const roleLower = String(user.role || '').toLowerCase();
       const { candidateId, volunteerId, limit = 50 } = req.query;
 
-      if (!isSuper && user.role === 'candidate') {
-        if (candidateId && !isOwnCandidate(user, candidateId)) {
-          return res.status(403).json({ success: false, error: 'Forbidden: Access denied to other candidate telemetry.' });
-        }
+      const caps = await getSchemaCapabilities(pool);
+      const consentMap = await fetchConsentedTelemetryMapStrict(pool, caps);
+      if (consentMap.schemaCheckFailed) {
+        return res.status(500).json({ success: false, code: 'SCHEMA_CHECK_FAILED', error: 'Unable to verify telemetry consent state.' });
+      }
+      if (!consentMap.schemaReady) {
+        return res.json({ success: true, schemaMigrationRequired: true, count: 0, data: [] });
       }
 
       let sql = 'SELECT * FROM telemetry WHERE 1=1';
       const params = [];
 
-      if (!isSuper && user.role === 'candidate') {
-        params.push(user.candidateId || user.userId);
-        sql += ` AND (candidate_id = $${params.length} OR candidate_id IS NULL)`;
+      if (!isSuper && isVolunteerGpsRole(roleLower)) {
+        const callerVolIds = [user.volunteerId, user.userId, user.dbId, user.id]
+          .filter((v) => v !== undefined && v !== null && String(v).trim() !== '')
+          .map((v) => String(v).trim());
+        const callerIdentity = await resolveVolunteerGpsIdentity(pool, callerVolIds[0] || null, callerVolIds);
+        const allowedKeys = Array.from(new Set([...callerVolIds, ...callerIdentity.allKeys]));
+        if (volunteerId && !allowedKeys.includes(String(volunteerId).trim())) {
+          return res.status(403).json({ success: false, error: 'Forbidden: Volunteers can only read their own telemetry.' });
+        }
+        params.push(allowedKeys);
+        sql += ` AND volunteer_id = ANY($${params.length}::text[])`;
+      } else if (!isSuper && roleLower === 'candidate') {
+        if (candidateId && !isOwnCandidate(user, candidateId)) {
+          return res.status(403).json({ success: false, error: 'Forbidden: Access denied to other candidate telemetry.' });
+        }
+        params.push(String(user.candidateId || user.userId));
+        sql += ` AND candidate_id = $${params.length}`;
+      } else if (!isSuper && roleLower === 'campaign_manager') {
+        const mgrCtx = await resolveStrictManagerContext(pool, user);
+        if (mgrCtx.managerAccountDisabled || mgrCtx.ownedCandidateIds.length === 0) {
+          return res.status(403).json({ success: false, error: 'Forbidden: No active Campaign Manager assignment.' });
+        }
+        if (candidateId) {
+          const matchesOwn = await Promise.all(
+            mgrCtx.ownedCandidateIds.map((cId) => candidatesEquivalent(pool, cId, candidateId))
+          );
+          if (!matchesOwn.some(Boolean)) {
+            return res.status(403).json({ success: false, error: 'Forbidden: Access denied to other candidate telemetry.' });
+          }
+          params.push(String(candidateId));
+          sql += ` AND candidate_id = $${params.length}`;
+        } else {
+          params.push(mgrCtx.ownedCandidateIds);
+          sql += ` AND candidate_id = ANY($${params.length}::text[])`;
+        }
+      } else if (!isSuper) {
+        return res.status(403).json({ success: false, error: 'Forbidden: Role cannot access telemetry.' });
       } else if (candidateId) {
-        params.push(candidateId);
+        params.push(String(candidateId));
         sql += ` AND candidate_id = $${params.length}`;
       }
 
       if (volunteerId) {
-        params.push(volunteerId);
+        params.push(String(volunteerId));
         sql += ` AND volunteer_id = $${params.length}`;
       }
 
-      params.push(parseInt(limit, 10) || 50);
+      const safeLimit = Math.max(1, Math.min(200, parseInt(limit, 10) || 50));
+      params.push(safeLimit);
       sql += ` ORDER BY recorded_at DESC LIMIT $${params.length};`;
 
-      const result = await safeQuery(sql, params);
-      res.json({ success: true, count: result.rows.length, data: result.rows });
+      const result = await pool.query(sql, params);
+      const rows = [];
+      for (const row of result.rows || []) {
+        const vtRow = consentMap.rowsByVolunteer.get(String(row.volunteer_id || ''));
+        if (!vtRow) continue;
+        const evalState = evaluateConsentAndTrackingState(vtRow, caps);
+        if (!evalState.consentGranted) continue;
+        rows.push({
+          ...row,
+          consentGranted: true,
+          trackingState: evalState.trackingState,
+          freshness: classifyTrackingFreshness({
+            lastPingAt: row.recorded_at || row.created_at,
+            trackingState: evalState.trackingState,
+            isOnline: evalState.trackingState === 'active'
+          })
+        });
+      }
+
+      res.json({ success: true, count: rows.length, data: rows });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }

@@ -137,10 +137,11 @@ export const evaluateVolunteerBattery = (volunteer) => {
   if (rawBattery === null || rawBattery === undefined) return null;
 
   const battery = parseInt(rawBattery, 10);
+  if (!Number.isFinite(battery) || battery <= 0) return null;
   const volId = volunteer.volunteerId || volunteer.id || `vol-${volunteer.name || 'unknown'}`;
   const name = volunteer.name || `Volunteer (${volId})`;
-  const phone = volunteer.phone || '+91 98765 43210';
-  const booth = volunteer.assignedBooth || volunteer.assigned_booth || volunteer.assigned_booth_id || 'Booth #42';
+  const phone = volunteer.phone || null;
+  const booth = volunteer.assignedBooth || volunteer.assigned_booth || volunteer.assigned_booth_id || 'Assigned Booth';
   const ward = volunteer.wardName || volunteer.ward_name || 'Assigned Ward';
   const isCharging = !!volunteer.isCharging || !!volunteer.is_charging;
 
@@ -280,44 +281,38 @@ export const markVolunteerContacted = (alertId, notes = 'Contacted volunteer via
 };
 
 /**
- * Simulate / Trigger a volunteer battery drop below 15% (for testing & verification)
+ * Deprecated mock simulator kept only for export compatibility; returns null without synthetic alerts.
  */
-export const simulateBatteryDrop = (
-  volunteerId = 'vol-104',
-  name = 'Vikram Singh (Booth Lead)',
-  batteryPercentage = 11,
-  booth = 'Booth #112 (Assi Ghat Primary School)'
-) => {
-  const mockVol = {
-    id: volunteerId,
-    volunteerId,
-    name,
-    phone: '+91 98123 45678',
-    batteryPercentage,
-    batteryLevel: batteryPercentage,
-    isCharging: false,
-    assignedBooth: booth,
-    wardName: 'Assi Ghat Ward 18',
-    lat: 25.2985,
-    lng: 82.9982,
-    status: 'Active Canvassing'
-  };
-
-  return evaluateVolunteerBattery(mockVol);
-};
+export const simulateBatteryDrop = () => null;
 
 /**
  * Start real-time telemetry battery polling service
  */
 let pollingInterval = null;
 
+function getBatteryPollAuthHeaders() {
+  let token = '';
+  try {
+    token =
+      localStorage.getItem('campaign_os_token') ||
+      localStorage.getItem('auth_token') ||
+      localStorage.getItem('token') ||
+      localStorage.getItem('campaign_os_auth_token') ||
+      '';
+  } catch (_) {
+    token = '';
+  }
+  return token ? { Authorization: token.startsWith('Bearer ') ? token : `Bearer ${token}` } : {};
+}
+
 export const startBatteryTelemetryMonitoring = (intervalMs = 8000) => {
   if (pollingInterval) return;
 
   const poll = async () => {
+    const headers = getBatteryPollAuthHeaders();
+    if (!headers.Authorization) return;
     try {
-      // 1. Check server-side telemetry
-      const res = await fetch('/api/gps/volunteers');
+      const res = await fetch('/api/gps/volunteers', { headers });
       if (res.ok) {
         const data = await res.json();
         if (data.success && Array.isArray(data.data)) {
@@ -325,24 +320,19 @@ export const startBatteryTelemetryMonitoring = (intervalMs = 8000) => {
           return;
         }
       }
-    } catch (e) {
-      // Fallback
-    }
+    } catch (_) {}
 
     try {
-      const res2 = await fetch('/api/telemetry/update');
+      const res2 = await fetch('/api/telemetry/update', { headers });
       if (res2.ok) {
         const data2 = await res2.json();
         if (data2.data && Array.isArray(data2.data)) {
           evaluateVolunteersBatch(data2.data);
         }
       }
-    } catch (e) {
-      // Fallback
-    }
+    } catch (_) {}
   };
 
-  // Run initial check
   poll();
   pollingInterval = setInterval(poll, intervalMs);
 };

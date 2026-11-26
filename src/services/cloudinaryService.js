@@ -182,8 +182,72 @@ export async function testCloudinaryConnection(configToTest) {
   }
 }
 
+function resolveClientAuthToken(explicitToken) {
+  if (explicitToken) return explicitToken;
+  try {
+    return (
+      localStorage.getItem('campaign_os_token') ||
+      localStorage.getItem('auth_token') ||
+      localStorage.getItem('token') ||
+      localStorage.getItem('campaign_os_auth_token') ||
+      ''
+    );
+  } catch (_) {
+    return '';
+  }
+}
+
+export async function getMediaConfigStatus(token) {
+  const authToken = resolveClientAuthToken(token);
+  const res = await fetch('/api/media/config-status', {
+    headers: {
+      Accept: 'application/json',
+      ...(authToken ? { Authorization: authToken.startsWith('Bearer ') ? authToken : `Bearer ${authToken}` } : {})
+    }
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) {
+    const err = new Error(data.error || `Failed to check media configuration (${res.status})`);
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
+  }
+  return data;
+}
+
+export function validateFieldActivityEvidenceFile(file) {
+  if (!file) {
+    return { valid: false, error: 'No file selected.' };
+  }
+  const name = String(file.name || '').toLowerCase();
+  const mime = String(file.type || '').toLowerCase();
+  const isPdf = mime === 'application/pdf' || name.endsWith('.pdf');
+  const allowedImageMimes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+  const allowedImageExts = ['.jpg', '.jpeg', '.png', '.webp'];
+  const isImage = allowedImageMimes.includes(mime) || allowedImageExts.some((ext) => name.endsWith(ext));
+
+  if (!isPdf && !isImage) {
+    return {
+      valid: false,
+      error: `Unsupported file type "${file.name}". Allowed: JPG, JPEG, PNG, WEBP, or PDF.`
+    };
+  }
+
+  const maxBytes = isPdf ? 15 * 1024 * 1024 : 10 * 1024 * 1024;
+  if (file.size > maxBytes) {
+    return {
+      valid: false,
+      error: isPdf
+        ? `PDF "${file.name}" exceeds the 15 MB maximum file size.`
+        : `Image "${file.name}" exceeds the 10 MB maximum file size.`
+    };
+  }
+
+  return { valid: true, resourceType: isPdf ? 'raw' : 'image', isPdf };
+}
+
 export async function signTaskEvidenceUpload(taskId, resourceType = 'image', originalFilename = 'evidence.jpg', token, taskSource) {
-  const authToken = token || localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token') || '';
+  const authToken = resolveClientAuthToken(token);
   const body = { taskId, resourceType, originalFilename };
   if (taskSource) {
     body.taskSource = taskSource;
@@ -192,30 +256,60 @@ export async function signTaskEvidenceUpload(taskId, resourceType = 'image', ori
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      ...(authToken ? { 'Authorization': authToken.startsWith('Bearer ') ? authToken : `Bearer ${authToken}` } : {})
+      ...(authToken ? { Authorization: authToken.startsWith('Bearer ') ? authToken : `Bearer ${authToken}` } : {})
     },
     body: JSON.stringify(body)
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.success) {
-    throw new Error(data.error || 'Failed to generate secure upload signature');
+    const err = new Error(data.error || 'Failed to generate secure upload signature');
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
+  }
+  return data;
+}
+
+export async function signFieldActivityEvidenceUpload({ resourceType = 'image', originalFilename = 'field_evidence.jpg' } = {}, token) {
+  const authToken = resolveClientAuthToken(token);
+  const res = await fetch('/api/media/sign', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(authToken ? { Authorization: authToken.startsWith('Bearer ') ? authToken : `Bearer ${authToken}` } : {})
+    },
+    body: JSON.stringify({
+      scope: 'field_activity',
+      resourceType,
+      originalFilename
+    })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) {
+    const err = new Error(data.error || 'Failed to generate secure field activity upload signature');
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
   }
   return data;
 }
 
 export async function completeTaskEvidenceUpload(completionPayload, token) {
-  const authToken = token || localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token') || '';
+  const authToken = resolveClientAuthToken(token);
   const res = await fetch('/api/media/complete', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      ...(authToken ? { 'Authorization': authToken.startsWith('Bearer ') ? authToken : `Bearer ${authToken}` } : {})
+      ...(authToken ? { Authorization: authToken.startsWith('Bearer ') ? authToken : `Bearer ${authToken}` } : {})
     },
     body: JSON.stringify(completionPayload)
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.success) {
-    throw new Error(data.error || 'Failed to complete evidence verification');
+    const err = new Error(data.error || 'Failed to complete evidence verification');
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
   }
   return data.evidence;
 }
@@ -284,5 +378,91 @@ export async function uploadAndVerifyTaskEvidence(taskId, file, onProgress, toke
     token
   );
 
+  return verifiedEvidence;
+}
+
+export async function uploadAndVerifyFieldActivityEvidence(file, { onProgress, token, signal } = {}) {
+  const check = validateFieldActivityEvidenceFile(file);
+  if (!check.valid) {
+    throw new Error(check.error);
+  }
+  const { resourceType, isPdf } = check;
+
+  const signInfo = await signFieldActivityEvidenceUpload(
+    { resourceType, originalFilename: file.name || (isPdf ? 'evidence.pdf' : 'evidence.jpg') },
+    token
+  );
+
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('api_key', signInfo.apiKey);
+  formData.append('timestamp', String(signInfo.timestamp));
+  formData.append('signature', signInfo.signature);
+  if (signInfo.folder && !String(signInfo.publicId || '').startsWith(`${signInfo.folder}/`)) {
+    formData.append('folder', signInfo.folder);
+  }
+  formData.append('public_id', signInfo.publicId);
+  if (resourceType === 'image') {
+    formData.append('allowed_formats', 'jpg,jpeg,png,webp');
+  }
+
+  const cloudRes = await new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', signInfo.uploadUrl, true);
+
+    if (signal) {
+      if (signal.aborted) {
+        reject(new Error('Upload cancelled'));
+        return;
+      }
+      signal.addEventListener('abort', () => {
+        xhr.abort();
+        reject(new Error('Upload cancelled'));
+      }, { once: true });
+    }
+
+    if (xhr.upload && typeof onProgress === 'function') {
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) {
+          const pct = Math.min(95, Math.round((e.loaded / e.total) * 95));
+          onProgress(pct);
+        }
+      };
+    }
+
+    xhr.onload = () => {
+      try {
+        const resp = JSON.parse(xhr.responseText);
+        if (xhr.status >= 200 && xhr.status < 300 && resp.secure_url) {
+          resolve(resp);
+        } else {
+          reject(new Error(resp.error?.message || `Cloudinary upload failed with HTTP ${xhr.status}`));
+        }
+      } catch (_) {
+        reject(new Error('Failed to parse Cloudinary upload response'));
+      }
+    };
+
+    xhr.onerror = () => reject(new Error('Network error during direct Cloudinary upload'));
+    xhr.send(formData);
+  });
+
+  const verifiedEvidence = await completeTaskEvidenceUpload(
+    {
+      scope: 'field_activity',
+      uploadToken: signInfo.uploadToken,
+      publicId: cloudRes.public_id || signInfo.publicId,
+      secureUrl: cloudRes.secure_url,
+      resourceType,
+      format: cloudRes.format || (isPdf ? 'pdf' : 'jpg'),
+      bytes: cloudRes.bytes || file.size || 1024,
+      originalFilename: file.name || (isPdf ? 'evidence.pdf' : 'evidence.jpg')
+    },
+    token
+  );
+
+  if (typeof onProgress === 'function') {
+    onProgress(100);
+  }
   return verifiedEvidence;
 }

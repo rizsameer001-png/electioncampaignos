@@ -30,6 +30,7 @@ export const EVENT_TYPES = {
   CHECK_OUT: 'CHECK_OUT',
   GPS_UPDATED: 'GPS_UPDATED',
   TELEMETRY_UPDATED: 'TELEMETRY_UPDATED',
+  FIELD_ACTIVITY_RECORDED: 'FIELD_ACTIVITY_RECORDED',
   CAMPAIGN_ALERT: 'CAMPAIGN_ALERT',
   PERFORMANCE_UPDATED: 'PERFORMANCE_UPDATED',
   NOTIFICATION_CREATED: 'NOTIFICATION_CREATED',
@@ -542,7 +543,7 @@ class RealtimeHub {
   /**
    * Throttled telemetry publisher (rate control: max 1 event per volunteer every 3 seconds)
    */
-  publishTelemetry(candidateId, telemetryData) {
+  publishTelemetry(candidateId, telemetryData, campaignId = null) {
     const volId = telemetryData.volunteerId || telemetryData.volunteer_id;
     if (volId) {
       const now = Date.now();
@@ -554,7 +555,26 @@ class RealtimeHub {
       this.telemetryThrottle.set(volId, now);
     }
 
-    this.publishToCandidate(candidateId, EVENT_TYPES.TELEMETRY_UPDATED, telemetryData);
+    if (candidateId) {
+      this.publishToCandidate(candidateId, EVENT_TYPES.TELEMETRY_UPDATED, telemetryData);
+    }
+    const resolvedCampaignId = campaignId || telemetryData?.campaignId || telemetryData?.campaign_id || null;
+    if (resolvedCampaignId) {
+      this.publishToCampaign(resolvedCampaignId, EVENT_TYPES.TELEMETRY_UPDATED, telemetryData);
+    }
+  }
+
+  /**
+   * Publish newly recorded field volunteer activity to authorized candidate & campaign channels
+   */
+  publishFieldActivity(candidateId, campaignId, activity) {
+    if (!activity) return;
+    if (candidateId) {
+      this.publishToCandidate(candidateId, EVENT_TYPES.FIELD_ACTIVITY_RECORDED, activity);
+    }
+    if (campaignId) {
+      this.publishToCampaign(campaignId, EVENT_TYPES.FIELD_ACTIVITY_RECORDED, activity);
+    }
   }
 
   /**

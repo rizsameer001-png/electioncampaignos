@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { getCampaignPerformanceApi } from '../../services/candidateDashboardService.js';
 import { fetchLiveGpsVolunteers } from '../../services/gpsTrackingService.js';
+import { fetchCmHubActivityApi } from '../../services/campaignManagerService.js';
+import { fetchRealtimeStreamUrl } from '../../services/campaignSurveysAlertsService.js';
 
 import { CandidateIdentityHeader } from './CandidateIdentityHeader.jsx';
 import { CommandCenterKpis } from './CommandCenterKpis.jsx';
@@ -51,8 +53,9 @@ export const CandidateOverviewTab = ({
   const [selectedVolunteer, setSelectedVolunteer] = useState(null);
   const [liveKpiData, setLiveKpiData] = useState(null);
   const [isLoadingKpis, setIsLoadingKpis] = useState(false);
-  const [lastSyncedAt, setLastSyncedAt] = useState('Just now');
+  const [lastSyncedAt, setLastSyncedAt] = useState('Not synced');
   const [gpsVolunteers, setGpsVolunteers] = useState([]);
+  const [fieldActivities, setFieldActivities] = useState([]);
 
   const fetchLiveKpis = useCallback(async () => {
     const candidateId = candidate?.id || candidate?.candidateId;
@@ -75,12 +78,18 @@ export const CandidateOverviewTab = ({
   const loadGpsVolunteers = useCallback(async () => {
     try {
       const candId = candidate?.id || candidate?.candidateId;
-      const data = await fetchLiveGpsVolunteers({ candidateId: candId });
+      const [data, actData] = await Promise.all([
+        fetchLiveGpsVolunteers({ candidateId: candId }),
+        candId ? fetchCmHubActivityApi(candId).catch(() => null) : Promise.resolve(null)
+      ]);
       if (Array.isArray(data)) {
         setGpsVolunteers(data);
         if (data.length > 0 && !selectedVolunteer) {
           setSelectedVolunteer(data[0]);
         }
+      }
+      if (actData && Array.isArray(actData.canvassLogs)) {
+        setFieldActivities(actData.canvassLogs);
       }
     } catch (err) {
       console.warn('[CandidateOverview] GPS telemetry fetch note:', err.message);
@@ -90,8 +99,32 @@ export const CandidateOverviewTab = ({
   useEffect(() => {
     fetchLiveKpis();
     loadGpsVolunteers();
-    const interval = setInterval(loadGpsVolunteers, 5000);
-    return () => clearInterval(interval);
+    const interval = setInterval(loadGpsVolunteers, 10000);
+
+    let eventSource = null;
+    let isCancelled = false;
+    (async () => {
+      try {
+        if (typeof EventSource === 'undefined') return;
+        const streamUrl = await fetchRealtimeStreamUrl();
+        if (isCancelled || !streamUrl) return;
+        eventSource = new EventSource(streamUrl);
+        eventSource.onmessage = (event) => {
+          try {
+            const parsed = JSON.parse(event.data);
+            if (parsed?.event === 'FIELD_ACTIVITY_RECORDED' || parsed?.event === 'TELEMETRY_UPDATED' || parsed?.event === 'GPS_UPDATED') {
+              loadGpsVolunteers();
+            }
+          } catch {}
+        };
+      } catch {}
+    })();
+
+    return () => {
+      isCancelled = true;
+      if (eventSource) eventSource.close();
+      clearInterval(interval);
+    };
   }, [fetchLiveKpis, loadGpsVolunteers]);
 
   // Derive metrics safely from live PostgreSQL data
@@ -418,6 +451,9 @@ export const CandidateOverviewTab = ({
       <div className="animate-card-entrance animation-delay-600">
         <CandidateRecentActivityFeed
           candidate={candidate}
+          cmTasks={cmTasks}
+          personalTasks={personalTasks}
+          fieldActivities={fieldActivities}
           onNavigateTab={onNavigateTab}
         />
       </div>

@@ -1127,7 +1127,7 @@ function MainApp() {
         return <PublicPolicyPage slug="terms-and-conditions" onNavigateHome={() => setActiveView('public-landing')} />;
       case 'dashboard':
         if (role === 'volunteer') {
-          return <VolunteerDashboardRoot initialTab="overview" />;
+          return <VolunteerDashboardRoot initialTab="overview" onTabRouteChange={(viewId) => setActiveView(viewId)} />;
         }
         if (role === 'super_admin' || role === 'admin' || role === 'superadmin') {
           return <LiveCommandCenter setActiveView={setActiveView} />;
@@ -1149,28 +1149,28 @@ function MainApp() {
         return <CentralDashboard onNavigateTab={(view) => setActiveView(view)} />;
       case 'volunteer-dashboard':
       case 'volunteer_dashboard':
-        return <VolunteerDashboardRoot initialTab="overview" />;
+        return <VolunteerDashboardRoot initialTab="overview" onTabRouteChange={(viewId) => setActiveView(viewId)} />;
       case 'volunteer-tasks':
-        return ((role || '').toLowerCase() === 'volunteer') ? <VolunteerDashboardRoot initialTab="tasks" /> : <CampaignTaskManagementModule />;
+        return ((role || '').toLowerCase() === 'volunteer') ? <VolunteerDashboardRoot initialTab="tasks" onTabRouteChange={(viewId) => setActiveView(viewId)} /> : <CampaignTaskManagementModule />;
       case 'volunteer-surveys':
       case 'surveys':
-        return ((role || '').toLowerCase() === 'volunteer') ? <VolunteerDashboardRoot initialTab="surveys" /> : <CandidateDashboard setActiveView={setActiveView} />;
+        return ((role || '').toLowerCase() === 'volunteer') ? <VolunteerDashboardRoot initialTab="surveys" onTabRouteChange={(viewId) => setActiveView(viewId)} /> : <CandidateDashboard setActiveView={setActiveView} />;
       case 'volunteer-events':
       case 'events':
-        return ((role || '').toLowerCase() === 'volunteer') ? <VolunteerDashboardRoot initialTab="events" /> : <CandidateDashboard setActiveView={setActiveView} />;
+        return ((role || '').toLowerCase() === 'volunteer') ? <VolunteerDashboardRoot initialTab="events" onTabRouteChange={(viewId) => setActiveView(viewId)} /> : <CandidateDashboard setActiveView={setActiveView} />;
       case 'volunteer-booth':
       case 'my-booth':
       case 'booth':
-        return ((role || '').toLowerCase() === 'volunteer') ? <VolunteerDashboardRoot initialTab="booth" /> : <ConstituencyIntelView />;
+        return ((role || '').toLowerCase() === 'volunteer') ? <VolunteerDashboardRoot initialTab="booth" onTabRouteChange={(viewId) => setActiveView(viewId)} /> : <ConstituencyIntelView />;
       case 'volunteer-activity':
       case 'field-activity':
-        return ((role || '').toLowerCase() === 'volunteer') ? <VolunteerDashboardRoot initialTab="activity" /> : <FieldTelemetryDashboard />;
+        return ((role || '').toLowerCase() === 'volunteer') ? <VolunteerDashboardRoot initialTab="activity" onTabRouteChange={(viewId) => setActiveView(viewId)} /> : <FieldTelemetryDashboard />;
       case 'volunteer-reports':
       case 'reports':
-        return ((role || '').toLowerCase() === 'volunteer') ? <VolunteerDashboardRoot initialTab="reports" /> : <AnalyticsView />;
+        return ((role || '').toLowerCase() === 'volunteer') ? <VolunteerDashboardRoot initialTab="reports" onTabRouteChange={(viewId) => setActiveView(viewId)} /> : <AnalyticsView />;
       case 'volunteer-profile':
       case 'profile':
-        return ((role || '').toLowerCase() === 'volunteer') ? <VolunteerDashboardRoot initialTab="profile" /> : <SettingsView />;
+        return ((role || '').toLowerCase() === 'volunteer') ? <VolunteerDashboardRoot initialTab="profile" onTabRouteChange={(viewId) => setActiveView(viewId)} /> : <SettingsView />;
       case 'campaign-admin':
       case 'campaign_admin':
       case 'campaign-admin-dashboard':

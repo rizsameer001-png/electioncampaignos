@@ -409,12 +409,7 @@ export const Sidebar = ({
   };
 
   const handleNavClick = (viewId) => {
-    if (viewId === 'volunteer-booth' && (role || '').toLowerCase() === 'volunteer') {
-      sessionStorage.setItem('volunteer_active_tab', 'booth');
-      setActiveView('volunteer-dashboard');
-    } else {
-      setActiveView(viewId);
-    }
+    setActiveView(viewId);
     if (closeMobileMenu) closeMobileMenu();
   };
 
@@ -483,7 +478,7 @@ export const Sidebar = ({
                 ? 'Super Admin HQ'
                 : (role === 'admin' || role === 'party_admin')
                 ? (currentUser?.name || 'Campaign Admin')
-                : (currentUser?.name || (role === 'volunteer' ? 'Rahul Kumar' : 'Campaign Lead'))}
+                : (currentUser?.name || (role === 'volunteer' ? 'Field Volunteer' : 'Campaign Lead'))}
             </p>
             <p className="text-[11px] text-slate-500 truncate mt-0.5 font-medium">
               {(role === 'super_admin' || role === 'superadmin')
@@ -491,7 +486,7 @@ export const Sidebar = ({
                 : (role === 'admin' || role === 'party_admin')
                 ? `Campaign Operations • ${currentUser?.constituencyName || currentUser?.assignedCandidateName || 'Authorized Campaign Scope'}`
                 : role === 'volunteer'
-                ? `${currentUser?.designation || 'Booth Field Volunteer & Canvasser'}`
+                ? `${currentUser?.designation || 'Field Volunteer'}`
                 : role === 'campaign_manager'
                 ? `Campaign Manager • ${currentUser?.constituencyName || 'Constituency Operations'}`
                 : role === 'candidate'
@@ -500,9 +495,10 @@ export const Sidebar = ({
                 ? `${currentUser.constituencyName} Constituency`
                 : 'Central Operations Command'}
             </p>
-            {role === 'volunteer' && (
+            {role === 'volunteer' && (currentUser?.ward || currentUser?.booth || currentUser?.constituencyName) && (
               <p className="text-[10px] text-blue-600 font-bold truncate mt-0.5">
-                {currentUser?.ward || 'Ward 188'} • {currentUser?.booth || 'Booth 128'} ({currentUser?.constituencyName || 'Okhla AC'})
+                {[currentUser?.ward, currentUser?.booth].filter(Boolean).join(' • ') || 'Assigned Territory'}
+                {currentUser?.constituencyName ? ` (${currentUser.constituencyName})` : ''}
               </p>
             )}
           </div>
@@ -521,13 +517,16 @@ export const Sidebar = ({
                 </div>
                 {group.items.map((item) => {
                   const Icon = item.icon;
-                  const isActive = activeView === item.id;
+                  const isActive =
+                    activeView === item.id ||
+                    (item.id === 'volunteer-activity' && activeView === 'field-activity') ||
+                    (item.id === 'dashboard' && activeView === 'volunteer-dashboard');
                   return (
                     <button
                       key={item.id}
                       id={`sidebar-nav-${item.id}`}
                       onClick={() => handleNavClick(item.id)}
-                      className={`relative w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-all duration-150 group cursor-pointer ${
+                      className={`relative w-full min-h-[44px] flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-all duration-150 group cursor-pointer ${
                         isActive
                           ? `${currentTheme.activeBtn} font-bold translate-x-0.5`
                           : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 active:scale-[0.99]'

@@ -274,12 +274,12 @@ export const CampaignAdminRoot = ({ onNavigateGlobal, onOpenMyCampaignTeam }) =>
         id: persisted.id || prev.id,
         campaignName: persisted.campaignName ?? prev.campaignName,
         slogan: persisted.slogan ?? setupFields.slogan ?? prev.slogan,
+        electionType: persisted.electionType ?? setupFields.electionType ?? prev.electionType,
         electionYear: persisted.electionYear ?? prev.electionYear,
         objectives: Array.isArray(setupFields.objectives) ? setupFields.objectives : prev.objectives,
         constituency: {
           ...(prev.constituency || {}),
-          targetVotes: persisted.targetVotes ?? prev.constituency?.targetVotes ?? 0,
-          registeredVoters: persisted.registeredVoters ?? prev.constituency?.registeredVoters ?? 0
+          targetVotes: persisted.targetVotes ?? prev.constituency?.targetVotes ?? 0
         }
       };
     });

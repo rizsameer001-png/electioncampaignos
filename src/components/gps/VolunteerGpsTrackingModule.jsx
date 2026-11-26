@@ -40,21 +40,14 @@ import {
 } from 'lucide-react';
 import LiveVolunteerGpsMap from './LiveVolunteerGpsMap.jsx';
 import {
-  INITIAL_GPS_VOLUNTEERS,
   getFieldCoverageStats,
-  calculateDistanceKm,
   fetchLiveGpsVolunteers,
-  updateVolunteerGpsTracking,
   sendGpsTelemetryPing,
   logCanvassInteraction,
   fetchCanvassLogs,
   dispatchVolunteerToBooth,
   getDeviceBatteryStatus
 } from '../../services/gpsTrackingService.js';
-import {
-  evaluateVolunteersBatch,
-  simulateBatteryDrop
-} from '../../services/batteryNotificationService.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { fetchRealtimeStreamUrl } from '../../services/campaignSurveysAlertsService.js';
@@ -100,16 +93,13 @@ export default function VolunteerGpsTrackingModule({
   const [statusFilter, setStatusFilter] = useState('All');
   const [wardFilter, setWardFilter] = useState('All');
 
-  // Simulation & Heartbeat State
-  const [isSimulating, setIsSimulating] = useState(false);
-  const [simulationSpeed, setSimulationSpeed] = useState(1); // 1x, 2x, 5x
   const [telemetryLogs, setTelemetryLogs] = useState([]);
 
   // Dispatch Modal State
   const [dispatchModalOpen, setDispatchModalOpen] = useState(false);
   const [dispatchTargetBooth, setDispatchTargetBooth] = useState(null);
   const [selectedDispatchVolunteers, setSelectedDispatchVolunteers] = useState([]);
-  const [dispatchNote, setDispatchNote] = useState('Urgent: Coldspot reinforcement needed. Prioritize door-to-door undecided voter canvassing.');
+  const [dispatchNote, setDispatchNote] = useState('Reinforcement requested for booth voter outreach.');
   const [activeDispatchVector, setActiveDispatchVector] = useState(null);
 
   // Door Knock Log Modal State
@@ -117,17 +107,16 @@ export default function VolunteerGpsTrackingModule({
   const [canvassForm, setCanvassForm] = useState({
     voterName: '',
     houseNo: '',
-    address: 'Ghat Sanskrit Marg',
+    address: '',
     sentiment: 'Supporter',
     feedbackNotes: '',
-    issuesNoted: ['Water Supply', 'Street Light']
+    issuesNoted: []
   });
 
   // Device Live GPS Broadcast State
   const [deviceGpsActive, setDeviceGpsActive] = useState(false);
   const [deviceLocation, setDeviceLocation] = useState(null);
-  const [deviceBattery, setDeviceBattery] = useState({ level: 72, charging: false });
-  const [gpsModalOpen, setGpsModalOpen] = useState(false);
+  const [deviceBattery, setDeviceBattery] = useState({ level: null, charging: false, supported: false });
   const geoWatchIdRef = useRef(null);
 
   // Breadcrumb playback slider state for selected volunteer
@@ -177,25 +166,83 @@ export default function VolunteerGpsTrackingModule({
           try {
             const parsed = JSON.parse(event.data);
             if (parsed.event === 'TELEMETRY_UPDATED' || parsed.event === 'GPS_UPDATED') {
-              const row = parsed.data;
-              setVolunteers(prevList => {
-                const newList = prevList.map(v => {
-                  if (v.volunteerId === row.volunteer_id || v.id === row.volunteer_id) {
+              const row = parsed.data || {};
+              const targetVolId = row.volunteer_id || row.volunteerId;
+              const stateStr = String(row.tracking_state || row.trackingState || '').toLowerCase().trim();
+              const consentFlag = row.consent_granted ?? row.consentGranted;
+
+              if (consentFlag === false || stateStr === 'stopped') {
+                if (targetVolId) {
+                  setVolunteers(prevList =>
+                    prevList.filter(v => v.volunteerId !== targetVolId && v.id !== targetVolId)
+                  );
+                }
+                return;
+              }
+
+              const latVal = row.latitude != null ? parseFloat(row.latitude) : null;
+              const lngVal = row.longitude != null ? parseFloat(row.longitude) : null;
+              const batVal = (row.battery_percentage ?? row.battery_level ?? row.batteryLevel) != null
+                ? parseInt(row.battery_percentage ?? row.battery_level ?? row.batteryLevel, 10)
+                : null;
+              const accVal = (row.gps_accuracy_meters ?? row.gpsAccuracyMeters ?? row.accuracy) != null
+                ? Number(row.gps_accuracy_meters ?? row.gpsAccuracyMeters ?? row.accuracy)
+                : null;
+              const recordedAt = row.captured_at || row.recorded_at || row.lastPingAt || new Date().toISOString();
+              const isPaused = stateStr === 'paused';
+
+              setVolunteers(prevList =>
+                prevList.map(v => {
+                  if (v.volunteerId === targetVolId || v.id === targetVolId) {
                     return {
                       ...v,
-                      lat: parseFloat(row.latitude),
-                      lng: parseFloat(row.longitude),
-                      batteryLevel: parseInt(row.battery_percentage || row.battery_level || v.batteryLevel, 10),
-                      speedKmh: parseFloat(row.speed_kmh || v.speedKmh),
-                      status: row.activity_status || row.status || v.status,
-                      lastPing: 'Just now',
-                      lastPingTimestamp: Date.now()
+                      ...(latVal != null ? { lat: latVal } : {}),
+                      ...(lngVal != null ? { lng: lngVal } : {}),
+                      ...(batVal != null ? { batteryLevel: batVal } : {}),
+                      ...(accVal != null ? { gpsAccuracyMeters: accVal } : {}),
+                      speedKmh: (row.speed_kmh ?? row.speedKmh) != null ? parseFloat(row.speed_kmh ?? row.speedKmh) : v.speedKmh,
+                      trackingState: stateStr || v.trackingState || 'active',
+                      status: isPaused ? 'Paused' : (row.activity_status || row.status || v.status),
+                      isLive: !isPaused,
+                      isStale: false,
+                      statusLabel: isPaused ? 'Paused' : 'Live Sharing',
+                      capturedAt: recordedAt,
+                      lastPing: new Date(recordedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                     };
                   }
                   return v;
-                });
-                return newList;
-              });
+                })
+              );
+
+              if (!isPaused && latVal != null && lngVal != null) {
+                setTelemetryLogs(prev => [
+                  {
+                    id: `sse-${Date.now()}-${Math.random()}`,
+                    volunteerName: row.volunteer_name || row.name || targetVolId || 'Field Volunteer',
+                    wardName: row.ward_name || row.wardName || 'Assigned Ward',
+                    message: `GPS Ping: ${latVal.toFixed(5)}, ${lngVal.toFixed(5)}${accVal != null ? ` (±${accVal}m)` : ''}`,
+                    timestamp: new Date(recordedAt).toLocaleTimeString(),
+                    type: 'gps'
+                  },
+                  ...prev.slice(0, 49)
+                ]);
+              }
+            } else if (parsed.event === 'FIELD_ACTIVITY_RECORDED') {
+              const row = parsed.data || {};
+              setTelemetryLogs(prev => [
+                {
+                  id: `act-${Date.now()}-${Math.random()}`,
+                  volunteerName: row.volunteerName || 'Field Volunteer',
+                  wardName: row.wardName || 'Assigned Ward',
+                  message: `Field Activity: ${row.activityType || 'Update'}`,
+                  timestamp: new Date().toLocaleTimeString(),
+                  type: 'door'
+                },
+                ...prev.slice(0, 49)
+              ]);
+              fetchCanvassLogs().then(logs => {
+                if (logs) setCanvassLogs(logs);
+              }).catch(() => {});
             }
           } catch (err) {
             console.warn('Error processing real-time SSE stream event:', err);
@@ -245,7 +292,9 @@ export default function VolunteerGpsTrackingModule({
     });
 
     const list = Array.from(map.values()).map(item => {
-      const coverageRate = Math.min(100, Math.round((item.activeVolunteers * 15) + (item.totalDoors * 2) + 12));
+      const coverageRate = item.activeVolunteers > 0
+        ? Math.min(100, Math.round(item.totalDoors > 0 ? Math.min(100, (item.totalDoors / Math.max(1, item.activeVolunteers * 20)) * 100) : 0))
+        : 0;
       const tier = coverageRate > 70 ? 'hotspot' : coverageRate < 35 ? 'coldspot' : 'medium';
       return {
         ...item,
@@ -253,17 +302,11 @@ export default function VolunteerGpsTrackingModule({
         tier
       };
     });
-    
-    if (list.length === 0) {
-      return [
-        { id: 1, name: 'Constituency Ward 1', activeVolunteers: 0, coverageRate: 0, tier: 'coldspot' },
-        { id: 2, name: 'Constituency Ward 2', activeVolunteers: 0, coverageRate: 0, tier: 'coldspot' }
-      ];
-    }
+
     return list;
   }, [volunteers]);
 
-  // Dynamically compute critical polling booths from active volunteer assignments
+  // Dynamically compute under-covered booths strictly from active volunteer assignments
   const dynamicCriticalBooths = useMemo(() => {
     const map = new Map();
     volunteers.forEach(v => {
@@ -274,9 +317,9 @@ export default function VolunteerGpsTrackingModule({
             name: v.assignedBooth,
             volunteerCount: 0,
             doorsKnocked: 0,
-            voterCount: 1200,
-            margin: 'Swing',
-            reason: 'Under-canvassed swing area. High concentration of undecided voters.'
+            voterCount: null,
+            margin: 'Active',
+            reason: 'Low canvassing activity logged so far.'
           });
         }
         const item = map.get(v.assignedBoothId);
@@ -285,18 +328,13 @@ export default function VolunteerGpsTrackingModule({
       }
     });
 
-    const list = Array.from(map.values());
-    if (list.length === 0) {
-      return [
-        { id: 'BTH-101', name: 'Booth #101 - Primary School North Wing', voterCount: 1250, margin: 'Swing', reason: 'Critical under-covered swing area. Needs field reinforcement.' },
-        { id: 'BTH-102', name: 'Booth #102 - Panchayat Bhawan East Wing', voterCount: 1480, margin: 'High Priority', reason: 'High concentration of undecided voters with zero active coverage.' }
-      ];
-    }
-    return list.map(item => ({
-      ...item,
-      margin: item.doorsKnocked < 15 ? 'Critical' : 'Moderate',
-      reason: item.doorsKnocked < 15 ? 'Under-canvassed swing area. High concentration of undecided voters.' : 'Stable coverage'
-    })).slice(0, 3);
+    return Array.from(map.values())
+      .map(item => ({
+        ...item,
+        margin: item.doorsKnocked < 15 ? 'Under-covered' : 'Active',
+        reason: item.doorsKnocked < 15 ? 'Low field canvassing count logged for this booth.' : 'Active coverage recorded'
+      }))
+      .slice(0, 3);
   }, [volunteers]);
 
   // Dynamic Electoral Scope Title
@@ -345,67 +383,7 @@ export default function VolunteerGpsTrackingModule({
     });
   }, [volunteers, searchQuery, statusFilter, wardFilter]);
 
-  // --------------------------------------------------------------------------
-  // DB-BACKED SIMULATION HEARTBEAT: Sends slight pings to DB to simulate real walk
-  // --------------------------------------------------------------------------
-  useEffect(() => {
-    if (!isSimulating) return;
-
-    const intervalMs = Math.max(3000, Math.floor(6000 / simulationSpeed));
-    const timer = setInterval(async () => {
-      if (volunteers.length === 0) return;
-
-      const randomVol = volunteers[Math.floor(Math.random() * volunteers.length)];
-      if (!randomVol || !randomVol.lat || !randomVol.lng) return;
-
-      // Random slight drift from actual verified position
-      const latDrift = (Math.random() - 0.5) * 0.0004;
-      const lngDrift = (Math.random() - 0.5) * 0.0004;
-      const newLat = parseFloat((parseFloat(randomVol.lat) + latDrift).toFixed(6));
-      const newLng = parseFloat((parseFloat(randomVol.lng) + lngDrift).toFixed(6));
-
-      // Slight battery drop
-      const newBattery = Math.max(10, (randomVol.batteryLevel || 85) - (Math.random() > 0.85 ? 1 : 0));
-      const randomSpeed = parseFloat((2.0 + Math.random() * 3.5).toFixed(1));
-
-      try {
-        await updateVolunteerGpsTracking({
-          volunteer_id: randomVol.volunteerId || randomVol.id,
-          latitude: newLat,
-          longitude: newLng,
-          battery_level: newBattery,
-          speed_kmh: randomSpeed,
-          status: randomVol.status === 'Dispatched' ? 'Active Canvassing' : randomVol.status,
-          device_model: randomVol.deviceModel || 'Android Walk Simulator'
-        });
-
-        // Add a simulation activity log locally to show what's happening
-        const events = [
-          `🚪 Door-to-door interaction logged in ${randomVol.wardName || 'assigned sector'}`,
-          `📋 Voter sentiment survey completed (Positive Supporter)`,
-          `📡 GPS Telemetry Ping: ${newLat.toFixed(5)}° N, ${newLng.toFixed(5)}° E`,
-          `📜 Campaign policy pamphlet handed to resident near ${randomVol.assignedBooth || 'Polling Station'}`
-        ];
-        const randomEvent = events[Math.floor(Math.random() * events.length)];
-
-        setTelemetryLogs(prev => [
-          {
-            id: `log-${Date.now()}-${Math.random()}`,
-            volunteerName: randomVol.name,
-            wardName: randomVol.wardName || 'Ward Area',
-            message: randomEvent,
-            timestamp: new Date().toLocaleTimeString(),
-            type: randomEvent.includes('survey') ? 'survey' : randomEvent.includes('GPS') ? 'gps' : 'door'
-          },
-          ...prev.slice(0, 49)
-        ]);
-      } catch (err) {
-        console.warn('Simulation walk ping failed:', err);
-      }
-    }, intervalMs);
-
-    return () => clearInterval(timer);
-  }, [isSimulating, simulationSpeed, volunteers]);
+  // No synthetic walk simulator — all GPS pings originate from real device Geolocation.
 
   // --------------------------------------------------------------------------
   // HTML5 DEVICE GEOLOCATION TRACKING (REAL GPS BROADCAST TO DATABASE)
@@ -434,57 +412,72 @@ export default function VolunteerGpsTrackingModule({
       const watchId = navigator.geolocation.watchPosition(
         async position => {
           const { latitude, longitude, speed, accuracy, heading } = position.coords;
-          const speedVal = speed ? parseFloat((speed * 3.6).toFixed(1)) : 4.2;
+          const speedVal = speed != null && speed > 0 ? parseFloat((speed * 3.6).toFixed(1)) : 0;
+          const accVal = accuracy != null ? parseFloat(accuracy.toFixed(1)) : null;
+          const capturedIso = new Date(position.timestamp || Date.now()).toISOString();
 
           const locData = {
             lat: latitude,
             lng: longitude,
-            accuracy: accuracy ? parseFloat(accuracy.toFixed(1)) : 3.8,
+            accuracy: accVal,
             speedKmh: speedVal,
-            heading: heading || 0,
-            timestamp: new Date().toLocaleTimeString()
+            heading: heading ?? null,
+            timestamp: new Date(capturedIso).toLocaleTimeString()
           };
+
+          const currentVol = selectedVolunteer || volunteers[0];
+          const targetVolId = currentVol?.volunteerId || currentVol?.id || user?.user_code || user?.id;
+          if (!targetVolId) return;
+
+          const pingRes = await sendGpsTelemetryPing({
+            volunteerId: targetVolId,
+            name: currentVol?.name || user?.name || 'Field Officer',
+            phone: currentVol?.phone || user?.phone || null,
+            lat: latitude,
+            lng: longitude,
+            batteryLevel: battery?.supported ? battery.level : null,
+            isCharging: Boolean(battery?.charging),
+            accuracy: accVal,
+            speedKmh: speedVal,
+            heading: heading ?? null,
+            status: 'Active Canvassing',
+            actionType: 'Live Phone GPS Broadcast'
+          });
+
+          if (!pingRes?.success) {
+            if (geoWatchIdRef.current !== null) {
+              navigator.geolocation.clearWatch(geoWatchIdRef.current);
+              geoWatchIdRef.current = null;
+            }
+            setDeviceGpsActive(false);
+            setDeviceLocation(null);
+            showError(pingRes?.error || 'Live GPS broadcast requires active location-sharing consent.');
+            return;
+          }
 
           setDeviceLocation(locData);
           setDeviceGpsActive(true);
 
-          // Transmit telemetry to PostgreSQL
-          const currentVol = selectedVolunteer || volunteers[0];
-          await sendGpsTelemetryPing({
-            volunteerId: currentVol?.volunteerId || user?.id || 'vol-current',
-            name: currentVol?.name || user?.name || 'Field Officer',
-            phone: currentVol?.phone || user?.phone || '+91 98765 43210',
-            lat: latitude,
-            lng: longitude,
-            batteryLevel: battery.level || 80,
-            isCharging: battery.charging || false,
-            accuracy: locData.accuracy,
-            speedKmh: speedVal,
-            heading: heading || 0,
-            status: 'Active Canvassing',
-            todayDistanceKm: (currentVol?.todayDistanceKm || 0) + 0.02,
-            doorsKnocked: currentVol?.doorsKnocked || 0,
-            votersSurveyed: currentVol?.votersSurveyed || 0,
-            actionType: 'Live Phone GPS Broadcast'
-          });
-
-          // Update local state
           setVolunteers(prev => prev.map(v => {
             if (v.id === currentVol?.id || v.volunteerId === currentVol?.volunteerId) {
               return {
                 ...v,
                 lat: latitude,
                 lng: longitude,
-                batteryLevel: battery.level || v.batteryLevel,
+                gpsAccuracyMeters: accVal,
+                batteryLevel: battery?.supported ? battery.level : v.batteryLevel,
                 speedKmh: speedVal,
-                lastPing: 'Just now',
-                lastPingTimestamp: Date.now()
+                isLive: true,
+                isStale: false,
+                statusLabel: 'Live Sharing',
+                capturedAt: capturedIso,
+                lastPing: new Date(capturedIso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
               };
             }
             return v;
           }));
 
-          showSuccess(`Live Phone GPS synced: ${latitude.toFixed(4)}° N, ${longitude.toFixed(4)}° E (🔋 ${battery.level}%)`);
+          showSuccess(`Live Phone GPS synced: ${latitude.toFixed(4)}°, ${longitude.toFixed(4)}°`);
         },
         async error => {
           console.warn('Geolocation error:', error);
@@ -510,22 +503,27 @@ export default function VolunteerGpsTrackingModule({
     }
 
     const currentVol = selectedVolunteer || volunteers[0];
+    if (!currentVol?.volunteerId && !currentVol?.id) {
+      showError('Select an assigned volunteer before logging a canvass record.');
+      return;
+    }
+
     const payload = {
-      volunteerId: currentVol?.volunteerId || currentVol?.id || 'vol-101',
-      volunteerName: currentVol?.name || user?.name || 'Field Officer',
-      volunteerPhone: currentVol?.phone || '+91 98765 43210',
-      voterName: canvassForm.voterName || 'Verified Elector',
-      houseNo: canvassForm.houseNo || 'H-101',
-      address: canvassForm.address || currentVol?.assignedBooth || 'Sector Street',
-      wardId: currentVol?.wardId || 'ward-1',
-      wardName: currentVol?.wardName || selectedGeo?.wardName || 'Constituency Ward',
-      boothNumber: parseInt(currentVol?.assignedBoothId?.replace(/\D/g, ''), 10) || 101,
+      volunteerId: currentVol.volunteerId || currentVol.id,
+      volunteerName: currentVol.name || user?.name || 'Field Officer',
+      volunteerPhone: currentVol.phone || null,
+      voterName: canvassForm.voterName,
+      houseNo: canvassForm.houseNo,
+      address: canvassForm.address || currentVol.assignedBooth || currentVol.wardName || '',
+      wardId: currentVol.wardId || null,
+      wardName: currentVol.wardName || selectedGeo?.wardName || '',
+      boothNumber: parseInt(String(currentVol.assignedBoothId || '').replace(/\D/g, ''), 10) || null,
       sentiment: canvassForm.sentiment,
       issuesNoted: canvassForm.issuesNoted,
       feedbackNotes: canvassForm.feedbackNotes,
-      latitude: currentVol?.lat || null,
-      longitude: currentVol?.lng || null,
-      batteryLevel: currentVol?.batteryLevel || 80
+      latitude: currentVol.lat ?? null,
+      longitude: currentVol.lng ?? null,
+      batteryLevel: currentVol.batteryLevel ?? null
     };
 
     const res = await logCanvassInteraction(payload);
@@ -702,19 +700,7 @@ export default function VolunteerGpsTrackingModule({
               title="Fetch latest volunteer telemetries and breadcrumbs from Neon PostgreSQL"
             >
               <RefreshCw className={`w-4 h-4 text-emerald-600 ${isLoadingDb ? 'animate-spin' : ''}`} />
-              <span>{isLoadingDb ? 'Syncing DB...' : 'Neon DB Sync'}</span>
-            </button>
-
-            <button
-              onClick={() => setIsSimulating(!isSimulating)}
-              className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all shadow-xs flex items-center space-x-2 border ${
-                isSimulating
-                  ? 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
-                  : 'bg-emerald-600 text-white border-emerald-500 hover:bg-emerald-700'
-              }`}
-            >
-              {isSimulating ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-              <span>{isSimulating ? 'Pause Stream' : 'Live Walk Feed'}</span>
+              <span>{isLoadingDb ? 'Syncing DB...' : 'Sync GPS Roster'}</span>
             </button>
 
             <button
@@ -768,17 +754,19 @@ export default function VolunteerGpsTrackingModule({
         {/* Fleet KPI Metric Cards */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-6 border-t border-slate-100">
           <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
-            <span className="text-[11px] font-bold text-slate-500 block uppercase tracking-wider">Active Canvassers</span>
-            <div className="text-xl font-black text-slate-900 mt-1 flex items-baseline gap-1.5">
+            <span className="text-[11px] font-bold text-slate-500 block uppercase tracking-wider">Live GPS Sharing</span>
+            <div className="text-xl font-black text-slate-900 mt-1 flex items-baseline gap-1.5 tabular-nums">
               <span>{coverageStats.activeCanvassing}</span>
-              <span className="text-slate-500 text-xs font-semibold">/ {coverageStats.totalVolunteers} Online</span>
+              <span className="text-slate-500 text-xs font-semibold">/ {coverageStats.totalVolunteers} Volunteers</span>
             </div>
-            <span className="text-[10px] text-emerald-600 font-bold mt-0.5 block">🟢 100% Signal Coverage</span>
+            <span className="text-[10px] text-slate-600 font-bold mt-0.5 block">
+              {coverageStats.totalVolunteers > 0 ? `${coverageStats.overallCoveragePct}% Sharing Live` : 'No active volunteers'}
+            </span>
           </div>
 
           <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
-            <span className="text-[11px] font-bold text-slate-500 block uppercase tracking-wider">Field Coverage Rate</span>
-            <div className="text-xl font-black text-emerald-600 mt-1">
+            <span className="text-[11px] font-bold text-slate-500 block uppercase tracking-wider">Live Share Rate</span>
+            <div className="text-xl font-black text-emerald-600 mt-1 tabular-nums">
               {coverageStats.overallCoveragePct}%
             </div>
             <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden mt-1.5">
@@ -790,19 +778,19 @@ export default function VolunteerGpsTrackingModule({
           </div>
 
           <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
-            <span className="text-[11px] font-bold text-slate-500 block uppercase tracking-wider">Doors Knocked Today</span>
-            <div className="text-xl font-black text-blue-600 mt-1 flex items-baseline gap-1.5">
+            <span className="text-[11px] font-bold text-slate-500 block uppercase tracking-wider">Field Logs Recorded</span>
+            <div className="text-xl font-black text-blue-600 mt-1 flex items-baseline gap-1.5 tabular-nums">
               <span>{coverageStats.totalDoorsKnocked}</span>
               <span className="text-slate-500 text-xs font-semibold">({coverageStats.totalVotersSurveyed} Surveys)</span>
             </div>
-            <span className="text-[10px] text-slate-500 font-medium mt-0.5 block">{coverageStats.totalDistanceKm} km total walked</span>
+            <span className="text-[10px] text-slate-500 font-medium mt-0.5 block">{coverageStats.totalDistanceKm} km recorded</span>
           </div>
 
           <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
-            <span className="text-[11px] font-bold text-slate-500 block uppercase tracking-wider">Urgent Coldspots</span>
-            <div className="text-xl font-black text-rose-600 mt-1 flex items-baseline gap-1.5">
-              <span>2 Booths</span>
-              <span className="text-rose-600 text-xs font-semibold">Under-covered</span>
+            <span className="text-[11px] font-bold text-slate-500 block uppercase tracking-wider">Monitored Booths</span>
+            <div className="text-xl font-black text-rose-600 mt-1 flex items-baseline gap-1.5 tabular-nums">
+              <span>{dynamicCriticalBooths.length} Booth{dynamicCriticalBooths.length === 1 ? '' : 's'}</span>
+              <span className="text-rose-600 text-xs font-semibold">Scoped</span>
             </div>
             <button
               onClick={() => setActiveDeckTab('gaps')}
@@ -912,7 +900,7 @@ export default function VolunteerGpsTrackingModule({
             showBreadcrumbs={showBreadcrumbs}
             showDispatchVectors={showDispatchVectors}
             dispatchTarget={activeDispatchVector}
-            liveSimulating={isSimulating}
+            liveSimulating={false}
             userLiveLocation={deviceLocation}
             scopeTitle={currentScopeTitle}
             isLoading={isLoadingDb}
@@ -1087,27 +1075,36 @@ export default function VolunteerGpsTrackingModule({
 
                           {/* Status Badge */}
                           <span
-                            className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800"
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                              vol.isStale
+                                ? 'bg-amber-100 text-amber-800'
+                                : vol.isLive
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-slate-200 text-slate-700'
+                            }`}
                           >
-                            {vol.gpsStatus || 'GNSS Precision Locked'}
+                            {vol.statusLabel || (vol.isStale ? 'Stale Signal (>5m)' : vol.isLive ? 'Live Sharing' : 'Stopped')}
                           </span>
                         </div>
 
                         <div className="text-[11px] text-slate-700 font-medium space-y-0.5">
                           <p className="font-semibold text-slate-900">📍 {vol.wardName || vol.ward || 'Ward Scope'} • {vol.assignedBooth || vol.booth || 'Booth Assigned'}</p>
-                          {vol.lat && vol.lng && (
+                          {vol.lat != null && vol.lng != null ? (
                             <p className="text-blue-700 font-mono text-[10px] font-bold">
                               🛰️ {Math.abs(vol.lat).toFixed(4)}° {vol.lat >= 0 ? 'N' : 'S'}, {Math.abs(vol.lng).toFixed(4)}° {vol.lng >= 0 ? 'E' : 'W'}
+                              {vol.gpsAccuracyMeters != null ? ` (±${vol.gpsAccuracyMeters}m)` : ''}
                             </p>
+                          ) : (
+                            <p className="text-slate-400 text-[10px]">No device GPS fix shared yet</p>
                           )}
                         </div>
 
                         <div className="flex items-center justify-between text-[10px] text-slate-500 pt-1 border-t border-slate-200/80 font-mono">
                           <span className={isLowBattery ? 'text-rose-600 font-bold' : ''}>
-                            🔋 {vol.batteryLevel}%
+                            🔋 {vol.batteryLevel != null ? `${vol.batteryLevel}%` : 'N/A'}
                           </span>
-                          <span>🚪 {vol.doorsKnocked} Doors</span>
-                          <span>[Last updated: {vol.lastPing || 'Just now'}]</span>
+                          <span>🚪 {vol.doorsKnocked || 0} Logs</span>
+                          <span>[{vol.lastPing || 'No ping'}]</span>
                           <span className="text-blue-600 font-bold hover:underline">Focus Map →</span>
                         </div>
                       </div>
@@ -1127,44 +1124,50 @@ export default function VolunteerGpsTrackingModule({
                   <span>Field Coverage Gaps & Coldspot Dispatch</span>
                 </h3>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Identifies booths with low voter reach (&lt;35%) and facilitates dynamic volunteer reinforcement.
+                  Booths derived strictly from active scoped volunteer assignments and field logs.
                 </p>
               </div>
 
               {/* Critical Coldspot Cards */}
               <div className="space-y-3">
-                {dynamicCriticalBooths.map(booth => (
-                  <div
-                    key={booth.id}
-                    className="p-4 bg-rose-50/60 rounded-2xl border border-rose-200 space-y-2.5"
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center space-x-2">
-                        <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping"></span>
-                        <h4 className="text-xs font-black text-rose-950">{booth.name}</h4>
+                {dynamicCriticalBooths.length === 0 ? (
+                  <p className="text-xs text-slate-500 p-4 bg-slate-50 rounded-xl border border-slate-200">
+                    No scoped booth coverage records loaded yet.
+                  </p>
+                ) : (
+                  dynamicCriticalBooths.map(booth => (
+                    <div
+                      key={booth.id}
+                      className="p-4 bg-rose-50/60 rounded-2xl border border-rose-200 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center space-x-2">
+                          <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
+                          <h4 className="text-xs font-black text-rose-950">{booth.name}</h4>
+                        </div>
+                        <span className="px-2 py-0.5 bg-rose-200 text-rose-900 rounded-full text-[10px] font-black">
+                          {booth.margin}
+                        </span>
                       </div>
-                      <span className="px-2 py-0.5 bg-rose-200 text-rose-900 rounded-full text-[10px] font-black">
-                        {booth.margin} Margin
-                      </span>
-                    </div>
 
-                    <p className="text-[11px] text-rose-800 font-medium">
-                      ⚠️ {booth.reason || 'Under-canvassed swing area. High concentration of undecided voters.'}
-                    </p>
+                      <p className="text-[11px] text-rose-800 font-medium">
+                        {booth.reason}
+                      </p>
 
-                    <div className="flex items-center justify-between text-[10px] text-slate-600 pt-1 border-t border-rose-200/80">
-                      <span>Voters: {booth.voterCount?.toLocaleString()}</span>
-                      <span>Target: +120 Doors</span>
-                      <button
-                        onClick={() => handleOpenDispatchModal(booth)}
-                        className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold shadow-xs transition-colors flex items-center space-x-1"
-                      >
-                        <Send className="w-3 h-3" />
-                        <span>Dispatch Reinforcements</span>
-                      </button>
+                      <div className="flex items-center justify-between text-[10px] text-slate-600 pt-1 border-t border-rose-200/80">
+                        <span>Volunteers: {booth.volunteerCount || 0}</span>
+                        <span>Logs: {booth.doorsKnocked || 0}</span>
+                        <button
+                          onClick={() => handleOpenDispatchModal(booth)}
+                          className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold shadow-xs transition-colors flex items-center space-x-1"
+                        >
+                          <Send className="w-3 h-3" />
+                          <span>Dispatch Reinforcements</span>
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
 
               {/* Ward Coverage Summary Breakdown */}
@@ -1256,31 +1259,41 @@ export default function VolunteerGpsTrackingModule({
                   <span className="text-[10px] text-slate-500 font-mono mt-0.5 block">{selectedVolunteer.phone}</span>
                 </div>
                 <div className="text-right">
-                  <span className="px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-full text-[10px] font-black">
-                    {selectedVolunteer.gpsStatus || 'GNSS Precision Locked'}
+                  <span className={`px-2.5 py-1 rounded-full text-[10px] font-black ${
+                    selectedVolunteer.isStale
+                      ? 'bg-amber-100 text-amber-800'
+                      : selectedVolunteer.isLive
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-slate-200 text-slate-700'
+                  }`}>
+                    {selectedVolunteer.statusLabel || (selectedVolunteer.isStale ? 'Stale Signal (>5m)' : selectedVolunteer.isLive ? 'Live Sharing' : 'Stopped')}
                   </span>
-                  <span className="text-[10px] text-slate-400 block mt-1 font-mono">🔋 {selectedVolunteer.batteryLevel}%</span>
+                  <span className="text-[10px] text-slate-400 block mt-1 font-mono">
+                    🔋 {selectedVolunteer.batteryLevel != null ? `${selectedVolunteer.batteryLevel}%` : 'Batt N/A'}
+                  </span>
                 </div>
               </div>
 
               {/* Exact GPS Coordinates & Fix Information */}
-              {selectedVolunteer.lat && selectedVolunteer.lng && (
+              {selectedVolunteer.lat != null && selectedVolunteer.lng != null && (
                 <div className="p-3.5 bg-slate-50 text-slate-900 rounded-2xl border border-slate-200 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] font-black uppercase tracking-wider text-blue-700 flex items-center gap-1.5">
-                      <LocateFixed className="w-3.5 h-3.5 animate-pulse text-emerald-600" />
-                      <span>Live Satellite GNSS Fix</span>
+                      <LocateFixed className={`w-3.5 h-3.5 ${selectedVolunteer.isLive && !selectedVolunteer.isStale ? 'animate-pulse text-emerald-600' : 'text-slate-500'}`} />
+                      <span>{selectedVolunteer.isStale ? 'Last Recorded GPS Fix (Stale)' : 'Recorded Device GPS Fix'}</span>
                     </span>
                     <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full text-[9px] font-mono font-bold">
-                      ±{selectedVolunteer.gpsAccuracyMeters || 1.5}m Accuracy
+                      {selectedVolunteer.gpsAccuracyMeters != null ? `±${selectedVolunteer.gpsAccuracyMeters}m Accuracy` : 'Accuracy N/A'}
                     </span>
                   </div>
                   <div className="text-sm font-mono font-black text-slate-900">
                     {Math.abs(selectedVolunteer.lat).toFixed(4)}° {selectedVolunteer.lat >= 0 ? 'N' : 'S'}, {Math.abs(selectedVolunteer.lng).toFixed(4)}° {selectedVolunteer.lng >= 0 ? 'E' : 'W'}
                   </div>
                   <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono pt-1 border-t border-slate-200">
-                    <span className="text-emerald-700 font-bold">GNSS Precision Locked</span>
-                    <span>[Last updated: {selectedVolunteer.lastPing || (selectedVolunteer.capturedAt ? new Date(selectedVolunteer.capturedAt).toLocaleTimeString() : 'Just now')}]</span>
+                    <span className={selectedVolunteer.isStale ? 'text-amber-700 font-bold' : 'text-emerald-700 font-bold'}>
+                      {selectedVolunteer.statusLabel || 'Verified Ping'}
+                    </span>
+                    <span>[Last ping: {selectedVolunteer.lastPing || (selectedVolunteer.capturedAt ? new Date(selectedVolunteer.capturedAt).toLocaleTimeString() : 'No ping')}]</span>
                   </div>
                 </div>
               )}
@@ -1288,26 +1301,26 @@ export default function VolunteerGpsTrackingModule({
               {/* Real-Time Telemetry Stats */}
               <div className="grid grid-cols-3 gap-2.5 text-center">
                 <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200">
-                  <span className="text-[10px] text-slate-400 uppercase font-bold block">Doors Knocked</span>
-                  <div className="text-base font-black text-slate-900 mt-0.5">{selectedVolunteer.doorsKnocked}</div>
+                  <span className="text-[10px] text-slate-400 uppercase font-bold block">Doors / Logs</span>
+                  <div className="text-base font-black text-slate-900 mt-0.5">{selectedVolunteer.doorsKnocked || 0}</div>
                 </div>
                 <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200">
                   <span className="text-[10px] text-slate-400 uppercase font-bold block">Surveys Logged</span>
-                  <div className="text-base font-black text-blue-600 mt-0.5">{selectedVolunteer.votersSurveyed}</div>
+                  <div className="text-base font-black text-blue-600 mt-0.5">{selectedVolunteer.votersSurveyed || 0}</div>
                 </div>
                 <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200">
                   <span className="text-[10px] text-slate-400 uppercase font-bold block">Walked</span>
-                  <div className="text-base font-black text-emerald-600 mt-0.5">{selectedVolunteer.todayDistanceKm} km</div>
+                  <div className="text-base font-black text-emerald-600 mt-0.5">{selectedVolunteer.todayDistanceKm || 0} km</div>
                 </div>
               </div>
 
               {/* Active Assignment */}
               <div className="p-3.5 bg-blue-50/70 rounded-2xl border border-blue-200 space-y-1">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700 block">Current Assignment</span>
-                <p className="text-xs font-bold text-blue-950">{selectedVolunteer.currentTask}</p>
+                <p className="text-xs font-bold text-blue-950">{selectedVolunteer.currentTask || 'Assigned Field Duty'}</p>
                 <div className="flex items-center justify-between text-[10px] text-blue-800 pt-1">
-                  <span>📍 {selectedVolunteer.assignedBooth}</span>
-                  <span>Speed: {selectedVolunteer.speedKmh} km/h</span>
+                  <span>📍 {selectedVolunteer.assignedBooth || selectedVolunteer.wardName || 'Assigned Scope'}</span>
+                  <span>Speed: {selectedVolunteer.speedKmh || 0} km/h</span>
                 </div>
               </div>
 
@@ -1337,7 +1350,7 @@ export default function VolunteerGpsTrackingModule({
                   onClick={() => {
                     setCanvassForm(prev => ({
                       ...prev,
-                      address: selectedVolunteer.assignedBooth || 'Ghat Sanskrit Marg'
+                      address: selectedVolunteer.assignedBooth || selectedVolunteer.wardName || ''
                     }));
                     setCanvassModalOpen(true);
                   }}
@@ -1347,24 +1360,26 @@ export default function VolunteerGpsTrackingModule({
                   <span>Log Door Knock & Voter Sentiment</span>
                 </button>
 
-                <div className="flex items-center gap-2">
-                  <a
-                    href={`tel:${selectedVolunteer.phone}`}
-                    className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 rounded-xl text-xs font-bold text-center flex items-center justify-center space-x-1.5 transition-colors"
-                  >
-                    <Phone className="w-3.5 h-3.5" />
-                    <span>Call ({selectedVolunteer.phone.split(' ')[1] || selectedVolunteer.phone})</span>
-                  </a>
-                  <a
-                    href={`https://wa.me/${selectedVolunteer.phone.replace(/[^0-9]/g, '')}?text=Campaign%20Command:%20Please%20prioritize%20undecided%20voters%20in%20your%20current%20booth.`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold text-center flex items-center justify-center space-x-1.5 transition-colors"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5" />
-                    <span>WhatsApp</span>
-                  </a>
-                </div>
+                {selectedVolunteer.phone && (
+                  <div className="flex items-center gap-2">
+                    <a
+                      href={`tel:${selectedVolunteer.phone}`}
+                      className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 rounded-xl text-xs font-bold text-center flex items-center justify-center space-x-1.5 transition-colors"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                      <span>Call ({selectedVolunteer.phone.split(' ')[1] || selectedVolunteer.phone})</span>
+                    </a>
+                    <a
+                      href={`https://wa.me/${selectedVolunteer.phone.replace(/[^0-9]/g, '')}?text=Campaign%20Command:%20Please%20prioritize%20undecided%20voters%20in%20your%20current%20booth.`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold text-center flex items-center justify-center space-x-1.5 transition-colors"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      <span>WhatsApp</span>
+                    </a>
+                  </div>
+                )}
               </div>
             </div>
           )}

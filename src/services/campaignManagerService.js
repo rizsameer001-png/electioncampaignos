@@ -695,8 +695,11 @@ export async function submitConsolidatedMandateApi(taskId, payload) {
   return json.data;
 }
 
-export async function fetchCmHubActivityApi() {
-  const res = await fetch('/api/campaign-managers/activity', { headers: getAuthHeaders() });
+export async function fetchCmHubActivityApi(candidateId) {
+  const url = candidateId
+    ? `/api/campaign-managers/activity?candidateId=${encodeURIComponent(candidateId)}`
+    : '/api/campaign-managers/activity';
+  const res = await fetch(url, { headers: getAuthHeaders() });
   const json = await res.json().catch(() => ({}));
   if (!res.ok || !json.success) {
     throw new Error(json.error || `Failed to fetch activity (${res.status})`);

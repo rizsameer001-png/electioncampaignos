@@ -35,13 +35,18 @@ export const CampaignAdminDashboardView = ({
     candidate,
     constituency,
     manager,
-    metrics,
+    metrics = {},
     todaysActivities = [],
-    boothBreakdown = { active: 120, weak: 25, inactive: 35 },
-    taskBreakdown = { highPriority: 3, inProgress: 8, completed: 12, blocked: 3, overdue: 5 },
+    boothBreakdown = { active: 0, weak: 0, inactive: 0 },
+    taskBreakdown = { highPriority: 0, inProgress: 0, completed: 0, blocked: 0, overdue: 0 },
     issuesAndAlerts = [],
     recentActivities = []
-  } = campaign;
+  } = campaign || {};
+
+  const totalBoothsCount = Number(metrics?.totalBooths ?? constituency?.totalBooths ?? 0);
+  const boothsCoveredCount = Number(metrics?.boothsCovered ?? constituency?.coveredBooths ?? 0);
+  const boothCoveragePct = totalBoothsCount > 0 ? Math.round((boothsCoveredCount / totalBoothsCount) * 100) : 0;
+  const criticalAlertCount = issuesAndAlerts.filter(a => ['critical', 'high'].includes(String(a.severity || '').toLowerCase())).length;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
@@ -94,8 +99,8 @@ export const CampaignAdminDashboardView = ({
             </span>
           </div>
           <div className="flex items-baseline space-x-2">
-            <span className="text-2xl sm:text-3xl font-black text-slate-900">{metrics?.campaignProgress}%</span>
-            <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded">+4% this wk</span>
+            <span className="text-2xl sm:text-3xl font-black text-slate-900">{metrics?.campaignProgress ?? 0}%</span>
+            <span className="text-xs font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">Tasks</span>
           </div>
           <p className="text-[11px] text-slate-500 mt-1.5">Overall campaign milestone completion</p>
         </div>
@@ -131,13 +136,13 @@ export const CampaignAdminDashboardView = ({
           </div>
           <div className="flex items-baseline space-x-2">
             <span className="text-2xl sm:text-3xl font-black text-slate-900">
-              {metrics?.boothsCovered}/{metrics?.totalBooths}
+              {boothsCoveredCount}/{totalBoothsCount}
             </span>
             <span className="text-xs font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">
-              {Math.round((metrics?.boothsCovered / metrics?.totalBooths) * 100)}%
+              {boothCoveragePct}%
             </span>
           </div>
-          <p className="text-[11px] text-slate-500 mt-1.5">{metrics?.totalBooths - metrics?.boothsCovered} booths need assignment</p>
+          <p className="text-[11px] text-slate-500 mt-1.5">{Math.max(0, totalBoothsCount - boothsCoveredCount)} booths need assignment</p>
         </div>
 
         {/* 4. Tasks */}
@@ -175,14 +180,14 @@ export const CampaignAdminDashboardView = ({
 
         <div onClick={() => onNavigateTab('issues')} className="p-2 bg-white rounded-xl border border-slate-200 cursor-pointer hover:border-rose-400 transition-colors">
           <div className="text-slate-500 font-medium">Civic & Ground Issues</div>
-          <div className="text-base font-black text-slate-900 mt-0.5">{metrics?.issuesCount} Total</div>
-          <div className="text-[10px] text-rose-600 font-bold">3 critical alerts</div>
+          <div className="text-base font-black text-slate-900 mt-0.5">{metrics?.issuesCount ?? 0} Total</div>
+          <div className="text-[10px] text-rose-600 font-bold">{criticalAlertCount} high/critical alerts</div>
         </div>
 
         <div onClick={() => onNavigateTab('budget')} className="p-2 bg-white rounded-xl border border-slate-200 cursor-pointer hover:border-emerald-400 transition-colors">
           <div className="text-slate-500 font-medium">Budget Utilization</div>
-          <div className="text-base font-black text-slate-900 mt-0.5">{metrics?.budgetUtilizedPercent}%</div>
-          <div className="text-[10px] text-slate-500">₹{(metrics?.budgetSpent / 100000).toFixed(1)}L / ₹{(metrics?.budgetTotal / 100000).toFixed(0)}L</div>
+          <div className="text-base font-black text-slate-900 mt-0.5">{metrics?.budgetUtilizedPercent ?? 0}%</div>
+          <div className="text-[10px] text-slate-500">₹{((metrics?.budgetSpent ?? 0) / 100000).toFixed(1)}L / ₹{((metrics?.budgetTotal ?? 0) / 100000).toFixed(1)}L</div>
         </div>
       </div>
 
@@ -216,8 +221,8 @@ export const CampaignAdminDashboardView = ({
               />
             </div>
             <div className="flex justify-between text-[11px] text-slate-400 pt-1">
-              <span>Phase 1: Setup (100%)</span>
-              <span>Phase 2: Outreach ({metrics?.campaignProgress}%)</span>
+              <span>Phase 1: Setup ({campaign?.setupProgress ?? 0}%)</span>
+              <span>Phase 2: Outreach ({metrics?.campaignProgress ?? 0}%)</span>
               <span>Phase 3: Polling (0%)</span>
             </div>
           </div>
@@ -226,11 +231,11 @@ export const CampaignAdminDashboardView = ({
           <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-2 text-xs">
             <div className="bg-slate-50 p-2.5 rounded-xl">
               <div className="text-slate-500 text-[11px]">Primary Target</div>
-              <div className="font-bold text-slate-800 mt-0.5">{metrics?.totalBooths || 180} Booths Mobilized</div>
+              <div className="font-bold text-slate-800 mt-0.5">{totalBoothsCount} Booths Mapped ({boothsCoveredCount} Covered)</div>
             </div>
             <div className="bg-slate-50 p-2.5 rounded-xl">
               <div className="text-slate-500 text-[11px]">Voter Reach</div>
-              <div className="font-bold text-slate-800 mt-0.5">{(constituency?.targetVotes || 108000).toLocaleString('en-IN')} Target Voters</div>
+              <div className="font-bold text-slate-800 mt-0.5">{Number(constituency?.targetVotes ?? 0).toLocaleString('en-IN')} Target Voters</div>
             </div>
           </div>
         </div>
@@ -297,7 +302,7 @@ export const CampaignAdminDashboardView = ({
               onClick={() => onNavigateTab('booths')}
               className="text-xs text-blue-600 hover:text-blue-800 font-bold flex items-center space-x-1 cursor-pointer"
             >
-              <span>View All {metrics?.totalBooths || 180}</span>
+              <span>View All {totalBoothsCount}</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>

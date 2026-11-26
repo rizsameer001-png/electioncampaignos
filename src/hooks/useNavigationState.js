@@ -183,6 +183,70 @@ export const DASHBOARD_SECTIONS_CATALOG = {
     category: 'Analytics',
     description: 'Detailed campaign performance charts, exportable PDF/CSV reports.'
   },
+  'volunteer-dashboard': {
+    id: 'volunteer-dashboard',
+    label: 'Volunteer Command Center',
+    shortLabel: 'Volunteer Home',
+    icon: LayoutDashboard,
+    category: 'Volunteer Operations',
+    description: 'Field volunteer command overview, assigned scope, and daily execution summary.'
+  },
+  'volunteer-surveys': {
+    id: 'volunteer-surveys',
+    label: 'My Surveys',
+    shortLabel: 'Surveys',
+    icon: Vote,
+    category: 'Volunteer Operations',
+    description: 'Assigned voter sentiment and household surveys.'
+  },
+  'volunteer-events': {
+    id: 'volunteer-events',
+    label: 'My Events',
+    shortLabel: 'Events',
+    icon: Calendar,
+    category: 'Volunteer Operations',
+    description: 'Booth meetings, rallies, and campaign event schedule.'
+  },
+  'volunteer-booth': {
+    id: 'volunteer-booth',
+    label: 'My Booth',
+    shortLabel: 'My Booth',
+    icon: MapPin,
+    category: 'Volunteer Operations',
+    description: 'Assigned polling booth details and cadre roster.'
+  },
+  'volunteer-activity': {
+    id: 'volunteer-activity',
+    label: 'Field Activity',
+    shortLabel: 'Field Activity',
+    icon: Navigation,
+    category: 'Volunteer Operations',
+    description: 'Record ground field activities with verified GPS coordinates and evidence uploads.'
+  },
+  'field-activity': {
+    id: 'field-activity',
+    label: 'Field Activity',
+    shortLabel: 'Field Activity',
+    icon: Navigation,
+    category: 'Volunteer Operations',
+    description: 'Record ground field activities with verified GPS coordinates and evidence uploads.'
+  },
+  'volunteer-reports': {
+    id: 'volunteer-reports',
+    label: 'My Reports',
+    shortLabel: 'Reports',
+    icon: BarChart3,
+    category: 'Volunteer Operations',
+    description: 'Personal execution history, task submissions, and issue reports.'
+  },
+  'volunteer-profile': {
+    id: 'volunteer-profile',
+    label: 'My Profile',
+    shortLabel: 'Profile',
+    icon: Users,
+    category: 'Volunteer Operations',
+    description: 'Volunteer profile, reporting hierarchy, and scope assignment.'
+  },
   'public-landing': {
     id: 'public-landing',
     label: 'Public Landing Page',
@@ -192,6 +256,56 @@ export const DASHBOARD_SECTIONS_CATALOG = {
     description: 'Public-facing candidate portal, manifesto showcase, and volunteer sign-ups.'
   }
 };
+
+const KNOWN_PATH_VIEW_ALIASES = new Set([
+  'dashboard',
+  'volunteer-dashboard',
+  'volunteer-tasks',
+  'volunteer-surveys',
+  'volunteer-events',
+  'volunteer-booth',
+  'volunteer-activity',
+  'field-activity',
+  'volunteer-reports',
+  'volunteer-profile',
+  'gps-tracking',
+  'electoral-heatmap',
+  'financial-dashboard',
+  'field-telemetry',
+  'voters',
+  'campaign-roadmap',
+  'campaign-planner',
+  'readiness',
+  'ai-hub',
+  'fundraising',
+  'volunteers',
+  'constituency-intel',
+  'booth-map-intel',
+  'booth-canvassing',
+  'user-management',
+  'crm',
+  'system-settings',
+  'settings',
+  'analytics',
+  'campaign-manager',
+  'campaign-manager-hub',
+  'campaign-admin',
+  'user-manual'
+]);
+
+function resolveViewFromPathname(pathname) {
+  const path = String(pathname || '').replace(/^\/+|\/+$/g, '').toLowerCase();
+  if (!path || path === 'home') return 'public-landing';
+  if (path === 'privacy-policy' || path === 'cookies-policy' || path === 'terms-and-conditions') {
+    return 'public-landing';
+  }
+  if (path === 'services') return 'public-services';
+  if (path === 'field-activity') return 'volunteer-activity';
+  if (KNOWN_PATH_VIEW_ALIASES.has(path) || DASHBOARD_SECTIONS_CATALOG[path]) {
+    return path;
+  }
+  return null;
+}
 
 /**
  * Custom hook to handle active menu item highlighting, smooth view switching,
@@ -203,11 +317,15 @@ export function useNavigationState(initialView = 'dashboard', userRole = 'super_
     try {
       if (typeof window !== 'undefined') {
         const path = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
-        if (path === 'privacy-policy' || path === 'cookies-policy' || path === 'terms-and-conditions') {
+        const resolved = resolveViewFromPathname(window.location.pathname);
+        if (resolved && path !== '' && path !== 'home') {
+          return resolved;
+        }
+        if (path === '' || path === 'home') {
+          const stored = sessionStorage.getItem('campaign_os_active_view');
+          if (stored && stored !== 'public-landing') return stored;
           return 'public-landing';
         }
-        if (path === 'services') return 'public-services';
-        if (path === '' || path === 'home') return 'public-landing';
       }
       const stored = sessionStorage.getItem('campaign_os_active_view');
       return stored || initialView;
@@ -248,15 +366,19 @@ export function useNavigationState(initialView = 'dashboard', userRole = 'super_
 
   // Listen to popstate for browser back/forward
   useEffect(() => {
-    const handlePopState = () => {
+    const handlePopState = (event) => {
       if (typeof window !== 'undefined') {
-        const path = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
-        if (path === 'privacy-policy' || path === 'cookies-policy' || path === 'terms-and-conditions') {
-          setActiveViewInternal('public-landing');
+        if (event?.state?.view) {
+          setActiveViewInternal(event.state.view);
           return;
         }
-        if (path === 'services') setActiveViewInternal('public-services');
-        else if (path === '' || path === 'home') setActiveViewInternal('public-landing');
+        const resolved = resolveViewFromPathname(window.location.pathname);
+        if (resolved) {
+          setActiveViewInternal(resolved);
+          return;
+        }
+        const stored = sessionStorage.getItem('campaign_os_active_view');
+        if (stored) setActiveViewInternal(stored);
       }
     };
     window.addEventListener('popstate', handlePopState);

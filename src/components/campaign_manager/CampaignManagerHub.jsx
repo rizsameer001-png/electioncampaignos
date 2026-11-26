@@ -15,7 +15,10 @@ import {
   AlertCircle,
   CheckCircle2,
   Plus,
-  X
+  X,
+  Paperclip,
+  ExternalLink,
+  Radio
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import {
@@ -37,6 +40,8 @@ import {
   acknowledgeCmAlertApi
 } from '../../services/campaignManagerService.js';
 import { normalizeTaskStatus } from '../../utils/canonicalTaskStatus.js';
+import { fetchLiveGpsVolunteers } from '../../services/gpsTrackingService.js';
+import { fetchRealtimeStreamUrl } from '../../services/campaignSurveysAlertsService.js';
 import { CampaignManagerHeader } from './CampaignManagerHeader.jsx';
 import { CampaignManagerMetrics } from './CampaignManagerMetrics.jsx';
 import { CampaignManagerTeamView } from './CampaignManagerTeamView.jsx';
@@ -68,6 +73,7 @@ export const CampaignManagerHub = () => {
   const [cmReports, setCmReports] = useState({ mandateSummary: {}, childTaskSummary: {}, volunteerLeaderboard: [], submissions: [], reviewHistory: [] });
   const [cmConstituency, setCmConstituency] = useState(null);
   const [cmAlerts, setCmAlerts] = useState({ alerts: [], notifications: [] });
+  const [liveGpsRoster, setLiveGpsRoster] = useState([]);
   const [cmHubLoading, setCmHubLoading] = useState(false);
   const [cmHubError, setCmHubError] = useState(null);
   const [acknowledgingAlertId, setAcknowledgingAlertId] = useState(null);
@@ -81,15 +87,17 @@ export const CampaignManagerHub = () => {
   const [taskCreateError, setTaskCreateError] = useState(null);
   const [isSubmittingTask, setIsSubmittingTask] = useState(false);
 
-  const loadCmOperationalFeeds = async () => {
+  const loadCmOperationalFeeds = async (candidateIdOverride) => {
+    const scopedCandId = candidateIdOverride || activeAssignment?.candidateId;
     setCmHubLoading(true);
     setCmHubError(null);
     try {
-      const [actData, repData, constData, alertData] = await Promise.all([
-        fetchCmHubActivityApi().catch(() => null),
+      const [actData, repData, constData, alertData, gpsData] = await Promise.all([
+        fetchCmHubActivityApi(scopedCandId).catch(() => null),
         fetchCmHubReportsApi().catch(() => null),
         fetchCmHubConstituencyApi().catch(() => null),
-        fetchCmHubAlertsApi().catch(() => null)
+        fetchCmHubAlertsApi().catch(() => null),
+        fetchLiveGpsVolunteers(scopedCandId ? { candidateId: scopedCandId } : {}).catch(() => [])
       ]);
       if (actData) setCmActivity(actData);
       if (repData) setCmReports(repData);
@@ -98,6 +106,7 @@ export const CampaignManagerHub = () => {
         alerts: Array.isArray(alertData.alerts) ? alertData.alerts : [],
         notifications: Array.isArray(alertData.notifications) ? alertData.notifications : []
       });
+      if (Array.isArray(gpsData)) setLiveGpsRoster(gpsData);
     } catch (err) {
       setCmHubError(err?.message || 'Failed to load operational telemetry.');
     } finally {
@@ -193,9 +202,35 @@ export const CampaignManagerHub = () => {
 
   useEffect(() => {
     if (activeAssignment?.id && ['overview', 'activity', 'reports', 'constituency', 'alerts'].includes(activeTab)) {
-      loadCmOperationalFeeds();
+      loadCmOperationalFeeds(activeAssignment?.candidateId);
     }
-  }, [activeTab]);
+  }, [activeTab, activeAssignment?.id]);
+
+  useEffect(() => {
+    if (!activeAssignment?.id) return undefined;
+    let eventSource = null;
+    let isCancelled = false;
+    (async () => {
+      try {
+        if (typeof EventSource === 'undefined') return;
+        const streamUrl = await fetchRealtimeStreamUrl();
+        if (isCancelled || !streamUrl) return;
+        eventSource = new EventSource(streamUrl);
+        eventSource.onmessage = (event) => {
+          try {
+            const parsed = JSON.parse(event.data);
+            if (parsed?.event === 'FIELD_ACTIVITY_RECORDED' || parsed?.event === 'TELEMETRY_UPDATED' || parsed?.event === 'GPS_UPDATED') {
+              loadCmOperationalFeeds(activeAssignment?.candidateId);
+            }
+          } catch {}
+        };
+      } catch {}
+    })();
+    return () => {
+      isCancelled = true;
+      if (eventSource) eventSource.close();
+    };
+  }, [activeAssignment?.id, activeAssignment?.candidateId]);
 
   // Handle assignment switch (only amongst authorized assignments)
   const handleSelectAssignment = async (newAssignmentId) => {
@@ -566,7 +601,7 @@ export const CampaignManagerHub = () => {
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                 {cmActivity.feed.slice(0, 6).map((item) => (
-                  <div key={item.id} className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 space-y-1">
+                  <div key={item.id} className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-slate-900 truncate">{item.title}</span>
                       <span className="text-[10px] text-slate-400 shrink-0">
@@ -576,6 +611,37 @@ export const CampaignManagerHub = () => {
                     <p className="text-[11px] text-slate-600 truncate">
                       <strong>{item.actor}:</strong> {item.description || 'Logged'}
                     </p>
+                    {(item.meta?.latitude != null && item.meta?.longitude != null || item.meta?.evidenceUrl || item.meta?.relatedTaskId) && (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                        {item.meta?.latitude != null && item.meta?.longitude != null && (
+                          <a
+                            href={`https://www.openstreetmap.org/?mlat=${item.meta.latitude}&mlon=${item.meta.longitude}#map=16/${item.meta.latitude}/${item.meta.longitude}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono"
+                          >
+                            <MapPin className="w-2.5 h-2.5" />
+                            <span>{Number(item.meta.latitude).toFixed(4)}, {Number(item.meta.longitude).toFixed(4)}</span>
+                          </a>
+                        )}
+                        {item.meta?.evidenceUrl && (
+                          <a
+                            href={item.meta.evidenceUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 font-bold"
+                          >
+                            <Paperclip className="w-2.5 h-2.5" />
+                            <span>{item.meta?.evidenceCount || 1} File{(item.meta?.evidenceCount || 1) > 1 ? 's' : ''}</span>
+                          </a>
+                        )}
+                        {item.meta?.relatedTaskId && (
+                          <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold">
+                            Task #{item.meta.relatedTaskId}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -642,6 +708,52 @@ export const CampaignManagerHub = () => {
             </div>
           </div>
 
+          {/* Volunteer Live GPS Sharing Status Roster */}
+          <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h4 className="font-black text-slate-800 uppercase text-[11px] flex items-center gap-1.5">
+                <Radio className="w-3.5 h-3.5 text-blue-600" />
+                <span>Volunteer Live GPS Sharing Status ({liveGpsRoster.length})</span>
+              </h4>
+              <span className="text-[10px] font-bold text-emerald-700">
+                {liveGpsRoster.filter(v => v.isLive).length} Live • {liveGpsRoster.filter(v => v.isStale).length} Stale (&gt;5m)
+              </span>
+            </div>
+            {liveGpsRoster.length === 0 ? (
+              <p className="text-slate-500 text-[11px]">No volunteer GPS status records in this campaign scope yet.</p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {liveGpsRoster.map((vol) => (
+                  <div key={vol.id || vol.volunteerId} className="p-2.5 bg-white rounded-xl border border-slate-200 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900 truncate">{vol.name}</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase shrink-0 ${
+                        vol.isStale
+                          ? 'bg-amber-100 text-amber-800'
+                          : vol.isLive
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-slate-100 text-slate-600'
+                      }`}>
+                        {vol.statusLabel || (vol.isStale ? 'Stale (>5m)' : vol.isLive ? 'Live Sharing' : 'Stopped')}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-slate-600 truncate">
+                      {vol.wardName || 'Assigned Ward'}{vol.assignedBooth ? ` • ${vol.assignedBooth}` : ''}
+                    </div>
+                    <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono">
+                      <span>
+                        {vol.lat != null && vol.lng != null
+                          ? `${Number(vol.lat).toFixed(4)}, ${Number(vol.lng).toFixed(4)}${vol.gpsAccuracyMeters != null ? ` (±${vol.gpsAccuracyMeters}m)` : ''}`
+                          : 'No GPS fix'}
+                      </span>
+                      <span>{vol.lastPing || 'No ping'}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="space-y-2.5">
               <h4 className="font-black text-slate-800 uppercase text-[11px]">Live Ground Activity Timeline</h4>
@@ -652,7 +764,7 @@ export const CampaignManagerHub = () => {
               ) : (
                 <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
                   {cmActivity.feed.map((evt) => (
-                    <div key={evt.id} className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
+                    <div key={evt.id} className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-slate-900">{evt.title}</span>
                         <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-bold text-slate-600 uppercase">
@@ -660,6 +772,46 @@ export const CampaignManagerHub = () => {
                         </span>
                       </div>
                       <p className="text-slate-700">{evt.description || 'Completed'}</p>
+                      {(evt.meta?.latitude != null && evt.meta?.longitude != null || evt.meta?.evidenceUrl || evt.meta?.relatedTaskId || evt.meta?.boothNumber) && (
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                          {evt.meta?.boothNumber && (
+                            <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-semibold text-slate-700">
+                              Booth #{evt.meta.boothNumber}
+                            </span>
+                          )}
+                          {evt.meta?.latitude != null && evt.meta?.longitude != null && (
+                            <a
+                              href={`https://www.openstreetmap.org/?mlat=${evt.meta.latitude}&mlon=${evt.meta.longitude}#map=16/${evt.meta.latitude}/${evt.meta.longitude}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono hover:bg-emerald-100"
+                            >
+                              <MapPin className="w-3 h-3" />
+                              <span>
+                                {Number(evt.meta.latitude).toFixed(4)}, {Number(evt.meta.longitude).toFixed(4)}
+                                {evt.meta?.gpsAccuracy != null ? ` (±${evt.meta.gpsAccuracy}m)` : ''}
+                              </span>
+                              <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                          )}
+                          {evt.meta?.evidenceUrl && (
+                            <a
+                              href={evt.meta.evidenceUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 font-bold hover:bg-blue-100"
+                            >
+                              <Paperclip className="w-3 h-3" />
+                              <span>{evt.meta?.evidenceCount || 1} Evidence</span>
+                            </a>
+                          )}
+                          {evt.meta?.relatedTaskId && (
+                            <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold">
+                              Task #{evt.meta.relatedTaskId}
+                            </span>
+                          )}
+                        </div>
+                      )}
                       <div className="flex items-center justify-between text-[10px] text-slate-500">
                         <span>Volunteer: <strong>{evt.actor || 'Field Volunteer'}</strong></span>
                         <span>{evt.timestamp ? new Date(evt.timestamp).toLocaleString() : ''}</span>

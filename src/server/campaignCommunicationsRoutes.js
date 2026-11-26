@@ -11,6 +11,7 @@ import {
   isOwnCandidate,
   resolveCanonicalCandidateId
 } from './authMiddleware.js';
+import { isCommunicationConfigReady } from '../utils/setupWizardEngine.js';
 
 export const COMMUNICATIONS_SCHEMA_DDL = `
   CREATE TABLE IF NOT EXISTS communication_dispatches (
@@ -1129,36 +1130,44 @@ export function registerCampaignCommunicationsRoutes(app, dbBridge) {
       );
 
       const row = cfgRes.rows?.[0] || null;
+      const readiness = isCommunicationConfigReady(row);
+      const formattedData = row ? {
+        id: row.id,
+        candidateId: row.candidate_id,
+        campaignId: row.campaign_id,
+        providerName: row.provider_name || 'Fast2SMS',
+        smsProvider: row.provider_name || 'Fast2SMS',
+        route: row.route || 'transactional',
+        senderId: row.sender_id || '',
+        dltEntityId: row.dlt_entity_id || '',
+        hasAuthKey: Boolean(row.has_auth_key),
+        authKeyMasked: row.auth_key_masked || null,
+        whatsappMode: row.whatsapp_mode || 'Manual Share',
+        isActive: Boolean(row.is_active),
+        isConfigured: readiness.ready,
+        readinessMissing: readiness.missing,
+        verifiedAt: row.verified_at || null,
+        updatedBy: row.updated_by || null,
+        updatedAt: row.updated_at || null
+      } : {
+        candidateId: scope.canonicalCandidateId,
+        campaignId: scope.campaignId,
+        providerName: 'Fast2SMS',
+        smsProvider: 'Fast2SMS',
+        route: 'transactional',
+        senderId: '',
+        dltEntityId: '',
+        hasAuthKey: false,
+        authKeyMasked: null,
+        whatsappMode: 'Manual Share',
+        isActive: false,
+        isConfigured: false,
+        readinessMissing: ['No configuration saved'],
+        verifiedAt: null
+      };
       return res.json({
         success: true,
-        data: row ? {
-          id: row.id,
-          candidateId: row.candidate_id,
-          campaignId: row.campaign_id,
-          providerName: row.provider_name || 'MSG91',
-          route: row.route || 'transactional',
-          senderId: row.sender_id || '',
-          dltEntityId: row.dlt_entity_id || '',
-          hasAuthKey: Boolean(row.has_auth_key),
-          authKeyMasked: row.auth_key_masked || null,
-          whatsappMode: row.whatsapp_mode || 'disabled',
-          isActive: Boolean(row.is_active),
-          verifiedAt: row.verified_at || null,
-          updatedBy: row.updated_by || null,
-          updatedAt: row.updated_at || null
-        } : {
-          candidateId: scope.canonicalCandidateId,
-          campaignId: scope.campaignIdInt,
-          providerName: 'MSG91',
-          route: 'transactional',
-          senderId: '',
-          dltEntityId: '',
-          hasAuthKey: false,
-          authKeyMasked: null,
-          whatsappMode: 'disabled',
-          isActive: false,
-          verifiedAt: null
-        }
+        data: formattedData
       });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
@@ -1190,25 +1199,49 @@ export function registerCampaignCommunicationsRoutes(app, dbBridge) {
         return;
       }
 
+      const body = req.body || {};
       const {
-        providerName = 'MSG91',
+        providerName,
+        smsProvider,
         route = 'transactional',
         senderId = '',
         dltEntityId = '',
         authKey,
-        whatsappMode = 'disabled',
-        isActive = true
-      } = req.body || {};
+        whatsappMode = 'Manual Share',
+        isActive,
+        isConfigured
+      } = body;
 
       const cleanSender = String(senderId || '').trim().slice(0, 64);
       const cleanDlt = String(dltEntityId || '').trim().slice(0, 120);
-      const cleanProvider = String(providerName || 'MSG91').trim().slice(0, 100);
+      const cleanProvider = String(providerName || smsProvider || 'Fast2SMS').trim().slice(0, 100);
       const cleanRoute = String(route || 'transactional').trim().slice(0, 64);
-      const cleanWhatsapp = String(whatsappMode || 'disabled').trim().slice(0, 64);
+      const cleanWhatsapp = String(whatsappMode || 'Manual Share').trim().slice(0, 64);
       const cleanAuthKey = authKey !== undefined && authKey !== null && String(authKey).trim() !== '' && !String(authKey).startsWith('****')
         ? String(authKey).trim()
         : null;
-      const activeBool = Boolean(isActive);
+
+      // Check existing auth_key in DB so partial updates without re-sending authKey preserve server readiness
+      const existingRes = await pool.query(
+        `SELECT (auth_key IS NOT NULL AND TRIM(auth_key) <> '') AS has_auth_key
+         FROM campaign_communication_configs
+         WHERE candidate_id = $1
+         LIMIT 1;`,
+        [scope.canonicalCandidateId]
+      );
+      const effectiveHasAuthKey = Boolean(cleanAuthKey) || Boolean(existingRes.rows?.[0]?.has_auth_key);
+
+      const requestedActive = isActive !== undefined ? Boolean(isActive) : (isConfigured !== undefined ? Boolean(isConfigured) : true);
+      const candidateReadiness = isCommunicationConfigReady({
+        isActive: requestedActive,
+        providerName: cleanProvider,
+        senderId: cleanSender,
+        dltEntityId: cleanDlt,
+        hasAuthKey: effectiveHasAuthKey,
+        whatsappMode: cleanWhatsapp
+      });
+      // Never mark gateway active if required sender/DLT/credentials are missing
+      const activeBool = Boolean(requestedActive && candidateReadiness.ready);
       const cfgId = `commcfg_${scope.canonicalCandidateId}`;
 
       const upsertRes = await pool.query(
@@ -1242,7 +1275,7 @@ export function registerCampaignCommunicationsRoutes(app, dbBridge) {
         [
           cfgId,
           scope.canonicalCandidateId,
-          scope.campaignIdInt || scope.candidateRow?.campaign_id || null,
+          scope.campaignId || scope.campaign?.id || null,
           cleanProvider,
           cleanRoute,
           cleanSender,
@@ -1255,14 +1288,18 @@ export function registerCampaignCommunicationsRoutes(app, dbBridge) {
       );
 
       const saved = upsertRes.rows[0];
+      const finalReadiness = isCommunicationConfigReady(saved);
       return res.json({
         success: true,
-        message: 'Campaign communication configuration saved to PostgreSQL.',
+        message: finalReadiness.ready
+          ? 'Campaign communication configuration verified and activated in PostgreSQL.'
+          : 'Communication draft saved in PostgreSQL (incomplete: missing ' + finalReadiness.missing.join(', ') + ').',
         data: {
           id: saved.id,
           candidateId: saved.candidate_id,
           campaignId: saved.campaign_id,
           providerName: saved.provider_name,
+          smsProvider: saved.provider_name,
           route: saved.route,
           senderId: saved.sender_id || '',
           dltEntityId: saved.dlt_entity_id || '',
@@ -1270,6 +1307,8 @@ export function registerCampaignCommunicationsRoutes(app, dbBridge) {
           authKeyMasked: saved.auth_key_masked || null,
           whatsappMode: saved.whatsapp_mode,
           isActive: Boolean(saved.is_active),
+          isConfigured: finalReadiness.ready,
+          readinessMissing: finalReadiness.missing,
           verifiedAt: saved.verified_at || null,
           updatedBy: saved.updated_by || null,
           updatedAt: saved.updated_at || null

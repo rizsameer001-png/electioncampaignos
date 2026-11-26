@@ -1365,6 +1365,7 @@ export const CandidateTasksTab = ({
                   )}
 
                   {/* Audit Trail */}
+                  {/* Audit Trail */}
                   {Array.isArray(task.reviewHistory) && task.reviewHistory.length > 0 && (
                     <details className="text-[11px] text-slate-600 bg-slate-50 rounded-xl border border-slate-200 px-3 py-2">
                       <summary className="font-bold cursor-pointer text-slate-800">
@@ -1373,8 +1374,8 @@ export const CandidateTasksTab = ({
                       <div className="mt-2 space-y-1.5">
                         {task.reviewHistory.map((h) => (
                           <div key={h.id} className="border-t border-slate-200/70 pt-1">
-                            <span className="font-bold text-slate-900">{h.actorRole}:</span> {h.decision}
-                            {h.notes ? ` — ${h.notes}` : ''}
+                            <span className="font-bold text-slate-900">{h.actorRole || h.reviewerRole || h.reviewerName || 'Reviewer'}:</span> {h.decision}
+                            {(h.notes || h.comments) ? ` — ${h.notes || h.comments}` : ''}
                             <span className="text-slate-400 ml-1">
                               ({h.createdAt ? new Date(h.createdAt).toLocaleString() : ''})
                             </span>
@@ -1401,7 +1402,7 @@ export const CandidateTasksTab = ({
                   <span>Candidate Task Review & Sign-Off</span>
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Direct candidate review of campaign manager field execution
+                  Direct candidate review of campaign operations and field execution
                 </p>
               </div>
               <button
@@ -1414,16 +1415,78 @@ export const CandidateTasksTab = ({
 
             {/* Task Summary */}
             <div className="space-y-2 p-3 bg-slate-50 rounded-2xl border border-slate-200">
-              <div className="font-bold text-sm text-slate-900">{reviewingTask.title}</div>
+              <div className="flex items-center justify-between">
+                <div className="font-bold text-sm text-slate-900">{reviewingTask.title}</div>
+                <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded border ${
+                  reviewingTask.taskRoute === 'direct_volunteer'
+                    ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                    : 'bg-blue-50 text-blue-800 border-blue-200'
+                }`}>
+                  {reviewingTask.taskRoute === 'direct_volunteer' ? 'Direct Volunteer' : 'Manager Mandate'}
+                </span>
+              </div>
               <div className="text-slate-600 text-[11px]">
-                Submitted by: <strong className="text-slate-900">{reviewingTask.assignedManagerName}</strong> ({reviewingTask.managerDesignation})
+                {reviewingTask.taskRoute === 'direct_volunteer' ? (
+                  <span>
+                    Submitter: <strong className="text-slate-900">{reviewingTask.submissions?.[0]?.submittedByName || reviewingTask.assignedTo || 'Field Volunteer'}</strong>
+                  </span>
+                ) : (
+                  <span>
+                    Submitted by: <strong className="text-slate-900">{reviewingTask.assignedManagerName || 'Campaign Manager'}</strong> ({reviewingTask.managerDesignation || 'Ground Operations Lead'})
+                  </span>
+                )}
               </div>
               <div className="text-slate-500 text-[11px]">
-                Scope: <strong>{reviewingTask.operationalScope}</strong>
+                Scope: <strong>{reviewingTask.operationalScope || 'Constituency Scope'}</strong>
+                {reviewingTask.campaignId ? ` • Campaign: ${reviewingTask.campaignId}` : ''}
+                {reviewingTask.id ? ` • Task ID: ${reviewingTask.id}` : ''}
               </div>
-              {reviewingTask.submissionNotes && (
+              {(reviewingTask.consolidatedReport || reviewingTask.submissionNotes) && (
                 <div className="pt-2 border-t border-slate-200 text-slate-700">
-                  <span className="font-bold text-slate-900">Manager Field Notes:</span> {reviewingTask.submissionNotes}
+                  <span className="font-bold text-slate-900">
+                    {reviewingTask.consolidatedReport ? 'Manager Consolidated Report:' : (reviewingTask.taskRoute === 'direct_volunteer' ? 'Volunteer Notes:' : 'Manager Field Notes:')}
+                  </span>{' '}
+                  {reviewingTask.consolidatedReport || reviewingTask.submissionNotes}
+                </div>
+              )}
+              {Array.isArray(reviewingTask.evidence) && reviewingTask.evidence.length > 0 && (
+                <div className="pt-2 border-t border-slate-200">
+                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
+                    Attached Evidence ({reviewingTask.evidence.length})
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {reviewingTask.evidence.map((ev) => {
+                      const secureUrl = ev.secureUrl || '';
+                      const trustedUrl = isTrustedCloudinaryUrl(secureUrl) ? secureUrl : null;
+                      const isPdf = ev.resourceType === 'raw' || ev.format === 'pdf' || secureUrl.toLowerCase().endsWith('.pdf');
+                      if (!trustedUrl) return null;
+                      return (
+                        <a
+                          key={ev.id || trustedUrl}
+                          href={trustedUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center space-x-1 px-2 py-1 bg-white rounded-lg border border-slate-200 hover:border-blue-400 text-[10px] font-medium"
+                        >
+                          <FileText className="w-3 h-3 text-blue-600" />
+                          <span>{isPdf ? 'PDF Doc' : (ev.originalFilename || 'Photo Proof')}</span>
+                        </a>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              {Array.isArray(reviewingTask.reviewHistory) && reviewingTask.reviewHistory.length > 0 && (
+                <div className="pt-2 border-t border-slate-200 text-[10px] text-slate-600">
+                  <span className="font-bold text-slate-800">Previous Review History:</span>
+                  <div className="mt-1 space-y-1">
+                    {reviewingTask.reviewHistory.slice(0, 3).map((h) => (
+                      <div key={h.id}>
+                        <span className="font-semibold text-slate-700">{h.actorRole || h.reviewerRole || 'Reviewer'}:</span> {h.decision}
+                        {(h.notes || h.comments) ? ` (${h.notes || h.comments})` : ''}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
