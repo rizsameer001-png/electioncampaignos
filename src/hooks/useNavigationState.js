@@ -312,6 +312,7 @@ function resolveViewFromPathname(pathname) {
 
 const CANONICAL_ALIAS_REPLACEMENTS = new Set([
   '/home',
+  '/contact',
   '/contacts',
   '/terms-conditions',
   '/terms-of-service',

@@ -109,6 +109,7 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
   const [isBlogModalOpen, setIsBlogModalOpen] = useState(false);
   const [editingBlog, setEditingBlog] = useState(null);
   const [blogPreviewModal, setBlogPreviewModal] = useState(null);
+  const [servicePreviewModal, setServicePreviewModal] = useState(null);
   const [deleteBlogConfirm, setDeleteBlogConfirm] = useState(null);
 
   // Form State for Blog
@@ -2261,6 +2262,13 @@ export function PublicPagesCMS({ onOpenPublicTab }) {
                     </button>
 
                     <div className="flex items-center space-x-1">
+                      <button
+                        onClick={() => setServicePreviewModal(srv)}
+                        className="p-2 bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-600 rounded-xl transition-colors cursor-pointer"
+                        title="Preview Service"
+                      >
+                        <Eye className="w-4 h-4" />
+                      </button>
                       <button
                         onClick={() => handleOpenEditService(srv)}
                         className="p-2 bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-600 rounded-xl transition-colors cursor-pointer"

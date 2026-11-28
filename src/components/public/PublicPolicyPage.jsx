@@ -318,7 +318,7 @@ export const PublicPolicyPage = ({
                   })}
               </div>
               <a
-                href="/contact"
+                href="/contacts"
                 onClick={handleContactClick}
                 className="inline-flex items-center justify-center space-x-1.5 px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition-colors shrink-0"
               >

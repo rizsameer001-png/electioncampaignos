@@ -1339,8 +1339,8 @@ export const PublicLandingPage = ({
 
                     {/* 3. Contact */}
                     <a
-                      href="/contact"
-                      onClick={(e) => handleNavigatePublic(e, 'contact', '/contact')}
+                      href="/contacts"
+                      onClick={(e) => handleNavigatePublic(e, 'contact', '/contacts')}
                       className={`w-full text-left px-4 py-2.5 text-xs xl:text-sm font-bold flex items-center space-x-2.5 transition-colors cursor-pointer ${
                         activeTab === 'contact'
                           ? 'bg-blue-50 text-blue-700'
@@ -1542,8 +1542,8 @@ export const PublicLandingPage = ({
                 <span>Blogs</span>
               </a>
               <a
-                href="/contact"
-                onClick={(e) => handleNavigatePublic(e, 'contact', '/contact')}
+                href="/contacts"
+                onClick={(e) => handleNavigatePublic(e, 'contact', '/contacts')}
                 className={`w-full text-left px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-colors flex items-center space-x-2 ${activeTab === 'contact' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
               >
                 <Mail className="w-4 h-4 text-amber-600" />
@@ -3533,7 +3533,7 @@ export const PublicLandingPage = ({
                 </a>
               </li>
               <li>
-                <a href="/contact" onClick={(e) => handleNavigatePublic(e, 'contact', '/contact')} className="text-amber-300 hover:text-amber-200 font-extrabold transition-colors cursor-pointer flex items-center space-x-1.5 group">
+                <a href="/contacts" onClick={(e) => handleNavigatePublic(e, 'contact', '/contacts')} className="text-amber-300 hover:text-amber-200 font-extrabold transition-colors cursor-pointer flex items-center space-x-1.5 group">
                   <span className="group-hover:translate-x-1.5 transition-transform duration-200">Contact Us</span>
                 </a>
               </li>

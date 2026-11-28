@@ -153,7 +153,7 @@ export function resolvePublicRouteFromPath(pathname, customAboutSlug = 'about') 
     return { view: 'public-blogs', tab: 'blog', slug: null, canonicalPath: '/blogs' };
   }
   if (path === 'contact' || path === 'contacts') {
-    return { view: 'public-contact', tab: 'contact', slug: null, canonicalPath: '/contact' };
+    return { view: 'public-contact', tab: 'contact', slug: null, canonicalPath: '/contacts' };
   }
   if (path === 'privacy-policy' || path === 'privacy') {
     return {
@@ -230,7 +230,7 @@ export function getPathForPublicTab(tab, slug = null, customAboutSlug = 'about')
       return slug ? `/blogs/${slug}` : '/blogs';
     case 'contact':
     case 'contacts':
-      return '/contact';
+      return '/contacts';
     case 'privacy-policy':
     case 'privacy':
       return '/privacy-policy';
