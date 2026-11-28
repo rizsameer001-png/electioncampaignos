@@ -1,81 +1,95 @@
 import * as XLSX from 'xlsx';
 
+function toNullInt(val) {
+  if (val === null || val === undefined || String(val).trim() === '') return null;
+  const n = parseInt(String(val).replace(/,/g, '').trim(), 10);
+  return Number.isFinite(n) ? n : null;
+}
+
+function toNullFloat(val) {
+  if (val === null || val === undefined || String(val).trim() === '') return null;
+  const n = parseFloat(String(val).replace(/,/g, '').trim());
+  return Number.isFinite(n) ? n : null;
+}
+
+function pickRaw(raw, keys) {
+  for (const k of keys) {
+    if (raw[k] !== undefined && raw[k] !== null && String(raw[k]).trim() !== '') {
+      return raw[k];
+    }
+  }
+  return undefined;
+}
+
 /**
- * Validates a single constituency record according to AD-C-005 and AD-C-006 criteria.
- *
- * Requirements:
- * - Population: Must be greater than 0.
- * - Literacy Rate: Must be between 0% and 100%.
- * - Gender Ratio: Must be between 800 and 1200 per 1000 males.
- * - Electoral Voters: Cannot exceed Total Population.
- * - Demographic percentages: Should be between 0 and 100%.
+ * Validates a single constituency record strictly without inventing missing values.
  */
 export function validateConstituencyData(data) {
   const errors = [];
   const warnings = [];
 
-  // Name validation
   if (!data.name || typeof data.name !== 'string' || !data.name.trim()) {
     errors.push('Constituency Name is required.');
   }
 
-  // State validation
   if (!data.state || typeof data.state !== 'string' || !data.state.trim()) {
     errors.push('State / UT is required.');
   }
 
-  // Population Validation (AD-C-005)
-  const pop = parseInt(data.population || data.totalPopulation, 10);
-  if (isNaN(pop) || pop <= 0) {
-    errors.push('Validation Error (AD-C-005): Population must be greater than 0.');
+  const pop = toNullInt(data.population ?? data.totalPopulation);
+  if (pop === null || pop <= 0) {
+    errors.push('Validation Error (AD-C-005): Population must be a number greater than 0.');
   } else if (pop < 50000 || pop > 5000000) {
     warnings.push(`Population (${pop.toLocaleString()}) strays from normal ECI census bounds (50,000 to 5,000,000).`);
   }
 
-  // Electoral Voters Validation
-  const voters = parseInt(data.voterCount || data.electoralVoters, 10);
-  if (!isNaN(pop) && !isNaN(voters) && voters > pop) {
+  const voters = toNullInt(data.voterCount ?? data.electoralVoters);
+  if (voters !== null && voters < 0) {
+    errors.push('Validation Error: Electoral Voters cannot be negative.');
+  } else if (pop !== null && voters !== null && voters > pop) {
     errors.push('Validation Error: Electoral Voters count cannot exceed Total Population.');
   }
 
-  // Literacy Rate Validation (AD-C-005)
-  const lit = parseFloat(data.literacyRate);
-  if (isNaN(lit) || lit < 0 || lit > 100) {
+  const lit = toNullFloat(data.literacyRate);
+  if (lit !== null && (lit < 0 || lit > 100)) {
     errors.push('Validation Error (AD-C-005): Literacy Rate must be between 0% and 100%.');
   }
 
-  // Gender Ratio Validation (AD-C-005)
-  const ratio = parseInt(data.genderRatio, 10);
-  if (isNaN(ratio) || ratio < 800 || ratio > 1200) {
+  const ratio = toNullInt(data.genderRatio);
+  if (ratio !== null && (ratio < 800 || ratio > 1200)) {
     errors.push('Validation Error (AD-C-005): Gender Ratio must be between 800 and 1200 per 1000 males.');
   }
 
-  // Demographic Percentages Validation
-  const urban = parseInt(data.urbanPct ?? data.urbanPercent ?? 50, 10);
-  const rural = parseInt(data.ruralPct ?? data.ruralPercent ?? 50, 10);
-  if (isNaN(urban) || urban < 0 || urban > 100) {
+  const urban = toNullInt(data.urbanPct ?? data.urbanPercent ?? data.urbanRuralMix?.urbanPct);
+  const rural = toNullInt(data.ruralPct ?? data.ruralPercent ?? data.urbanRuralMix?.ruralPct);
+  if (urban !== null && (urban < 0 || urban > 100)) {
     errors.push('Validation Error: Urban percentage must be between 0% and 100%.');
   }
-  if (isNaN(rural) || rural < 0 || rural > 100) {
+  if (rural !== null && (rural < 0 || rural > 100)) {
     errors.push('Validation Error: Rural percentage must be between 0% and 100%.');
   }
-  if (!isNaN(urban) && !isNaN(rural) && (urban + rural !== 100)) {
+  if (urban !== null && rural !== null && urban + rural !== 100) {
     warnings.push(`Urban (${urban}%) and Rural (${rural}%) percentages sum to ${urban + rural}%, expected 100%.`);
   }
 
-  const youth = parseInt(data.youthPct ?? data.youthDensityPct ?? 35, 10);
-  if (!isNaN(youth) && (youth < 0 || youth > 100)) {
+  const youth = toNullInt(data.youthPct ?? data.youthDensityPct);
+  if (youth !== null && (youth < 0 || youth > 100)) {
     errors.push('Validation Error: Youth percentage must be between 0% and 100%.');
   }
 
-  const agri = parseInt(data.agriculturePct ?? 25, 10);
-  if (!isNaN(agri) && (agri < 0 || agri > 100)) {
+  const agri = toNullInt(data.agriculturePct);
+  if (agri !== null && (agri < 0 || agri > 100)) {
     errors.push('Validation Error: Agriculture percentage must be between 0% and 100%.');
   }
 
-  const working = parseInt(data.workingClassPct ?? 40, 10);
-  if (!isNaN(working) && (working < 0 || working > 100)) {
+  const working = toNullInt(data.workingClassPct);
+  if (working !== null && (working < 0 || working > 100)) {
     errors.push('Validation Error: Working Class percentage must be between 0% and 100%.');
+  }
+
+  const marginPct = toNullFloat(data.victoryMarginPct);
+  if (marginPct !== null && (marginPct < 0 || marginPct > 100)) {
+    errors.push('Validation Error: Victory Margin (%) must be between 0% and 100%.');
   }
 
   return {
@@ -86,56 +100,53 @@ export function validateConstituencyData(data) {
 }
 
 /**
- * Normalizes an raw object into a complete 20-field constituency data structure.
+ * Normalizes a raw CSV/XLSX row into a constituency payload preserving null for unrecorded values.
  */
 export function normalizeConstituencyRecord(raw, index = 1) {
-  const name = String(raw.name || raw.Constituency || raw['Constituency Name'] || `Constituency ${index}`).trim();
-  const state = String(raw.state || raw.State || 'Uttar Pradesh').trim();
-  const id = String(raw.id || raw.ID || `c-${Date.now()}-${index}`);
+  const nameRaw = pickRaw(raw, ['name', 'Constituency', 'Constituency Name', 'CONSTITUENCY_NAME']);
+  const stateRaw = pickRaw(raw, ['state', 'State', 'State / UT', 'STATE_UT']);
+  const name = nameRaw !== undefined ? String(nameRaw).trim() : '';
+  const state = stateRaw !== undefined ? String(stateRaw).trim() : '';
 
-  const constituencyMP = String(
-    raw.constituencyMP || raw['Constituency MP'] || raw['Lok Sabha Segment'] || `${name} (Lok Sabha)`
-  ).trim();
-  const constituencyMLA = String(
-    raw.constituencyMLA || raw['Constituency MLA'] || raw['Assembly Segment'] || `${name} (Assembly)`
-  ).trim();
+  const constituencyMPRaw = pickRaw(raw, ['constituencyMP', 'Constituency MP', 'Lok Sabha Segment', 'PARLIAMENTARY_PC_SEGMENT']);
+  const constituencyMLARaw = pickRaw(raw, ['constituencyMLA', 'Constituency MLA', 'Assembly Segment', 'ASSEMBLY_AC_SEGMENT']);
 
-  const population = parseInt(raw.population || raw.totalPopulation || raw['Total Population'] || raw['Population'] || 400000, 10);
-  const electoralVoters = parseInt(raw.electoralVoters || raw.voterCount || raw['Electoral Voters'] || raw['Voters'] || Math.round(population * 0.8), 10);
-  const totalBooths = parseInt(raw.totalBooths || raw['Total Booths'] || raw['Booths'] || Math.round(electoralVoters / 1000), 10);
+  const population = toNullInt(pickRaw(raw, ['population', 'totalPopulation', 'Total Population', 'Population', 'TOTAL_POPULATION']));
+  const electoralVoters = toNullInt(pickRaw(raw, ['electoralVoters', 'voterCount', 'Electoral Voters', 'Voters', 'ELECTORAL_VOTERS']));
+  const totalBooths = toNullInt(pickRaw(raw, ['totalBooths', 'Total Booths', 'Booths', 'TOTAL_POLLING_BOOTHS']));
 
-  const literacyRate = parseFloat(raw.literacyRate || raw['Literacy Rate'] || 80.0);
-  const genderRatio = parseInt(raw.genderRatio || raw['Gender Ratio'] || 920, 10);
+  const literacyRate = toNullFloat(pickRaw(raw, ['literacyRate', 'Literacy Rate', 'Literacy Rate (%)', 'LITERACY_RATE_PCT']));
+  const genderRatio = toNullInt(pickRaw(raw, ['genderRatio', 'Gender Ratio', 'GENDER_RATIO_PER_1000_M']));
 
-  const urbanPct = parseInt(raw.urbanPct ?? raw.urbanPercent ?? raw['Urban Pct'] ?? 60, 10);
-  const ruralPct = parseInt(raw.ruralPct ?? raw.ruralPercent ?? raw['Rural Pct'] ?? (100 - urbanPct), 10);
-  const youthPct = parseInt(raw.youthPct ?? raw.youthDensityPct ?? raw['Youth Pct'] ?? 35, 10);
-  const agriculturePct = parseInt(raw.agriculturePct ?? raw['Agriculture Pct'] ?? 25, 10);
-  const workingClassPct = parseInt(raw.workingClassPct ?? raw['Working Class Pct'] ?? 40, 10);
+  const urbanPct = toNullInt(pickRaw(raw, ['urbanPct', 'urbanPercent', 'Urban Pct', 'Urban (%)', 'URBAN_POPULATION_PCT']));
+  const ruralRaw = toNullInt(pickRaw(raw, ['ruralPct', 'ruralPercent', 'Rural Pct', 'Rural (%)', 'RURAL_POPULATION_PCT']));
+  const ruralPct = ruralRaw !== null ? ruralRaw : (urbanPct !== null && urbanPct >= 0 && urbanPct <= 100 ? 100 - urbanPct : null);
+  const youthPct = toNullInt(pickRaw(raw, ['youthPct', 'youthDensityPct', 'Youth Pct', 'Youth (%)', 'YOUTH_DEMOGRAPHIC_PCT']));
+  const agriculturePct = toNullInt(pickRaw(raw, ['agriculturePct', 'Agriculture Pct', 'Agriculture (%)', 'AGRICULTURE_DEMOGRAPHIC_PCT']));
+  const workingClassPct = toNullInt(pickRaw(raw, ['workingClassPct', 'Working Class Pct', 'Working Class (%)', 'WORKING_CLASS_PCT']));
 
-  const pastWinnerName = String(raw.pastWinnerName || raw.pastWinner || raw['Past Winner'] || raw['Winner Candidate'] || '').trim();
-  const pastWinnerParty = String(raw.pastWinnerParty || raw['Winner Party'] || raw['Party'] || 'BJP').trim();
-  const victoryMarginVotes = parseInt(raw.victoryMarginVotes || raw['Victory Margin Votes'] || raw['Margin'] || 10000, 10);
-  const victoryMarginPct = parseFloat(raw.victoryMarginPct || raw['Victory Margin Pct'] || 5.0);
+  const pastWinnerNameRaw = pickRaw(raw, ['pastWinnerName', 'pastWinner', 'Past Winner', 'Past Winner Candidate', 'Winner Candidate', 'PAST_WINNER_CANDIDATE']);
+  const pastWinnerPartyRaw = pickRaw(raw, ['pastWinnerParty', 'Winner Party', 'Party', 'WINNER_PARTY']);
+  const victoryMarginVotes = toNullInt(pickRaw(raw, ['victoryMarginVotes', 'Victory Margin Votes', 'Victory Margin (Votes)', 'Margin', 'VICTORY_MARGIN_VOTES']));
+  const victoryMarginPct = toNullFloat(pickRaw(raw, ['victoryMarginPct', 'Victory Margin Pct', 'Victory Margin (%)', 'VICTORY_MARGIN_PCT']));
+  const electionTypeRaw = pickRaw(raw, ['electionType', 'type', 'Type', 'Election Type', 'ELECTORAL_LEVEL']);
+  const dataSourceRaw = pickRaw(raw, ['dataSource', 'Data Source', 'DATA_SOURCE']);
 
   let topKeyLocalIssues = [];
-  const issuesRaw = raw.topKeyLocalIssues || raw['Top Key Local Issues'] || raw['Local Issues'] || raw['Key Issues'];
+  const issuesRaw = pickRaw(raw, ['topKeyLocalIssues', 'Top Key Local Issues', 'Local Issues', 'Key Issues', 'TOP_KEY_LOCAL_ISSUES']);
   if (Array.isArray(issuesRaw)) {
     topKeyLocalIssues = issuesRaw.map(s => String(s).trim()).filter(Boolean);
   } else if (typeof issuesRaw === 'string') {
-    topKeyLocalIssues = issuesRaw.split(',').map(s => s.trim()).filter(Boolean);
-  }
-  if (topKeyLocalIssues.length === 0) {
-    topKeyLocalIssues = ['Road & Traffic Infrastructure', 'Youth Employment', 'Sanitation & Drainage'];
+    topKeyLocalIssues = issuesRaw.split(/,|;/).map(s => s.trim()).filter(Boolean);
   }
 
   const normalized = {
-    id,
+    rowNumber: index,
     name,
     state,
-    type: raw.type || raw.electionType || 'Assembly',
-    constituencyMP,
-    constituencyMLA,
+    electionType: electionTypeRaw ? String(electionTypeRaw).trim() : null,
+    constituencyMP: constituencyMPRaw ? String(constituencyMPRaw).trim() : null,
+    constituencyMLA: constituencyMLARaw ? String(constituencyMLARaw).trim() : null,
     population,
     totalPopulation: population,
     voterCount: electoralVoters,
@@ -145,16 +156,17 @@ export function normalizeConstituencyRecord(raw, index = 1) {
     genderRatio,
     urbanPct,
     ruralPct,
-    urbanRuralMix: { urbanPct, ruralPct },
+    urbanRuralMix: (urbanPct !== null || ruralPct !== null) ? { urbanPct, ruralPct } : null,
     youthPct,
     youthDensityPct: youthPct,
     agriculturePct,
     workingClassPct,
-    pastWinnerName,
-    pastWinnerParty,
+    pastWinnerName: pastWinnerNameRaw ? String(pastWinnerNameRaw).trim() : null,
+    pastWinnerParty: pastWinnerPartyRaw ? String(pastWinnerPartyRaw).trim() : null,
     victoryMarginVotes,
     victoryMarginPct,
-    topKeyLocalIssues
+    topKeyLocalIssues,
+    dataSource: dataSourceRaw ? String(dataSourceRaw).trim() : null
   };
 
   const validation = validateConstituencyData(normalized);
@@ -209,7 +221,7 @@ export async function parseConstituencyFile(fileOrBuffer) {
 
 /**
  * Converts an array of constituency JSON objects into an RFC-4180 compliant CSV string
- * with comprehensive PC/AC level fields, demographics, margins, and local issues.
+ * preserving null/missing fields honestly as 'Unavailable'.
  */
 export function convertConstituencyJsonToCsv(constituenciesList = [], filterMeta = {}) {
   if (!Array.isArray(constituenciesList) || constituenciesList.length === 0) {
@@ -238,6 +250,7 @@ export function convertConstituencyJsonToCsv(constituenciesList = [], filterMeta
     { key: 'agriculturePct', label: 'AGRICULTURE_DEMOGRAPHIC_PCT' },
     { key: 'workingClassPct', label: 'WORKING_CLASS_PCT' },
     { key: 'topKeyLocalIssues', label: 'TOP_KEY_LOCAL_ISSUES' },
+    { key: 'dataSource', label: 'DATA_SOURCE' },
     { key: 'filterScope', label: 'EXPORT_FILTER_SCOPE' },
     { key: 'exportedAt', label: 'EXPORTED_TIMESTAMP' }
   ];
@@ -245,42 +258,38 @@ export function convertConstituencyJsonToCsv(constituenciesList = [], filterMeta
   const nowIso = new Date().toISOString();
   const filterScopeStr = filterMeta.scope || (filterMeta.state ? `State: ${filterMeta.state}` : 'Filtered View');
 
-  // Header row
   const headerRow = columns.map(col => `"${col.label.replace(/"/g, '""')}"`).join(',');
   const lines = [headerRow];
 
-  // Data rows
   constituenciesList.forEach(item => {
-    const levelType = item.type || (item.electionType === 'Parliamentary' || (item.constituencyMP && !item.constituencyMLA)
-      ? 'Parliamentary (Lok Sabha / PC)'
-      : 'Assembly (Vidhan Sabha / AC)');
-
-    const issues = Array.isArray(item.topKeyLocalIssues)
+    const levelType = item.electionType || item.type || 'Unavailable';
+    const issues = Array.isArray(item.topKeyLocalIssues) && item.topKeyLocalIssues.length > 0
       ? item.topKeyLocalIssues.join('; ')
-      : (typeof item.topKeyLocalIssues === 'string' ? item.topKeyLocalIssues : '');
+      : (typeof item.topKeyLocalIssues === 'string' && item.topKeyLocalIssues.trim() ? item.topKeyLocalIssues : 'Unavailable');
 
     const rowData = {
-      id: item.id || item.customId || '',
-      name: item.name || '',
-      state: item.state || '',
+      id: item.id ?? '',
+      name: item.name ?? '',
+      state: item.state ?? '',
       levelType,
-      constituencyMP: item.constituencyMP || (item.name ? `${item.name} Lok Sabha` : ''),
-      constituencyMLA: item.constituencyMLA || (item.name ? `${item.name} Assembly` : ''),
-      population: item.population || item.totalPopulation || 0,
-      voterCount: item.voterCount || item.electoralVoters || 0,
-      totalBooths: item.totalBooths || 0,
-      pastWinnerName: item.pastWinnerName || 'N/A',
-      pastWinnerParty: item.pastWinnerParty || 'IND',
-      victoryMarginVotes: item.victoryMarginVotes !== undefined ? item.victoryMarginVotes : 0,
-      victoryMarginPct: item.victoryMarginPct !== undefined ? item.victoryMarginPct : 0,
-      literacyRate: item.literacyRate !== undefined ? item.literacyRate : 0,
-      genderRatio: item.genderRatio !== undefined ? item.genderRatio : 0,
-      urbanPct: item.urbanPct !== undefined ? item.urbanPct : (item.urbanRuralMix?.urbanPct || 50),
-      ruralPct: item.ruralPct !== undefined ? item.ruralPct : (item.urbanRuralMix?.ruralPct || 50),
-      youthPct: item.youthPct !== undefined ? item.youthPct : (item.youthDensityPct || 0),
-      agriculturePct: item.agriculturePct !== undefined ? item.agriculturePct : 0,
-      workingClassPct: item.workingClassPct !== undefined ? item.workingClassPct : 0,
+      constituencyMP: item.constituencyMP ?? 'Unavailable',
+      constituencyMLA: item.constituencyMLA ?? 'Unavailable',
+      population: item.population ?? item.totalPopulation ?? 'Unavailable',
+      voterCount: item.voterCount ?? item.electoralVoters ?? 'Unavailable',
+      totalBooths: item.totalBooths ?? 'Unavailable',
+      pastWinnerName: item.pastWinnerName ?? 'Unavailable',
+      pastWinnerParty: item.pastWinnerParty ?? 'Unavailable',
+      victoryMarginVotes: item.victoryMarginVotes ?? 'Unavailable',
+      victoryMarginPct: item.victoryMarginPct ?? 'Unavailable',
+      literacyRate: item.literacyRate ?? 'Unavailable',
+      genderRatio: item.genderRatio ?? 'Unavailable',
+      urbanPct: item.urbanPct ?? item.urbanRuralMix?.urbanPct ?? 'Unavailable',
+      ruralPct: item.ruralPct ?? item.urbanRuralMix?.ruralPct ?? 'Unavailable',
+      youthPct: item.youthPct ?? item.youthDensityPct ?? 'Unavailable',
+      agriculturePct: item.agriculturePct ?? 'Unavailable',
+      workingClassPct: item.workingClassPct ?? 'Unavailable',
       topKeyLocalIssues: issues,
+      dataSource: item.dataSource || 'PostgreSQL Constituency Registry',
       filterScope: filterScopeStr,
       exportedAt: nowIso
     };
@@ -298,8 +307,7 @@ export function convertConstituencyJsonToCsv(constituenciesList = [], filterMeta
 }
 
 /**
- * Converts currently filtered constituency JSON records to CSV and triggers instant browser download
- * with UTF-8 BOM for offline analysis in Excel/spreadsheets.
+ * Converts currently filtered constituency JSON records to CSV and triggers instant browser download.
  */
 export function exportConstituenciesToCsv(constituenciesList = [], options = {}) {
   if (!constituenciesList || constituenciesList.length === 0) {
@@ -330,7 +338,6 @@ export function exportConstituenciesToCsv(constituenciesList = [], options = {})
 
   const csvString = convertConstituencyJsonToCsv(constituenciesList, { scope: filterScope, state });
 
-  // Add UTF-8 BOM (\uFEFF) for Excel compatibility with regional scripts
   const blob = new Blob(['\uFEFF' + csvString], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -352,28 +359,32 @@ export function exportConstituenciesToCsv(constituenciesList = [], options = {})
  * Exports an array of constituency records to an XLSX spreadsheet download in the browser.
  */
 export function exportConstituenciesToXlsx(constituenciesList, filename = 'Constituencies_Intelligence_Export.xlsx') {
+  if (!Array.isArray(constituenciesList) || constituenciesList.length === 0) {
+    throw new Error('No constituency records available in the current filtered view to export.');
+  }
   const exportData = constituenciesList.map(c => ({
     'ID': c.id,
     'Constituency Name': c.name,
     'State / UT': c.state,
-    'Type': c.type || 'Assembly',
-    'Constituency MP': c.constituencyMP || `${c.name} (Lok Sabha)`,
-    'Constituency MLA': c.constituencyMLA || `${c.name} (Assembly)`,
-    'Total Population': c.population || c.totalPopulation,
-    'Electoral Voters': c.electoralVoters || c.voterCount,
-    'Total Booths': c.totalBooths,
-    'Literacy Rate (%)': c.literacyRate,
-    'Gender Ratio': c.genderRatio,
-    'Urban (%)': c.urbanPct,
-    'Rural (%)': c.ruralPct,
-    'Youth (%)': c.youthPct || c.youthDensityPct,
-    'Agriculture (%)': c.agriculturePct,
-    'Working Class (%)': c.workingClassPct,
-    'Past Winner Candidate': c.pastWinnerName,
-    'Winner Party': c.pastWinnerParty,
-    'Victory Margin (Votes)': c.victoryMarginVotes,
-    'Victory Margin (%)': c.victoryMarginPct,
-    'Top Key Local Issues': Array.isArray(c.topKeyLocalIssues) ? c.topKeyLocalIssues.join(', ') : c.topKeyLocalIssues
+    'Election Type': c.electionType || c.type || 'Unavailable',
+    'Constituency MP': c.constituencyMP ?? 'Unavailable',
+    'Constituency MLA': c.constituencyMLA ?? 'Unavailable',
+    'Total Population': c.population ?? c.totalPopulation ?? 'Unavailable',
+    'Electoral Voters': c.electoralVoters ?? c.voterCount ?? 'Unavailable',
+    'Total Booths': c.totalBooths ?? 'Unavailable',
+    'Literacy Rate (%)': c.literacyRate ?? 'Unavailable',
+    'Gender Ratio': c.genderRatio ?? 'Unavailable',
+    'Urban (%)': c.urbanPct ?? c.urbanRuralMix?.urbanPct ?? 'Unavailable',
+    'Rural (%)': c.ruralPct ?? c.urbanRuralMix?.ruralPct ?? 'Unavailable',
+    'Youth (%)': c.youthPct ?? c.youthDensityPct ?? 'Unavailable',
+    'Agriculture (%)': c.agriculturePct ?? 'Unavailable',
+    'Working Class (%)': c.workingClassPct ?? 'Unavailable',
+    'Past Winner Candidate': c.pastWinnerName ?? 'Unavailable',
+    'Winner Party': c.pastWinnerParty ?? 'Unavailable',
+    'Victory Margin (Votes)': c.victoryMarginVotes ?? 'Unavailable',
+    'Victory Margin (%)': c.victoryMarginPct ?? 'Unavailable',
+    'Top Key Local Issues': Array.isArray(c.topKeyLocalIssues) && c.topKeyLocalIssues.length > 0 ? c.topKeyLocalIssues.join('; ') : 'Unavailable',
+    'Data Source': c.dataSource || 'PostgreSQL Constituency Registry'
   }));
 
   const worksheet = XLSX.utils.json_to_sheet(exportData);
@@ -383,78 +394,83 @@ export function exportConstituenciesToXlsx(constituenciesList, filename = 'Const
 }
 
 /**
- * Downloads a default sample template (CSV or XLSX) for Constituency Bulk Ingestion.
+ * Downloads a clean blank schema template (CSV or XLSX) with zero fabricated sample data.
  */
 export function downloadConstituencyTemplate(format = 'csv') {
-  const sampleRows = [
-    {
-      'Constituency Name': 'Varanasi North',
-      'State / UT': 'Uttar Pradesh',
-      'Type': 'Assembly',
-      'Constituency MP': 'Varanasi Lok Sabha (Narendra Modi)',
-      'Constituency MLA': 'Varanasi North Assembly (Ravindra Jaiswal)',
-      'Total Population': 485000,
-      'Electoral Voters': 392000,
-      'Total Booths': 342,
-      'Literacy Rate (%)': 82.4,
-      'Gender Ratio': 924,
-      'Urban (%)': 78,
-      'Rural (%)': 22,
-      'Youth (%)': 38,
-      'Agriculture (%)': 15,
-      'Working Class (%)': 48,
-      'Past Winner Candidate': 'Ravindra Jaiswal',
-      'Winner Party': 'BJP',
-      'Victory Margin (Votes)': 24890,
-      'Victory Margin (%)': 11.2,
-      'Top Key Local Issues': 'Ganga Ghat Cleanliness, Handloom Traders Welfare, Youth Employment'
-    },
-    {
-      'Constituency Name': 'Kalyan West',
-      'State / UT': 'Maharashtra',
-      'Type': 'Assembly',
-      'Constituency MP': 'Kalyan Lok Sabha (Shrikant Shinde)',
-      'Constituency MLA': 'Kalyan West Assembly (Vishwanath Bhoir)',
-      'Total Population': 610000,
-      'Electoral Voters': 480000,
-      'Total Booths': 410,
-      'Literacy Rate (%)': 88.1,
-      'Gender Ratio': 935,
-      'Urban (%)': 90,
-      'Rural (%)': 10,
-      'Youth (%)': 42,
-      'Agriculture (%)': 5,
-      'Working Class (%)': 55,
-      'Past Winner Candidate': 'Vishwanath Bhoir',
-      'Winner Party': 'SHS',
-      'Victory Margin (Votes)': 18200,
-      'Victory Margin (%)': 8.5,
-      'Top Key Local Issues': 'Traffic Congestion, Suburban Train Frequency, Water Supply'
-    }
+  const headers = [
+    'Constituency Name',
+    'State / UT',
+    'Type',
+    'Constituency MP',
+    'Constituency MLA',
+    'Total Population',
+    'Electoral Voters',
+    'Total Booths',
+    'Literacy Rate (%)',
+    'Gender Ratio',
+    'Urban (%)',
+    'Rural (%)',
+    'Youth (%)',
+    'Agriculture (%)',
+    'Working Class (%)',
+    'Past Winner Candidate',
+    'Winner Party',
+    'Victory Margin (Votes)',
+    'Victory Margin (%)',
+    'Top Key Local Issues',
+    'Data Source'
   ];
 
   if (format === 'xlsx') {
-    const worksheet = XLSX.utils.json_to_sheet(sampleRows);
+    const blankRow = {};
+    headers.forEach(h => { blankRow[h] = ''; });
+    const worksheet = XLSX.utils.json_to_sheet([blankRow], { header: headers });
     const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, 'Template');
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Constituency_Template');
     XLSX.writeFile(workbook, 'Constituency_Intelligence_Template.xlsx');
   } else {
-    const headers = Object.keys(sampleRows[0]);
-    const csvLines = [headers.join(',')];
-    sampleRows.forEach(row => {
-      const line = headers.map(h => {
-        const val = row[h] !== undefined ? String(row[h]) : '';
-        return val.includes(',') || val.includes('"') ? `"${val.replace(/"/g, '""')}"` : val;
-      }).join(',');
-      csvLines.push(line);
-    });
-    const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const csvHeader = headers.map(h => `"${h}"`).join(',') + '\r\n';
+    const blob = new Blob(['\uFEFF' + csvHeader], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
+    link.href = url;
     link.setAttribute('download', 'Constituency_Intelligence_Template.csv');
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   }
 }
+
+/**
+ * Downloads rejected/failed rows from a bulk import batch as CSV for operator remediation.
+ */
+export function downloadFailedRowsCsv(failedRows = [], filename = 'Constituency_Import_Failed_Rows.csv') {
+  if (!Array.isArray(failedRows) || failedRows.length === 0) return;
+  const headers = ['ROW_NUMBER', 'FAILURE_REASON', 'CONSTITUENCY_NAME', 'STATE_UT', 'POPULATION', 'ELECTORAL_VOTERS', 'RAW_JSON'];
+  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [headers.map(esc).join(',')];
+  failedRows.forEach(fr => {
+    const raw = fr.raw || {};
+    lines.push([
+      fr.rowNumber ?? '',
+      fr.reason ?? '',
+      raw.name ?? '',
+      raw.state ?? '',
+      raw.population ?? raw.totalPopulation ?? '',
+      raw.voterCount ?? raw.electoralVoters ?? '',
+      JSON.stringify(raw)
+    ].map(esc).join(','));
+  });
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 

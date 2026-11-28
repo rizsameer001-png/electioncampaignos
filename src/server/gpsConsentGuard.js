@@ -60,15 +60,30 @@ export function evaluateConsentAndTrackingState(row, caps) {
 export async function resolveVolunteerGpsIdentity(pool, targetVolId, extras = []) {
   const cleanTarget = targetVolId !== undefined && targetVolId !== null ? String(targetVolId).trim() : '';
   const keySet = new Set();
-  if (cleanTarget) keySet.add(cleanTarget);
-  for (const extra of extras) {
-    if (extra !== undefined && extra !== null && String(extra).trim() !== '') {
-      keySet.add(String(extra).trim());
+  const emailSet = new Set();
+
+  const addKey = (val) => {
+    if (val !== undefined && val !== null) {
+      const s = String(val).trim();
+      if (s) {
+        if (s.includes('@')) {
+          emailSet.add(s.toLowerCase());
+        } else {
+          keySet.add(s);
+        }
+      }
     }
+  };
+
+  addKey(cleanTarget);
+  for (const extra of extras) {
+    addKey(extra);
   }
 
   const seedKeys = Array.from(keySet);
-  if (!pool || seedKeys.length === 0) {
+  const seedEmails = Array.from(emailSet);
+
+  if (!pool || (seedKeys.length === 0 && seedEmails.length === 0)) {
     return {
       exists: false,
       primaryId: cleanTarget || null,
@@ -84,48 +99,121 @@ export async function resolveVolunteerGpsIdentity(pool, targetVolId, extras = []
     };
   }
 
-  const volRes = await pool.query(
-    `SELECT id, user_id, candidate_id, campaign_id, name, phone, ward, assigned_booth_id, assigned_booth, is_deleted
-     FROM volunteers
-     WHERE CAST(id AS TEXT) = ANY($1::text[])
-        OR user_id = ANY($1::text[])
-     LIMIT 5;`,
-    [seedKeys]
-  );
-
-  const volRow = (volRes.rows || []).find((r) => r.is_deleted !== true) || volRes.rows?.[0] || null;
-  if (volRow) {
-    if (volRow.id !== undefined && volRow.id !== null) keySet.add(String(volRow.id));
-    if (volRow.user_id) keySet.add(String(volRow.user_id));
+  // 1. Inspect users table for user_code, id, email, name, phone, assigned_candidate_id
+  let userRow = null;
+  try {
+    const userRes = await pool.query(
+      `SELECT id, user_code, email, name, phone, assigned_candidate_id
+       FROM users
+       WHERE CAST(id AS TEXT) = ANY($1::text[])
+          OR user_code = ANY($1::text[])
+          OR (email IS NOT NULL AND LOWER(email) = ANY($2::text[]))
+       LIMIT 5;`,
+      [seedKeys.length > 0 ? seedKeys : ['__none__'], seedEmails.length > 0 ? seedEmails : ['__none__']]
+    );
+    userRow = userRes.rows?.[0] || null;
+    if (userRow) {
+      if (userRow.id !== undefined && userRow.id !== null) keySet.add(String(userRow.id));
+      if (userRow.user_code) keySet.add(String(userRow.user_code));
+      if (userRow.email) emailSet.add(String(userRow.email).toLowerCase().trim());
+    }
+  } catch (err) {
+    console.warn('[resolveVolunteerGpsIdentity] user lookup notice:', err.message);
   }
 
-  const expandedKeys = Array.from(keySet);
-  const userRes = await pool.query(
-    `SELECT id, user_code, name, phone, assigned_candidate_id
-     FROM users
-     WHERE CAST(id AS TEXT) = ANY($1::text[])
-        OR user_code = ANY($1::text[])
-     LIMIT 5;`,
-    [expandedKeys]
-  );
-
-  const userRow = userRes.rows?.[0] || null;
-  if (userRow) {
-    if (userRow.id !== undefined && userRow.id !== null) keySet.add(String(userRow.id));
-    if (userRow.user_code) keySet.add(String(userRow.user_code));
+  // 2. Inspect scoped_team_members for member_id, id, email, candidate_id, booth, ward
+  let stmRow = null;
+  try {
+    const expandedKeys = Array.from(keySet);
+    const expandedEmails = Array.from(emailSet);
+    const stmRes = await pool.query(
+      `SELECT id, member_id, candidate_id, name, email, phone, designation, assigned_scope, ward, assigned_booth
+       FROM scoped_team_members
+       WHERE CAST(id AS TEXT) = ANY($1::text[])
+          OR member_id = ANY($1::text[])
+          OR (email IS NOT NULL AND LOWER(email) = ANY($2::text[]))
+       LIMIT 5;`,
+      [expandedKeys.length > 0 ? expandedKeys : ['__none__'], expandedEmails.length > 0 ? expandedEmails : ['__none__']]
+    );
+    stmRow = stmRes.rows?.[0] || null;
+    if (stmRow) {
+      if (stmRow.id) {
+        const sid = String(stmRow.id);
+        keySet.add(sid);
+        if (sid.startsWith('tm-')) {
+          keySet.add('vol-' + sid);
+        }
+      }
+      if (stmRow.member_id) {
+        keySet.add(String(stmRow.member_id));
+      }
+      if (stmRow.email) {
+        emailSet.add(String(stmRow.email).toLowerCase().trim());
+      }
+    }
+  } catch (err) {
+    console.warn('[resolveVolunteerGpsIdentity] scoped_team_members lookup notice:', err.message);
   }
+
+  // Derive any tm- <-> vol- variations
+  for (const k of Array.from(keySet)) {
+    if (k.startsWith('vol-tm-')) {
+      keySet.add(k.replace(/^vol-/, ''));
+    } else if (k.startsWith('tm-')) {
+      keySet.add('vol-' + k);
+    }
+  }
+
+  // 3. Inspect volunteers table
+  let volRow = null;
+  try {
+    const expandedKeys = Array.from(keySet);
+    const expandedEmails = Array.from(emailSet);
+    const volRes = await pool.query(
+      `SELECT id, user_id, candidate_id, campaign_id, name, email, phone, ward, assigned_booth_id, assigned_booth, is_deleted
+       FROM volunteers
+       WHERE CAST(id AS TEXT) = ANY($1::text[])
+          OR user_id = ANY($1::text[])
+          OR (email IS NOT NULL AND LOWER(email) = ANY($2::text[]))
+       LIMIT 5;`,
+      [expandedKeys.length > 0 ? expandedKeys : ['__none__'], expandedEmails.length > 0 ? expandedEmails : ['__none__']]
+    );
+    volRow = (volRes.rows || []).find((r) => r.is_deleted !== true) || volRes.rows?.[0] || null;
+    if (volRow) {
+      if (volRow.id !== undefined && volRow.id !== null) {
+        const vid = String(volRow.id);
+        keySet.add(vid);
+        if (vid.startsWith('vol-tm-')) {
+          keySet.add(vid.replace(/^vol-/, ''));
+        }
+      }
+      if (volRow.user_id) keySet.add(String(volRow.user_id));
+      if (volRow.email) emailSet.add(String(volRow.email).toLowerCase().trim());
+    }
+  } catch (err) {
+    console.warn('[resolveVolunteerGpsIdentity] volunteers lookup notice:', err.message);
+  }
+
+  // Determine canonical primary ID:
+  // Prefer authoritative volunteers.id (e.g. vol-tm-imp-...), then stm prefixed vol-tm-, then cleanTarget/user_code/id
+  const canonicalPrimaryId =
+    (volRow?.id ? String(volRow.id) : null) ||
+    (stmRow?.id ? (String(stmRow.id).startsWith('vol-') ? String(stmRow.id) : 'vol-' + String(stmRow.id)) : null) ||
+    cleanTarget ||
+    (userRow?.user_code ? String(userRow.user_code) : null) ||
+    (userRow?.id ? String(userRow.id) : null);
 
   return {
-    exists: Boolean(volRow || userRow),
-    primaryId: (volRow?.id ? String(volRow.id) : null) || cleanTarget || (userRow?.user_code ? String(userRow.user_code) : null) || (userRow?.id ? String(userRow.id) : null),
+    exists: Boolean(volRow || stmRow || userRow),
+    primaryId: canonicalPrimaryId,
     allKeys: Array.from(keySet),
-    candidateId: volRow?.candidate_id || userRow?.assigned_candidate_id || null,
+    candidateId: volRow?.candidate_id || stmRow?.candidate_id || userRow?.assigned_candidate_id || null,
     campaignId: volRow?.campaign_id || null,
-    name: volRow?.name || userRow?.name || null,
-    phone: volRow?.phone || userRow?.phone || null,
-    wardName: volRow?.ward || null,
+    name: volRow?.name || stmRow?.name || userRow?.name || null,
+    phone: volRow?.phone || stmRow?.phone || userRow?.phone || null,
+    wardName: volRow?.ward || stmRow?.ward || null,
     assignedBoothId: volRow?.assigned_booth_id || null,
-    assignedBooth: volRow?.assigned_booth || null,
+    assignedBooth: volRow?.assigned_booth || stmRow?.assigned_booth || null,
     isDeleted: Boolean(volRow && volRow.is_deleted === true)
   };
 }

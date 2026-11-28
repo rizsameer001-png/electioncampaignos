@@ -215,70 +215,69 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
       }
     }
 
-    // River Ganga Landmark Curve for Geographic Realism
-    const gangaPathData = d3.line().curve(d3.curveCatmullRom)([
-      [360, 480], [390, 410], [340, 310], [360, 230], [390, 180], [440, 120], [480, 50]
-    ]);
-    g.append('path')
-      .attr('d', gangaPathData)
-      .attr('fill', 'none')
-      .attr('stroke', '#38bdf8')
-      .attr('stroke-width', 9)
-      .attr('stroke-linecap', 'round')
-      .attr('opacity', 0.45);
-    g.append('text')
-      .attr('x', 410).attr('y', 160)
-      .attr('fill', '#0284c7')
-      .attr('font-size', '9px')
-      .attr('font-weight', '700')
-      .attr('letter-spacing', '2px')
-      .attr('opacity', 0.7)
-      .text('HOLY GANGA RIVER');
+    const districtsWithPolygons = filteredDistricts.filter(d => Array.isArray(d.geoPolygon) && d.geoPolygon.length > 0 && Array.isArray(d.centroid));
+
+    if (districtsWithPolygons.length === 0) {
+      const noticeGroup = g.append('g').attr('transform', `translate(${width / 2}, ${height / 2})`);
+      noticeGroup.append('rect')
+        .attr('x', -210).attr('y', -48).attr('width', 420).attr('height', 96).attr('rx', 12)
+        .attr('fill', '#f8fafc').attr('stroke', '#cbd5e1').attr('stroke-width', 1.5);
+      noticeGroup.append('text')
+        .attr('text-anchor', 'middle').attr('y', -10)
+        .attr('fill', '#0f172a').attr('font-size', '13px').attr('font-weight', '700')
+        .text('GIS Boundary Data Unavailable');
+      noticeGroup.append('text')
+        .attr('text-anchor', 'middle').attr('y', 14)
+        .attr('fill', '#64748b').attr('font-size', '11px')
+        .text('GIS boundary data is not available for this geographic scope.');
+      noticeGroup.append('text')
+        .attr('text-anchor', 'middle').attr('y', 32)
+        .attr('fill', '#64748b').attr('font-size', '10px')
+        .text('Use Matrix or Ranking view to inspect PostgreSQL district metrics.');
+      return;
+    }
 
     // Heatmap Value Calculation helper per district
     const getDistrictHeatValue = (dist) => {
       if (activeMetric === 'density') {
-        return (dist.voterDensityPerSqKm / 13000) * 100;
+        return dist.voterDensityPerSqKm ? (dist.voterDensityPerSqKm / 13000) * 100 : 0;
       }
       if (activeMetric === 'activity') {
-        return dist.campaignActivity.activityScore;
+        return dist.campaignActivity?.activityScore || 0;
       }
       if (activeMetric === 'coverage') {
-        return dist.campaignActivity.boothCoveragePct;
+        return dist.campaignActivity?.boothCoveragePct || 0;
       }
       if (activeMetric === 'swing') {
-        return dist.turnoutLikelihood;
+        return dist.turnoutLikelihood || 0;
       }
-      // 'combined': average of normalized density and activity score
-      const normDensity = (dist.voterDensityPerSqKm / 13000) * 100;
-      return (normDensity * 0.45) + (dist.campaignActivity.activityScore * 0.55);
+      const normDensity = dist.voterDensityPerSqKm ? (dist.voterDensityPerSqKm / 13000) * 100 : 0;
+      return (normDensity * 0.45) + ((dist.campaignActivity?.activityScore || 0) * 0.55);
     };
 
     // Draw District Polygons with D3
     const districtsGroup = g.append('g').attr('class', 'districts-layer');
 
-    filteredDistricts.forEach((dist) => {
+    districtsWithPolygons.forEach((dist) => {
       const isSelected = selectedDistrict?.id === dist.id;
       const heatScore = getDistrictHeatValue(dist);
       let fillColor = getColorScale(heatScore, 20, 98);
 
-      // Gap Analysis Mode: Highlights under-canvassed high density zones in Red
       if (viewMode === 'gap') {
-        const densityNorm = (dist.voterDensityPerSqKm / 13000) * 100;
-        const actScore = dist.campaignActivity.activityScore;
-        const gap = densityNorm - actScore; // positive = high density but low activity
+        const densityNorm = dist.voterDensityPerSqKm ? (dist.voterDensityPerSqKm / 13000) * 100 : 0;
+        const actScore = dist.campaignActivity?.activityScore || 0;
+        const gap = densityNorm - actScore;
         if (gap > 15) {
-          fillColor = '#ef4444'; // Red Alert: Opportunity / Blindspot Zone
+          fillColor = '#ef4444';
         } else if (gap < -10) {
-          fillColor = '#10b981'; // Green: High Coverage Area
+          fillColor = '#10b981';
         } else {
-          fillColor = '#f59e0b'; // Amber: Balanced
+          fillColor = '#f59e0b';
         }
       }
 
       const polygonPath = d3.line()(dist.geoPolygon) + 'Z';
 
-      // District Area Shape
       const pathEl = districtsGroup.append('path')
         .attr('d', polygonPath)
         .attr('fill', fillColor)
@@ -289,7 +288,6 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
         .style('transition', 'all 0.2s ease')
         .attr('filter', isSelected ? 'url(#district-glow)' : null);
 
-      // Mouse events
       pathEl
         .on('mouseenter', function(event) {
           d3.select(this)
@@ -313,12 +311,11 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
                 <div class="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] pt-1">
                   <div>Voter Density: <strong class="text-emerald-400">${formatTooltipVal(dist.voterDensityPerSqKm, '/km²')}</strong></div>
                   <div>Electors: <strong>${formatTooltipVal(dist.registeredElectors)}</strong></div>
-                  <div>Activity Index: <strong class="text-blue-400">${formatTooltipVal(dist.campaignActivity.activityScore, '/100')}</strong></div>
-                  <div>Booth Coverage: <strong>${formatTooltipVal(dist.campaignActivity.boothCoveragePct, '%')}</strong></div>
-                  <div>Doors Knocked: <strong>${formatTooltipVal(dist.campaignActivity.doorstepCanvasses)}</strong></div>
-                  <div>Volunteers: <strong class="text-purple-300">${formatTooltipVal(dist.campaignActivity.activeVolunteers, ' on ground')}</strong></div>
+                  <div>Activity Index: <strong class="text-blue-400">${formatTooltipVal(dist.campaignActivity?.activityScore, '/100')}</strong></div>
+                  <div>Booth Coverage: <strong>${formatTooltipVal(dist.campaignActivity?.boothCoveragePct, '%')}</strong></div>
+                  <div>Doors Knocked: <strong>${formatTooltipVal(dist.campaignActivity?.doorstepCanvasses)}</strong></div>
+                  <div>Volunteers: <strong class="text-purple-300">${formatTooltipVal(dist.campaignActivity?.activeVolunteers, ' on ground')}</strong></div>
                 </div>
-                <div class="text-[10px] text-slate-400 italic pt-1">Click district polygon to inspect detailed telemetry</div>
               </div>
             `;
           }
@@ -341,28 +338,12 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
           setSelectedDistrict(dist);
         });
 
-      // Sub-zone density clusters (small pulsating circles inside district)
-      dist.subZones?.forEach((sz, idx) => {
-        const offset = (idx - 1.5) * 16;
-        g.append('circle')
-          .attr('cx', dist.centroid[0] + offset)
-          .attr('cy', dist.centroid[1] + (offset * 0.6))
-          .attr('r', Math.max(3, (sz.density / 15000) * 8))
-          .attr('fill', '#ffffff')
-          .attr('fill-opacity', 0.6)
-          .attr('stroke', '#0f172a')
-          .attr('stroke-width', 0.5)
-          .attr('pointer-events', 'none');
-      });
-
-      // District Label & Score Pill at Centroid
       const labelGroup = g.append('g')
         .attr('transform', `translate(${dist.centroid[0]}, ${dist.centroid[1]})`)
         .attr('class', 'district-label-node')
         .attr('cursor', 'pointer')
         .on('click', () => setSelectedDistrict(dist));
 
-      // Label background pill
       labelGroup.append('rect')
         .attr('x', -48)
         .attr('y', -12)
@@ -388,25 +369,13 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
         .attr('fill', isSelected ? '#38bdf8' : '#059669')
         .attr('font-size', '8px')
         .attr('font-weight', '600')
-        .text(`${Math.round(heatScore)} Heat • ${dist.voterDensityPerSqKm}/km²`);
+        .text(dist.voterDensityPerSqKm ? `${dist.voterDensityPerSqKm}/km²` : 'No density');
     });
 
-    // Real-time simulated telemetry pings animation
     const pingsGroup = g.append('g').attr('class', 'live-telemetry-pings');
-    livePings.slice(0, 8).forEach(ping => {
+    livePings.filter(p => Number.isFinite(p?.x) && Number.isFinite(p?.y)).slice(0, 8).forEach(ping => {
       const pingNode = pingsGroup.append('g')
         .attr('transform', `translate(${ping.x}, ${ping.y})`);
-
-      pingNode.append('circle')
-        .attr('r', 12)
-        .attr('fill', 'url(#live-ping-glow)')
-        .attr('opacity', 0.8)
-        .transition()
-        .duration(2000)
-        .attr('r', 24)
-        .attr('opacity', 0)
-        .remove();
-
       pingNode.append('circle')
         .attr('r', 3.5)
         .attr('fill', '#2563eb')

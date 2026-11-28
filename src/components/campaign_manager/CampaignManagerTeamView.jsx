@@ -304,18 +304,18 @@ export const CampaignManagerTeamView = ({
 
       {/* Team Roster Table */}
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-xs border-collapse">
+        <table className="min-w-[1050px] w-full text-left text-xs border-collapse">
           <thead>
             <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-black text-slate-500 uppercase tracking-wider">
               <th className="py-3 px-4">Member Name & Contact</th>
-              <th className="py-3 px-4">Role</th>
-              <th className="py-3 px-4">Designation</th>
-              <th className="py-3 px-4">Reporting Line</th>
-              <th className="py-3 px-4 text-center">Tasks</th>
-              <th className="py-3 px-4 text-center">Completed</th>
-              <th className="py-3 px-4 text-center">Completion Rate</th>
-              <th className="py-3 px-4 text-center">Status</th>
-              <th className="py-3 px-4 text-right">Actions</th>
+              <th className="py-3 px-4 whitespace-nowrap">Role</th>
+              <th className="py-3 px-4 whitespace-nowrap">Designation</th>
+              <th className="py-3 px-4 whitespace-nowrap">Reporting Line</th>
+              <th className="py-3 px-4 text-center whitespace-nowrap">Tasks</th>
+              <th className="py-3 px-4 text-center whitespace-nowrap">Completed</th>
+              <th className="py-3 px-4 text-center whitespace-nowrap">Completion Rate</th>
+              <th className="py-3 px-4 text-center whitespace-nowrap">Status</th>
+              <th className="py-3 px-4 text-right whitespace-nowrap">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -355,7 +355,7 @@ export const CampaignManagerTeamView = ({
                     className="hover:bg-blue-50/40 transition-colors cursor-pointer group"
                   >
                     {/* Name & Avatar */}
-                    <td className="py-3.5 px-4">
+                    <td className="py-3.5 px-4 whitespace-nowrap">
                       <div className="flex items-center space-x-3">
                         <img
                           src={member.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(member.name || member.id || 'M')}`}
@@ -375,38 +375,38 @@ export const CampaignManagerTeamView = ({
                     </td>
 
                     {/* Role */}
-                    <td className="py-3.5 px-4">
-                      <span className="font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
+                    <td className="py-3.5 px-4 whitespace-nowrap">
+                      <span className="font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded inline-block">
                         {member.role}
                       </span>
                     </td>
 
                     {/* Designation */}
-                    <td className="py-3.5 px-4">
-                      <span className="font-extrabold text-blue-800 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-100">
+                    <td className="py-3.5 px-4 whitespace-nowrap">
+                      <span className="font-extrabold text-blue-800 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-100 inline-block">
                         {member.designation}
                       </span>
                     </td>
 
                     {/* Reporting To */}
-                    <td className="py-3.5 px-4 text-slate-600 font-medium">
+                    <td className="py-3.5 px-4 text-slate-600 font-medium whitespace-nowrap">
                       <div className="truncate max-w-[180px]" title={member.reportingTo}>
                         {member.reportingTo}
                       </div>
                     </td>
 
                     {/* Tasks */}
-                    <td className="py-3.5 px-4 text-center font-bold text-slate-800">
+                    <td className="py-3.5 px-4 text-center font-bold text-slate-800 whitespace-nowrap">
                       {assigned}
                     </td>
 
                     {/* Completed */}
-                    <td className="py-3.5 px-4 text-center font-black text-emerald-700">
+                    <td className="py-3.5 px-4 text-center font-black text-emerald-700 whitespace-nowrap">
                       {completed}
                     </td>
 
                     {/* Completion Rate Bar */}
-                    <td className="py-3.5 px-4 text-center">
+                    <td className="py-3.5 px-4 text-center whitespace-nowrap">
                       <div className="inline-flex flex-col items-center space-y-1">
                         <span className="font-black text-xs text-slate-900">{rate}%</span>
                         <div className="w-16 bg-slate-100 rounded-full h-1.5 overflow-hidden">
@@ -421,12 +421,12 @@ export const CampaignManagerTeamView = ({
                     </td>
 
                     {/* Status */}
-                    <td className="py-3.5 px-4 text-center">
+                    <td className="py-3.5 px-4 text-center whitespace-nowrap">
                       {getStatusBadge(member.status)}
                     </td>
 
                     {/* Actions */}
-                    <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                    <td className="py-3.5 px-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                       <button
                         onClick={() => setSelectedMember(member)}
                         className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-lg transition-colors cursor-pointer"

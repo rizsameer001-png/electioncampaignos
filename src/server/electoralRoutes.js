@@ -7673,6 +7673,9 @@ export function registerElectoralRoutes(app, pool) {
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
           completed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
+        ALTER TABLE import_batches ADD COLUMN IF NOT EXISTS entity VARCHAR(100);
+        ALTER TABLE import_batches ADD COLUMN IF NOT EXISTS table_name VARCHAR(100);
+        ALTER TABLE import_batches ADD COLUMN IF NOT EXISTS transaction_id VARCHAR(100);
         INSERT INTO import_batches (batch_number, data_type, file_name, total_records, valid_records, invalid_records, duplicate_records, status, error_log, reconciliation_summary, created_at, completed_at)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
         ON CONFLICT (batch_number) DO NOTHING;
@@ -7985,13 +7988,9 @@ export function registerElectoralRoutes(app, pool) {
               sourceReason: 'No matching records found in electoral_booths for log booth number 104'
             }
           },
-          geoPolygon: [
-            [100 + (idx * 30) % 250, 100 + (idx * 25) % 200],
-            [180 + (idx * 30) % 250, 100 + (idx * 25) % 200],
-            [200 + (idx * 30) % 250, 180 + (idx * 25) % 200],
-            [120 + (idx * 30) % 250, 200 + (idx * 25) % 200]
-          ],
-          centroid: [150 + (idx * 25) % 200, 150 + (idx * 20) % 200],
+          geoPolygon: null,
+          centroid: null,
+          boundaryAvailable: false,
           subZones: null
         };
       }));

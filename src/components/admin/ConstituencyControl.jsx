@@ -1,8 +1,8 @@
 import React from 'react';
-import { ConstituencyManagement } from '../ConstituencyManagement.jsx';
+import ConstituencyIntelModule from '../constituency/ConstituencyIntelModule.jsx';
 
 export function ConstituencyControl() {
-  return <ConstituencyManagement isSuperAdmin={true} />;
+  return <ConstituencyIntelModule />;
 }
 
 export default ConstituencyControl;

@@ -71,15 +71,105 @@ function getAuthHeaders() {
   return headers;
 }
 
+async function parseApiError(res, fallbackMsg) {
+  const data = await res.json().catch(() => ({}));
+  const err = new Error(data.error || data.message || fallbackMsg);
+  err.status = res.status;
+  err.code = data.code;
+  err.data = data;
+  return err;
+}
+
 export async function getConstituenciesApi(params = {}) {
-  const query = new URLSearchParams(params).toString();
-  const res = await fetch(`/api/constituencies?${query}`, {
+  const cleanParams = {};
+  Object.entries(params || {}).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== '') cleanParams[k] = v;
+  });
+  const query = new URLSearchParams(cleanParams).toString();
+  const res = await fetch(`/api/constituencies${query ? `?${query}` : ''}`, {
     headers: getAuthHeaders()
   });
   if (!res.ok) {
-    throw new Error('Failed to fetch constituency data');
+    throw await parseApiError(res, 'Failed to fetch constituency data');
   }
   return res.json();
+}
+
+export async function getConstituencyFiltersApi() {
+  const res = await fetch('/api/constituencies/filters', {
+    headers: getAuthHeaders()
+  });
+  if (!res.ok) {
+    throw await parseApiError(res, 'Failed to fetch constituency filters');
+  }
+  return res.json();
+}
+
+export async function getConstituencyGisApi(id) {
+  const res = await fetch(`/api/constituencies/${encodeURIComponent(id)}/gis`, {
+    headers: getAuthHeaders()
+  });
+  if (!res.ok) {
+    throw await parseApiError(res, 'Failed to fetch constituency GIS intelligence');
+  }
+  return res.json();
+}
+
+export async function getConstituencyImportHistoryApi() {
+  const res = await fetch('/api/constituencies/import-history', {
+    headers: getAuthHeaders()
+  });
+  if (!res.ok) {
+    throw await parseApiError(res, 'Failed to fetch import batch history');
+  }
+  return res.json();
+}
+
+export async function downloadConstituencyTemplateApi(format = 'csv') {
+  const fmt = String(format || 'csv').toLowerCase() === 'xlsx' ? 'xlsx' : 'csv';
+  const res = await fetch(`/api/constituencies/template?format=${fmt}`, {
+    headers: getAuthHeaders()
+  });
+  if (!res.ok) {
+    throw await parseApiError(res, 'Failed to download template');
+  }
+  const blob = await res.blob();
+  const filename = fmt === 'xlsx' ? 'Constituency_Intelligence_Template.xlsx' : 'Constituency_Intelligence_Template.csv';
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+  return { filename, byteSize: blob.size };
+}
+
+export async function downloadConstituencyReportApi({ q = '', state = '', electionType = '', format = 'csv' } = {}) {
+  const fmt = String(format || 'csv').toLowerCase() === 'xlsx' ? 'xlsx' : 'csv';
+  const params = new URLSearchParams({ format: fmt });
+  if (q && String(q).trim()) params.set('q', String(q).trim());
+  if (state && state !== 'All') params.set('state', state);
+  if (electionType && electionType !== 'All') params.set('electionType', electionType);
+  const res = await fetch(`/api/constituencies/export/report?${params.toString()}`, {
+    headers: getAuthHeaders()
+  });
+  if (!res.ok) {
+    throw await parseApiError(res, 'Failed to download constituency report');
+  }
+  const blob = await res.blob();
+  const dateStr = new Date().toISOString().slice(0, 10);
+  const filename = `Constituency_Intelligence_Report_${dateStr}.${fmt}`;
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+  return { filename, byteSize: blob.size };
 }
 
 export async function getConstituencyByIdApi(id) {
@@ -87,8 +177,7 @@ export async function getConstituencyByIdApi(id) {
     headers: getAuthHeaders()
   });
   if (!res.ok) {
-    const data = await res.json().catch(() => ({}));
-    throw new Error(data.error || 'Failed to fetch constituency intelligence details');
+    throw await parseApiError(res, 'Failed to fetch constituency intelligence details');
   }
   return res.json();
 }
@@ -99,11 +188,10 @@ export async function createConstituencyApi(payload) {
     headers: getAuthHeaders(),
     body: JSON.stringify(payload)
   });
-  const data = await res.json();
   if (!res.ok) {
-    throw new Error(data.error || 'Failed to create constituency');
+    throw await parseApiError(res, 'Failed to create constituency');
   }
-  return data;
+  return res.json();
 }
 
 export async function updateConstituencyApi(id, payload) {
@@ -112,11 +200,10 @@ export async function updateConstituencyApi(id, payload) {
     headers: getAuthHeaders(),
     body: JSON.stringify(payload)
   });
-  const data = await res.json();
   if (!res.ok) {
-    throw new Error(data.error || 'Failed to update constituency');
+    throw await parseApiError(res, 'Failed to update constituency');
   }
-  return data;
+  return res.json();
 }
 
 export async function deleteConstituencyApi(id) {
@@ -124,11 +211,10 @@ export async function deleteConstituencyApi(id) {
     method: 'DELETE',
     headers: getAuthHeaders()
   });
-  const data = await res.json();
   if (!res.ok) {
-    throw new Error(data.error || 'Failed to delete constituency');
+    throw await parseApiError(res, 'Failed to delete constituency');
   }
-  return data;
+  return res.json();
 }
 
 export async function bulkDeleteConstituenciesApi(ids) {
@@ -137,22 +223,28 @@ export async function bulkDeleteConstituenciesApi(ids) {
     headers: getAuthHeaders(),
     body: JSON.stringify({ ids })
   });
-  const data = await res.json();
   if (!res.ok) {
-    throw new Error(data.error || 'Failed to bulk delete constituencies');
+    throw await parseApiError(res, 'Failed to bulk delete constituencies');
   }
-  return data;
+  return res.json();
 }
 
-export async function bulkUploadConstituenciesApi(items) {
+export async function bulkUploadConstituenciesApi(items, fileName = 'bulk_upload.csv') {
   const res = await fetch('/api/constituencies/bulk', {
     method: 'POST',
     headers: getAuthHeaders(),
-    body: JSON.stringify({ items })
+    body: JSON.stringify({ items, fileName })
   });
-  const data = await res.json();
+  const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || 'Failed to bulk upload constituencies');
+    if (res.status === 400 && data && data.batchNumber) {
+      return { ...data, httpStatus: res.status };
+    }
+    const err = new Error(data.error || 'Failed to bulk upload constituencies');
+    err.status = res.status;
+    err.code = data.code;
+    err.data = data;
+    throw err;
   }
   return data;
 }
@@ -162,11 +254,10 @@ export async function clearConstituenciesCacheApi() {
     method: 'POST',
     headers: getAuthHeaders()
   });
-  const data = await res.json();
   if (!res.ok) {
-    throw new Error(data.error || 'Failed to clear cache');
+    throw await parseApiError(res, 'Failed to clear cache');
   }
-  return data;
+  return res.json();
 }
 
 export async function getAiUsageLogsApi() {

@@ -55,9 +55,9 @@ export const AuthProvider = ({ children }) => {
             name: matchingLead.name || u.name,
             role: 'candidate',
             status: 'active',
-            state: matchingLead.state || u.state || 'Uttar Pradesh',
-            constituency: matchingLead.constituency || matchingLead.assemblyConstituency || matchingLead.parliamentaryConstituency || u.constituency || 'Varanasi',
-            constituencyName: matchingLead.constituencyName || matchingLead.constituency || u.constituencyName || 'Varanasi',
+            state: matchingLead.state || u.state || '',
+            constituency: matchingLead.constituency || matchingLead.assemblyConstituency || matchingLead.parliamentaryConstituency || u.constituency || '',
+            constituencyName: matchingLead.constituencyName || matchingLead.constituency || u.constituencyName || '',
             party: matchingLead.party || u.party || 'Independent',
             electionType: matchingLead.electionType || u.electionType || 'Vidhan Sabha (Assembly)'
           };
@@ -85,10 +85,10 @@ export const AuthProvider = ({ children }) => {
           whatsapp: lead.whatsapp || lead.phone || '',
           role: 'candidate',
           status: lead.status === 'Approved' ? 'active' : lead.status === 'Rejected' ? 'rejected' : 'pending_approval',
-          state: lead.state || 'Uttar Pradesh',
+          state: lead.state || '',
           stateId: lead.stateId || '',
-          constituency: lead.constituency || lead.assemblyConstituency || lead.parliamentaryConstituency || 'Varanasi',
-          constituencyName: lead.constituency || lead.assemblyConstituency || lead.parliamentaryConstituency || 'Varanasi',
+          constituency: lead.constituency || lead.assemblyConstituency || lead.parliamentaryConstituency || '',
+          constituencyName: lead.constituency || lead.assemblyConstituency || lead.parliamentaryConstituency || '',
           electionType: lead.electionType || 'Vidhan Sabha (Assembly)',
           parliamentaryConstituencyId: lead.parliamentaryConstituencyId || '',
           parliamentaryConstituency: lead.parliamentaryConstituency || '',
@@ -535,7 +535,7 @@ export const AuthProvider = ({ children }) => {
     { id: 'user_management', label: 'User Management (All)', category: 'Core Administration', roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' } },
     { id: 'admin_management', label: 'Admin Management', category: 'Core Administration', roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' } },
     { id: 'candidate_approval', label: 'Candidate Approval & CRM', category: 'Core Administration', roles: { super_admin: 'full', admin: 'full', candidate: 'none', volunteer: 'none' } },
-    { id: 'constituency_crud', label: 'Constituency Management', category: 'Core Administration', roles: { super_admin: 'full', admin: 'full', candidate: 'none', volunteer: 'none' } },
+    { id: 'constituency_crud', label: 'Constituency Management', category: 'Core Administration', roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' } },
     { id: 'view_all_campaigns', label: 'View All Campaigns', category: 'Core Administration', roles: { super_admin: 'full', admin: 'full', candidate: 'none', volunteer: 'none' } },
     { id: 'system_settings', label: 'System Settings', category: 'Core Administration', roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' } },
     { id: 'cms_management', label: 'Public Pages CMS & Inquiries', category: 'Core Administration', roles: { super_admin: 'full', admin: 'full', candidate: 'none', volunteer: 'none' } },
@@ -628,13 +628,34 @@ export const AuthProvider = ({ children }) => {
   const PERMISSION_MATRIX = FEATURE_PERMISSIONS;
 
   const hasPermission = (featureKey) => {
-    if (role === 'super_admin') {
+    if (role === 'super_admin' || role === 'superadmin') {
       return true;
     }
 
     if (!featureKey) return true;
 
     const normalizedKey = String(featureKey).trim().toLowerCase();
+    const SUPER_ADMIN_ONLY_FEATURES = new Set([
+      'constituency_crud',
+      'electoral_data_hub',
+      'electoral-data-hub',
+      'electoral_data_admin',
+      'roll_ingestion',
+      'roll-ingestion',
+      'electoral_import',
+      'electoral-import',
+      'electoral_bulk_import',
+      'voter_bulk_import',
+      'voter-bulk-import',
+      'bulk_csv_upload',
+      'bulk-csv-upload',
+      'universal_data_importer',
+      'party_lifecycle',
+      'party-lifecycle'
+    ]);
+    if (SUPER_ADMIN_ONLY_FEATURES.has(normalizedKey)) {
+      return false;
+    }
     const underscoreKey = normalizedKey.replace(/-/g, '_');
     const hyphenKey = normalizedKey.replace(/_/g, '-');
     const strippedAllKey = underscoreKey.replace('_all', '');
@@ -1095,10 +1116,10 @@ export const AuthProvider = ({ children }) => {
         role: newRole,
         designation: isVol ? 'Booth Field Volunteer & Canvasser' : isCM ? 'Ground Operations Manager' : undefined,
         status: 'active',
-        state: isVol ? 'Delhi NCT' : 'Uttar Pradesh',
-        constituencyName: isVol ? 'Okhla Assembly Constituency' : 'Varanasi',
-        ward: isVol ? 'Ward 188 (Zakir Nagar / Jamia)' : undefined,
-        booth: isVol ? 'Booth 128 (Govt Boys Sr Sec School)' : undefined,
+        state: '',
+        constituencyName: '',
+        ward: undefined,
+        booth: undefined,
         profilePhotoUrl: isVol || isCM ? 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80' : 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&auto=format&fit=crop&q=80',
         emailVerified: true,
         phoneVerified: true,
@@ -1144,10 +1165,10 @@ export const AuthProvider = ({ children }) => {
       cleanPhone: cleanPhone,
       role: 'candidate',
       status: data.status || 'pending_approval', // Pending approval by default until SuperAdmin authorization
-      state: data.state || data.stateName || 'Uttar Pradesh',
+      state: data.state || data.stateName || '',
       stateId: data.stateId || '',
-      constituency: data.constituency || data.constituencyName || data.assemblyConstituency || data.parliamentaryConstituency || 'Varanasi',
-      constituencyName: data.constituency || data.constituencyName || data.assemblyConstituency || data.parliamentaryConstituency || 'Varanasi',
+      constituency: data.constituency || data.constituencyName || data.assemblyConstituency || data.parliamentaryConstituency || '',
+      constituencyName: data.constituency || data.constituencyName || data.assemblyConstituency || data.parliamentaryConstituency || '',
       
       // Electoral Scope & Hierarchy
       electionType: data.electionType || 'Vidhan Sabha (Assembly)',
@@ -1329,8 +1350,8 @@ export const AuthProvider = ({ children }) => {
       assignedCandidateId: currentUser?.id || 'none',
       assignedCandidateName: currentUser?.name || 'Campaign Lead',
       status: 'active',
-      state: currentUser?.state || 'Delhi',
-      constituency: currentUser?.constituencyName || currentUser?.constituency || 'Okhla',
+      state: currentUser?.state || '',
+      constituency: currentUser?.constituencyName || currentUser?.constituency || '',
       emailVerified: true,
       phoneVerified: true,
       createdAt: new Date().toISOString()
@@ -1454,9 +1475,9 @@ export const AuthProvider = ({ children }) => {
               phone: matchedLead.phone || matchedLead.whatsapp,
               role: 'candidate',
               status: 'active',
-              state: matchedLead.state || 'Uttar Pradesh',
-              constituency: matchedLead.constituency || 'Varanasi',
-              constituencyName: matchedLead.constituency || 'Varanasi',
+              state: matchedLead.state || '',
+              constituency: matchedLead.constituency || '',
+              constituencyName: matchedLead.constituency || '',
               party: matchedLead.party || 'Independent',
               password: matchedLead.password || 'Password@123'
             };

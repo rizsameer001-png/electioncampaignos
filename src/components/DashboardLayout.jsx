@@ -10,10 +10,8 @@ import { SentimentScoreWidget } from './dashboard/widgets/SentimentScoreWidget.j
 import { UpcomingTasksWidget } from './dashboard/widgets/UpcomingTasksWidget.jsx';
 import { BudgetMonitorWidget } from './dashboard/widgets/BudgetMonitorWidget.jsx';
 import { FundraisingTracker } from './fundraising/FundraisingTracker.jsx';
-import {
-  INITIAL_CAMPAIGN_METRICS,
-  INITIAL_CONSTITUENCIES
-} from '../data/mockData.js';
+import { INITIAL_CAMPAIGN_METRICS } from '../data/mockData.js';
+import { getConstituenciesApi } from '../services/api.js';
 import {
   subscribeToBatteryAlerts,
   startBatteryTelemetryMonitoring,
@@ -46,10 +44,28 @@ export function DashboardLayout({ setActiveView }) {
   const [activeTab, setActiveTab] = useState('live_center'); // 'live_center' or 'grid_overview'
   const [metrics] = useState(INITIAL_CAMPAIGN_METRICS);
 
-  // Active Constituency
-  const activeConstituency = INITIAL_CONSTITUENCIES.find(
-    (c) => c.name === (currentUser?.constituencyName || 'Varanasi')
-  ) || INITIAL_CONSTITUENCIES[0];
+  // Active Constituency loaded from PostgreSQL
+  const [activeConstituency, setActiveConstituency] = useState(null);
+
+  useEffect(() => {
+    let mounted = true;
+    getConstituenciesApi(currentUser?.constituencyName ? { q: currentUser.constituencyName } : {})
+      .then((res) => {
+        if (!mounted) return;
+        const list = Array.isArray(res?.data) ? res.data : [];
+        const target = (currentUser?.constituencyName || '').toLowerCase();
+        const match = target
+          ? list.find((c) => c.name?.toLowerCase().includes(target) || target.includes(c.name?.toLowerCase() || '')) || list[0]
+          : list[0];
+        setActiveConstituency(match || null);
+      })
+      .catch(() => {
+        if (mounted) setActiveConstituency(null);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [currentUser?.constituencyName]);
 
   // Real-Time Battery Alerts from telemetry service
   const [batteryAlerts, setBatteryAlerts] = useState([]);
@@ -168,7 +184,11 @@ export function DashboardLayout({ setActiveView }) {
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Real-time telemetry layout for <strong className="text-slate-800">{activeConstituency.name} ({activeConstituency.state})</strong> election campaign.
+            Real-time telemetry layout for{' '}
+            <strong className="text-slate-800">
+              {activeConstituency ? `${activeConstituency.name} (${activeConstituency.state})` : (currentUser?.constituencyName || 'Authorized Campaign Scope')}
+            </strong>{' '}
+            election campaign.
           </p>
         </div>
 
@@ -413,25 +433,33 @@ export function DashboardLayout({ setActiveView }) {
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-3 text-xs">
             <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2 flex items-center space-x-2">
               <MapPin className="w-4 h-4 text-blue-600" />
-              <span>{activeConstituency.name} Profile</span>
+              <span>{activeConstituency?.name || currentUser?.constituencyName || 'Constituency'} Profile</span>
             </h3>
 
             <div className="space-y-2 text-slate-700">
               <div className="flex justify-between py-1 border-b border-slate-100">
                 <span className="text-slate-500">State:</span>
-                <span className="font-bold text-slate-900">{activeConstituency.state}</span>
+                <span className="font-bold text-slate-900">{activeConstituency?.state || currentUser?.state || 'Unavailable'}</span>
               </div>
               <div className="flex justify-between py-1 border-b border-slate-100">
                 <span className="text-slate-500">Voter Count:</span>
-                <span className="font-bold text-slate-900">{activeConstituency.voterCount.toLocaleString()}</span>
+                <span className="font-bold text-slate-900">
+                  {activeConstituency?.voterCount != null ? Number(activeConstituency.voterCount).toLocaleString() : 'Unavailable'}
+                </span>
               </div>
               <div className="flex justify-between py-1 border-b border-slate-100">
                 <span className="text-slate-500">Literacy Index:</span>
-                <span className="font-bold text-slate-900">{activeConstituency.literacyRate}%</span>
+                <span className="font-bold text-slate-900">
+                  {activeConstituency?.literacyRate != null ? `${activeConstituency.literacyRate}%` : 'Unavailable'}
+                </span>
               </div>
               <div className="flex justify-between py-1 border-b border-slate-100">
                 <span className="text-slate-500">Past Winner:</span>
-                <span className="font-bold text-blue-700">{activeConstituency.pastWinner} ({activeConstituency.pastWinnerParty})</span>
+                <span className="font-bold text-blue-700">
+                  {activeConstituency?.pastWinnerName
+                    ? `${activeConstituency.pastWinnerName}${activeConstituency.pastWinnerParty ? ` (${activeConstituency.pastWinnerParty})` : ''}`
+                    : 'Unavailable'}
+                </span>
               </div>
             </div>
 

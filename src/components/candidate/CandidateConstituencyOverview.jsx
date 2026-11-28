@@ -33,6 +33,12 @@ export const CandidateConstituencyOverview = ({
   const electoral = constituency?.electoralStructure || {};
   const demographics = constituency?.demographics || {};
 
+  const totalVoters = Number(demographics.registeredVoters) || 0;
+  const maleVoters = Number(demographics.maleVoters) || 0;
+  const femaleVoters = Number(demographics.femaleVoters) || 0;
+  const otherVoters = Number(demographics.otherVoters) || 0;
+  const genderRatio = Number(demographics.genderRatio) || 0;
+
   const totalBooths = Number(electoral.totalBooths) || 0;
   const coveredBooths = Number(electoral.coveredBooths) || 0;
   const partialBooths = Number(electoral.partiallyCoveredBooths) || 0;
@@ -40,12 +46,6 @@ export const CandidateConstituencyOverview = ({
   const rawCoverage = totalBooths > 0 ? Math.round((coveredBooths / totalBooths) * 100) : 0;
   const coveragePercent = isNaN(rawCoverage) ? 0 : Math.min(100, rawCoverage);
   const avgVoters = Number(electoral.avgVotersPerBooth) || (totalBooths > 0 && totalVoters > 0 ? Math.round(totalVoters / totalBooths) : 0);
-
-  const totalVoters = Number(demographics.registeredVoters) || 0;
-  const maleVoters = Number(demographics.maleVoters) || 0;
-  const femaleVoters = Number(demographics.femaleVoters) || 0;
-  const otherVoters = Number(demographics.otherVoters) || 0;
-  const genderRatio = Number(demographics.genderRatio) || 0;
 
   const assemblySegments = constituency?.assemblySegments || [];
   const zones = electoral.zones || [];
@@ -173,7 +173,7 @@ export const CandidateConstituencyOverview = ({
             {genderRatio} <span className="text-xs font-semibold text-slate-400">F/1000M</span>
           </p>
           <p className="text-[11px] font-semibold text-slate-500 pt-1">
-            Literacy: <span className="font-bold text-slate-700">{demographics.literacyRate || 84}%</span> • Urban: {demographics.urbanPercent || 85}%
+            Literacy: <span className="font-bold text-slate-700">{demographics.literacyRate != null ? `${demographics.literacyRate}%` : 'Unavailable'}</span> • Urban: {demographics.urbanPercent != null ? `${demographics.urbanPercent}%` : 'Unavailable'}
           </p>
         </div>
       </div>
@@ -189,16 +189,15 @@ export const CandidateConstituencyOverview = ({
               Covered Assembly Constituencies ({assemblySegments.length || 5} Segments)
             </h3>
             <span className="text-[11px] text-slate-500 font-semibold">
-              District: {candidate.district || constituency.district || 'District HQ'}
+              District: {candidate.district || constituency?.district || 'District HQ'}
             </span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {assemblySegments.map((segment) => {
-              const segBooths = Number(segment.boothsCount) || 1;
+              const segBooths = Number(segment.boothsCount) || 0;
               const segCovered = Number(segment.coveredBooths) || 0;
-              const rawCoverage = Math.round((segCovered / segBooths) * 100);
-              const segCoverage = isNaN(rawCoverage) ? 80 : Math.min(100, Math.max(0, rawCoverage));
+              const segCoverage = segBooths > 0 ? Math.min(100, Math.max(0, Math.round((segCovered / segBooths) * 100))) : 0;
               const voterCountFormatted = (Number(segment.voterCount) || 0).toLocaleString('en-IN');
               return (
                 <div
@@ -258,14 +257,14 @@ export const CandidateConstituencyOverview = ({
               Zonal Sectors & Polling Station Clusters ({zones.length} Zones)
             </h3>
             <span className="text-[11px] text-slate-500 font-semibold">
-              Parent PC: {candidate.parliamentaryConstituency || constituency.pcParent || 'Parliamentary Segment'}
+              Parent PC: {candidate.parliamentaryConstituency || constituency?.pcParent || 'Parliamentary Segment'}
             </span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {zones.map((zone) => {
-              const zoneVoters = (Number(zone.voterCount) || 0).toLocaleString('en-IN');
-              const zoneCoverage = Number(zone.coveragePercent) || 85;
+              const zoneVoters = zone.voterCount != null ? Number(zone.voterCount).toLocaleString('en-IN') : 'Unavailable';
+              const zoneCoverage = zone.coveragePercent != null ? Number(zone.coveragePercent) : null;
               return (
                 <div
                   key={zone.id}
@@ -277,17 +276,17 @@ export const CandidateConstituencyOverview = ({
                         {zone.name}
                       </h4>
                       <p className="text-[11px] text-slate-500 font-medium">
-                        {zone.wardsCount || 6} Wards • {zone.boothsCount || 48} Polling Stations
+                        {zone.wardsCount ?? 1} Wards • {zone.boothsCount != null ? zone.boothsCount : 'Unavailable'} Polling Stations
                       </p>
                     </div>
                     <span className="px-2 py-0.5 rounded text-xs font-black bg-emerald-50 text-emerald-800 border border-emerald-200">
-                      {zoneCoverage}% Covered
+                      {zoneCoverage != null ? `${zoneCoverage}% Covered` : 'Not Recorded'}
                     </span>
                   </div>
 
                   <div className="flex items-center justify-between text-xs text-slate-600 pt-1 border-t border-slate-100">
                     <span>Voters: <strong className="text-slate-900">{zoneVoters}</strong></span>
-                    <span>Lead: <strong className="text-amber-800">{zone.leadManager || 'Zonal Lead'}</strong></span>
+                    <span>Lead: <strong className="text-amber-800">{zone.leadManager || 'Not Assigned'}</strong></span>
                   </div>
                 </div>
               );
@@ -312,11 +311,11 @@ export const CandidateConstituencyOverview = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
             <div className="p-3 bg-white rounded-lg border border-slate-200">
               <span className="text-slate-400 font-bold block text-[10px] uppercase">Assigned Ward</span>
-              <span className="text-sm font-black text-slate-900 mt-0.5 block">{candidate.ward || 'Ward 14'}</span>
+              <span className="text-sm font-black text-slate-900 mt-0.5 block">{candidate.ward || candidate.wardName || 'Not Recorded'}</span>
             </div>
             <div className="p-3 bg-white rounded-lg border border-slate-200">
               <span className="text-slate-400 font-bold block text-[10px] uppercase">Local Body Authority</span>
-              <span className="text-sm font-black text-slate-900 mt-0.5 block">{candidate.municipalBody || 'BMC'}</span>
+              <span className="text-sm font-black text-slate-900 mt-0.5 block">{candidate.municipalBody || 'Not Recorded'}</span>
             </div>
             <div className="p-3 bg-white rounded-lg border border-slate-200">
               <span className="text-slate-400 font-bold block text-[10px] uppercase">Electoral Strength</span>
@@ -342,19 +341,19 @@ export const CandidateConstituencyOverview = ({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div className="p-3 bg-white rounded-lg border border-slate-200">
               <span className="text-slate-400 font-bold block text-[10px] uppercase">District</span>
-              <span className="text-sm font-black text-slate-900 mt-0.5 block">{candidate.district || 'Patna'}</span>
+              <span className="text-sm font-black text-slate-900 mt-0.5 block">{candidate.district || 'Not Recorded'}</span>
             </div>
             <div className="p-3 bg-white rounded-lg border border-slate-200">
               <span className="text-slate-400 font-bold block text-[10px] uppercase">Block / Taluka</span>
-              <span className="text-sm font-black text-slate-900 mt-0.5 block">{candidate.block || 'Punpun Block'}</span>
+              <span className="text-sm font-black text-slate-900 mt-0.5 block">{candidate.block || 'Not Recorded'}</span>
             </div>
             <div className="p-3 bg-white rounded-lg border border-slate-200">
               <span className="text-slate-400 font-bold block text-[10px] uppercase">Gram Panchayat</span>
-              <span className="text-sm font-black text-slate-900 mt-0.5 block">{candidate.gramPanchayat || 'Punpun GP'}</span>
+              <span className="text-sm font-black text-slate-900 mt-0.5 block">{candidate.gramPanchayat || 'Not Recorded'}</span>
             </div>
             <div className="p-3 bg-white rounded-lg border border-slate-200">
               <span className="text-slate-400 font-bold block text-[10px] uppercase">Zilla Parishad Ward</span>
-              <span className="text-sm font-black text-slate-900 mt-0.5 block">{candidate.zillaParishadWard || 'Ward #12'}</span>
+              <span className="text-sm font-black text-slate-900 mt-0.5 block">{candidate.zillaParishadWard || candidate.panchayatWard || 'Not Recorded'}</span>
             </div>
           </div>
         </div>

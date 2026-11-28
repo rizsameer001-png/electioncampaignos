@@ -52,7 +52,6 @@ import { CandidatePublicProfile } from './components/public/CandidatePublicProfi
 import PublicCitizenBoothFinder from './components/voters/PublicCitizenBoothFinder.jsx';
 import { PermissionGuard } from './components/auth/PermissionGuard.jsx';
 import {
-  INITIAL_CONSTITUENCIES,
   INITIAL_SERVICES,
   INITIAL_LEADS,
   INITIAL_VOLUNTEERS,
@@ -1161,7 +1160,13 @@ function MainApp() {
       case 'volunteer-booth':
       case 'my-booth':
       case 'booth':
-        return ((role || '').toLowerCase() === 'volunteer') ? <VolunteerDashboardRoot initialTab="booth" onTabRouteChange={(viewId) => setActiveView(viewId)} /> : <ConstituencyIntelView />;
+        return ((role || '').toLowerCase() === 'volunteer') ? (
+          <VolunteerDashboardRoot initialTab="booth" onTabRouteChange={(viewId) => setActiveView(viewId)} />
+        ) : (
+          <PermissionGuard module="constituency_intel" allowedRoles={['super_admin', 'admin', 'candidate', 'campaign_manager']}>
+            <ConstituencyIntelView />
+          </PermissionGuard>
+        );
       case 'volunteer-activity':
       case 'field-activity':
         return ((role || '').toLowerCase() === 'volunteer') ? <VolunteerDashboardRoot initialTab="activity" onTabRouteChange={(viewId) => setActiveView(viewId)} /> : <FieldTelemetryDashboard />;
@@ -1187,7 +1192,7 @@ function MainApp() {
       case 'national-electoral-hub':
       case 'electoral-hub':
         return (
-          <PermissionGuard module="electoral_data_hub">
+          <PermissionGuard module="electoral_data_hub" allowedRoles={['super_admin']}>
             <ElectoralDataHub />
           </PermissionGuard>
         );
@@ -1229,7 +1234,7 @@ function MainApp() {
       case 'electoral_import':
       case 'roll-ingestion':
         return (
-          <PermissionGuard module="universal_data_importer" action="write">
+          <PermissionGuard module="universal_data_importer" action="write" allowedRoles={['super_admin']}>
             <ElectoralImportCenter />
           </PermissionGuard>
         );
@@ -1299,7 +1304,11 @@ function MainApp() {
       case 'booth-mapping':
       case 'booth-intel':
       case 'booths':
-        return <ConstituencyIntelView />;
+        return (
+          <PermissionGuard module="constituency_intel" allowedRoles={['super_admin', 'admin', 'candidate', 'campaign_manager']}>
+            <ConstituencyIntelView />
+          </PermissionGuard>
+        );
       case 'system-settings':
         return <SystemSettings />;
       case 'public-citizen-booth-finder':

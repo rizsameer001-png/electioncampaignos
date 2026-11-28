@@ -27,6 +27,8 @@ import {
   Building
 } from 'lucide-react';
 
+import { getConstituencyGisApi } from '../../services/api';
+
 export const CandidateCommandCenterMap = ({
   candidate,
   constituency,
@@ -50,8 +52,9 @@ export const CandidateCommandCenterMap = ({
   const [booths, setBooths] = useState([]);
   const [wards, setWards] = useState([]);
   const [volunteers, setVolunteers] = useState([]);
+  const [gisBoundaryStatus, setGisBoundaryStatus] = useState({ available: true, message: '' });
   const [constituencyName, setConstituencyName] = useState(
-    candidate?.constituencyName || constituency?.name || 'Lucknow Central (AC-101)'
+    candidate?.constituencyName || candidate?.assemblyConstituency || constituency?.name || 'Authorized Constituency'
   );
 
   // Fetch real PostgreSQL geospatial data
@@ -63,16 +66,22 @@ export const CandidateCommandCenterMap = ({
       const headers = { 'Content-Type': 'application/json' };
       if (token) headers['Authorization'] = `Bearer ${token}`;
 
-      const targetConst = candidate?.constituencyName || candidate?.assemblyConstituency || constituency?.name || 'Lucknow Central';
+      const targetConst = candidate?.constituencyName || candidate?.assemblyConstituency || constituency?.name || '';
 
       try {
         // 1. Fetch real map intelligence (booths with GPS lat/lng)
-        const mapRes = await fetch(`/api/voters/map-intelligence?constituency=${encodeURIComponent(targetConst)}`, { headers })
+        const mapUrl = targetConst
+          ? `/api/voters/map-intelligence?constituency=${encodeURIComponent(targetConst)}`
+          : '/api/voters/map-intelligence';
+        const mapRes = await fetch(mapUrl, { headers })
           .then(r => r.ok ? r.json() : { success: false, pollingStations: [] })
           .catch(() => ({ success: false, pollingStations: [] }));
 
         // 2. Fetch hierarchy (wards and aggregate electors)
-        const hierRes = await fetch(`/api/voters/hierarchy?constituency=${encodeURIComponent(targetConst)}`, { headers })
+        const hierUrl = targetConst
+          ? `/api/voters/hierarchy?constituency=${encodeURIComponent(targetConst)}`
+          : '/api/voters/hierarchy';
+        const hierRes = await fetch(hierUrl, { headers })
           .then(r => r.ok ? r.json() : { success: false, hierarchy: {} })
           .catch(() => ({ success: false, hierarchy: {} }));
 
@@ -81,33 +90,47 @@ export const CandidateCommandCenterMap = ({
           .then(r => r.ok ? r.json() : { success: false, data: [] })
           .catch(() => ({ success: false, data: [] }));
 
+        // 4. Fetch authoritative constituency GIS boundary status if ID present
+        if (constituency?.id) {
+          const gisRes = await getConstituencyGisApi(constituency.id).catch(() => null);
+          if (isMounted && gisRes && gisRes.success) {
+            setGisBoundaryStatus({
+              available: Boolean(gisRes.boundaryAvailable),
+              message: gisRes.boundaryMessage || ''
+            });
+          }
+        }
+
         if (!isMounted) return;
 
         const rawStations = mapRes.data || mapRes.pollingStations || [];
-        const realBooths = rawStations.map(b => ({
-          id: b.id || `bth-${b.number || b.booth_number}`,
-          boothNo: String(b.number || b.booth_number || b.boothNumber || ''),
-          name: b.name || b.booth_name || `Booth #${b.number || b.booth_number}`,
-          buildingName: b.buildingName || b.building_name || '',
-          wardName: b.ward || b.ward_name || b.wardName || 'Central Ward',
-          wardId: b.wardId || b.ward_id,
-          electors: Number(b.totalElectorate || b.total_voters || b.totalVoters) || 1100,
-          lat: b.latitude ? parseFloat(b.latitude) : null,
-          lng: b.longitude ? parseFloat(b.longitude) : null,
-          isSensitive: Boolean(b.isCritical || b.isCriticalSwing || b.is_sensitive),
-          isModelBooth: Boolean(b.isModelBooth || b.is_model_booth),
-          bloName: b.bloName || b.blo_name || 'Designated BLO',
-          bloPhone: b.bloPhone || b.blo_phone || '+91 94150 00000',
-          covered: true,
-          status: (b.isCritical || b.is_sensitive) ? 'Sensitive Vigil' : 'Active Canvass'
-        }));
+        const realBooths = rawStations.map(b => {
+          const rawElectorate = b.totalElectorate ?? b.total_voters ?? b.totalVoters;
+          return {
+            id: b.id || `bth-${b.number || b.booth_number}`,
+            boothNo: String(b.number || b.booth_number || b.boothNumber || ''),
+            name: b.name || b.booth_name || `Booth #${b.number || b.booth_number}`,
+            buildingName: b.buildingName || b.building_name || '',
+            wardName: b.ward || b.ward_name || b.wardName || 'Unassigned Ward',
+            wardId: b.wardId || b.ward_id,
+            electors: rawElectorate != null ? Number(rawElectorate) : null,
+            lat: b.latitude ? parseFloat(b.latitude) : null,
+            lng: b.longitude ? parseFloat(b.longitude) : null,
+            isSensitive: Boolean(b.isCritical || b.isCriticalSwing || b.is_sensitive),
+            isModelBooth: Boolean(b.isModelBooth || b.is_model_booth),
+            bloName: b.bloName || b.blo_name || 'Not Recorded',
+            bloPhone: b.bloPhone || b.blo_phone || '',
+            covered: Boolean(b.covered),
+            status: (b.isCritical || b.is_sensitive) ? 'Sensitive Vigil' : 'Recorded'
+          };
+        });
 
         setBooths(realBooths);
 
         // Group into real wards
         const wardMap = new Map();
         realBooths.forEach(b => {
-          const wName = b.wardName || 'Ward Area';
+          const wName = b.wardName || 'Unassigned Ward';
           if (!wardMap.has(wName)) {
             wardMap.set(wName, {
               id: `wrd-${wName.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
@@ -119,8 +142,8 @@ export const CandidateCommandCenterMap = ({
           }
           const w = wardMap.get(wName);
           w.booths.push(b);
-          w.voters += b.electors;
-          if (b.lat && b.lng) {
+          w.voters += (b.electors || 0);
+          if (b.lat != null && b.lng != null) {
             w.coords.push([b.lng, b.lat]);
           }
         });
@@ -133,14 +156,16 @@ export const CandidateCommandCenterMap = ({
             centerLng = w.coords.reduce((sum, c) => sum + c[0], 0) / w.coords.length;
             centerLat = w.coords.reduce((sum, c) => sum + c[1], 0) / w.coords.length;
           }
+          const coveredCount = w.booths.filter(b => b.covered).length;
+          const covPct = w.booths.length > 0 ? Math.round((coveredCount / w.booths.length) * 100) : null;
           return {
             id: w.id,
             code: `W-${String(idx + 1).padStart(2, '0')}`,
             name: w.name,
             voters: w.voters,
             boothCount: w.booths.length,
-            coverage: 85 + (idx % 10),
-            status: idx % 3 === 0 ? 'Optimal' : 'Active Canvass',
+            coverage: covPct,
+            status: covPct != null && covPct >= 75 ? 'Covered' : 'Active',
             center: [centerLng, centerLat],
             coords: w.coords
           };
@@ -157,21 +182,21 @@ export const CandidateCommandCenterMap = ({
           id: v.id || v.volunteerId || v.user_code,
           name: v.name || v.volunteerName || 'Field Volunteer',
           designation: v.designation || 'Booth Canvasser',
-          wardName: v.currentWard || v.ward_name || v.wardName || 'Hazratganj',
-          wardCode: v.wardCode || 'W-01',
-          assignedBooth: v.assignedBooth || v.boothName || 'Booth #1',
+          wardName: v.currentWard || v.ward_name || v.wardName || 'Not Recorded',
+          wardCode: v.wardCode || '',
+          assignedBooth: v.assignedBooth || v.boothName || 'Unassigned',
           lat: v.latitude ? parseFloat(v.latitude) : (v.lat ? parseFloat(v.lat) : null),
           lng: v.longitude ? parseFloat(v.longitude) : (v.lng ? parseFloat(v.lng) : null),
-          batteryLevel: v.batteryLevel !== undefined ? v.batteryLevel : 88,
-          speedKmh: v.speedKmh || 3.5,
-          doorsKnocked: v.doorsKnocked || v.voters_contacted || 42,
-          votersSurveyed: v.votersSurveyed || 35,
-          status: v.status || 'Active Canvassing',
+          batteryLevel: v.batteryLevel !== undefined && v.batteryLevel !== null ? v.batteryLevel : null,
+          speedKmh: v.speedKmh ?? null,
+          doorsKnocked: v.doorsKnocked ?? v.voters_contacted ?? 0,
+          votersSurveyed: v.votersSurveyed ?? 0,
+          status: v.status || 'Active',
           lastPing: v.lastPing || 'Live'
         }));
 
         setVolunteers(mappedVolunteers);
-        setConstituencyName(targetConst);
+        setConstituencyName(targetConst || 'Authorized Constituency');
       } catch (err) {
         console.warn('[CommandCenterMap] Error loading real telemetry:', err);
       } finally {
@@ -181,7 +206,7 @@ export const CandidateCommandCenterMap = ({
 
     loadGeospatialData();
     return () => { isMounted = false; };
-  }, [candidate?.constituencyName, candidate?.assemblyConstituency, constituency?.name, propsVolunteers]);
+  }, [candidate?.constituencyName, candidate?.assemblyConstituency, constituency?.name, constituency?.id, propsVolunteers]);
 
   // Dimensions & Dynamic Coordinate Scaling
   const width = 640;
@@ -597,8 +622,13 @@ export const CandidateCommandCenterMap = ({
         </div>
       </div>
 
-      {/* Main D3 SVG Canvas */}
+        {/* Main D3 SVG Canvas */}
       <div className="relative w-full h-[480px]">
+        {!loading && !gisBoundaryStatus.available && gisBoundaryStatus.message && (
+          <div className="absolute bottom-14 left-3 right-3 sm:right-auto sm:max-w-md z-10 bg-amber-950/90 border border-amber-500/40 text-amber-200 px-3 py-1.5 rounded-lg text-[10px] font-semibold">
+            {gisBoundaryStatus.message}
+          </div>
+        )}
         {loading && (
           <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-10 text-white text-xs font-bold space-x-2">
             <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
@@ -662,11 +692,13 @@ export const CandidateCommandCenterMap = ({
                   </div>
                   <div>
                     <span className="text-slate-500 block">Knocked Today:</span>
-                    <span className="font-bold text-blue-400">{selectedEntity.data.doorsKnocked} Households</span>
+                    <span className="font-bold text-blue-400">{selectedEntity.data.doorsKnocked ?? 0} Households</span>
                   </div>
                   <div>
                     <span className="text-slate-500 block">Battery / Signal:</span>
-                    <span className="font-bold text-white">{selectedEntity.data.batteryLevel}% • Active</span>
+                    <span className="font-bold text-white">
+                      {selectedEntity.data.batteryLevel != null ? `${selectedEntity.data.batteryLevel}%` : 'Not Recorded'} • {selectedEntity.data.status}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -675,11 +707,13 @@ export const CandidateCommandCenterMap = ({
             {selectedEntity.type === 'ward' && (
               <div className="space-y-2 text-xs">
                 <div className="font-black text-slate-100 text-sm">{selectedEntity.data.name}</div>
-                <div className="text-[11px] text-emerald-400 font-bold">{selectedEntity.data.status} • {selectedEntity.data.coverage}% Coverage</div>
+                <div className="text-[11px] text-emerald-400 font-bold">
+                  {selectedEntity.data.status}{selectedEntity.data.coverage != null ? ` • ${selectedEntity.data.coverage}% Coverage` : ''}
+                </div>
                 <div className="grid grid-cols-2 gap-2 text-[10px] bg-slate-800/80 p-2 rounded-xl border border-slate-700">
                   <div>
                     <span className="text-slate-500 block">Registered Electors:</span>
-                    <span className="font-bold text-white">{selectedEntity.data.voters?.toLocaleString()}</span>
+                    <span className="font-bold text-white">{selectedEntity.data.voters?.toLocaleString() || 'Not Recorded'}</span>
                   </div>
                   <div>
                     <span className="text-slate-500 block">Polling Booths:</span>
@@ -696,7 +730,9 @@ export const CandidateCommandCenterMap = ({
                 <div className="grid grid-cols-2 gap-2 text-[10px] bg-slate-800/80 p-2 rounded-xl border border-slate-700">
                   <div>
                     <span className="text-slate-500 block">Registered Electors:</span>
-                    <span className="font-bold text-white">{selectedEntity.data.electors} Voters</span>
+                    <span className="font-bold text-white">
+                      {selectedEntity.data.electors != null ? `${selectedEntity.data.electors.toLocaleString()} Voters` : 'Not Recorded'}
+                    </span>
                   </div>
                   <div>
                     <span className="text-slate-500 block">Security Status:</span>
@@ -706,7 +742,9 @@ export const CandidateCommandCenterMap = ({
                   </div>
                   <div className="col-span-2">
                     <span className="text-slate-500 block">Booth Level Officer (BLO):</span>
-                    <span className="font-bold text-slate-200">{selectedEntity.data.bloName} ({selectedEntity.data.bloPhone})</span>
+                    <span className="font-bold text-slate-200">
+                      {selectedEntity.data.bloName}{selectedEntity.data.bloPhone ? ` (${selectedEntity.data.bloPhone})` : ''}
+                    </span>
                   </div>
                 </div>
               </div>

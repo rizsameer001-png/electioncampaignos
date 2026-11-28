@@ -595,8 +595,6 @@ export const CAPABILITY_MATRIX = {
     'volunteer_roster',
     'volunteer_manage',
     'volunteer_import_export',
-    'electoral_bulk_import',
-    'electoral_data_admin',
     'ai_tools_access',
     'export_reports'
   ],
@@ -621,8 +619,6 @@ export const CAPABILITY_MATRIX = {
     'gps_tracking',
     'electoral_heatmap',
     'voter_canvassing',
-    'electoral_bulk_import',
-    'electoral_data_admin',
     'ai_tools_access',
     'export_reports'
   ],

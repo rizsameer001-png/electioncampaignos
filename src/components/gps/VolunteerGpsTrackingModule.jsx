@@ -36,9 +36,12 @@ import {
   Check,
   ThumbsUp,
   HelpCircle,
-  ThumbsDown
+  ThumbsDown,
+  Loader2,
+  ClipboardList
 } from 'lucide-react';
 import LiveVolunteerGpsMap from './LiveVolunteerGpsMap.jsx';
+import DoorKnockCanvassModal from './DoorKnockCanvassModal.jsx';
 import {
   getFieldCoverageStats,
   fetchLiveGpsVolunteers,
@@ -104,6 +107,7 @@ export default function VolunteerGpsTrackingModule({
 
   // Door Knock Log Modal State
   const [canvassModalOpen, setCanvassModalOpen] = useState(false);
+  const [isSubmittingCanvass, setIsSubmittingCanvass] = useState(false);
   const [canvassForm, setCanvassForm] = useState({
     voterName: '',
     houseNo: '',
@@ -497,12 +501,28 @@ export default function VolunteerGpsTrackingModule({
   // --------------------------------------------------------------------------
   const handleSaveCanvassLog = async (e) => {
     e?.preventDefault();
-    if (!canvassForm.voterName && !canvassForm.houseNo) {
+    if (isSubmittingCanvass) return;
+
+    if (!canvassForm.voterName?.trim() && !canvassForm.houseNo?.trim()) {
       showError('Please enter Voter Name or House #');
       return;
     }
 
-    const currentVol = selectedVolunteer || volunteers[0];
+    const currentVol = selectedVolunteer || volunteers[0] || (
+      ['volunteer', 'survey', 'coordinator', 'booth_incharge'].includes(String(role || '').toLowerCase())
+        ? {
+            volunteerId: user?.volunteerId || user?.userCode || user?.userId || user?.id,
+            name: user?.name || 'Field Volunteer',
+            phone: user?.phone || null,
+            assignedBooth: user?.assignedBooth || user?.booth || null,
+            wardName: user?.wardName || user?.ward || null,
+            assignedBoothId: user?.assignedBoothId || null,
+            lat: deviceLocation?.lat ?? null,
+            lng: deviceLocation?.lng ?? null
+          }
+        : null
+    );
+
     if (!currentVol?.volunteerId && !currentVol?.id) {
       showError('Select an assigned volunteer before logging a canvass record.');
       return;
@@ -517,7 +537,7 @@ export default function VolunteerGpsTrackingModule({
       address: canvassForm.address || currentVol.assignedBooth || currentVol.wardName || '',
       wardId: currentVol.wardId || null,
       wardName: currentVol.wardName || selectedGeo?.wardName || '',
-      boothNumber: parseInt(String(currentVol.assignedBoothId || '').replace(/\D/g, ''), 10) || null,
+      boothNumber: parseInt(String(currentVol.assignedBoothId || currentVol.assignedBooth || '').replace(/\D/g, ''), 10) || null,
       sentiment: canvassForm.sentiment,
       issuesNoted: canvassForm.issuesNoted,
       feedbackNotes: canvassForm.feedbackNotes,
@@ -526,23 +546,30 @@ export default function VolunteerGpsTrackingModule({
       batteryLevel: currentVol.batteryLevel ?? null
     };
 
-    const res = await logCanvassInteraction(payload);
-    if (res.success) {
-      showSuccess(`Canvass logged: ${payload.voterName} (${payload.sentiment}) saved to database!`);
-      setCanvassModalOpen(false);
-      setCanvassForm({
-        voterName: '',
-        houseNo: '',
-        address: '',
-        sentiment: 'Supporter',
-        feedbackNotes: '',
-        issuesNoted: ['Water Supply', 'Street Light']
-      });
+    setIsSubmittingCanvass(true);
+    try {
+      const res = await logCanvassInteraction(payload);
+      if (res?.success) {
+        showSuccess(`Canvass logged: ${payload.voterName || payload.houseNo} (${payload.sentiment}) saved to database!`);
+        setCanvassModalOpen(false);
+        setCanvassForm({
+          voterName: '',
+          houseNo: '',
+          address: '',
+          sentiment: 'Supporter',
+          feedbackNotes: '',
+          issuesNoted: []
+        });
 
-      // Reload database
-      loadDatabaseVolunteers();
-    } else {
-      showError(res.error || 'Failed to log canvass to database');
+        // Reload database roster & doorstep logs
+        loadDatabaseVolunteers();
+      } else {
+        showError(res?.error || 'Failed to log canvass to database');
+      }
+    } catch (err) {
+      showError(err?.message || 'Failed to log canvass to database');
+    } finally {
+      setIsSubmittingCanvass(false);
     }
   };
 
@@ -1387,144 +1414,140 @@ export default function VolunteerGpsTrackingModule({
       </div>
 
       {/* ======================================================================== */}
-      {/* 3. LOG DOOR KNOCK & VOTER SENTIMENT MODAL (NEON DB SYNCED)                */}
+      {/* 2B. RECENT DOORSTEP LOGS (CANVASS_LOGS FROM NEON POSTGRESQL)            */}
       {/* ======================================================================== */}
-      {canvassModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 space-y-4 animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center space-x-2.5">
-                <div className="p-2 bg-blue-100 text-blue-600 rounded-xl">
-                  <PlusCircle className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-black text-slate-900">Log Door Knock & Voter Sentiment</h3>
-                  <span className="text-xs text-slate-500">
-                    Canvasser: <strong>{selectedVolunteer?.name || 'Volunteer'}</strong> • {selectedVolunteer?.assignedBooth}
-                  </span>
-                </div>
-              </div>
-              <button
-                onClick={() => setCanvassModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 font-bold text-lg"
-              >
-                ✕
-              </button>
+      <div className="bg-white p-5 sm:p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+          <div className="flex items-center space-x-2.5">
+            <div className="p-2 bg-blue-50 text-blue-600 rounded-xl border border-blue-100">
+              <ClipboardList className="w-5 h-5" />
             </div>
+            <div>
+              <h2 className="text-base font-black text-slate-900 flex items-center gap-2">
+                <span>Recent Doorstep Logs</span>
+                <span className="px-2 py-0.5 bg-slate-100 text-slate-700 rounded-full text-xs font-extrabold tabular-nums">
+                  {canvassLogs.length}
+                </span>
+              </h2>
+              <p className="text-xs text-slate-500">
+                Authorized campaign doorstep voter sentiment entries synchronized with PostgreSQL
+              </p>
+            </div>
+          </div>
 
-            <form onSubmit={handleSaveCanvassLog} className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Voter / Resident Name</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Ramesh Kumar"
-                    value={canvassForm.voterName}
-                    onChange={(e) => setCanvassForm({ ...canvassForm, voterName: e.target.value })}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium outline-hidden focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">House / Door #</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. D-32/14"
-                    value={canvassForm.houseNo}
-                    onChange={(e) => setCanvassForm({ ...canvassForm, houseNo: e.target.value })}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium outline-hidden focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Doorstep Address / Lane</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Ghat Sanskrit Marg, Dashaswamedh"
-                  value={canvassForm.address}
-                  onChange={(e) => setCanvassForm({ ...canvassForm, address: e.target.value })}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium outline-hidden focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              {/* Sentiment Selector */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-2">Voter Sentiment Observed</label>
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setCanvassForm({ ...canvassForm, sentiment: 'Supporter' })}
-                    className={`p-3 rounded-2xl border text-center transition-all ${
-                      canvassForm.sentiment === 'Supporter'
-                        ? 'bg-emerald-50 border-emerald-500 text-emerald-800 ring-2 ring-emerald-500/20 font-black'
-                        : 'bg-slate-50 border-slate-200 text-slate-600 font-bold hover:bg-slate-100'
-                    }`}
-                  >
-                    <span className="text-lg block mb-1">👍</span>
-                    <span className="text-xs">Supporter</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setCanvassForm({ ...canvassForm, sentiment: 'Undecided' })}
-                    className={`p-3 rounded-2xl border text-center transition-all ${
-                      canvassForm.sentiment === 'Undecided'
-                        ? 'bg-amber-50 border-amber-500 text-amber-800 ring-2 ring-amber-500/20 font-black'
-                        : 'bg-slate-50 border-slate-200 text-slate-600 font-bold hover:bg-slate-100'
-                    }`}
-                  >
-                    <span className="text-lg block mb-1">🤔</span>
-                    <span className="text-xs">Undecided</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setCanvassForm({ ...canvassForm, sentiment: 'Opposition' })}
-                    className={`p-3 rounded-2xl border text-center transition-all ${
-                      canvassForm.sentiment === 'Opposition'
-                        ? 'bg-rose-50 border-rose-500 text-rose-800 ring-2 ring-rose-500/20 font-black'
-                        : 'bg-slate-50 border-slate-200 text-slate-600 font-bold hover:bg-slate-100'
-                    }`}
-                  >
-                    <span className="text-lg block mb-1">👎</span>
-                    <span className="text-xs">Opposition</span>
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Doorstep Feedback & Key Concerns</label>
-                <textarea
-                  rows={2}
-                  placeholder="e.g. Concerned about sewer drainage and drinking water pressure in morning hours..."
-                  value={canvassForm.feedbackNotes}
-                  onChange={(e) => setCanvassForm({ ...canvassForm, feedbackNotes: e.target.value })}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium outline-hidden focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div className="flex items-center justify-end space-x-3 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setCanvassModalOpen(false)}
-                  className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black shadow-md transition-all flex items-center space-x-2"
-                >
-                  <Check className="w-4 h-4" />
-                  <span>Save to Neon PostgreSQL</span>
-                </button>
-              </div>
-            </form>
+          <div className="flex items-center gap-2">
+            {(selectedVolunteer || volunteers[0] || ['volunteer', 'survey', 'coordinator', 'booth_incharge'].includes(String(role || '').toLowerCase())) && (
+              <button
+                type="button"
+                onClick={() => {
+                  const activeVol = selectedVolunteer || volunteers[0];
+                  setCanvassForm(prev => ({
+                    ...prev,
+                    address: activeVol?.assignedBooth || activeVol?.wardName || user?.assignedBooth || ''
+                  }));
+                  setCanvassModalOpen(true);
+                }}
+                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
+              >
+                <PlusCircle className="w-3.5 h-3.5" />
+                <span>Log Door Knock</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => loadDatabaseVolunteers()}
+              disabled={isLoadingDb}
+              className="px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingDb ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
           </div>
         </div>
-      )}
+
+        {isLoadingDb && canvassLogs.length === 0 ? (
+          <div className="p-8 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+            <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+            <span>Loading doorstep sentiment logs...</span>
+          </div>
+        ) : canvassLogs.length === 0 ? (
+          <div className="p-8 bg-slate-50 rounded-2xl border border-dashed border-slate-200 text-center text-xs text-slate-500">
+            No doorstep sentiment logs recorded yet for this authorized campaign scope.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-[11px] font-black uppercase tracking-wider text-slate-500">
+                  <th className="py-2.5 px-3">Voter / Resident</th>
+                  <th className="py-2.5 px-3">Sentiment</th>
+                  <th className="py-2.5 px-3">Booth</th>
+                  <th className="py-2.5 px-3">Volunteer</th>
+                  <th className="py-2.5 px-3">Feedback &amp; Notes</th>
+                  <th className="py-2.5 px-3 text-right">Logged At</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {canvassLogs.map((log, idx) => {
+                  const sentimentRaw = String(log.response_type || log.sentiment || 'Supporter');
+                  const sentLower = sentimentRaw.toLowerCase();
+                  const badgeCls = sentLower.includes('supporter')
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : sentLower.includes('opposition')
+                    ? 'bg-rose-50 text-rose-800 border-rose-200'
+                    : 'bg-amber-50 text-amber-800 border-amber-200';
+                  const boothText = log.booth_label || (log.booth_number ? `Booth #${log.booth_number}` : 'Assigned Booth');
+                  const rawNotes = String(log.notes || '').trim();
+                  const snippet = rawNotes.length > 120 ? `${rawNotes.slice(0, 120)}...` : (rawNotes || '—');
+                  const tsRaw = log.activity_timestamp || log.created_at;
+                  const formattedTime = tsRaw
+                    ? new Date(tsRaw).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+                    : '—';
+
+                  return (
+                    <tr key={log.id || idx} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="py-3 px-3 font-bold text-slate-900">
+                        {log.voter_name || 'Resident'}
+                      </td>
+                      <td className="py-3 px-3">
+                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-lg border text-[11px] font-extrabold ${badgeCls}`}>
+                          {sentimentRaw}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 font-semibold text-slate-700 whitespace-nowrap">
+                        {boothText}
+                      </td>
+                      <td className="py-3 px-3 text-slate-700 font-medium whitespace-nowrap">
+                        {log.volunteer_name || 'Field Volunteer'}
+                      </td>
+                      <td className="py-3 px-3 text-slate-600 max-w-xs">
+                        {snippet}
+                      </td>
+                      <td className="py-3 px-3 text-right text-slate-500 font-mono tabular-nums whitespace-nowrap">
+                        {formattedTime}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* ======================================================================== */}
+      {/* 3. LOG DOOR KNOCK & VOTER SENTIMENT MODAL (NEON DB SYNCED)                */}
+      {/* ======================================================================== */}
+      <DoorKnockCanvassModal
+        isOpen={canvassModalOpen}
+        onClose={() => setCanvassModalOpen(false)}
+        canvasserName={selectedVolunteer?.name || volunteers[0]?.name || user?.name || 'Volunteer'}
+        assignedBoothLabel={selectedVolunteer?.assignedBooth || volunteers[0]?.assignedBooth || user?.assignedBooth || ''}
+        form={canvassForm}
+        onChangeForm={setCanvassForm}
+        onSubmit={handleSaveCanvassLog}
+        isSubmitting={isSubmittingCanvass}
+      />
 
       {/* ======================================================================== */}
       {/* 4. DISPATCH REINFORCEMENTS MODAL                                         */}

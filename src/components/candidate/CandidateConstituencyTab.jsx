@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { CandidateCommandCenterMap } from './CandidateCommandCenterMap';
+import ConstituencyIntelModule from '../constituency/ConstituencyIntelModule';
 import {
   Building,
   MapPin,
@@ -17,15 +18,21 @@ import {
   Filter,
   Flame,
   Award,
-  Vote
+  Vote,
+  Database
 } from 'lucide-react';
+
+const fmtNum = (val, suffix = '') => {
+  if (val === null || val === undefined || val === '' || Number.isNaN(Number(val))) return 'Unavailable';
+  return `${Number(val).toLocaleString()}${suffix}`;
+};
 
 export const CandidateConstituencyTab = ({
   candidate,
   constituency,
   surveyData
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState('demographics'); // 'demographics', 'structure', 'historical', 'intelligence'
+  const [activeSubTab, setActiveSubTab] = useState('demographics'); // 'demographics', 'structure', 'historical', 'intelligence', 'gis-map', 'intel-specs'
   const [searchBooth, setSearchBooth] = useState('');
   const [selectedZone, setSelectedZone] = useState('all');
 
@@ -74,18 +81,20 @@ export const CandidateConstituencyTab = ({
           <div className="flex items-center space-x-3 bg-slate-50 p-2 rounded-2xl border border-slate-200 text-xs">
             <div className="px-3 py-1 text-center">
               <span className="text-[10px] text-slate-400 font-bold block uppercase">Total Voters</span>
-              <span className="text-sm font-black text-slate-900">{demographics?.registeredVoters?.toLocaleString()}</span>
+              <span className="text-sm font-black text-slate-900">{fmtNum(demographics?.registeredVoters)}</span>
             </div>
             <div className="h-8 w-px bg-slate-200" />
             <div className="px-3 py-1 text-center">
               <span className="text-[10px] text-slate-400 font-bold block uppercase">Booths</span>
-              <span className="text-sm font-black text-blue-600">{structure?.totalBooths}</span>
+              <span className="text-sm font-black text-blue-600">{fmtNum(structure?.totalBooths)}</span>
             </div>
             <div className="h-8 w-px bg-slate-200" />
             <div className="px-3 py-1 text-center">
               <span className="text-[10px] text-slate-400 font-bold block uppercase">Coverage</span>
               <span className="text-sm font-black text-emerald-600">
-                {Math.round(((structure?.coveredBooths || 0) / (structure?.totalBooths || 1)) * 100)}%
+                {structure?.totalBooths > 0 && structure?.coveredBooths != null
+                  ? `${Math.round((structure.coveredBooths / structure.totalBooths) * 100)}%`
+                  : 'Unavailable'}
               </span>
             </div>
           </div>
@@ -114,7 +123,7 @@ export const CandidateConstituencyTab = ({
             }`}
           >
             <Layers className="w-4 h-4" />
-            <span>Electoral Structure & Booths ({structure?.totalBooths})</span>
+            <span>Electoral Structure & Booths ({structure?.totalBooths ?? 0})</span>
           </button>
 
           <button
@@ -152,6 +161,18 @@ export const CandidateConstituencyTab = ({
             <MapPin className="w-4 h-4" />
             <span>GIS Booth Map & Polling Intelligence</span>
           </button>
+
+          <button
+            onClick={() => setActiveSubTab('intel-specs')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center space-x-1.5 ${
+              activeSubTab === 'intel-specs'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'bg-slate-100 text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Database className="w-4 h-4" />
+            <span>Constituency Specs & Exports</span>
+          </button>
         </div>
       </div>
 
@@ -162,30 +183,42 @@ export const CandidateConstituencyTab = ({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-2xs space-y-1">
               <span className="text-[10px] font-bold text-slate-400 uppercase">Total Population</span>
-              <div className="text-xl font-black text-slate-900">{demographics?.totalPopulation?.toLocaleString()}</div>
-              <span className="text-[10px] text-slate-500 font-medium">Estimated Census 2026</span>
+              <div className="text-xl font-black text-slate-900">{fmtNum(demographics?.totalPopulation)}</div>
+              <span className="text-[10px] text-slate-500 font-medium">PostgreSQL Census Record</span>
             </div>
 
             <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-2xs space-y-1">
               <span className="text-[10px] font-bold text-slate-400 uppercase">Registered Electors</span>
-              <div className="text-xl font-black text-blue-600">{demographics?.registeredVoters?.toLocaleString()}</div>
-              <span className="text-[10px] text-emerald-600 font-bold">84.6% Voter Ratio</span>
+              <div className="text-xl font-black text-blue-600">{fmtNum(demographics?.registeredVoters)}</div>
+              <span className="text-[10px] text-emerald-600 font-bold">
+                {demographics?.registeredVoters != null && demographics?.totalPopulation > 0
+                  ? `${((demographics.registeredVoters / demographics.totalPopulation) * 100).toFixed(1)}% Elector Ratio`
+                  : 'Elector ratio unavailable'}
+              </span>
             </div>
 
             <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-2xs space-y-1">
               <span className="text-[10px] font-bold text-slate-400 uppercase">Gender Ratio</span>
-              <div className="text-xl font-black text-purple-600">{demographics?.genderRatio} / 1000</div>
+              <div className="text-xl font-black text-purple-600">
+                {demographics?.genderRatio != null ? `${demographics.genderRatio} / 1000` : 'Unavailable'}
+              </div>
               <span className="text-[10px] text-slate-500 font-medium">
-                M: {demographics?.maleVoters?.toLocaleString()} | F: {demographics?.femaleVoters?.toLocaleString()}
+                M: {fmtNum(demographics?.maleVoters)} | F: {fmtNum(demographics?.femaleVoters)}
               </span>
             </div>
 
             <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-2xs space-y-1">
               <span className="text-[10px] font-bold text-slate-400 uppercase">Urban / Rural Split</span>
               <div className="text-xl font-black text-amber-600">
-                {demographics?.urbanPercent}% / {demographics?.ruralPercent}%
+                {demographics?.urbanPercent != null && demographics?.ruralPercent != null
+                  ? `${demographics.urbanPercent}% / ${demographics.ruralPercent}%`
+                  : 'Unavailable'}
               </div>
-              <span className="text-[10px] text-slate-500 font-medium">Urban Dominated</span>
+              <span className="text-[10px] text-slate-500 font-medium">
+                {demographics?.urbanPercent != null
+                  ? (demographics.urbanPercent >= 50 ? 'Urban Majority' : 'Rural Majority')
+                  : 'Not Recorded'}
+              </span>
             </div>
           </div>
 
@@ -197,27 +230,38 @@ export const CandidateConstituencyTab = ({
                   <Users className="w-4 h-4 text-blue-600" />
                   <span>Age Cohorts & Voter Segments</span>
                 </h3>
-                <span className="text-xs font-bold text-slate-500">5 Distinct Tiers</span>
+                <span className="text-xs font-bold text-slate-500">
+                  {demographics?.ageGroups?.length ? `${demographics.ageGroups.length} Tiers` : 'Not Recorded'}
+                </span>
               </div>
 
-              <div className="space-y-3">
-                {demographics?.ageGroups?.map((ag) => (
-                  <div key={ag.label} className="space-y-1 text-xs">
-                    <div className="flex items-center justify-between font-medium text-slate-700">
-                      <span>{ag.label}</span>
-                      <span className="font-bold text-slate-900">
-                        {ag.count?.toLocaleString()} ({ag.percentage}%)
-                      </span>
+              {!demographics?.ageGroups?.length ? (
+                <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-500">
+                  No age cohort breakdown recorded in PostgreSQL for this constituency.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {demographics.ageGroups.map((ag) => (
+                    <div key={ag.label} className="space-y-1 text-xs">
+                      <div className="flex items-center justify-between font-medium text-slate-700">
+                        <span>{ag.label}</span>
+                        <span className="font-bold text-slate-900">
+                          {ag.count != null ? `${Number(ag.count).toLocaleString()} ` : ''}
+                          {ag.percentage != null ? `(${ag.percentage}%)` : 'Not Recorded'}
+                        </span>
+                      </div>
+                      {ag.percentage != null && (
+                        <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                          <div
+                            className="bg-blue-600 h-full rounded-full transition-all"
+                            style={{ width: `${Math.min(100, ag.percentage * 2)}%` }}
+                          />
+                        </div>
+                      )}
                     </div>
-                    <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                      <div
-                        className="bg-blue-600 h-full rounded-full transition-all"
-                        style={{ width: `${ag.percentage * 2}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Major Demographic / Community Clusters */}
@@ -230,26 +274,37 @@ export const CandidateConstituencyTab = ({
                 <span className="text-xs font-bold text-slate-500">Voter Dynamics</span>
               </div>
 
-              <div className="space-y-3">
-                {demographics?.communitySegments?.map((seg, idx) => (
-                  <div key={seg.name} className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1.5">
-                    <div className="flex items-center justify-between font-bold text-slate-900">
-                      <span>{seg.name}</span>
-                      <span className="text-blue-700 font-black">{seg.percentage}%</span>
+              {!demographics?.communitySegments?.length ? (
+                <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-500">
+                  No community segment breakdown recorded in PostgreSQL for this constituency.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {demographics.communitySegments.map((seg) => (
+                    <div key={seg.name} className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1.5">
+                      <div className="flex items-center justify-between font-bold text-slate-900">
+                        <span>{seg.name}</span>
+                        <span className="text-blue-700 font-black">
+                          {seg.percentage != null ? `${seg.percentage}%` : 'Not Recorded'}
+                        </span>
+                      </div>
+                      {seg.count != null && (
+                        <div className="text-[11px] text-slate-500">
+                          Recorded Electors: {Number(seg.count).toLocaleString()}
+                        </div>
+                      )}
+                      {seg.percentage != null && (
+                        <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                          <div
+                            className="bg-indigo-600 h-full rounded-full"
+                            style={{ width: `${Math.min(100, seg.percentage * 2)}%` }}
+                          />
+                        </div>
+                      )}
                     </div>
-                    <div className="flex items-center justify-between text-[11px] text-slate-500">
-                      <span>Estimated Electors: {seg.count?.toLocaleString()}</span>
-                      <span className="text-slate-400">High Civic Engagement</span>
-                    </div>
-                    <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
-                      <div
-                        className="bg-indigo-600 h-full rounded-full"
-                        style={{ width: `${seg.percentage * 2}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -262,7 +317,7 @@ export const CandidateConstituencyTab = ({
             <div>
               <h3 className="text-base font-black text-slate-900">Zonal & Booth Electoral Hierarchy</h3>
               <p className="text-xs text-slate-500">
-                {structure?.totalZones} Operational Zones • {structure?.totalWards} Wards • {structure?.totalBooths} Polling Stations
+                {structure?.totalZones ?? 0} Operational Zones • {structure?.totalWards ?? 0} Wards • {fmtNum(structure?.totalBooths)} Polling Stations
               </p>
             </div>
 
@@ -282,48 +337,56 @@ export const CandidateConstituencyTab = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {filteredZones.map((zone) => (
-              <div
-                key={zone.id}
-                className="p-5 bg-slate-50 rounded-2xl border border-slate-200 hover:border-blue-300 transition-all space-y-4"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="space-y-0.5">
-                    <span className="font-bold text-blue-600 text-xs">{zone.name}</span>
-                    <div className="text-xs text-slate-500">
-                      Lead Manager: <strong>{zone.leadManager}</strong>
+          {filteredZones.length === 0 ? (
+            <div className="p-6 bg-slate-50 border border-slate-200 rounded-2xl text-xs text-slate-500 text-center">
+              No ward or zonal hierarchy records are mapped in PostgreSQL for this constituency yet.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {filteredZones.map((zone) => (
+                <div
+                  key={zone.id}
+                  className="p-5 bg-slate-50 rounded-2xl border border-slate-200 hover:border-blue-300 transition-all space-y-4"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <span className="font-bold text-blue-600 text-xs">{zone.name}</span>
+                      <div className="text-xs text-slate-500">
+                        Lead Manager: <strong>{zone.leadManager || 'Not Assigned'}</strong>
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 bg-blue-100 text-blue-800 font-black rounded-lg text-xs">
+                      {zone.coveragePercent != null ? `${zone.coveragePercent}% Covered` : 'Not Recorded'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                    <div className="p-2.5 bg-white rounded-xl border border-slate-200">
+                      <span className="text-[10px] text-slate-400 font-bold block uppercase">Booths</span>
+                      <span className="text-base font-black text-slate-900">{fmtNum(zone.boothsCount)}</span>
+                    </div>
+                    <div className="p-2.5 bg-white rounded-xl border border-slate-200">
+                      <span className="text-[10px] text-slate-400 font-bold block uppercase">Covered</span>
+                      <span className="text-base font-black text-emerald-600">{fmtNum(zone.coveredBooths)}</span>
+                    </div>
+                    <div className="p-2.5 bg-white rounded-xl border border-slate-200">
+                      <span className="text-[10px] text-slate-400 font-bold block uppercase">Voters</span>
+                      <span className="text-base font-black text-slate-900">{fmtNum(zone.voterCount)}</span>
                     </div>
                   </div>
-                  <span className="px-2.5 py-1 bg-blue-100 text-blue-800 font-black rounded-lg text-xs">
-                    {zone.coveragePercent}% Covered
-                  </span>
-                </div>
 
-                <div className="grid grid-cols-3 gap-2 text-center text-xs">
-                  <div className="p-2.5 bg-white rounded-xl border border-slate-200">
-                    <span className="text-[10px] text-slate-400 font-bold block uppercase">Booths</span>
-                    <span className="text-base font-black text-slate-900">{zone.boothsCount}</span>
-                  </div>
-                  <div className="p-2.5 bg-white rounded-xl border border-slate-200">
-                    <span className="text-[10px] text-slate-400 font-bold block uppercase">Covered</span>
-                    <span className="text-base font-black text-emerald-600">{zone.coveredBooths}</span>
-                  </div>
-                  <div className="p-2.5 bg-white rounded-xl border border-slate-200">
-                    <span className="text-[10px] text-slate-400 font-bold block uppercase">Voters</span>
-                    <span className="text-base font-black text-slate-900">{zone.voterCount?.toLocaleString()}</span>
-                  </div>
+                  {zone.coveragePercent != null && (
+                    <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
+                      <div
+                        className="bg-emerald-600 h-full rounded-full"
+                        style={{ width: `${Math.min(100, zone.coveragePercent)}%` }}
+                      />
+                    </div>
+                  )}
                 </div>
-
-                <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
-                  <div
-                    className="bg-emerald-600 h-full rounded-full"
-                    style={{ width: `${zone.coveragePercent}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -338,52 +401,58 @@ export const CandidateConstituencyTab = ({
               </p>
             </div>
 
-            <div className="space-y-4">
-              {historical.map((el) => (
-                <div
-                  key={el.year}
-                  className="p-5 bg-slate-50 rounded-2xl border border-slate-200 space-y-3 text-xs"
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                    <div className="flex items-center space-x-2">
-                      <span className="text-base font-black text-slate-900">{el.year} General Election</span>
-                      <span className="px-2 py-0.5 bg-slate-200 text-slate-700 rounded-full font-bold text-[10px]">
-                        Turnout: {el.turnout}%
+            {historical.length === 0 ? (
+              <div className="p-6 bg-slate-50 border border-slate-200 rounded-2xl text-xs text-slate-500 text-center">
+                No historical election records are stored in PostgreSQL for {constituency?.name || 'this constituency'}.
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {historical.map((el) => (
+                  <div
+                    key={el.year}
+                    className="p-5 bg-slate-50 rounded-2xl border border-slate-200 space-y-3 text-xs"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                      <div className="flex items-center space-x-2">
+                        <span className="text-base font-black text-slate-900">{el.year} Election</span>
+                        <span className="px-2 py-0.5 bg-slate-200 text-slate-700 rounded-full font-bold text-[10px]">
+                          Turnout: {el.turnout != null ? `${el.turnout}%` : 'Unavailable'}
+                        </span>
+                      </div>
+                      <span className="text-emerald-700 font-bold text-xs">
+                        Winning Margin: <strong>{el.margin != null ? `${Number(el.margin).toLocaleString()} votes` : 'Unavailable'}</strong>
                       </span>
                     </div>
-                    <span className="text-emerald-700 font-bold text-xs">
-                      Winning Margin: <strong>{el.margin?.toLocaleString()} votes</strong>
-                    </span>
-                  </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                    <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-1">
-                      <div className="text-[10px] font-bold text-emerald-800 uppercase flex items-center space-x-1">
-                        <Award className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Winner</span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                      <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-1">
+                        <div className="text-[10px] font-bold text-emerald-800 uppercase flex items-center space-x-1">
+                          <Award className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>Winner</span>
+                        </div>
+                        <div className="font-black text-emerald-950 text-sm">{el.winner || 'Not Recorded'}</div>
+                        <div className="text-[11px] text-emerald-700 flex justify-between">
+                          <span>Votes: {fmtNum(el.winnerVotes)}</span>
+                          <span>Vote Share: <strong>{el.winnerVoteShare != null ? `${el.winnerVoteShare}%` : 'Unavailable'}</strong></span>
+                        </div>
                       </div>
-                      <div className="font-black text-emerald-950 text-sm">{el.winner}</div>
-                      <div className="text-[11px] text-emerald-700 flex justify-between">
-                        <span>Votes: {el.winnerVotes?.toLocaleString()}</span>
-                        <span>Vote Share: <strong>{el.winnerVoteShare}%</strong></span>
-                      </div>
-                    </div>
 
-                    <div className="p-3 bg-slate-100 border border-slate-200 rounded-xl space-y-1">
-                      <div className="text-[10px] font-bold text-slate-500 uppercase flex items-center space-x-1">
-                        <Vote className="w-3.5 h-3.5 text-slate-500" />
-                        <span>Runner-Up</span>
-                      </div>
-                      <div className="font-black text-slate-900 text-sm">{el.runnerUp}</div>
-                      <div className="text-[11px] text-slate-600 flex justify-between">
-                        <span>Votes: {el.runnerUpVotes?.toLocaleString()}</span>
-                        <span>Vote Share: <strong>{el.runnerUpVoteShare}%</strong></span>
+                      <div className="p-3 bg-slate-100 border border-slate-200 rounded-xl space-y-1">
+                        <div className="text-[10px] font-bold text-slate-500 uppercase flex items-center space-x-1">
+                          <Vote className="w-3.5 h-3.5 text-slate-500" />
+                          <span>Runner-Up</span>
+                        </div>
+                        <div className="font-black text-slate-900 text-sm">{el.runnerUp || 'Not Recorded'}</div>
+                        <div className="text-[11px] text-slate-600 flex justify-between">
+                          <span>Votes: {fmtNum(el.runnerUpVotes)}</span>
+                          <span>Vote Share: <strong>{el.runnerUpVoteShare != null ? `${el.runnerUpVoteShare}%` : 'Unavailable'}</strong></span>
+                        </div>
                       </div>
                     </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -391,32 +460,46 @@ export const CandidateConstituencyTab = ({
       {/* Sub-view 4: Current Campaign Intelligence */}
       {activeSubTab === 'intelligence' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Top Voter Concerns from Survey */}
+          {/* Top Voter Concerns from PostgreSQL */}
           <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-black text-slate-900 flex items-center space-x-2">
                 <BarChart3 className="w-4 h-4 text-blue-600" />
-                <span>Top Voter Issues (Field Survey Verified)</span>
+                <span>Top Constituency Voter Issues</span>
               </h3>
-              <span className="text-xs font-bold text-slate-500">8,640 Samples</span>
+              <span className="text-xs font-bold text-slate-500">
+                {surveyData?.totalSurveysConducted != null
+                  ? `${Number(surveyData.totalSurveysConducted).toLocaleString()} Samples`
+                  : 'PostgreSQL Registry'}
+              </span>
             </div>
 
-            <div className="space-y-3">
-              {surveyData?.topVoterConcerns?.map((item) => (
-                <div key={item.issue} className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1.5">
-                  <div className="flex items-center justify-between font-bold text-slate-900">
-                    <span>{item.issue}</span>
-                    <span className="text-blue-700 font-black">{item.percentage}%</span>
+            {!surveyData?.topVoterConcerns?.length ? (
+              <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-500">
+                No constituency voter issue priority records found in PostgreSQL.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {surveyData.topVoterConcerns.map((item) => (
+                  <div key={item.issue} className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1.5">
+                    <div className="flex items-center justify-between font-bold text-slate-900">
+                      <span>{item.issue}</span>
+                      <span className="text-blue-700 font-black">
+                        {item.percentage != null ? `${item.percentage}%` : 'Recorded Issue'}
+                      </span>
+                    </div>
+                    {item.percentage != null && (
+                      <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                        <div
+                          className="bg-blue-600 h-full rounded-full"
+                          style={{ width: `${Math.min(100, item.percentage * 3)}%` }}
+                        />
+                      </div>
+                    )}
                   </div>
-                  <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
-                    <div
-                      className="bg-blue-600 h-full rounded-full"
-                      style={{ width: `${item.percentage * 3}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Zone-Wise Sentiment & Dominance */}
@@ -426,41 +509,49 @@ export const CandidateConstituencyTab = ({
                 <TrendingUp className="w-4 h-4 text-purple-600" />
                 <span>Zone-Wise Sentiment Breakdown</span>
               </h3>
-              <span className="text-xs font-bold text-purple-700">+6.4% Net Positive</span>
+              <span className="text-xs font-bold text-purple-700">
+                {surveyData?.latestTrend || 'Not Recorded'}
+              </span>
             </div>
 
-            <div className="space-y-3">
-              {surveyData?.zoneBreakdown?.map((zb) => (
-                <div key={zb.zone} className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-2">
-                  <div className="flex items-center justify-between font-bold text-slate-900">
-                    <span>{zb.zone}</span>
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-black ${
-                        zb.leadCandidateFavored
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-amber-100 text-amber-800'
-                      }`}
-                    >
-                      {zb.leadCandidateFavored ? 'Candidate Favored' : 'Contested Battleground'}
-                    </span>
-                  </div>
+            {!surveyData?.zoneBreakdown?.length ? (
+              <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-500">
+                No zone-level sentiment survey aggregates recorded in PostgreSQL yet.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {surveyData.zoneBreakdown.map((zb) => (
+                  <div key={zb.zone} className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-2">
+                    <div className="flex items-center justify-between font-bold text-slate-900">
+                      <span>{zb.zone}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-black ${
+                          zb.leadCandidateFavored
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {zb.leadCandidateFavored ? 'Candidate Favored' : 'Contested Battleground'}
+                      </span>
+                    </div>
 
-                  <div className="flex items-center space-x-3 text-[11px]">
-                    <span className="text-emerald-700 font-bold">Pos: {zb.positive}%</span>
-                    <span className="text-slate-500">Neu: {zb.neutral}%</span>
-                    <span className="text-rose-600 font-bold">Neg: {zb.negative}%</span>
-                    <span className="text-slate-400">Und: {zb.undecided}%</span>
-                  </div>
+                    <div className="flex items-center space-x-3 text-[11px]">
+                      <span className="text-emerald-700 font-bold">Pos: {zb.positive}%</span>
+                      <span className="text-slate-500">Neu: {zb.neutral}%</span>
+                      <span className="text-rose-600 font-bold">Neg: {zb.negative}%</span>
+                      <span className="text-slate-400">Und: {zb.undecided}%</span>
+                    </div>
 
-                  <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden flex">
-                    <div className="bg-emerald-500 h-full" style={{ width: `${zb.positive}%` }} />
-                    <div className="bg-slate-400 h-full" style={{ width: `${zb.neutral}%` }} />
-                    <div className="bg-rose-500 h-full" style={{ width: `${zb.negative}%` }} />
-                    <div className="bg-amber-400 h-full" style={{ width: `${zb.undecided}%` }} />
+                    <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden flex">
+                      <div className="bg-emerald-500 h-full" style={{ width: `${zb.positive}%` }} />
+                      <div className="bg-slate-400 h-full" style={{ width: `${zb.neutral}%` }} />
+                      <div className="bg-rose-500 h-full" style={{ width: `${zb.negative}%` }} />
+                      <div className="bg-amber-400 h-full" style={{ width: `${zb.undecided}%` }} />
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -484,6 +575,14 @@ export const CandidateConstituencyTab = ({
             constituency={constituency}
           />
         </div>
+      )}
+
+      {/* Sub-view 6: Read-Only 20-Field PostgreSQL Constituency Intelligence & Exports */}
+      {activeSubTab === 'intel-specs' && (
+        <ConstituencyIntelModule
+          embedded
+          scopedConstituencyName={constituency?.name || candidate?.constituencyName || candidate?.assemblyConstituency}
+        />
       )}
     </div>
   );

@@ -868,11 +868,16 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
           campaignId = candRecord.campaign_id;
         } else {
           try {
+            const candAliases = [String(candidateId).trim()];
+            const cleanCand = String(candidateId).trim().replace(/^(usr[-_]cand[-_]|cand[-_]|usr[-_])/, '');
+            if (cleanCand) {
+              candAliases.push(cleanCand, `cand_${cleanCand}`, `usr_cand_${cleanCand}`, `cand-${cleanCand}`, `usr-cand-${cleanCand}`);
+            }
             const campRes = await pool.query(
               `SELECT id, campaign_code FROM campaigns 
-               WHERE candidate_id = $1 OR campaign_code = $1 OR CAST(id AS TEXT) = $1
+               WHERE candidate_id = ANY($1::text[]) OR campaign_code = ANY($1::text[]) OR CAST(id AS TEXT) = ANY($1::text[])
                LIMIT 1;`,
-              [candidateId]
+              [candAliases]
             );
             if (campRes.rows && campRes.rows[0]) {
               campaignId = campRes.rows[0].campaign_code || String(campRes.rows[0].id);

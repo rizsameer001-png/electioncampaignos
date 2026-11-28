@@ -52,6 +52,7 @@ import { CampaignManagerProfileView } from './CampaignManagerProfileView.jsx';
 import { CandidateAssignmentModal } from './CandidateAssignmentModal.jsx';
 import { AccessControlInspectorModal } from './AccessControlInspectorModal.jsx';
 import UserElectionCountdown from '../roadmap/UserElectionCountdown.jsx';
+import ConstituencyIntelModule from '../constituency/ConstituencyIntelModule.jsx';
 
 export const CampaignManagerHub = () => {
   const { currentUser, role } = useAuth();
@@ -201,7 +202,7 @@ export const CampaignManagerHub = () => {
   }, [currentUser?.id, currentUser?.email, role]);
 
   useEffect(() => {
-    if (activeAssignment?.id && ['overview', 'activity', 'reports', 'constituency', 'alerts'].includes(activeTab)) {
+    if (activeAssignment?.id && ['team', 'overview', 'activity', 'reports', 'constituency', 'alerts'].includes(activeTab)) {
       loadCmOperationalFeeds(activeAssignment?.candidateId);
     }
   }, [activeTab, activeAssignment?.id]);
@@ -1076,6 +1077,14 @@ export const CampaignManagerHub = () => {
               </div>
             </div>
           )}
+
+          <div className="pt-4 border-t border-slate-200">
+            <ConstituencyIntelModule
+              embedded
+              scopedCandidateId={activeAssignment?.candidateId}
+              scopedConstituencyName={cmConstituency?.acName || activeAssignment?.constituencyName}
+            />
+          </div>
         </div>
       )}
 

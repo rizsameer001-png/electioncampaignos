@@ -343,11 +343,11 @@ async function startServer() {
           user_management: ['super_admin'],
           admin_management: ['super_admin'],
           candidate_approval: ['super_admin', 'admin'],
-          constituency_crud: ['super_admin', 'admin'],
+          constituency_crud: ['super_admin'],
           view_all_campaigns: ['super_admin', 'admin'],
           own_campaign_dashboard: ['super_admin', 'admin', 'candidate', 'campaign_manager'],
           dashboard: ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer'],
-          ai_tools_access: ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer', 'public'],
+          ai_tools_access: ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer'],
           social_media_sharing: ['super_admin', 'admin', 'candidate'],
           volunteer_assignment: ['super_admin', 'admin', 'candidate', 'campaign_manager'],
           action_task_assignments: ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer'],
@@ -357,8 +357,8 @@ async function startServer() {
           voter_canvassing: ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer'],
           'voter-canvassing': ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer'],
           voters: ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer'],
-          campaign_roadmap: ['super_admin', 'admin', 'candidate', 'volunteer'],
-          'campaign-roadmap': ['super_admin', 'admin', 'candidate', 'volunteer'],
+          campaign_roadmap: ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+          'campaign-roadmap': ['super_admin', 'admin', 'candidate', 'campaign_manager'],
           volunteer_roster: ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer'],
           'volunteer-roster': ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer'],
           volunteers: ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer'],
@@ -369,40 +369,40 @@ async function startServer() {
           public_landing: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
           'public-landing': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
           task_management: ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer'],
-          booth_map_intel: ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer', 'public'],
-          'booth-map-intel': ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer', 'public'],
-          booth_mapping: ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer', 'public'],
-          'booth-mapping': ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer', 'public'],
-          constituency_intel: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-          'constituency-intel': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-          electoral_heatmap: ['super_admin', 'admin', 'candidate'],
-          'electoral-heatmap': ['super_admin', 'admin', 'candidate'],
-          gps_tracking: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-          'gps-tracking': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+          booth_map_intel: ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+          'booth-map-intel': ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+          booth_mapping: ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+          'booth-mapping': ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+          constituency_intel: ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+          'constituency-intel': ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+          electoral_heatmap: ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+          'electoral-heatmap': ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+          gps_tracking: ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer'],
+          'gps-tracking': ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer'],
           financial_dashboard: ['super_admin', 'admin', 'candidate'],
           'financial-dashboard': ['super_admin', 'admin', 'candidate'],
           field_telemetry: ['super_admin', 'admin'],
           'field-telemetry': ['super_admin', 'admin'],
-          electoral_data_hub: ['super_admin', 'admin', 'campaign_manager'],
-          'electoral-data-hub': ['super_admin', 'admin', 'campaign_manager'],
+          electoral_data_hub: ['super_admin'],
+          'electoral-data-hub': ['super_admin'],
           party_lifecycle: ['super_admin', 'admin'],
           'party-lifecycle': ['super_admin', 'admin'],
           candidate_management: ['super_admin', 'admin', 'candidate'],
           'candidate-management': ['super_admin', 'admin', 'candidate'],
           candidates: ['super_admin', 'admin', 'candidate'],
-          roll_ingestion: ['super_admin', 'admin', 'campaign_manager'],
-          'roll-ingestion': ['super_admin', 'admin', 'campaign_manager'],
-          electoral_import: ['super_admin', 'admin', 'campaign_manager'],
-          'electoral-import': ['super_admin', 'admin', 'campaign_manager'],
-          voter_bulk_import: ['super_admin', 'admin', 'campaign_manager'],
-          'voter-bulk-import': ['super_admin', 'admin', 'campaign_manager'],
-          bulk_csv_upload: ['super_admin', 'admin', 'campaign_manager'],
-          'bulk-csv-upload': ['super_admin', 'admin', 'campaign_manager'],
-          booth_canvassing: ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer', 'public'],
-          'booth-canvassing': ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer', 'public'],
-          turnout_forecast: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-          'turnout-forecast': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-          booth_reporting: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+          roll_ingestion: ['super_admin'],
+          'roll-ingestion': ['super_admin'],
+          electoral_import: ['super_admin'],
+          'electoral-import': ['super_admin'],
+          voter_bulk_import: ['super_admin'],
+          'voter-bulk-import': ['super_admin'],
+          bulk_csv_upload: ['super_admin'],
+          'bulk-csv-upload': ['super_admin'],
+          booth_canvassing: ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer'],
+          'booth-canvassing': ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer'],
+          turnout_forecast: ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+          'turnout-forecast': ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+          booth_reporting: ['super_admin', 'admin', 'candidate', 'campaign_manager'],
           public_interface_view: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
           system_settings: ['super_admin'],
           cms_management: ['super_admin', 'admin'],
@@ -412,23 +412,23 @@ async function startServer() {
           citizen_grievances: ['super_admin', 'admin'],
           'citizen-grievances': ['super_admin', 'admin'],
           ai_usage_monitoring: ['super_admin', 'admin'],
-          export_reports: ['super_admin', 'admin', 'candidate', 'campaign_manager', 'public'],
+          export_reports: ['super_admin', 'admin', 'candidate', 'campaign_manager'],
           campaign_planner: ['super_admin', 'admin', 'candidate'],
           readiness: ['super_admin', 'admin', 'candidate'],
-          campaign_manager_access: ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer', 'public'],
-          'campaign-manager': ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer', 'public'],
-          'campaign_manager': ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer', 'public'],
-          'campaign-manager-hub': ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer', 'public'],
-          'campaign_manager_os': ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer', 'public'],
-          'campaign-admin': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-          'campaign_admin': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-          'campaign_admin_dashboard': ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-          cm_view_team: ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer', 'public'],
-          cm_assign_tasks: ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer', 'public'],
-          cm_review_tasks: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-          cm_monitor_performance: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-          cm_view_team_activity: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
-          cm_manage_booth_coverage: ['super_admin', 'admin', 'candidate', 'volunteer', 'public'],
+          campaign_manager_access: ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+          'campaign-manager': ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+          'campaign_manager': ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+          'campaign-manager-hub': ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+          'campaign_manager_os': ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+          'campaign-admin': ['super_admin', 'admin', 'candidate'],
+          'campaign_admin': ['super_admin', 'admin', 'candidate'],
+          'campaign_admin_dashboard': ['super_admin', 'admin', 'candidate'],
+          cm_view_team: ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+          cm_assign_tasks: ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+          cm_review_tasks: ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+          cm_monitor_performance: ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+          cm_view_team_activity: ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+          cm_manage_booth_coverage: ['super_admin', 'admin', 'candidate', 'campaign_manager'],
           cm_manage_campaign_budget: ['super_admin', 'admin'],
           cm_manage_candidate_profile: ['super_admin', 'admin', 'candidate'],
           cm_manage_candidate_approvals: ['super_admin', 'admin'],
@@ -3447,38 +3447,77 @@ async function startServer() {
           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
         );
 
-        -- 7. Constituencies Table
+        -- 7. Constituencies Table (Zero synthetic defaults)
         CREATE TABLE IF NOT EXISTS constituencies (
           id SERIAL PRIMARY KEY,
           name VARCHAR(255) NOT NULL,
           state VARCHAR(150) NOT NULL,
+          election_type VARCHAR(50),
+          ac_id INTEGER REFERENCES electoral_acs(id),
+          pc_id INTEGER REFERENCES electoral_pcs(id),
+          state_id INTEGER REFERENCES electoral_states(id),
+          district_id INTEGER REFERENCES electoral_districts(id),
           constituency_mp VARCHAR(255),
           mp_constituency VARCHAR(255),
           constituency_mla VARCHAR(255),
           mla_constituency VARCHAR(255),
-          population INTEGER NOT NULL DEFAULT 100000,
-          electoral_voters INTEGER DEFAULT 80000,
-          total_booths INTEGER DEFAULT 100,
-          gender_ratio INTEGER NOT NULL DEFAULT 950,
-          literacy_rate NUMERIC(5, 2) DEFAULT 78.50,
-          urban_pct INTEGER DEFAULT 50,
-          rural_pct INTEGER DEFAULT 50,
-          youth_pct INTEGER DEFAULT 35,
-          agriculture_pct INTEGER DEFAULT 25,
-          working_class_pct INTEGER DEFAULT 40,
-          urban_rural_mix JSONB DEFAULT '{"urbanPct": 65, "ruralPct": 35}'::jsonb,
+          population INTEGER,
+          electoral_voters INTEGER,
+          total_booths INTEGER,
+          gender_ratio INTEGER,
+          literacy_rate NUMERIC(5, 2),
+          urban_pct INTEGER,
+          rural_pct INTEGER,
+          youth_pct INTEGER,
+          agriculture_pct INTEGER,
+          working_class_pct INTEGER,
+          urban_rural_mix JSONB,
           past_winner_name VARCHAR(255),
           past_winner_party VARCHAR(150),
-          victory_margin_votes INTEGER DEFAULT 12500,
-          victory_margin_pct NUMERIC(5, 2) DEFAULT 8.50,
+          victory_margin_votes INTEGER,
+          victory_margin_pct NUMERIC(5, 2),
           top_key_local_issues JSONB DEFAULT '[]'::jsonb,
           demographics_data JSONB DEFAULT '{}'::jsonb,
           election_history JSONB DEFAULT '[]'::jsonb,
+          data_source VARCHAR(255),
+          source_year VARCHAR(50),
+          methodology_note TEXT,
+          boundary_geojson JSONB,
+          center_lat NUMERIC(10, 7),
+          center_lng NUMERIC(10, 7),
+          import_batch_id VARCHAR(100),
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
         );
 
         CREATE UNIQUE INDEX IF NOT EXISTS constituency_name_state_idx ON constituencies (name, state);
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS election_type VARCHAR(100);
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS state_id INTEGER REFERENCES electoral_states(id);
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS district_id INTEGER REFERENCES electoral_districts(id);
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS pc_id INTEGER REFERENCES electoral_pcs(id);
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS ac_id INTEGER REFERENCES electoral_acs(id);
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS data_source VARCHAR(255);
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS source_year VARCHAR(50);
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS methodology_note TEXT;
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS boundary_geojson JSONB;
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS center_lat NUMERIC(10, 7);
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS center_lng NUMERIC(10, 7);
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS import_batch_id VARCHAR(100);
+        ALTER TABLE constituencies ALTER COLUMN population DROP DEFAULT;
+        ALTER TABLE constituencies ALTER COLUMN population DROP NOT NULL;
+        ALTER TABLE constituencies ALTER COLUMN electoral_voters DROP DEFAULT;
+        ALTER TABLE constituencies ALTER COLUMN total_booths DROP DEFAULT;
+        ALTER TABLE constituencies ALTER COLUMN gender_ratio DROP DEFAULT;
+        ALTER TABLE constituencies ALTER COLUMN gender_ratio DROP NOT NULL;
+        ALTER TABLE constituencies ALTER COLUMN literacy_rate DROP DEFAULT;
+        ALTER TABLE constituencies ALTER COLUMN urban_pct DROP DEFAULT;
+        ALTER TABLE constituencies ALTER COLUMN rural_pct DROP DEFAULT;
+        ALTER TABLE constituencies ALTER COLUMN youth_pct DROP DEFAULT;
+        ALTER TABLE constituencies ALTER COLUMN agriculture_pct DROP DEFAULT;
+        ALTER TABLE constituencies ALTER COLUMN working_class_pct DROP DEFAULT;
+        ALTER TABLE constituencies ALTER COLUMN urban_rural_mix DROP DEFAULT;
+        ALTER TABLE constituencies ALTER COLUMN victory_margin_votes DROP DEFAULT;
+        ALTER TABLE constituencies ALTER COLUMN victory_margin_pct DROP DEFAULT;
 
         -- 8. Readiness Inputs Table
         CREATE TABLE IF NOT EXISTS readiness_inputs (
@@ -4269,36 +4308,42 @@ async function startServer() {
         `);
       }
 
-      // Seed Default Constituencies if empty
-      const constituencyCheck = await client.query('SELECT COUNT(*) FROM constituencies;');
-      if (parseInt(constituencyCheck.rows[0].count, 10) === 0) {
+      // Reconcile Constituency Intelligence records (remove legacy schema-default placeholder artifacts; never insert fake seeds)
+      try {
         await client.query(`
-          INSERT INTO constituencies (
-            name, state, constituency_mp, mp_constituency, constituency_mla, mla_constituency,
-            population, electoral_voters, total_booths, gender_ratio, literacy_rate,
-            urban_pct, rural_pct, past_winner_name, past_winner_party, victory_margin_votes,
-            top_key_local_issues
-          ) VALUES 
-          (
-            'Varanasi', 'Uttar Pradesh', 'Varanasi Lok Sabha', 'Varanasi', 'Varanasi Cantt Assembly', 'Varanasi Cantt',
-            1425000, 1150000, 1250, 932, 80.12,
-            75, 25, 'Narendra Modi', 'BJP', 479505,
-            '["Urban Infrastructure & Traffic", "Ganga Cleanliness & Ghat Revitalisation", "Weaver & Silk Industry Subsidies"]'::jsonb
-          ),
-          (
-            'Gorakhpur', 'Uttar Pradesh', 'Gorakhpur Lok Sabha', 'Gorakhpur', 'Gorakhpur Urban Assembly', 'Gorakhpur Urban',
-            1280000, 980000, 1020, 928, 76.80,
-            60, 40, 'Ravi Kishan', 'BJP', 301664,
-            '["Flooding & Drainage Infrastructure", "AIIMS & Healthcare Expansion", "Agricultural Support & Fertilizer"]'::jsonb
-          ),
-          (
-            'Lucknow', 'Uttar Pradesh', 'Lucknow Lok Sabha', 'Lucknow', 'Lucknow Central Assembly', 'Lucknow Central',
-            1650000, 1320000, 1410, 940, 82.50,
-            85, 15, 'Rajnath Singh', 'BJP', 347102,
-            '["IT Corridor Expansion", "Public Transport & Metro Phase 2", "Youth Employment Hubs"]'::jsonb
-          )
-          ON CONFLICT (name, state) DO NOTHING;
+          UPDATE constituencies
+          SET
+            youth_pct = CASE WHEN youth_pct = 35 AND agriculture_pct = 25 AND working_class_pct = 40 AND COALESCE(demographics_data, '{}'::jsonb) = '{}'::jsonb THEN NULL ELSE youth_pct END,
+            agriculture_pct = CASE WHEN youth_pct = 35 AND agriculture_pct = 25 AND working_class_pct = 40 AND COALESCE(demographics_data, '{}'::jsonb) = '{}'::jsonb THEN NULL ELSE agriculture_pct END,
+            working_class_pct = CASE WHEN youth_pct = 35 AND agriculture_pct = 25 AND working_class_pct = 40 AND COALESCE(demographics_data, '{}'::jsonb) = '{}'::jsonb THEN NULL ELSE working_class_pct END,
+            victory_margin_pct = CASE WHEN victory_margin_pct = 8.50 AND COALESCE(election_history, '[]'::jsonb) = '[]'::jsonb THEN NULL ELSE victory_margin_pct END,
+            urban_rural_mix = CASE
+              WHEN urban_pct IS NOT NULL AND rural_pct IS NOT NULL THEN jsonb_build_object('urbanPct', urban_pct, 'ruralPct', rural_pct)
+              ELSE NULL
+            END,
+            election_type = COALESCE(
+              election_type,
+              CASE
+                WHEN name ILIKE '%(AC-%' OR COALESCE(constituency_mla, '') <> '' THEN 'Assembly'
+                WHEN COALESCE(constituency_mp, '') <> '' THEN 'Parliamentary'
+                ELSE NULL
+              END
+            ),
+            data_source = COALESCE(
+              data_source,
+              CASE
+                WHEN jsonb_array_length(COALESCE(election_history, '[]'::jsonb)) > 0 THEN 'Election Commission of India (ECI) & Census Baseline'
+                ELSE 'PostgreSQL Constituency Registry'
+              END
+            )
+          WHERE (youth_pct = 35 AND agriculture_pct = 25 AND working_class_pct = 40 AND COALESCE(demographics_data, '{}'::jsonb) = '{}'::jsonb)
+             OR (victory_margin_pct = 8.50 AND COALESCE(election_history, '[]'::jsonb) = '[]'::jsonb)
+             OR (urban_pct IS NOT NULL AND rural_pct IS NOT NULL AND (urban_rural_mix IS NULL OR (urban_rural_mix->>'urbanPct')::int IS DISTINCT FROM urban_pct))
+             OR election_type IS NULL
+             OR data_source IS NULL;
         `);
+      } catch (recErr) {
+        console.warn('[Constituency Hygiene] Non-fatal reconciliation warning:', recErr.message);
       }
 
       // Seed Feature Flags if empty
@@ -10110,11 +10155,16 @@ Respond strictly in JSON matching:
       let ac = (req.query.ac || req.query.assembly || req.query.assembly_name || '').trim();
       let ward = (req.query.ward || '').trim();
 
-      // Multi-tenant authorization check
+      // Multi-tenant authorization check (Candidate & Campaign Manager strictly scoped server-side)
       if (!isSuper && user.role === 'candidate') {
         const target = constituency || pc || ac;
         if (target && target !== 'All') {
           if (!isOwnConstituency(user, target)) {
+            await logSecurityAudit(pool, {
+              userId: user.userId, userEmail: user.email, role: user.role,
+              action: 'CROSS_CONSTITUENCY_MAP_DENIED', resource: req.originalUrl, outcome: 'BLOCKED',
+              details: { target, userConstituency: user.constituencyName }, ip: req.ip
+            });
             return res.status(403).json({
               success: false,
               error: `Forbidden: Access denied to other constituency map intelligence (${target}). Multi-tenant isolation enforced.`,
@@ -10123,6 +10173,57 @@ Respond strictly in JSON matching:
           }
         } else {
           constituency = user.constituencyName || '';
+          if (!constituency) {
+            return res.json({ success: true, data: [], wards: [], summary: { totalStations: 0, modelStations: 0, sensitiveStations: 0, totalElectors: 0, registeredDbVoters: 0, greenCoverageCount: 0, yellowCoverageCount: 0, redCoverageCount: 0 }, scopeStatus: 'MISSING_ASSIGNMENT_SCOPE' });
+          }
+        }
+      } else if (!isSuper && user.role === 'campaign_manager') {
+        const ctx = await resolveStrictManagerContext(pool, user);
+        if (ctx.managerAccountDisabled || ctx.activeAssignments.length === 0) {
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Active campaign manager assignment required to access booth map intelligence.',
+            code: 'MISSING_ASSIGNMENT_SCOPE'
+          });
+        }
+        const candIds = ctx.ownedCandidateIds;
+        const candRows = candIds.length > 0
+          ? (await pool.query(
+              `SELECT c.constituency_name, c.ac_id, c.pc_id, ac.name as ac_name, pc.name as pc_name
+               FROM candidates c
+               LEFT JOIN electoral_acs ac ON (CAST(ac.id AS TEXT) = CAST(c.ac_id AS TEXT) OR LOWER(ac.ac_code) = LOWER(CAST(c.ac_id AS TEXT)))
+               LEFT JOIN electoral_pcs pc ON (CAST(pc.id AS TEXT) = CAST(c.pc_id AS TEXT) OR LOWER(pc.pc_code) = LOWER(CAST(c.pc_id AS TEXT)))
+               WHERE CAST(c.id AS TEXT) = ANY($1) OR LOWER(COALESCE(c.candidate_code, '')) = ANY($2) OR LOWER(COALESCE(c.user_id, '')) = ANY($2);`,
+              [candIds, candIds.map(x => x.toLowerCase())]
+            )).rows
+          : [];
+        const allowedConsts = Array.from(new Set(
+          candRows.flatMap(r => [r.constituency_name, r.ac_name, r.pc_name]).filter(Boolean)
+        ));
+        if (allowedConsts.length === 0) {
+          return res.json({ success: true, data: [], wards: [], summary: { totalStations: 0, modelStations: 0, sensitiveStations: 0, totalElectors: 0, registeredDbVoters: 0, greenCoverageCount: 0, yellowCoverageCount: 0, redCoverageCount: 0 }, scopeStatus: 'MISSING_ASSIGNMENT_SCOPE' });
+        }
+        const target = constituency || pc || ac;
+        if (target && target !== 'All') {
+          const cleanT = target.replace(/\s*\((ac|pc)[-\s]*\d+\)/gi, '').trim().toLowerCase();
+          const matchesAllowed = allowedConsts.some(acName => {
+            const cleanA = acName.replace(/\s*\((ac|pc)[-\s]*\d+\)/gi, '').trim().toLowerCase();
+            return cleanA === cleanT || cleanA.includes(cleanT) || cleanT.includes(cleanA);
+          });
+          if (!matchesAllowed) {
+            await logSecurityAudit(pool, {
+              userId: user.userId, userEmail: user.email, role: user.role,
+              action: 'CM_CROSS_CONSTITUENCY_MAP_DENIED', resource: req.originalUrl, outcome: 'BLOCKED',
+              details: { target, allowedConsts }, ip: req.ip
+            });
+            return res.status(403).json({
+              success: false,
+              error: `Forbidden: Access denied to constituency map intelligence (${target}) outside active manager assignment.`,
+              code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+            });
+          }
+        } else {
+          constituency = allowedConsts[0];
         }
       } else if (!isSuper && user.role === 'volunteer') {
         if (user.ward || user.wardName) {
@@ -10138,7 +10239,7 @@ Respond strictly in JSON matching:
       const qParams = [];
 
       if (constituency && constituency !== 'All') {
-        const cleanConst = constituency.replace(/\s*\(PC[-\s]*\d+\)/gi, '').replace(/\s*lok\s*sabha/gi, '').trim();
+        const cleanConst = constituency.replace(/\s*\((PC|AC)[-\s]*\d+\)/gi, '').replace(/\s*(lok\s*sabha|assembly)/gi, '').trim();
         qParams.push(`%${cleanConst || constituency}%`);
         const idx = qParams.length;
         whereConds.push(`(
@@ -10184,7 +10285,7 @@ Respond strictly in JSON matching:
           eb.building_name,
           COALESCE(eb.total_voters, b.total_voters, 0) as total_electorate,
           COALESCE(b.volunteer_count, 0) as volunteer_count,
-          COALESCE(b.coverage_status, 'Green') as coverage_status,
+          b.coverage_status as coverage_status,
           COALESCE(b.is_critical_swing_booth, eb.is_sensitive, false) as is_critical_swing_booth,
           eb.latitude,
           eb.longitude,
@@ -10362,7 +10463,7 @@ Respond strictly in JSON matching:
           supporterPct: supPct,
           coveragePct: b.total_electorate > 0 ? Math.round(((b.registered_in_db || 0) / b.total_electorate) * 100) : 0,
           volunteerCount: b.volunteer_count || 0,
-          coverageStatus: b.coverage_status || (supPct > 60 ? 'Green' : supPct > 35 ? 'Yellow' : 'Red'),
+          coverageStatus: b.coverage_status || (supporters + undecided + opp > 0 ? (supPct > 60 ? 'Green' : supPct > 35 ? 'Yellow' : 'Red') : 'Unrecorded'),
           isCritical: b.is_critical_swing_booth,
           isCriticalSwing: b.is_critical_swing_booth,
           reason: b.is_critical_swing_booth ? 'Critical Swing Station' : '',
@@ -10390,22 +10491,12 @@ Respond strictly in JSON matching:
         const category = tier === 'hotspot' ? 'High-Activity Zone' :
                          tier === 'coldspot' ? 'Low Coverage Area' : 'Moderate Engagement';
 
-        const avgX = w.xCoords.length > 0 ? Math.round(w.xCoords.reduce((a, b) => a + b, 0) / w.xCoords.length) : (100 + wardIdx * 40);
-        const avgY = w.yCoords.length > 0 ? Math.round(w.yCoords.reduce((a, b) => a + b, 0) / w.yCoords.length) : (100 + wardIdx * 35);
+        const avgX = w.xCoords.length > 0 ? Math.round(w.xCoords.reduce((a, b) => a + b, 0) / w.xCoords.length) : null;
+        const avgY = w.yCoords.length > 0 ? Math.round(w.yCoords.reduce((a, b) => a + b, 0) / w.yCoords.length) : null;
         const avgLat = w.lats.length > 0 ? (w.lats.reduce((a, b) => a + b, 0) / w.lats.length) : null;
         const avgLng = w.lngs.length > 0 ? (w.lngs.reduce((a, b) => a + b, 0) / w.lngs.length) : null;
 
-        // Generate synthetic closed boundary around centroid for D3 polygon renderer
-        const rad = 36;
-        const svgBounds = [
-          [avgX - rad, avgY - rad * 0.7],
-          [avgX + rad * 0.8, avgY - rad * 0.8],
-          [avgX + rad, avgY + rad * 0.6],
-          [avgX - rad * 0.3, avgY + rad],
-          [avgX - rad * 0.9, avgY + rad * 0.4]
-        ];
-
-        const engagementScore = Math.min(100, Math.max(10, Math.round(coverageRate * 0.6 + supportRate * 0.4)));
+        const engagementScore = Math.min(100, Math.max(0, Math.round(coverageRate * 0.6 + supportRate * 0.4)));
 
         mappedWards.push({
           id: w.id || `ward-${wardIdx}`,
@@ -10421,13 +10512,14 @@ Respond strictly in JSON matching:
           oppositionCount: w.oppositionCount,
           supportRate,
           activeVolunteers: w.activeVolunteers,
-          doorsKnocked: Math.round(w.contactedVoters * 0.6),
-          callsMade: Math.round(w.contactedVoters * 0.4),
-          lastInteractionTime: w.contactedVoters > 0 ? 'Recently recorded' : 'No activity',
+          doorsKnocked: null,
+          callsMade: null,
+          lastInteractionTime: w.contactedVoters > 0 ? 'Recorded in PostgreSQL' : 'No activity recorded',
           engagementScore,
-          topIssues: ['Local Infrastructure', 'Civic Amenities', 'Public Services'],
-          svgBounds,
-          centroid: [avgX, avgY],
+          topIssues: [],
+          svgBounds: null,
+          boundaryAvailable: false,
+          centroid: avgX !== null && avgY !== null ? [avgX, avgY] : null,
           geoCoords: avgLat && avgLng ? [avgLat, avgLng] : null,
           colorDensity: tier === 'hotspot' ? '#10b981' : tier === 'coldspot' ? '#ef4444' : '#f59e0b',
           status: tier === 'hotspot' ? 'Optimal Engagement' : tier === 'coldspot' ? 'Critical Attention Needed' : 'Canvassing Underway'
@@ -10881,10 +10973,33 @@ Respond strictly in JSON matching:
     res.json({ success: true, isDuplicate, report });
   });
 
-  // 6. Constituency Intelligence Module REST APIs (CI-D-001 to CI-D-008, CI-V-001 to CI-V-006)
-  // 100% PostgreSQL database-backed with zero synthetic fallback records
-  const redisCache = new Map();
-  const REDIS_CACHE_TTL = 3600000;
+  // 6. Global Constituency Intelligence Engine REST APIs
+  // 100% PostgreSQL database-backed with strict RBAC, multi-tenant scoping & honest scoped TTL caching
+  const constituencyScopedCache = new Map();
+  const CONSTITUENCY_CACHE_TTL_MS = 3600 * 1000;
+  const CONSTITUENCY_CACHE_ENGINE = process.env.REDIS_URL ? 'Redis' : 'Scoped Process TTL Cache (PostgreSQL-backed)';
+
+  function clearConstituencyScopedCache() {
+    constituencyScopedCache.clear();
+  }
+
+  function getCachedConstituencyEntry(cacheKey) {
+    const entry = constituencyScopedCache.get(cacheKey);
+    if (!entry) return null;
+    if (Date.now() > entry.expiresAt) {
+      constituencyScopedCache.delete(cacheKey);
+      return null;
+    }
+    return entry.payload;
+  }
+
+  function setCachedConstituencyEntry(cacheKey, payload) {
+    constituencyScopedCache.set(cacheKey, {
+      expiresAt: Date.now() + CONSTITUENCY_CACHE_TTL_MS,
+      cachedAt: new Date().toISOString(),
+      payload
+    });
+  }
 
   function safeParseJsonArray(val, fallback = []) {
     if (!val) return fallback;
@@ -10898,12 +11013,10 @@ Respond strictly in JSON matching:
         if (Array.isArray(parsed)) return parsed;
         if (parsed && typeof parsed === 'object') return Object.values(parsed);
         if (typeof parsed === 'string') {
-          // If the parsed string is comma-separated text
           return parsed.split(',').map(s => s.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
         }
         return fallback;
       } catch (e) {
-        // Plain text comma-separated or newline-separated string (e.g., "Traffic congestion, Water supply, Smart City")
         return trimmed
           .split(/,|\n/)
           .map(s => s.trim().replace(/^["']|["']$/g, ''))
@@ -10930,139 +11043,1411 @@ Respond strictly in JSON matching:
     return fallback;
   }
 
+  function toNullableInt(val) {
+    if (val === null || val === undefined || val === '') return null;
+    const n = parseInt(val, 10);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function toNullableFloat(val) {
+    if (val === null || val === undefined || val === '') return null;
+    const n = parseFloat(val);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function normalizeConstituencyLabel(raw) {
+    return String(raw || '')
+      .toLowerCase()
+      .replace(/\[assembly\]|\[parliamentary\]/gi, '')
+      .replace(/\s*\((ac|pc)[-\s]*\d+\)/gi, '')
+      .replace(/\s*(assembly|lok\s*sabha|parliamentary)(\s*campaign|\s*constituency)?/gi, '')
+      .trim();
+  }
+
+  function isGenericScopePlaceholder(raw) {
+    const s = String(raw || '').trim().toLowerCase();
+    return !s || s === 'constituency scope' || s === 'unassigned' || s === 'n/a' || s === 'none' || s === 'all' || s === 'unknown';
+  }
+
+  async function ensureConstituencySchema(pool) {
+    if (!pool) return;
+    try {
+      await pool.query(`
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS state_id INTEGER REFERENCES electoral_states(id);
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS district_id INTEGER REFERENCES electoral_districts(id);
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS pc_id INTEGER REFERENCES electoral_pcs(id);
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS ac_id INTEGER REFERENCES electoral_acs(id);
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS election_type VARCHAR(100);
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS data_source VARCHAR(255);
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS source_year VARCHAR(50);
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS methodology_note TEXT;
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS boundary_geojson JSONB;
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS center_lat NUMERIC(10, 7);
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS center_lng NUMERIC(10, 7);
+        ALTER TABLE constituencies ADD COLUMN IF NOT EXISTS import_batch_id VARCHAR(100);
+
+        CREATE TABLE IF NOT EXISTS import_batches (
+          id SERIAL PRIMARY KEY,
+          batch_number VARCHAR(100) UNIQUE NOT NULL,
+          data_type VARCHAR(100) NOT NULL,
+          entity VARCHAR(100),
+          table_name VARCHAR(100),
+          transaction_id VARCHAR(100),
+          file_name VARCHAR(255),
+          total_records INTEGER DEFAULT 0,
+          valid_records INTEGER DEFAULT 0,
+          invalid_records INTEGER DEFAULT 0,
+          duplicate_records INTEGER DEFAULT 0,
+          status VARCHAR(50) DEFAULT 'COMMITTED',
+          error_log JSONB DEFAULT '[]'::jsonb,
+          reconciliation_summary JSONB DEFAULT '{}'::jsonb,
+          created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          completed_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+        );
+        ALTER TABLE import_batches ADD COLUMN IF NOT EXISTS entity VARCHAR(100);
+        ALTER TABLE import_batches ADD COLUMN IF NOT EXISTS table_name VARCHAR(100);
+        ALTER TABLE import_batches ADD COLUMN IF NOT EXISTS transaction_id VARCHAR(100);
+      `);
+
+      // Backfill existing rows (e.g. Varanasi, Gorakhpur, Lucknow Central) if not linked
+      const unlinked = await pool.query('SELECT id, name, state, election_type, constituency_mp, constituency_mla FROM constituencies WHERE state_id IS NULL OR (ac_id IS NULL AND pc_id IS NULL);');
+      for (const row of unlinked.rows) {
+        const resolution = await resolveConstituencyCanonicalHierarchy(pool, {
+          name: row.name,
+          state: row.state,
+          electionType: row.election_type,
+          constituencyMP: row.constituency_mp,
+          constituencyMLA: row.constituency_mla
+        });
+        if (resolution.resolved) {
+          await pool.query(
+            `UPDATE constituencies SET state_id = $1, district_id = $2, pc_id = $3, ac_id = $4, election_type = COALESCE(election_type, $5) WHERE id = $6;`,
+            [resolution.stateId, resolution.districtId, resolution.pcId, resolution.acId, resolution.electionType, row.id]
+          );
+        }
+      }
+      console.log('✅ PostgreSQL constituencies canonical FKs (ac_id, pc_id, district_id, state_id) and import_batches schema synchronized.');
+    } catch (err) {
+      console.warn('[Constituency Schema Sync] Non-fatal schema sync warning:', err.message);
+    }
+  }
+
+  async function resolveDistrictForPc(pool, stateId, pcId, cleanName) {
+    const distRes = await pool.query(
+      `SELECT id, name FROM electoral_districts WHERE state_id = $1 AND LOWER(name) = LOWER($2) LIMIT 1;`,
+      [stateId, cleanName]
+    );
+    if (distRes.rows.length > 0) return distRes.rows[0];
+
+    const acDistRes = await pool.query(
+      `SELECT DISTINCT d.id, d.name
+       FROM electoral_acs ac
+       JOIN electoral_districts d ON ac.district_id = d.id
+       WHERE ac.pc_id = $1;`,
+      [pcId]
+    );
+    if (acDistRes.rows.length === 1) return acDistRes.rows[0];
+    return null;
+  }
+
+  async function resolveConstituencyCanonicalHierarchy(pool, item) {
+    const rawName = String(item.name || item.constituencyName || '').trim();
+    const rawState = String(item.state || item.stateName || '').trim();
+    const rawType = String(item.electionType || item.type || item.levelType || '').trim();
+    const rawMP = String(item.constituencyMP || '').trim();
+    const rawMLA = String(item.constituencyMLA || '').trim();
+
+    if (!rawName) return { resolved: false, error: 'Constituency Name is required' };
+    if (!rawState) return { resolved: false, error: 'State / UT is required' };
+
+    // 1. Resolve State from electoral_states
+    const stateRes = await pool.query(
+      `SELECT id, state_code, name, type FROM electoral_states 
+       WHERE LOWER(name) = LOWER($1) OR LOWER(state_code) = LOWER($1) OR name ILIKE $2
+       ORDER BY (LOWER(name) = LOWER($1)) DESC LIMIT 1;`,
+      [rawState, `%${rawState}%`]
+    );
+
+    if (stateRes.rows.length === 0) {
+      return {
+        resolved: false,
+        error: `State / UT '${rawState}' not found in Universal Electoral Data Hub.`
+      };
+    }
+
+    const stateRow = stateRes.rows[0];
+    const stateId = stateRow.id;
+    const canonicalStateName = stateRow.name;
+
+    // 2. Clean name from codes e.g. "Lucknow Central (AC-101)" -> "Lucknow Central"
+    const cleanName = rawName.replace(/\s*\((ac|pc)[-\s]*\d+\)/gi, '').trim();
+
+    // Query candidate segments in electoral_acs within this state
+    const acsRes = await pool.query(
+      `SELECT ac.id, ac.name, ac.ac_code, ac.ac_number, ac.district_id, ac.pc_id, ac.state_id,
+              d.name as district_name, pc.name as pc_name
+       FROM electoral_acs ac
+       LEFT JOIN electoral_districts d ON ac.district_id = d.id
+       LEFT JOIN electoral_pcs pc ON ac.pc_id = pc.id
+       WHERE ac.state_id = $1
+         AND (
+           LOWER(ac.name) = LOWER($2)
+           OR LOWER(ac.ac_code) = LOWER($2)
+           OR LOWER(ac.name) LIKE LOWER($3)
+         )
+       ORDER BY (LOWER(ac.name) = LOWER($2)) DESC, ac.id ASC;`,
+      [stateId, cleanName, `${cleanName.toLowerCase()}%`]
+    );
+
+    // Query candidate PCs in electoral_pcs within this state
+    const pcsRes = await pool.query(
+      `SELECT pc.id, pc.name, pc.pc_code, pc.pc_number, pc.state_id
+       FROM electoral_pcs pc
+       WHERE pc.state_id = $1
+         AND (
+           LOWER(pc.name) = LOWER($2)
+           OR LOWER(pc.pc_code) = LOWER($2)
+         )
+       ORDER BY (LOWER(pc.name) = LOWER($2)) DESC, pc.id ASC;`,
+      [stateId, cleanName]
+    );
+
+    const isExplicitAC = /\b(assembly|ac|vidhan\s*sabha|mla)\b/i.test(rawType);
+    const isExplicitPC = /\b(parliament|parliamentary|pc|lok\s*sabha|mp)\b/i.test(rawType);
+
+    const exactAcs = acsRes.rows.filter(a => a.name.toLowerCase() === cleanName.toLowerCase() || a.ac_code.toLowerCase() === cleanName.toLowerCase());
+    const prefixAcs = acsRes.rows.filter(a => a.name.toLowerCase().startsWith(cleanName.toLowerCase()));
+    const exactPcs = pcsRes.rows.filter(p => p.name.toLowerCase() === cleanName.toLowerCase() || p.pc_code.toLowerCase() === cleanName.toLowerCase());
+
+    const buildAcResult = (matched) => ({
+      resolved: true,
+      electionType: 'Assembly',
+      stateId: matched.state_id,
+      districtId: matched.district_id,
+      pcId: matched.pc_id,
+      acId: matched.id,
+      canonicalName: matched.name,
+      stateName: canonicalStateName,
+      districtName: matched.district_name,
+      pcName: matched.pc_name,
+      acName: matched.name
+    });
+
+    const buildPcResult = async (matched) => {
+      const dist = await resolveDistrictForPc(pool, stateId, matched.id, cleanName);
+      return {
+        resolved: true,
+        electionType: 'Parliamentary',
+        stateId: matched.state_id,
+        districtId: dist?.id || null,
+        pcId: matched.id,
+        acId: null,
+        canonicalName: matched.name,
+        stateName: canonicalStateName,
+        districtName: dist?.name || null,
+        pcName: matched.name,
+        acName: null
+      };
+    };
+
+    // Case 1: Explicit Assembly Constituency (AC)
+    if (isExplicitAC && !isExplicitPC) {
+      if (exactAcs.length === 1) return buildAcResult(exactAcs[0]);
+      if (prefixAcs.length > 1) {
+        return {
+          resolved: false,
+          error: `Ambiguous Assembly Constituency: '${cleanName}' matches multiple segments in ${canonicalStateName} (${prefixAcs.map(a => a.name).join(', ')}). Specify exact segment name.`
+        };
+      }
+      if (prefixAcs.length === 1) return buildAcResult(prefixAcs[0]);
+      return {
+        resolved: false,
+        error: `Assembly Constituency '${cleanName}' not found in Universal Electoral Data Hub for ${canonicalStateName}.`
+      };
+    }
+
+    // Case 2: Explicit Parliamentary Constituency (PC)
+    if (isExplicitPC && !isExplicitAC) {
+      if (exactPcs.length === 1) return await buildPcResult(exactPcs[0]);
+      if (exactPcs.length > 1) {
+        return {
+          resolved: false,
+          error: `Ambiguous Parliamentary Constituency: multiple PCs match '${cleanName}' in ${canonicalStateName}.`
+        };
+      }
+      return {
+        resolved: false,
+        error: `Parliamentary Constituency '${cleanName}' not found in Universal Electoral Data Hub for ${canonicalStateName}.`
+      };
+    }
+
+    // Case 3: Type is not explicit — check both AC and PC matches
+    if (exactAcs.length === 1 && exactPcs.length === 0) {
+      return buildAcResult(exactAcs[0]);
+    }
+
+    if (exactPcs.length === 1 && exactAcs.length === 0 && prefixAcs.length === 0) {
+      return await buildPcResult(exactPcs[0]);
+    }
+
+    // Check MP/MLA disambiguation when both PC and AC (or prefix ACs) exist
+    const normMP = normalizeConstituencyLabel(rawMP);
+    const normMLA = normalizeConstituencyLabel(rawMLA);
+    const normClean = cleanName.toLowerCase();
+    const mpMatchesPc = Boolean(normMP && exactPcs.length === 1 && (normMP === normClean || normMP === exactPcs[0].pc_code.toLowerCase()));
+    const mlaMatchesAc = Boolean(normMLA && exactAcs.length === 1 && (normMLA === normClean || normMLA === exactAcs[0].ac_code.toLowerCase()));
+
+    if (mpMatchesPc && !mlaMatchesAc) {
+      return await buildPcResult(exactPcs[0]);
+    }
+    if (mlaMatchesAc && !mpMatchesPc) {
+      return buildAcResult(exactAcs[0]);
+    }
+
+    if (exactAcs.length === 0 && prefixAcs.length > 1) {
+      const segmentsStr = prefixAcs.map(a => a.name).join(', ');
+      return {
+        resolved: false,
+        error: `Ambiguous constituency: '${cleanName}' in ${canonicalStateName} matches multiple Assembly segments (${segmentsStr})${exactPcs.length > 0 ? ` and Parliamentary Constituency '${exactPcs[0].name}'` : ''}. Specify exact segment name or Type ('Assembly' or 'Parliamentary').`
+      };
+    }
+
+    if (exactAcs.length === 1 && exactPcs.length === 1) {
+      if (rawMLA && !rawMP) return buildAcResult(exactAcs[0]);
+      if (rawMP && !rawMLA) return await buildPcResult(exactPcs[0]);
+      return {
+        resolved: false,
+        error: `Ambiguous constituency: '${cleanName}' in ${canonicalStateName} matches both Parliamentary Constituency (${exactPcs[0].pc_code}) and Assembly Constituency (${exactAcs[0].ac_code}). Specify Type ('Assembly' or 'Parliamentary').`
+      };
+    }
+
+    if (prefixAcs.length === 1 && exactPcs.length === 0) {
+      return buildAcResult(prefixAcs[0]);
+    }
+
+    return {
+      resolved: false,
+      error: `Constituency '${cleanName}' not found in Universal Electoral Data Hub for ${canonicalStateName}.`
+    };
+  }
+
   function mapDbRowToConstituency(row) {
     if (!row) return null;
-    const urbanVal = parseInt(row.urban_pct, 10) || 50;
-    const ruralVal = parseInt(row.rural_pct, 10) || 50;
-    
-    let urbanRuralMixObj = { urbanPct: urbanVal, ruralPct: ruralVal };
-    if (row.urban_rural_mix) {
-      if (typeof row.urban_rural_mix === 'object' && !Array.isArray(row.urban_rural_mix)) {
-        urbanRuralMixObj = row.urban_rural_mix;
-      } else if (typeof row.urban_rural_mix === 'string') {
-        urbanRuralMixObj = safeParseJsonObject(row.urban_rural_mix, urbanRuralMixObj);
+    const urbanVal = toNullableInt(row.urban_pct);
+    const ruralVal = toNullableInt(row.rural_pct);
+
+    let urbanRuralMixObj = null;
+    if (urbanVal !== null || ruralVal !== null) {
+      urbanRuralMixObj = { urbanPct: urbanVal, ruralPct: ruralVal };
+    } else if (row.urban_rural_mix) {
+      const parsedMix = safeParseJsonObject(row.urban_rural_mix, null);
+      if (parsedMix && (parsedMix.urbanPct !== undefined || parsedMix.ruralPct !== undefined)) {
+        urbanRuralMixObj = {
+          urbanPct: toNullableInt(parsedMix.urbanPct),
+          ruralPct: toNullableInt(parsedMix.ruralPct)
+        };
       }
     }
 
     return {
       id: row.id,
       name: row.name,
-      state: row.state,
-      electionType: row.election_type || 'Assembly',
-      constituencyMP: row.constituency_mp || row.mp_constituency || `${row.name} (Lok Sabha)`,
-      constituencyMLA: row.constituency_mla || row.mla_constituency || `${row.name} (Assembly)`,
-      population: parseInt(row.population, 10) || 100000,
-      voterCount: parseInt(row.electoral_voters, 10) || 80000,
-      totalBooths: parseInt(row.total_booths, 10) || 100,
-      genderRatio: parseInt(row.gender_ratio, 10) || 950,
-      literacyRate: parseFloat(row.literacy_rate) || 78.5,
+      state: row.state_name || row.state,
+      district: row.district_name || row.district || null,
+      districtId: toNullableInt(row.district_id),
+      electionType: row.election_type || null,
+      acId: toNullableInt(row.ac_id),
+      pcId: toNullableInt(row.pc_id),
+      stateId: toNullableInt(row.state_id),
+      constituencyMP: row.constituency_mp || row.mp_constituency || row.pc_name || null,
+      constituencyMLA: row.constituency_mla || row.mla_constituency || row.ac_name || null,
+      population: toNullableInt(row.population),
+      voterCount: toNullableInt(row.electoral_voters),
+      totalBooths: toNullableInt(row.total_booths),
+      genderRatio: toNullableInt(row.gender_ratio),
+      literacyRate: toNullableFloat(row.literacy_rate),
       urbanPct: urbanVal,
       ruralPct: ruralVal,
-      youthPct: parseInt(row.youth_pct, 10) || 35,
-      agriculturePct: parseInt(row.agriculture_pct, 10) || 25,
-      workingClassPct: parseInt(row.working_class_pct, 10) || 40,
+      youthPct: toNullableInt(row.youth_pct),
+      agriculturePct: toNullableInt(row.agriculture_pct),
+      workingClassPct: toNullableInt(row.working_class_pct),
       urbanRuralMix: urbanRuralMixObj,
-      pastWinnerName: row.past_winner_name || 'N/A',
-      pastWinnerParty: row.past_winner_party || 'IND',
-      victoryMarginVotes: parseInt(row.victory_margin_votes, 10) || 12500,
-      victoryMarginPct: parseFloat(row.victory_margin_pct) || 8.5,
-      topKeyLocalIssues: safeParseJsonArray(row.top_key_local_issues, ['Traffic Infrastructure', 'Youth Employment', 'Water & Sanitation']),
+      pastWinnerName: row.past_winner_name || null,
+      pastWinnerParty: row.past_winner_party || null,
+      victoryMarginVotes: toNullableInt(row.victory_margin_votes),
+      victoryMarginPct: toNullableFloat(row.victory_margin_pct),
+      topKeyLocalIssues: safeParseJsonArray(row.top_key_local_issues, []),
       demographicsData: safeParseJsonObject(row.demographics_data, {}),
       electionHistory: safeParseJsonArray(row.election_history, []),
-      dataSources: ['Neon PostgreSQL Database', 'Election Commission of India (ECI)']
+      dataSource: row.data_source || 'PostgreSQL Constituency Registry',
+      sourceYear: row.source_year || null,
+      methodologyNote: row.methodology_note || null,
+      dataSources: [row.data_source || 'PostgreSQL Constituency Registry'],
+      boundaryAvailable: Boolean(row.boundary_geojson),
+      centerLat: toNullableFloat(row.center_lat),
+      centerLng: toNullableFloat(row.center_lng),
+      importBatchId: row.import_batch_id || null,
+      updatedAt: row.updated_at || null
     };
   }
 
-  // GET /api/constituencies (Search, Filters & PostgreSQL Data CI-D-007, CI-V-001, CI-V-002)
-  app.get('/api/constituencies', async (req, res) => {
-    const startTime = Date.now();
-    const user = req.user;
-    const isSuper = isSuperAdmin(user);
+  function rowMatchesAuthorizedScope(row, scope) {
+    if (!scope || !scope.allowed) return false;
+    if (scope.mode === 'global') return true;
+    if (scope.mode === 'empty') return false;
 
-    let results = [];
-    const pool = getDbPool();
-    if (pool) {
-      try {
-        const dbRes = await pool.query('SELECT * FROM constituencies ORDER BY id ASC;');
-        if (dbRes.rows && dbRes.rows.length > 0) {
-          results = dbRes.rows.map(mapDbRowToConstituency);
-        }
-      } catch (err) {
-        console.warn('Postgres error reading constituencies:', err.message);
-      }
-    }
+    if (row.acId && scope.acIds.includes(Number(row.acId))) return true;
+    if (scope.acIds.length === 0 && row.pcId && scope.pcIds.includes(Number(row.pcId))) return true;
 
-    // Candidate Multi-Tenant Scoping: Candidate cannot view or manipulate other candidate scopes
-    if (!isSuper && user && user.role === 'candidate') {
-      const candScope = (user.constituencyName || user.constituency || '').toLowerCase().trim();
-      const candState = (user.state || '').toLowerCase().trim();
-      results = results.filter(c => {
-        const cName = (c.name || '').toLowerCase();
-        const cMla = (c.constituencyMLA || '').toLowerCase();
-        const cMp = (c.constituencyMP || '').toLowerCase();
-        const cState = (c.state || '').toLowerCase();
-        if (candState && cState && !cState.includes(candState) && !candState.includes(cState)) {
-          return false;
-        }
-        if (!candScope) return true;
-        const cleanScope = candScope.replace(/\s*\(ac[-\s]*\d+\)/gi, '').replace(/\s*assembly\s*campaign/gi, '').trim();
-        return cName.includes(cleanScope) || cleanScope.includes(cName) || cMla.includes(cleanScope) || cleanScope.includes(cMla) || cMp.includes(cleanScope);
+    const candidatesToCheck = [row.name, row.constituencyMLA, row.constituencyMP]
+      .filter(Boolean)
+      .map(normalizeConstituencyLabel)
+      .filter(s => s.length > 2);
+
+    const allowedNorms = scope.constituencyNames
+      .map(normalizeConstituencyLabel)
+      .filter(s => s.length > 2);
+
+    if (candidatesToCheck.length === 0 || allowedNorms.length === 0) return false;
+
+    const nameMatch = candidatesToCheck.some(c =>
+      allowedNorms.some(a => c === a || c.includes(a) || a.includes(c))
+    );
+    if (!nameMatch) return false;
+
+    if (scope.states.length > 0 && row.state) {
+      const rowState = row.state.toLowerCase().trim();
+      const stateMatch = scope.states.some(st => {
+        const s = st.toLowerCase().trim();
+        return rowState === s || rowState.includes(s) || s.includes(rowState);
       });
+      if (!stateMatch) return false;
+    }
+    return true;
+  }
+
+  async function resolveConstituencyRequestScope(pool, req) {
+    const user = req.user;
+    if (!user || user.role === 'public') {
+      return {
+        allowed: false,
+        httpStatus: 401,
+        code: 'AUTH_REQUIRED',
+        error: 'Unauthorized: Authentication is required to access constituency intelligence.'
+      };
     }
 
-    const { q, state, electionType, minPop, maxPop } = req.query;
+    const role = String(user.role || '').toLowerCase().trim();
+    const requestedCandId = String(req.query.candidateId || req.query.candidate_id || req.body?.candidateId || '').trim();
+    const requestedCampId = String(req.query.campaignId || req.query.campaign_id || req.body?.campaignId || '').trim();
+    const requestedConstId = String(req.query.constituencyId || req.query.constituency_id || '').trim();
 
-    // Search filter (Autocomplete min 1 char CI-V-001)
-    if (q && q.trim().length >= 1) {
-      const queryStr = q.trim().toLowerCase();
-      results = results.filter(c =>
-        c.name.toLowerCase().includes(queryStr) ||
-        c.state.toLowerCase().includes(queryStr) ||
-        (c.constituencyMLA && c.constituencyMLA.toLowerCase().includes(queryStr)) ||
-        (c.constituencyMP && c.constituencyMP.toLowerCase().includes(queryStr)) ||
-        (c.pastWinnerName && c.pastWinnerName.toLowerCase().includes(queryStr))
-      );
+    if (isSuperAdmin(user)) {
+      return {
+        allowed: true,
+        mode: 'global',
+        role: 'super_admin',
+        scopeKey: 'super_admin:global',
+        scopeStatus: 'GLOBAL_AUTHORIZED',
+        scopeLabel: 'Global SuperAdmin Territory Access',
+        readOnly: false,
+        canWrite: true,
+        canImport: true,
+        canDelete: true,
+        canClearCache: true,
+        canExport: true,
+        acIds: [],
+        pcIds: [],
+        constituencyNames: [],
+        states: []
+      };
     }
 
-    // State filter (CI-V-002)
-    if (state && state !== 'All') {
-      results = results.filter(c => c.state.toLowerCase() === state.toLowerCase());
+    if (role === 'admin') {
+      return {
+        allowed: true,
+        mode: 'global',
+        role: 'admin',
+        scopeKey: `admin:${user.userId || user.id}:global`,
+        scopeStatus: 'READ_ONLY_ADMIN',
+        scopeLabel: 'Campaign Admin Read-Only View',
+        readOnly: true,
+        canWrite: false,
+        canImport: false,
+        canDelete: false,
+        canClearCache: false,
+        canExport: true,
+        acIds: [],
+        pcIds: [],
+        constituencyNames: [],
+        states: []
+      };
     }
 
-    // Election Type filter (CI-V-002)
-    if (electionType && electionType !== 'All') {
-      results = results.filter(c => (c.electionType || 'Assembly').toLowerCase() === electionType.toLowerCase());
+    if (role === 'candidate') {
+      if (requestedCandId && !isOwnCandidate(user, requestedCandId)) {
+        return {
+          allowed: false,
+          httpStatus: 403,
+          code: 'FORBIDDEN_CANDIDATE_ACCESS',
+          error: `Forbidden: Cross-candidate constituency access denied (${requestedCandId}).`
+        };
+      }
+      if (requestedCampId && !isOwnCampaign(user, requestedCampId)) {
+        return {
+          allowed: false,
+          httpStatus: 403,
+          code: 'FORBIDDEN_CAMPAIGN_ACCESS',
+          error: `Forbidden: Cross-campaign constituency access denied (${requestedCampId}).`
+        };
+      }
+
+      const candKeys = Array.from(new Set([
+        user.candidateId, user.userCode, user.userId, user.dbId, user.id
+      ].filter(Boolean).map(v => String(v).trim())));
+      const lowerKeys = candKeys.map(k => k.toLowerCase());
+      const emailLower = String(user.email || '').toLowerCase().trim();
+
+      const acIds = new Set();
+      const pcIds = new Set();
+      const constNames = new Set();
+      const states = new Set();
+
+      if (!isGenericScopePlaceholder(user.constituencyName)) constNames.add(user.constituencyName.trim());
+      if (!isGenericScopePlaceholder(user.state)) states.add(user.state.trim());
+
+      if (pool) {
+        const candRes = await pool.query(
+          `SELECT c.id, c.candidate_code, c.constituency_name, c.ac_id, c.pc_id, c.state_id,
+                  COALESCE(st.name, c.state) as state_name,
+                  ac.id as resolved_ac_id, ac.name as ac_name,
+                  pc.id as resolved_pc_id, pc.name as pc_name
+           FROM candidates c
+           LEFT JOIN users u ON (LOWER(COALESCE(u.user_code, '')) = LOWER(COALESCE(c.user_id, '')) OR CAST(u.id AS TEXT) = CAST(c.user_id AS TEXT))
+           LEFT JOIN electoral_states st ON (CAST(st.id AS TEXT) = CAST(c.state_id AS TEXT) OR LOWER(st.state_code) = LOWER(CAST(c.state_id AS TEXT)))
+           LEFT JOIN electoral_acs ac ON (CAST(ac.id AS TEXT) = CAST(c.ac_id AS TEXT) OR LOWER(ac.ac_code) = LOWER(CAST(c.ac_id AS TEXT)))
+           LEFT JOIN electoral_pcs pc ON (CAST(pc.id AS TEXT) = CAST(c.pc_id AS TEXT) OR LOWER(pc.pc_code) = LOWER(CAST(c.pc_id AS TEXT)))
+           WHERE CAST(c.id AS TEXT) = ANY($1)
+              OR LOWER(COALESCE(c.candidate_code, '')) = ANY($2)
+              OR LOWER(COALESCE(c.user_id, '')) = ANY($2)
+              OR ($3 <> '' AND LOWER(COALESCE(u.email, '')) = $3);`,
+          [candKeys, lowerKeys, emailLower]
+        );
+        for (const r of candRes.rows) {
+          if (r.resolved_ac_id) {
+            acIds.add(Number(r.resolved_ac_id));
+          } else if (r.resolved_pc_id) {
+            pcIds.add(Number(r.resolved_pc_id));
+          }
+          if (!isGenericScopePlaceholder(r.constituency_name)) constNames.add(r.constituency_name.trim());
+          if (!isGenericScopePlaceholder(r.ac_name)) constNames.add(r.ac_name.trim());
+          if (!r.resolved_ac_id && !isGenericScopePlaceholder(r.pc_name)) constNames.add(r.pc_name.trim());
+          if (!isGenericScopePlaceholder(r.state_name)) states.add(r.state_name.trim());
+        }
+
+        const campRes = await pool.query(
+          `SELECT cm.constituency_name, cm.state_name, cm.ac_id, cm.pc_id
+           FROM campaigns cm
+           WHERE CAST(cm.candidate_id AS TEXT) = ANY($1) OR LOWER(CAST(cm.candidate_id AS TEXT)) = ANY($2);`,
+          [candKeys, lowerKeys]
+        );
+        for (const r of campRes.rows) {
+          const rAcId = toNullableInt(r.ac_id);
+          const rPcId = toNullableInt(r.pc_id);
+          if (rAcId) {
+            acIds.add(rAcId);
+          } else if (rPcId) {
+            pcIds.add(rPcId);
+          }
+          if (!isGenericScopePlaceholder(r.constituency_name)) constNames.add(r.constituency_name.trim());
+          if (!isGenericScopePlaceholder(r.state_name)) states.add(r.state_name.trim());
+        }
+
+        const candidaciesRes = await pool.query(
+          `SELECT cc.ac_id, cc.pc_id, cc.ac_name, cc.pc_name, cc.state
+           FROM candidate_candidacies cc
+           WHERE CAST(cc.candidate_id AS TEXT) = ANY($1)
+              OR LOWER(COALESCE(cc.candidate_id, '')) = ANY($2)
+              OR ($3 <> '' AND LOWER(COALESCE(cc.candidate_email, '')) = $3);`,
+          [candKeys, lowerKeys, emailLower]
+        ).catch(() => ({ rows: [] }));
+        for (const r of candidaciesRes.rows) {
+          const rAcId = toNullableInt(r.ac_id);
+          const rPcId = toNullableInt(r.pc_id);
+          if (rAcId) {
+            acIds.add(rAcId);
+          } else if (rPcId) {
+            pcIds.add(rPcId);
+          }
+          if (!isGenericScopePlaceholder(r.ac_name)) constNames.add(r.ac_name.trim());
+          if (!rAcId && !isGenericScopePlaceholder(r.pc_name)) constNames.add(r.pc_name.trim());
+          if (!isGenericScopePlaceholder(r.state)) states.add(r.state.trim());
+        }
+      }
+
+      if (acIds.size === 0 && pcIds.size === 0 && constNames.size === 0) {
+        return {
+          allowed: true,
+          mode: 'empty',
+          role: 'candidate',
+          scopeKey: `candidate:${user.candidateId || user.userId}:unmapped`,
+          scopeStatus: 'MISSING_ASSIGNMENT_SCOPE',
+          scopeLabel: 'Unassigned Candidate Territory',
+          scopeReason: 'No authorized constituency or campaign territory is mapped to your candidate account in PostgreSQL.',
+          readOnly: true,
+          canWrite: false,
+          canImport: false,
+          canDelete: false,
+          canClearCache: false,
+          canExport: false,
+          acIds: [],
+          pcIds: [],
+          constituencyNames: [],
+          states: []
+        };
+      }
+
+      const nameList = Array.from(constNames);
+      const acList = Array.from(acIds);
+      const pcList = Array.from(pcIds);
+      const stateList = Array.from(states);
+
+      if (requestedConstId) {
+        const matchConst = await pool.query(
+          `SELECT c.*, d.name as district_name, s.name as state_name, pc.name as pc_name, ac.name as ac_name
+           FROM constituencies c
+           LEFT JOIN electoral_districts d ON c.district_id = d.id
+           LEFT JOIN electoral_states s ON c.state_id = s.id
+           LEFT JOIN electoral_pcs pc ON c.pc_id = pc.id
+           LEFT JOIN electoral_acs ac ON c.ac_id = ac.id
+           WHERE CAST(c.id AS TEXT) = $1 OR c.name ILIKE $1 LIMIT 1;`,
+          [requestedConstId]
+        );
+        if (matchConst.rows.length > 0) {
+          const mapped = mapDbRowToConstituency(matchConst.rows[0]);
+          const provisional = { allowed: true, mode: 'scoped', acIds: acList, pcIds: pcList, constituencyNames: nameList, states: stateList };
+          if (!rowMatchesAuthorizedScope(mapped, provisional)) {
+            return {
+              allowed: false,
+              httpStatus: 403,
+              code: 'FORBIDDEN_CONSTITUENCY_ACCESS',
+              error: `Forbidden: Requested constituency (${mapped.name}) is outside your authorized candidate territory.`
+            };
+          }
+        }
+      }
+
+      return {
+        allowed: true,
+        mode: 'scoped',
+        role: 'candidate',
+        scopeKey: `candidate:${user.candidateId || user.userId}:${acList.join(',')}:${nameList.join('|').toLowerCase()}`,
+        scopeStatus: 'SCOPED_CANDIDATE',
+        scopeLabel: nameList[0] || `AC #${acList[0] || pcList[0]}`,
+        readOnly: true,
+        canWrite: false,
+        canImport: false,
+        canDelete: false,
+        canClearCache: false,
+        canExport: true,
+        acIds: acList,
+        pcIds: pcList,
+        constituencyNames: nameList,
+        states: stateList
+      };
     }
 
-    // Population range filter (CI-V-002)
-    if (minPop) {
-      results = results.filter(c => c.population >= parseInt(minPop, 10));
-    }
-    if (maxPop) {
-      results = results.filter(c => c.population <= parseInt(maxPop, 10));
+    if (role === 'campaign_manager') {
+      const ctx = await resolveStrictManagerContext(pool, user);
+      if (ctx.managerAccountDisabled) {
+        return {
+          allowed: false,
+          httpStatus: 403,
+          code: 'MANAGER_ACCOUNT_INACTIVE',
+          error: 'Forbidden: Campaign Manager account is inactive or suspended.'
+        };
+      }
+
+      if (ctx.activeAssignments.length === 0) {
+        return {
+          allowed: true,
+          mode: 'empty',
+          role: 'campaign_manager',
+          scopeKey: `cm:${user.userId || user.id}:unassigned`,
+          scopeStatus: 'MISSING_ASSIGNMENT_SCOPE',
+          scopeLabel: 'No Active Campaign Assignment',
+          scopeReason: 'No active Campaign Manager assignment found in PostgreSQL. Constituency intelligence requires a verified active candidate assignment.',
+          readOnly: true,
+          canWrite: false,
+          canImport: false,
+          canDelete: false,
+          canClearCache: false,
+          canExport: false,
+          acIds: [],
+          pcIds: [],
+          constituencyNames: [],
+          states: []
+        };
+      }
+
+      if (requestedCandId) {
+        const ownsCand = ctx.ownedCandidateIds.some(id => candidatesEquivalent(id, requestedCandId));
+        if (!ownsCand) {
+          return {
+            allowed: false,
+            httpStatus: 403,
+            code: 'FORBIDDEN_CANDIDATE_ACCESS',
+            error: `Forbidden: Requested candidate (${requestedCandId}) is outside your active manager assignments.`
+          };
+        }
+      }
+
+      if (requestedCampId) {
+        const ownsCamp = ctx.activeAssignments.some(a =>
+          String(a.campaign_id || '').toLowerCase() === requestedCampId.toLowerCase() ||
+          `camp-${String(a.candidate_id || '').toLowerCase()}` === requestedCampId.toLowerCase()
+        );
+        if (!ownsCamp) {
+          return {
+            allowed: false,
+            httpStatus: 403,
+            code: 'FORBIDDEN_CAMPAIGN_ACCESS',
+            error: `Forbidden: Requested campaign (${requestedCampId}) is outside your active manager assignments.`
+          };
+        }
+      }
+
+      const acIds = new Set();
+      const pcIds = new Set();
+      const constNames = new Set();
+      const states = new Set();
+
+      const candIds = ctx.ownedCandidateIds;
+      const lowerCandIds = candIds.map(c => c.toLowerCase());
+      const campIds = Array.from(new Set(ctx.activeAssignments.map(a => String(a.campaign_id || '').trim()).filter(Boolean)));
+
+      ctx.activeAssignments.forEach(a => {
+        if (!isGenericScopePlaceholder(a.constituency_name)) constNames.add(String(a.constituency_name).trim());
+        if (!isGenericScopePlaceholder(a.territory)) constNames.add(String(a.territory).trim());
+      });
+
+      if (pool && candIds.length > 0) {
+        const candRes = await pool.query(
+          `SELECT c.constituency_name, c.ac_id, c.pc_id, COALESCE(st.name, c.state) as state_name,
+                  ac.id as resolved_ac_id, ac.name as ac_name, pc.id as resolved_pc_id, pc.name as pc_name
+           FROM candidates c
+           LEFT JOIN electoral_states st ON (CAST(st.id AS TEXT) = CAST(c.state_id AS TEXT) OR LOWER(st.state_code) = LOWER(CAST(c.state_id AS TEXT)))
+           LEFT JOIN electoral_acs ac ON (CAST(ac.id AS TEXT) = CAST(c.ac_id AS TEXT) OR LOWER(ac.ac_code) = LOWER(CAST(c.ac_id AS TEXT)))
+           LEFT JOIN electoral_pcs pc ON (CAST(pc.id AS TEXT) = CAST(c.pc_id AS TEXT) OR LOWER(pc.pc_code) = LOWER(CAST(c.pc_id AS TEXT)))
+           WHERE CAST(c.id AS TEXT) = ANY($1)
+              OR LOWER(COALESCE(c.candidate_code, '')) = ANY($2)
+              OR LOWER(COALESCE(c.user_id, '')) = ANY($2);`,
+          [candIds, lowerCandIds]
+        );
+        for (const r of candRes.rows) {
+          if (r.resolved_ac_id) {
+            acIds.add(Number(r.resolved_ac_id));
+          } else if (r.resolved_pc_id) {
+            pcIds.add(Number(r.resolved_pc_id));
+          }
+          if (!isGenericScopePlaceholder(r.constituency_name)) constNames.add(r.constituency_name.trim());
+          if (!isGenericScopePlaceholder(r.ac_name)) constNames.add(r.ac_name.trim());
+          if (!r.resolved_ac_id && !isGenericScopePlaceholder(r.pc_name)) constNames.add(r.pc_name.trim());
+          if (!isGenericScopePlaceholder(r.state_name)) states.add(r.state_name.trim());
+        }
+
+        const campRes = await pool.query(
+          `SELECT cm.constituency_name, cm.state_name, cm.ac_id, cm.pc_id
+           FROM campaigns cm
+           WHERE CAST(cm.id AS TEXT) = ANY($1)
+              OR LOWER(COALESCE(cm.campaign_code, '')) = ANY($1)
+              OR CAST(cm.candidate_id AS TEXT) = ANY($2)
+              OR LOWER(CAST(cm.candidate_id AS TEXT)) = ANY($3);`,
+          [campIds, candIds, lowerCandIds]
+        );
+        for (const r of campRes.rows) {
+          const rAcId = toNullableInt(r.ac_id);
+          const rPcId = toNullableInt(r.pc_id);
+          if (rAcId) {
+            acIds.add(rAcId);
+          } else if (rPcId) {
+            pcIds.add(rPcId);
+          }
+          if (!isGenericScopePlaceholder(r.constituency_name)) constNames.add(r.constituency_name.trim());
+          if (!isGenericScopePlaceholder(r.state_name)) states.add(r.state_name.trim());
+        }
+      }
+
+      if (acIds.size === 0 && pcIds.size === 0 && constNames.size === 0) {
+        return {
+          allowed: true,
+          mode: 'empty',
+          role: 'campaign_manager',
+          scopeKey: `cm:${user.userId || user.id}:unmapped_candidate`,
+          scopeStatus: 'MISSING_ASSIGNMENT_SCOPE',
+          scopeLabel: 'Assigned Candidate Unmapped',
+          scopeReason: 'Your active Campaign Manager assignment points to a candidate/campaign without a mapped constituency in PostgreSQL.',
+          readOnly: true,
+          canWrite: false,
+          canImport: false,
+          canDelete: false,
+          canClearCache: false,
+          canExport: false,
+          acIds: [],
+          pcIds: [],
+          constituencyNames: [],
+          states: []
+        };
+      }
+
+      const nameList = Array.from(constNames);
+      const acList = Array.from(acIds);
+      const pcList = Array.from(pcIds);
+      const stateList = Array.from(states);
+
+      if (requestedConstId) {
+        const matchConst = await pool.query(
+          `SELECT c.*, d.name as district_name, s.name as state_name, pc.name as pc_name, ac.name as ac_name
+           FROM constituencies c
+           LEFT JOIN electoral_districts d ON c.district_id = d.id
+           LEFT JOIN electoral_states s ON c.state_id = s.id
+           LEFT JOIN electoral_pcs pc ON c.pc_id = pc.id
+           LEFT JOIN electoral_acs ac ON c.ac_id = ac.id
+           WHERE CAST(c.id AS TEXT) = $1 OR c.name ILIKE $1 LIMIT 1;`,
+          [requestedConstId]
+        );
+        if (matchConst.rows.length > 0) {
+          const mapped = mapDbRowToConstituency(matchConst.rows[0]);
+          const provisional = { allowed: true, mode: 'scoped', acIds: acList, pcIds: pcList, constituencyNames: nameList, states: stateList };
+          if (!rowMatchesAuthorizedScope(mapped, provisional)) {
+            return {
+              allowed: false,
+              httpStatus: 403,
+              code: 'FORBIDDEN_CONSTITUENCY_ACCESS',
+              error: `Forbidden: Requested constituency (${mapped.name}) is outside your active manager assignment territory.`
+            };
+          }
+        }
+      }
+
+      return {
+        allowed: true,
+        mode: 'scoped',
+        role: 'campaign_manager',
+        scopeKey: `cm:${user.userId || user.id}:${candIds.join(',')}:${nameList.join('|').toLowerCase()}`,
+        scopeStatus: 'SCOPED_CAMPAIGN_MANAGER',
+        scopeLabel: nameList[0] || `Assigned Territory (${candIds[0]})`,
+        assignedCandidateIds: candIds,
+        readOnly: true,
+        canWrite: false,
+        canImport: false,
+        canDelete: false,
+        canClearCache: false,
+        canExport: true,
+        acIds: acList,
+        pcIds: pcList,
+        constituencyNames: nameList,
+        states: stateList
+      };
     }
 
-    res.setHeader('X-Cache', 'MISS');
-    return res.json({
-      success: true,
-      cached: false,
-      queryTimeMs: Date.now() - startTime,
-      count: results.length,
-      data: results
-    });
-  });
+    return {
+      allowed: false,
+      httpStatus: 403,
+      code: 'FORBIDDEN_ROLE_ACCESS',
+      error: `Forbidden: Role '${role}' is not authorized to access Constituency Intelligence Engine.`
+    };
+  }
 
-  // GET /api/constituencies/:id (Single Constituency Read with Authoritative Electoral Hierarchy Linkage)
-  app.get('/api/constituencies/:id', async (req, res) => {
+  async function requireConstituencySuperAdmin(req, res) {
+    if (!req.user || req.user.role === 'public') {
+      res.status(401).json({ success: false, code: 'AUTH_REQUIRED', error: 'Unauthorized: Authentication required.' });
+      return false;
+    }
+    if (!isSuperAdmin(req.user)) {
+      const pool = getDbPool();
+      await logSecurityAudit(pool, {
+        userId: req.user.userId,
+        userEmail: req.user.email,
+        role: req.user.role,
+        action: 'CONSTITUENCY_WRITE_ATTEMPT_DENIED',
+        resource: req.originalUrl || req.url,
+        outcome: 'BLOCKED',
+        details: { method: req.method, role: req.user.role },
+        ip: req.ip
+      });
+      res.status(403).json({
+        success: false,
+        code: 'FORBIDDEN_SUPERADMIN_ONLY',
+        error: `Forbidden: Role '${req.user.role}' has read-only access. Constituency mutations, bulk imports, and cache administration require SuperAdmin privileges.`
+      });
+      return false;
+    }
+    return true;
+  }
+
+  async function fetchScopedConstituencyRows(pool, scope) {
+    if (!pool || scope.mode === 'empty') return [];
+    const dbRes = await pool.query(`
+      SELECT c.*, d.name as district_name, s.name as state_name, pc.name as pc_name, ac.name as ac_name
+      FROM constituencies c
+      LEFT JOIN electoral_districts d ON c.district_id = d.id
+      LEFT JOIN electoral_states s ON c.state_id = s.id
+      LEFT JOIN electoral_pcs pc ON c.pc_id = pc.id
+      LEFT JOIN electoral_acs ac ON c.ac_id = ac.id
+      ORDER BY c.id ASC;
+    `);
+    const mapped = (dbRes.rows || []).map(mapDbRowToConstituency);
+    return mapped.filter(row => rowMatchesAuthorizedScope(row, scope));
+  }
+
+  async function resolveConstituencyHierarchy(pool, constituency) {
+    const hierarchy = {
+      ac: null,
+      wardsCount: 0,
+      wards: [],
+      boothsCount: 0,
+      mappedBoothsCount: 0,
+      booths: [],
+      boundaryGeoJson: null,
+      boundaryAvailable: Boolean(constituency.boundaryAvailable)
+    };
+
     try {
-      const user = req.user;
-      const isSuper = isSuperAdmin(user);
-      const rawId = req.params.id;
+      let acRow = null;
+      if (constituency.acId) {
+        const acById = await pool.query(
+          `SELECT ac.*, d.name as district_name, s.name as state_name, pc.name as pc_name
+           FROM electoral_acs ac
+           LEFT JOIN electoral_districts d ON ac.district_id = d.id
+           LEFT JOIN electoral_states s ON ac.state_id = s.id
+           LEFT JOIN electoral_pcs pc ON ac.pc_id = pc.id
+           WHERE ac.id = $1 LIMIT 1;`,
+          [constituency.acId]
+        );
+        acRow = acById.rows[0] || null;
+      }
+
+      if (!acRow && constituency.pcId) {
+        const pcRes = await pool.query(
+          `SELECT pc.*, s.name as state_name
+           FROM electoral_pcs pc
+           LEFT JOIN electoral_states s ON pc.state_id = s.id
+           WHERE pc.id = $1 LIMIT 1;`,
+          [constituency.pcId]
+        );
+        if (pcRes.rows.length > 0) {
+          const pcRow = pcRes.rows[0];
+          const childAcs = await pool.query(
+            `SELECT id, ac_number, ac_code, name, total_electors, total_booths
+             FROM electoral_acs WHERE pc_id = $1 ORDER BY ac_number ASC;`,
+            [pcRow.id]
+          );
+          hierarchy.pc = {
+            id: pcRow.id,
+            pcNumber: pcRow.pc_number,
+            pcCode: pcRow.pc_code,
+            name: pcRow.name,
+            state: pcRow.state_name,
+            totalElectors: toNullableInt(pcRow.total_electors),
+            constituentAcs: childAcs.rows.map(a => ({
+              id: a.id,
+              acNumber: a.ac_number,
+              acCode: a.ac_code,
+              name: a.name,
+              totalElectors: toNullableInt(a.total_electors),
+              totalBooths: toNullableInt(a.total_booths)
+            }))
+          };
+          const acIdsList = childAcs.rows.map(a => a.id);
+          if (acIdsList.length > 0) {
+            const wardsRes = await pool.query(
+              `SELECT id, ward_code, ward_number, name, total_voters, local_body_type
+               FROM electoral_wards WHERE ac_id = ANY($1::int[]) ORDER BY ac_id ASC, ward_number ASC;`,
+              [acIdsList]
+            );
+            hierarchy.wardsCount = wardsRes.rows.length;
+            hierarchy.wards = wardsRes.rows.map(w => ({
+              id: w.id, code: w.ward_code, number: w.ward_number, name: w.name,
+              voters: toNullableInt(w.total_voters), localBodyType: w.local_body_type || null
+            }));
+
+            const boothsRes = await pool.query(
+              `SELECT eb.id, eb.booth_code, eb.booth_number, eb.name, eb.building_name,
+                      eb.latitude, eb.longitude, eb.total_voters, eb.is_sensitive, eb.is_model_booth,
+                      eb.blo_name, eb.blo_phone, w.name as ward_name
+               FROM electoral_booths eb
+               LEFT JOIN electoral_wards w ON eb.ward_id = w.id
+               WHERE eb.ac_id = ANY($1::int[]) ORDER BY eb.ac_id ASC, eb.booth_number ASC;`,
+              [acIdsList]
+            );
+            hierarchy.boothsCount = boothsRes.rows.length;
+            hierarchy.mappedBoothsCount = boothsRes.rows.filter(b => b.latitude && b.longitude).length;
+            hierarchy.booths = boothsRes.rows.map(b => ({
+              id: b.id, boothNo: b.booth_number, code: b.booth_code, name: b.name,
+              buildingName: b.building_name || null,
+              lat: b.latitude ? parseFloat(b.latitude) : null,
+              lng: b.longitude ? parseFloat(b.longitude) : null,
+              electors: toNullableInt(b.total_voters),
+              isSensitive: Boolean(b.is_sensitive), isModelBooth: Boolean(b.is_model_booth),
+              bloName: b.blo_name || null, bloPhone: b.blo_phone || null, wardName: b.ward_name || null
+            }));
+          }
+          return hierarchy;
+        }
+      }
+
+      if (!acRow) {
+        const cleanName = normalizeConstituencyLabel(constituency.name);
+        const mlaClean = normalizeConstituencyLabel(constituency.constituencyMLA || '');
+        const candidatesToMatch = [cleanName, mlaClean].filter(s => s.length > 2);
+        if (candidatesToMatch.length > 0) {
+          const acByName = await pool.query(
+            `SELECT ac.*, d.name as district_name, s.name as state_name, pc.name as pc_name
+             FROM electoral_acs ac
+             LEFT JOIN electoral_districts d ON ac.district_id = d.id
+             LEFT JOIN electoral_states s ON ac.state_id = s.id
+             LEFT JOIN electoral_pcs pc ON ac.pc_id = pc.id
+             WHERE (LOWER(ac.name) = ANY($1) OR ac.name ILIKE $2)
+               AND ($3 = '' OR COALESCE(s.name, '') ILIKE $3)
+             LIMIT 1;`,
+            [candidatesToMatch, `%${cleanName}%`, constituency.state ? `%${constituency.state}%` : '']
+          );
+          acRow = acByName.rows[0] || null;
+        }
+      }
+
+      if (acRow) {
+        hierarchy.ac = {
+          id: acRow.id,
+          acNumber: acRow.ac_number,
+          acCode: acRow.ac_code,
+          name: acRow.name,
+          state: acRow.state_name,
+          district: acRow.district_name,
+          pc: acRow.pc_name,
+          totalElectors: toNullableInt(acRow.total_electors),
+          totalBooths: toNullableInt(acRow.total_booths),
+          urbanPct: toNullableInt(acRow.urban_pct),
+          ruralPct: toNullableInt(acRow.rural_pct)
+        };
+
+        const wardsRes = await pool.query(
+          `SELECT id, ward_code, ward_number, name, total_voters, local_body_type
+           FROM electoral_wards WHERE ac_id = $1 ORDER BY ward_number ASC;`,
+          [acRow.id]
+        );
+        hierarchy.wardsCount = wardsRes.rows.length;
+        hierarchy.wards = wardsRes.rows.map(w => ({
+          id: w.id,
+          code: w.ward_code,
+          number: w.ward_number,
+          name: w.name,
+          voters: toNullableInt(w.total_voters),
+          localBodyType: w.local_body_type || null
+        }));
+
+        const boothsRes = await pool.query(
+          `SELECT eb.id, eb.booth_code, eb.booth_number, eb.name, eb.building_name,
+                  eb.latitude, eb.longitude, eb.total_voters, eb.is_sensitive, eb.is_model_booth,
+                  eb.blo_name, eb.blo_phone, w.name as ward_name
+           FROM electoral_booths eb
+           LEFT JOIN electoral_wards w ON eb.ward_id = w.id
+           WHERE eb.ac_id = $1 ORDER BY eb.booth_number ASC;`,
+          [acRow.id]
+        );
+        hierarchy.boothsCount = boothsRes.rows.length;
+        hierarchy.mappedBoothsCount = boothsRes.rows.filter(b => b.latitude && b.longitude).length;
+        hierarchy.booths = boothsRes.rows.map(b => ({
+          id: b.id,
+          boothNo: b.booth_number,
+          code: b.booth_code,
+          name: b.name,
+          buildingName: b.building_name || null,
+          lat: b.latitude ? parseFloat(b.latitude) : null,
+          lng: b.longitude ? parseFloat(b.longitude) : null,
+          electors: toNullableInt(b.total_voters),
+          isSensitive: Boolean(b.is_sensitive),
+          isModelBooth: Boolean(b.is_model_booth),
+          bloName: b.blo_name || null,
+          bloPhone: b.blo_phone || null,
+          wardName: b.ward_name || null
+        }));
+      }
+    } catch (hierErr) {
+      console.warn('[Constituency Hierarchy] Non-fatal lookup warning:', hierErr.message);
+    }
+
+    return hierarchy;
+  }
+
+  function formatConstituencyCsvRows(rows, scopeLabel) {
+    const headers = [
+      'ID', 'Constituency Name', 'State / UT', 'Election Type', 'Constituency MP',
+      'Constituency MLA', 'Total Population', 'Electoral Voters', 'Total Booths',
+      'Literacy Rate (%)', 'Gender Ratio', 'Urban (%)', 'Rural (%)', 'Youth (%)',
+      'Agriculture (%)', 'Working Class (%)', 'Past Winner Candidate', 'Winner Party',
+      'Victory Margin (Votes)', 'Victory Margin (%)', 'Top Key Local Issues', 'Data Source', 'Scope'
+    ];
+    const esc = (v) => {
+      if (v === null || v === undefined || v === '') return '""';
+      return `"${String(v).replace(/"/g, '""')}"`;
+    };
+    const lines = [headers.map(esc).join(',')];
+    rows.forEach(c => {
+      const issues = Array.isArray(c.topKeyLocalIssues) ? c.topKeyLocalIssues.join('; ') : '';
+      lines.push([
+        c.id, c.name, c.state, c.electionType ?? '', c.constituencyMP ?? '',
+        c.constituencyMLA ?? '', c.population ?? '', c.voterCount ?? '', c.totalBooths ?? '',
+        c.literacyRate ?? '', c.genderRatio ?? '', c.urbanPct ?? '', c.ruralPct ?? '',
+        c.youthPct ?? '', c.agriculturePct ?? '', c.workingClassPct ?? '',
+        c.pastWinnerName ?? '', c.pastWinnerParty ?? '', c.victoryMarginVotes ?? '',
+        c.victoryMarginPct ?? '', issues, c.dataSource ?? '', scopeLabel
+      ].map(esc).join(','));
+    });
+    return lines.join('\r\n');
+  }
+
+  // GET /api/constituencies (Scoped, Cached, PostgreSQL-backed)
+  app.get('/api/constituencies', requireAuth, async (req, res) => {
+    const startTime = Date.now();
+    try {
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
 
-      let queryStr = 'SELECT * FROM constituencies WHERE CAST(id AS TEXT) = $1 OR name ILIKE $1 LIMIT 1;';
-      const dbRes = await pool.query(queryStr, [rawId]);
+      const scope = await resolveConstituencyRequestScope(pool, req);
+      if (!scope.allowed) {
+        await logSecurityAudit(pool, {
+          userId: req.user?.userId, userEmail: req.user?.email, role: req.user?.role,
+          action: 'CONSTITUENCY_READ_DENIED', resource: req.originalUrl, outcome: 'BLOCKED',
+          details: { code: scope.code, error: scope.error }, ip: req.ip
+        });
+        return res.status(scope.httpStatus || 403).json({ success: false, code: scope.code, error: scope.error });
+      }
+
+      const { q = '', state = '', electionType = '', minPop = '', maxPop = '' } = req.query;
+      const cacheKey = `${scope.scopeKey}:q=${String(q).trim().toLowerCase()}:st=${String(state).trim().toLowerCase()}:et=${String(electionType).trim().toLowerCase()}:min=${minPop}:max=${maxPop}`;
+
+      const cachedPayload = getCachedConstituencyEntry(cacheKey);
+      if (cachedPayload) {
+        res.setHeader('X-Cache', 'HIT');
+        res.setHeader('X-Cache-Engine', CONSTITUENCY_CACHE_ENGINE);
+        return res.json({
+          ...cachedPayload,
+          cached: true,
+          cacheEngine: CONSTITUENCY_CACHE_ENGINE,
+          queryTimeMs: Date.now() - startTime
+        });
+      }
+
+      let results = await fetchScopedConstituencyRows(pool, scope);
+
+      if (q && String(q).trim().length >= 1) {
+        const queryStr = String(q).trim().toLowerCase();
+        results = results.filter(c =>
+          (c.name && c.name.toLowerCase().includes(queryStr)) ||
+          (c.state && c.state.toLowerCase().includes(queryStr)) ||
+          (c.constituencyMLA && c.constituencyMLA.toLowerCase().includes(queryStr)) ||
+          (c.constituencyMP && c.constituencyMP.toLowerCase().includes(queryStr)) ||
+          (c.pastWinnerName && c.pastWinnerName.toLowerCase().includes(queryStr))
+        );
+      }
+
+      if (state && state !== 'All') {
+        const stLower = String(state).toLowerCase().trim();
+        results = results.filter(c => c.state && c.state.toLowerCase().trim() === stLower);
+      }
+
+      if (electionType && electionType !== 'All') {
+        const etLower = String(electionType).toLowerCase().trim();
+        results = results.filter(c => c.electionType && c.electionType.toLowerCase().trim() === etLower);
+      }
+
+      if (minPop !== '' && minPop !== undefined) {
+        const minNum = parseInt(minPop, 10);
+        if (Number.isFinite(minNum)) results = results.filter(c => c.population !== null && c.population >= minNum);
+      }
+      if (maxPop !== '' && maxPop !== undefined) {
+        const maxNum = parseInt(maxPop, 10);
+        if (Number.isFinite(maxNum)) results = results.filter(c => c.population !== null && c.population <= maxNum);
+      }
+
+      const payload = {
+        success: true,
+        cached: false,
+        cacheEngine: CONSTITUENCY_CACHE_ENGINE,
+        queryTimeMs: Date.now() - startTime,
+        count: results.length,
+        scopeStatus: scope.scopeStatus,
+        scopeLabel: scope.scopeLabel,
+        scopeReason: scope.scopeReason || null,
+        permissions: {
+          readOnly: scope.readOnly,
+          canWrite: scope.canWrite,
+          canImport: scope.canImport,
+          canDelete: scope.canDelete,
+          canClearCache: scope.canClearCache,
+          canExport: scope.canExport
+        },
+        data: results
+      };
+
+      setCachedConstituencyEntry(cacheKey, payload);
+      res.setHeader('X-Cache', 'MISS');
+      res.setHeader('X-Cache-Engine', CONSTITUENCY_CACHE_ENGINE);
+      return res.json(payload);
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // GET /api/constituencies/filters (Dynamic DB filter options within caller scope)
+  app.get('/api/constituencies/filters', requireAuth, async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+      const scope = await resolveConstituencyRequestScope(pool, req);
+      if (!scope.allowed) {
+        return res.status(scope.httpStatus || 403).json({ success: false, code: scope.code, error: scope.error });
+      }
+      const rows = await fetchScopedConstituencyRows(pool, scope);
+      const states = Array.from(new Set(rows.map(r => r.state).filter(Boolean))).sort();
+      const electionTypes = Array.from(new Set(rows.map(r => r.electionType).filter(Boolean))).sort();
+      const pops = rows.map(r => r.population).filter(p => Number.isFinite(p));
+      return res.json({
+        success: true,
+        states,
+        electionTypes,
+        populationBounds: pops.length > 0 ? { min: Math.min(...pops), max: Math.max(...pops) } : { min: null, max: null },
+        scopeStatus: scope.scopeStatus
+      });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // GET /api/constituencies/template (CSV / XLSX blank schema template download for permitted roles)
+  app.get('/api/constituencies/template', requireAuth, async (req, res) => {
+    try {
+      const pool = getDbPool();
+      const scope = await resolveConstituencyRequestScope(pool, req);
+      if (!scope.allowed) {
+        return res.status(scope.httpStatus || 403).json({ success: false, code: scope.code, error: scope.error });
+      }
+
+      const format = String(req.query.format || 'csv').toLowerCase();
+      const templateColumns = [
+        'Constituency Name', 'State / UT', 'Type', 'Constituency MP', 'Constituency MLA',
+        'Total Population', 'Electoral Voters', 'Total Booths', 'Literacy Rate (%)',
+        'Gender Ratio', 'Urban (%)', 'Rural (%)', 'Youth (%)', 'Agriculture (%)',
+        'Working Class (%)', 'Past Winner Candidate', 'Winner Party',
+        'Victory Margin (Votes)', 'Victory Margin (%)', 'Top Key Local Issues', 'Data Source'
+      ];
+
+      if (format === 'xlsx') {
+        const blankRow = {};
+        templateColumns.forEach(col => { blankRow[col] = ''; });
+        const ws = XLSX.utils.json_to_sheet([blankRow], { header: templateColumns });
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Constituency_Template');
+        const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', 'attachment; filename="Constituency_Intelligence_Template.xlsx"');
+        return res.send(buf);
+      }
+
+      const csvHeader = templateColumns.map(c => `"${c}"`).join(',') + '\r\n';
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="Constituency_Intelligence_Template.csv"');
+      return res.send('\uFEFF' + csvHeader);
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // GET /api/constituencies/export/report (Scoped CSV / XLSX / JSON download)
+  app.get('/api/constituencies/export/report', requireAuth, async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+      const scope = await resolveConstituencyRequestScope(pool, req);
+      if (!scope.allowed) {
+        return res.status(scope.httpStatus || 403).json({ success: false, code: scope.code, error: scope.error });
+      }
+      if (!scope.canExport) {
+        return res.status(403).json({ success: false, code: 'MISSING_ASSIGNMENT_SCOPE', error: 'No authorized constituency scope available to export.' });
+      }
+
+      const { q = '', state = '', electionType = '', format = 'csv' } = req.query;
+      let rows = await fetchScopedConstituencyRows(pool, scope);
+      if (q && String(q).trim()) {
+        const qs = String(q).trim().toLowerCase();
+        rows = rows.filter(c => (c.name && c.name.toLowerCase().includes(qs)) || (c.state && c.state.toLowerCase().includes(qs)));
+      }
+      if (state && state !== 'All') rows = rows.filter(c => c.state && c.state.toLowerCase() === String(state).toLowerCase());
+      if (electionType && electionType !== 'All') rows = rows.filter(c => c.electionType && c.electionType.toLowerCase() === String(electionType).toLowerCase());
+
+      await logSecurityAudit(pool, {
+        userId: req.user.userId, userEmail: req.user.email, role: req.user.role,
+        action: 'CONSTITUENCY_REPORT_EXPORT', resource: req.originalUrl, outcome: 'ALLOWED',
+        details: { format, exportedCount: rows.length, scopeStatus: scope.scopeStatus }, ip: req.ip
+      });
+
+      const fmt = String(format).toLowerCase();
+      if (fmt === 'json') {
+        return res.json({ success: true, count: rows.length, scopeLabel: scope.scopeLabel, data: rows });
+      }
+      if (fmt === 'xlsx') {
+        const exportRows = rows.map(c => ({
+          'ID': c.id,
+          'Constituency Name': c.name,
+          'State / UT': c.state,
+          'Election Type': c.electionType ?? 'Unavailable',
+          'Constituency MP': c.constituencyMP ?? 'Unavailable',
+          'Constituency MLA': c.constituencyMLA ?? 'Unavailable',
+          'Total Population': c.population ?? 'Unavailable',
+          'Electoral Voters': c.voterCount ?? 'Unavailable',
+          'Total Booths': c.totalBooths ?? 'Unavailable',
+          'Literacy Rate (%)': c.literacyRate ?? 'Unavailable',
+          'Gender Ratio': c.genderRatio ?? 'Unavailable',
+          'Urban (%)': c.urbanPct ?? 'Unavailable',
+          'Rural (%)': c.ruralPct ?? 'Unavailable',
+          'Youth (%)': c.youthPct ?? 'Unavailable',
+          'Agriculture (%)': c.agriculturePct ?? 'Unavailable',
+          'Working Class (%)': c.workingClassPct ?? 'Unavailable',
+          'Past Winner Candidate': c.pastWinnerName ?? 'Unavailable',
+          'Winner Party': c.pastWinnerParty ?? 'Unavailable',
+          'Victory Margin (Votes)': c.victoryMarginVotes ?? 'Unavailable',
+          'Victory Margin (%)': c.victoryMarginPct ?? 'Unavailable',
+          'Top Key Local Issues': Array.isArray(c.topKeyLocalIssues) && c.topKeyLocalIssues.length > 0 ? c.topKeyLocalIssues.join('; ') : 'Unavailable',
+          'Data Source': c.dataSource ?? 'PostgreSQL Constituency Registry'
+        }));
+        const ws = XLSX.utils.json_to_sheet(exportRows);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Constituency_Report');
+        const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', 'attachment; filename="Constituency_Intelligence_Report.xlsx"');
+        return res.send(buf);
+      }
+
+      const csv = formatConstituencyCsvRows(rows, scope.scopeLabel);
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="Constituency_Intelligence_Report.csv"');
+      return res.send('\uFEFF' + csv);
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // GET /api/constituencies/import-history (SuperAdmin-only import batch audit log)
+  app.get('/api/constituencies/import-history', requireAuth, async (req, res) => {
+    try {
+      if (!(await requireConstituencySuperAdmin(req, res))) return;
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+      const bRes = await pool.query(
+        `SELECT id, batch_number, data_type, file_name, total_records, valid_records, invalid_records,
+                duplicate_records, status, error_log, reconciliation_summary, created_at, completed_at
+         FROM import_batches
+         WHERE data_type = 'CONSTITUENCY_INTEL'
+         ORDER BY created_at DESC LIMIT 50;`
+      ).catch(() => ({ rows: [] }));
+      return res.json({ success: true, data: bRes.rows || [] });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // GET /api/constituencies/:id/gis (Scoped GIS boundary + PostgreSQL booths/wards)
+  app.get('/api/constituencies/:id/gis', requireAuth, async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+      const scope = await resolveConstituencyRequestScope(pool, req);
+      if (!scope.allowed) {
+        return res.status(scope.httpStatus || 403).json({ success: false, code: scope.code, error: scope.error });
+      }
+      if (scope.mode === 'empty') {
+        return res.status(403).json({ success: false, code: 'MISSING_ASSIGNMENT_SCOPE', error: scope.scopeReason });
+      }
+
+      const rawId = req.params.id;
+      const dbRes = await pool.query(`
+        SELECT c.*, d.name as district_name, s.name as state_name, pc.name as pc_name, ac.name as ac_name
+        FROM constituencies c
+        LEFT JOIN electoral_districts d ON c.district_id = d.id
+        LEFT JOIN electoral_states s ON c.state_id = s.id
+        LEFT JOIN electoral_pcs pc ON c.pc_id = pc.id
+        LEFT JOIN electoral_acs ac ON c.ac_id = ac.id
+        WHERE CAST(c.id AS TEXT) = $1 OR c.name ILIKE $1 LIMIT 1;
+      `, [rawId]);
+      if (dbRes.rows.length === 0) {
+        return res.status(404).json({ success: false, error: 'Constituency record not found in PostgreSQL database.' });
+      }
+      const constituency = mapDbRowToConstituency(dbRes.rows[0]);
+      if (!rowMatchesAuthorizedScope(constituency, scope)) {
+        await logSecurityAudit(pool, {
+          userId: req.user.userId, userEmail: req.user.email, role: req.user.role,
+          action: 'CONSTITUENCY_GIS_CROSS_SCOPE_DENIED', resource: req.originalUrl, outcome: 'BLOCKED',
+          details: { requestedConstituency: constituency.name }, ip: req.ip
+        });
+        return res.status(403).json({
+          success: false,
+          code: 'FORBIDDEN_CONSTITUENCY_ACCESS',
+          error: `Forbidden: GIS intelligence for '${constituency.name}' is outside your authorized scope.`
+        });
+      }
+
+      const hierarchy = await resolveConstituencyHierarchy(pool, constituency);
+      const boundaryGeoJson = dbRes.rows[0].boundary_geojson || null;
+      const boundaryAvailable = Boolean(boundaryGeoJson);
+
+      return res.json({
+        success: true,
+        constituencyId: constituency.id,
+        constituencyName: constituency.name,
+        state: constituency.state,
+        boundaryAvailable,
+        boundaryMessage: boundaryAvailable ? null : 'GIS boundary data is not available for this geographic scope.',
+        boundaryGeoJson,
+        centerLat: constituency.centerLat,
+        centerLng: constituency.centerLng,
+        ac: hierarchy.ac,
+        wardsCount: hierarchy.wardsCount,
+        wards: hierarchy.wards,
+        boothsCount: hierarchy.boothsCount,
+        mappedBoothsCount: hierarchy.mappedBoothsCount,
+        booths: hierarchy.booths
+      });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // GET /api/constituencies/:id (Single Constituency Read with Authoritative Electoral Hierarchy Linkage)
+  app.get('/api/constituencies/:id', requireAuth, async (req, res) => {
+    try {
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+      const scope = await resolveConstituencyRequestScope(pool, req);
+      if (!scope.allowed) {
+        return res.status(scope.httpStatus || 403).json({ success: false, code: scope.code, error: scope.error });
+      }
+      if (scope.mode === 'empty') {
+        return res.status(403).json({ success: false, code: 'MISSING_ASSIGNMENT_SCOPE', error: scope.scopeReason });
+      }
+
+      const rawId = req.params.id;
+      const dbRes = await pool.query(`
+        SELECT c.*, d.name as district_name, s.name as state_name, pc.name as pc_name, ac.name as ac_name
+        FROM constituencies c
+        LEFT JOIN electoral_districts d ON c.district_id = d.id
+        LEFT JOIN electoral_states s ON c.state_id = s.id
+        LEFT JOIN electoral_pcs pc ON c.pc_id = pc.id
+        LEFT JOIN electoral_acs ac ON c.ac_id = ac.id
+        WHERE CAST(c.id AS TEXT) = $1 OR c.name ILIKE $1 LIMIT 1;
+      `, [rawId]);
       if (dbRes.rows.length === 0) {
         return res.status(404).json({ success: false, error: 'Constituency record not found in PostgreSQL database.' });
       }
@@ -11070,120 +12455,50 @@ Respond strictly in JSON matching:
       const row = dbRes.rows[0];
       const constituency = mapDbRowToConstituency(row);
 
-      // Multi-tenant Candidate Scoping: Candidate can only access their authorized constituency
-      if (!isSuper && user && user.role === 'candidate') {
-        if (!isOwnConstituency(user, constituency.name) && !isOwnConstituency(user, constituency.constituencyMLA)) {
-          return res.status(403).json({
-            success: false,
-            error: `Forbidden: Access denied to other constituency intelligence (${constituency.name}). Multi-tenant isolation enforced.`,
-            code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
-          });
-        }
+      if (!rowMatchesAuthorizedScope(constituency, scope)) {
+        await logSecurityAudit(pool, {
+          userId: req.user.userId, userEmail: req.user.email, role: req.user.role,
+          action: 'CONSTITUENCY_DETAIL_CROSS_SCOPE_DENIED', resource: req.originalUrl, outcome: 'BLOCKED',
+          details: { requestedConstituency: constituency.name }, ip: req.ip
+        });
+        return res.status(403).json({
+          success: false,
+          error: `Forbidden: Access denied to constituency intelligence (${constituency.name}). Multi-tenant isolation enforced.`,
+          code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+        });
       }
 
-      // Authoritative Electoral Hierarchy Linkage (State -> District -> PC -> AC -> Ward -> Booth)
-      let electoralHierarchy = {
-        ac: null,
-        wardsCount: 0,
-        wards: [],
-        boothsCount: 0,
-        mappedBoothsCount: 0,
-        booths: []
-      };
-
-      try {
-        const cleanName = constituency.name.replace(/\s*\(ac[-\s]*\d+\)/gi, '').trim();
-        const acRes = await pool.query(
-          `SELECT ac.*, d.name as district_name, s.name as state_name, pc.name as pc_name
-           FROM electoral_acs ac
-           LEFT JOIN electoral_districts d ON ac.district_id = d.id
-           LEFT JOIN electoral_states s ON ac.state_id = s.id
-           LEFT JOIN electoral_pcs pc ON ac.pc_id = pc.id
-           WHERE ac.name ILIKE $1 OR ac.name ILIKE $2 OR ac.ac_number = 101 LIMIT 1;`,
-          [`%${cleanName}%`, `%${constituency.name}%`]
-        );
-
-        if (acRes.rows.length > 0) {
-          const ac = acRes.rows[0];
-          electoralHierarchy.ac = {
-            id: ac.id,
-            acNumber: ac.ac_number,
-            acCode: ac.ac_code,
-            name: ac.name,
-            state: ac.state_name,
-            district: ac.district_name,
-            pc: ac.pc_name,
-            totalElectors: Number(ac.total_electors) || constituency.voterCount,
-            totalBooths: ac.total_booths || constituency.totalBooths,
-            urbanPct: ac.urban_pct,
-            ruralPct: ac.rural_pct
-          };
-
-          const wardsRes = await pool.query(
-            `SELECT id, ward_code, ward_number, name, total_voters, local_body_type
-             FROM electoral_wards WHERE ac_id = $1 ORDER BY ward_number ASC;`,
-            [ac.id]
-          );
-          electoralHierarchy.wardsCount = wardsRes.rows.length;
-          electoralHierarchy.wards = wardsRes.rows.map(w => ({
-            id: w.id,
-            code: w.ward_code,
-            number: w.ward_number,
-            name: w.name,
-            voters: w.total_voters,
-            localBodyType: w.local_body_type
-          }));
-
-          const boothsRes = await pool.query(
-            `SELECT eb.id, eb.booth_code, eb.booth_number, eb.name, eb.building_name,
-                    eb.latitude, eb.longitude, eb.total_voters, eb.is_sensitive, eb.is_model_booth,
-                    eb.blo_name, eb.blo_phone, w.name as ward_name
-             FROM electoral_booths eb
-             LEFT JOIN electoral_wards w ON eb.ward_id = w.id
-             WHERE eb.ac_id = $1 ORDER BY eb.booth_number ASC;`,
-            [ac.id]
-          );
-          electoralHierarchy.boothsCount = boothsRes.rows.length;
-          electoralHierarchy.mappedBoothsCount = boothsRes.rows.filter(b => b.latitude && b.longitude).length;
-          electoralHierarchy.booths = boothsRes.rows.map(b => ({
-            id: b.id,
-            boothNo: b.booth_number,
-            code: b.booth_code,
-            name: b.name,
-            buildingName: b.building_name,
-            lat: b.latitude ? parseFloat(b.latitude) : null,
-            lng: b.longitude ? parseFloat(b.longitude) : null,
-            electors: b.total_voters,
-            isSensitive: b.is_sensitive,
-            isModelBooth: b.is_model_booth,
-            bloName: b.blo_name,
-            bloPhone: b.blo_phone,
-            wardName: b.ward_name
-          }));
-        }
-      } catch (hierErr) {
-        console.warn('Hierarchy resolution warning:', hierErr.message);
-      }
+      const electoralHierarchy = await resolveConstituencyHierarchy(pool, constituency);
 
       return res.json({
         success: true,
         data: constituency,
-        electoralHierarchy
+        electoralHierarchy,
+        permissions: {
+          readOnly: scope.readOnly,
+          canWrite: scope.canWrite,
+          canImport: scope.canImport,
+          canDelete: scope.canDelete
+        }
       });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  // POST /api/constituencies (Admin CRUD Create & Data Validation CI-D-002, CI-D-003, CI-D-005)
-  app.post('/api/constituencies', async (req, res) => {
+  // POST /api/constituencies (SuperAdmin ONLY Create & Strict Validation — Zero Synthetic Defaults)
+  app.post('/api/constituencies', requireAuth, async (req, res) => {
     try {
+      if (!(await requireConstituencySuperAdmin(req, res))) return;
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
       const {
-        id: customId,
         constituencyMP,
         constituencyMLA,
         name,
         state,
+        district,
         electionType,
         population,
         totalPopulation,
@@ -11204,133 +12519,150 @@ Respond strictly in JSON matching:
         workingClassPct,
         topKeyLocalIssues,
         demographicsData,
-        electionHistory
+        electionHistory,
+        dataSource,
+        sourceYear,
+        methodologyNote
       } = req.body;
 
-      if (!name || !state) {
-        return res.status(400).json({ success: false, error: 'Constituency Name and State are required fields.' });
+      if (!name || !String(name).trim() || !state || !String(state).trim()) {
+        return res.status(400).json({ success: false, error: 'Constituency Name and State / UT are required fields.' });
       }
 
-      const trimmedName = name.trim();
-      const trimmedState = state.trim();
+      const trimmedName = String(name).trim();
+      const trimmedState = String(state).trim();
 
-      const popNum = parseInt(population || totalPopulation, 10) || 350000;
-      if (isNaN(popNum) || popNum <= 0) {
-        return res.status(400).json({ success: false, error: 'Data Validation Failed: Population must be greater than 0.' });
+      const popNum = toNullableInt(population ?? totalPopulation);
+      if (popNum === null || popNum <= 0) {
+        return res.status(400).json({ success: false, error: 'Data Validation Failed: Population must be a positive number greater than 0.' });
       }
 
-      const ratioNum = parseInt(genderRatio, 10) || 950;
-      if (isNaN(ratioNum) || ratioNum < 800 || ratioNum > 1200) {
+      const finalVoterCount = toNullableInt(voterCount ?? electoralVoters);
+      if (finalVoterCount !== null && (finalVoterCount < 0 || finalVoterCount > popNum)) {
+        return res.status(400).json({ success: false, error: 'Data Validation Failed: Electoral Voters cannot exceed Total Population.' });
+      }
+
+      const ratioNum = toNullableInt(genderRatio);
+      if (ratioNum !== null && (ratioNum < 800 || ratioNum > 1200)) {
         return res.status(400).json({ success: false, error: 'Data Validation Failed: Gender Ratio must be between 800 and 1200 females per 1000 males.' });
       }
 
-      const litNum = parseFloat(literacyRate) || 75.0;
-      if (isNaN(litNum) || litNum < 0 || litNum > 100) {
+      const litNum = toNullableFloat(literacyRate);
+      if (litNum !== null && (litNum < 0 || litNum > 100)) {
         return res.status(400).json({ success: false, error: 'Data Validation Failed: Literacy Rate must be between 0% and 100%.' });
       }
 
-      const finalUrban = parseInt(urbanPct || urbanRuralMix?.urbanPct || 50, 10);
-      const finalRural = parseInt(ruralPct || urbanRuralMix?.ruralPct || 50, 10);
-      const finalYouth = parseInt(youthPct || 35, 10);
-      const finalAgri = parseInt(agriculturePct || 25, 10);
-      const finalWorking = parseInt(workingClassPct || 40, 10);
-      
+      const finalUrban = toNullableInt(urbanPct ?? urbanRuralMix?.urbanPct);
+      const finalRural = toNullableInt(ruralPct ?? urbanRuralMix?.ruralPct);
+      const finalYouth = toNullableInt(youthPct);
+      const finalAgri = toNullableInt(agriculturePct);
+      const finalWorking = toNullableInt(workingClassPct);
+      const finalBooths = toNullableInt(totalBooths);
+      const finalMarginVotes = toNullableInt(victoryMarginVotes);
+      const finalMarginPct = toNullableFloat(victoryMarginPct);
+
+      for (const [label, pctVal] of [['Urban %', finalUrban], ['Rural %', finalRural], ['Youth %', finalYouth], ['Agriculture %', finalAgri], ['Working Class %', finalWorking], ['Victory Margin %', finalMarginPct]]) {
+        if (pctVal !== null && (pctVal < 0 || pctVal > 100)) {
+          return res.status(400).json({ success: false, error: `Data Validation Failed: ${label} must be between 0% and 100%.` });
+        }
+      }
+
       const parsedIssues = Array.isArray(topKeyLocalIssues)
-        ? topKeyLocalIssues
+        ? topKeyLocalIssues.map(s => String(s).trim()).filter(Boolean)
         : (typeof topKeyLocalIssues === 'string' ? topKeyLocalIssues.split(',').map(s => s.trim()).filter(Boolean) : []);
 
-      const finalMP = constituencyMP || `${trimmedName} (Lok Sabha)`;
-      const finalMLA = constituencyMLA || `${trimmedName} (Assembly)`;
-      const finalVoterCount = parseInt(voterCount || electoralVoters, 10) || Math.round(popNum * 0.8);
-      const finalBooths = parseInt(totalBooths, 10) || Math.round(finalVoterCount / 1000);
-      const finalWinner = pastWinnerName || 'N/A';
-      const finalParty = pastWinnerParty || 'IND';
-      const finalMarginVotes = parseInt(victoryMarginVotes, 10) || 5000;
-      const finalMarginPct = parseFloat(victoryMarginPct) || 3.5;
-      const finalDemographics = demographicsData || {
-        majorCommunities: [
-          { name: 'OBC / Farmers', percentage: 35 },
-          { name: 'Forward Category', percentage: 25 },
-          { name: 'Scheduled Castes', percentage: 20 },
-          { name: 'Minorities', percentage: 15 },
-          { name: 'Others', percentage: 5 }
-        ]
-      };
-      const finalHistory = electionHistory || [
-        { year: 2022, winner: finalWinner, party: finalParty, margin: finalMarginVotes, turnoutPct: 60.0 }
+      const urbanRuralMixJson = (finalUrban !== null || finalRural !== null)
+        ? JSON.stringify({ urbanPct: finalUrban, ruralPct: finalRural })
+        : null;
+
+      const canonRes = await resolveConstituencyCanonicalHierarchy(pool, req.body);
+      if (!canonRes.resolved) {
+        return res.status(400).json({ success: false, error: `Hierarchy Validation Error: ${canonRes.error}` });
+      }
+
+      const query = `
+        INSERT INTO constituencies (
+          name, state, state_id, district_id, pc_id, ac_id, election_type, constituency_mp, constituency_mla, population, electoral_voters,
+          total_booths, gender_ratio, literacy_rate, urban_pct, rural_pct, youth_pct,
+          agriculture_pct, working_class_pct, urban_rural_mix, past_winner_name,
+          past_winner_party, victory_margin_votes, victory_margin_pct, top_key_local_issues,
+          demographics_data, election_history, data_source, source_year, methodology_note,
+          created_at, updated_at
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30,
+          CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+        )
+        ON CONFLICT (name, state) DO UPDATE SET
+          state_id = COALESCE(EXCLUDED.state_id, constituencies.state_id),
+          district_id = COALESCE(EXCLUDED.district_id, constituencies.district_id),
+          pc_id = COALESCE(EXCLUDED.pc_id, constituencies.pc_id),
+          ac_id = COALESCE(EXCLUDED.ac_id, constituencies.ac_id),
+          election_type = COALESCE(EXCLUDED.election_type, constituencies.election_type),
+          constituency_mp = COALESCE(EXCLUDED.constituency_mp, constituencies.constituency_mp),
+          constituency_mla = COALESCE(EXCLUDED.constituency_mla, constituencies.constituency_mla),
+          population = EXCLUDED.population,
+          electoral_voters = COALESCE(EXCLUDED.electoral_voters, constituencies.electoral_voters),
+          total_booths = COALESCE(EXCLUDED.total_booths, constituencies.total_booths),
+          gender_ratio = COALESCE(EXCLUDED.gender_ratio, constituencies.gender_ratio),
+          literacy_rate = COALESCE(EXCLUDED.literacy_rate, constituencies.literacy_rate),
+          urban_pct = COALESCE(EXCLUDED.urban_pct, constituencies.urban_pct),
+          rural_pct = COALESCE(EXCLUDED.rural_pct, constituencies.rural_pct),
+          youth_pct = COALESCE(EXCLUDED.youth_pct, constituencies.youth_pct),
+          agriculture_pct = COALESCE(EXCLUDED.agriculture_pct, constituencies.agriculture_pct),
+          working_class_pct = COALESCE(EXCLUDED.working_class_pct, constituencies.working_class_pct),
+          urban_rural_mix = COALESCE(EXCLUDED.urban_rural_mix, constituencies.urban_rural_mix),
+          past_winner_name = COALESCE(EXCLUDED.past_winner_name, constituencies.past_winner_name),
+          past_winner_party = COALESCE(EXCLUDED.past_winner_party, constituencies.past_winner_party),
+          victory_margin_votes = COALESCE(EXCLUDED.victory_margin_votes, constituencies.victory_margin_votes),
+          victory_margin_pct = COALESCE(EXCLUDED.victory_margin_pct, constituencies.victory_margin_pct),
+          top_key_local_issues = CASE WHEN jsonb_array_length(EXCLUDED.top_key_local_issues) > 0 THEN EXCLUDED.top_key_local_issues ELSE constituencies.top_key_local_issues END,
+          data_source = COALESCE(EXCLUDED.data_source, constituencies.data_source),
+          source_year = COALESCE(EXCLUDED.source_year, constituencies.source_year),
+          methodology_note = COALESCE(EXCLUDED.methodology_note, constituencies.methodology_note),
+          updated_at = CURRENT_TIMESTAMP
+        RETURNING *;
+      `;
+      const values = [
+        canonRes.canonicalName || trimmedName,
+        canonRes.stateName || trimmedState,
+        canonRes.stateId,
+        canonRes.districtId,
+        canonRes.pcId,
+        canonRes.acId,
+        canonRes.electionType || (electionType ? String(electionType).trim() : null),
+        (constituencyMP ? String(constituencyMP).trim() : null) || canonRes.pcName || null,
+        (constituencyMLA ? String(constituencyMLA).trim() : null) || canonRes.acName || null,
+        popNum,
+        finalVoterCount,
+        finalBooths,
+        ratioNum,
+        litNum,
+        finalUrban,
+        finalRural,
+        finalYouth,
+        finalAgri,
+        finalWorking,
+        urbanRuralMixJson,
+        pastWinnerName ? String(pastWinnerName).trim() : null,
+        pastWinnerParty ? String(pastWinnerParty).trim() : null,
+        finalMarginVotes,
+        finalMarginPct,
+        JSON.stringify(parsedIssues),
+        JSON.stringify(demographicsData && typeof demographicsData === 'object' ? demographicsData : {}),
+        JSON.stringify(Array.isArray(electionHistory) ? electionHistory : []),
+        dataSource ? String(dataSource).trim() : `Admin Entry (${req.user.email || req.user.userId})`,
+        sourceYear ? String(sourceYear).trim() : null,
+        methodologyNote ? String(methodologyNote).trim() : null
       ];
+      const dbRes = await pool.query(query, values);
+      const newConst = mapDbRowToConstituency(dbRes.rows[0]);
 
-      let newConst = null;
-      const pool = getDbPool();
-      if (pool) {
-        const query = `
-          INSERT INTO constituencies (
-            name, state, constituency_mp, constituency_mla, population, electoral_voters,
-            total_booths, gender_ratio, literacy_rate, urban_pct, rural_pct, youth_pct,
-            agriculture_pct, working_class_pct, urban_rural_mix, past_winner_name,
-            past_winner_party, victory_margin_votes, victory_margin_pct, top_key_local_issues,
-            demographics_data, election_history, created_at, updated_at
-          ) VALUES (
-            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22,
-            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-          )
-          ON CONFLICT (name, state) DO UPDATE SET
-            constituency_mp = EXCLUDED.constituency_mp,
-            constituency_mla = EXCLUDED.constituency_mla,
-            population = EXCLUDED.population,
-            electoral_voters = EXCLUDED.electoral_voters,
-            total_booths = EXCLUDED.total_booths,
-            gender_ratio = EXCLUDED.gender_ratio,
-            literacy_rate = EXCLUDED.literacy_rate,
-            urban_pct = EXCLUDED.urban_pct,
-            rural_pct = EXCLUDED.rural_pct,
-            youth_pct = EXCLUDED.youth_pct,
-            agriculture_pct = EXCLUDED.agriculture_pct,
-            working_class_pct = EXCLUDED.working_class_pct,
-            urban_rural_mix = EXCLUDED.urban_rural_mix,
-            past_winner_name = EXCLUDED.past_winner_name,
-            past_winner_party = EXCLUDED.past_winner_party,
-            victory_margin_votes = EXCLUDED.victory_margin_votes,
-            victory_margin_pct = EXCLUDED.victory_margin_pct,
-            top_key_local_issues = EXCLUDED.top_key_local_issues,
-            demographics_data = EXCLUDED.demographics_data,
-            election_history = EXCLUDED.election_history,
-            updated_at = CURRENT_TIMESTAMP
-          RETURNING *;
-        `;
-        const values = [
-          trimmedName,
-          trimmedState,
-          finalMP,
-          finalMLA,
-          popNum,
-          finalVoterCount,
-          finalBooths,
-          ratioNum,
-          litNum,
-          finalUrban,
-          finalRural,
-          finalYouth,
-          finalAgri,
-          finalWorking,
-          JSON.stringify({ urbanPct: finalUrban, ruralPct: finalRural }),
-          finalWinner,
-          finalParty,
-          finalMarginVotes,
-          finalMarginPct,
-          JSON.stringify(parsedIssues),
-          JSON.stringify(finalDemographics),
-          JSON.stringify(finalHistory)
-        ];
-        const dbRes = await pool.query(query, values);
-        newConst = mapDbRowToConstituency(dbRes.rows[0]);
-      }
-
-      if (!newConst) {
-        return res.status(500).json({ success: false, error: 'Failed to create constituency record in PostgreSQL' });
-      }
-
-      redisCache.clear();
+      clearConstituencyScopedCache();
+      await logSecurityAudit(pool, {
+        userId: req.user.userId, userEmail: req.user.email, role: req.user.role,
+        action: 'CONSTITUENCY_CREATED_OR_UPSERTED', resource: req.originalUrl, outcome: 'ALLOWED',
+        details: { id: newConst.id, name: newConst.name, state: newConst.state }, ip: req.ip
+      });
 
       return res.status(201).json({
         success: true,
@@ -11342,250 +12674,462 @@ Respond strictly in JSON matching:
     }
   });
 
-  // PUT /api/constituencies/:id (Admin Update CI-D-003, CI-D-005)
-  app.put('/api/constituencies/:id', async (req, res) => {
-    const user = req.user;
-    const isSuper = isSuperAdmin(user);
-    const rawId = req.params.id;
-    const { population, totalPopulation, genderRatio, literacyRate, topKeyLocalIssues, name, state } = req.body;
-    
-    // Multi-tenant check: Candidate can only update authorized constituency
-    if (!isSuper && user && user.role === 'candidate') {
-      const poolCheck = getDbPool();
-      if (poolCheck) {
-        try {
-          const chk = await poolCheck.query('SELECT name, constituency_mla FROM constituencies WHERE CAST(id AS TEXT) = $1 OR name ILIKE $1;', [rawId]);
-          if (chk.rows.length > 0) {
-            const cRow = chk.rows[0];
-            if (!isOwnConstituency(user, cRow.name) && !isOwnConstituency(user, cRow.constituency_mla)) {
-              return res.status(403).json({
-                success: false,
-                error: 'Forbidden: Cannot update constituencies outside authorized candidacy scope.',
-                code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
-              });
-            }
-          }
-        } catch (_) {}
-      }
-    }
-    
-    const popCheck = population !== undefined ? population : totalPopulation;
-    if (popCheck !== undefined && parseInt(popCheck, 10) <= 0) {
-      return res.status(400).json({ success: false, error: 'Validation Error: Population must be > 0.' });
-    }
-    if (genderRatio !== undefined && (parseInt(genderRatio, 10) < 800 || parseInt(genderRatio, 10) > 1200)) {
-      return res.status(400).json({ success: false, error: 'Validation Error: Gender Ratio must be between 800 and 1200.' });
-    }
-    if (literacyRate !== undefined && (parseFloat(literacyRate) < 0 || parseFloat(literacyRate) > 100)) {
-      return res.status(400).json({ success: false, error: 'Validation Error: Literacy Rate must be 0-100%.' });
-    }
-
-    let updatedRecord = null;
-    const pool = getDbPool();
-    if (pool) {
-      try {
-        const setCols = [];
-        const setVals = [];
-        let colIdx = 1;
-
-        if (name) { setCols.push(`name = $${colIdx++}`); setVals.push(name.trim()); }
-        if (state) { setCols.push(`state = $${colIdx++}`); setVals.push(state.trim()); }
-        if (req.body.constituencyMP) { setCols.push(`constituency_mp = $${colIdx++}`); setVals.push(req.body.constituencyMP); }
-        if (req.body.constituencyMLA) { setCols.push(`constituency_mla = $${colIdx++}`); setVals.push(req.body.constituencyMLA); }
-        if (popCheck !== undefined) { setCols.push(`population = $${colIdx++}`); setVals.push(parseInt(popCheck, 10)); }
-        if (req.body.voterCount || req.body.electoralVoters) { setCols.push(`electoral_voters = $${colIdx++}`); setVals.push(parseInt(req.body.voterCount || req.body.electoralVoters, 10)); }
-        if (req.body.totalBooths) { setCols.push(`total_booths = $${colIdx++}`); setVals.push(parseInt(req.body.totalBooths, 10)); }
-        if (genderRatio !== undefined) { setCols.push(`gender_ratio = $${colIdx++}`); setVals.push(parseInt(genderRatio, 10)); }
-        if (literacyRate !== undefined) { setCols.push(`literacy_rate = $${colIdx++}`); setVals.push(parseFloat(literacyRate)); }
-        if (req.body.urbanPct !== undefined) { setCols.push(`urban_pct = $${colIdx++}`); setVals.push(parseInt(req.body.urbanPct, 10)); }
-        if (req.body.ruralPct !== undefined) { setCols.push(`rural_pct = $${colIdx++}`); setVals.push(parseInt(req.body.ruralPct, 10)); }
-        if (req.body.pastWinnerName) { setCols.push(`past_winner_name = $${colIdx++}`); setVals.push(req.body.pastWinnerName); }
-        if (req.body.pastWinnerParty) { setCols.push(`past_winner_party = $${colIdx++}`); setVals.push(req.body.pastWinnerParty); }
-        if (req.body.victoryMarginVotes) { setCols.push(`victory_margin_votes = $${colIdx++}`); setVals.push(parseInt(req.body.victoryMarginVotes, 10)); }
-        if (req.body.victoryMarginPct) { setCols.push(`victory_margin_pct = $${colIdx++}`); setVals.push(parseFloat(req.body.victoryMarginPct)); }
-        if (topKeyLocalIssues !== undefined) {
-          const parsedIssues = Array.isArray(topKeyLocalIssues)
-            ? topKeyLocalIssues
-            : (typeof topKeyLocalIssues === 'string' ? topKeyLocalIssues.split(',').map(s => s.trim()).filter(Boolean) : []);
-          setCols.push(`top_key_local_issues = $${colIdx++}`); setVals.push(JSON.stringify(parsedIssues));
-        }
-        setCols.push(`updated_at = CURRENT_TIMESTAMP`);
-
-        if (setCols.length > 0) {
-          setVals.push(rawId);
-          const qStr = `UPDATE constituencies SET ${setCols.join(', ')} WHERE id = $${colIdx} RETURNING *;`;
-          const dbRes = await pool.query(qStr, setVals);
-          if (dbRes.rows.length > 0) {
-            updatedRecord = mapDbRowToConstituency(dbRes.rows[0]);
-          }
-        }
-      } catch (e) {
-        console.warn('Postgres update error for constituency:', e.message);
-      }
-    }
-
-    if (!updatedRecord) {
-      // Try to fetch existing from DB
-      if (pool) {
-        try {
-          const fetchRes = await pool.query('SELECT * FROM constituencies WHERE id = $1;', [rawId]);
-          if (fetchRes.rows.length > 0) {
-            updatedRecord = mapDbRowToConstituency(fetchRes.rows[0]);
-          }
-        } catch (_) {}
-      }
-    }
-
-    if (!updatedRecord) {
-      return res.status(404).json({ success: false, error: 'Constituency record not found in PostgreSQL database.' });
-    }
-
-    return res.json({ success: true, message: 'Constituency updated successfully.', data: updatedRecord });
-  });
-
-  // DELETE /api/constituencies/:id (Admin Delete CI-D-003)
-  app.delete('/api/constituencies/:id', async (req, res) => {
-    const rawId = req.params.id;
-    const pool = getDbPool();
-    if (pool) {
-      try {
-        await pool.query('DELETE FROM constituencies WHERE id = $1;', [rawId]);
-      } catch (e) {
-        console.warn('Postgres delete error for constituency:', e.message);
-        return res.status(500).json({ success: false, error: 'Failed to delete constituency from PostgreSQL: ' + e.message });
-      }
-    }
-    return res.json({ success: true, message: 'Constituency record deleted from database.' });
-  });
-
-  // POST /api/constituencies/bulk-delete (Bulk Delete CI-D-008)
-  app.post('/api/constituencies/bulk-delete', async (req, res) => {
+  // PUT /api/constituencies/:id (SuperAdmin ONLY Update)
+  app.put('/api/constituencies/:id', requireAuth, async (req, res) => {
     try {
+      if (!(await requireConstituencySuperAdmin(req, res))) return;
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      const rawId = req.params.id;
+      const { population, totalPopulation, genderRatio, literacyRate, topKeyLocalIssues, name, state } = req.body;
+
+      const popCheck = population !== undefined ? toNullableInt(population) : (totalPopulation !== undefined ? toNullableInt(totalPopulation) : undefined);
+      if (popCheck !== undefined && (popCheck === null || popCheck <= 0)) {
+        return res.status(400).json({ success: false, error: 'Validation Error: Population must be > 0.' });
+      }
+      if (genderRatio !== undefined && genderRatio !== null && genderRatio !== '') {
+        const gr = toNullableInt(genderRatio);
+        if (gr === null || gr < 800 || gr > 1200) {
+          return res.status(400).json({ success: false, error: 'Validation Error: Gender Ratio must be between 800 and 1200.' });
+        }
+      }
+      if (literacyRate !== undefined && literacyRate !== null && literacyRate !== '') {
+        const lr = toNullableFloat(literacyRate);
+        if (lr === null || lr < 0 || lr > 100) {
+          return res.status(400).json({ success: false, error: 'Validation Error: Literacy Rate must be 0-100%.' });
+        }
+      }
+
+      const setCols = [];
+      const setVals = [];
+      let colIdx = 1;
+
+      if (name !== undefined && String(name).trim()) { setCols.push(`name = $${colIdx++}`); setVals.push(String(name).trim()); }
+      if (state !== undefined && String(state).trim()) { setCols.push(`state = $${colIdx++}`); setVals.push(String(state).trim()); }
+      if (req.body.districtId !== undefined) {
+        setCols.push(`district_id = $${colIdx++}`);
+        setVals.push(toNullableInt(req.body.districtId));
+      } else if (req.body.district !== undefined && String(req.body.district).trim()) {
+        const dRes = await pool.query('SELECT id FROM electoral_districts WHERE LOWER(name) = LOWER($1) LIMIT 1;', [String(req.body.district).trim()]);
+        if (dRes.rows.length > 0) {
+          setCols.push(`district_id = $${colIdx++}`);
+          setVals.push(dRes.rows[0].id);
+        }
+      }
+      if (req.body.stateId !== undefined) {
+        setCols.push(`state_id = $${colIdx++}`);
+        setVals.push(toNullableInt(req.body.stateId));
+      }
+      if (req.body.acId !== undefined) {
+        setCols.push(`ac_id = $${colIdx++}`);
+        setVals.push(toNullableInt(req.body.acId));
+      }
+      if (req.body.pcId !== undefined) {
+        setCols.push(`pc_id = $${colIdx++}`);
+        setVals.push(toNullableInt(req.body.pcId));
+      }
+      if (req.body.electionType !== undefined) { setCols.push(`election_type = $${colIdx++}`); setVals.push(req.body.electionType ? String(req.body.electionType).trim() : null); }
+      if (req.body.constituencyMP !== undefined) { setCols.push(`constituency_mp = $${colIdx++}`); setVals.push(req.body.constituencyMP ? String(req.body.constituencyMP).trim() : null); }
+      if (req.body.constituencyMLA !== undefined) { setCols.push(`constituency_mla = $${colIdx++}`); setVals.push(req.body.constituencyMLA ? String(req.body.constituencyMLA).trim() : null); }
+      if (popCheck !== undefined) { setCols.push(`population = $${colIdx++}`); setVals.push(popCheck); }
+      if (req.body.voterCount !== undefined || req.body.electoralVoters !== undefined) {
+        setCols.push(`electoral_voters = $${colIdx++}`);
+        setVals.push(toNullableInt(req.body.voterCount ?? req.body.electoralVoters));
+      }
+      if (req.body.totalBooths !== undefined) { setCols.push(`total_booths = $${colIdx++}`); setVals.push(toNullableInt(req.body.totalBooths)); }
+      if (genderRatio !== undefined) { setCols.push(`gender_ratio = $${colIdx++}`); setVals.push(toNullableInt(genderRatio)); }
+      if (literacyRate !== undefined) { setCols.push(`literacy_rate = $${colIdx++}`); setVals.push(toNullableFloat(literacyRate)); }
+      if (req.body.urbanPct !== undefined) { setCols.push(`urban_pct = $${colIdx++}`); setVals.push(toNullableInt(req.body.urbanPct)); }
+      if (req.body.ruralPct !== undefined) { setCols.push(`rural_pct = $${colIdx++}`); setVals.push(toNullableInt(req.body.ruralPct)); }
+      if (req.body.urbanPct !== undefined || req.body.ruralPct !== undefined) {
+        const u = toNullableInt(req.body.urbanPct);
+        const r = toNullableInt(req.body.ruralPct);
+        setCols.push(`urban_rural_mix = $${colIdx++}`);
+        setVals.push(u !== null || r !== null ? JSON.stringify({ urbanPct: u, ruralPct: r }) : null);
+      }
+      if (req.body.youthPct !== undefined) { setCols.push(`youth_pct = $${colIdx++}`); setVals.push(toNullableInt(req.body.youthPct)); }
+      if (req.body.agriculturePct !== undefined) { setCols.push(`agriculture_pct = $${colIdx++}`); setVals.push(toNullableInt(req.body.agriculturePct)); }
+      if (req.body.workingClassPct !== undefined) { setCols.push(`working_class_pct = $${colIdx++}`); setVals.push(toNullableInt(req.body.workingClassPct)); }
+      if (req.body.pastWinnerName !== undefined) { setCols.push(`past_winner_name = $${colIdx++}`); setVals.push(req.body.pastWinnerName ? String(req.body.pastWinnerName).trim() : null); }
+      if (req.body.pastWinnerParty !== undefined) { setCols.push(`past_winner_party = $${colIdx++}`); setVals.push(req.body.pastWinnerParty ? String(req.body.pastWinnerParty).trim() : null); }
+      if (req.body.victoryMarginVotes !== undefined) { setCols.push(`victory_margin_votes = $${colIdx++}`); setVals.push(toNullableInt(req.body.victoryMarginVotes)); }
+      if (req.body.victoryMarginPct !== undefined) { setCols.push(`victory_margin_pct = $${colIdx++}`); setVals.push(toNullableFloat(req.body.victoryMarginPct)); }
+      if (req.body.dataSource !== undefined) { setCols.push(`data_source = $${colIdx++}`); setVals.push(req.body.dataSource ? String(req.body.dataSource).trim() : null); }
+      if (req.body.sourceYear !== undefined) { setCols.push(`source_year = $${colIdx++}`); setVals.push(req.body.sourceYear ? String(req.body.sourceYear).trim() : null); }
+      if (req.body.methodologyNote !== undefined) { setCols.push(`methodology_note = $${colIdx++}`); setVals.push(req.body.methodologyNote ? String(req.body.methodologyNote).trim() : null); }
+      if (topKeyLocalIssues !== undefined) {
+        const parsedIssues = Array.isArray(topKeyLocalIssues)
+          ? topKeyLocalIssues.map(s => String(s).trim()).filter(Boolean)
+          : (typeof topKeyLocalIssues === 'string' ? topKeyLocalIssues.split(',').map(s => s.trim()).filter(Boolean) : []);
+        setCols.push(`top_key_local_issues = $${colIdx++}`);
+        setVals.push(JSON.stringify(parsedIssues));
+      }
+      setCols.push(`updated_at = CURRENT_TIMESTAMP`);
+
+      setVals.push(rawId);
+      const qStr = `UPDATE constituencies SET ${setCols.join(', ')} WHERE CAST(id AS TEXT) = $${colIdx} RETURNING *;`;
+      const dbRes = await pool.query(qStr, setVals);
+
+      if (dbRes.rows.length === 0) {
+        return res.status(404).json({ success: false, error: 'Constituency record not found in PostgreSQL database.' });
+      }
+
+      const updatedRecord = mapDbRowToConstituency(dbRes.rows[0]);
+      clearConstituencyScopedCache();
+
+      await logSecurityAudit(pool, {
+        userId: req.user.userId, userEmail: req.user.email, role: req.user.role,
+        action: 'CONSTITUENCY_UPDATED', resource: req.originalUrl, outcome: 'ALLOWED',
+        details: { id: updatedRecord.id, name: updatedRecord.name }, ip: req.ip
+      });
+
+      return res.json({ success: true, message: 'Constituency updated successfully.', data: updatedRecord });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // DELETE /api/constituencies/:id (SuperAdmin ONLY Delete)
+  app.delete('/api/constituencies/:id', requireAuth, async (req, res) => {
+    try {
+      if (!(await requireConstituencySuperAdmin(req, res))) return;
+      const rawId = req.params.id;
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      const delRes = await pool.query('DELETE FROM constituencies WHERE CAST(id AS TEXT) = $1 RETURNING id, name, state;', [rawId]);
+      if (delRes.rows.length === 0) {
+        return res.status(404).json({ success: false, error: 'Constituency record not found in PostgreSQL database.' });
+      }
+
+      clearConstituencyScopedCache();
+      await logSecurityAudit(pool, {
+        userId: req.user.userId, userEmail: req.user.email, role: req.user.role,
+        action: 'CONSTITUENCY_DELETED', resource: req.originalUrl, outcome: 'ALLOWED',
+        details: { deleted: delRes.rows[0] }, ip: req.ip
+      });
+
+      return res.json({ success: true, message: 'Constituency record deleted from database.' });
+    } catch (e) {
+      return res.status(500).json({ success: false, error: 'Failed to delete constituency from PostgreSQL: ' + e.message });
+    }
+  });
+
+  // POST /api/constituencies/bulk-delete (SuperAdmin ONLY Bulk Delete)
+  app.post('/api/constituencies/bulk-delete', requireAuth, async (req, res) => {
+    try {
+      if (!(await requireConstituencySuperAdmin(req, res))) return;
       const { ids } = req.body;
       if (!Array.isArray(ids) || ids.length === 0) {
         return res.status(400).json({ success: false, error: 'Provide a non-empty array of constituency IDs to delete.' });
       }
       const stringIds = ids.map(id => String(id));
       const pool = getDbPool();
-      let deletedCount = 0;
-      if (pool) {
-        try {
-          const delRes = await pool.query('DELETE FROM constituencies WHERE id = ANY($1::int[]) OR id::text = ANY($1::text[]) RETURNING id;', [stringIds]);
-          deletedCount = delRes.rowCount || delRes.rows.length;
-        } catch (e) {
-          console.warn('Postgres bulk delete error for constituencies:', e.message);
-        }
-      }
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      const delRes = await pool.query('DELETE FROM constituencies WHERE id::text = ANY($1::text[]) RETURNING id;', [stringIds]);
+      const deletedCount = delRes.rowCount || delRes.rows.length;
+
+      clearConstituencyScopedCache();
+      await logSecurityAudit(pool, {
+        userId: req.user.userId, userEmail: req.user.email, role: req.user.role,
+        action: 'CONSTITUENCY_BULK_DELETED', resource: req.originalUrl, outcome: 'ALLOWED',
+        details: { requestedIds: stringIds, deletedCount }, ip: req.ip
+      });
+
       return res.json({
         success: true,
-        message: `Successfully deleted ${deletedCount || stringIds.length} constituencies from database.`,
-        deletedCount: deletedCount || stringIds.length
+        message: `Successfully deleted ${deletedCount} constituencies from database.`,
+        deletedCount
       });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  // POST /api/constituencies/bulk (Bulk Upload CSV/Excel CI-D-004)
-  app.post('/api/constituencies/bulk', async (req, res) => {
+  // POST /api/constituencies/bulk (SuperAdmin ONLY Transactional Bulk CSV/XLSX Ingestion with Audit Log)
+  app.post('/api/constituencies/bulk', requireAuth, async (req, res) => {
+    const pool = getDbPool();
+    let client = null;
     try {
-      const { items } = req.body;
+      if (!(await requireConstituencySuperAdmin(req, res))) return;
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      const { items, fileName = 'bulk_upload.csv' } = req.body;
       if (!Array.isArray(items) || items.length === 0) {
         return res.status(400).json({ success: false, error: 'Invalid payload. Provide a non-empty array of constituency items.' });
       }
 
+      const batchNumber = `CONST-BATCH-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
       let insertedCount = 0;
+      let updatedCount = 0;
+      let duplicateCount = 0;
       let errorCount = 0;
       const errors = [];
-      const pool = getDbPool();
+      const failedRows = [];
+      const seenKeys = new Set();
+
+      client = await pool.connect();
+      await client.query('BEGIN');
 
       for (let idx = 0; idx < items.length; idx++) {
-        const item = items[idx];
-        if (!item.name || !item.state) {
+        const item = items[idx] || {};
+        const rowNum = idx + 1;
+        const trimmedName = String(item.name || '').trim();
+        const trimmedState = String(item.state || '').trim();
+
+        const rowErrors = [];
+        if (!trimmedName) rowErrors.push('Constituency Name is required');
+        if (!trimmedState) rowErrors.push('State / UT is required');
+
+        const pop = toNullableInt(item.population ?? item.totalPopulation);
+        if (pop === null || pop <= 0) rowErrors.push('Population must be > 0');
+
+        const voters = toNullableInt(item.voterCount ?? item.electoralVoters);
+        if (voters !== null && pop !== null && voters > pop) rowErrors.push('Electoral Voters cannot exceed Total Population');
+
+        const ratio = toNullableInt(item.genderRatio);
+        if (ratio !== null && (ratio < 800 || ratio > 1200)) rowErrors.push('Gender Ratio must be between 800 and 1200');
+
+        const lit = toNullableFloat(item.literacyRate);
+        if (lit !== null && (lit < 0 || lit > 100)) rowErrors.push('Literacy Rate must be between 0 and 100');
+
+        const urban = toNullableInt(item.urbanPct ?? item.urbanRuralMix?.urbanPct);
+        const rural = toNullableInt(item.ruralPct ?? item.urbanRuralMix?.ruralPct);
+        const youth = toNullableInt(item.youthPct ?? item.youthDensityPct);
+        const agri = toNullableInt(item.agriculturePct);
+        const working = toNullableInt(item.workingClassPct);
+        const marginPct = toNullableFloat(item.victoryMarginPct);
+
+        for (const [label, pctVal] of [['Urban %', urban], ['Rural %', rural], ['Youth %', youth], ['Agriculture %', agri], ['Working Class %', working], ['Margin %', marginPct]]) {
+          if (pctVal !== null && (pctVal < 0 || pctVal > 100)) rowErrors.push(`${label} must be 0-100`);
+        }
+
+        if (rowErrors.length > 0) {
           errorCount++;
-          errors.push(`Row ${idx + 1}: Name and State are required.`);
+          const msg = `Row ${rowNum}${trimmedName ? ` (${trimmedName})` : ''}: ${rowErrors.join('; ')}`;
+          errors.push(msg);
+          failedRows.push({ rowNumber: rowNum, reason: rowErrors.join('; '), raw: item });
           continue;
         }
 
-        const pop = parseInt(item.population, 10) || 350000;
-        const ratio = parseInt(item.genderRatio, 10) || 930;
-        const lit = parseFloat(item.literacyRate) || 75.0;
+        const dedupKey = `${trimmedName.toLowerCase()}::${trimmedState.toLowerCase()}`;
+        if (seenKeys.has(dedupKey)) {
+          duplicateCount++;
+          const msg = `Row ${rowNum} (${trimmedName}, ${trimmedState}): Duplicate constituency in uploaded batch.`;
+          errors.push(msg);
+          failedRows.push({ rowNumber: rowNum, reason: 'Duplicate in upload batch', raw: item });
+          continue;
+        }
+        seenKeys.add(dedupKey);
 
-        if (pop <= 0 || ratio < 800 || ratio > 1200 || lit < 0 || lit > 100) {
+        const parsedIssues = Array.isArray(item.topKeyLocalIssues)
+          ? item.topKeyLocalIssues.map(s => String(s).trim()).filter(Boolean)
+          : (typeof item.topKeyLocalIssues === 'string' ? item.topKeyLocalIssues.split(/,|;/).map(s => s.trim()).filter(Boolean) : []);
+
+        const canonRes = await resolveConstituencyCanonicalHierarchy(client, item);
+        if (!canonRes.resolved) {
           errorCount++;
-          errors.push(`Row ${idx + 1} (${item.name}): Validation failed (Population > 0, Gender Ratio 800-1200, Literacy 0-100).`);
+          const msg = `Row ${rowNum}${trimmedName ? ` (${trimmedName})` : ''}: Canonical Hierarchy Error — ${canonRes.error}`;
+          errors.push(msg);
+          failedRows.push({ rowNumber: rowNum, reason: canonRes.error, raw: item });
           continue;
         }
 
-        const trimmedName = item.name.trim();
-        const trimmedState = item.state.trim();
-
-        if (pool) {
-          try {
-            const query = `
-              INSERT INTO constituencies (
-                name, state, constituency_mp, constituency_mla, population, electoral_voters,
-                total_booths, gender_ratio, literacy_rate, urban_pct, rural_pct,
-                past_winner_name, past_winner_party, victory_margin_votes, victory_margin_pct,
-                top_key_local_issues, demographics_data, election_history, created_at, updated_at
-              ) VALUES (
-                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-              )
-              ON CONFLICT (name, state) DO UPDATE SET
-                population = EXCLUDED.population,
-                electoral_voters = EXCLUDED.electoral_voters,
-                gender_ratio = EXCLUDED.gender_ratio,
-                literacy_rate = EXCLUDED.literacy_rate,
-                past_winner_name = EXCLUDED.past_winner_name,
-                past_winner_party = EXCLUDED.past_winner_party,
-                updated_at = CURRENT_TIMESTAMP;
-            `;
-            const values = [
-              trimmedName,
-              trimmedState,
-              item.constituencyMP || `${trimmedName} (Lok Sabha)`,
-              item.constituencyMLA || `${trimmedName} (Assembly)`,
-              pop,
-              parseInt(item.voterCount, 10) || Math.round(pop * 0.8),
-              Math.round(pop / 1200),
-              ratio,
-              lit,
-              item.urbanRuralMix?.urbanPct || 60,
-              item.urbanRuralMix?.ruralPct || 40,
-              item.pastWinnerName || 'N/A',
-              item.pastWinnerParty || 'IND',
-              parseInt(item.victoryMarginVotes, 10) || 5000,
-              parseFloat(item.victoryMarginPct) || 4.2,
-              JSON.stringify(item.topKeyLocalIssues || []),
-              JSON.stringify(item.demographicsData || {}),
-              JSON.stringify(item.electionHistory || [])
-            ];
-            await pool.query(query, values);
-          } catch (dbErr) {
-            console.warn(`Bulk insert error for ${trimmedName}:`, dbErr.message);
+        const spName = `sp_row_${rowNum}`;
+        await client.query(`SAVEPOINT ${spName}`);
+        try {
+          const query = `
+            INSERT INTO constituencies (
+              name, state, state_id, district_id, pc_id, ac_id, election_type,
+              constituency_mp, constituency_mla, population, electoral_voters,
+              total_booths, gender_ratio, literacy_rate, urban_pct, rural_pct, youth_pct,
+              agriculture_pct, working_class_pct, urban_rural_mix,
+              past_winner_name, past_winner_party, victory_margin_votes, victory_margin_pct,
+              top_key_local_issues, demographics_data, election_history,
+              data_source, source_year, import_batch_id, created_at, updated_at
+            ) VALUES (
+              $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30,
+              CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+            )
+            ON CONFLICT (name, state) DO UPDATE SET
+              state_id = COALESCE(EXCLUDED.state_id, constituencies.state_id),
+              district_id = COALESCE(EXCLUDED.district_id, constituencies.district_id),
+              pc_id = COALESCE(EXCLUDED.pc_id, constituencies.pc_id),
+              ac_id = COALESCE(EXCLUDED.ac_id, constituencies.ac_id),
+              election_type = COALESCE(EXCLUDED.election_type, constituencies.election_type),
+              constituency_mp = COALESCE(EXCLUDED.constituency_mp, constituencies.constituency_mp),
+              constituency_mla = COALESCE(EXCLUDED.constituency_mla, constituencies.constituency_mla),
+              population = EXCLUDED.population,
+              electoral_voters = COALESCE(EXCLUDED.electoral_voters, constituencies.electoral_voters),
+              total_booths = COALESCE(EXCLUDED.total_booths, constituencies.total_booths),
+              gender_ratio = COALESCE(EXCLUDED.gender_ratio, constituencies.gender_ratio),
+              literacy_rate = COALESCE(EXCLUDED.literacy_rate, constituencies.literacy_rate),
+              urban_pct = COALESCE(EXCLUDED.urban_pct, constituencies.urban_pct),
+              rural_pct = COALESCE(EXCLUDED.rural_pct, constituencies.rural_pct),
+              youth_pct = COALESCE(EXCLUDED.youth_pct, constituencies.youth_pct),
+              agriculture_pct = COALESCE(EXCLUDED.agriculture_pct, constituencies.agriculture_pct),
+              working_class_pct = COALESCE(EXCLUDED.working_class_pct, constituencies.working_class_pct),
+              urban_rural_mix = COALESCE(EXCLUDED.urban_rural_mix, constituencies.urban_rural_mix),
+              past_winner_name = COALESCE(EXCLUDED.past_winner_name, constituencies.past_winner_name),
+              past_winner_party = COALESCE(EXCLUDED.past_winner_party, constituencies.past_winner_party),
+              victory_margin_votes = COALESCE(EXCLUDED.victory_margin_votes, constituencies.victory_margin_votes),
+              victory_margin_pct = COALESCE(EXCLUDED.victory_margin_pct, constituencies.victory_margin_pct),
+              top_key_local_issues = CASE WHEN jsonb_array_length(EXCLUDED.top_key_local_issues) > 0 THEN EXCLUDED.top_key_local_issues ELSE constituencies.top_key_local_issues END,
+              data_source = COALESCE(EXCLUDED.data_source, constituencies.data_source),
+              source_year = COALESCE(EXCLUDED.source_year, constituencies.source_year),
+              import_batch_id = EXCLUDED.import_batch_id,
+              updated_at = CURRENT_TIMESTAMP
+            RETURNING (xmax = 0) AS inserted;
+          `;
+          const values = [
+            canonRes.canonicalName || trimmedName,
+            canonRes.stateName || trimmedState,
+            canonRes.stateId,
+            canonRes.districtId,
+            canonRes.pcId,
+            canonRes.acId,
+            canonRes.electionType || (item.electionType || item.type ? String(item.electionType || item.type).trim() : null),
+            (item.constituencyMP ? String(item.constituencyMP).trim() : null) || canonRes.pcName || null,
+            (item.constituencyMLA ? String(item.constituencyMLA).trim() : null) || canonRes.acName || null,
+            pop,
+            voters,
+            toNullableInt(item.totalBooths),
+            ratio,
+            lit,
+            urban,
+            rural,
+            youth,
+            agri,
+            working,
+            (urban !== null || rural !== null) ? JSON.stringify({ urbanPct: urban, ruralPct: rural }) : null,
+            item.pastWinnerName ? String(item.pastWinnerName).trim() : null,
+            item.pastWinnerParty ? String(item.pastWinnerParty).trim() : null,
+            toNullableInt(item.victoryMarginVotes),
+            marginPct,
+            JSON.stringify(parsedIssues),
+            JSON.stringify(item.demographicsData && typeof item.demographicsData === 'object' ? item.demographicsData : {}),
+            JSON.stringify(Array.isArray(item.electionHistory) ? item.electionHistory : []),
+            item.dataSource ? String(item.dataSource).trim() : `Bulk Import (${fileName})`,
+            item.sourceYear ? String(item.sourceYear).trim() : null,
+            batchNumber
+          ];
+          const r = await client.query(query, values);
+          await client.query(`RELEASE SAVEPOINT ${spName}`);
+          if (r.rows[0]?.inserted) {
+            insertedCount++;
+          } else {
+            updatedCount++;
           }
+        } catch (dbErr) {
+          await client.query(`ROLLBACK TO SAVEPOINT ${spName}`);
+          errorCount++;
+          errors.push(`Row ${rowNum} (${trimmedName}): Database error — ${dbErr.message}`);
+          failedRows.push({ rowNumber: rowNum, reason: dbErr.message, raw: item });
         }
-        insertedCount++;
       }
 
-      redisCache.clear();
-      return res.json({
-        success: true,
-        message: `Bulk processing completed. Successfully ingested/updated ${insertedCount} records in PostgreSQL with ${errorCount} errors.`,
+      const validCount = insertedCount + updatedCount;
+      const batchStatus = validCount > 0 ? (errorCount > 0 || duplicateCount > 0 ? 'PARTIAL_COMMIT' : 'COMMITTED') : 'FAILED';
+
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS import_batches (
+          id SERIAL PRIMARY KEY,
+          batch_number VARCHAR(100) UNIQUE NOT NULL,
+          data_type VARCHAR(100) NOT NULL,
+          entity VARCHAR(100),
+          table_name VARCHAR(100),
+          file_name VARCHAR(255),
+          total_records INTEGER DEFAULT 0,
+          valid_records INTEGER DEFAULT 0,
+          invalid_records INTEGER DEFAULT 0,
+          duplicate_records INTEGER DEFAULT 0,
+          status VARCHAR(50) DEFAULT 'COMMITTED',
+          error_log JSONB DEFAULT '[]'::jsonb,
+          reconciliation_summary JSONB DEFAULT '{}'::jsonb,
+          transaction_id VARCHAR(100),
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          completed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        ALTER TABLE import_batches ADD COLUMN IF NOT EXISTS entity VARCHAR(100);
+        ALTER TABLE import_batches ADD COLUMN IF NOT EXISTS table_name VARCHAR(100);
+        ALTER TABLE import_batches ADD COLUMN IF NOT EXISTS transaction_id VARCHAR(100);
+      `);
+
+      await client.query(
+        `INSERT INTO import_batches (
+          batch_number, data_type, entity, table_name, file_name,
+          total_records, valid_records, invalid_records, duplicate_records,
+          status, error_log, reconciliation_summary, created_at, completed_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
+        [
+          batchNumber,
+          'CONSTITUENCY_INTEL',
+          'constituencies',
+          'constituencies',
+          String(fileName).slice(0, 250),
+          items.length,
+          validCount,
+          errorCount,
+          duplicateCount,
+          batchStatus,
+          JSON.stringify(errors.slice(0, 100)),
+          JSON.stringify({ insertedCount, updatedCount, duplicateCount, errorCount, importedBy: req.user.email || req.user.userId })
+        ]
+      );
+
+      await client.query('COMMIT');
+      clearConstituencyScopedCache();
+
+      await logSecurityAudit(pool, {
+        userId: req.user.userId, userEmail: req.user.email, role: req.user.role,
+        action: 'CONSTITUENCY_BULK_IMPORT', resource: req.originalUrl, outcome: 'ALLOWED',
+        details: { batchNumber, fileName, total: items.length, insertedCount, updatedCount, duplicateCount, errorCount },
+        ip: req.ip
+      });
+
+      return res.status(validCount > 0 ? 200 : 400).json({
+        success: validCount > 0,
+        batchNumber,
+        status: batchStatus,
+        message: validCount > 0
+          ? `Bulk import committed (${insertedCount} inserted, ${updatedCount} updated, ${duplicateCount} duplicates, ${errorCount} invalid).`
+          : `Bulk import failed: 0 valid records committed (${errorCount} errors, ${duplicateCount} duplicates).`,
+        totalRows: items.length,
+        validCount,
         insertedCount,
+        updatedCount,
+        duplicateCount,
         errorCount,
-        errors
+        errors,
+        failedRows
       });
     } catch (err) {
+      if (client) {
+        try { await client.query('ROLLBACK'); } catch (_) {}
+      }
       return res.status(500).json({ success: false, error: err.message });
+    } finally {
+      if (client) client.release();
     }
   });
 
-  // POST /api/constituencies/clear-cache (Redis Cache Refresh CI-D-007)
-  app.post('/api/constituencies/clear-cache', (req, res) => {
-    redisCache.clear();
-    return res.json({ success: true, message: 'Redis 1-Hour Cache Buffer successfully cleared and refreshed.' });
+  // POST /api/constituencies/clear-cache (SuperAdmin ONLY Cache Refresh)
+  app.post('/api/constituencies/clear-cache', requireAuth, async (req, res) => {
+    if (!(await requireConstituencySuperAdmin(req, res))) return;
+    const pool = getDbPool();
+    clearConstituencyScopedCache();
+    await logSecurityAudit(pool, {
+      userId: req.user.userId, userEmail: req.user.email, role: req.user.role,
+      action: 'CONSTITUENCY_CACHE_CLEARED', resource: req.originalUrl, outcome: 'ALLOWED',
+      details: { cacheEngine: CONSTITUENCY_CACHE_ENGINE }, ip: req.ip
+    });
+    return res.json({
+      success: true,
+      cacheEngine: CONSTITUENCY_CACHE_ENGINE,
+      message: `${CONSTITUENCY_CACHE_ENGINE} cleared and refreshed successfully.`
+    });
   });
 
   // ==========================================
@@ -13145,27 +14689,32 @@ Respond strictly in JSON matching:
   // Helper to extract all possible candidate ID representations/aliases for strict scoping
   const getCandidateScopeAliases = (candId, userObj = null) => {
     const aliases = new Set();
-    if (candId) {
-      const raw = String(candId).trim();
+    const addWithVariants = (val) => {
+      if (!val) return;
+      const raw = String(val).trim();
+      if (!raw) return;
       aliases.add(raw);
-      const clean = raw.replace(/^(usr-cand-|cand-|usr-)/, '');
+      const clean = raw.replace(/^(usr[-_]cand[-_]|cand[-_]|usr[-_])/, '');
       if (clean) {
         aliases.add(clean);
         aliases.add(`usr-cand-${clean}`);
         aliases.add(`cand-${clean}`);
         aliases.add(`usr-${clean}`);
+        aliases.add(`usr_cand_${clean}`);
+        aliases.add(`cand_${clean}`);
+        aliases.add(`usr_${clean}`);
       }
+    };
+
+    if (candId) {
+      addWithVariants(candId);
     }
     if (userObj) {
       if (userObj.candidateId) {
-        const uCand = String(userObj.candidateId).trim();
-        aliases.add(uCand);
-        const cleanUCand = uCand.replace(/^(usr-cand-|cand-|usr-)/, '');
-        if (cleanUCand) {
-          aliases.add(cleanUCand);
-          aliases.add(`usr-cand-${cleanUCand}`);
-          aliases.add(`cand-${cleanUCand}`);
-        }
+        addWithVariants(userObj.candidateId);
+      }
+      if (userObj.assignedCandidateId || userObj.assigned_candidate_id) {
+        addWithVariants(userObj.assignedCandidateId || userObj.assigned_candidate_id);
       }
       if (userObj.user_code || userObj.userCode) {
         aliases.add(String(userObj.user_code || userObj.userCode).trim());
@@ -13175,6 +14724,8 @@ Respond strictly in JSON matching:
         aliases.add(uId);
         aliases.add(`usr-cand-${uId}`);
         aliases.add(`cand-${uId}`);
+        aliases.add(`usr_cand_${uId}`);
+        aliases.add(`cand_${uId}`);
       }
     }
     return Array.from(aliases);
@@ -20195,16 +21746,22 @@ Respond strictly in JSON matching:
 
       let volunteerId = body.volunteerId || body.volunteer_id || null;
       let callerIds = [];
+      let resolvedIdentity = null;
       if (!isSuper && isVolunteerGpsRole(roleLower)) {
-        callerIds = [user.volunteerId, user.userId, user.dbId, user.id]
+        callerIds = [user.volunteerId, user.userId, user.dbId, user.id, user.user_code, user.userCode, user.email]
           .filter((v) => v !== undefined && v !== null && String(v).trim() !== '')
           .map((v) => String(v).trim());
-        const callerIdentity = await resolveVolunteerGpsIdentity(pool, callerIds[0] || null, callerIds);
-        const allowedSelfKeys = new Set([...callerIds, ...callerIdentity.allKeys]);
+        resolvedIdentity = await resolveVolunteerGpsIdentity(pool, callerIds[0] || null, callerIds);
+        const allowedSelfKeys = new Set([...callerIds, ...resolvedIdentity.allKeys]);
         if (volunteerId && !allowedSelfKeys.has(String(volunteerId).trim())) {
           return res.status(403).json({ success: false, error: 'Forbidden: Volunteers can only log canvassing for their own account.' });
         }
-        volunteerId = callerIdentity.primaryId || callerIds[0] || null;
+        volunteerId = resolvedIdentity.primaryId || callerIds[0] || null;
+      } else if (volunteerId) {
+        resolvedIdentity = await resolveVolunteerGpsIdentity(pool, volunteerId);
+        if (resolvedIdentity?.primaryId) {
+          volunteerId = resolvedIdentity.primaryId;
+        }
       }
 
       if (!volunteerId) {
@@ -20221,10 +21778,19 @@ Respond strictly in JSON matching:
       const boothNumber = body.boothNumber !== undefined && /^\d+$/.test(String(body.boothNumber)) ? parseInt(String(body.boothNumber), 10) : null;
       const sentiment = sanitizePlainText(body.sentiment || 'Supporter', 80) || 'Supporter';
       const issuesNoted = Array.isArray(body.issuesNoted) ? body.issuesNoted : [];
-      const feedbackNotes = sanitizePlainText(body.feedbackNotes || `${body.houseNo ? body.houseNo + ', ' : ''}${body.address || ''}`, 2000);
+      const locationPrefix = [body.houseNo ? `Door ${body.houseNo}` : '', body.address || ''].filter(Boolean).join(', ');
+      const feedbackNotes = sanitizePlainText(
+        body.feedbackNotes
+          ? (locationPrefix ? `[${locationPrefix}] ${body.feedbackNotes}` : body.feedbackNotes)
+          : locationPrefix,
+        2000
+      );
 
       if (!isSuper && roleLower === 'candidate') {
-        if (wardName && !isOwnConstituency(user, wardName) && !isOwnVolunteer(user, { volunteerId, volunteer_id: volunteerId })) {
+        const volBelongsToCand = resolvedIdentity?.candidateId
+          ? await candidatesEquivalent(pool, user.candidateId || user.assignedCandidateId, resolvedIdentity.candidateId)
+          : isOwnVolunteer(user, { volunteerId, volunteer_id: volunteerId });
+        if ((resolvedIdentity?.exists && !volBelongsToCand) || (wardName && !isOwnConstituency(user, wardName) && !volBelongsToCand)) {
           return res.status(403).json({
             success: false,
             error: 'Forbidden: Cannot log canvassing for another candidate/constituency.',
@@ -20232,7 +21798,7 @@ Respond strictly in JSON matching:
           });
         }
       } else if (!isSuper && roleLower === 'campaign_manager') {
-        const targetIdentity = await resolveVolunteerGpsIdentity(pool, volunteerId);
+        const targetIdentity = resolvedIdentity || await resolveVolunteerGpsIdentity(pool, volunteerId);
         const mgrCtx = await resolveStrictManagerContext(pool, user);
         if (mgrCtx.managerAccountDisabled || mgrCtx.ownedCandidateIds.length === 0 || !targetIdentity.candidateId) {
           return res.status(403).json({ success: false, code: 'FORBIDDEN_CANDIDATE_ACCESS', error: 'Forbidden: Cross-candidate canvass log blocked.' });
@@ -20258,18 +21824,37 @@ Respond strictly in JSON matching:
         }
       }
 
-      const candId = user.candidateId || user.assignedCandidateId || null;
+      const candId = user.candidateId || user.assignedCandidateId || resolvedIdentity?.candidateId || null;
+      let campaignId = user.campaignId || user.campaign_id || resolvedIdentity?.campaignId || null;
+      if (!campaignId && candId) {
+        try {
+          const candAliases = getCandidateScopeAliases(candId, user);
+          const campRes = await pool.query(
+            `SELECT id, campaign_code FROM campaigns
+             WHERE candidate_id = ANY($1::text[])
+                OR campaign_code = ANY($1::text[])
+                OR CAST(id AS TEXT) = ANY($1::text[])
+             LIMIT 1;`,
+            [candAliases]
+          );
+          if (campRes.rows?.[0]) {
+            campaignId = campRes.rows[0].campaign_code || String(campRes.rows[0].id);
+          }
+        } catch (_) {}
+      }
+
       const canvassId = `canvass-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
       await pool.query(`
         INSERT INTO canvass_logs (
-          id, volunteer_id, candidate_id, voter_id, voter_name, booth_number,
+          id, volunteer_id, candidate_id, campaign_id, voter_id, voter_name, booth_number,
           response_type, sentiment_score, key_issues, notes,
           latitude, longitude, created_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW());
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW());
       `, [
         canvassId,
         String(volunteerId),
         candId ? String(candId) : null,
+        campaignId ? String(campaignId) : null,
         body.voterId ? sanitizePlainText(body.voterId, 80) : `voter-${Date.now()}`,
         voterName,
         boothNumber,
@@ -20285,6 +21870,7 @@ Respond strictly in JSON matching:
       const undecidedInc = sentiment.toLowerCase().includes('undecided') ? 1 : 0;
       const oppositionInc = sentiment.toLowerCase().includes('opposition') ? 1 : 0;
 
+      const telemetryMatchKeys = Array.from(new Set([String(volunteerId), ...(resolvedIdentity?.allKeys || [])]));
       // Update engagement counts only — do NOT forge GPS last_ping_at timestamps
       await pool.query(`
         UPDATE volunteer_telemetries SET
@@ -20293,8 +21879,8 @@ Respond strictly in JSON matching:
           supporter_count = supporter_count + $1,
           undecided_count = undecided_count + $2,
           opposition_count = opposition_count + $3
-        WHERE volunteer_id = $4;
-      `, [supporterInc, undecidedInc, oppositionInc, String(volunteerId)]);
+        WHERE volunteer_id = ANY($4::text[]);
+      `, [supporterInc, undecidedInc, oppositionInc, telemetryMatchKeys]);
 
       return res.json({
         success: true,
@@ -20325,8 +21911,12 @@ Respond strictly in JSON matching:
 
       if (!isSuper) {
         if (['volunteer', 'survey', 'coordinator', 'booth_incharge'].includes(roleLower)) {
-          const ownIds = [user.volunteerId, user.userId, user.dbId, user.id].filter(Boolean).map(String);
-          params.push(ownIds);
+          const seedIds = [user.volunteerId, user.userId, user.dbId, user.id, user.user_code, user.userCode, user.email]
+            .filter((v) => v !== undefined && v !== null && String(v).trim() !== '')
+            .map((v) => String(v).trim());
+          const volIdentity = await resolveVolunteerGpsIdentity(pool, seedIds[0] || null, seedIds);
+          const allVolunteerKeys = Array.from(new Set([...seedIds, ...volIdentity.allKeys]));
+          params.push(allVolunteerKeys);
           whereClause += ` AND cl.volunteer_id = ANY($1::text[])`;
         } else if (roleLower === 'candidate') {
           const aliases = getCandidateScopeAliases(user.candidateId, user);
@@ -20356,7 +21946,7 @@ Respond strictly in JSON matching:
                COALESCE(v.assigned_booth, CASE WHEN cl.booth_number IS NOT NULL THEN CONCAT('Booth #', cl.booth_number) ELSE NULL END) AS booth_label,
                COALESCE(st.title, t.title) AS related_task_title
         FROM canvass_logs cl
-        LEFT JOIN volunteers v ON (CAST(v.id AS TEXT) = cl.volunteer_id OR v.user_id = cl.volunteer_id)
+        LEFT JOIN volunteers v ON (CAST(v.id AS TEXT) = cl.volunteer_id OR v.user_id = cl.volunteer_id OR ('vol-' || cl.volunteer_id) = CAST(v.id AS TEXT))
         LEFT JOIN scoped_tasks st ON cl.related_task_source = 'scoped_tasks' AND st.id = cl.related_task_id
         LEFT JOIN tasks t ON (cl.related_task_source = 'tasks' OR cl.related_task_source IS NULL)
           AND (CAST(t.id AS TEXT) = cl.related_task_id OR t.task_code = cl.related_task_id)
@@ -21024,6 +22614,7 @@ Respond strictly in JSON matching:
         await ensureTaskEvidenceSchema(initPool);
         await ensureTaskAssignmentsSchema(initPool);
         await ensureCampaignGovernanceSchema(initPool);
+        await ensureConstituencySchema(initPool);
         await initPool.query(`
           CREATE TABLE IF NOT EXISTS telemetry (
             id VARCHAR(100) PRIMARY KEY,

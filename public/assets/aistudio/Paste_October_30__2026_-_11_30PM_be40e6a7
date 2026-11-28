@@ -1,0 +1,992 @@
+# MASTER SMART IMPLEMENTATION PROMPT
+# Voterise — Party & Candidate Lifecycle Pipeline + Statutory Nomination Enrollment
+
+**Project:** Voterise — AI Election Campaign OS  
+**Website:** https://voterise.in  
+**Development Environment:** Existing Google AI Studio project  
+**Architecture:** React + Vite + Node.js + Express + PostgreSQL (Neon)  
+**Authorization:** Conditional implementation authorization received  
+**Approved Scope:** Both modules, implemented in controlled batches  
+**Development Mode:** Safety-first, database-driven, production-conscious implementation
+
+---
+
+# 1. YOUR ROLE
+
+Act as a Senior Full-Stack Architect, PostgreSQL Database Engineer, Election Management Systems Specialist, Security Engineer and QA Auditor.
+
+Your responsibility is to implement two integrated modules within the EXISTING Voterise application:
+
+1. Party & Candidate Lifecycle Pipeline.
+2. Statutory Nomination Enrollment.
+
+This is an enhancement to an existing production-oriented application, NOT a new application.
+
+You must first understand the existing repository, database schema, authentication, authorization, candidate records, election configuration and Universal Electoral Data Hub.
+
+Do not replace existing architecture with a new design merely because it is easier to implement.
+
+**Primary principle: Preserve existing functionality and extend it safely.**
+
+---
+
+# 2. CRITICAL CONDITIONAL AUTHORIZATION GATE
+
+The user has conditionally authorized implementation of both modules.
+
+Before making any source-code changes, perform a final implementation preflight using the Phase 1F findings and actual repository/database evidence.
+
+Verify the following:
+
+- Candidate nomination cardinality and active-record rules.
+- Reserved-symbol ownership.
+- Election-specific free-symbol uniqueness.
+- Actual municipal and Panchayat geography relationships.
+- Database-level workflow audit protection.
+- Rollback safety without CASCADE.
+- Existing election configuration and candidate identity integration.
+
+If any critical issue remains unresolved:
+
+1. STOP implementation.
+2. Do not create a migration.
+3. Do not alter source files.
+4. Report the exact blocker and affected file/table.
+5. Recommend the minimum safe correction.
+6. Wait for user clarification where a business-rule decision is necessary.
+
+Do not mark an assumption as verified merely because an earlier audit report claimed it was verified.
+
+If all critical checks pass, proceed with the controlled implementation batches below.
+
+---
+
+# 3. ABSOLUTE EXISTING-SYSTEM PRESERVATION RULES
+
+The existing application and PostgreSQL/Neon database remain the authoritative source of truth.
+
+Preserve:
+
+- Existing users and user IDs.
+- Existing candidate accounts.
+- Existing candidate candidacies.
+- Existing campaigns.
+- Existing campaign assignments.
+- Existing parties or party-related records, if already present.
+- Existing election configuration.
+- Existing electoral states.
+- Existing electoral districts.
+- Existing parliamentary constituencies.
+- Existing assembly constituencies.
+- Existing municipal/Panchayat ward data.
+- Existing authentication and authorization.
+- Existing SuperAdmin, Admin, Candidate, Campaign Manager and Volunteer roles.
+- Existing APIs and services used by unrelated modules.
+
+Before implementation, search for existing functionality and reusable components.
+
+Do not create duplicate tables, duplicate APIs, duplicate election masters, duplicate candidate identities or parallel geography systems.
+
+Do not create a new physical `elections` table without separate evidence and explicit approval. Existing election type/year configuration must be reused where appropriate.
+
+Do not create a new user account when a candidate account already exists.
+
+Do not change existing authentication, JWT, OTP, login, password-reset or session logic.
+
+Do not change role definitions or existing permission assignments.
+
+---
+
+# 4. EXPLICIT SCOPE RESTRICTION — BOOTH INTEGRATION DEFERRED
+
+**AC/Ward → Booth implementation is explicitly OUT OF SCOPE for the current Party & Candidate Lifecycle Pipeline and Statutory Nomination Enrollment.**
+
+This is a mandatory architectural boundary.
+
+1. Do not modify `electoral_booths` or its existing relationships.
+2. Do not add booth foreign keys to `parties`, `symbol_allocations` or `candidate_nominations`.
+3. Do not modify booth APIs, services, import workflows, records or UI.
+4. Do not introduce booth-level nomination requirements.
+5. Preserve all existing booth data and functionality.
+6. Current nomination geography must stop at the appropriate verified jurisdiction: PC, AC or Ward.
+7. Record Booth Integration as a separate future implementation phase.
+8. Do not create a substitute booth table or temporary booth mapping.
+9. Do not use booth numbers as nomination jurisdiction identifiers.
+10. Do not allow a booth field to become mandatory in any current nomination form or API.
+
+This deferral must not weaken the integrity of the existing electoral geography hierarchy or introduce duplicate geography records.
+
+The existing `electoral_booths` table and its relationships must remain unchanged.
+
+Include an explicit final audit confirming that no booth-related source files, schema, APIs, services, records or UI were modified by this implementation.
+
+---
+
+# 5. PHASE A — REPOSITORY AND DATABASE PREFLIGHT
+
+Before coding, inspect the actual repository.
+
+Inspect relevant existing files, including but not limited to:
+
+- `schema.js`
+- `server.js`
+- `src/server/electoralRoutes.js`
+- Existing candidate routes and services.
+- Existing campaign and election services.
+- Existing authentication middleware.
+- Existing authorization and permission utilities.
+- Existing database migration scripts.
+- Existing SuperAdmin dashboard components.
+- Existing candidate management components.
+- Existing upload and image-storage services.
+
+Inspect actual PostgreSQL table definitions and constraints wherever read-only database access is available.
+
+At minimum, verify:
+
+### Existing geography tables
+
+- `electoral_states`
+- `electoral_districts`
+- `electoral_pcs`
+- `electoral_acs`
+- `electoral_wards`
+
+Verified relationships reported in the previous audit:
+
+- District → State.
+- PC → State and District.
+- AC → State, District and PC.
+- Ward → AC and District.
+- Booth → AC and Ward.
+
+Do not modify the booth relationship.
+
+Inspect whether `electoral_wards` has an actual canonical municipal-body or Gram Panchayat parent identifier.
+
+A `local_body_type` value alone is not sufficient proof of unique local-body identity.
+
+If the existing schema cannot distinguish two local bodies with otherwise similar ward identifiers, do not fabricate a relationship. Report the limitation and stop the affected Municipal/Panchayat implementation until a safe solution is approved.
+
+### Existing candidate identity
+
+Inspect:
+
+- `users`
+- `candidate_candidacies` or the actual existing candidacy table.
+- Existing candidate profile fields.
+- Existing party affiliation and symbol fields.
+- Existing candidate approval workflow.
+
+Reuse existing candidate identities and references.
+
+Do not introduce a duplicate candidate identity system.
+
+### Preflight output
+
+Before implementation, report:
+
+1. Actual files inspected.
+2. Actual tables inspected.
+3. Existing reusable components and services.
+4. Existing columns and relationships.
+5. Verified constraints.
+6. Unresolved assumptions.
+7. Exact migration dependencies.
+8. Whether implementation is safe to proceed.
+
+---
+
+# 6. PHASE B — PARTY MANAGEMENT
+
+Implement Party Management within the existing SuperAdmin dashboard.
+
+## 6.1 Party categories
+
+Support these categories:
+
+- National Political Party.
+- State/Regional Political Party.
+- Registered Unrecognised Political Party.
+
+**Independent is NOT a party category.**
+
+Independent is a candidate affiliation type handled by nomination enrollment.
+
+Do not create an Independent party record.
+
+## 6.2 Party fields
+
+Design fields based on verified database requirements:
+
+- Party ID.
+- Official party name.
+- Party abbreviation.
+- Party category.
+- ECI registration/reference number, where available.
+- Registration status.
+- Website.
+- Party description.
+- Party logo URL.
+- Active/Inactive status.
+- Archive timestamp.
+- Archived by.
+- Created timestamp.
+- Updated timestamp.
+
+Do not fabricate ECI registration numbers or recognition statuses.
+
+Clearly distinguish:
+
+- Platform registration.
+- ECI registration verification.
+- Party recognition category.
+- Official supporting evidence.
+
+## 6.3 Party operations
+
+Authorized SuperAdmin users can:
+
+- Add a party.
+- View party details.
+- Edit party information.
+- Upload or update a party logo.
+- Search and filter parties.
+- View party status.
+- Archive a party.
+- View archival history where supported.
+
+Do not expose destructive party deletion.
+
+Use soft archival.
+
+Existing allocations and historical nominations must remain intact when a party is archived.
+
+---
+
+# 7. PHASE C — ELECTION SYMBOL REGISTRY AND ALLOCATION
+
+Implement a centrally managed symbol registry.
+
+## 7.1 Symbol registry
+
+Fields:
+
+- Symbol ID.
+- Symbol name.
+- Symbol image/icon URL.
+- Classification: Reserved or Free.
+- Registry status: Active or Deprecated.
+- Created timestamp.
+- Updated timestamp.
+
+Do not populate the registry with invented ECI symbols.
+
+Do not claim an image upload proves ECI allocation.
+
+## 7.2 Separate verification statuses
+
+Maintain separate fields and workflows for:
+
+**Platform approval**
+- Pending.
+- Approved.
+- Rejected.
+
+**ECI verification**
+- Not Verified.
+- Verification Pending.
+- Verified.
+- Rejected.
+- Not Applicable, where justified.
+
+An uploaded symbol image must never automatically set ECI verification to Verified.
+
+Require supporting reference or evidence for official verification.
+
+## 7.3 Reserved party symbols
+
+A reserved symbol must be associated with its eligible party.
+
+Enforce the following:
+
+- The party owns the reserved symbol relationship.
+- Different parties cannot claim the same reserved symbol for the same applicable recognition/election regime.
+- The same party's reserved symbol can be allocated to eligible candidates across different constituencies where permitted.
+- Candidate allocation must match the owning party.
+- A party cannot allocate another party's reserved symbol.
+
+Do not use a simple `party_id IS NOT NULL` check as proof of ownership.
+
+Use an appropriate database ownership relationship and server-side validation.
+
+## 7.4 Free symbols and independent candidates
+
+Free symbols are allocated to independent candidates or other eligible subjects according to applicable election rules.
+
+Prevent conflicting allocations within the same applicable jurisdiction and election.
+
+Use election-specific jurisdiction rules:
+
+| Election type | Applicable jurisdiction |
+|---|---|
+| Lok Sabha | State + PC |
+| Vidhan Sabha | State + AC |
+| Municipal | Verified municipal jurisdiction + Ward |
+| Panchayat | Verified Panchayat jurisdiction + applicable seat/Ward |
+
+All uniqueness rules must account for:
+
+- Election type.
+- Election year.
+- Symbol ID.
+- State.
+- Correct jurisdiction.
+
+Handle nullable fields safely.
+
+Do not use an AC-only uniqueness index for all election types.
+
+Do not permit a free-symbol allocation to bypass the correct jurisdiction because one of its geographic columns is NULL.
+
+Use PostgreSQL partial indexes or other appropriate database constraints, supplemented by transaction-safe server validation where necessary.
+
+If Municipal/Panchayat identity cannot be verified from the actual existing schema, stop those affected allocations and report the limitation.
+
+---
+
+# 8. PHASE D — STATUTORY CANDIDATE NOMINATION ENROLLMENT
+
+Create a structured nomination enrollment workflow integrated with existing candidate accounts.
+
+Do not create duplicate user accounts.
+
+## 8.1 Candidate identity
+
+Reuse existing candidate records.
+
+Possible fields, subject to existing schema verification:
+
+- Candidate user ID.
+- Candidate full name.
+- Date of birth, if required and already supported.
+- Gender, if required and already supported.
+- Contact details from the existing profile.
+- Existing candidate profile reference.
+- Profile/document references.
+
+Avoid storing unnecessary sensitive personal information.
+
+Protect identity documents and private candidate information.
+
+## 8.2 Affiliation
+
+Support:
+
+- Party.
+- Independent.
+
+Validation:
+
+- Party affiliation requires a valid `party_id`.
+- Independent affiliation requires `party_id IS NULL`.
+- Archived or ineligible parties cannot receive new allocations.
+- Historical records must remain accessible.
+- Candidate affiliation must match symbol allocation.
+
+Do not represent Independent as a party.
+
+## 8.3 Election types
+
+Support:
+
+- Lok Sabha.
+- Vidhan Sabha.
+- Municipal.
+- Panchayat.
+
+Store election type and year using the existing election configuration model or directly on the nomination record where appropriate.
+
+Do not create a duplicate election master.
+
+## 8.4 Geographic selection
+
+Use cascading dropdowns populated from the existing Universal Electoral Data Hub.
+
+### Lok Sabha
+
+State → Parliamentary Constituency (PC).
+
+### Vidhan Sabha
+
+State → District → Assembly Constituency (AC).
+
+PC may be shown as an optional derived context only if supported by the actual AC-to-PC relationship.
+
+### Municipal
+
+State → District → verified Municipal jurisdiction → Ward.
+
+Only implement the municipal jurisdiction selector if the existing schema can identify the parent municipal body correctly.
+
+### Panchayat
+
+State → District → verified Panchayat jurisdiction → applicable Ward/seat.
+
+Only implement this if the existing schema can establish the parent Panchayat jurisdiction correctly.
+
+Do not invent a municipal body, block or Gram Panchayat table or ID.
+
+Do not treat a ward's `local_body_type` as sufficient proof of its parent jurisdiction.
+
+### Mandatory geography validation
+
+Server-side validation must verify:
+
+- Selected state exists.
+- Selected district belongs to selected state.
+- Selected PC belongs to the selected state and district.
+- Selected AC belongs to the selected state and district.
+- Selected ward belongs to the selected AC and district.
+- Election type matches the selected geography.
+- Candidate nomination jurisdiction is valid.
+
+Use the existing geography IDs.
+
+Do not use hardcoded state names, district names, PC names, AC names or ward names.
+
+Do not use hardcoded fallback geography.
+
+If a valid geography record does not exist, display a truthful empty state and explain that the master geography record is unavailable.
+
+---
+
+# 9. PHASE E — NOMINATION CARDINALITY AND HISTORY
+
+Support multiple historical nominations.
+
+Do not silently impose one nomination per candidate per election type/year without confirming the business rule.
+
+The database design must distinguish:
+
+- Draft.
+- Submitted.
+- Party Screening Pending.
+- Party Approved.
+- Party Rejected.
+- Nomination Preparation.
+- Nomination Filed.
+- RO Scrutiny Pending.
+- RO Accepted.
+- RO Rejected.
+- Withdrawn.
+- Superseded.
+- Final Candidate List.
+
+The application must support the intended nomination cardinality:
+
+- Historical nominations must remain preserved.
+- Rejected and withdrawn nominations must not be overwritten.
+- Multiple constituencies in the same election must not be rejected accidentally if permitted by the confirmed business rules.
+- Active nomination uniqueness must be scoped correctly to the actual election and jurisdiction.
+
+Use a partial unique index only where the precise active-record business rule is confirmed.
+
+Do not apply a global one-record-per-candidate-per-election-type/year constraint if it prevents valid multiple-seat participation.
+
+If a legal or business-rule decision is required, stop and request clarification.
+
+---
+
+# 10. PHASE F — SEPARATE PARTY SCREENING AND RETURNING OFFICER TRACKING
+
+Internal party screening is not statutory Returning Officer acceptance.
+
+Implement two independent status fields.
+
+### Internal party screening
+
+- Not Submitted.
+- Submitted for Screening.
+- Verification Pending.
+- Approved.
+- Rejected.
+- More Information Required.
+
+### Returning Officer tracking
+
+Initial status:
+
+`Not Initiated`
+
+Possible later statuses:
+
+- Nomination Preparation.
+- Nomination Filed.
+- RO Scrutiny Pending.
+- RO Accepted.
+- RO Rejected.
+- Withdrawal Recorded.
+- Final Candidate List.
+
+These are platform tracking statuses.
+
+Do not claim official nomination filing or Returning Officer acceptance without genuine supporting evidence entered by an authorized user.
+
+Record evidence references, timestamps and acting user.
+
+Never automatically mark a nomination as officially filed when a candidate merely submits an internal platform form.
+
+---
+
+# 11. PHASE G — IMMUTABLE WORKFLOW HISTORY
+
+Create `nomination_workflow_history` as the authoritative append-only audit ledger.
+
+Every status transition must record:
+
+- Nomination ID.
+- Previous status.
+- New status.
+- Acting user ID.
+- Remarks.
+- Supporting document reference, if applicable.
+- Verification evidence.
+- Timestamp.
+
+Requirements:
+
+1. Status transition and history insertion must occur in one database transaction.
+2. If history insertion fails, the status transition must fail.
+3. No ordinary API route may update or delete workflow history.
+4. Enforce database-level protection against unauthorized UPDATE and DELETE.
+5. Do not rely only on hiding buttons in the UI.
+6. Validate that the acting user is authorized to perform the transition.
+7. Preserve historical records when users or parties become inactive.
+
+Do not duplicate the same authoritative workflow history in an unrelated JSONB column.
+
+---
+
+# 12. PHASE H — DATABASE MIGRATIONS
+
+Use only verified PostgreSQL relationships.
+
+Proposed logical table dependency order:
+
+1. `parties`
+2. `election_symbols`
+3. Reserved-symbol ownership relationship, if implemented separately.
+4. `symbol_allocations`
+5. `candidate_nominations`
+6. `nomination_workflow_history`
+
+Do not create a separate elections master table.
+
+Do not include booth foreign keys.
+
+## Migration safety requirements
+
+- Use explicit primary keys.
+- Use actual verified foreign-key types.
+- Use ON DELETE RESTRICT or appropriate safe alternatives.
+- Do not use destructive cascading deletion.
+- Add appropriate indexes.
+- Add partial unique indexes where necessary.
+- Validate existing table and column definitions.
+- Detect partially applied migrations.
+- Do not assume CREATE TABLE IF NOT EXISTS validates an existing table's structure.
+- Use migration version tracking consistent with the existing application.
+- Make migration execution repeatable where technically possible.
+- Do not silently swallow SQL errors.
+- Do not alter existing tables unnecessarily.
+
+## Rollback requirements
+
+Rollback must:
+
+- Drop only the newly introduced approved objects.
+- Never use DROP TABLE ... CASCADE.
+- Inspect dependencies first.
+- Stop if unexpected dependencies exist.
+- Preserve users, campaigns, candidacies and geography.
+- Preserve all existing booth data and functionality.
+- Never truncate or reset production data.
+
+Prepare the migration and rollback files, but do not execute a production migration.
+
+Do not connect to or write to production Neon merely to test the migration.
+
+Use an approved isolated test database for migration execution, if available.
+
+---
+
+# 13. PHASE I — API IMPLEMENTATION
+
+Follow the existing Express routing and service conventions.
+
+Create APIs only after inspecting the existing routes.
+
+Expected functional groups:
+
+### Party APIs
+
+- Create party.
+- List/search parties.
+- Get party details.
+- Update party.
+- Archive party.
+
+### Symbol APIs
+
+- List symbols.
+- Create/update registry entries.
+- View symbol details.
+- Allocate symbol.
+- Validate allocation eligibility.
+- View allocation history.
+- Verify supporting evidence status.
+
+### Nomination APIs
+
+- Create draft nomination.
+- List candidate nominations.
+- Get nomination details.
+- Update eligible draft fields.
+- Submit for party screening.
+- Approve/reject party screening.
+- Update RO tracking with evidence.
+- View workflow history.
+- Withdraw or supersede where authorized.
+
+### Geography APIs
+
+Reuse existing Electoral Hub endpoints.
+
+Do not create parallel geography endpoints unless an existing endpoint genuinely cannot support the required verified data.
+
+### Security
+
+- Every mutation endpoint requires authentication.
+- SuperAdmin-only functions must enforce the existing SuperAdmin role and permission model.
+- Candidate users must only access their own authorized nomination records.
+- Campaign Managers and Volunteers must not gain statutory approval powers by default.
+- Validate IDs, payloads, statuses and permissions on the server.
+- Do not trust client-provided candidate IDs or party ownership.
+- Use parameterized SQL.
+- Avoid leaking private candidate information.
+- Record meaningful audit events.
+
+Do not change the existing authentication architecture.
+
+---
+
+# 14. PHASE J — FRONTEND IMPLEMENTATION
+
+Integrate with the existing Voterise UI.
+
+Do not redesign the entire dashboard.
+
+Follow the existing design system and role-based navigation.
+
+## SuperAdmin interface
+
+Add appropriate Party & Candidate Lifecycle sections:
+
+- Party Management.
+- Party Registration.
+- Party Details.
+- Symbol Registry.
+- Symbol Allocation.
+- Candidate Nomination Oversight.
+- Party Screening Queue.
+- Nomination Tracking.
+- Workflow History.
+
+## Candidate interface
+
+Provide only authorized candidate functions:
+
+- View nomination details.
+- Start or edit an eligible draft.
+- Select affiliation.
+- Select election type and year.
+- Select valid jurisdiction.
+- Upload required supporting documents.
+- Submit for internal screening.
+- Track party screening.
+- Track Returning Officer status.
+- View nomination history.
+
+Do not expose SuperAdmin approval functions to candidates.
+
+## User experience
+
+- Responsive desktop, tablet and mobile.
+- Clear loading states.
+- Honest empty states.
+- Clear validation errors.
+- Confirmation before sensitive actions.
+- No fake dashboard counters.
+- No dummy parties.
+- No sample ECI symbols.
+- No fabricated candidate records.
+- No mock allocation history.
+- No hardcoded geography dropdowns.
+
+Use real database records only.
+
+If no records exist, show a useful empty state.
+
+---
+
+# 15. PHASE K — UPLOADS AND DOCUMENT SECURITY
+
+Reuse the existing upload service and Cloudinary/storage integration where appropriate.
+
+Support relevant uploads:
+
+- Party logo.
+- Symbol icon.
+- Candidate photograph, if already supported.
+- Nomination supporting documents.
+- Official verification evidence.
+
+Requirements:
+
+- Validate file type and size.
+- Validate image uploads.
+- Store file references securely.
+- Protect private documents from unauthorized access.
+- Do not expose private storage credentials.
+- Do not put secrets in frontend source.
+- Do not treat an uploaded image as official ECI verification.
+- Preserve existing upload functionality.
+
+---
+
+# 16. PHASE L — ACCEPTANCE TESTING
+
+Write and run tests in the approved development/test environment.
+
+Do not use fabricated production records.
+
+### Party tests
+
+1. SuperAdmin can create a party.
+2. Unauthorized users cannot create a party.
+3. Party details can be updated.
+4. Party can be archived.
+5. Archived party cannot receive new allocations.
+6. Existing historical allocations remain intact.
+7. Destructive party deletion is blocked.
+
+### Symbol tests
+
+1. Reserved symbol ownership is enforced.
+2. Same eligible party can reuse its reserved symbol across permitted constituencies.
+3. Another party cannot claim the reserved symbol.
+4. Independent candidate can receive an eligible free symbol.
+5. Duplicate free-symbol allocation in the same applicable jurisdiction is rejected.
+6. Different PCs in a Lok Sabha election are handled correctly.
+7. Different ACs in a Vidhan Sabha election are handled correctly.
+8. Municipal and Panchayat allocation is rejected safely if parent jurisdiction cannot be verified.
+9. Platform approval never automatically becomes ECI verification.
+
+### Nomination tests
+
+1. Existing candidate can create a nomination without duplicate user creation.
+2. Party affiliation requires a valid party.
+3. Independent affiliation has no party ID.
+4. Invalid geography relationships are rejected.
+5. Valid PC and AC selection works.
+6. Municipal/Panchayat selection uses verified parent relationships only.
+7. Historical nomination records remain intact.
+8. Multiple-seat behavior matches the confirmed cardinality rule.
+9. Candidate cannot access another candidate's private nomination.
+10. Campaign Manager and Volunteer cannot approve statutory nominations without explicit permission.
+
+### Workflow tests
+
+1. Draft can be submitted for internal screening.
+2. Party screening is independent of RO status.
+3. RO tracking starts at Not Initiated.
+4. Internal submission does not claim official filing.
+5. Authorized status transition records the acting user.
+6. History record and status update commit atomically.
+7. Unauthorized history UPDATE/DELETE is rejected at database level.
+8. Failed history insertion rolls back the status change.
+
+### Regression tests
+
+Verify:
+
+- Existing login.
+- Existing SuperAdmin dashboard.
+- Existing candidate dashboard.
+- Existing candidate approval flow.
+- Existing campaign functionality.
+- Existing electoral geography APIs.
+- Existing voter management.
+- Existing ward and booth management.
+
+No unrelated functionality may regress.
+
+---
+
+# 17. PHASE M — BOOTH INTEGRATION DEFERRAL VERIFICATION
+
+At the end of implementation, explicitly verify:
+
+- `electoral_booths` schema unchanged.
+- No new booth foreign keys in the five new tables.
+- No booth API changes.
+- No booth service changes.
+- No booth import workflow changes.
+- No booth UI changes.
+- No booth records changed.
+- No booth-level nomination requirement introduced.
+
+Record this as:
+
+**Future Phase: AC/Ward → Booth Integration**
+
+Do not implement it in the current project.
+
+---
+
+# 18. IMPLEMENTATION EXECUTION ORDER
+
+Proceed in controlled batches.
+
+### Batch 1 — Party and Symbol Foundation
+
+- Party schema/migration.
+- Symbol registry.
+- Reserved-symbol ownership.
+- Allocation integrity.
+- Party and symbol APIs.
+- SuperAdmin Party & Symbol UI.
+- Unit and integration tests.
+
+Stop and report the batch result before proceeding if a critical failure occurs.
+
+### Batch 2 — Candidate Nomination Foundation
+
+- Nomination schema/migration.
+- Candidate identity integration.
+- Verified election-specific geography.
+- Affiliation validation.
+- Nomination APIs.
+- Candidate nomination UI.
+- Tests.
+
+Stop and report the batch result before proceeding if a critical failure occurs.
+
+### Batch 3 — Workflow and Audit
+
+- Party screening workflow.
+- RO tracking.
+- Append-only audit ledger.
+- Database-level audit protection.
+- Authorization checks.
+- Workflow APIs and UI.
+- Tests.
+
+### Batch 4 — Full Integration and Regression
+
+- End-to-end testing.
+- Existing dashboard regression.
+- Security tests.
+- Database constraint tests.
+- Build verification.
+- Migration/rollback review.
+- Booth deferral verification.
+
+Do not skip a failed batch and continue as if it passed.
+
+---
+
+# 19. BUILD AND QUALITY REQUIREMENTS
+
+Run the repository's actual build and test commands.
+
+Inspect the existing package scripts before selecting commands.
+
+Report:
+
+- Build result.
+- Test result.
+- Lint result, if configured.
+- Migration validation result.
+- API test result.
+- Authorization test result.
+- Regression result.
+- Known warnings.
+- Unresolved issues.
+
+Do not report success if a command was not actually executed.
+
+Do not suppress build errors or weaken tests to obtain a green result.
+
+Do not perform unrelated refactoring.
+
+Do not change production configuration.
+
+Do not deploy.
+
+---
+
+# 20. FINAL IMPLEMENTATION REPORT
+
+After each batch, report:
+
+1. Files created.
+2. Files modified.
+3. Database tables created or modified.
+4. Constraints and indexes added.
+5. APIs created or modified.
+6. UI components created or modified.
+7. Tests actually executed.
+8. Build result.
+9. Security findings.
+10. Existing functionality preserved.
+11. Booth integration deferral verification.
+12. Remaining issues.
+13. Whether the next batch is safe to begin.
+
+At the end, provide a consolidated implementation report.
+
+Clearly distinguish:
+
+- Implemented and tested.
+- Implemented but not tested.
+- Planned but not implemented.
+- Blocked by missing schema or business-rule decisions.
+
+---
+
+# 21. ABSOLUTE PROHIBITIONS
+
+NEVER:
+
+- Create dummy, mock, fake or synthetic operational data.
+- Fabricate ECI party or symbol records.
+- Hardcode geography.
+- Create duplicate candidate users.
+- Create a duplicate elections master.
+- Change existing authentication or role definitions.
+- Modify existing booth data or functionality.
+- Add booth foreign keys.
+- Delete existing candidacies or campaigns.
+- Reset production data.
+- Use DROP ... CASCADE.
+- Execute an unapproved production migration.
+- Deploy without separate approval.
+- Claim official ECI verification without evidence.
+- Hide errors or silently ignore failed operations.
+- Claim a feature is complete without actual verification.
+
+**Final instruction:** Protect the existing Voterise system first. Implement only verified, approved and testable changes. If the correct implementation cannot be established from the real repository and database, stop and explain the precise blocker rather than introducing a workaround or dummy implementation.
+
+BEGIN WITH THE CONDITIONAL PREFLIGHT. IMPLEMENT ONLY AFTER ALL CRITICAL SAFETY GATES PASS.

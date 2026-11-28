@@ -25,7 +25,9 @@ import {
   X,
   ShieldCheck,
   LocateFixed,
-  Upload
+  Upload,
+  PlusCircle,
+  ClipboardList
 } from 'lucide-react';
 import {
   getFieldActivitiesPage,
@@ -38,7 +40,12 @@ import {
   validateFieldActivityEvidenceFile,
   uploadAndVerifyFieldActivityEvidence
 } from '../../services/cloudinaryService.js';
-import { getDeviceBatteryStatus } from '../../services/gpsTrackingService.js';
+import {
+  getDeviceBatteryStatus,
+  logCanvassInteraction,
+  fetchCanvassLogs
+} from '../../services/gpsTrackingService.js';
+import DoorKnockCanvassModal from '../gps/DoorKnockCanvassModal.jsx';
 
 const FIELD_ACTIVITY_TYPES = [
   { id: 'door-to-door', label: 'Door-to-Door Visit' },
@@ -153,6 +160,22 @@ export const VolunteerFieldActivityTab = ({
   });
   const [selectedActivityModal, setSelectedActivityModal] = useState(null);
 
+  // Door Knock & Voter Sentiment modal + persisted logs state
+  const [canvassModalOpen, setCanvassModalOpen] = useState(false);
+  const [isSubmittingCanvass, setIsSubmittingCanvass] = useState(false);
+  const [canvassError, setCanvassError] = useState(null);
+  const [canvassSuccessMessage, setCanvassSuccessMessage] = useState(null);
+  const [canvassLogs, setCanvassLogs] = useState([]);
+  const [canvassLogsLoading, setCanvassLogsLoading] = useState(false);
+  const [canvassForm, setCanvassForm] = useState({
+    voterName: '',
+    houseNo: '',
+    address: '',
+    sentiment: 'Supporter',
+    feedbackNotes: '',
+    issuesNoted: []
+  });
+
   useEffect(() => {
     setLocationName((prev) => (!prev || prev === 'Assigned Ward / Booth Territory' ? currentLocation : prev));
   }, [currentLocation]);
@@ -220,6 +243,22 @@ export const VolunteerFieldActivityTab = ({
   useEffect(() => {
     loadActivitiesPage(logFilters);
   }, [logFilters, loadActivitiesPage]);
+
+  const loadDoorstepLogs = useCallback(async () => {
+    setCanvassLogsLoading(true);
+    try {
+      const rows = await fetchCanvassLogs();
+      setCanvassLogs(Array.isArray(rows) ? rows : []);
+    } catch (_) {
+      setCanvassLogs([]);
+    } finally {
+      setCanvassLogsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadDoorstepLogs();
+  }, [loadDoorstepLogs]);
 
   // Clear geolocation watchPosition on unmount or whenever sharing stops/pauses
   const stopBrowserWatch = useCallback(() => {
@@ -633,6 +672,79 @@ export const VolunteerFieldActivityTab = ({
     ? (rawCandidate.name || rawCandidate.party || 'Assigned Campaign')
     : (rawCandidate || 'Assigned Campaign');
 
+  const handleOpenCanvassModal = () => {
+    setCanvassError(null);
+    setCanvassForm((prev) => ({
+      ...prev,
+      address: prev.address || resolvedBooth || resolvedWard || currentLocation || ''
+    }));
+    setCanvassModalOpen(true);
+  };
+
+  const handleSaveCanvassLog = async (e) => {
+    e?.preventDefault();
+    if (isSubmittingCanvass) return;
+
+    setCanvassError(null);
+    setCanvassSuccessMessage(null);
+
+    if (!canvassForm.voterName?.trim() && !canvassForm.houseNo?.trim()) {
+      setCanvassError('Please enter Voter / Resident Name or House / Door #.');
+      return;
+    }
+
+    const parsedBoothNum = parseInt(
+      String(profile?.boothNumber || volunteerScope?.booth || resolvedBooth || '').replace(/\D/g, ''),
+      10
+    );
+    const liveGpsEligible =
+      Boolean(trackingState?.consentGranted) &&
+      trackingState?.trackingState === 'active' &&
+      gpsCapture.latitude !== null &&
+      gpsCapture.longitude !== null;
+
+    const payload = {
+      volunteerId: profile?.id || volunteerScope?.id || null,
+      volunteerName: resolvedName,
+      voterName: canvassForm.voterName.trim(),
+      houseNo: canvassForm.houseNo.trim(),
+      address: (canvassForm.address || resolvedBooth || resolvedWard || '').trim(),
+      wardName: resolvedWard || '',
+      boothNumber: Number.isFinite(parsedBoothNum) ? parsedBoothNum : null,
+      sentiment: canvassForm.sentiment || 'Supporter',
+      issuesNoted: Array.isArray(canvassForm.issuesNoted) ? canvassForm.issuesNoted : [],
+      feedbackNotes: canvassForm.feedbackNotes.trim(),
+      latitude: liveGpsEligible ? gpsCapture.latitude : null,
+      longitude: liveGpsEligible ? gpsCapture.longitude : null
+    };
+
+    setIsSubmittingCanvass(true);
+    try {
+      const res = await logCanvassInteraction(payload);
+      if (res?.success) {
+        setCanvassModalOpen(false);
+        setCanvassSuccessMessage(
+          `Doorstep sentiment recorded for ${payload.voterName || payload.houseNo} (${payload.sentiment}).`
+        );
+        setCanvassForm({
+          voterName: '',
+          houseNo: '',
+          address: resolvedBooth || resolvedWard || '',
+          sentiment: 'Supporter',
+          feedbackNotes: '',
+          issuesNoted: []
+        });
+        await loadDoorstepLogs();
+      } else {
+        setCanvassError(res?.error || 'Failed to save doorstep sentiment log.');
+      }
+    } catch (err) {
+      setCanvassError(err?.message || 'Failed to save doorstep sentiment log.');
+    } finally {
+      setIsSubmittingCanvass(false);
+    }
+  };
+
   const hasActiveFilters =
     logFilters.type !== 'all' ||
     logFilters.taskLink !== 'all' ||
@@ -874,15 +986,43 @@ export const VolunteerFieldActivityTab = ({
 
       {/* 2. RECORD FIELD ACTIVITY FORM */}
       <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs space-y-5">
-        <div className="border-b border-slate-100 pb-3">
-          <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-            <Navigation className="w-5 h-5 text-blue-600" />
-            <span>Record Ground Field Activity</span>
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Log household visits, voter contacts, booth mobilization, or grievance collection with verified GPS and evidence.
-          </p>
+        <div className="border-b border-slate-100 pb-3 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
+              <Navigation className="w-5 h-5 text-blue-600" />
+              <span>Record Ground Field Activity</span>
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Log household visits, voter contacts, booth mobilization, or grievance collection with verified GPS and evidence.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleOpenCanvassModal}
+            className="min-h-[42px] px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs rounded-xl shadow-xs flex items-center gap-2 transition-all cursor-pointer shrink-0"
+          >
+            <PlusCircle className="w-4 h-4" />
+            <span>Log Door Knock &amp; Voter Sentiment</span>
+          </button>
         </div>
+
+        {canvassSuccessMessage && (
+          <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-bold flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{canvassSuccessMessage}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCanvassSuccessMessage(null)}
+              className="text-emerald-700 hover:text-emerald-900 cursor-pointer"
+              aria-label="Dismiss message"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
         {successMessage && (
           <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-bold flex items-center gap-2">
@@ -1426,6 +1566,91 @@ export const VolunteerFieldActivityTab = ({
         )}
       </div>
 
+      {/* 3B. RECENT DOOR KNOCK & VOTER SENTIMENT LOGS */}
+      <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
+              <ClipboardList className="w-4 h-4 text-indigo-600" />
+              <span>Recent Doorstep Sentiment Logs</span>
+              <span className="px-2 py-0.5 bg-slate-100 text-slate-700 rounded-full text-xs font-extrabold tabular-nums">
+                {canvassLogs.length}
+              </span>
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Door knock &amp; voter sentiment interactions recorded for your assigned booth ({resolvedBooth || resolvedTerritory})
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleOpenCanvassModal}
+              className="min-h-[38px] px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer"
+            >
+              <PlusCircle className="w-3.5 h-3.5" />
+              <span>Add Doorstep Log</span>
+            </button>
+            <button
+              type="button"
+              onClick={loadDoorstepLogs}
+              disabled={canvassLogsLoading}
+              className="min-h-[38px] px-3 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 font-bold text-xs rounded-xl flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+            >
+              <RotateCcw className={`w-3.5 h-3.5 ${canvassLogsLoading ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+          </div>
+        </div>
+
+        {canvassLogsLoading && canvassLogs.length === 0 ? (
+          <div className="p-6 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+            <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
+            <span>Loading doorstep sentiment logs...</span>
+          </div>
+        ) : canvassLogs.length === 0 ? (
+          <div className="p-6 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-center text-xs text-slate-500">
+            No doorstep voter sentiment logs recorded yet. Click &ldquo;Log Door Knock &amp; Voter Sentiment&rdquo; to submit your first entry.
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {canvassLogs.map((log, idx) => {
+              const sentRaw = String(log.response_type || log.sentiment || 'Supporter');
+              const sentLower = sentRaw.toLowerCase();
+              const badgeCls = sentLower.includes('supporter')
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                : sentLower.includes('opposition')
+                ? 'bg-rose-50 text-rose-800 border-rose-200'
+                : 'bg-amber-50 text-amber-800 border-amber-200';
+              const boothText = log.booth_label || (log.booth_number ? `Booth #${log.booth_number}` : resolvedBooth || 'Assigned Booth');
+              const ts = log.activity_timestamp || log.created_at;
+
+              return (
+                <div
+                  key={log.id || idx}
+                  className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-extrabold text-slate-900">{log.voter_name || 'Resident'}</span>
+                      <span className={`px-2 py-0.5 rounded-md border text-[11px] font-extrabold ${badgeCls}`}>
+                        {sentRaw}
+                      </span>
+                      <span className="text-[11px] font-semibold text-slate-600">{boothText}</span>
+                    </div>
+                    {log.notes && (
+                      <p className="text-slate-600 text-[11px] line-clamp-2">{log.notes}</p>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-slate-500 font-mono tabular-nums shrink-0">
+                    {formatShortDateTime(ts)}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       {/* 4. ACTIVITY DETAIL MODAL */}
       {selectedActivityModal && (
         <div
@@ -1560,6 +1785,19 @@ export const VolunteerFieldActivityTab = ({
           </div>
         </div>
       )}
+
+      {/* 5. LOG DOOR KNOCK & VOTER SENTIMENT MODAL */}
+      <DoorKnockCanvassModal
+        isOpen={canvassModalOpen}
+        onClose={() => setCanvassModalOpen(false)}
+        canvasserName={resolvedName}
+        assignedBoothLabel={resolvedBooth || resolvedWard || ''}
+        form={canvassForm}
+        onChangeForm={setCanvassForm}
+        onSubmit={handleSaveCanvassLog}
+        isSubmitting={isSubmittingCanvass}
+        errorMessage={canvassError}
+      />
     </div>
   );
 };

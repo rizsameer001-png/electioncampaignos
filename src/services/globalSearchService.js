@@ -10,13 +10,11 @@
 
 import { getStoredCandidates } from './candidateDashboardService.js';
 import { getCampaignManagers } from './campaignManagerService.js';
-import { INITIAL_CONSTITUENCIES, INITIAL_CAMPAIGN_METRICS } from '../data/mockData.js';
 import {
   TODAY_CAMPAIGN_ACTIVITIES,
   UPCOMING_CAMPAIGN_PROGRAMS,
   INITIAL_CANDIDATE_TASKS,
   INITIAL_CM_TASKS,
-  SURVEY_INTELLIGENCE,
   PUBLIC_ISSUES_TRACKER,
   CAMPAIGN_BUDGET_PROGRESS
 } from '../data/candidateDashboardData.js';

@@ -1,8 +1,5 @@
 import { campaignFinanceService } from '../../services/campaignFinanceService.js';
 import React, { useState, useEffect } from 'react';
-import {
-  SURVEY_INTELLIGENCE
-} from '../../data/candidateDashboardData.js';
 import electoralHubService from '../../services/electoralHubService.js';
 import { getConstituenciesApi, getConstituencyByIdApi } from '../../services/api.js';
 
@@ -323,8 +320,10 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
           );
 
           if (matchedAc) {
-            const electors = Number(matchedAc.total_electors) || 0;
-            const booths = Number(matchedAc.total_booths || matchedAc.booth_count) || 0;
+            const electors = matchedAc.total_electors != null ? Number(matchedAc.total_electors) : null;
+            const booths = (matchedAc.total_booths != null || matchedAc.booth_count != null)
+              ? Number(matchedAc.total_booths ?? matchedAc.booth_count)
+              : null;
             setCandidate(prev => ({
               ...prev,
               acId: matchedAc.id || prev?.acId,
@@ -343,25 +342,25 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
               demographics: {
                 ...prev?.demographics,
                 registeredVoters: electors,
-                totalPopulation: Math.round(electors * 1.25),
-                maleVoters: Math.round(electors * 0.52),
-                femaleVoters: Math.round(electors * 0.48),
-                urbanPercent: matchedAc.urban_pct !== undefined ? Number(matchedAc.urban_pct) : 0,
-                ruralPercent: matchedAc.rural_pct !== undefined ? Number(matchedAc.rural_pct) : 0
+                totalPopulation: matchedAc.population != null ? Number(matchedAc.population) : (prev?.demographics?.totalPopulation ?? null),
+                maleVoters: matchedAc.male_voters != null ? Number(matchedAc.male_voters) : (prev?.demographics?.maleVoters ?? null),
+                femaleVoters: matchedAc.female_voters != null ? Number(matchedAc.female_voters) : (prev?.demographics?.femaleVoters ?? null),
+                urbanPercent: matchedAc.urban_pct != null ? Number(matchedAc.urban_pct) : null,
+                ruralPercent: matchedAc.rural_pct != null ? Number(matchedAc.rural_pct) : null
               },
               electoralStructure: {
                 ...prev?.electoralStructure,
                 totalBooths: booths,
-                coveredBooths: 0,
-                partiallyCoveredBooths: 0,
-                uncoveredBooths: booths
+                coveredBooths: prev?.electoralStructure?.coveredBooths ?? 0,
+                partiallyCoveredBooths: prev?.electoralStructure?.partiallyCoveredBooths ?? 0,
+                uncoveredBooths: booths != null ? booths : (prev?.electoralStructure?.uncoveredBooths ?? null)
               },
               isVerified: true,
               requiresVerification: false
             }));
           }
         } else {
-          // Municipal Contest: strictly isolated to Ward scope with clean zeros/electoral hub data
+          // Municipal Contest: strictly isolated to Ward scope with null unrecorded metrics
           setConstituency(prev => ({
             ...prev,
             name: activeCand?.wardName || activeCand?.constituencyName || 'Municipal Ward',
@@ -370,19 +369,19 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
             verificationMessage: '',
             demographics: {
               ...prev?.demographics,
-              registeredVoters: 0,
-              totalPopulation: 0,
-              maleVoters: 0,
-              femaleVoters: 0,
-              urbanPercent: 100,
-              ruralPercent: 0
+              registeredVoters: null,
+              totalPopulation: null,
+              maleVoters: null,
+              femaleVoters: null,
+              urbanPercent: null,
+              ruralPercent: null
             },
             electoralStructure: {
               ...prev?.electoralStructure,
-              totalBooths: 0,
-              coveredBooths: 0,
-              partiallyCoveredBooths: 0,
-              uncoveredBooths: 0
+              totalBooths: null,
+              coveredBooths: null,
+              partiallyCoveredBooths: null,
+              uncoveredBooths: null
             }
           }));
         }
@@ -417,22 +416,30 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
             const detailRes = await getConstituencyByIdApi(matched.id).catch(() => null);
             const hierarchy = detailRes?.electoralHierarchy || null;
 
-            const voterNum = Number(matched.voterCount) || 0;
-            const popNum = Number(matched.population) || (voterNum ? Math.round(voterNum * 1.25) : 0);
-            const boothsNum = Number(hierarchy?.boothsCount || matched.totalBooths) || 0;
-            const mappedBooths = Number(hierarchy?.mappedBoothsCount) || 0;
+            const voterNum = matched.voterCount != null ? Number(matched.voterCount) : null;
+            const popNum = matched.population != null ? Number(matched.population) : null;
+            const boothsNum = hierarchy?.boothsCount != null
+              ? Number(hierarchy.boothsCount)
+              : (matched.totalBooths != null ? Number(matched.totalBooths) : null);
+            const mappedBooths = hierarchy?.mappedBoothsCount != null ? Number(hierarchy.mappedBoothsCount) : 0;
             const wardsList = Array.isArray(hierarchy?.wards) ? hierarchy.wards : [];
 
-            const dynamicZones = wardsList.map((w, idx) => ({
-              id: `zone-${w.id}`,
-              name: w.name,
-              wardsCount: 1,
-              boothsCount: w.boothsCount || (wardsList.length > 0 ? Math.round(boothsNum / wardsList.length) : 0),
-              coveredBooths: w.coveredBooths || (wardsList.length > 0 ? Math.round(mappedBooths / wardsList.length) : 0),
-              voterCount: w.voters || (wardsList.length > 0 ? Math.round(voterNum / wardsList.length) : 0),
-              leadManager: `Ward #${idx + 1} Scope`,
-              coveragePercent: boothsNum > 0 ? Math.min(100, Math.round((mappedBooths / boothsNum) * 100)) : 0
-            }));
+            const dynamicZones = wardsList.map((w, idx) => {
+              const wBooths = w.boothsCount != null ? Number(w.boothsCount) : null;
+              const wCovered = w.coveredBooths != null ? Number(w.coveredBooths) : null;
+              return {
+                id: `zone-${w.id}`,
+                name: w.name,
+                wardsCount: 1,
+                boothsCount: wBooths,
+                coveredBooths: wCovered,
+                voterCount: w.voters != null ? Number(w.voters) : null,
+                leadManager: w.leadManager || 'Not Assigned',
+                coveragePercent: (wBooths != null && wBooths > 0 && wCovered != null)
+                  ? Math.min(100, Math.round((wCovered / wBooths) * 100))
+                  : null
+              };
+            });
 
             setConstituency(prev => ({
               ...prev,
@@ -441,61 +448,61 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
               state: matched.state || prev?.state,
               demographics: {
                 ...prev?.demographics,
-                totalPopulation: popNum || prev?.demographics?.totalPopulation || 0,
-                registeredVoters: voterNum || prev?.demographics?.registeredVoters || 0,
-                maleVoters: voterNum ? Math.round(voterNum * 0.52) : (prev?.demographics?.maleVoters || 0),
-                femaleVoters: voterNum ? Math.round(voterNum * 0.48) : (prev?.demographics?.femaleVoters || 0),
-                genderRatio: matched.genderRatio || prev?.demographics?.genderRatio || 0,
-                literacyRate: matched.literacyRate || prev?.demographics?.literacyRate || 0,
-                urbanPercent: matched.urbanPct !== undefined ? matched.urbanPct : (prev?.demographics?.urbanPercent || 0),
-                ruralPercent: matched.ruralPct !== undefined ? matched.ruralPct : (prev?.demographics?.ruralPercent || 0),
-                youthPercent: matched.youthPct || 0,
-                agriculturePercent: matched.agriculturePct || 0,
-                workingClassPercent: matched.workingClassPct || 0,
+                totalPopulation: popNum ?? prev?.demographics?.totalPopulation ?? null,
+                registeredVoters: voterNum ?? prev?.demographics?.registeredVoters ?? null,
+                maleVoters: matched.maleVoters ?? prev?.demographics?.maleVoters ?? null,
+                femaleVoters: matched.femaleVoters ?? prev?.demographics?.femaleVoters ?? null,
+                genderRatio: matched.genderRatio ?? prev?.demographics?.genderRatio ?? null,
+                literacyRate: matched.literacyRate ?? prev?.demographics?.literacyRate ?? null,
+                urbanPercent: (matched.urbanPct !== undefined && matched.urbanPct !== null) ? matched.urbanPct : (prev?.demographics?.urbanPercent ?? null),
+                ruralPercent: (matched.ruralPct !== undefined && matched.ruralPct !== null) ? matched.ruralPct : (prev?.demographics?.ruralPercent ?? null),
+                youthPercent: matched.youthPct ?? null,
+                agriculturePercent: matched.agriculturePct ?? null,
+                workingClassPercent: matched.workingClassPct ?? null,
                 ageGroups: matched.demographicsData?.agePyramid?.map(a => ({
                   label: a.ageGroup,
-                  count: a.count || Math.round(voterNum * (a.percentage / 100)),
-                  percentage: a.percentage
+                  count: a.count ?? null,
+                  percentage: a.percentage ?? null
                 })) || prev?.demographics?.ageGroups || [],
                 communitySegments: matched.demographicsData?.majorCommunities?.map(m => ({
                   name: m.name,
-                  percentage: m.percentage,
-                  count: m.count || Math.round(voterNum * (m.percentage / 100))
+                  percentage: m.percentage ?? null,
+                  count: m.count ?? null
                 })) || prev?.demographics?.communitySegments || []
               },
               electoralStructure: {
                 ...prev?.electoralStructure,
-                totalBooths: boothsNum || prev?.electoralStructure?.totalBooths || 0,
+                totalBooths: boothsNum ?? prev?.electoralStructure?.totalBooths ?? null,
                 totalZones: dynamicZones.length,
                 totalWards: wardsList.length,
                 coveredBooths: mappedBooths,
-                uncoveredBooths: Math.max(0, boothsNum - mappedBooths),
+                uncoveredBooths: boothsNum != null ? Math.max(0, boothsNum - mappedBooths) : null,
                 zones: dynamicZones
               },
               historicalResults: (matched.electionHistory && matched.electionHistory.length > 0)
                 ? matched.electionHistory.map(h => ({
                     year: h.year,
                     winner: `${h.winner} (${h.party || '—'})`,
-                    winnerVotes: Number(h.votes) || 0,
-                    winnerVoteShare: h.voteShare ?? 0,
+                    winnerVotes: h.votes != null ? Number(h.votes) : null,
+                    winnerVoteShare: h.voteShare ?? null,
                     runnerUp: h.runnerUp ? `${h.runnerUp}${h.runnerUpParty ? ` (${h.runnerUpParty})` : ''}` : '—',
-                    runnerUpVotes: Number(h.runnerUpVotes) || 0,
-                    runnerUpVoteShare: h.runnerUpVoteShare ?? 0,
-                    margin: Number(h.margin) || 0,
-                    turnout: h.turnoutPct ?? 0
+                    runnerUpVotes: h.runnerUpVotes != null ? Number(h.runnerUpVotes) : null,
+                    runnerUpVoteShare: h.runnerUpVoteShare ?? null,
+                    margin: h.margin != null ? Number(h.margin) : null,
+                    turnout: h.turnoutPct ?? null
                   }))
                 : prev?.historicalResults || [],
               topIssues: matched.topKeyLocalIssues || prev?.topIssues || []
             }));
 
-            // Sync surveyData topVoterConcerns with real issues from PostgreSQL
+            // Sync surveyData topVoterConcerns with real issues from PostgreSQL without fabricated percentages
             if (matched.topKeyLocalIssues && matched.topKeyLocalIssues.length > 0) {
               setSurveyData(prev => ({
-                ...(prev || SURVEY_INTELLIGENCE),
-                topVoterConcerns: matched.topKeyLocalIssues.map((iss, idx) => ({
+                ...(prev || { zoneBreakdown: [], sentimentDistribution: null, totalSurveysConducted: null, coveragePercent: null, latestTrend: null }),
+                topVoterConcerns: matched.topKeyLocalIssues.map((iss) => ({
                   issue: iss,
-                  percentage: Math.max(12, 38 - idx * 6),
-                  trend: idx % 2 === 0 ? 'up' : 'stable'
+                  percentage: null,
+                  trend: null
                 }))
               }));
             }

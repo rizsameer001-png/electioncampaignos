@@ -18,9 +18,6 @@
 import { uploadToCloudinary } from './cloudinaryService.js';
 import { normalizeTaskStatus } from '../utils/canonicalTaskStatus.js';
 import {
-  CANDIDATE_PRESETS,
-  CONSTITUENCY_DETAILS_MAP,
-  SURVEY_INTELLIGENCE,
   STRATEGY_INSIGHTS
 } from '../data/candidateDashboardData.js';
 
@@ -164,7 +161,7 @@ export const buildCandidateProfileFromUser = (u) => {
     districtId: u.district_id || u.districtId || '',
     municipalBody: u.municipalBody || u.municipal_body_name || '',
     wardName: u.wardName || u.ward || (electionType === 'municipal' ? constituencyName : ''),
-    constituencyId: u.constituencyId || u.ac_id || (constId in CONSTITUENCY_DETAILS_MAP ? constId : ''),
+    constituencyId: u.constituencyId || u.ac_id || '',
     constituencyName: constituencyName,
     state: state,
     stateName: state,
@@ -200,10 +197,11 @@ export const buildCandidateProfileFromUser = (u) => {
 // Initialize or get stored state
 export const getStoredCandidates = () => {
   const data = localStorage.getItem(STORAGE_KEYS.CANDIDATES);
-  let candidates = CANDIDATE_PRESETS;
+  let candidates = [];
   if (data) {
     try {
-      candidates = JSON.parse(data);
+      const parsed = JSON.parse(data);
+      if (Array.isArray(parsed)) candidates = parsed;
     } catch (e) {
       console.error('Error parsing stored candidates', e);
     }
@@ -552,34 +550,33 @@ export const getConstituencyDetails = (candidateId, candidateObj = null) => {
   const cName = candidate?.constituencyName || candidate?.assemblyConstituency || candidate?.ac_name || candidate?.wardName || candidate?.title || '';
   const cState = candidate?.state || candidate?.state_name || '';
 
-  // Authoritative baseline with clean zeros (no synthetic/mock contamination)
   return {
-    id: constId || 'const-custom',
+    id: constId || '',
     name: cName,
     state: cState,
     electionType: candidate?.electionType || 'Assembly',
     requiresVerification: false,
     verificationMessage: '',
     demographics: {
-      totalPopulation: 0,
-      registeredVoters: 0,
-      maleVoters: 0,
-      femaleVoters: 0,
-      urbanPercent: 0,
-      ruralPercent: 0,
-      genderRatio: 0,
+      totalPopulation: null,
+      registeredVoters: null,
+      maleVoters: null,
+      femaleVoters: null,
+      urbanPercent: null,
+      ruralPercent: null,
+      genderRatio: null,
       ageGroups: [],
       majorCommunities: []
     },
     electoralStructure: {
-      totalBooths: 0,
+      totalBooths: null,
       coveredBooths: 0,
       partiallyCoveredBooths: 0,
       uncoveredBooths: 0,
       zones: []
     },
     historicalResults: [],
-    dataSources: ['Universal Electoral Data Hub (PostgreSQL)']
+    dataSources: []
   };
 };
 

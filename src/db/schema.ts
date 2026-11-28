@@ -84,6 +84,58 @@ export const users = pgTable('users', {
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 });
 
+// 3.5. Universal Electoral Data Hub Tables
+export const electoralStates = pgTable('electoral_states', {
+  id: serial('id').primaryKey(),
+  stateCode: varchar('state_code', { length: 10 }).notNull().unique(),
+  name: varchar('name', { length: 150 }).notNull(),
+  type: varchar('type', { length: 50 }),
+  capital: varchar('capital', { length: 150 }),
+  officialLanguage: varchar('official_language', { length: 100 }),
+  totalPcs: integer('total_pcs'),
+  totalAcs: integer('total_acs'),
+  totalElectors: numeric('total_electors'),
+  createdAt: timestamp('created_at').defaultNow()
+});
+
+export const electoralDistricts = pgTable('electoral_districts', {
+  id: serial('id').primaryKey(),
+  stateId: integer('state_id').references(() => electoralStates.id),
+  districtCode: varchar('district_code', { length: 50 }),
+  name: varchar('name', { length: 150 }).notNull(),
+  headquarters: varchar('headquarters', { length: 150 }),
+  totalPcs: integer('total_pcs'),
+  totalAcs: integer('total_acs'),
+  createdAt: timestamp('created_at').defaultNow()
+});
+
+export const electoralPcs = pgTable('electoral_pcs', {
+  id: serial('id').primaryKey(),
+  stateId: integer('state_id').references(() => electoralStates.id),
+  pcNumber: integer('pc_number'),
+  pcCode: varchar('pc_code', { length: 50 }).notNull(),
+  name: varchar('name', { length: 150 }).notNull(),
+  reservationType: varchar('reservation_type', { length: 20 }),
+  totalElectors: numeric('total_electors'),
+  createdAt: timestamp('created_at').defaultNow()
+});
+
+export const electoralAcs = pgTable('electoral_acs', {
+  id: serial('id').primaryKey(),
+  stateId: integer('state_id').references(() => electoralStates.id),
+  districtId: integer('district_id').references(() => electoralDistricts.id),
+  pcId: integer('pc_id').references(() => electoralPcs.id),
+  acNumber: integer('ac_number'),
+  acCode: varchar('ac_code', { length: 50 }).notNull(),
+  name: varchar('name', { length: 150 }).notNull(),
+  reservationType: varchar('reservation_type', { length: 20 }),
+  totalElectors: numeric('total_electors'),
+  totalBooths: integer('total_booths'),
+  urbanPct: integer('urban_pct'),
+  ruralPct: integer('rural_pct'),
+  createdAt: timestamp('created_at').defaultNow()
+});
+
 // 4. Constituency Management Table (CI-D-001 to CI-D-008)
 export const constituencies = pgTable(
   'constituencies',
@@ -91,12 +143,17 @@ export const constituencies = pgTable(
     id: serial('id').primaryKey(),
     name: varchar('name', { length: 255 }).notNull(),
     state: varchar('state', { length: 150 }).notNull(),
+    stateId: integer('state_id').references(() => electoralStates.id),
+    districtId: integer('district_id').references(() => electoralDistricts.id),
+    pcId: integer('pc_id').references(() => electoralPcs.id),
+    acId: integer('ac_id').references(() => electoralAcs.id),
+    electionType: varchar('election_type', { length: 100 }),
     constituencyMP: varchar('constituency_mp', { length: 255 }),
     constituencyMLA: varchar('constituency_mla', { length: 255 }),
-    population: integer('population').notNull().default(100000),
+    population: integer('population').default(100000),
     electoralVoters: integer('electoral_voters').default(80000),
     totalBooths: integer('total_booths').default(100),
-    genderRatio: integer('gender_ratio').notNull().default(950), // per 1000 males
+    genderRatio: integer('gender_ratio').default(950), // per 1000 males
     literacyRate: numeric('literacy_rate', { precision: 5, scale: 2 }).default('78.50'),
     urbanPct: integer('urban_pct').default(50),
     ruralPct: integer('rural_pct').default(50),
@@ -111,6 +168,10 @@ export const constituencies = pgTable(
     topKeyLocalIssues: jsonb('top_key_local_issues').default([]),
     demographicsData: jsonb('demographics_data').default({}),
     electionHistory: jsonb('election_history').default([]), // last 3 elections
+    dataSource: varchar('data_source', { length: 255 }),
+    sourceYear: varchar('source_year', { length: 50 }),
+    methodologyNote: text('methodology_note'),
+    importBatchId: varchar('import_batch_id', { length: 100 }),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull()
   },

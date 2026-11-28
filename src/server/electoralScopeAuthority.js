@@ -112,16 +112,7 @@ export async function resolveAuthoritativeCandidateElectoralScope(db, candidateI
       }
     }
 
-    // Fallback query if no AC match was linked but database wards exist
-    if (validWards.length === 0) {
-      const wardRes = await db.query(`SELECT id, name, ward_code FROM electoral_wards ORDER BY id ASC LIMIT 50;`);
-      validWards = wardRes.rows;
-    }
-    if (validBooths.length === 0) {
-      const boothRes = await db.query(`SELECT id, name, booth_code, building_name FROM electoral_booths ORDER BY id ASC LIMIT 100;`);
-      validBooths = boothRes.rows;
-    }
-
+    // Fail-closed: Never fall back to arbitrary global wards/booths when candidate's AC/PC has none mapped
     return {
       success: true,
       candidateId: cand.id,

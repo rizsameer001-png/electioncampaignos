@@ -1,0 +1,658 @@
+# TASK: FORENSIC AUDIT AND COMPLETE USER MANUAL UPDATE
+## Application: Voterise — AI Election Campaign OS
+## Module: 4.7 — Volunteer Management System (VMS)
+## Target: Candidate Dashboard → Volunteer Directory → User Manual
+
+Act as a senior full-stack engineer, PostgreSQL database auditor, QA engineer, and technical documentation specialist.
+
+Your task is to **audit the existing User Manual implementation and then add or update the Candidate Dashboard documentation for Module 4.7 — VMS System**.
+
+The final manual must explain every topic, its purpose, the correct sequence of operations, available actions, and detailed step-by-step instructions. Give special attention to **Campaign Action & Volunteer Task Management**, including Export Excel, Import CSV, and +Assign Campaign Action.
+
+Do not merely add a short description. Produce a comprehensive, professional, operationally accurate manual that an actual candidate or campaign operator can follow.
+
+---
+
+# PART 1 — NON-NEGOTIABLE SAFETY RULES
+
+Before editing any file, conduct a read-only forensic audit.
+
+1. Inspect the existing User Manual architecture and identify how manual sections are stored, retrieved, rendered, and filtered by role.
+2. Inspect the existing VMS implementation and the actual Candidate Dashboard → Volunteer Directory interface.
+3. Identify the existing components, APIs, database tables, field names, permissions, validation rules, and workflows associated with Module 4.7.
+4. Inspect existing manual records before adding anything. Determine whether the required topics already exist and whether they should be updated or inserted.
+5. Reuse the existing User Manual architecture, conventions, styling, and persistence mechanism.
+6. Do not create duplicate manual sections, duplicate database records, or parallel documentation systems.
+7. Do not modify VMS business logic simply to make the manual easier to write.
+8. Do not change authentication, authorization, role permissions, database schemas, or APIs unless a separate, necessary defect is identified and explicitly approved.
+9. Do not invent features, buttons, API endpoints, database tables, sample records, or operational capabilities.
+10. Do not use dummy, mock, synthetic, or fabricated operational data.
+11. Do not hard-code candidate IDs, candidate names, PC/AC assignments, booth IDs, volunteer counts, or permissions into the manual.
+12. Respect the existing candidate-scoping and geographic authorization rules.
+13. Use actual interface labels wherever available. If a requested feature is not present or cannot be verified, report it as unverified instead of documenting it as operational.
+14. Preserve all existing User Manual sections unrelated to Module 4.7.
+15. Make only the smallest changes necessary to accomplish the documentation task.
+
+**Important:** Audit first, implement second, verify third.
+
+---
+
+# PART 2 — EXISTING MODULE CONTEXT
+
+The Candidate Dashboard contains the following module:
+
+**MODULE 4.7 • VMS SYSTEM**
+
+Candidate Scope: Candidate (PC/AC/)
+
+Volunteer Management System (VMS)
+
+Description:
+Unified onboarding, token invitation links, booth mapping, task dispatching, geolocation attendance, and rally reporting.
+
+Enrolled Volunteers (VMS-O-008)
+
+Current displayed capacity format:
+103 / 500 Max
+
+The above count and capacity are interface context, not values to hard-code into the documentation.
+
+Existing VMS topics:
+
+- 4.7.1 Onboarding & Directory
+- 4.7.2 Task Assignment (6)
+- 4.7.3 Booth Mapping (6)
+- 4.7.4 Attendance & Rally Reports
+- 4.7.5 Live GPS & Field Coverage LIVE
+- 4.7.6 Roles & Permissions
+- 4.7.7 Volunteer Roster Table LIVE
+
+The numbers in parentheses and LIVE labels may represent interface badges or status indicators. Inspect the implementation and document their actual meaning only when verified.
+
+Retain the existing numbering and topic names unless the current application establishes a different canonical structure.
+
+---
+
+# PART 3 — USER MANUAL ARCHITECTURE AUDIT
+
+Inspect the existing implementation, including relevant files and records such as:
+
+- `user_manual_sections`
+- `userManualRoutes.js`
+- `InteractiveUserManual.jsx`
+- Existing default-manual or reset-defaults functionality
+- Existing manual seed or synchronization scripts
+- Existing role-based visibility filters
+- Existing HTML/CSS rendering and sanitization
+- Existing manual completion or progress tracking
+- Existing export functionality, if applicable
+
+These are investigation targets, not assumptions that every item must be modified.
+
+Determine:
+
+A. How manual sections are identified and ordered.
+
+B. How topic IDs, section IDs, role visibility, and dashboard associations are represented.
+
+C. Whether manual content is stored as HTML, Markdown, structured JSON, or another format.
+
+D. Whether manual updates require a database migration, seed script, synchronization script, or another supported procedure.
+
+E. Whether the current manual can render detailed instructions, numbered procedures, tables, callouts, and nested headings.
+
+F. Whether resetting default manuals could overwrite administrator-edited content.
+
+G. How to ensure the new content remains available after application restart, deployment, and the existing supported manual initialization process.
+
+Do not run a destructive reset or overwrite existing manual content without determining its consequences.
+
+Deliver a concise audit report before proceeding with the implementation.
+
+---
+
+# PART 4 — MODULE 4.7 MANUAL CONTENT
+
+Create or update the existing Module 4.7 documentation so that it contains the following seven topics.
+
+## 4.7.1 — Onboarding & Directory
+
+Explain the purpose of volunteer onboarding and maintaining a reliable volunteer directory.
+
+Inspect and document the actual available operations, including any that are supported:
+
+1. Open Candidate Dashboard.
+2. Navigate to Volunteer Directory.
+3. Locate the Onboarding & Directory section.
+4. Review the volunteer directory and its available status indicators.
+5. Explain the process for inviting or onboarding a volunteer.
+6. Explain how token-based invitation links work, if implemented.
+7. Document the actual steps a recipient follows to complete onboarding.
+8. Explain how an operator can verify whether onboarding was successful.
+9. Document the available search, filtering, viewing, editing, activation, deactivation, or other management operations only if they exist.
+10. Explain how to identify validation errors and resolve them.
+11. Explain how the displayed enrolled-volunteer count and maximum capacity should be interpreted.
+12. Explain how to confirm that the volunteer belongs to the correct candidate's authorized scope.
+
+For each operation, provide:
+
+- Purpose
+- Required access
+- Starting location
+- Exact UI action
+- Expected result
+- Validation or error handling
+- Important permission or data-integrity considerations
+
+Do not assume that every directory operation is available.
+
+## 4.7.2 — Task Assignment
+
+Provide detailed instructions for assigning, dispatching, monitoring, and reviewing volunteer tasks.
+
+First, inspect the existing VMS task assignment implementation.
+
+Document the real workflow for creating or selecting a task, assigning it to eligible volunteers, establishing deadlines or priorities where supported, tracking status, and reviewing completion.
+
+Explain the relationship between a campaign action and an individual volunteer task only as implemented in the application.
+
+Cover the following topics wherever supported:
+
+- Task creation
+- Task description and objectives
+- Assignment to an individual or group
+- Candidate and geographic scope
+- Relevant PC, AC, ward, booth, or other location assignments
+- Start date, due date, priority, or scheduling fields
+- Task status and lifecycle
+- Volunteer notification or dispatch
+- Task acceptance or acknowledgement
+- Progress updates
+- Completion evidence or remarks
+- Overdue and unassigned tasks
+- Reassignment or cancellation
+- Monitoring task completion
+- Reporting and review
+
+For every supported workflow, provide numbered, actionable steps.
+
+Clearly distinguish a **campaign action** from a **volunteer task** if the application models them as separate objects.
+
+If an action creates or dispatches volunteer tasks automatically, explain the verified behavior. Do not claim automatic dispatch if it is not implemented.
+
+---
+
+# PART 5 — CAMPAIGN ACTION & VOLUNTEER TASK MANAGEMENT
+## Highest-Priority Documentation Requirement
+
+Create a detailed operational guide for **Campaign Action & Volunteer Task Management** within the appropriate existing Module 4.7 manual section.
+
+The guide must explain the full workflow from preparing a campaign action through assigning work, tracking execution, and reviewing results.
+
+First, inspect the actual interface and determine where Campaign Action & Volunteer Task Management is located.
+
+Do not invent a separate menu or navigation path.
+
+## A. Understand the Workflow
+
+Explain:
+
+1. What a campaign action is in this application.
+2. How a campaign action differs from an individual volunteer task.
+3. When a candidate should create a campaign action.
+4. How the action relates to volunteers, tasks, booths, and campaign geography.
+5. How action assignments are monitored.
+6. How completion and reporting work.
+7. Which operations require Candidate permissions or other authorized roles.
+
+## B. +Assign Campaign Action
+
+Inspect the actual `+Assign Campaign Action` button and its complete workflow.
+
+Document:
+
+- Where the button appears.
+- Its intended purpose.
+- Which authorized users can access it.
+- What form, modal, drawer, or page opens.
+- Every actual field and its purpose.
+- Which fields are required or optional.
+- Available campaign action selections.
+- Available volunteer or task assignment options.
+- Geographic targeting and scope restrictions.
+- Scheduling and deadline fields, if present.
+- Validation rules.
+- Submission and persistence behavior.
+- Success messages and error handling.
+- How to verify that the action was saved.
+- How to verify whether associated volunteer assignments were created.
+- How to monitor progress after assignment.
+- Available editing, reassignment, cancellation, or completion operations.
+
+Use the actual button label `+Assign Campaign Action` if confirmed.
+
+Provide a click-by-click procedure.
+
+If the button's behavior or form fields cannot be verified, document the limitation rather than guessing.
+
+## C. Campaign Action Lifecycle
+
+Document the actual lifecycle supported by the application.
+
+For example, investigate whether the workflow includes:
+
+- Preparation
+- Assignment
+- Dispatch
+- Acknowledgement
+- In progress
+- Completion
+- Review
+
+These are investigation prompts, not a predefined status list. Use the actual status names and transitions from the code and database.
+
+Explain how the candidate can identify stalled, overdue, unassigned, or completed work using the available interface.
+
+## D. Campaign Action vs Volunteer Task
+
+Include a comparison table with these columns:
+
+| Item | Campaign Action | Volunteer Task |
+|---|---|---|
+| Purpose | Explain verified purpose | Explain verified purpose |
+| Scope | Actual supported scope | Actual supported scope |
+| Assignment | Actual assignment model | Actual assignment model |
+| Execution | Actual workflow | Actual workflow |
+| Status | Actual lifecycle | Actual lifecycle |
+| Reporting | Actual reporting behavior | Actual reporting behavior |
+
+If the implementation does not distinguish these entities, state that clearly instead of creating a fictional distinction.
+
+---
+
+# PART 6 — EXPORT EXCEL
+## Detailed Step-by-Step Instructions
+
+Inspect the actual Excel export feature associated with campaign actions, volunteer tasks, or the roster.
+
+Determine exactly what data is exported and from which screen.
+
+Document:
+
+1. The navigation path to the actual export control.
+2. The purpose of exporting.
+3. The required access permissions.
+4. Any filters or selections that affect the exported records.
+5. The exact steps to trigger the export.
+6. The actual file format and download behavior.
+7. The exported columns, verified from the implementation.
+8. Whether status, assignment, booth, dates, or completion information is included.
+9. How to verify the downloaded file.
+10. How to interpret an empty export.
+11. How to handle export failures.
+12. How to protect volunteer personal information in downloaded spreadsheets.
+13. How to ensure the exported data belongs only to the authorized candidate scope.
+
+**Important:**
+
+- Do not claim that the application exports `.xlsx` if it actually exports CSV or another format.
+- Do not invent spreadsheet columns.
+- Do not assume that all records are exported; inspect filtering and pagination behavior.
+- Do not claim that exporting is equivalent to a database backup.
+- Do not recommend sharing personal information with unauthorized users.
+
+Include a concise troubleshooting section.
+
+---
+
+# PART 7 — IMPORT CSV
+## Detailed Step-by-Step Instructions
+
+Inspect the actual CSV import feature associated with the campaign action, volunteer task, or roster workflow.
+
+First determine whether CSV import is supported for each relevant entity. Do not assume that the existence of an export button implies that import is available.
+
+If supported, document:
+
+1. The exact navigation path to the CSV import control.
+2. The purpose of importing.
+3. The required access permissions.
+4. How to obtain the application's actual CSV template, if available.
+5. How to prepare a valid CSV file.
+6. Required and optional column names.
+7. Expected data formats.
+8. Required identifiers and permitted values.
+9. Candidate and geographic scope requirements.
+10. Duplicate detection and handling.
+11. Validation rules.
+12. Missing-field and invalid-value behavior.
+13. How to upload the CSV.
+14. How to review validation results or rejected rows.
+15. Whether the import is atomic or can partially succeed.
+16. How to verify the records after import.
+17. How to recover from a failed import without creating duplicates.
+18. How to handle encoding, delimiter, date-format, and header errors.
+19. How permissions and candidate isolation are enforced.
+
+Verify all these details from the actual implementation.
+
+Never invent an import template, API, field mapping, or import capability.
+
+If the feature is missing or unavailable, clearly mark it:
+
+**Not implemented or not verified — do not use this procedure until the feature is confirmed.**
+
+Do not create a new import feature merely to satisfy the documentation request.
+
+---
+
+# PART 8 — 4.7.3 Booth Mapping
+
+Explain how volunteer assignments relate to electoral geography.
+
+Inspect the actual booth-mapping workflow and document:
+
+1. How to locate the booth-mapping section.
+2. How to view available geography.
+3. How to identify the correct PC or AC.
+4. How ward, booth, or other geographic assignments work.
+5. How to map a volunteer to an eligible location.
+6. How to verify the mapping.
+7. How to identify unmapped volunteers or locations.
+8. How to update or remove a mapping if permitted.
+9. How mapping affects task assignment.
+10. How to handle invalid or unavailable booth data.
+
+Respect the canonical electoral hierarchy and the candidate's actual scope.
+
+Do not assume that every candidate has both PC and AC authority. Explain that the available scope depends on the candidate's authorized assignment and the implementation.
+
+Never hard-code constituency names or booth identifiers.
+
+---
+
+# PART 9 — 4.7.4 Attendance & Rally Reports
+
+Document the actual attendance and rally-reporting workflow.
+
+Inspect the relevant UI, API, and data model before writing.
+
+Where supported, explain:
+
+- How attendance records are created.
+- How attendance is linked to volunteers or campaign events.
+- Whether geolocation or timestamp verification is required.
+- How rally or field-event reports are submitted.
+- How authorized users review records.
+- How attendance status is interpreted.
+- How reporting dates and geographic scope are handled.
+- How to identify missing or invalid records.
+- How to correct errors when correction is permitted.
+- How to view or export reports, if supported.
+
+Distinguish actual geolocation-verified attendance from manually recorded attendance.
+
+Do not claim that GPS validation, anti-spoofing, or automatic attendance verification exists unless verified.
+
+---
+
+# PART 10 — 4.7.5 Live GPS & Field Coverage LIVE
+
+Explain the purpose of live field coverage and its operational limitations.
+
+Inspect the actual GPS implementation.
+
+Document, where supported:
+
+1. How to open the live GPS or field coverage view.
+2. What map elements and status indicators mean.
+3. What a location timestamp represents.
+4. Whether location data is live, periodically refreshed, or based on the last available update.
+5. How to identify missing, stale, or unavailable location data.
+6. How candidate and geographic scope affect visibility.
+7. How to interpret field coverage indicators.
+8. How to troubleshoot missing location data.
+9. Which device permissions or application conditions are necessary.
+10. How to handle privacy and authorized access to location data.
+
+Do not equate an old GPS coordinate with a volunteer's current position.
+
+Do not document background tracking, continuous tracking, or real-time updates unless the code confirms that behavior.
+
+---
+
+# PART 11 — 4.7.6 Roles & Permissions
+
+Inspect the actual role and permission implementation.
+
+Explain which operations are available to the candidate and which are restricted to other roles.
+
+Cover the verified permissions associated with:
+
+- Viewing the volunteer directory
+- Inviting volunteers
+- Editing volunteer records
+- Assigning tasks
+- Assigning campaign actions
+- Mapping booths
+- Reviewing attendance
+- Viewing GPS information
+- Exporting Excel files
+- Importing CSV files
+- Reviewing reports
+
+Explain candidate isolation and authorized geographic scope.
+
+Use actual permission checks and route-level authorization as the source of truth.
+
+Do not infer permissions from button visibility alone.
+
+If frontend and backend permissions differ, record the discrepancy as a finding rather than documenting the intended behavior as if it were already enforced.
+
+---
+
+# PART 12 — 4.7.7 Volunteer Roster Table LIVE
+
+Inspect the actual roster table and document:
+
+1. Its purpose.
+2. How to open and refresh it.
+3. Each visible column and its meaning.
+4. Available sorting and filtering.
+5. Search behavior.
+6. Pagination and record counts.
+7. Volunteer status interpretation.
+8. Available row-level actions.
+9. How to identify incomplete or outdated records.
+10. How to verify the result of onboarding or task assignment.
+11. Export behavior, if available from this table.
+12. How roster visibility is limited to authorized records.
+
+Only include columns and operations confirmed by the application.
+
+---
+
+# PART 13 — REQUIRED TOPIC STRUCTURE
+
+For each of the seven Module 4.7 topics, use a consistent manual structure.
+
+### 1. Purpose
+Explain what the topic does and why the candidate needs it.
+
+### 2. When to Use It
+Describe the practical situation in which the feature should be used.
+
+### 3. Required Access
+Explain the applicable role and scope restrictions.
+
+### 4. Navigation
+Provide the exact dashboard navigation path.
+
+### 5. Before You Start
+List actual prerequisites and necessary information.
+
+### 6. Step-by-Step Procedure
+Provide numbered, actionable instructions using actual interface labels.
+
+### 7. Expected Result
+Explain how to confirm that the operation succeeded.
+
+### 8. Status and Indicators
+Explain the real statuses, badges, counters, and indicators.
+
+### 9. Troubleshooting
+Explain common verified failures and their appropriate remedies.
+
+### 10. Important Notes
+Include relevant permissions, data integrity, privacy, and geographic-scope restrictions.
+
+For Campaign Action & Volunteer Task Management, Export Excel, and Import CSV, provide additional detailed subsections as specified above.
+
+The documentation must be comprehensive enough that a new candidate can operate the available VMS features without requiring a developer to explain every step.
+
+---
+
+# PART 14 — PROFESSIONAL PRESENTATION
+
+Reuse the existing manual's rendering system.
+
+Use a clean, professional, responsive presentation consistent with Voterise — AI Election Campaign OS.
+
+Where supported by the existing renderer, use:
+
+- Clear headings and nested subsections
+- Numbered procedures
+- Concise bullet lists
+- Comparison tables
+- Important-note callouts
+- Permission warnings
+- Troubleshooting tables
+- Expected-result sections
+- Consistent terminology
+- Accurate UI labels
+
+Use restrained styling and clear spacing.
+
+Do not redesign the entire Candidate Dashboard.
+
+Do not introduce a new documentation framework or additional dependencies.
+
+Avoid excessive decoration, fabricated screenshots, and fake interface examples.
+
+If the existing manual supports screenshots, use only genuine screenshots from the actual application. Otherwise, provide clear text instructions.
+
+---
+
+# PART 15 — IMPLEMENTATION REQUIREMENTS
+
+After completing the read-only audit:
+
+1. Identify the exact existing manual records and files that require changes.
+2. Determine whether Module 4.7 should be updated in place or whether any genuinely missing subsection must be added.
+3. Preserve existing section identifiers wherever possible.
+4. Preserve the existing order and role-based visibility.
+5. Use the existing supported persistence mechanism.
+6. Ensure the manual is associated with the Candidate Dashboard and Volunteer Directory.
+7. Ensure only the intended audience can see candidate-specific instructions, consistent with existing visibility rules.
+8. Preserve any existing administrator customization and reset-default behavior.
+9. Do not overwrite unrelated manual content.
+10. Do not create a new database schema unless the audit proves it is necessary and the change is separately authorized.
+11. Do not make unrelated VMS changes.
+12. Do not add unverified workflows to the documentation.
+13. Ensure that the updated manual persists across application restart and deployment.
+
+If the existing content is stored in a database, verify that the update mechanism actually writes to the correct persistent store.
+
+If default content is maintained in source files or seed scripts, ensure the update follows the existing synchronization conventions without accidentally overwriting administrator-customized content.
+
+---
+
+# PART 16 — VERIFICATION AND ACCEPTANCE TESTS
+
+After the update, run the applicable existing tests and build.
+
+Verify all of the following:
+
+## User Manual
+
+- [ ] Module 4.7 exists exactly once.
+- [ ] Topics 4.7.1 through 4.7.7 are present.
+- [ ] The topic sequence is correct.
+- [ ] Each topic contains its purpose and detailed operational steps.
+- [ ] Campaign Action & Volunteer Task Management is documented in detail.
+- [ ] `+Assign Campaign Action` is documented only if verified.
+- [ ] Export Excel instructions match the real export implementation.
+- [ ] Import CSV instructions match the real import implementation.
+- [ ] Unsupported features are clearly marked as unavailable or unverified.
+- [ ] The manual is visible from the intended Candidate Dashboard location.
+- [ ] Role-based visibility remains correct.
+- [ ] The content survives the supported initialization and deployment process.
+- [ ] No unrelated manual sections were changed.
+
+## Application Integrity
+
+- [ ] Existing VMS workflows remain unchanged.
+- [ ] No unauthorized database modifications occurred.
+- [ ] No new dummy or fabricated operational data was created.
+- [ ] Candidate and geographic isolation remain unchanged.
+- [ ] Existing authorization behavior remains unchanged.
+- [ ] No unrelated frontend redesign occurred.
+- [ ] No unrelated API changes occurred.
+- [ ] The production build succeeds.
+- [ ] Relevant manual tests or regression checks pass.
+
+Do not report a test as passing unless it was actually executed.
+
+If a test cannot be run, mark it as NOT RUN and explain why.
+
+---
+
+# PART 17 — FINAL REPORT
+
+Provide a concise but complete implementation report with the following sections.
+
+## A. Initial Audit Findings
+- Existing manual architecture
+- Existing Module 4.7 content
+- Relevant VMS components and workflows
+- Actual Export Excel implementation
+- Actual Import CSV implementation
+- Actual Campaign Action assignment workflow
+- Any missing features or discrepancies
+
+## B. Files Changed
+For each file:
+- Exact file path
+- Why it was changed
+- What changed
+
+## C. Database Changes
+- Whether any database records were updated or inserted
+- Whether a schema change was required
+- How persistence was verified
+
+## D. Manual Content Added or Updated
+List all seven topics and summarize their coverage.
+
+## E. Campaign Action & Volunteer Task Management
+Explain the actual documented workflow, including `+Assign Campaign Action`.
+
+## F. Export Excel and Import CSV
+State the actual implementation and verification result for each feature.
+
+## G. Testing
+List actual build results, tests executed, and any failures.
+
+## H. Remaining Issues
+Clearly list any missing functionality, unverified behavior, or outstanding work.
+
+## I. Final Status
+Choose one:
+
+- COMPLETE — all required documentation and verification passed.
+- PARTIALLY COMPLETE — documentation updated, with specified verification gaps.
+- BLOCKED — explain the exact blocker.
+
+Do not claim COMPLETE if the manual is not persisted, the intended Candidate Dashboard cannot display it, or critical verification remains outstanding.
+
+**Begin with the read-only forensic audit. Then implement only the necessary manual changes, verify the result, and provide the final report.**
