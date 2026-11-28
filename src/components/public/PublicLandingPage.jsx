@@ -9,6 +9,7 @@ import ConstituencyIntelModule from '../constituency/ConstituencyIntelModule.jsx
 import { AiCampaignPlanner } from '../planner/AiCampaignPlanner.jsx';
 import { HeroSection } from './HeroSection.jsx';
 import { AboutPage } from './AboutPage.jsx';
+import { PublicPolicyPage } from './PublicPolicyPage.jsx';
 import { ElectionReadinessCalculator } from './ElectionReadinessCalculator.jsx';
 import { AdvisersSection } from './AdvisersSection.jsx';
 import { MediaPartnersSection } from './MediaPartnersSection.jsx';
@@ -19,6 +20,14 @@ import { PublicElectionCalendar } from './PublicElectionCalendar.jsx';
 import { fetchVotersPaginated } from '../../services/voterService.js';
 import VoterSlipModal from '../voters/VoterSlipModal.jsx';
 import {
+  PUBLIC_VIEW_TO_TAB,
+  PUBLIC_TAB_TO_VIEW,
+  resolvePublicRouteFromPath,
+  getPathForPublicTab,
+  normalizePolicySlug,
+  CANONICAL_BASE_URL
+} from '../../config/publicRoutes.js';
+import {
   getStoredBlogs,
   fetchBlogsApi,
   fetchPublicBlogsApi,
@@ -27,6 +36,7 @@ import {
   fetchPoliciesApi,
   getStoredFaqs,
   fetchFaqsApi,
+  getStoredPagesConfig,
   getStoredAdvisers,
   fetchAdvisersApi,
   getStoredMediaPartners,
@@ -99,6 +109,8 @@ import {
 } from 'lucide-react';
 
 export const PublicLandingPage = ({
+  activeView,
+  onNavigateView,
   onStartCampaign,
   onRequestDemo,
   activeSection: propSection,
@@ -109,25 +121,23 @@ export const PublicLandingPage = ({
   const openAuthModal = propOpenAuthModal || contextOpenAuthModal;
 
   const [aboutSlug, setAboutSlug] = useState('about');
+  const [publicPagesConfig, setPublicPagesConfig] = useState(() => getStoredPagesConfig());
 
   const [internalSection, setInternalSection] = useState(() => {
     if (typeof window !== 'undefined') {
-      const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
-      if (rawPath === 'about') return 'about';
-      if (rawPath === 'blogs') return 'blog';
-      if (rawPath.startsWith('blogs/')) return 'blog-detail';
-      if (rawPath === 'services') return 'services';
-      if (rawPath.startsWith('services/')) return 'service-detail';
+      const resolved = resolvePublicRouteFromPath(window.location.pathname);
+      if (resolved?.tab) return resolved.tab;
+    }
+    if (activeView && PUBLIC_VIEW_TO_TAB[activeView]) {
+      return PUBLIC_VIEW_TO_TAB[activeView];
     }
     return 'home';
   });
 
   const [currentBlogSlug, setCurrentBlogSlug] = useState(() => {
     if (typeof window !== 'undefined') {
-      const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
-      if (rawPath.startsWith('blogs/')) {
-        return rawPath.replace(/^blogs\//, '');
-      }
+      const resolved = resolvePublicRouteFromPath(window.location.pathname);
+      if (resolved?.tab === 'blog-detail' && resolved.slug) return resolved.slug;
     }
     return null;
   });
@@ -138,10 +148,8 @@ export const PublicLandingPage = ({
 
   const [currentServiceSlug, setCurrentServiceSlug] = useState(() => {
     if (typeof window !== 'undefined') {
-      const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
-      if (rawPath.startsWith('services/')) {
-        return rawPath.replace(/^services\//, '');
-      }
+      const resolved = resolvePublicRouteFromPath(window.location.pathname);
+      if (resolved?.tab === 'service-detail' && resolved.slug) return resolved.slug;
     }
     return null;
   });
@@ -149,6 +157,47 @@ export const PublicLandingPage = ({
   const [currentServiceDetail, setCurrentServiceDetail] = useState(null);
   const [serviceLoading, setServiceLoading] = useState(false);
   const [serviceError, setServiceError] = useState(null);
+
+  const [currentPolicySlug, setCurrentPolicySlug] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const resolved = resolvePublicRouteFromPath(window.location.pathname);
+      if (resolved?.slug && ['privacy-policy', 'cookies-policy', 'terms-and-conditions'].includes(resolved.tab)) {
+        return resolved.slug;
+      }
+    }
+    if (['privacy-policy', 'cookies-policy', 'terms-and-conditions'].includes(activeView)) {
+      return activeView;
+    }
+    return null;
+  });
+
+  // Synchronize internalSection & dynamic slugs whenever activeView changes from parent router or popstate
+  useEffect(() => {
+    if (!activeView || !PUBLIC_VIEW_TO_TAB[activeView]) return;
+    const mappedTab = PUBLIC_VIEW_TO_TAB[activeView];
+    setInternalSection(mappedTab);
+
+    if (typeof window !== 'undefined') {
+      const resolved = resolvePublicRouteFromPath(window.location.pathname, aboutSlug);
+      if (mappedTab === 'blog-detail' && resolved?.tab === 'blog-detail' && resolved.slug) {
+        setCurrentBlogSlug(resolved.slug);
+      } else if (mappedTab !== 'blog-detail') {
+        setCurrentBlogSlug(null);
+        setCurrentBlogDetail(null);
+      }
+
+      if (mappedTab === 'service-detail' && resolved?.tab === 'service-detail' && resolved.slug) {
+        setCurrentServiceSlug(resolved.slug);
+      } else if (mappedTab !== 'service-detail') {
+        setCurrentServiceSlug(null);
+        setCurrentServiceDetail(null);
+      }
+
+      if (['privacy-policy', 'cookies-policy', 'terms-and-conditions'].includes(mappedTab)) {
+        setCurrentPolicySlug(mappedTab);
+      }
+    }
+  }, [activeView, aboutSlug]);
 
   useEffect(() => {
     let isMounted = true;
@@ -159,10 +208,22 @@ export const PublicLandingPage = ({
           const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
           if (rawPath === data.slug.toLowerCase() || rawPath === 'about') {
             setInternalSection('about');
+            if (onNavigateView && activeView !== 'public-about') {
+              onNavigateView('public-about', `/${data.slug}`);
+            }
           }
         }
       }
     });
+
+    fetch('/api/cms/public-pages')
+      .then(res => (res.ok ? res.json() : null))
+      .then(json => {
+        if (isMounted && json?.success && Array.isArray(json.data) && json.data.length > 0) {
+          setPublicPagesConfig(json.data);
+        }
+      })
+      .catch(() => {});
 
     const handleSettingsUpdated = (e) => {
       if (e.detail?.slug) {
@@ -170,38 +231,42 @@ export const PublicLandingPage = ({
       }
     };
 
+    const handlePagesConfigUpdated = (e) => {
+      if (Array.isArray(e.detail) && e.detail.length > 0) {
+        setPublicPagesConfig(e.detail);
+      }
+    };
+
     const handlePopState = () => {
       if (typeof window !== 'undefined') {
-        const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
-        if (rawPath === aboutSlug || rawPath === 'about') {
-          setInternalSection('about');
-        } else if (rawPath === 'blogs') {
-          setInternalSection('blog');
+        const resolved = resolvePublicRouteFromPath(window.location.pathname, aboutSlug);
+        if (!resolved) return;
+        setInternalSection(resolved.tab);
+        if (resolved.tab === 'blog-detail' && resolved.slug) {
+          setCurrentBlogSlug(resolved.slug);
+        } else {
           setCurrentBlogSlug(null);
           setCurrentBlogDetail(null);
-        } else if (rawPath.startsWith('blogs/')) {
-          const slug = rawPath.replace(/^blogs\//, '');
-          setInternalSection('blog-detail');
-          setCurrentBlogSlug(slug);
-        } else if (rawPath === 'services') {
-          setInternalSection('services');
+        }
+        if (resolved.tab === 'service-detail' && resolved.slug) {
+          setCurrentServiceSlug(resolved.slug);
+        } else {
           setCurrentServiceSlug(null);
           setCurrentServiceDetail(null);
-        } else if (rawPath.startsWith('services/')) {
-          const slug = rawPath.replace(/^services\//, '');
-          setInternalSection('service-detail');
-          setCurrentServiceSlug(slug);
-        } else if (!rawPath) {
-          setInternalSection('home');
+        }
+        if (['privacy-policy', 'cookies-policy', 'terms-and-conditions'].includes(resolved.tab)) {
+          setCurrentPolicySlug(resolved.slug || resolved.tab);
         }
       }
     };
 
     window.addEventListener('campaign_os_about_settings_updated', handleSettingsUpdated);
+    window.addEventListener('campaign_os_pages_config_updated', handlePagesConfigUpdated);
     window.addEventListener('popstate', handlePopState);
     return () => {
       isMounted = false;
       window.removeEventListener('campaign_os_about_settings_updated', handleSettingsUpdated);
+      window.removeEventListener('campaign_os_pages_config_updated', handlePagesConfigUpdated);
       window.removeEventListener('popstate', handlePopState);
     };
   }, [aboutSlug]);
@@ -209,62 +274,62 @@ export const PublicLandingPage = ({
   const [isNavMobileOpen, setIsNavMobileOpen] = useState(false);
   const activeTab = propSection || internalSection;
 
-  const setActiveTab = (tab) => {
+  const setActiveTab = (tab, explicitPath = null) => {
     setInternalSection(tab);
     if (onSelectSection) onSelectSection(tab);
-    if (typeof window !== 'undefined') {
-      if (tab === 'about') {
-        window.history.pushState({}, '', `/${aboutSlug}`);
-      } else if (tab === 'home') {
-        window.history.pushState({}, '', '/');
-      } else if (tab === 'blog') {
-        window.history.pushState({}, '', '/blogs');
-      }
+
+    const targetPath = explicitPath || getPathForPublicTab(tab, null, aboutSlug);
+    const targetView = PUBLIC_TAB_TO_VIEW[tab];
+
+    if (onNavigateView && targetView) {
+      onNavigateView(targetView, targetPath);
+    } else if (typeof window !== 'undefined' && targetPath && window.location.pathname !== targetPath) {
+      window.history.pushState({ view: targetView || 'public-landing', tab }, '', targetPath);
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleNavigatePublic = (e, tab, explicitPath = null) => {
+    if (e) e.preventDefault();
+    if (tab !== 'blog-detail') {
+      setCurrentBlogSlug(null);
+      setCurrentBlogDetail(null);
+    }
+    if (tab !== 'service-detail') {
+      setCurrentServiceSlug(null);
+      setCurrentServiceDetail(null);
+    }
+    setActiveTab(tab, explicitPath);
+    setIsNavMobileOpen(false);
+    setIsMoreDropdownOpen(false);
   };
 
   const handleNavigateAbout = (e) => {
-    if (e) e.preventDefault();
-    setActiveTab('about');
-    setIsNavMobileOpen(false);
+    handleNavigatePublic(e, 'about', `/${aboutSlug || 'about'}`);
   };
 
   const handleNavigateBlogs = (e) => {
-    if (e) e.preventDefault();
-    setInternalSection('blog');
-    setCurrentBlogSlug(null);
-    setCurrentBlogDetail(null);
-    if (onSelectSection) onSelectSection('blog');
-    if (typeof window !== 'undefined') {
-      window.history.pushState({}, '', '/blogs');
-    }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-    setIsNavMobileOpen(false);
+    handleNavigatePublic(e, 'blog', '/blogs');
   };
 
-  const handleOpenBlogArticle = (art) => {
+  const handleOpenBlogArticle = (art, e = null) => {
+    if (e) e.preventDefault();
     setCurrentBlogSlug(art.slug);
     setCurrentBlogDetail(art);
-    setInternalSection('blog-detail');
-    if (onSelectSection) onSelectSection('blog-detail');
-    if (typeof window !== 'undefined') {
-      window.history.pushState({}, '', `/blogs/${art.slug}`);
-    }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setActiveTab('blog-detail', `/blogs/${art.slug}`);
   };
 
   useEffect(() => {
-    if (internalSection === 'blog-detail' && currentBlogSlug) {
+    if (activeTab === 'blog-detail' && currentBlogSlug) {
       setBlogLoading(true);
       setBlogError(null);
       fetchPublicBlogBySlugApi(currentBlogSlug)
         .then(art => {
           if (art) {
             setCurrentBlogDetail(art);
-            document.title = `${art.seoTitle || art.title} – AI Election Campaign OS`;
-            const metaDesc = document.querySelector('meta[name="description"]');
-            if (metaDesc) metaDesc.setAttribute('content', art.seoDescription || art.excerpt || '');
           } else {
             setBlogError('Article not found or unpublished.');
           }
@@ -275,48 +340,39 @@ export const PublicLandingPage = ({
         .finally(() => {
           setBlogLoading(false);
         });
-    } else if (internalSection === 'blog') {
-      document.title = 'Electoral Intelligence & Strategy Blog – AI Election Campaign OS';
-      const metaDesc = document.querySelector('meta[name="description"]');
-      if (metaDesc) metaDesc.setAttribute('content', 'Expert analysis on booth management, micro-targeting, ECI rules, and modern election technology.');
     }
-  }, [internalSection, currentBlogSlug]);
+  }, [activeTab, currentBlogSlug]);
 
   const handleNavigateServices = (e) => {
-    if (e) e.preventDefault();
-    setInternalSection('services');
-    setCurrentServiceSlug(null);
-    setCurrentServiceDetail(null);
-    if (onSelectSection) onSelectSection('services');
-    if (typeof window !== 'undefined') {
-      window.history.pushState({}, '', '/services');
-    }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-    setIsNavMobileOpen(false);
+    handleNavigatePublic(e, 'services', '/services');
   };
 
-  const handleOpenServiceDetail = (srv) => {
+  const handleOpenServiceDetail = (srv, e = null) => {
+    if (e) e.preventDefault();
     setCurrentServiceSlug(srv.slug);
     setCurrentServiceDetail(srv);
-    setInternalSection('service-detail');
-    if (onSelectSection) onSelectSection('service-detail');
-    if (typeof window !== 'undefined') {
-      window.history.pushState({}, '', `/services/${srv.slug}`);
-    }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setActiveTab('service-detail', `/services/${srv.slug}`);
+  };
+
+  const handleNavigatePolicy = (policySlugOrId, explicitHref = null, e = null) => {
+    if (e) e.preventDefault();
+    const norm = normalizePolicySlug(policySlugOrId) || 'privacy-policy';
+    let targetTab = 'privacy-policy';
+    if (norm === 'cookies-policy') targetTab = 'cookies-policy';
+    else if (norm === 'terms-and-conditions') targetTab = 'terms-and-conditions';
+    const targetPath = explicitHref || getPathForPublicTab(targetTab);
+    setCurrentPolicySlug(norm);
+    handleNavigatePublic(null, targetTab, targetPath);
   };
 
   useEffect(() => {
-    if (internalSection === 'service-detail' && currentServiceSlug) {
+    if (activeTab === 'service-detail' && currentServiceSlug) {
       setServiceLoading(true);
       setServiceError(null);
       fetchPublicServiceBySlugApi(currentServiceSlug)
         .then(srv => {
           if (srv) {
             setCurrentServiceDetail(srv);
-            document.title = `${srv.title} – Election Campaign Service | AI Campaign OS`;
-            const metaDesc = document.querySelector('meta[name="description"]');
-            if (metaDesc) metaDesc.setAttribute('content', srv.description || '');
           } else {
             setServiceError('Service not found or unpublished.');
           }
@@ -327,40 +383,8 @@ export const PublicLandingPage = ({
         .finally(() => {
           setServiceLoading(false);
         });
-    } else if (internalSection === 'services') {
-      document.title = 'High-Performance Political & Election Campaign Services – AI Campaign OS';
-      const metaDesc = document.querySelector('meta[name="description"]');
-      if (metaDesc) metaDesc.setAttribute('content', 'Explore our professional campaign services including micro-targeting, AI speech synthesis, booth war rooms, and real-time voter analytics.');
     }
-  }, [internalSection, currentServiceSlug]);
-
-  // Synchronize client-side Canonical URL and OpenGraph URL with current public view
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    let targetPath = '/';
-    if (internalSection === 'about') targetPath = '/about';
-    else if (internalSection === 'services') targetPath = '/services';
-    else if (internalSection === 'service-detail' && currentServiceSlug) targetPath = `/services/${currentServiceSlug}`;
-    else if (internalSection === 'blog') targetPath = '/blogs';
-    else if (internalSection === 'blog-detail' && currentBlogSlug) targetPath = `/blogs/${currentBlogSlug}`;
-
-    const canonicalUrl = `https://voterise.in${targetPath === '/' ? '/' : targetPath}`;
-    let canonicalLink = document.querySelector('link[rel="canonical"]');
-    if (!canonicalLink) {
-      canonicalLink = document.createElement('link');
-      canonicalLink.setAttribute('rel', 'canonical');
-      document.head.appendChild(canonicalLink);
-    }
-    canonicalLink.setAttribute('href', canonicalUrl);
-
-    let ogUrlMeta = document.querySelector('meta[property="og:url"]');
-    if (!ogUrlMeta) {
-      ogUrlMeta = document.createElement('meta');
-      ogUrlMeta.setAttribute('property', 'og:url');
-      document.head.appendChild(ogUrlMeta);
-    }
-    ogUrlMeta.setAttribute('content', canonicalUrl);
-  }, [internalSection, currentBlogSlug, currentServiceSlug]);
+  }, [activeTab, currentServiceSlug]);
 
   // Onboarding Modal State (Section 2.9)
   const [showOnboardingModal, setShowOnboardingModal] = useState(false);
@@ -518,7 +542,6 @@ export const PublicLandingPage = ({
   // Blog Engine State (Section 2.8 - CMS Connected)
   const [blogCategory, setBlogCategory] = useState('All');
   const [blogSearch, setBlogSearch] = useState('');
-  const [selectedArticleModal, setSelectedArticleModal] = useState(null);
   const [copiedArticleId, setCopiedArticleId] = useState(null);
   const [cmsBlogs, setCmsBlogs] = useState(() => getStoredBlogs());
   const [cmsPolicies, setCmsPolicies] = useState(() => getStoredPolicies());
@@ -901,130 +924,237 @@ export const PublicLandingPage = ({
     });
   };
 
-  const brandName = platformBranding?.brandName || 'AI Campaign OS';
+  const brandName = platformBranding?.brandName || 'Voterise';
   const tagline = platformBranding?.tagline || 'Empowering Leader';
   const phone = platformBranding?.phone || '+91 (800) 246-8800';
   const email = platformBranding?.email || 'contact@aielection.in';
   const address = platformBranding?.address || '12th Floor, Express Towers, Nariman Point, Mumbai - 400021, India';
-  const [activePolicyModal, setActivePolicyModal] = useState(() => {
-    if (typeof window !== 'undefined') {
-      const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
-      if (rawPath === 'cookies-policy' || rawPath === 'cookies') return 'cookies-policy';
-      if (rawPath === 'privacy-policy' || rawPath === 'privacy') return 'privacy-policy';
-      if (rawPath === 'terms-and-conditions' || rawPath === 'terms') return 'terms-and-conditions';
-    }
-    return null;
-  }); // 'privacy-policy' | 'cookies-policy' | 'terms-and-conditions' | 'faq' | null
   const [isMoreDropdownOpen, setIsMoreDropdownOpen] = useState(false);
   const moreDropdownRef = useRef(null);
-  const policyModalOverlayRef = useRef(null);
-  const policyModalBodyRef = useRef(null);
-  const policyTitleRef = useRef(null);
 
-  const getPolicyCleanPath = (policySlug) => {
-    if (policySlug === 'cookies' || policySlug === 'cookies-policy') return '/cookies-policy';
-    if (policySlug === 'privacy' || policySlug === 'privacy-policy') return '/privacy-policy';
-    if (policySlug === 'terms' || policySlug === 'terms-and-conditions') return '/terms-and-conditions';
-    return null;
-  };
-
-  const getCanonicalPolicySlug = (policySlug) => {
-    if (policySlug === 'cookies' || policySlug === 'cookies-policy') return 'cookies-policy';
-    if (policySlug === 'privacy' || policySlug === 'privacy-policy') return 'privacy-policy';
-    if (policySlug === 'terms' || policySlug === 'terms-and-conditions') return 'terms-and-conditions';
-    return policySlug;
-  };
-
-  const isMatchingPolicy = (policy, activeSlugOrId) => {
-    if (!policy || !activeSlugOrId) return false;
-    if (policy.slug === activeSlugOrId || policy.id === activeSlugOrId) return true;
-    if ((activeSlugOrId === 'cookies-policy' || activeSlugOrId === 'cookies') && (policy.slug === 'cookies-policy' || policy.id === 'cookies')) return true;
-    if ((activeSlugOrId === 'privacy-policy' || activeSlugOrId === 'privacy') && (policy.slug === 'privacy-policy' || policy.id === 'privacy')) return true;
-    if ((activeSlugOrId === 'terms-and-conditions' || activeSlugOrId === 'terms') && (policy.slug === 'terms-and-conditions' || policy.id === 'terms')) return true;
-    return false;
-  };
-
-  // Helper to open policy modal and immediately scroll to top on policy page title
-  const handleOpenPolicyModal = (policySlug) => {
-    const canonical = getCanonicalPolicySlug(policySlug);
-    setActivePolicyModal(canonical);
-    if (typeof window !== 'undefined') {
-      const targetUrl = getPolicyCleanPath(canonical);
-      if (targetUrl && window.location.pathname !== targetUrl) {
-        window.history.pushState({ policyModal: canonical }, '', targetUrl);
-      }
-    }
-    window.scrollTo({ top: 0, behavior: 'instant' });
-
-    // Smooth scroll modal overlay and content body to top
-    setTimeout(() => {
-      if (policyModalOverlayRef.current) {
-        policyModalOverlayRef.current.scrollTop = 0;
-      }
-      if (policyModalBodyRef.current) {
-        policyModalBodyRef.current.scrollTop = 0;
-      }
-      const titleEl = document.getElementById('policy-page-title');
-      if (titleEl) {
-        titleEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        titleEl.focus?.();
-      }
-    }, 40);
-  };
-
-  const handleClosePolicyModal = () => {
-    setActivePolicyModal(null);
-    if (typeof window !== 'undefined') {
-      const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
-      if (['cookies-policy', 'privacy-policy', 'terms-and-conditions'].includes(rawPath)) {
-        window.history.pushState({}, '', '/');
-      }
-    }
-  };
-
-  // Synchronize browser back/forward popstate with activePolicyModal
+  // Unified SEO Metadata, OpenGraph, Twitter Cards, Canonical URL, and Schema.org JSON-LD Synchronization
   useEffect(() => {
-    const handlePolicyPopState = () => {
-      if (typeof window !== 'undefined') {
-        const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
-        if (rawPath === 'cookies-policy' || rawPath === 'cookies') {
-          setActivePolicyModal('cookies-policy');
-        } else if (rawPath === 'privacy-policy' || rawPath === 'privacy') {
-          setActivePolicyModal('privacy-policy');
-        } else if (rawPath === 'terms-and-conditions' || rawPath === 'terms') {
-          setActivePolicyModal('terms-and-conditions');
-        } else if (!['cookies-policy', 'privacy-policy', 'terms-and-conditions'].includes(rawPath)) {
-          setActivePolicyModal(null);
-        }
-      }
+    if (typeof window === 'undefined') return;
+    const findCmsPage = (key) =>
+      (publicPagesConfig || []).find(p => p && p.key === key && p.status !== 'inactive');
+
+    const findPolicyMeta = (targetSlug) => {
+      const norm = normalizePolicySlug(targetSlug);
+      return (cmsPolicies || []).find(p => normalizePolicySlug(p.slug || p.id) === norm && p.isActive !== false)
+        || (cmsPolicies || []).find(p => normalizePolicySlug(p.slug || p.id) === norm);
     };
-    window.addEventListener('popstate', handlePolicyPopState);
-    return () => window.removeEventListener('popstate', handlePolicyPopState);
-  }, []);
+
+    const targetPath = getPathForPublicTab(
+      activeTab,
+      activeTab === 'service-detail' ? currentServiceSlug : activeTab === 'blog-detail' ? currentBlogSlug : null,
+      aboutSlug
+    );
+    const canonicalUrl = `${CANONICAL_BASE_URL}${targetPath === '/' ? '/' : targetPath}`;
+
+    let title = 'Voterise – AI Election Campaign OS';
+    let description = 'Win elections with booth-level data analytics, real-time AI micro-targeting, and volunteer field coordination.';
+    let ogType = 'website';
+    let imageUrl = '';
+    let jsonLd = {
+      '@context': 'https://schema.org',
+      '@type': 'WebApplication',
+      name: brandName,
+      url: CANONICAL_BASE_URL,
+      applicationCategory: 'BusinessApplication',
+      operatingSystem: 'All',
+      description
+    };
+
+    if (activeTab === 'home') {
+      const pg = findCmsPage('home');
+      title = pg?.metaTitle || 'Voterise – AI Election Campaign OS';
+      description = pg?.metaDescription || description;
+      jsonLd.description = description;
+    } else if (activeTab === 'about') {
+      const pg = findCmsPage('about');
+      title = pg?.metaTitle ? `${pg.metaTitle} – Voterise` : 'About Us – Voterise | AI Election Campaign OS';
+      description = pg?.metaDescription || 'Learn about Voterise, the AI Election Campaign OS empowering democratic candidates with ground telemetry and booth intelligence.';
+      jsonLd = {
+        '@context': 'https://schema.org',
+        '@type': 'AboutPage',
+        name: title,
+        url: canonicalUrl,
+        description
+      };
+    } else if (activeTab === 'services') {
+      const pg = findCmsPage('services');
+      title = pg?.metaTitle ? `${pg.metaTitle} – Voterise` : 'Political & Election Campaign Services – Voterise | AI Campaign OS';
+      description = pg?.metaDescription || 'Explore our professional campaign services including booth-level micro-targeting, AI speech synthesis, booth war rooms, and real-time voter analytics.';
+      jsonLd = {
+        '@context': 'https://schema.org',
+        '@type': 'CollectionPage',
+        name: title,
+        url: canonicalUrl,
+        description
+      };
+    } else if (activeTab === 'service-detail') {
+      title = currentServiceDetail
+        ? `${currentServiceDetail.title} – Election Campaign Service | Voterise`
+        : 'Election Campaign Service – Voterise | AI Campaign OS';
+      description = currentServiceDetail?.description || 'Specialized election campaign intelligence and booth-level war room deployment service.';
+      imageUrl = currentServiceDetail?.imageUrl || '';
+      jsonLd = {
+        '@context': 'https://schema.org',
+        '@type': 'Service',
+        name: currentServiceDetail?.title || 'Campaign Service',
+        description,
+        provider: { '@type': 'Organization', name: brandName, url: CANONICAL_BASE_URL },
+        url: canonicalUrl
+      };
+    } else if (activeTab === 'blog') {
+      const pg = findCmsPage('blog');
+      title = pg?.metaTitle ? `${pg.metaTitle} – Voterise` : 'Electoral Intelligence & Strategy Blog – Voterise | AI Campaign OS';
+      description = pg?.metaDescription || 'Expert analysis on booth management, micro-targeting, ECI rules, and modern election technology.';
+      jsonLd = {
+        '@context': 'https://schema.org',
+        '@type': 'Blog',
+        name: title,
+        url: canonicalUrl,
+        description
+      };
+    } else if (activeTab === 'blog-detail') {
+      ogType = 'article';
+      title = currentBlogDetail
+        ? `${currentBlogDetail.seoTitle || currentBlogDetail.title} – Voterise`
+        : 'Electoral Strategy Article – Voterise | AI Campaign OS';
+      description = currentBlogDetail?.seoDescription || currentBlogDetail?.excerpt || 'Electoral analysis and strategic campaign insights.';
+      imageUrl = currentBlogDetail?.imageUrl || '';
+      jsonLd = {
+        '@context': 'https://schema.org',
+        '@type': 'BlogPosting',
+        headline: currentBlogDetail?.title || title,
+        description,
+        url: canonicalUrl,
+        ...(imageUrl ? { image: imageUrl } : {}),
+        author: { '@type': 'Person', name: currentBlogDetail?.author || 'Voterise Campaign Desk' },
+        publisher: { '@type': 'Organization', name: brandName, url: CANONICAL_BASE_URL }
+      };
+    } else if (activeTab === 'contact') {
+      const pg = findCmsPage('contact');
+      title = pg?.metaTitle ? `${pg.metaTitle} – Voterise` : 'Contact War Room HQ – Voterise | AI Election Campaign OS';
+      description = pg?.metaDescription || 'Submit campaign inquiries, report local constituency issues, or schedule war room consultations.';
+      jsonLd = {
+        '@context': 'https://schema.org',
+        '@type': 'ContactPage',
+        name: title,
+        url: canonicalUrl,
+        description
+      };
+    } else if (activeTab === 'privacy-policy' || activeTab === 'cookies-policy' || activeTab === 'terms-and-conditions') {
+      const pol = findPolicyMeta(currentPolicySlug || activeTab);
+      const fallbackTitles = {
+        'privacy-policy': 'Privacy Policy',
+        'cookies-policy': 'Cookies Policy',
+        'terms-and-conditions': 'Terms & Conditions'
+      };
+      title = `${pol?.title || fallbackTitles[activeTab]} – Voterise | AI Election Campaign OS`;
+      description = pol?.subtitle || `Official ${fallbackTitles[activeTab]} governing Voterise Election Campaign OS and DPDP Act 2023 compliance.`;
+      jsonLd = {
+        '@context': 'https://schema.org',
+        '@type': 'WebPage',
+        name: title,
+        url: canonicalUrl,
+        description
+      };
+    } else if (activeTab === 'policies') {
+      title = 'Policies & Statutory Compliance – Voterise | AI Election Campaign OS';
+      description = 'DPDP 2023 compliant privacy charter, security standards, cookies disclosure, and candidate service terms.';
+      jsonLd = { '@context': 'https://schema.org', '@type': 'WebPage', name: title, url: canonicalUrl, description };
+    } else if (activeTab === 'faq' || activeTab === 'faqs') {
+      title = 'Frequently Asked Questions – Voterise | AI Election Campaign OS';
+      description = 'Clear answers on candidate onboarding, booth intelligence, volunteer operations, and voter data protection.';
+      jsonLd = {
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        mainEntity: (cmsFaqs || []).slice(0, 10).map(f => ({
+          '@type': 'Question',
+          name: f.question,
+          acceptedAnswer: { '@type': 'Answer', text: f.answer }
+        }))
+      };
+    } else if (activeTab === 'readiness') {
+      title = 'Campaign Readiness Score Calculator – Voterise | AI Campaign OS';
+      description = 'Assess your election campaign readiness across voter outreach, booth strength, and digital presence.';
+    } else if (activeTab === 'planner') {
+      title = 'AI 4-Week Election Campaign Planner – Voterise | AI Campaign OS';
+      description = 'Generate a 4-week election timeline, budget allocation, and booth action plan.';
+    } else if (activeTab === 'case-studies') {
+      title = 'Candidate Success Stories & Victories – Voterise | AI Campaign OS';
+      description = 'Explore verified Lok Sabha, Assembly, and Municipal election outcomes powered by Voterise.';
+    } else if (activeTab === 'citizen') {
+      title = 'Citizen Services & Polling Booth Locator – Voterise | AI Campaign OS';
+      description = 'Search your polling booth location or report local ward civic issues.';
+    } else if (activeTab === 'election-calendar' || activeTab === 'calendar') {
+      title = 'Public Election Calendar & Statutory Timeline – Voterise | AI Campaign OS';
+      description = 'Track upcoming polling phases and statutory election schedules across India.';
+    }
+
+    document.title = title;
+
+    const setMetaTag = (attrName, attrValue, content) => {
+      if (!content && content !== '') return;
+      let el = document.querySelector(`meta[${attrName}="${attrValue}"]`);
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attrName, attrValue);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', content);
+    };
+
+    setMetaTag('name', 'description', description);
+    setMetaTag('property', 'og:type', ogType);
+    setMetaTag('property', 'og:site_name', brandName);
+    setMetaTag('property', 'og:title', title);
+    setMetaTag('property', 'og:description', description);
+    setMetaTag('property', 'og:url', canonicalUrl);
+    if (imageUrl) {
+      setMetaTag('property', 'og:image', imageUrl);
+      setMetaTag('name', 'twitter:image', imageUrl);
+    }
+    setMetaTag('name', 'twitter:card', 'summary_large_image');
+    setMetaTag('name', 'twitter:title', title);
+    setMetaTag('name', 'twitter:description', description);
+
+    let canonicalLink = document.querySelector('link[rel="canonical"]');
+    if (!canonicalLink) {
+      canonicalLink = document.createElement('link');
+      canonicalLink.setAttribute('rel', 'canonical');
+      document.head.appendChild(canonicalLink);
+    }
+    canonicalLink.setAttribute('href', canonicalUrl);
+
+    let ldScript = document.getElementById('voterise-jsonld');
+    if (!ldScript) {
+      ldScript = document.createElement('script');
+      ldScript.id = 'voterise-jsonld';
+      ldScript.type = 'application/ld+json';
+      document.head.appendChild(ldScript);
+    }
+    ldScript.textContent = JSON.stringify(jsonLd);
+  }, [
+    activeTab,
+    aboutSlug,
+    brandName,
+    currentServiceSlug,
+    currentServiceDetail,
+    currentBlogSlug,
+    currentBlogDetail,
+    currentPolicySlug,
+    cmsPolicies,
+    cmsFaqs,
+    publicPagesConfig
+  ]);
 
   // Automatically scroll window to top whenever tab or view switches
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [activeTab]);
-
-  // When policy modal opens or selected policy changes, scroll window, modal overlay and modal body to top
-  useEffect(() => {
-    if (activePolicyModal) {
-      window.scrollTo({ top: 0, behavior: 'instant' });
-      if (policyModalOverlayRef.current) {
-        policyModalOverlayRef.current.scrollTop = 0;
-      }
-      if (policyModalBodyRef.current) {
-        policyModalBodyRef.current.scrollTop = 0;
-      }
-      setTimeout(() => {
-        const titleEl = document.getElementById('policy-page-title');
-        if (titleEl) {
-          titleEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-      }, 50);
-    }
-  }, [activePolicyModal]);
 
   // Close More dropdown when clicking outside
   useEffect(() => {
@@ -1066,7 +1196,11 @@ export const PublicLandingPage = ({
           <div className="flex items-center justify-between min-h-[4.25rem] py-1.5 sm:py-2 gap-2">
             
             {/* Logo */}
-            <div className="flex items-center space-x-2 cursor-pointer shrink-0 pr-2 lg:pr-3" onClick={() => setActiveTab('home')}>
+            <a
+              href="/"
+              onClick={(e) => handleNavigatePublic(e, 'home', '/')}
+              className="flex items-center space-x-2 cursor-pointer shrink-0 pr-2 lg:pr-3"
+            >
               <DynamicLogo
                 logoIcon={platformBranding?.logoIcon}
                 logoUrl={platformBranding?.logoUrl}
@@ -1078,18 +1212,19 @@ export const PublicLandingPage = ({
                 size="nav"
                 dark={false}
               />
-            </div>
+            </a>
 
             {/* Desktop Navigation Links */}
             <div className="hidden xl:flex items-center space-x-0.5 2xl:space-x-1 text-sm font-bold shrink">
-              <button
-                onClick={() => setActiveTab('home')}
+              <a
+                href="/"
+                onClick={(e) => handleNavigatePublic(e, 'home', '/')}
                 className={`px-2 xl:px-2.5 2xl:px-3 py-1.5 rounded-lg text-xs xl:text-sm font-bold tracking-tight whitespace-nowrap transition-colors cursor-pointer ${
                   activeTab === 'home' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-900 hover:text-blue-600 hover:bg-slate-100'
                 }`}
               >
                 Home
-              </button>
+              </a>
               <a
                 href={`/${aboutSlug}`}
                 onClick={handleNavigateAbout}
@@ -1099,38 +1234,42 @@ export const PublicLandingPage = ({
               >
                 About
               </a>
-              <button
-                onClick={() => setActiveTab('readiness')}
+              <a
+                href="/readiness-calculator"
+                onClick={(e) => handleNavigatePublic(e, 'readiness', '/readiness-calculator')}
                 className={`px-2 xl:px-2.5 2xl:px-3 py-1.5 rounded-lg text-xs xl:text-sm font-bold tracking-tight whitespace-nowrap transition-colors cursor-pointer ${
                   activeTab === 'readiness' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-900 hover:text-blue-600 hover:bg-slate-100'
                 }`}
               >
                 Readiness Calculator
-              </button>
-              <button
-                onClick={() => setActiveTab('planner')}
+              </a>
+              <a
+                href="/ai-planner"
+                onClick={(e) => handleNavigatePublic(e, 'planner', '/ai-planner')}
                 className={`px-2 xl:px-2.5 2xl:px-3 py-1.5 rounded-lg text-xs xl:text-sm font-bold tracking-tight whitespace-nowrap transition-colors cursor-pointer ${
                   activeTab === 'planner' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-900 hover:text-blue-600 hover:bg-slate-100'
                 }`}
               >
                 AI Planner
-              </button>
-              <button
-                onClick={() => setActiveTab('services')}
+              </a>
+              <a
+                href="/services"
+                onClick={handleNavigateServices}
                 className={`px-2 xl:px-2.5 2xl:px-3 py-1.5 rounded-lg text-xs xl:text-sm font-bold tracking-tight whitespace-nowrap transition-colors cursor-pointer ${
-                  activeTab === 'services' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-900 hover:text-blue-600 hover:bg-slate-100'
+                  activeTab === 'services' || activeTab === 'service-detail' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-900 hover:text-blue-600 hover:bg-slate-100'
                 }`}
               >
                 Services
-              </button>
-              <button
-                onClick={() => setActiveTab('case-studies')}
+              </a>
+              <a
+                href="/success-stories"
+                onClick={(e) => handleNavigatePublic(e, 'case-studies', '/success-stories')}
                 className={`px-2 xl:px-2.5 2xl:px-3 py-1.5 rounded-lg text-xs xl:text-sm font-bold tracking-tight whitespace-nowrap transition-colors cursor-pointer ${
                   activeTab === 'case-studies' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-900 hover:text-blue-600 hover:bg-slate-100'
                 }`}
               >
                 Success Stories
-              </button>
+              </a>
 
 
               {/* More Dropdown Menu */}
@@ -1139,7 +1278,7 @@ export const PublicLandingPage = ({
                   type="button"
                   onClick={() => setIsMoreDropdownOpen(!isMoreDropdownOpen)}
                   className={`px-2.5 xl:px-3 py-1.5 rounded-lg text-xs xl:text-sm font-bold tracking-tight whitespace-nowrap transition-colors cursor-pointer flex items-center space-x-1.5 ${
-                    ['citizen', 'blog', 'contact', 'policies', 'faq', 'election-calendar', 'calendar'].includes(activeTab)
+                    ['citizen', 'blog', 'blog-detail', 'contact', 'policies', 'privacy-policy', 'cookies-policy', 'terms-and-conditions', 'faq', 'faqs', 'election-calendar', 'calendar'].includes(activeTab)
                       ? 'bg-blue-600 text-white shadow-xs'
                       : 'text-slate-900 hover:text-blue-600 hover:bg-slate-100'
                   }`}
@@ -1153,11 +1292,9 @@ export const PublicLandingPage = ({
                   <div className="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-slate-200 py-1.5 z-50 animate-in fade-in zoom-in-95">
                     {/* 0. Election Calendar */}
                     {platformBranding?.showElectionCalendar !== false && (
-                      <button
-                        onClick={() => {
-                          setActiveTab('election-calendar');
-                          setIsMoreDropdownOpen(false);
-                        }}
+                      <a
+                        href="/election-calendar"
+                        onClick={(e) => handleNavigatePublic(e, 'election-calendar', '/election-calendar')}
                         className={`w-full text-left px-4 py-2.5 text-xs xl:text-sm font-bold flex items-center space-x-2.5 transition-colors cursor-pointer ${
                           activeTab === 'election-calendar'
                             ? 'bg-blue-50 text-blue-700'
@@ -1166,15 +1303,13 @@ export const PublicLandingPage = ({
                       >
                         <Calendar className="w-4 h-4 text-blue-600" />
                         <span>Election Calendar</span>
-                      </button>
+                      </a>
                     )}
 
                     {/* 1. Citizen Portal - Public */}
-                    <button
-                      onClick={() => {
-                        setActiveTab('citizen');
-                        setIsMoreDropdownOpen(false);
-                      }}
+                    <a
+                      href="/citizen-portal"
+                      onClick={(e) => handleNavigatePublic(e, 'citizen', '/citizen-portal')}
                       className={`w-full text-left px-4 py-2.5 text-xs xl:text-sm font-bold flex items-center justify-between transition-colors cursor-pointer ${
                         activeTab === 'citizen'
                           ? 'bg-emerald-50 text-emerald-700'
@@ -1186,27 +1321,26 @@ export const PublicLandingPage = ({
                         <span>Citizen Portal</span>
                       </div>
                       <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-black">Public</span>
-                    </button>
+                    </a>
 
                     {/* 2. Blogs */}
-                    <button
+                    <a
+                      href="/blogs"
                       onClick={handleNavigateBlogs}
                       className={`w-full text-left px-4 py-2.5 text-xs xl:text-sm font-bold flex items-center space-x-2.5 transition-colors cursor-pointer ${
-                        activeTab === 'blog'
+                        activeTab === 'blog' || activeTab === 'blog-detail'
                           ? 'bg-blue-50 text-blue-700'
                           : 'text-slate-700 hover:bg-slate-50 hover:text-blue-600'
                       }`}
                     >
                       <BookOpen className="w-4 h-4 text-blue-600" />
                       <span>Blogs</span>
-                    </button>
+                    </a>
 
                     {/* 3. Contact */}
-                    <button
-                      onClick={() => {
-                        setActiveTab('contact');
-                        setIsMoreDropdownOpen(false);
-                      }}
+                    <a
+                      href="/contact"
+                      onClick={(e) => handleNavigatePublic(e, 'contact', '/contact')}
                       className={`w-full text-left px-4 py-2.5 text-xs xl:text-sm font-bold flex items-center space-x-2.5 transition-colors cursor-pointer ${
                         activeTab === 'contact'
                           ? 'bg-blue-50 text-blue-700'
@@ -1215,14 +1349,12 @@ export const PublicLandingPage = ({
                     >
                       <Mail className="w-4 h-4 text-amber-600" />
                       <span>Contact</span>
-                    </button>
+                    </a>
 
                     {/* 4. Policies & Compliance */}
-                    <button
-                      onClick={() => {
-                        setActiveTab('policies');
-                        setIsMoreDropdownOpen(false);
-                      }}
+                    <a
+                      href="/policies"
+                      onClick={(e) => handleNavigatePublic(e, 'policies', '/policies')}
                       className={`w-full text-left px-4 py-2.5 text-xs xl:text-sm font-bold flex items-center space-x-2.5 transition-colors cursor-pointer ${
                         activeTab === 'policies'
                           ? 'bg-blue-50 text-blue-700'
@@ -1230,60 +1362,58 @@ export const PublicLandingPage = ({
                       }`}
                     >
                       <ShieldCheck className="w-4 h-4 text-blue-600" />
-                      <span>Policies & Compliance</span>
-                    </button>
+                      <span>Policies &amp; Compliance</span>
+                    </a>
 
                     {/* 4a. Privacy Policy */}
-                    <button
-                      onClick={() => {
-                        handleOpenPolicyModal('privacy-policy');
-                        setIsMoreDropdownOpen(false);
-                      }}
-                      className="w-full text-left px-4 py-2 text-xs font-semibold flex items-center space-x-2.5 transition-colors cursor-pointer text-slate-600 hover:bg-slate-50 hover:text-blue-600 pl-7"
+                    <a
+                      href="/privacy-policy"
+                      onClick={(e) => handleNavigatePolicy('privacy-policy', '/privacy-policy', e)}
+                      className={`w-full text-left px-4 py-2 text-xs font-semibold flex items-center space-x-2.5 transition-colors cursor-pointer pl-7 ${
+                        activeTab === 'privacy-policy' ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50 hover:text-blue-600'
+                      }`}
                     >
                       <ShieldCheck className="w-3.5 h-3.5 text-blue-500" />
                       <span>Privacy Policy</span>
-                    </button>
+                    </a>
 
                     {/* 4b. Cookies Policy */}
-                    <button
-                      onClick={() => {
-                        handleOpenPolicyModal('cookies-policy');
-                        setIsMoreDropdownOpen(false);
-                      }}
-                      className="w-full text-left px-4 py-2 text-xs font-semibold flex items-center space-x-2.5 transition-colors cursor-pointer text-slate-600 hover:bg-slate-50 hover:text-blue-600 pl-7"
+                    <a
+                      href="/cookies-policy"
+                      onClick={(e) => handleNavigatePolicy('cookies-policy', '/cookies-policy', e)}
+                      className={`w-full text-left px-4 py-2 text-xs font-semibold flex items-center space-x-2.5 transition-colors cursor-pointer pl-7 ${
+                        activeTab === 'cookies-policy' ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50 hover:text-blue-600'
+                      }`}
                     >
                       <Layers className="w-3.5 h-3.5 text-indigo-500" />
                       <span>Cookies Policy</span>
-                    </button>
+                    </a>
 
                     {/* 4c. Terms & Conditions */}
-                    <button
-                      onClick={() => {
-                        handleOpenPolicyModal('terms-and-conditions');
-                        setIsMoreDropdownOpen(false);
-                      }}
-                      className="w-full text-left px-4 py-2 text-xs font-semibold flex items-center space-x-2.5 transition-colors cursor-pointer text-slate-600 hover:bg-slate-50 hover:text-blue-600 pl-7"
+                    <a
+                      href="/terms-and-conditions"
+                      onClick={(e) => handleNavigatePolicy('terms-and-conditions', '/terms-and-conditions', e)}
+                      className={`w-full text-left px-4 py-2 text-xs font-semibold flex items-center space-x-2.5 transition-colors cursor-pointer pl-7 ${
+                        activeTab === 'terms-and-conditions' ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50 hover:text-blue-600'
+                      }`}
                     >
                       <FileText className="w-3.5 h-3.5 text-slate-500" />
-                      <span>Terms & Conditions</span>
-                    </button>
+                      <span>Terms &amp; Conditions</span>
+                    </a>
 
                     {/* 5. FAQs */}
-                    <button
-                      onClick={() => {
-                        setActiveTab('faq');
-                        setIsMoreDropdownOpen(false);
-                      }}
+                    <a
+                      href="/faq"
+                      onClick={(e) => handleNavigatePublic(e, 'faq', '/faq')}
                       className={`w-full text-left px-4 py-2.5 text-xs xl:text-sm font-bold flex items-center space-x-2.5 transition-colors cursor-pointer ${
-                        activeTab === 'faq'
+                        activeTab === 'faq' || activeTab === 'faqs'
                           ? 'bg-blue-50 text-blue-700'
                           : 'text-slate-700 hover:bg-slate-50 hover:text-blue-600'
                       }`}
                     >
                       <HelpCircle className="w-4 h-4 text-purple-600" />
                       <span>FAQs</span>
-                    </button>
+                    </a>
                   </div>
                 )}
               </div>
@@ -1335,62 +1465,66 @@ export const PublicLandingPage = ({
         {/* Mobile Dropdown Navigation */}
         {isNavMobileOpen && (
           <div className="xl:hidden bg-white border-b border-slate-200 px-4 pt-2 pb-5 space-y-1.5 text-sm font-bold animate-in fade-in duration-200 shadow-lg">
-            <button
-              onClick={() => { setActiveTab('home'); setIsNavMobileOpen(false); }}
-              className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-bold tracking-tight transition-colors ${activeTab === 'home' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
+            <a
+              href="/"
+              onClick={(e) => handleNavigatePublic(e, 'home', '/')}
+              className={`block w-full text-left px-3 py-2.5 rounded-lg text-sm font-bold tracking-tight transition-colors ${activeTab === 'home' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
             >
               Home
-            </button>
+            </a>
             <a
               href={`/${aboutSlug}`}
-              onClick={(e) => {
-                handleNavigateAbout(e);
-                setIsNavMobileOpen(false);
-              }}
+              onClick={handleNavigateAbout}
               className={`block w-full text-left px-3 py-2.5 rounded-lg text-sm font-bold tracking-tight transition-colors ${activeTab === 'about' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
             >
               About
             </a>
-            <button
-              onClick={() => { setActiveTab('readiness'); setIsNavMobileOpen(false); }}
-              className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-bold tracking-tight transition-colors ${activeTab === 'readiness' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
+            <a
+              href="/readiness-calculator"
+              onClick={(e) => handleNavigatePublic(e, 'readiness', '/readiness-calculator')}
+              className={`block w-full text-left px-3 py-2.5 rounded-lg text-sm font-bold tracking-tight transition-colors ${activeTab === 'readiness' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
             >
               Readiness Calculator
-            </button>
-            <button
-              onClick={() => { setActiveTab('planner'); setIsNavMobileOpen(false); }}
-              className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-bold tracking-tight transition-colors ${activeTab === 'planner' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
+            </a>
+            <a
+              href="/ai-planner"
+              onClick={(e) => handleNavigatePublic(e, 'planner', '/ai-planner')}
+              className={`block w-full text-left px-3 py-2.5 rounded-lg text-sm font-bold tracking-tight transition-colors ${activeTab === 'planner' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
             >
               AI Planner
-            </button>
-            <button
-              onClick={() => { setActiveTab('services'); setIsNavMobileOpen(false); }}
-              className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-bold tracking-tight transition-colors ${activeTab === 'services' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
+            </a>
+            <a
+              href="/services"
+              onClick={handleNavigateServices}
+              className={`block w-full text-left px-3 py-2.5 rounded-lg text-sm font-bold tracking-tight transition-colors ${activeTab === 'services' || activeTab === 'service-detail' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
             >
               Services
-            </button>
-            <button
-              onClick={() => { setActiveTab('case-studies'); setIsNavMobileOpen(false); }}
-              className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-bold tracking-tight transition-colors ${activeTab === 'case-studies' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
+            </a>
+            <a
+              href="/success-stories"
+              onClick={(e) => handleNavigatePublic(e, 'case-studies', '/success-stories')}
+              className={`block w-full text-left px-3 py-2.5 rounded-lg text-sm font-bold tracking-tight transition-colors ${activeTab === 'case-studies' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
             >
               Success Stories
-            </button>
+            </a>
 
 
             {/* More Resources Section */}
             <div className="pt-2 mt-1 border-t border-slate-100">
               <span className="px-3 text-[10px] font-black uppercase tracking-wider text-slate-400 block mb-1">More Resources</span>
               {platformBranding?.showElectionCalendar !== false && (
-                <button
-                  onClick={() => { setActiveTab('election-calendar'); setIsNavMobileOpen(false); }}
+                <a
+                  href="/election-calendar"
+                  onClick={(e) => handleNavigatePublic(e, 'election-calendar', '/election-calendar')}
                   className={`w-full min-h-[44px] text-left px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-colors flex items-center space-x-2 ${activeTab === 'election-calendar' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
                 >
                   <Calendar className="w-4 h-4 text-blue-600" />
                   <span>Election Calendar</span>
-                </button>
+                </a>
               )}
-              <button
-                onClick={() => { setActiveTab('citizen'); setIsNavMobileOpen(false); }}
+              <a
+                href="/citizen-portal"
+                onClick={(e) => handleNavigatePublic(e, 'citizen', '/citizen-portal')}
                 className={`w-full text-left px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-colors flex items-center justify-between ${activeTab === 'citizen' ? 'bg-emerald-600 text-white' : 'text-emerald-950 hover:bg-emerald-50'}`}
               >
                 <div className="flex items-center space-x-2">
@@ -1398,56 +1532,63 @@ export const PublicLandingPage = ({
                   <span>Citizen Portal</span>
                 </div>
                 <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-black">Public</span>
-              </button>
-              <button
+              </a>
+              <a
+                href="/blogs"
                 onClick={handleNavigateBlogs}
-                className={`w-full text-left px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-colors flex items-center space-x-2 ${activeTab === 'blog' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
+                className={`w-full text-left px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-colors flex items-center space-x-2 ${activeTab === 'blog' || activeTab === 'blog-detail' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
               >
                 <BookOpen className="w-4 h-4 text-blue-600" />
                 <span>Blogs</span>
-              </button>
-              <button
-                onClick={() => { setActiveTab('contact'); setIsNavMobileOpen(false); }}
+              </a>
+              <a
+                href="/contact"
+                onClick={(e) => handleNavigatePublic(e, 'contact', '/contact')}
                 className={`w-full text-left px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-colors flex items-center space-x-2 ${activeTab === 'contact' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
               >
                 <Mail className="w-4 h-4 text-amber-600" />
                 <span>Contact</span>
-              </button>
-              <button
-                onClick={() => { setActiveTab('policies'); setIsNavMobileOpen(false); }}
+              </a>
+              <a
+                href="/policies"
+                onClick={(e) => handleNavigatePublic(e, 'policies', '/policies')}
                 className={`w-full text-left px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-colors flex items-center space-x-2 ${activeTab === 'policies' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
               >
                 <ShieldCheck className="w-4 h-4 text-blue-600" />
-                <span>Policies & Compliance</span>
-              </button>
-              <button
-                onClick={() => { handleOpenPolicyModal('privacy-policy'); setIsNavMobileOpen(false); }}
-                className="w-full text-left px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 flex items-center space-x-2 pl-6"
+                <span>Policies &amp; Compliance</span>
+              </a>
+              <a
+                href="/privacy-policy"
+                onClick={(e) => handleNavigatePolicy('privacy-policy', '/privacy-policy', e)}
+                className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-2 pl-6 ${activeTab === 'privacy-policy' ? 'bg-blue-50 text-blue-700' : 'text-slate-700 hover:bg-slate-100'}`}
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-blue-500" />
                 <span>Privacy Policy</span>
-              </button>
-              <button
-                onClick={() => { handleOpenPolicyModal('cookies-policy'); setIsNavMobileOpen(false); }}
-                className="w-full text-left px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 flex items-center space-x-2 pl-6"
+              </a>
+              <a
+                href="/cookies-policy"
+                onClick={(e) => handleNavigatePolicy('cookies-policy', '/cookies-policy', e)}
+                className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-2 pl-6 ${activeTab === 'cookies-policy' ? 'bg-blue-50 text-blue-700' : 'text-slate-700 hover:bg-slate-100'}`}
               >
                 <Layers className="w-3.5 h-3.5 text-indigo-500" />
                 <span>Cookies Policy</span>
-              </button>
-              <button
-                onClick={() => { handleOpenPolicyModal('terms-and-conditions'); setIsNavMobileOpen(false); }}
-                className="w-full text-left px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 flex items-center space-x-2 pl-6"
+              </a>
+              <a
+                href="/terms-and-conditions"
+                onClick={(e) => handleNavigatePolicy('terms-and-conditions', '/terms-and-conditions', e)}
+                className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-2 pl-6 ${activeTab === 'terms-and-conditions' ? 'bg-blue-50 text-blue-700' : 'text-slate-700 hover:bg-slate-100'}`}
               >
                 <FileText className="w-3.5 h-3.5 text-slate-500" />
-                <span>Terms & Conditions</span>
-              </button>
-              <button
-                onClick={() => { setActiveTab('faq'); setIsNavMobileOpen(false); }}
-                className={`w-full text-left px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-colors flex items-center space-x-2 ${activeTab === 'faq' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
+                <span>Terms &amp; Conditions</span>
+              </a>
+              <a
+                href="/faq"
+                onClick={(e) => handleNavigatePublic(e, 'faq', '/faq')}
+                className={`w-full text-left px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-colors flex items-center space-x-2 ${activeTab === 'faq' || activeTab === 'faqs' ? 'bg-blue-600 text-white' : 'text-slate-900 hover:bg-slate-100'}`}
               >
                 <HelpCircle className="w-4 h-4 text-purple-600" />
                 <span>FAQs</span>
-              </button>
+              </a>
             </div>
 
             <div className="pt-2 border-t border-slate-200 space-y-2">
@@ -1502,7 +1643,7 @@ export const PublicLandingPage = ({
             <section className="bg-gradient-to-r from-blue-900 via-slate-900 to-indigo-950 text-white py-10 border-y border-slate-800">
               <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
                 <div className="text-center max-w-xl mx-auto space-y-2">
-                  <h3 className="text-2xl font-black">Explore Interactive Campaign Tools</h3>
+                  <h2 className="text-2xl font-black">Explore Interactive Campaign Tools</h2>
                   <p className="text-xs text-slate-300">Test our election engines directly in your browser.</p>
                 </div>
 
@@ -1581,13 +1722,14 @@ export const PublicLandingPage = ({
                     Engineered for Lok Sabha, Vidhan Sabha, and Municipal candidates. SuperAdmin-managed and PostgreSQL secured.
                   </p>
                 </div>
-                <button
-                  onClick={() => setActiveTab('services')}
+                <a
+                  href="/services"
+                  onClick={handleNavigateServices}
                   className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center space-x-2 shrink-0 cursor-pointer"
                 >
                   <span>View All Services</span>
                   <ArrowRight className="w-4 h-4" />
-                </button>
+                </a>
               </div>
 
               {featuredServices.length === 0 ? (
@@ -1622,13 +1764,14 @@ export const PublicLandingPage = ({
                         </div>
 
                         <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                          <button
-                            onClick={() => setActiveTab('services')}
+                          <a
+                            href={srv.slug ? `/services/${srv.slug}` : '/services'}
+                            onClick={(e) => srv.slug ? handleOpenServiceDetail(srv, e) : handleNavigateServices(e)}
                             className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center space-x-1 cursor-pointer"
                           >
                             <span>Explore Service</span>
                             <ArrowRight className="w-3.5 h-3.5" />
-                          </button>
+                          </a>
                           <span className="text-[10px] font-bold text-slate-400">Featured Service</span>
                         </div>
                       </div>
@@ -1747,15 +1890,21 @@ export const PublicLandingPage = ({
         {/* ------------------------------------------------------------------------ */}
         {activeTab === 'readiness' && (
           <div className="py-8 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+            <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs">
+              <h1 className="text-2xl sm:text-3xl font-black text-slate-900">Campaign Readiness Score Calculator</h1>
+              <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                Benchmark your voter outreach, booth strength, volunteer coverage, and digital momentum.
+              </p>
+            </div>
             <ElectionReadinessCalculator
               onOpenOnboarding={(type, tier) => openOnboardingModal(type, tier)}
             />
 
             <div className="pt-6 border-t border-slate-200">
-              <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center space-x-2">
+              <h2 className="text-lg font-bold text-slate-900 mb-4 flex items-center space-x-2">
                 <Sparkles className="w-5 h-5 text-amber-600" />
                 <span>Deep 5-Pillar Electoral Audit Engine & Historical Reports</span>
-              </h3>
+              </h2>
               <ReadinessEngine />
             </div>
           </div>
@@ -1800,9 +1949,9 @@ export const PublicLandingPage = ({
             <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <span className="px-3 py-1 bg-purple-100 text-purple-800 rounded-full text-xs font-black uppercase tracking-wider">
-                  Section 2.4 • Generative AI Strategy Blueprint
+                  Generative AI Strategy Blueprint
                 </span>
-                <h2 className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">AI Campaign Planner</h2>
+                <h1 className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">AI Campaign Planner</h1>
                 <p className="text-xs sm:text-sm text-slate-600 mt-1">
                   Input your budget, election type, and state to generate a 4-week timeline, budget allocation, and weekly action items.
                 </p>
@@ -1903,7 +2052,7 @@ export const PublicLandingPage = ({
                   </div>
 
                   <div className="space-y-4">
-                    <h3 className="text-sm font-bold uppercase tracking-wider text-slate-400">Service Overview</h3>
+                    <h2 className="text-sm font-bold uppercase tracking-wider text-slate-400">Service Overview</h2>
                     <p className="text-base text-slate-700 leading-relaxed font-medium">
                       {currentServiceDetail.description}
                     </p>
@@ -1911,7 +2060,7 @@ export const PublicLandingPage = ({
 
                   {currentServiceDetail.detailedDescription && currentServiceDetail.detailedDescription !== currentServiceDetail.description && (
                     <div className="space-y-4 pt-4 border-t border-slate-100">
-                      <h3 className="text-sm font-bold uppercase tracking-wider text-slate-400">Detailed Scope & Architecture</h3>
+                      <h2 className="text-sm font-bold uppercase tracking-wider text-slate-400">Detailed Scope &amp; Architecture</h2>
                       <div className="text-sm sm:text-base text-slate-700 whitespace-pre-line leading-relaxed">
                         {currentServiceDetail.detailedDescription}
                       </div>
@@ -1920,7 +2069,7 @@ export const PublicLandingPage = ({
 
                   {Array.isArray(currentServiceDetail.features) && currentServiceDetail.features.length > 0 && (
                     <div className="space-y-4 pt-6 border-t border-slate-100">
-                      <h3 className="text-sm font-bold uppercase tracking-wider text-slate-400">Included Features & Deliverables</h3>
+                      <h2 className="text-sm font-bold uppercase tracking-wider text-slate-400">Included Features &amp; Deliverables</h2>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         {currentServiceDetail.features.map((feat, idx) => (
                           <div key={idx} className="flex items-center space-x-2.5 p-3 bg-slate-50 rounded-xl border border-slate-100 text-xs font-bold text-slate-800">
@@ -1960,9 +2109,9 @@ export const PublicLandingPage = ({
           <div className="py-12 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 animate-in fade-in duration-300">
             <div className="text-center max-w-2xl mx-auto">
               <span className="px-3 py-1 bg-emerald-100 text-emerald-800 rounded-full text-xs font-black uppercase tracking-wider">
-                Section 2.6 • Proven Electoral Outcomes
+                Proven Electoral Outcomes
               </span>
-              <h2 className="text-3xl font-black text-slate-900 mt-2">Candidate Success Stories</h2>
+              <h1 className="text-3xl font-black text-slate-900 mt-2">Candidate Success Stories</h1>
               <p className="text-xs sm:text-sm text-slate-600 mt-1">
                 Real election outcomes powered by AI constituency intelligence across Assembly, Municipal & Lok Sabha seats.
               </p>
@@ -2041,9 +2190,9 @@ export const PublicLandingPage = ({
           <div className="py-12 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10 animate-in fade-in duration-300">
             <div className="text-center max-w-2xl mx-auto">
               <span className="px-3 py-1 bg-amber-100 text-amber-800 rounded-full text-xs font-black uppercase tracking-wider">
-                Section 2.7 • Transparent Plans
+                Transparent Plans
               </span>
-              <h2 className="text-3xl font-black text-slate-900 mt-2">Campaign Pricing Tiers</h2>
+              <h1 className="text-3xl font-black text-slate-900 mt-2">Campaign Pricing Tiers</h1>
               <p className="text-xs sm:text-sm text-slate-600 mt-1">
                 Select the right war room setup for your Municipal Ward, State Assembly, or Lok Sabha campaign.
               </p>
@@ -2146,9 +2295,9 @@ export const PublicLandingPage = ({
           <div className="py-12 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 animate-in fade-in duration-300">
             <div className="text-center max-w-2xl mx-auto space-y-2">
               <span className="px-3 py-1 bg-blue-100 text-blue-800 rounded-full text-xs font-black uppercase tracking-wider">
-                Section 2.8 • Political Strategy Insights
+                Political Strategy Insights
               </span>
-              <h2 className="text-3xl font-black text-slate-900">Electoral Intelligence & Strategy Blog</h2>
+              <h1 className="text-3xl font-black text-slate-900">Electoral Intelligence &amp; Strategy Blog</h1>
               <p className="text-xs sm:text-sm text-slate-600 font-medium">
                 Expert analysis on booth management, micro-targeting, ECI rules, and modern election technology.
               </p>
@@ -2189,68 +2338,73 @@ export const PublicLandingPage = ({
               {filteredArticles.length === 0 ? (
                 <div className="col-span-full py-16 text-center bg-white rounded-3xl border border-slate-200 p-8 space-y-3">
                   <BookOpen className="w-10 h-10 text-slate-300 mx-auto" />
-                  <h4 className="text-base font-bold text-slate-700">No blog articles found</h4>
+                  <h2 className="text-base font-bold text-slate-700">No blog articles found</h2>
                   <p className="text-xs text-slate-400">Try adjusting your search query or selected category filter.</p>
                 </div>
               ) : (
                 filteredArticles.map((art) => (
                   <article
                     key={art.id}
-                    onClick={() => handleOpenBlogArticle(art)}
-                    className="bg-white rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-lg transition-all cursor-pointer flex flex-col justify-between overflow-hidden group hover:border-blue-300"
+                    className="bg-white rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-lg transition-all flex flex-col justify-between overflow-hidden group hover:border-blue-300"
                   >
-                    {/* Featured Image (Cloudinary or Default) */}
-                    {art.imageUrl && (
-                      <div className="relative h-48 w-full overflow-hidden bg-slate-100">
-                        <img
-                          src={art.imageUrl}
-                          alt={art.title}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                        />
-                        {art.isFeatured && (
-                          <div className="absolute top-3 left-3 bg-amber-500 text-white text-[10px] font-black px-2.5 py-1 rounded-lg uppercase tracking-wider shadow-sm flex items-center space-x-1">
-                            <Sparkles className="w-3 h-3" />
-                            <span>Featured</span>
+                    <a
+                      href={art.slug ? `/blogs/${art.slug}` : '/blogs'}
+                      onClick={(e) => handleOpenBlogArticle(art, e)}
+                      className="flex-1 flex flex-col justify-between cursor-pointer"
+                    >
+                      {/* Featured Image (Cloudinary or Default) */}
+                      {art.imageUrl && (
+                        <div className="relative h-48 w-full overflow-hidden bg-slate-100">
+                          <img
+                            src={art.imageUrl}
+                            alt={art.title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                          />
+                          {art.isFeatured && (
+                            <div className="absolute top-3 left-3 bg-amber-500 text-white text-[10px] font-black px-2.5 py-1 rounded-lg uppercase tracking-wider shadow-sm flex items-center space-x-1">
+                              <Sparkles className="w-3 h-3" />
+                              <span>Featured</span>
+                            </div>
+                          )}
+                          <div className="absolute bottom-3 right-3 bg-slate-900/80 backdrop-blur-xs text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
+                            {art.readTime || '5 min read'}
                           </div>
-                        )}
-                        <div className="absolute bottom-3 right-3 bg-slate-900/80 backdrop-blur-xs text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
-                          {art.readTime || '5 min read'}
                         </div>
-                      </div>
-                    )}
+                      )}
 
-                    <div className="p-6 space-y-3 flex-1 flex flex-col justify-between">
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between text-[11px] font-bold">
-                          <span className="text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-md border border-blue-200">
-                            {art.category}
+                      <div className="p-6 space-y-3 flex-1 flex flex-col justify-between">
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between text-[11px] font-bold">
+                            <span className="text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-md border border-blue-200">
+                              {art.category}
+                            </span>
+                            <span className="text-slate-400">{art.date} {!art.imageUrl && `• ${art.readTime}`}</span>
+                          </div>
+
+                          <h2 className="text-lg font-extrabold text-slate-900 leading-snug group-hover:text-blue-600 transition-colors">
+                            {art.title}
+                          </h2>
+                          <p className="text-xs text-slate-600 leading-relaxed line-clamp-3">
+                            {art.excerpt}
+                          </p>
+                        </div>
+
+                        <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-xs font-bold">
+                          <div className="flex items-center space-x-2">
+                            <div className="w-6 h-6 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center text-[10px] font-black">
+                              {art.author ? art.author.charAt(0) : 'A'}
+                            </div>
+                            <span className="text-slate-600 text-[11px] truncate max-w-[120px]">{art.author || 'Campaign Desk'}</span>
+                          </div>
+
+                          <span className="text-blue-600 flex items-center space-x-1 group-hover:translate-x-1 transition-transform">
+                            <span>Read Article</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
                           </span>
-                          <span className="text-slate-400">{art.date} {!art.imageUrl && `• ${art.readTime}`}</span>
                         </div>
-
-                        <h3 className="text-lg font-extrabold text-slate-900 leading-snug group-hover:text-blue-600 transition-colors">
-                          {art.title}
-                        </h3>
-                        <p className="text-xs text-slate-600 leading-relaxed line-clamp-3">
-                          {art.excerpt}
-                        </p>
                       </div>
-
-                      <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-xs font-bold">
-                        <div className="flex items-center space-x-2">
-                          <div className="w-6 h-6 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center text-[10px] font-black">
-                            {art.author ? art.author.charAt(0) : 'A'}
-                          </div>
-                          <span className="text-slate-600 text-[11px] truncate max-w-[120px]">{art.author || 'Campaign Desk'}</span>
-                        </div>
-
-                        <span className="text-blue-600 flex items-center space-x-1 group-hover:translate-x-1 transition-transform">
-                          <span>Read Article</span>
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </span>
-                      </div>
-                    </div>
+                    </a>
                   </article>
                 ))
               )}
@@ -2423,7 +2577,7 @@ export const PublicLandingPage = ({
               <span className="px-3 py-1 bg-emerald-500/20 text-emerald-300 rounded-full text-xs font-bold border border-emerald-400/30">
                 Public Engagement Portal
               </span>
-              <h2 className="text-3xl font-black">Citizen Services & Booth Finder</h2>
+              <h1 className="text-3xl font-black">Citizen Services &amp; Booth Finder</h1>
               <p className="text-xs sm:text-sm text-slate-300">
                 Search your polling booth location or report local ward issues directly to candidate campaign officers.
               </p>
@@ -2433,10 +2587,10 @@ export const PublicLandingPage = ({
               {/* Voter Booth Lookup Tool */}
               <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                  <h3 className="text-lg font-extrabold text-slate-900 flex items-center space-x-2">
+                  <h2 className="text-lg font-extrabold text-slate-900 flex items-center space-x-2">
                     <Search className="w-5 h-5 text-emerald-600" />
                     <span>Polling Booth Locator</span>
-                  </h3>
+                  </h2>
                   <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border ${
                     allowPublicBoothSearch ? 'bg-emerald-50 text-emerald-800 border-emerald-300' : 'bg-slate-100 text-slate-600 border-slate-300'
                   }`}>
@@ -2450,7 +2604,7 @@ export const PublicLandingPage = ({
                       <Lock className="w-5 h-5" />
                     </div>
                     <div>
-                      <h4 className="font-extrabold text-sm text-slate-900">Polling Booth Search Disabled</h4>
+                      <h3 className="font-extrabold text-sm text-slate-900">Polling Booth Search Disabled</h3>
                       <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto">
                         Public voter booth lookup (by EPIC No or Name) is currently turned off by System Administration in Platform Settings.
                       </p>
@@ -2628,10 +2782,10 @@ export const PublicLandingPage = ({
               {/* Citizen Issue Submission */}
               <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-lg font-extrabold text-slate-900 flex items-center space-x-2">
+                  <h2 className="text-lg font-extrabold text-slate-900 flex items-center space-x-2">
                     <MessageSquare className="w-5 h-5 text-blue-600" />
                     <span>Report Ward Grievance</span>
-                  </h3>
+                  </h2>
                   <span className="px-2.5 py-0.5 bg-blue-50 text-blue-700 text-[10px] rounded-full font-black uppercase tracking-wider border border-blue-200">
                     Direct War Room Intake
                   </span>
@@ -2650,9 +2804,9 @@ export const PublicLandingPage = ({
                         <span className="px-2 py-0.5 bg-emerald-200/80 text-emerald-900 text-[10px] font-black rounded-md uppercase tracking-wider">
                           Grievance Logged Successfully
                         </span>
-                        <h4 className="text-sm font-black text-emerald-950">
+                        <h3 className="text-sm font-black text-emerald-950">
                           Your Ward Grievance Has Been Registered!
-                        </h4>
+                        </h3>
                         <p className="text-emerald-800 text-[11px]">
                           Thank you for participating in civic governance. Your complaint has been assigned to the constituency war room desk and local ward coordinator.
                         </p>
@@ -2874,7 +3028,7 @@ export const PublicLandingPage = ({
         {activeTab === 'contact' && (
           <div className="py-12 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 animate-in fade-in duration-300">
             <div className="text-center max-w-xl mx-auto space-y-2">
-              <h2 className="text-3xl font-black text-slate-900">Get in Touch</h2>
+              <h1 className="text-3xl sm:text-4xl font-black text-slate-900">Get in Touch</h1>
               <p className="text-xs sm:text-sm text-slate-600 font-medium">
                 Our political technology specialists are available to consult on your constituency election plan.
               </p>
@@ -2883,19 +3037,19 @@ export const PublicLandingPage = ({
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <div className="p-6 bg-white rounded-3xl border border-slate-200 text-center space-y-2 shadow-xs">
                 <Mail className="w-6 h-6 text-blue-600 mx-auto" />
-                <h3 className="font-bold text-slate-900 text-sm">Email Consultation</h3>
+                <h2 className="font-bold text-slate-900 text-sm">Email Consultation</h2>
                 <p className="text-xs text-slate-500">{email}</p>
               </div>
 
               <div className="p-6 bg-white rounded-3xl border border-slate-200 text-center space-y-2 shadow-xs">
                 <Phone className="w-6 h-6 text-emerald-600 mx-auto" />
-                <h3 className="font-bold text-slate-900 text-sm">Campaign Helpline</h3>
+                <h2 className="font-bold text-slate-900 text-sm">Campaign Helpline</h2>
                 <p className="text-xs text-slate-500">{phone}</p>
               </div>
 
               <div className="p-6 bg-white rounded-3xl border border-slate-200 text-center space-y-2 shadow-xs">
                 <Building className="w-6 h-6 text-amber-600 mx-auto" />
-                <h3 className="font-bold text-slate-900 text-sm">War Room Headquarters</h3>
+                <h2 className="font-bold text-slate-900 text-sm">War Room Headquarters</h2>
                 <p className="text-xs text-slate-500">{address}</p>
               </div>
             </div>
@@ -2906,7 +3060,7 @@ export const PublicLandingPage = ({
                   <Send className="w-3.5 h-3.5" />
                   <span>Direct War Room Hotline</span>
                 </div>
-                <h3 className="text-xl font-black text-slate-900">Send Us an Inquiry</h3>
+                <h2 className="text-xl font-black text-slate-900">Send Us an Inquiry</h2>
                 <p className="text-xs text-slate-500 mt-1">
                   Inquiries are logged automatically into our Super Admin War Room dispatch queue.
                 </p>
@@ -3082,34 +3236,57 @@ export const PublicLandingPage = ({
               <span className="px-3 py-1 bg-blue-500/20 text-blue-300 rounded-full text-xs font-bold border border-blue-400/30">
                 Official Legal Repository
               </span>
-              <h2 className="text-3xl font-black">Statutory Policies & Data Governance</h2>
+              <h1 className="text-3xl font-black">Statutory Policies &amp; Data Governance</h1>
               <p className="text-xs sm:text-sm text-slate-300">
                 Comprehensive governance protocols, DPDP Act 2023 adherence, and ECI Model Code of Conduct operating standards.
               </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {cmsPolicies.map((pol) => (
-                <div
-                  key={pol.id}
-                  onClick={() => handleOpenPolicyModal(pol.slug || pol.id)}
-                  className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs hover:shadow-md transition-all cursor-pointer space-y-3 flex flex-col justify-between"
-                >
-                  <div className="space-y-2">
-                    <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-                      {pol.badge || 'Official Legal Document'}
-                    </span>
-                    <h3 className="text-lg font-bold text-slate-900">{pol.title}</h3>
-                    <p className="text-xs text-slate-500">{pol.subtitle || 'Statutory legal framework governing candidate data handling and privacy.'}</p>
-                  </div>
-                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-blue-600">
-                    <span>Last Updated: {pol.lastUpdated || 'Aug 2026'}</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </div>
-                </div>
-              ))}
+              {cmsPolicies.map((pol) => {
+                const normPol = normalizePolicySlug(pol.slug || pol.id);
+                const polHref = getPathForPublicTab(
+                  ['privacy-policy', 'cookies-policy', 'terms-and-conditions'].includes(normPol) ? normPol : 'privacy-policy'
+                );
+                return (
+                  <a
+                    key={pol.id}
+                    href={polHref}
+                    onClick={(e) => handleNavigatePolicy(pol.slug || pol.id, polHref, e)}
+                    className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs hover:shadow-md transition-all cursor-pointer space-y-3 flex flex-col justify-between"
+                  >
+                    <div className="space-y-2">
+                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+                        {pol.badge || 'Official Legal Document'}
+                      </span>
+                      <h2 className="text-lg font-bold text-slate-900">{pol.title}</h2>
+                      <p className="text-xs text-slate-500">{pol.subtitle || 'Statutory legal framework governing candidate data handling and privacy.'}</p>
+                    </div>
+                    <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-blue-600">
+                      <span>Last Updated: {pol.lastUpdated || 'Aug 2026'}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </div>
+                  </a>
+                );
+              })}
             </div>
           </div>
+        )}
+
+        {/* ------------------------------------------------------------------------ */}
+        {/* FULL-PAGE STATUTORY LEGAL DOCUMENTS (PRIVACY, COOKIES, TERMS)            */}
+        {/* ------------------------------------------------------------------------ */}
+        {(activeTab === 'privacy-policy' || activeTab === 'cookies-policy' || activeTab === 'terms-and-conditions') && (
+          <PublicPolicyPage
+            slug={currentPolicySlug || activeTab}
+            policies={cmsPolicies}
+            branding={platformBranding}
+            embedded={true}
+            onNavigateHome={() => setActiveTab('home', '/')}
+            onNavigatePoliciesHub={() => setActiveTab('policies', '/policies')}
+            onNavigateContact={() => setActiveTab('contact', '/contact')}
+            onNavigatePolicy={(targetSlug, targetHref) => handleNavigatePolicy(targetSlug, targetHref)}
+          />
         )}
 
         {/* ------------------------------------------------------------------------ */}
@@ -3119,9 +3296,9 @@ export const PublicLandingPage = ({
           <div className="py-12 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 animate-in fade-in duration-300">
             <div className="bg-gradient-to-r from-purple-950 via-slate-900 to-indigo-950 text-white p-8 rounded-3xl shadow-md space-y-2">
               <span className="px-3 py-1 bg-purple-500/20 text-purple-300 rounded-full text-xs font-bold border border-purple-400/30">
-                Help & Knowledge Center
+                Help &amp; Knowledge Center
               </span>
-              <h2 className="text-3xl font-black">Frequently Asked Questions</h2>
+              <h1 className="text-3xl font-black">Frequently Asked Questions</h1>
               <p className="text-xs sm:text-sm text-slate-300">
                 Find clear answers regarding platform capabilities, onboarding procedures, booth intelligence, and data security.
               </p>
@@ -3134,7 +3311,7 @@ export const PublicLandingPage = ({
                     <span className="px-2.5 py-0.5 bg-purple-50 rounded-md border border-purple-200">{faq.category || 'General Overview'}</span>
                     <span className="text-slate-400">Audience: {faq.audience || 'All'}</span>
                   </div>
-                  <h4 className="text-base font-bold text-slate-900">{faq.question}</h4>
+                  <h2 className="text-base font-bold text-slate-900">{faq.question}</h2>
                   <p className="text-xs sm:text-sm text-slate-600 leading-relaxed pt-1 whitespace-pre-line">{faq.answer}</p>
                 </div>
               ))}
@@ -3183,9 +3360,9 @@ export const PublicLandingPage = ({
                 <Mail className="w-3 h-3 text-indigo-700 shrink-0" />
                 <span>Weekly Intelligence Bulletin</span>
               </div>
-              <h3 className="text-lg sm:text-xl lg:text-2xl font-black text-indigo-950 tracking-tight">
+              <h2 className="text-lg sm:text-xl lg:text-2xl font-black text-indigo-950 tracking-tight">
                 Subscribe to Election War Room Insights
-              </h3>
+              </h2>
               <p className="text-xs text-indigo-900/80 font-medium leading-relaxed">
                 Confidential booth strategies, turnout trends & AI playbooks delivered every Thursday. No spam.
               </p>
@@ -3305,15 +3482,15 @@ export const PublicLandingPage = ({
 
           {/* Column 2: Public Navigation Links */}
           <div>
-            <h4 className="text-white font-black mb-4 text-xs sm:text-sm uppercase tracking-wider flex items-center space-x-2">
+            <h3 className="text-white font-black mb-4 text-xs sm:text-sm uppercase tracking-wider flex items-center space-x-2">
               <Compass className="w-4 h-4 text-blue-200" />
-              <span>Platform & Navigation</span>
-            </h4>
+              <span>Platform &amp; Navigation</span>
+            </h3>
             <ul className="space-y-2.5 text-sm font-semibold">
               <li>
-                <button onClick={() => { setActiveTab('home'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
+                <a href="/" onClick={(e) => handleNavigatePublic(e, 'home', '/')} className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
                   <span className="group-hover:translate-x-1.5 transition-transform duration-200">Home</span>
-                </button>
+                </a>
               </li>
               <li>
                 <a
@@ -3325,45 +3502,45 @@ export const PublicLandingPage = ({
                 </a>
               </li>
               <li>
-                <button onClick={() => { setActiveTab('readiness'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
+                <a href="/readiness-calculator" onClick={(e) => handleNavigatePublic(e, 'readiness', '/readiness-calculator')} className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
                   <span className="group-hover:translate-x-1.5 transition-transform duration-200">Readiness Calculator</span>
-                </button>
+                </a>
               </li>
               <li>
-                <button onClick={() => { setActiveTab('planner'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
+                <a href="/ai-planner" onClick={(e) => handleNavigatePublic(e, 'planner', '/ai-planner')} className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
                   <span className="group-hover:translate-x-1.5 transition-transform duration-200">AI Campaign Planner</span>
-                </button>
+                </a>
               </li>
               <li>
-                <button onClick={() => { setActiveTab('services'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
+                <a href="/services" onClick={handleNavigateServices} className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
                   <span className="group-hover:translate-x-1.5 transition-transform duration-200">Services</span>
-                </button>
+                </a>
               </li>
               <li>
-                <button onClick={() => { setActiveTab('case-studies'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
+                <a href="/success-stories" onClick={(e) => handleNavigatePublic(e, 'case-studies', '/success-stories')} className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
                   <span className="group-hover:translate-x-1.5 transition-transform duration-200">Success Stories</span>
-                </button>
+                </a>
               </li>
 
               <li>
-                <button onClick={handleNavigateBlogs} className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
+                <a href="/blogs" onClick={handleNavigateBlogs} className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-1.5 group">
                   <span className="group-hover:translate-x-1.5 transition-transform duration-200">Blogs</span>
-                </button>
+                </a>
               </li>
               <li>
-                <button onClick={() => { setActiveTab('citizen'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-emerald-300 hover:text-emerald-200 font-extrabold transition-colors cursor-pointer flex items-center space-x-1.5 group">
+                <a href="/citizen-portal" onClick={(e) => handleNavigatePublic(e, 'citizen', '/citizen-portal')} className="text-emerald-300 hover:text-emerald-200 font-extrabold transition-colors cursor-pointer flex items-center space-x-1.5 group">
                   <span className="group-hover:translate-x-1.5 transition-transform duration-200">Citizen Portal</span>
-                </button>
+                </a>
               </li>
               <li>
-                <button onClick={() => { setActiveTab('contact'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-amber-300 hover:text-amber-200 font-extrabold transition-colors cursor-pointer flex items-center space-x-1.5 group">
+                <a href="/contact" onClick={(e) => handleNavigatePublic(e, 'contact', '/contact')} className="text-amber-300 hover:text-amber-200 font-extrabold transition-colors cursor-pointer flex items-center space-x-1.5 group">
                   <span className="group-hover:translate-x-1.5 transition-transform duration-200">Contact Us</span>
-                </button>
+                </a>
               </li>
               {platformBranding?.mobileAppConfig?.footerLinkEnabled !== false && (
                 <li>
                   <button onClick={() => {
-                    setActiveTab('home');
+                    setActiveTab('home', '/');
                     setTimeout(() => {
                       const el = document.getElementById('download-voterise-app-section');
                       if (el) el.scrollIntoView({ behavior: 'smooth' });
@@ -3379,10 +3556,10 @@ export const PublicLandingPage = ({
 
           {/* Column 3: Dynamic Contact Details */}
           <div>
-            <h4 className="text-white font-black mb-4 text-xs sm:text-sm uppercase tracking-wider flex items-center space-x-2">
+            <h3 className="text-white font-black mb-4 text-xs sm:text-sm uppercase tracking-wider flex items-center space-x-2">
               <Building2 className="w-4 h-4 text-blue-200" />
-              <span>Contact & Headquarters</span>
-            </h4>
+              <span>Contact &amp; Headquarters</span>
+            </h3>
             <div className="space-y-4 text-sm">
               <div className="flex items-start space-x-3">
                 <div className="p-2.5 rounded-xl bg-white/10 border border-white/15 text-white shrink-0 mt-0.5 backdrop-blur-xs">
@@ -3432,58 +3609,58 @@ export const PublicLandingPage = ({
 
           {/* Column 4: Legal Policies, Cookies, Terms & FAQ */}
           <div>
-            <h4 className="text-white font-black mb-4 text-xs sm:text-sm uppercase tracking-wider flex items-center space-x-2">
+            <h3 className="text-white font-black mb-4 text-xs sm:text-sm uppercase tracking-wider flex items-center space-x-2">
               <FileCheck2 className="w-4 h-4 text-violet-200" />
-              <span>Policies, Terms & FAQ</span>
-            </h4>
+              <span>Policies, Terms &amp; FAQ</span>
+            </h3>
              <ul className="space-y-3 text-sm font-semibold">
               <li>
-                <button
-                  type="button"
-                  onClick={() => handleOpenPolicyModal('privacy-policy')}
+                <a
+                  href="/privacy-policy"
+                  onClick={(e) => handleNavigatePolicy('privacy-policy', '/privacy-policy', e)}
                   className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-2.5 group"
                 >
                   <div className="p-1.5 rounded-lg bg-white/10 text-white group-hover:bg-white group-hover:text-indigo-900 transition-colors">
                     <ShieldCheck className="w-4 h-4 shrink-0" />
                   </div>
                   <span>Privacy Policy</span>
-                </button>
+                </a>
               </li>
               <li>
-                <button
-                  type="button"
-                  onClick={() => handleOpenPolicyModal('cookies-policy')}
+                <a
+                  href="/cookies-policy"
+                  onClick={(e) => handleNavigatePolicy('cookies-policy', '/cookies-policy', e)}
                   className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-2.5 group"
                 >
                   <div className="p-1.5 rounded-lg bg-white/10 text-white group-hover:bg-white group-hover:text-indigo-900 transition-colors">
                     <Layers className="w-4 h-4 shrink-0" />
                   </div>
                   <span>Cookies Policy</span>
-                </button>
+                </a>
               </li>
               <li>
-                <button
-                  type="button"
-                  onClick={() => handleOpenPolicyModal('terms-and-conditions')}
+                <a
+                  href="/terms-and-conditions"
+                  onClick={(e) => handleNavigatePolicy('terms-and-conditions', '/terms-and-conditions', e)}
                   className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-2.5 group"
                 >
                   <div className="p-1.5 rounded-lg bg-white/10 text-white group-hover:bg-white group-hover:text-indigo-900 transition-colors">
                     <FileText className="w-4 h-4 shrink-0" />
                   </div>
-                  <span>Terms & Conditions</span>
-                </button>
+                  <span>Terms &amp; Conditions</span>
+                </a>
               </li>
               <li>
-                <button
-                  type="button"
-                  onClick={() => handleOpenPolicyModal('faq')}
+                <a
+                  href="/faq"
+                  onClick={(e) => handleNavigatePublic(e, 'faq', '/faq')}
                   className="text-blue-100/90 hover:text-white transition-colors cursor-pointer flex items-center space-x-2.5 group"
                 >
                   <div className="p-1.5 rounded-lg bg-white/10 text-white group-hover:bg-white group-hover:text-indigo-900 transition-colors">
                     <HelpCircle className="w-4 h-4 shrink-0" />
                   </div>
                   <span>Frequently Asked Questions</span>
-                </button>
+                </a>
               </li>
               <li className="pt-3 border-t border-white/15 text-xs space-y-1.5">
                 <div className="flex items-center space-x-1.5 text-emerald-300 font-extrabold">
@@ -3504,186 +3681,40 @@ export const PublicLandingPage = ({
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 mt-12 border-t border-white/15 flex flex-col md:flex-row items-center justify-between text-xs text-blue-100/80 font-medium gap-4 relative z-10">
           <p>©2026 voterise.in All rights reserved.</p>
           <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 font-semibold text-blue-100/90">
-            <button
-              type="button"
-              onClick={() => handleOpenPolicyModal('privacy-policy')}
+            <a
+              href="/privacy-policy"
+              onClick={(e) => handleNavigatePolicy('privacy-policy', '/privacy-policy', e)}
               className="hover:text-white transition-colors cursor-pointer"
             >
               Privacy Policy
-            </button>
+            </a>
             <span className="text-white/30">·</span>
-            <button
-              type="button"
-              onClick={() => handleOpenPolicyModal('cookies-policy')}
+            <a
+              href="/cookies-policy"
+              onClick={(e) => handleNavigatePolicy('cookies-policy', '/cookies-policy', e)}
               className="hover:text-white transition-colors cursor-pointer"
             >
               Cookies Policy
-            </button>
+            </a>
             <span className="text-white/30">·</span>
-            <button
-              type="button"
-              onClick={() => handleOpenPolicyModal('terms-and-conditions')}
+            <a
+              href="/terms-and-conditions"
+              onClick={(e) => handleNavigatePolicy('terms-and-conditions', '/terms-and-conditions', e)}
               className="hover:text-white transition-colors cursor-pointer"
             >
-              Terms & Conditions
-            </button>
+              Terms &amp; Conditions
+            </a>
             <span className="text-white/30">·</span>
-            <button
-              type="button"
-              onClick={() => handleOpenPolicyModal('faq')}
+            <a
+              href="/faq"
+              onClick={(e) => handleNavigatePublic(e, 'faq', '/faq')}
               className="hover:text-white transition-colors cursor-pointer"
             >
               FAQ
-            </button>
+            </a>
           </div>
         </div>
       </footer>
-
-      {/* ======================================================================== */}
-      {/* POLICIES, COOKIES, TERMS & FAQ INTERACTIVE MODAL                          */}
-      {/* ======================================================================== */}
-      {activePolicyModal && (
-        <div 
-          ref={policyModalOverlayRef}
-          id="policy-modal-container"
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-start justify-center p-2 sm:p-4 md:p-6 overflow-y-auto pt-3 sm:pt-6"
-        >
-          <div className="relative w-full max-w-5xl lg:max-w-6xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 my-2 sm:my-4 flex flex-col">
-            
-            {/* Modal Header with Navigation Tabs */}
-            <div id="policy-page-header" className="bg-slate-900 text-white p-5 sm:p-6 border-b border-slate-800 shrink-0">
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center space-x-2">
-                  <ShieldCheck className="w-6 h-6 text-blue-400" />
-                  <h3 className="text-lg sm:text-xl font-black">{brandName} Compliance & Information</h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleClosePolicyModal}
-                  className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
-                  aria-label="Close modal"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              {/* Policy Tabs */}
-              <div className="flex flex-wrap gap-2 text-xs font-bold">
-                {cmsPolicies.map((pol) => (
-                  <button
-                    key={pol.id}
-                    type="button"
-                    onClick={() => handleOpenPolicyModal(pol.slug || pol.id)}
-                    className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
-                      isMatchingPolicy(pol, activePolicyModal) ? 'bg-blue-600 text-white shadow-xs' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                    }`}
-                  >
-                    {pol.title}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => handleOpenPolicyModal('faq')}
-                  className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
-                    activePolicyModal === 'faq' ? 'bg-blue-600 text-white shadow-xs' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                  }`}
-                >
-                  FAQ
-                </button>
-              </div>
-            </div>
-
-            {/* Modal Body Content */}
-            <div 
-              ref={policyModalBodyRef}
-              className="p-6 sm:p-8 lg:p-10 max-h-[75vh] overflow-y-auto space-y-6 text-slate-700 text-sm leading-relaxed"
-            >
-              
-              {/* DYNAMIC CMS POLICIES */}
-              {cmsPolicies.filter(p => isMatchingPolicy(p, activePolicyModal)).map((policy) => (
-                <div key={policy.id} className="space-y-5 animate-in fade-in duration-200">
-                  <div className="border-b border-slate-100 pb-3">
-                    <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-                      {policy.badge || 'Official Legal Document'}
-                    </span>
-                    <h4 
-                      id="policy-page-title" 
-                      ref={policyTitleRef}
-                      tabIndex={-1}
-                      className="text-2xl font-black text-slate-900 mt-2 focus:outline-none scroll-mt-6"
-                    >
-                      {policy.title}
-                    </h4>
-                    <p className="text-xs text-slate-500 mt-1">Last Updated: {policy.lastUpdated || 'August 2026'} | Compliant with DPDP Act 2023 & ECI Mandates</p>
-                  </div>
-
-                  {policy.sections && policy.sections.length > 0 ? (
-                    policy.sections.map((sec, sIdx) => (
-                      <div key={sIdx} className="space-y-2">
-                        <h5 className="font-bold text-slate-900 text-base">{sec.heading}</h5>
-                        <p className="text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line">{sec.body}</p>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="text-xs sm:text-sm text-slate-600 whitespace-pre-line leading-relaxed">
-                      {policy.content}
-                    </div>
-                  )}
-
-                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl text-xs space-y-1 mt-4">
-                    <p className="font-bold text-slate-900">Official Data Privacy Officer & Compliance Desk:</p>
-                    <p>Email: <a href={`mailto:${email}`} className="text-blue-600 font-semibold">{email}</a> | Phone: {phone}</p>
-                    <p>Address: {address}</p>
-                  </div>
-                </div>
-              ))}
-
-              {/* DYNAMIC FAQ */}
-              {activePolicyModal === 'faq' && (
-                <div className="space-y-4 animate-in fade-in duration-200">
-                  <div className="border-b border-slate-100 pb-3">
-                    <h4 
-                      id="policy-page-title" 
-                      ref={policyTitleRef}
-                      tabIndex={-1}
-                      className="text-2xl font-black text-slate-900 focus:outline-none scroll-mt-6"
-                    >
-                      Frequently Asked Questions (FAQ)
-                    </h4>
-                    <p className="text-xs text-slate-500 mt-1">Super Admin Managed FAQ Knowledge Base</p>
-                  </div>
-
-                  {cmsFaqs.map((faq, idx) => (
-                    <div key={faq.id || idx} className="space-y-2 p-4 bg-slate-50 border border-slate-200 rounded-2xl">
-                      <div className="flex items-center space-x-2 text-[10px] font-bold text-blue-700">
-                        <span className="px-2 py-0.5 bg-blue-100 rounded">{faq.category || 'General'}</span>
-                        <span className="text-slate-400">Audience: {faq.audience || 'All'}</span>
-                      </div>
-                      <h5 className="font-bold text-slate-900 text-sm">{faq.question}</h5>
-                      <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-line">
-                        {faq.answer}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-            </div>
-
-            {/* Modal Footer */}
-            <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500 shrink-0">
-              <span>{brandName} Legal & Compliance Engine</span>
-              <button
-                onClick={handleClosePolicyModal}
-                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl transition-colors cursor-pointer"
-              >
-                Close
-              </button>
-            </div>
-
-          </div>
-        </div>
-      )}
 
       {/* Voter Slip Modal */}
       {selectedSlipVoter && (

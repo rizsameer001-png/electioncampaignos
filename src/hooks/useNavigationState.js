@@ -1,4 +1,10 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import {
+  isPublicWebsiteView,
+  resolvePublicRouteFromPath,
+  getPathForPublicView,
+  normalizePublicPath
+} from '../config/publicRoutes.js';
 import {
   LayoutDashboard,
   Gauge,
@@ -294,12 +300,9 @@ const KNOWN_PATH_VIEW_ALIASES = new Set([
 ]);
 
 function resolveViewFromPathname(pathname) {
-  const path = String(pathname || '').replace(/^\/+|\/+$/g, '').toLowerCase();
-  if (!path || path === 'home') return 'public-landing';
-  if (path === 'privacy-policy' || path === 'cookies-policy' || path === 'terms-and-conditions') {
-    return 'public-landing';
-  }
-  if (path === 'services') return 'public-services';
+  const publicRoute = resolvePublicRouteFromPath(pathname);
+  if (publicRoute) return publicRoute.view;
+  const path = normalizePublicPath(pathname);
   if (path === 'field-activity') return 'volunteer-activity';
   if (KNOWN_PATH_VIEW_ALIASES.has(path) || DASHBOARD_SECTIONS_CATALOG[path]) {
     return path;
@@ -307,74 +310,134 @@ function resolveViewFromPathname(pathname) {
   return null;
 }
 
+const CANONICAL_ALIAS_REPLACEMENTS = new Set([
+  '/home',
+  '/contacts',
+  '/terms-conditions',
+  '/terms-of-service',
+  '/terms',
+  '/privacy',
+  '/cookies',
+  '/faqs'
+]);
+
 /**
  * Custom hook to handle active menu item highlighting, smooth view switching,
  * navigation history, and section metadata.
  */
 export function useNavigationState(initialView = 'dashboard', userRole = 'super_admin') {
-  // Initialize view from pathname or sessionStorage or fallback to initialView
+  const normRole = (userRole || 'public').toLowerCase();
+  const pendingPathRef = useRef(null);
+
+  // Initialize view strictly from pathname for public routes; never leak protected sessionStorage views to public role
   const [activeView, setActiveViewInternal] = useState(() => {
     try {
       if (typeof window !== 'undefined') {
-        const path = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+        const path = normalizePublicPath(window.location.pathname);
         const resolved = resolveViewFromPathname(window.location.pathname);
         if (resolved && path !== '' && path !== 'home') {
           return resolved;
         }
         if (path === '' || path === 'home') {
+          if (normRole === 'public') {
+            sessionStorage.removeItem('campaign_os_active_view');
+            return 'public-landing';
+          }
           const stored = sessionStorage.getItem('campaign_os_active_view');
           if (stored && stored !== 'public-landing') return stored;
           return 'public-landing';
         }
       }
+      if (normRole === 'public') {
+        sessionStorage.removeItem('campaign_os_active_view');
+        return 'public-landing';
+      }
       const stored = sessionStorage.getItem('campaign_os_active_view');
       return stored || initialView;
     } catch (e) {
-      return initialView;
+      return normRole === 'public' ? 'public-landing' : initialView;
     }
   });
 
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [historyStack, setHistoryStack] = useState([activeView]);
 
+  // If auth role drops back to 'public', purge any stale protected view and reset to resolved public view
+  useEffect(() => {
+    if (normRole === 'public') {
+      try {
+        const stored = sessionStorage.getItem('campaign_os_active_view');
+        if (stored && !isPublicWebsiteView(stored)) {
+          sessionStorage.removeItem('campaign_os_active_view');
+        }
+      } catch (e) {}
+      setActiveViewInternal((prev) => {
+        if (isPublicWebsiteView(prev)) return prev;
+        if (typeof window !== 'undefined') {
+          const publicRoute = resolvePublicRouteFromPath(window.location.pathname);
+          if (publicRoute) return publicRoute.view;
+        }
+        return 'public-landing';
+      });
+    }
+  }, [normRole]);
+
   // Sync to sessionStorage and URL pathname
   useEffect(() => {
     try {
-      sessionStorage.setItem('campaign_os_active_view', activeView);
-      if (typeof window !== 'undefined') {
-        const currentPath = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
-        const isPolicySlug = ['privacy-policy', 'cookies-policy', 'terms-and-conditions'].includes(currentPath);
+      if (normRole !== 'public' || isPublicWebsiteView(activeView)) {
+        sessionStorage.setItem('campaign_os_active_view', activeView);
+      } else {
+        sessionStorage.removeItem('campaign_os_active_view');
+      }
 
-        // Preserve clean policy subpath if public-landing is active
-        if (activeView === 'public-landing' && isPolicySlug) {
-          return;
-        }
+      if (typeof window !== 'undefined') {
+        const rawPathname = window.location.pathname || '/';
+        const currentCleanPath = rawPathname.replace(/\/+$/, '').toLowerCase() || '/';
 
         let targetPath = '/';
-        if (activeView === 'public-services') targetPath = '/services';
-        else if (activeView === 'public-landing') targetPath = '/';
-        else if (activeView !== 'dashboard') targetPath = `/${activeView}`;
+        if (pendingPathRef.current) {
+          targetPath = pendingPathRef.current;
+          pendingPathRef.current = null;
+        } else if (isPublicWebsiteView(activeView)) {
+          if (activeView === 'public-about' && currentCleanPath !== '/' && currentCleanPath !== '') {
+            targetPath = rawPathname.replace(/\/+$/, '') || '/about';
+          } else {
+            targetPath = getPathForPublicView(activeView, rawPathname);
+          }
+        } else if (activeView !== 'dashboard') {
+          targetPath = `/${activeView}`;
+        }
 
-        if (window.location.pathname !== targetPath) {
-          window.history.pushState({ view: activeView }, '', targetPath);
+        const normalizedCurrent = rawPathname === '/' ? '/' : rawPathname.replace(/\/+$/, '');
+        if (normalizedCurrent !== targetPath) {
+          if (CANONICAL_ALIAS_REPLACEMENTS.has(currentCleanPath)) {
+            window.history.replaceState({ view: activeView }, '', targetPath);
+          } else {
+            window.history.pushState({ view: activeView }, '', targetPath);
+          }
         }
       }
     } catch (e) {
       // ignore
     }
-  }, [activeView]);
+  }, [activeView, normRole]);
 
   // Listen to popstate for browser back/forward
   useEffect(() => {
     const handlePopState = (event) => {
       if (typeof window !== 'undefined') {
-        if (event?.state?.view) {
-          setActiveViewInternal(event.state.view);
-          return;
-        }
         const resolved = resolveViewFromPathname(window.location.pathname);
         if (resolved) {
           setActiveViewInternal(resolved);
+          return;
+        }
+        if (event?.state?.view && (normRole !== 'public' || isPublicWebsiteView(event.state.view))) {
+          setActiveViewInternal(event.state.view);
+          return;
+        }
+        if (normRole === 'public') {
+          setActiveViewInternal('public-landing');
           return;
         }
         const stored = sessionStorage.getItem('campaign_os_active_view');
@@ -383,13 +446,24 @@ export function useNavigationState(initialView = 'dashboard', userRole = 'super_
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+  }, [normRole]);
 
-  // Navigate to a new section with smooth transition effect
-  const navigateTo = useCallback((newViewId) => {
-    if (!newViewId || newViewId === activeView) return;
+  // Navigate to a new section with smooth transition effect (and optional explicit URL path for dynamic slugs)
+  const navigateTo = useCallback((newViewId, explicitPath = null) => {
+    if (!newViewId) return;
+    const sameView = newViewId === activeView;
+    const currentPath = typeof window !== 'undefined' ? window.location.pathname : '/';
+    if (sameView && (!explicitPath || explicitPath === currentPath)) return;
 
     setIsTransitioning(true);
+
+    if (explicitPath && typeof window !== 'undefined') {
+      pendingPathRef.current = explicitPath;
+      if (sameView && currentPath !== explicitPath) {
+        window.history.pushState({ view: newViewId }, '', explicitPath);
+        pendingPathRef.current = null;
+      }
+    }
 
     // Smooth scroll to top when changing section
     if (typeof window !== 'undefined') {

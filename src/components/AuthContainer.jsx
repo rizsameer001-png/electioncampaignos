@@ -11,6 +11,7 @@ import {
   ROLE_PERMISSIONS,
   checkPermission
 } from '../config/permissions.js';
+import { isPublicWebsiteView } from '../config/publicRoutes.js';
 import {
   CheckCircle,
   AlertCircle
@@ -137,14 +138,12 @@ export const AuthContainer = ({ children, activeView, setActiveView }) => {
 
   // Check if a view is allowed based on static role views and dynamic access matrix
   const isViewPermitted = (viewId) => {
+    if (isPublicWebsiteView(viewId)) return true;
     const normRole = (role || 'public').toLowerCase();
     if (normRole === 'super_admin') return true;
     if (viewId === 'dashboard') return true;
     if (viewId === 'user-manual' || viewId === 'manual' || viewId === 'guide' || viewId === 'documentation') {
       return isUserManualAllowed;
-    }
-    if (['public-landing', 'privacy-policy', 'cookies-policy', 'terms-and-conditions', 'public-services'].includes(viewId)) {
-      return true;
     }
 
     const allowed = ROLE_PERMISSIONS[normRole] || ROLE_PERMISSIONS.public;
@@ -178,16 +177,19 @@ export const AuthContainer = ({ children, activeView, setActiveView }) => {
 
   // Handle automatic redirection when activeView is not permitted for the user's role
   useEffect(() => {
+    if (isPublicWebsiteView(activeView)) return;
     if (role === 'super_admin') return;
     if (!isViewPermitted(activeView)) {
       const targetView = DEFAULT_ROLE_VIEWS[role] || 'public-landing';
       setActiveView(targetView);
-      setRedirectNotice({
-        message: `Access denied to "${activeView}". Required permissions not met for role "${role}". Redirected to ${targetView.replace('_', ' ').toUpperCase()}.`,
-        type: 'error'
-      });
-      const timeout = setTimeout(() => setRedirectNotice(null), 4000);
-      return () => clearTimeout(timeout);
+      if (role !== 'public') {
+        setRedirectNotice({
+          message: `Access denied to "${activeView}". Required permissions not met for role "${role}". Redirected to ${targetView.replace('_', ' ').toUpperCase()}.`,
+          type: 'error'
+        });
+        const timeout = setTimeout(() => setRedirectNotice(null), 4000);
+        return () => clearTimeout(timeout);
+      }
     }
   }, [role, activeView, hasPermission]);
 
@@ -256,11 +258,11 @@ export const AuthContainer = ({ children, activeView, setActiveView }) => {
       )}
 
       {/* Main Container Layout */}
-      {activeView === 'public-landing' ? (
+      {isPublicWebsiteView(activeView) ? (
         <div className="flex-1 flex flex-col">
           {React.Children.map(children, child =>
             React.isValidElement(child) && typeof child.type !== 'string'
-              ? React.cloneElement(child, { openAuthModal })
+              ? React.cloneElement(child, { openAuthModal, activeView })
               : child
           )}
         </div>

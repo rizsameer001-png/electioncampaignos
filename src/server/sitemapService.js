@@ -50,47 +50,84 @@ export function formatDate(dateInput) {
  */
 const STATIC_PUBLIC_ROUTES = {
   '/': {
-    title: 'AI Election Campaign OS',
-    description: 'Comprehensive AI Election Campaign Operating System with Universal Electoral Data Hub (India → State → District → PC → AC → Ward → Booth → Voter hierarchy), 8-step ingestion staging pipeline, statutory party candidate lifecycle, field telemetry analytics, and campaign intelligence.',
+    title: 'Voterise – AI Election Campaign OS',
+    description: 'Comprehensive AI Election Campaign Operating System with Universal Electoral Data Hub, statutory party candidate lifecycle, field telemetry analytics, and booth intelligence.',
     changefreq: 'daily',
-    priority: '1.0'
+    priority: '1.0',
+    cmsKey: 'home'
   },
   '/about': {
-    title: 'About Us – AI Election Campaign OS',
+    title: 'About Us – Voterise | AI Election Campaign OS',
     description: 'Learn about Voterise, the AI Election Campaign OS empowering democratic candidates with real-time ground telemetry, predictive voter modeling, and grassroots mobilization.',
     changefreq: 'monthly',
-    priority: '0.8'
+    priority: '0.8',
+    cmsKey: 'about'
   },
   '/services': {
-    title: 'High-Performance Political & Election Campaign Services – AI Campaign OS',
-    description: 'Explore our professional campaign services including micro-targeting, AI speech synthesis, booth war rooms, and real-time voter analytics.',
+    title: 'Political & Election Campaign Services – Voterise | AI Campaign OS',
+    description: 'Explore our professional campaign services including booth-level micro-targeting, AI speech synthesis, booth war rooms, and real-time voter analytics.',
     changefreq: 'weekly',
-    priority: '0.9'
+    priority: '0.9',
+    cmsKey: 'services'
   },
   '/blogs': {
-    title: 'Electoral Intelligence & Strategy Blog – AI Election Campaign OS',
+    title: 'Electoral Intelligence & Strategy Blog – Voterise | AI Campaign OS',
     description: 'Expert analysis on booth management, micro-targeting, ECI rules, and modern election technology.',
     changefreq: 'daily',
-    priority: '0.9'
+    priority: '0.9',
+    cmsKey: 'blog'
+  },
+  '/contact': {
+    title: 'Contact War Room HQ – Voterise | AI Election Campaign OS',
+    description: 'Connect with Voterise political technology strategists for constituency election planning, booth analytics, and war room deployment.',
+    changefreq: 'monthly',
+    priority: '0.7',
+    cmsKey: 'contact'
   },
   '/privacy-policy': {
-    title: 'Privacy Policy – AI Election Campaign OS',
-    description: 'Official statutory data privacy and compliance policy for Voterise Election Campaign OS.',
+    title: 'Privacy Policy – Voterise | AI Election Campaign OS',
+    description: 'Official statutory data privacy and DPDP Act 2023 compliance policy for Voterise Election Campaign OS.',
     changefreq: 'monthly',
-    priority: '0.5'
+    priority: '0.5',
+    policySlug: 'privacy-policy'
   },
   '/cookies-policy': {
-    title: 'Cookies Policy – AI Election Campaign OS',
-    description: 'Official cookies policy and tracking disclosure for Voterise Election Campaign OS.',
+    title: 'Cookies Policy – Voterise | AI Election Campaign OS',
+    description: 'Official cookies policy and session governance disclosure for Voterise Election Campaign OS.',
     changefreq: 'monthly',
-    priority: '0.4'
+    priority: '0.4',
+    policySlug: 'cookies-policy'
   },
   '/terms-and-conditions': {
-    title: 'Terms & Conditions – AI Election Campaign OS',
+    title: 'Terms & Conditions – Voterise | AI Election Campaign OS',
     description: 'Official statutory terms and conditions for accessing and utilizing the Voterise platform.',
     changefreq: 'monthly',
+    priority: '0.5',
+    policySlug: 'terms-conditions'
+  },
+  '/policies': {
+    title: 'Policies & Statutory Compliance – Voterise | AI Election Campaign OS',
+    description: 'Comprehensive data governance protocols, DPDP Act 2023 adherence, and ECI Model Code of Conduct standards.',
+    changefreq: 'monthly',
     priority: '0.5'
+  },
+  '/faq': {
+    title: 'Frequently Asked Questions – Voterise | AI Election Campaign OS',
+    description: 'Clear answers regarding platform capabilities, onboarding procedures, booth intelligence, and voter data security.',
+    changefreq: 'monthly',
+    priority: '0.6'
   }
+};
+
+const ROUTE_CANONICAL_ALIASES = {
+  '/home': '/',
+  '/contacts': '/contact',
+  '/terms-conditions': '/terms-and-conditions',
+  '/terms-of-service': '/terms-and-conditions',
+  '/terms': '/terms-and-conditions',
+  '/privacy': '/privacy-policy',
+  '/cookies': '/cookies-policy',
+  '/faqs': '/faq'
 };
 
 /**
@@ -108,19 +145,61 @@ export function normalizePathname(pathname) {
 
 /**
  * Resolves full route SEO parameters against static declarations and PostgreSQL database.
- * Returns { isIndexable, canonicalUrl, title, description, imageUrl }.
+ * Returns { isIndexable, canonicalUrl, title, description, imageUrl, ogType }.
  */
 export async function resolveRouteSeo(rawPathname, pool) {
-  const normPath = normalizePathname(rawPathname);
+  const rawNormPath = normalizePathname(rawPathname);
+  const normPath = ROUTE_CANONICAL_ALIASES[rawNormPath] || rawNormPath;
 
-  // 1. Check verified static public routes
+  // 1. Check verified static public routes (enriched from PostgreSQL CMS when available)
   if (STATIC_PUBLIC_ROUTES[normPath]) {
     const meta = STATIC_PUBLIC_ROUTES[normPath];
+    let title = meta.title;
+    let description = meta.description;
+
+    if (pool) {
+      try {
+        if (meta.cmsKey) {
+          const pageRes = await pool.query(
+            'SELECT meta_title, meta_description FROM cms_public_pages_config WHERE key = $1 AND status = $2 LIMIT 1;',
+            [meta.cmsKey, 'active']
+          );
+          if (pageRes.rows && pageRes.rows.length > 0) {
+            const row = pageRes.rows[0];
+            if (row.meta_title && row.meta_title.trim()) {
+              title = row.meta_title.includes('Voterise') ? row.meta_title.trim() : `${row.meta_title.trim()} – Voterise`;
+            }
+            if (row.meta_description && row.meta_description.trim()) {
+              description = row.meta_description.trim();
+            }
+          }
+        } else if (meta.policySlug) {
+          const altSlug = normPath === '/terms-and-conditions' ? 'terms-of-service' : meta.policySlug;
+          const polRes = await pool.query(
+            'SELECT title, subtitle FROM cms_policy_pages WHERE (slug = $1 OR slug = $2 OR slug = $3) AND is_active = true ORDER BY CASE WHEN slug = $1 THEN 0 WHEN slug = $2 THEN 1 ELSE 2 END, updated_at DESC LIMIT 1;',
+            [meta.policySlug, normPath.slice(1), altSlug]
+          );
+          if (polRes.rows && polRes.rows.length > 0) {
+            const row = polRes.rows[0];
+            if (row.title && row.title.trim()) {
+              title = `${row.title.trim()} – Voterise | AI Election Campaign OS`;
+            }
+            if (row.subtitle && row.subtitle.trim()) {
+              description = row.subtitle.trim();
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('[SEO Resolver] CMS metadata lookup notice:', err.message);
+      }
+    }
+
     return {
       isIndexable: true,
       canonicalUrl: normPath === '/' ? `${CANONICAL_BASE_URL}/` : `${CANONICAL_BASE_URL}${normPath}`,
-      title: meta.title,
-      description: meta.description
+      title,
+      description,
+      ogType: 'website'
     };
   }
 
@@ -139,9 +218,10 @@ export async function resolveRouteSeo(rawPathname, pool) {
             return {
               isIndexable: true,
               canonicalUrl: `${CANONICAL_BASE_URL}/services/${srv.slug.trim()}`,
-              title: `${srv.title} – Election Campaign Service | AI Campaign OS`,
+              title: `${srv.title} – Election Campaign Service | Voterise`,
               description: srv.description || 'Specialized election campaign intelligence service.',
-              imageUrl: srv.image_url || ''
+              imageUrl: srv.image_url || '',
+              ogType: 'website'
             };
           }
         }
@@ -171,9 +251,10 @@ export async function resolveRouteSeo(rawPathname, pool) {
             return {
               isIndexable: true,
               canonicalUrl: `${CANONICAL_BASE_URL}/blogs/${blog.slug.trim()}`,
-              title: `${blog.seo_title || blog.title} – AI Election Campaign OS`,
+              title: `${blog.seo_title || blog.title} – Voterise`,
               description: blog.seo_description || blog.excerpt || 'Electoral analysis and strategic campaign insights.',
-              imageUrl: blog.image_url || ''
+              imageUrl: blog.image_url || '',
+              ogType: 'article'
             };
           }
         }
@@ -197,7 +278,7 @@ export async function resolveRouteSeo(rawPathname, pool) {
 
 /**
  * Dynamically injects route-aware canonical tags, OpenGraph URLs, titles, descriptions,
- * or noindex meta tags into the raw HTML response.
+ * Twitter cards, or noindex meta tags into the raw HTML response.
  *
  * @param {string} htmlTemplate - Raw or Vite-transformed index.html
  * @param {string} pathname - Request URL pathname
@@ -208,14 +289,21 @@ export async function injectSeoMetadata(htmlTemplate, pathname, pool) {
   const seo = await resolveRouteSeo(pathname, pool);
   let html = htmlTemplate;
 
-  // 1. Remove existing canonical link, og:url meta, and robots meta
+  // 1. Remove existing canonical link, og:url, og:type, og:image, and robots meta
   html = html.replace(/<link[^>]*rel=["']canonical["'][^>]*>\s*/gi, '');
   html = html.replace(/<meta[^>]*property=["']og:url["'][^>]*>\s*/gi, '');
+  html = html.replace(/<meta[^>]*property=["']og:type["'][^>]*>\s*/gi, '');
+  html = html.replace(/<meta[^>]*property=["']og:image["'][^>]*>\s*/gi, '');
   html = html.replace(/<meta[^>]*name=["']robots["'][^>]*>\s*/gi, '');
 
   if (seo.isIndexable && seo.canonicalUrl) {
     const escapedCanonical = escapeHtmlAttr(seo.canonicalUrl);
-    const injectedTags = `    <meta property="og:url" content="${escapedCanonical}" />\n    <link rel="canonical" href="${escapedCanonical}" />\n`;
+    const ogType = escapeHtmlAttr(seo.ogType || 'website');
+    let injectedTags = `    <meta property="og:type" content="${ogType}" />\n    <meta property="og:url" content="${escapedCanonical}" />\n    <link rel="canonical" href="${escapedCanonical}" />\n`;
+    if (seo.imageUrl) {
+      const escapedImage = escapeHtmlAttr(seo.imageUrl);
+      injectedTags += `    <meta property="og:image" content="${escapedImage}" />\n    <meta name="twitter:image" content="${escapedImage}" />\n`;
+    }
 
     if (html.includes('</head>')) {
       html = html.replace('</head>', `${injectedTags}  </head>`);
@@ -227,12 +315,14 @@ export async function injectSeoMetadata(htmlTemplate, pathname, pool) {
       const escapedTitle = escapeHtmlAttr(seo.title);
       html = html.replace(/<title>[^<]*<\/title>/i, `<title>${escapedTitle}</title>`);
       html = html.replace(/<meta[^>]*property=["']og:title["'][^>]*content=["'][^"']*["'][^>]*>/i, `<meta property="og:title" content="${escapedTitle}" />`);
+      html = html.replace(/<meta[^>]*name=["']twitter:title["'][^>]*content=["'][^"']*["'][^>]*>/i, `<meta name="twitter:title" content="${escapedTitle}" />`);
     }
 
     if (seo.description) {
       const escapedDesc = escapeHtmlAttr(seo.description);
       html = html.replace(/<meta[^>]*name=["']description["'][^>]*content=["'][^"']*["'][^>]*>/i, `<meta name="description" content="${escapedDesc}" />`);
       html = html.replace(/<meta[^>]*property=["']og:description["'][^>]*content=["'][^"']*["'][^>]*>/i, `<meta property="og:description" content="${escapedDesc}" />`);
+      html = html.replace(/<meta[^>]*name=["']twitter:description["'][^>]*content=["'][^"']*["'][^>]*>/i, `<meta name="twitter:description" content="${escapedDesc}" />`);
     }
   } else {
     // Non-indexable: private dashboard, administrative console, auth gate, or unknown route
@@ -278,6 +368,7 @@ export async function generateSitemapXml(pool) {
   addUrl(`${CANONICAL_BASE_URL}/about`, today, 'monthly', '0.8');
   addUrl(`${CANONICAL_BASE_URL}/services`, today, 'weekly', '0.9');
   addUrl(`${CANONICAL_BASE_URL}/blogs`, today, 'daily', '0.9');
+  addUrl(`${CANONICAL_BASE_URL}/contact`, today, 'monthly', '0.7');
 
   // 2. Public Statutory Legal, Compliance & Policy Pages
   addUrl(`${CANONICAL_BASE_URL}/privacy-policy`, '2026-08-01', 'monthly', '0.5');
@@ -355,9 +446,12 @@ Allow: /services
 Allow: /services/
 Allow: /blogs
 Allow: /blogs/
+Allow: /contact
 Allow: /privacy-policy
 Allow: /cookies-policy
 Allow: /terms-and-conditions
+Allow: /policies
+Allow: /faq
 
 # Disallow Private Dashboards & Operational Workspaces
 Disallow: /login

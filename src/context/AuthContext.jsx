@@ -179,8 +179,17 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const [currentUser, setCurrentUser] = useState(() => {
-    const savedUser = localStorage.getItem('campaign_os_current_user');
-    return savedUser ? JSON.parse(savedUser) : null; // Default to public visitor
+    try {
+      const savedToken = localStorage.getItem('campaign_os_token');
+      const savedUser = localStorage.getItem('campaign_os_current_user');
+      if (!savedToken) {
+        if (savedUser) localStorage.removeItem('campaign_os_current_user');
+        return null;
+      }
+      return savedUser ? JSON.parse(savedUser) : null;
+    } catch (_) {
+      return null;
+    }
   });
 
   const [token, setToken] = useState(() => {
@@ -210,7 +219,9 @@ export const AuthProvider = ({ children }) => {
             localStorage.setItem('campaign_os_current_user', JSON.stringify(res.user));
           } else {
             localStorage.removeItem('campaign_os_token');
+            localStorage.removeItem('auth_token');
             localStorage.removeItem('campaign_os_current_user');
+            sessionStorage.removeItem('campaign_os_active_view');
             setCurrentUser(null);
             setToken(null);
           }
@@ -218,7 +229,9 @@ export const AuthProvider = ({ children }) => {
         .catch((err) => {
           console.warn('Session restoration failed:', err.message);
           localStorage.removeItem('campaign_os_token');
+          localStorage.removeItem('auth_token');
           localStorage.removeItem('campaign_os_current_user');
+          sessionStorage.removeItem('campaign_os_active_view');
           setCurrentUser(null);
           setToken(null);
         });

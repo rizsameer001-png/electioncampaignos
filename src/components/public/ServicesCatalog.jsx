@@ -211,7 +211,7 @@ export function ServicesCatalog({ onInquirySubmitted, onSelectService }) {
       {filteredServices.length === 0 ? (
         <div className="bg-white p-16 rounded-3xl border border-slate-200 text-center space-y-3">
           <Layers className="w-10 h-10 text-slate-400 mx-auto" />
-          <h3 className="text-base font-bold text-slate-900">No Services Found</h3>
+          <h2 className="text-base font-bold text-slate-900">No Services Found</h2>
           <p className="text-xs text-slate-500">No services match your active category filter or search query.</p>
         </div>
       ) : (
@@ -257,9 +257,9 @@ export function ServicesCatalog({ onInquirySubmitted, onSelectService }) {
                     <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shadow-xs">
                       <IconComponent className="w-5 h-5" />
                     </div>
-                    <h3 className="text-base font-extrabold text-slate-900 tracking-tight group-hover:text-blue-600 transition-colors">
+                    <h2 className="text-base font-extrabold text-slate-900 tracking-tight group-hover:text-blue-600 transition-colors">
                       {service.title}
-                    </h3>
+                    </h2>
                     <p className="text-xs text-slate-600 font-medium leading-relaxed line-clamp-3">
                       {service.description}
                     </p>
@@ -279,18 +279,21 @@ export function ServicesCatalog({ onInquirySubmitted, onSelectService }) {
 
                   {/* Actions */}
                   <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
-                    <button
-                      onClick={() => {
+                    <a
+                      href={service.slug ? `/services/${service.slug}` : '/services'}
+                      onClick={(e) => {
                         if (onSelectService) {
+                          e.preventDefault();
                           onSelectService(service);
                         } else {
+                          e.preventDefault();
                           setActiveService(service);
                         }
                       }}
                       className="px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-bold text-xs transition-colors cursor-pointer flex-1 text-center"
                     >
                       View Details
-                    </button>
+                    </a>
                     <button
                       onClick={() => handleOpenInquiry(service)}
                       className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs transition-colors cursor-pointer shadow-sm flex items-center justify-center space-x-1.5 flex-1"

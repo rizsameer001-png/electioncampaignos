@@ -159,9 +159,9 @@ export function TestimonialsSection({ testimonials = [] }) {
                     </div>
 
                     <div className="min-w-0 flex-1">
-                      <h4 className="font-extrabold text-slate-900 text-sm truncate group-hover:text-emerald-700 transition-colors">
+                      <h3 className="font-extrabold text-slate-900 text-sm truncate group-hover:text-emerald-700 transition-colors">
                         {t.clientName}
-                      </h4>
+                      </h3>
                       <p className="text-[11px] text-slate-500 font-semibold truncate">
                         {t.designation}{t.organization ? ` • ${t.organization}` : ''}
                       </p>

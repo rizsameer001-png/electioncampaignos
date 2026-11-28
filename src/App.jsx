@@ -23,7 +23,7 @@ import { VolunteerDashboardRoot } from './components/volunteers/VolunteerDashboa
 import CampaignTaskManagementModule from './components/tasks/CampaignTaskManagementModule.jsx';
 import ConstituencyIntelModule from './components/constituency/ConstituencyIntelModule.jsx';
 import { PublicLandingPage } from './components/public/PublicLandingPage.jsx';
-import { PublicPolicyPage } from './components/public/PublicPolicyPage.jsx';
+import { PUBLIC_TAB_TO_VIEW, getPathForPublicTab } from './config/publicRoutes.js';
 import { DynamicLogo } from './components/common/DynamicLogo.jsx';
 import { BackToTop } from './components/common/BackToTop.jsx';
 import { AdminPanel } from './components/admin/AdminPanel.jsx';
@@ -52,7 +52,6 @@ import { CandidatePublicProfile } from './components/public/CandidatePublicProfi
 import PublicCitizenBoothFinder from './components/voters/PublicCitizenBoothFinder.jsx';
 import { PermissionGuard } from './components/auth/PermissionGuard.jsx';
 import {
-  INITIAL_SERVICES,
   INITIAL_LEADS,
   INITIAL_VOLUNTEERS,
   INITIAL_TASKS
@@ -567,108 +566,6 @@ const ConstituencyIntelView = () => {
 };
 
 /* -------------------------------------------------------------------------- */
-/* Sub-view: Public Services Catalog                                           */
-/* -------------------------------------------------------------------------- */
-const PublicServicesView = () => {
-  const [services] = useState(INITIAL_SERVICES);
-  const [selectedService, setSelectedService] = useState(null);
-  const [submitted, setSubmitted] = useState(false);
-
-  return (
-    <div className="space-y-6">
-      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
-        <h1 className="text-xl font-bold text-slate-900 flex items-center space-x-2">
-          <Briefcase className="w-5 h-5 text-blue-600" />
-          <span>Platform Services Catalog & Deployment Solutions</span>
-        </h1>
-        <p className="text-xs text-slate-500 mt-0.5">Professional election strategy, digital AI suites & ground volunteer infrastructure</p>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {services.map((srv) => (
-          <div key={srv.id} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between space-y-4">
-            <div>
-              <div className="flex justify-between items-start">
-                <span className="px-2.5 py-1 bg-blue-50 text-blue-700 text-[10px] font-bold rounded-lg uppercase">
-                  {srv.category}
-                </span>
-                <span className="font-extrabold text-slate-900 text-xs">{srv.priceInfo}</span>
-              </div>
-              <h3 className="text-base font-bold text-slate-900 mt-2">{srv.title}</h3>
-              <p className="text-xs text-slate-600 mt-1">{srv.description}</p>
-
-              <div className="mt-4 space-y-1 text-xs">
-                <strong className="text-slate-700 block mb-1">Included Modules:</strong>
-                {srv.features.map((feat, idx) => (
-                  <div key={idx} className="flex items-center space-x-2 text-slate-600">
-                    <CheckCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    <span>{feat}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <button
-              onClick={() => { setSelectedService(srv); setSubmitted(false); }}
-              className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-xs transition-all"
-            >
-              Inquire / Request Deployment
-            </button>
-          </div>
-        ))}
-      </div>
-
-      {selectedService && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 border border-slate-200 relative">
-            <h3 className="text-base font-bold text-slate-900">Inquire about {selectedService.title}</h3>
-
-            {submitted ? (
-              <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 space-y-2">
-                <p className="font-bold">Inquiry Submitted Successfully!</p>
-                <p>An Admin strategist will call your team back within 2 hours.</p>
-                <button
-                  onClick={() => setSelectedService(null)}
-                  className="mt-2 px-4 py-1.5 bg-emerald-700 text-white rounded-lg font-bold"
-                >
-                  Close
-                </button>
-              </div>
-            ) : (
-              <form
-                onSubmit={(e) => { e.preventDefault(); setSubmitted(true); }}
-                className="space-y-3 text-xs"
-              >
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Your Name</label>
-                  <input type="text" required placeholder="Candidate / Manager Name" className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg" />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Phone Number</label>
-                  <input type="tel" required placeholder="+91 98765 43210" className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg" />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Constituency & State</label>
-                  <input type="text" required placeholder="Varanasi, Uttar Pradesh" className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg" />
-                </div>
-                <div className="flex justify-end space-x-2 pt-2">
-                  <button type="button" onClick={() => setSelectedService(null)} className="px-3 py-2 bg-slate-100 text-slate-600 rounded-lg font-bold">
-                    Cancel
-                  </button>
-                  <button type="submit" className="px-4 py-2 bg-blue-600 text-white rounded-lg font-bold">
-                    Submit Inquiry
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-};
-
-/* -------------------------------------------------------------------------- */
 /* Sub-view: Volunteers & Booth Tasks                                          */
 /* -------------------------------------------------------------------------- */
 const VolunteersView = () => {
@@ -1112,18 +1009,31 @@ function MainApp() {
   const renderCurrentView = () => {
     switch (activeView) {
       case 'public-landing':
+      case 'public-about':
+      case 'public-services':
+      case 'public-service-detail':
+      case 'public-blogs':
+      case 'public-blog-detail':
+      case 'public-contact':
+      case 'public-policies':
+      case 'public-faq':
+      case 'privacy-policy':
+      case 'cookies-policy':
+      case 'terms-and-conditions':
+      case 'public-readiness':
+      case 'public-planner':
+      case 'public-case-studies':
+      case 'public-citizen':
+      case 'public-election-calendar':
+      case 'public-pricing':
         return (
           <PublicLandingPage
+            activeView={activeView}
+            onNavigateView={setActiveView}
             onStartCampaign={handleStartCampaign}
             onRequestDemo={() => setActiveView('dashboard')}
           />
         );
-      case 'privacy-policy':
-        return <PublicPolicyPage slug="privacy-policy" onNavigateHome={() => setActiveView('public-landing')} />;
-      case 'cookies-policy':
-        return <PublicPolicyPage slug="cookies-policy" onNavigateHome={() => setActiveView('public-landing')} />;
-      case 'terms-and-conditions':
-        return <PublicPolicyPage slug="terms-and-conditions" onNavigateHome={() => setActiveView('public-landing')} />;
       case 'dashboard':
         if (role === 'volunteer') {
           return <VolunteerDashboardRoot initialTab="overview" onTabRouteChange={(viewId) => setActiveView(viewId)} />;
@@ -1317,8 +1227,6 @@ function MainApp() {
       case 'citizen-booth-locator':
       case 'booth-locator':
         return <PublicCitizenBoothFinder />;
-      case 'public-services':
-        return <PublicServicesView />;
       case 'volunteers':
         return <VolunteerDirectory />;
       case 'volunteer-roster':
@@ -1339,7 +1247,15 @@ function MainApp() {
       case 'cms-blogs':
       case 'cms-policies':
       case 'cms-faqs':
-        return <PublicPagesCMS onOpenPublicTab={(tabKey) => { setActiveView('public-landing'); }} />;
+        return (
+          <PublicPagesCMS
+            onOpenPublicTab={(tabKey) => {
+              const targetView = PUBLIC_TAB_TO_VIEW[tabKey] || 'public-landing';
+              const targetPath = getPathForPublicTab(tabKey);
+              setActiveView(targetView, targetPath);
+            }}
+          />
+        );
       case 'citizen-grievances':
       case 'citizen_grievances':
       case 'grievance-management':

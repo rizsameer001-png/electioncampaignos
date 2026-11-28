@@ -270,16 +270,16 @@ export const Navbar = ({
               <div className="flex items-center space-x-2 pl-2 border-l border-slate-200">
                 <div className="w-8 h-8 rounded-full bg-slate-200 overflow-hidden border border-slate-300">
                   {currentUser.profilePhotoUrl ? (
-                    <img src={currentUser.profilePhotoUrl} alt={currentUser.name} className="w-full h-full object-cover" />
+                    <img src={currentUser.profilePhotoUrl} alt={currentUser.name || 'User'} className="w-full h-full object-cover" />
                   ) : (
                     <div className="w-full h-full bg-blue-100 text-blue-800 font-bold flex items-center justify-center text-xs">
-                      {currentUser.name.charAt(0)}
+                      {(currentUser.name || currentUser.email || 'U').charAt(0).toUpperCase()}
                     </div>
                   )}
                 </div>
                 <div className="hidden lg:block text-left">
                   <p className="text-xs font-semibold text-slate-900 truncate max-w-[120px]">
-                    {currentUser.name}
+                    {currentUser.name || currentUser.email || 'User'}
                   </p>
                   <p
                     className="text-[10px] text-slate-500 truncate max-w-[120px]"

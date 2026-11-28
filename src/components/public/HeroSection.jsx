@@ -350,9 +350,9 @@ export function HeroSection({
               <div className="text-xs font-black uppercase tracking-wider text-orange-600">
                 Pillar 01
               </div>
-              <h3 className="text-base sm:text-lg font-black text-slate-900 group-hover:text-orange-600 transition-colors">
+              <h2 className="text-base sm:text-lg font-black text-slate-900 group-hover:text-orange-600 transition-colors">
                 Booth War Room
-              </h3>
+              </h2>
               <p className="text-xs text-slate-600 leading-relaxed font-medium">
                 Micro-booth captain mapping, voter slip distributions, and live polling day turnout tracking.
               </p>
@@ -375,9 +375,9 @@ export function HeroSection({
               <div className="text-xs font-black uppercase tracking-wider text-blue-600">
                 Pillar 02
               </div>
-              <h3 className="text-base sm:text-lg font-black text-slate-900 group-hover:text-blue-600 transition-colors">
-                AI Speech & Content
-              </h3>
+              <h2 className="text-base sm:text-lg font-black text-slate-900 group-hover:text-blue-600 transition-colors">
+                AI Speech &amp; Content
+              </h2>
               <p className="text-xs text-slate-600 leading-relaxed font-medium">
                 High-voltage rally speeches, counter narratives, and WhatsApp broadcasts in 12 regional languages.
               </p>
@@ -400,9 +400,9 @@ export function HeroSection({
               <div className="text-xs font-black uppercase tracking-wider text-emerald-600">
                 Pillar 03
               </div>
-              <h3 className="text-base sm:text-lg font-black text-slate-900 group-hover:text-emerald-600 transition-colors">
-                Voter Pulse & GIS
-              </h3>
+              <h2 className="text-base sm:text-lg font-black text-slate-900 group-hover:text-emerald-600 transition-colors">
+                Voter Pulse &amp; GIS
+              </h2>
               <p className="text-xs text-slate-600 leading-relaxed font-medium">
                 GPS door-to-door volunteer tracking, sentiment analytics, and caste-demographic issue mapping.
               </p>
@@ -425,9 +425,9 @@ export function HeroSection({
               <div className="text-xs font-black uppercase tracking-wider text-purple-600">
                 Pillar 04
               </div>
-              <h3 className="text-base sm:text-lg font-black text-slate-900 group-hover:text-purple-600 transition-colors">
+              <h2 className="text-base sm:text-lg font-black text-slate-900 group-hover:text-purple-600 transition-colors">
                 ECI Code Compliance
-              </h3>
+              </h2>
               <p className="text-xs text-slate-600 leading-relaxed font-medium">
                 Statutory expenditure tracking, digital permission logging, and AI legal compliance assistant.
               </p>
