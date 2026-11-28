@@ -143,7 +143,7 @@ export const PublicPolicyPage = ({
   };
 
   const innerContent = (
-    <div className="py-10 sm:py-14 max-w-5xl w-full mx-auto px-4 sm:px-6 lg:px-8 space-y-6 animate-in fade-in duration-300">
+    <div className="py-10 sm:py-14 public-page-container space-y-6 animate-in fade-in duration-300">
       {/* Breadcrumb & Quick Policy Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-2 text-xs font-bold">

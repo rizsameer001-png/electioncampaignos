@@ -346,7 +346,7 @@ export function PublicElectionCalendar({ onNavigateHome }) {
   }
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 font-sans">
+    <div className="w-full public-page-container py-8 space-y-8 font-sans">
       
       {/* 1. HEADER & ELECTION SELECTOR BAR */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">

@@ -1,0 +1,712 @@
+# MASTER FORENSIC AUDIT & IMPLEMENTATION PROMPT
+## Voterise — AI Election Campaign OS
+### Complete Roles, Designations, Master Data, Seed Scripts, APIs, 117 Tables, Users & Backup/Restore
+
+**Project:** Voterise — AI Election Campaign OS  
+**Repository:** `rizsameer001-png/electioncampaignos`  
+**Stack:** React + Vite + Node.js/Express + Neon PostgreSQL  
+**Deployment:** Local development and Render production  
+**Primary objective:** Audit the complete application and establish a reliable, repeatable, verified backup and restore process covering all 117 database tables, master data, users, roles, designations, permissions, relationships, and operational data.
+
+---
+
+## 1. CRITICAL OPERATING RULES
+
+Before changing any code, perform a read-only forensic audit.
+
+1. Do not modify files during the initial audit.
+2. Do not execute destructive SQL, database resets, table truncations, or unverified seed scripts.
+3. Do not overwrite production data with development data.
+4. Do not create fake users, dummy records, synthetic voters, fabricated electoral geography, or mock operational transactions.
+5. Do not assume the database contains exactly 117 tables. Discover and count the actual tables and schemas in the connected database.
+6. Do not assume every table is application-owned. Identify application tables, PostgreSQL system objects, extension objects, and migration metadata separately.
+7. Do not assume all users, roles, designations, or permissions are defined in a single table or file.
+8. Do not expose passwords, password hashes, OTP secrets, JWT secrets, API keys, session secrets, or database credentials in reports, logs, or backup manifests.
+9. Do not silently skip tables, failed queries, missing relationships, or unsupported database objects.
+10. Do not report a build, backup, restore, or test as successful without actual verification evidence.
+11. PostgreSQL/Neon remains the authoritative source of truth for database-backed information.
+12. Preserve the existing UI, business rules, API contracts, and authorization boundaries unless a specific defect is demonstrated and an approved change is necessary.
+13. Follow the existing project architecture and migration conventions.
+14. Do not introduce new database dependencies, authentication systems, or unrelated redesigns.
+15. After the read-only audit, present findings and a proposed change plan. Make code changes only after explicit authorization.
+
+---
+
+## 2. AUDIT ALL USER ROLES, DESIGNATIONS AND PERMISSIONS
+
+Discover every role, designation, permission, user type, reporting relationship, and access-control mechanism in the complete codebase and connected database.
+
+### 2.1 Discover role definitions
+
+Inspect:
+
+- PostgreSQL role and permission tables.
+- User and account tables.
+- Role-designation mapping tables.
+- Permission and feature-access tables.
+- API middleware and authorization guards.
+- Frontend route guards and navigation configuration.
+- Authentication and authorization services.
+- User invitation, onboarding, provisioning, and recovery scripts.
+- Seed scripts and database migrations.
+- Audit logs and user-assignment relationships.
+- Role-specific dashboards and service-layer restrictions.
+
+Search for hard-coded role arrays, duplicated role definitions, legacy role names, inconsistent casing, and unused permissions.
+
+Identify the canonical source of truth for each role and designation.
+
+### 2.2 Validate the established application roles
+
+Check these existing role definitions against actual database records and code:
+
+| Role | Expected responsibility |
+|---|---|
+| `super_admin` | System-wide administration, system configuration, candidate management, and authorized audit-log access |
+| `admin` | Campaign administration within explicitly authorized scope |
+| `candidate` | Candidate-owned campaign, team, constituency, and financial operations |
+| `campaign_manager` | Assigned campaign operations, tasks, volunteers, and field coordination |
+| `volunteer` | Assigned volunteer tasks and authorized field activities |
+
+These are expected roles, not permission to create missing accounts or alter existing authorization rules.
+
+Discover all additional roles and designations before proposing any consolidation.
+
+### 2.3 Audit designations independently
+
+A designation must not automatically be treated as a role.
+
+Discover actual designations, including any configured equivalents of:
+
+- Candidate.
+- Campaign Manager.
+- Booth-level or polling-station-level coordinator.
+- Ward, zone, or constituency coordinator.
+- Volunteer.
+- Other organizational positions present in the database.
+
+Do not invent designation records if they are not present.
+
+Determine whether designations are stored in dedicated tables, enums, configuration files, JSON fields, or relationship tables.
+
+### 2.4 Verify authorization boundaries
+
+Check these expected security rules:
+
+- Only authorized Super Admin workflows can grant system-level administrative access.
+- An ordinary administrator cannot escalate to `super_admin`.
+- Candidates can manage only their authorized campaign resources.
+- Campaign Managers cannot access candidate financial data unless an explicit existing permission permits it.
+- Volunteers cannot access administrative functions without authorization.
+- Every user must have a valid role and appropriate assignment scope.
+- Role matching must follow one consistent, documented case-normalization policy.
+- Missing, deleted, disabled, or invalid assignments must fail securely.
+- API authorization must be enforced server-side, not only by hiding frontend navigation.
+
+For each role, produce a matrix of:
+
+`Role → Designation → Permissions → Dashboard → API access → Data scope → Reporting relationship`
+
+Identify actual records that do not match the expected policy.
+
+Do not change role assignments automatically.
+
+---
+
+## 3. AUDIT ALL 117 DATABASE TABLES
+
+Discover the complete PostgreSQL catalog through read-only metadata queries.
+
+Inspect the actual connected database rather than relying on an old schema dump, hard-coded list, or migration filename.
+
+### 3.1 Create a complete table inventory
+
+For every discovered table, report:
+
+- Schema name.
+- Table name.
+- Table type.
+- Approximate row count.
+- Exact row count where practical.
+- Primary key.
+- Foreign keys.
+- Unique constraints.
+- Check constraints.
+- Indexes.
+- Identity and sequence dependencies.
+- Nullability and default values.
+- Triggers.
+- Referenced and referencing tables.
+- Whether it contains user, security, voter, financial, or other sensitive data.
+- Whether it is application-owned, migration metadata, or system-managed.
+- Whether it is included in the current backup process.
+- Whether it is included in the current seed process.
+- Whether it has a restore dependency.
+
+Use `pg_catalog`, `information_schema`, and other appropriate read-only PostgreSQL metadata sources.
+
+Do not perform an expensive full-table count against every large production table without assessing the impact. Clearly distinguish estimates from exact counts.
+
+### 3.2 Build the dependency graph
+
+Discover foreign-key relationships across all application schemas.
+
+Identify:
+
+- Parent and child tables.
+- Cyclic foreign-key dependencies.
+- Tables without primary keys.
+- Orphaned records.
+- Missing referenced master-data records.
+- Duplicate records violating business expectations.
+- Sequence values behind existing identifiers.
+- Tables containing application data but omitted from existing backup scripts.
+- Tables omitted from seed or migration synchronization logic.
+
+Do not classify a table as defective merely because it lacks a foreign key; document the actual design and business requirements.
+
+### 3.3 Audit master-data tables
+
+Discover all master-data tables, including any existing tables for:
+
+- States and Union Territories.
+- Districts.
+- Parliamentary Constituencies.
+- Assembly Constituencies.
+- Wards.
+- Booths and polling stations.
+- Election types and election records.
+- Election phases and milestones.
+- Political parties and symbols.
+- Roles and designations.
+- Permissions and feature definitions.
+- Campaign configuration.
+- Other lookup and reference data.
+
+Use the real table names found in the project.
+
+Check consistency between parent and child records.
+
+For example:
+
+`State → District → PC/AC → Ward → Booth → Voter Roll`
+
+Do not assume that every geography level is mandatory for every record type.
+
+Do not hard-code fallback constituencies, districts, states, or election records.
+
+Report conflicting records, missing references, and duplicate canonical codes.
+
+---
+
+## 4. AUDIT EVERY API AND DATABASE ACCESS PATH
+
+Discover API routes from the actual Express application, route-registration files, middleware, and service modules.
+
+Do not rely exclusively on a static list of endpoint strings.
+
+### 4.1 Build a complete API inventory
+
+For every endpoint, document:
+
+- HTTP method.
+- Route path.
+- Router/module.
+- Authentication requirement.
+- Authorized roles and permissions.
+- Candidate and campaign isolation rules.
+- Geography-scope enforcement.
+- Input validation.
+- Database tables read.
+- Database tables written.
+- Transaction behavior.
+- Error-handling behavior.
+- Audit logging.
+- Existing automated tests.
+- Whether it participates in backup or restore workflows.
+
+Include read, create, update, delete, import, export, authentication, provisioning, migration, synchronization, and administrative endpoints.
+
+### 4.2 Check API-to-table coverage
+
+Create a relationship matrix:
+
+`API endpoint → Service → SQL/query → Tables accessed → Authorization policy → Tests`
+
+Identify:
+
+- Routes that bypass standard authorization middleware.
+- Direct SQL access outside expected services.
+- Missing tenant or candidate isolation.
+- Incorrect integer/string ID comparisons.
+- Inconsistent role checks.
+- Missing transaction boundaries.
+- Unsafe bulk imports.
+- Endpoints that modify master data without validation.
+- Seed or synchronization operations exposed without sufficient authorization.
+- Backup endpoints that disclose secrets or unauthorized personal information.
+
+Verify the actual code paths before reporting any defect.
+
+Do not run destructive endpoints during the audit.
+
+### 4.3 Validate production compatibility
+
+Inspect the Render deployment configuration and application startup code.
+
+Check:
+
+- Dynamic `PORT` handling.
+- Database connection configuration.
+- SSL configuration where applicable.
+- Production migration strategy.
+- Database connection pooling.
+- API health checks.
+- Background jobs.
+- Backup storage configuration.
+- Error handling and logging.
+- Environment-variable validation.
+
+Never print environment-variable values or secrets.
+
+---
+
+## 5. AUDIT ALL MASTER-DATA SYNC AND SEED SCRIPTS
+
+Find every migration, synchronization, provisioning, seeding, reconciliation, import, and recovery script in the repository.
+
+Include scripts in the root directory, `scripts/`, server modules, package scripts, and deployment configuration.
+
+Specifically inspect existing scripts with names similar to:
+
+- `master-database-sync-and-seed.js`
+- `sync-constituency-schema.js`
+- `migrate-and-seed-electoral-hub.js`
+
+These names are examples from the project history. Discover the actual files and do not assume all of them exist.
+
+### 5.1 Build a script inventory
+
+For each script, report:
+
+- Purpose.
+- Entry point.
+- Tables read.
+- Tables written.
+- Schema changes.
+- Data changes.
+- Whether it is idempotent.
+- Whether it supports dry-run mode.
+- Whether it uses transactions.
+- Whether it can overwrite production records.
+- Whether it creates users or permissions.
+- Whether it handles sequences.
+- Whether it validates foreign keys.
+- Whether it reports partial failures.
+- Whether it is safe to rerun.
+- Whether it has automated tests.
+- Whether another script performs the same operation.
+
+Identify duplicate, conflicting, obsolete, and incomplete synchronization paths.
+
+### 5.2 Establish a controlled execution model
+
+After approval, propose a unified workflow with separate operations:
+
+1. Read-only audit.
+2. Schema migration.
+3. Master-data synchronization.
+4. Approved system-account provisioning.
+5. Application data import.
+6. Backup creation.
+7. Restore validation.
+
+Do not combine these into a script that blindly resets and repopulates the database.
+
+Schema migrations must remain separate from ordinary seed execution.
+
+### 5.3 Seed-script requirements
+
+All approved seed and synchronization scripts must:
+
+- Use canonical database constraints.
+- Be idempotent.
+- Use explicit transactions where appropriate.
+- Support dry-run or preview mode where practical.
+- Validate foreign-key dependencies.
+- Avoid destructive replacement of existing operational data.
+- Preserve existing user IDs and relationships.
+- Avoid recreating or resetting existing credentials.
+- Report inserted, updated, unchanged, skipped, and failed records.
+- Return a nonzero exit code on genuine failure.
+- Avoid printing secrets or personal voter data.
+- Distinguish authoritative master data from environment-specific configuration.
+
+Never seed fake users, dummy voters, fabricated election results, or synthetic campaign transactions.
+
+---
+
+## 6. CREATE A COMPLETE BACKUP SYSTEM FOR ALL APPLICATION TABLES
+
+The primary objective is to back up the latest real database state so that it can be restored after a deployment failure, accidental data loss, or database migration.
+
+### 6.1 Discover the current backup process
+
+Locate all existing backup and export functionality.
+
+Determine whether the application currently backs up:
+
+- Database schema.
+- All application tables.
+- All table data.
+- Users and their relationships.
+- Roles, designations, and permissions.
+- Master geography.
+- Electoral records and phases.
+- Voters and import history.
+- Candidate and campaign records.
+- Tasks and assignments.
+- Volunteer and field-operation records.
+- Financial records and donation transactions.
+- Audit logs.
+- CMS and user-manual data.
+- Database sequences and identity state.
+- Required functions, triggers, views, and indexes.
+
+This is a discovery checklist, not an assumption that each category exists.
+
+### 6.2 Prefer PostgreSQL-native backup
+
+Evaluate whether a PostgreSQL-native backup using `pg_dump` in custom format is appropriate for the deployment environment.
+
+Where supported, the preferred logical backup should preserve the schema and data needed for recovery.
+
+Also evaluate:
+
+- `pg_restore` compatibility.
+- PostgreSQL version compatibility.
+- Extensions and extension dependencies.
+- Functions, views, triggers, and indexes.
+- Sequences and identity columns.
+- Ownership and privileges.
+- Large objects, if used.
+- Schema selection and exclusions.
+- Migration metadata.
+- Neon-specific operational constraints.
+
+Do not use a simplistic row-by-row JSON export as the sole complete backup mechanism.
+
+If native tools cannot run inside the application environment, document a safe external backup workflow rather than pretending the API can produce a complete database backup.
+
+### 6.3 Protect sensitive information
+
+Backups may contain highly sensitive personal and security information.
+
+Implement or recommend:
+
+- Encryption at rest and in transit.
+- Restricted backup access.
+- Separate storage from the production database.
+- Short-lived credentials and least privilege.
+- Backup retention policies.
+- Integrity verification.
+- Access auditing.
+- Safe handling of voter information.
+- Exclusion of secrets that belong in deployment configuration rather than database backups.
+- Secure storage of account and authentication records.
+
+Do not put database URLs, JWT secrets, OTP secrets, or SMTP credentials into a backup manifest.
+
+Do not log voter records, password hashes, OTPs, or financial account details.
+
+### 6.4 Backup manifest
+
+Every successful backup should produce a manifest containing:
+
+- Backup identifier.
+- Creation timestamp in UTC.
+- Source environment identifier.
+- Database/schema identification without credentials.
+- PostgreSQL version.
+- Application version or Git commit, when available.
+- Backup format.
+- Included schemas and table inventory.
+- Table counts or recorded count-verification strategy.
+- Exclusions and reasons.
+- Backup file size.
+- SHA-256 checksum.
+- Backup status.
+- Verification status.
+- Restore-test status.
+- Warnings and errors.
+
+Do not claim a backup is complete if any required table or schema was silently skipped.
+
+The manifest must not contain sensitive row data.
+
+---
+
+## 7. RESTORE THE LATEST BACKUP SAFELY
+
+Create a restore procedure that can recover the database without accidentally destroying the current production database.
+
+### 7.1 Restore safeguards
+
+Before any restore:
+
+1. Verify the backup file and checksum.
+2. Validate the manifest.
+3. Confirm the target database.
+4. Compare source and target environments.
+5. Check PostgreSQL compatibility.
+6. Identify schema and extension requirements.
+7. Check available storage and permissions.
+8. Confirm that a fresh backup of the target exists.
+9. Require explicit operator confirmation before destructive replacement.
+10. Produce a restore plan before execution.
+
+Never automatically restore a production backup into a database merely because its connection string is available.
+
+Never restore production personal data into a development environment without explicit authorization and appropriate data-protection controls.
+
+### 7.2 Restore validation
+
+After a restore, verify:
+
+- Expected schemas and tables exist.
+- All required tables were restored.
+- Primary keys and unique constraints exist.
+- Foreign-key constraints are valid.
+- Sequences and identity values are correct.
+- Views, functions, triggers, and indexes are present.
+- User counts and role distributions match the backup manifest where appropriate.
+- Designation and permission relationships are intact.
+- Master-data relationships are consistent.
+- Record counts match the backup's documented verification method.
+- Critical API smoke tests pass.
+- Authorization boundaries remain intact.
+- Application startup and migration checks succeed.
+
+Do not assume that matching row counts alone proves a successful restore.
+
+Perform a trial restore into a separate, isolated database before approving production recovery.
+
+---
+
+## 8. USERS, ACCOUNTS AND AUTHENTICATION RECOVERY
+
+The backup must preserve the real user records and their database relationships without disclosing credentials.
+
+Inspect all relevant user-related tables and dependencies, including:
+
+- User accounts.
+- Role assignments.
+- Designations.
+- Reporting relationships.
+- Campaign assignments.
+- Geographic scopes.
+- Account status.
+- Invitations.
+- OTP configuration.
+- Authentication lockout records, if persisted.
+- Sessions or refresh-token records, if persisted.
+- User audit history.
+- Related identity sequences.
+
+Determine which authentication state is database-backed and which state is held in application memory or external services.
+
+Document how transient state behaves after a restart.
+
+Never assume that restoring a database restores external SMTP, SMS gateway, JWT signing keys, OAuth configuration, or third-party service state.
+
+Never export plaintext passwords or active OTPs.
+
+Preserve valid password hashes only through the authorized database backup mechanism.
+
+Do not create replacement Super Admin accounts automatically during restore.
+
+Do not grant a role based solely on an email address or a user-provided identifier.
+
+Document a secure, authorized account-recovery procedure separately.
+
+---
+
+## 9. UPDATE THE BACKUP AND SYNCHRONIZATION SCRIPTS
+
+After the read-only audit and explicit authorization, update the existing scripts with minimal, targeted changes.
+
+Avoid creating competing scripts if the existing architecture can be corrected safely.
+
+Expected deliverables:
+
+### A. Complete inventory
+
+A machine-readable inventory of all discovered application tables, schemas, relationships, and relevant indexes or constraints.
+
+### B. Role and designation audit
+
+A complete report of roles, designations, permissions, users, assignments, and authorization discrepancies.
+
+### C. API coverage report
+
+A route-to-service-to-table matrix, with authorization and test coverage.
+
+### D. Master-data synchronization report
+
+A list of synchronization scripts, seed scripts, migration scripts, overlaps, omissions, and proposed corrections.
+
+### E. Backup command or script
+
+A repeatable backup operation that uses supported PostgreSQL tooling and creates a verifiable backup plus manifest.
+
+### F. Restore command or script
+
+A controlled restore operation with preflight checks, explicit target identification, and post-restore verification.
+
+### G. Dry-run support
+
+Where applicable, show the proposed changes without applying them.
+
+### H. Verification report
+
+Evidence showing which checks ran, which passed, which failed, and which remain unverified.
+
+Use the project's existing conventions and dependencies. Do not hard-code credentials, hostnames, account IDs, or environment-specific paths.
+
+---
+
+## 10. AUTOMATED TEST REQUIREMENTS
+
+Add or update tests for the actual implementation.
+
+Include:
+
+1. Every discovered application table is accounted for by the backup inventory.
+2. Exclusions are explicit and documented.
+3. Backup failure is reported accurately.
+4. A checksum mismatch prevents restore.
+5. Invalid backup manifests are rejected.
+6. Incorrect target identification prevents restore.
+7. Production restore requires the intended safety confirmation.
+8. Seed scripts are safe to rerun.
+9. Existing user records are not duplicated by synchronization.
+10. Role and designation relationships survive backup and restore.
+11. Master-data foreign-key relationships survive restore.
+12. Sequence values remain usable after restoration.
+13. Unauthorized users cannot invoke backup or restore operations.
+14. Sensitive values are not written to application logs.
+15. Partial failures cannot be reported as complete success.
+16. A disposable test database can be backed up and restored successfully.
+17. Critical API smoke tests pass against the restored database.
+
+Use real schema and realistic test fixtures, but never create fake operational records in the production database.
+
+Do not claim a restore test passed unless the test actually restored the backup into an isolated target and verified the resulting database.
+
+---
+
+## 11. REQUIRED FINAL REPORT
+
+Provide the final report in this structure.
+
+### Section A — Executive summary
+
+- Actual database table count.
+- Schemas discovered.
+- API route count.
+- User count.
+- Role count.
+- Designation count.
+- Master-data table count.
+- Existing backup capability.
+- Existing restore capability.
+- Overall status.
+
+### Section B — Database inventory
+
+Report every discovered application table and its backup/restore status.
+
+Include all 117 expected tables if the live database confirms that count. If the count differs, explain the difference instead of forcing the result to 117.
+
+### Section C — Roles and designations
+
+Provide the complete discovered role and designation matrix and identify inconsistencies.
+
+### Section D — API audit
+
+Provide endpoint counts, access-control findings, database dependencies, and uncovered tests.
+
+### Section E — Synchronization and seed audit
+
+List all scripts, their side effects, their idempotency, and required corrections.
+
+### Section F — Backup implementation
+
+Document the backup method, command, file format, manifest, checksum, exclusions, and storage requirements.
+
+### Section G — Restore implementation
+
+Document preflight checks, restore procedure, validation, and production safeguards.
+
+### Section H — Files changed
+
+For every modified file, state:
+
+- Why it needed modification.
+- What changed.
+- What did not change.
+- Tests performed.
+
+### Section I — Test evidence
+
+Provide actual command results for:
+
+- Build.
+- Static analysis, if available.
+- Unit tests.
+- API tests.
+- Backup test.
+- Restore test.
+- Schema comparison.
+- Referential-integrity checks.
+
+Mark tests as NOT RUN if they were not executed.
+
+### Section J — Remaining risks
+
+Identify unresolved issues, manual steps, deployment prerequisites, and unverified production behavior.
+
+---
+
+## 12. ACCEPTANCE CRITERIA
+
+The task is complete only when:
+
+- All discovered application tables are inventoried.
+- The actual database table count is documented.
+- All existing roles, designations, permissions, and user relationships are audited.
+- API routes are mapped to the services and tables they access.
+- All master-data sync, seed, migration, and provisioning scripts are identified.
+- Seed execution is demonstrably idempotent where required.
+- A backup captures all required application schemas and data.
+- The backup manifest and checksum are verified.
+- A restore succeeds in an isolated target database.
+- Restored schemas, data, relationships, sequences, and critical application behavior are verified.
+- No production data was accidentally overwritten.
+- No fake operational records were introduced.
+- Sensitive credentials and voter data are not exposed in reports or logs.
+- Build and test results are reported honestly.
+
+## FINAL INSTRUCTION
+
+**Start with READ-ONLY FORENSIC AUDIT ONLY.**
+
+Do not immediately rewrite `master-database-sync-and-seed.js` or any other script.
+
+First inspect the actual repository, all database schemas, all 117 expected tables, user and authorization models, all API routes, and every relevant synchronization and seed script.
+
+Return the complete findings and a prioritized change plan.
+
+Wait for explicit authorization before making code changes, modifying database contents, creating backup artifacts from production, or executing restore operations.
+
+After approval, implement the smallest safe set of changes and verify the backup-and-restore lifecycle end to end.

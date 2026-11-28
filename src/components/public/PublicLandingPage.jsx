@@ -1192,7 +1192,7 @@ export const PublicLandingPage = ({
       {/* PUBLIC HEADER NAVIGATION BAR WITH SAFFRON & BLUE ACCENTS                   */}
       {/* ======================================================================== */}
       <nav className="sticky top-0 z-40 bg-white text-slate-900 border-b border-slate-200 shadow-xs">
-        <div className="w-full max-w-[96rem] mx-auto px-3 sm:px-6 lg:px-8">
+        <div className="public-page-container">
           <div className="flex items-center justify-between min-h-[4.25rem] py-1.5 sm:py-2 gap-2">
             
             {/* Logo */}
@@ -1641,7 +1641,7 @@ export const PublicLandingPage = ({
 
             {/* QUICK TOOL LAUNCHPAD - Positioned directly below Booth War Room Captain-level mapping */}
             <section className="bg-gradient-to-r from-blue-900 via-slate-900 to-indigo-950 text-white py-10 border-y border-slate-800">
-              <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+              <div className="public-page-container space-y-6">
                 <div className="text-center max-w-xl mx-auto space-y-2">
                   <h2 className="text-2xl font-black">Explore Interactive Campaign Tools</h2>
                   <p className="text-xs text-slate-300">Test our election engines directly in your browser.</p>
@@ -1686,7 +1686,7 @@ export const PublicLandingPage = ({
 
             {/* KEY STATS BAR */}
             <section className="py-8 bg-white border-y border-slate-200 shadow-xs">
-              <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+              <div className="public-page-container">
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
                   <div className="p-3">
                     <div className="text-3xl sm:text-4xl font-black text-slate-900">250,000+</div>
@@ -1711,7 +1711,7 @@ export const PublicLandingPage = ({
 
 
             {/* FEATURED SERVICES SECTION (DYNAMICALLY PULLED FROM DATABASE) */}
-            <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+            <section className="public-page-container space-y-8">
               <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
                 <div className="space-y-2">
                   <span className="px-3 py-1 bg-amber-100 text-amber-800 rounded-full text-xs font-extrabold uppercase tracking-wider">
@@ -1783,7 +1783,7 @@ export const PublicLandingPage = ({
 
             {/* INTERACTIVE ELECTION READINESS CALCULATOR (FEATURED ON HOME PAGE) */}
             <section className="py-12 bg-slate-50/70 border-t border-slate-200">
-              <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+              <div className="public-page-container space-y-6">
                 <ElectionReadinessCalculator
                   onOpenOnboarding={(type, tier) => openOnboardingModal(type, tier)}
                 />
@@ -1794,7 +1794,7 @@ export const PublicLandingPage = ({
             {platformBranding?.mobileAppConfig?.enabled !== false && (
               <section id="download-voterise-app-section" className="py-16 bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 text-white relative overflow-hidden">
                 <div className="absolute inset-0 bg-[radial-gradient(rgba(255,255,255,0.05)_1px,transparent_1px)] [background-size:24px_24px] pointer-events-none" />
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+                <div className="public-page-container relative z-10">
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
                     <div className="space-y-6">
                       <div className="inline-flex items-center space-x-2 px-3.5 py-1.5 rounded-full bg-blue-500/20 border border-blue-400/30 text-xs text-blue-300 font-extrabold tracking-wider uppercase">
@@ -1889,7 +1889,7 @@ export const PublicLandingPage = ({
         {/* SECTION 2.2: ELECTION READINESS CALCULATOR                               */}
         {/* ------------------------------------------------------------------------ */}
         {activeTab === 'readiness' && (
-          <div className="py-8 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+          <div className="py-8 public-page-container space-y-8">
             <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs">
               <h1 className="text-2xl sm:text-3xl font-black text-slate-900">Campaign Readiness Score Calculator</h1>
               <p className="text-xs sm:text-sm text-slate-600 mt-1">
@@ -1914,7 +1914,7 @@ export const PublicLandingPage = ({
         {/* SECTION 2.3: CONSTITUENCY INTELLIGENCE (AUTHENTICATED ONLY)             */}
         {/* ------------------------------------------------------------------------ */}
         {activeTab === 'constituency' && (
-          <div className="py-12 max-w-3xl mx-auto px-4 text-center space-y-6">
+          <div className="py-12 public-page-container text-center space-y-6 max-w-2xl mx-auto">
             <div className="p-8 bg-white rounded-3xl border border-slate-200 shadow-md space-y-4">
               <div className="w-16 h-16 rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center mx-auto">
                 <Lock className="w-8 h-8" />
@@ -1945,7 +1945,7 @@ export const PublicLandingPage = ({
         {/* SECTION 2.4: AI CAMPAIGN PLANNER                                         */}
         {/* ------------------------------------------------------------------------ */}
         {activeTab === 'planner' && (
-          <div className="py-8 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+          <div className="py-8 public-page-container space-y-6">
             <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <span className="px-3 py-1 bg-purple-100 text-purple-800 rounded-full text-xs font-black uppercase tracking-wider">
@@ -1973,7 +1973,7 @@ export const PublicLandingPage = ({
         {/* SECTION 2.5: SERVICES PAGE                                               */}
         {/* ------------------------------------------------------------------------ */}
         {activeTab === 'services' && (
-          <div className="py-8 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+          <div className="py-8 public-page-container space-y-6">
             <ServicesCatalog 
               onInquirySubmitted={(data) => openOnboardingModal(heroElectionType, 'Premium')} 
               onSelectService={handleOpenServiceDetail}
@@ -1985,7 +1985,7 @@ export const PublicLandingPage = ({
         {/* SECTION 2.5B: INDIVIDUAL SERVICE DETAIL PAGE (/services/:slug)           */}
         {/* ------------------------------------------------------------------------ */}
         {activeTab === 'service-detail' && (
-          <div className="py-12 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 animate-in fade-in duration-300">
+          <div className="py-12 public-page-container space-y-8 animate-in fade-in duration-300">
             <div>
               <button
                 onClick={handleNavigateServices}
@@ -2106,7 +2106,7 @@ export const PublicLandingPage = ({
         {/* SECTION 2.6: SUCCESS STORIES                                             */}
         {/* ------------------------------------------------------------------------ */}
         {activeTab === 'case-studies' && (
-          <div className="py-12 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 animate-in fade-in duration-300">
+          <div className="py-12 public-page-container space-y-8 animate-in fade-in duration-300">
             <div className="text-center max-w-2xl mx-auto">
               <span className="px-3 py-1 bg-emerald-100 text-emerald-800 rounded-full text-xs font-black uppercase tracking-wider">
                 Proven Electoral Outcomes
@@ -2187,7 +2187,7 @@ export const PublicLandingPage = ({
         {/* SECTION 2.7: PRICING PAGE                                                */}
         {/* ------------------------------------------------------------------------ */}
         {activeTab === 'pricing' && (
-          <div className="py-12 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10 animate-in fade-in duration-300">
+          <div className="py-12 public-page-container space-y-10 animate-in fade-in duration-300">
             <div className="text-center max-w-2xl mx-auto">
               <span className="px-3 py-1 bg-amber-100 text-amber-800 rounded-full text-xs font-black uppercase tracking-wider">
                 Transparent Plans
@@ -2292,7 +2292,7 @@ export const PublicLandingPage = ({
         {/* SECTION 2.8: BLOG (SEO ENGINE)                                           */}
         {/* ------------------------------------------------------------------------ */}
         {activeTab === 'blog' && (
-          <div className="py-12 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 animate-in fade-in duration-300">
+          <div className="py-12 public-page-container space-y-8 animate-in fade-in duration-300">
             <div className="text-center max-w-2xl mx-auto space-y-2">
               <span className="px-3 py-1 bg-blue-100 text-blue-800 rounded-full text-xs font-black uppercase tracking-wider">
                 Political Strategy Insights
@@ -2416,7 +2416,7 @@ export const PublicLandingPage = ({
         {/* SECTION 2.8B: INDIVIDUAL BLOG ARTICLE PAGE (/blogs/:slug)                  */}
         {/* ------------------------------------------------------------------------ */}
         {activeTab === 'blog-detail' && (
-          <div className="py-12 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 animate-in fade-in duration-300">
+          <div className="py-12 public-page-container space-y-8 animate-in fade-in duration-300">
             <div>
               <button
                 onClick={handleNavigateBlogs}
@@ -2563,7 +2563,7 @@ export const PublicLandingPage = ({
         {/* CANDIDATE PUBLIC PROFILE PREVIEW                                         */}
         {/* ------------------------------------------------------------------------ */}
         {activeTab === 'profile' && (
-          <div className="py-8 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="py-8 public-page-container">
             <CandidatePublicProfile isPreview={true} />
           </div>
         )}
@@ -2572,7 +2572,7 @@ export const PublicLandingPage = ({
         {/* CITIZEN PORTAL                                                           */}
         {/* ------------------------------------------------------------------------ */}
         {activeTab === 'citizen' && (
-          <div className="py-12 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 animate-in fade-in duration-300">
+          <div className="py-12 public-page-container space-y-8 animate-in fade-in duration-300">
             <div className="bg-gradient-to-r from-emerald-900 via-teal-900 to-slate-900 text-white p-8 rounded-3xl shadow-md space-y-2">
               <span className="px-3 py-1 bg-emerald-500/20 text-emerald-300 rounded-full text-xs font-bold border border-emerald-400/30">
                 Public Engagement Portal
@@ -3026,7 +3026,7 @@ export const PublicLandingPage = ({
         {/* CONTACT US PAGE                                                          */}
         {/* ------------------------------------------------------------------------ */}
         {activeTab === 'contact' && (
-          <div className="py-12 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 animate-in fade-in duration-300">
+          <div className="py-12 public-page-container space-y-8 animate-in fade-in duration-300">
             <div className="text-center max-w-xl mx-auto space-y-2">
               <h1 className="text-3xl sm:text-4xl font-black text-slate-900">Get in Touch</h1>
               <p className="text-xs sm:text-sm text-slate-600 font-medium">
@@ -3231,7 +3231,7 @@ export const PublicLandingPage = ({
         {/* POLICIES & STATUTORY COMPLIANCE PUBLIC PAGE                              */}
         {/* ------------------------------------------------------------------------ */}
         {activeTab === 'policies' && (
-          <div className="py-12 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 animate-in fade-in duration-300">
+          <div className="py-12 public-page-container space-y-8 animate-in fade-in duration-300">
             <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white p-8 rounded-3xl shadow-md space-y-2">
               <span className="px-3 py-1 bg-blue-500/20 text-blue-300 rounded-full text-xs font-bold border border-blue-400/30">
                 Official Legal Repository
@@ -3293,7 +3293,7 @@ export const PublicLandingPage = ({
         {/* FREQUENTLY ASKED QUESTIONS (FAQ) PUBLIC PAGE                             */}
         {/* ------------------------------------------------------------------------ */}
         {(activeTab === 'faq' || activeTab === 'faqs') && (
-          <div className="py-12 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 animate-in fade-in duration-300">
+          <div className="py-12 public-page-container space-y-8 animate-in fade-in duration-300">
             <div className="bg-gradient-to-r from-purple-950 via-slate-900 to-indigo-950 text-white p-8 rounded-3xl shadow-md space-y-2">
               <span className="px-3 py-1 bg-purple-500/20 text-purple-300 rounded-full text-xs font-bold border border-purple-400/30">
                 Help &amp; Knowledge Center
@@ -3342,7 +3342,7 @@ export const PublicLandingPage = ({
       {/* ======================================================================== */}
       {/* COMPACT LIGHT NEWSLETTER & ELECTION INTEL SUBSCRIPTION STRIPE (SECTION 2.10) */}
       {/* ======================================================================== */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-8 sm:mb-10">
+      <section className="public-page-container mb-8 sm:mb-10">
         <div 
           className="relative py-6 sm:py-7 px-5 sm:px-8 lg:px-10 rounded-2xl sm:rounded-3xl border border-indigo-200/70 shadow-lg shadow-indigo-100/60 overflow-hidden"
           style={{ background: 'linear-gradient(135deg, #DBEAFE 0%, #E0E7FF 45%, #EDE9FE 75%, #D1FAE5 100%)' }}
@@ -3452,7 +3452,7 @@ export const PublicLandingPage = ({
         <div className="absolute -bottom-32 right-1/4 w-[600px] h-[600px] bg-purple-500/25 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute inset-0 bg-[radial-gradient(rgba(255,255,255,0.08)_1px,transparent_1px)] [background-size:24px_24px] pointer-events-none" />
 
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10 sm:gap-12 relative z-10">
+        <div className="public-page-container grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10 sm:gap-12 relative z-10">
           
           {/* Column 1: Platform Brand & Mission */}
           <div className="space-y-4">
@@ -3678,7 +3678,7 @@ export const PublicLandingPage = ({
         </div>
 
         {/* Footer Bottom Bar */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 mt-12 border-t border-white/15 flex flex-col md:flex-row items-center justify-between text-xs text-blue-100/80 font-medium gap-4 relative z-10">
+        <div className="public-page-container pt-8 mt-12 border-t border-white/15 flex flex-col md:flex-row items-center justify-between text-xs text-blue-100/80 font-medium gap-4 relative z-10">
           <p>©2026 voterise.in All rights reserved.</p>
           <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 font-semibold text-blue-100/90">
             <a

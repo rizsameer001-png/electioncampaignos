@@ -1,0 +1,778 @@
+# VOTERISE — MASTER IMPLEMENTATION PROMPT
+## Batch 1 P0 Security Remediation → Batch 2 Canonical Task Status, Identity & Dashboard Synchronization
+
+**Target coding agent:** Gemini 4 Hydrogen  
+**Project:** VOTERISE — AI Election Campaign OS  
+**Execution mode:** Inspect → Implement → Test → Independently verify → Proceed to next batch.
+
+---
+
+# MASTER EXECUTION DIRECTIVE
+
+You are authorized to implement Batch 1 P0 Security Remediation first, followed by Batch 2 only after Batch 1 passes its acceptance gate.
+
+This is an implementation assignment, not an audit-only assignment.
+
+You must modify the actual VOTERISE application source code, backend routes, frontend services and relevant UI components. Do not satisfy the assignment by creating tests, writing documentation, or changing only one isolated file.
+
+The latest forensic audit identified critical defects in authentication, tenant isolation, Campaign Manager authorization, canonical task status, volunteer identity and three-dashboard synchronization.
+
+Your responsibility is to correct the actual application behavior while preserving existing functionality and production records.
+
+## NON-NEGOTIABLE ENGINEERING RULES
+
+1. PostgreSQL/Neon remains the authoritative source of truth.
+2. Preserve existing task IDs, user IDs, candidate IDs, manager IDs, volunteer IDs, assignments and history.
+3. Never identify or authorize users using display names alone.
+4. Never treat `user_id`, `member_id`, `manager_id`, `volunteer_id`, `user_code` and `candidate_id` as interchangeable.
+5. Never strip or guess ID prefixes such as `cand_`, `usr_cand_`, `vol-` or `cm-`.
+6. Preserve existing Batch 1.1 protections. Do not weaken security to make an endpoint work.
+7. No fake success responses, mock operational data, demo records or fabricated metrics.
+8. No localStorage or in-memory state as authoritative task persistence.
+9. No broad redesign or unrelated refactoring.
+10. No production data deletion, merging, bulk rewriting or ID reassignment.
+11. No new normalized task tables or database migrations during Batch 2.
+12. Do not implement Batch 3 Cloudinary, Batch 4 multi-volunteer assignment, Batch 5 advanced review workflow or Batch 6 notifications/realtime.
+13. If an existing schema limitation makes a requirement impossible to implement safely, document the exact limitation and stop that portion. Never invent a relationship.
+14. All changes must be backward-conscious and preserve valid existing functionality.
+
+**Important:** A successful build, syntax check or mock test alone does not constitute acceptance.
+
+---
+
+# PHASE 0 — WORKSPACE AND SOURCE VERIFICATION
+
+Before editing:
+
+1. Verify the project root and workspace are available.
+2. Inspect `package.json`, actual scripts, project structure and current application files.
+3. Confirm that the workspace has not been unmounted or emptied.
+4. Identify the current contents of all files listed below.
+5. Inspect existing authentication middleware, route registration order and route collisions.
+6. Identify existing database schema definitions and SQL query patterns.
+7. Identify the existing tests and how they construct their mock database.
+8. Check whether `DATABASE_URL` is configured without exposing its value.
+
+Do not assume the previous audit's line numbers are still accurate. Locate functions by their actual current names and inspect their full implementations.
+
+If the workspace is unavailable, stop and report the problem. Do not claim implementation.
+
+## Files requiring investigation
+
+**Backend**
+- `src/server/authMiddleware.js`
+- `src/server/jwtUtils.js`
+- `src/server/authRoutes.js`
+- `src/server/campaignGovernanceRoutes.js`
+- `src/server/volunteerDashboardRoutes.js`
+- `src/server/canonicalCandidateResolver.js`
+- `src/server/volunteerHierarchyAuthority.js`
+- `src/server/taskAutomationService.js`
+- `server.js`
+
+**Shared utilities and services**
+- `src/utils/canonicalTaskStatus.js`
+- `src/services/volunteerDashboardService.js`
+- `src/services/volunteerTaskService.js`
+- `src/services/candidateDashboardService.js`
+- `src/services/campaignManagerService.js`
+
+**Frontend**
+- `src/components/volunteers/VolunteerDashboardRoot.jsx`
+- `src/components/volunteers/VolunteerTasksTab.jsx`
+- `src/components/volunteers/VolunteerTaskModal.jsx`
+- `src/components/volunteers/VolunteerOverviewTab.jsx`
+- `src/components/volunteers/VolunteerDirectory.jsx`
+- `src/components/candidate/CandidateDashboardRoot.jsx`
+- `src/components/candidate/CandidateTasksTab.jsx`
+- `src/components/candidate/CreateCandidateTaskModal.jsx`
+- `src/components/campaign_manager/CampaignManagerHub.jsx`
+- `src/components/campaign_manager/CampaignManagerTasksView.jsx`
+- `src/components/tasks/CampaignTaskManagementModule.jsx`
+
+Also inspect every additional component or route that directly reads or mutates the same task records.
+
+---
+
+# PHASE 1 — BATCH 1 P0 SECURITY REMEDIATION
+
+**Priority: Critical**
+
+Implement all five P0 defect corrections identified in the latest forensic audit.
+
+## P0-1 — Fix `normalizedStatusKey` runtime crash
+
+File:
+`src/server/volunteerDashboardRoutes.js`
+
+The audit found that Campaign Manager updates to owned `scoped_tasks` records can trigger:
+
+`ReferenceError: normalizedStatusKey is not defined`
+
+Inspect the complete POST `/api/volunteer/tasks/:id/status` implementation.
+
+Correct the undefined reference using the actual validated and persisted status variable. Do not merely declare a new variable to hide the crash.
+
+Verify:
+- Candidate updating an authorized task.
+- Campaign Manager updating an authorized non-terminal task.
+- Campaign Manager updating an unauthorized task.
+- Volunteer attempting an unauthorized status change.
+- Missing or unsupported status.
+- Both `tasks` and `scoped_tasks` lookup paths.
+
+No successful response may be returned before the database update succeeds.
+
+## P0-2 — Enforce terminal-status authorization on every status mutation route
+
+Files:
+- `server.js`
+- `src/server/volunteerDashboardRoutes.js`
+- `src/server/campaignGovernanceRoutes.js`
+
+Audit every task mutation endpoint, including:
+
+- `POST /api/tasks`
+- `POST /api/tasks/bulk`
+- `POST /api/tasks/bulk-status`
+- `PUT /api/tasks/:id`
+- `PATCH /api/tasks/:id`
+- `POST /api/volunteer/tasks/:id/status`
+- `PUT /api/volunteer/tasks/:id/status`
+- Candidate task update, submit and review routes.
+- Campaign Manager scoped-task update routes.
+- Any additional task status mutation route found in the application.
+
+Use the existing authoritative role and permission model.
+
+Required rules:
+
+**Candidate**
+- Can manage authorized campaign tasks.
+- Can perform the review actions permitted by the existing application workflow.
+
+**Campaign Manager**
+- Can update operational task progress within verified active assignment scope.
+- Cannot self-approve, self-complete or self-reject a task.
+- Cannot forge reviewer identity or review timestamps.
+
+**Volunteer / Survey / Coordinator / Booth Incharge**
+- Cannot bypass the approval boundary by using another task endpoint.
+- Cannot directly set terminal review outcomes.
+
+**Super Admin**
+- May have explicitly authorized administrative capabilities, but must still pass canonical status validation and must not bypass data-integrity validation.
+
+Do not assume that a role is authorized merely because it is not `volunteer`.
+
+Create a centralized backend authorization helper if appropriate, but preserve existing route-specific ownership checks.
+
+All endpoints must fail closed for missing candidate or campaign ownership.
+
+## P0-3 — Correct team and campaign-assignment tenant isolation
+
+File:
+`src/server/campaignGovernanceRoutes.js`
+
+Audit these route groups:
+
+- `/api/teams/:id`
+- `/api/campaign-assignments/:id`
+
+Inspect GET, PUT and DELETE handlers.
+
+The audit identified ownership checks that only execute when:
+
+`user.role === 'candidate'`
+
+This creates a possible bypass for other authenticated roles.
+
+Required behavior:
+
+- Super Admin access follows existing explicit administrative permissions.
+- Candidate can access only their own authorized records.
+- Campaign Manager can access only records explicitly within their verified active assignment scope, where the operation is permitted.
+- Volunteer, survey and other unauthorized roles must be rejected.
+- Null or empty candidate ownership must fail closed.
+- Client-supplied candidate IDs cannot override authenticated ownership.
+- Cross-candidate IDs must return an appropriate 403 or 404 without disclosing another tenant's record.
+
+Do not add a broad role exception simply to preserve an old UI call.
+
+## P0-4 — Repair strict authentication and token-version validation
+
+File:
+`src/server/authMiddleware.js`
+
+Inspect the relationship between:
+
+- `createAuthMiddleware`
+- `resolveTrustedPrincipal`
+- `requireTrustedPrincipal`
+- `requireTrustedRoles`
+- `isOwnCandidate`
+- Existing JWT verification and database user lookup.
+
+The audit identified two important weaknesses:
+
+1. `createAuthMiddleware` can accept a JWT without a required `tokenVersion`.
+2. If database user lookup returns no user or fails, the middleware can fall back to unverified JWT payload claims.
+
+Required behavior:
+
+- Every protected request must be backed by a valid verified HS256 JWT.
+- The authenticated user must resolve to a real database user record.
+- Missing database user must fail closed.
+- Database lookup failure must fail closed.
+- Missing, malformed or non-numeric token version must fail closed where token-version enforcement applies.
+- JWT token version must match the current database token version.
+- Revoked sessions must remain rejected.
+- No fallback to unverified payload claims.
+- No unsigned JWT or base64 JSON authentication.
+- No `x-user-*` header privilege fallback.
+- No synthetic `jwt-super_admin-*` tokens.
+
+Inspect all middleware callers before changing authentication behavior.
+
+Do not break valid login, OTP verification, logout, password reset, password change or token replacement flows.
+
+### `isOwnCandidate` correction
+
+The audit found:
+
+`isOwnCandidate(user, targetCandidateId)` returns true when `targetCandidateId` is empty.
+
+Correct this behavior.
+
+An empty or missing target must not satisfy a resource ownership check.
+
+If a route legitimately lists the authenticated user's own resources without a target ID, implement a separate explicit own-scope listing path rather than weakening the ownership helper.
+
+Do not silently change authorization semantics in unrelated routes.
+
+## P0-5 — Preserve authentication and security audit behavior
+
+Verify:
+
+- Password change invalidates prior tokens.
+- Replacement JWT contains the correct token version.
+- Logout and reset-password token-version behavior remains correct.
+- Automation routes remain protected.
+- Candidate and Campaign Manager tenant isolation remains intact.
+- All task writes retain parameterized SQL.
+- Existing audit logging is preserved.
+
+Do not replace trusted-principal verification with weaker legacy middleware.
+
+---
+
+# PHASE 1A — BATCH 1 SECURITY TESTING
+
+Create or update real automated tests against the actual Express route handlers.
+
+Reuse the existing test infrastructure where possible:
+
+- `scripts/test-batch1-1-security.mjs`
+
+Do not create a superficial suite that only tests utility functions.
+
+### Required security scenarios
+
+**Authentication**
+1. Unsigned JWT rejected.
+2. Raw base64 JSON rejected.
+3. Spoofed `x-user-id` and `x-user-role` rejected.
+4. Missing database user rejected.
+5. Database lookup failure rejected.
+6. Missing tokenVersion rejected.
+7. Invalid tokenVersion rejected.
+8. Revoked token rejected.
+9. Valid signed token accepted.
+10. Password-change replacement token accepted.
+11. Previous password-change token rejected.
+
+**Candidate ownership**
+12. Candidate A cannot read Candidate B's task.
+13. Candidate A cannot update Candidate B's task.
+14. Candidate A cannot delete Candidate B's task.
+15. Empty candidate ID fails closed.
+16. Null candidate ownership fails closed.
+
+**Campaign Manager**
+17. Manager A cannot access Manager B's assignment.
+18. Manager cannot access another candidate's team.
+19. Manager cannot self-approve.
+20. Manager cannot self-complete.
+21. Manager cannot self-reject.
+22. Manager can update an authorized operational status.
+23. Manager can update an authorized `scoped_tasks` row without a runtime crash.
+
+**Volunteer**
+24. Volunteer cannot update another volunteer's task.
+25. Volunteer cannot mark a task Approved, Completed or Rejected.
+26. Same-name volunteers remain isolated.
+
+**Bulk routes**
+27. Unauthorized bulk creation rejected.
+28. Unauthorized bulk status update rejected.
+29. Campaign Manager terminal-status bulk bypass rejected.
+30. Invalid status rejected.
+
+Run these against actual Express handlers with controlled test fixtures.
+
+Clearly label tests using an in-memory mock database as simulated. Do not describe them as live PostgreSQL tests.
+
+### Batch 1 acceptance gate
+
+Batch 1 passes only if:
+
+- All P0 defects are fixed in application source code.
+- No unauthorized route remains.
+- All mandatory security tests pass.
+- Existing valid login and role workflows remain functional.
+- Actual build and syntax checks pass.
+- No unrelated feature regression is identified.
+
+If any P0 test fails, fix it before proceeding.
+
+**Do not start Batch 2 until Batch 1 passes this gate.**
+
+Provide a concise Batch 1 completion report before beginning Batch 2.
+
+---
+
+# PHASE 2 — BATCH 2 CANONICAL TASK STATUS AND WORKFLOW CONSISTENCY
+
+**Priority: High**
+
+After Batch 1 passes, implement Batch 2.
+
+The objective is to make Candidate, Campaign Manager and Volunteer dashboards use one consistent, persisted task status model and verified identity relationships.
+
+Do not create a second task architecture.
+
+Do not create new normalized task tables in this batch.
+
+## B2-1 — Canonical status utility
+
+File:
+`src/utils/canonicalTaskStatus.js`
+
+The nine canonical statuses must be:
+
+1. Pending
+2. Assigned
+3. In Progress
+4. Submitted for Review
+5. Correction Required
+6. Approved
+7. Completed
+8. Rejected
+9. Cancelled
+
+Inspect and repair the shared utility.
+
+Required functions should include:
+
+- `normalizeTaskStatus(status)`
+- `isValidTaskStatus(status)`
+- `canTransitionTaskStatus(currentStatus, nextStatus, actorRole)`
+- `validateTaskTransition(currentStatus, nextStatus, actorRole)`
+
+Use existing project conventions where appropriate.
+
+### Legacy status normalization
+
+Map valid legacy equivalents to canonical statuses.
+
+Examples:
+
+- `in_progress` → `In Progress`
+- `in-progress` → `In Progress`
+- `under_review` → `Submitted for Review`
+- `in_review` → `Submitted for Review`
+- `correction_requested` → `Correction Required`
+- `correction_required` → `Correction Required`
+- `assigned` → `Assigned`
+- `pending` → `Pending`
+
+Correct the audit defect where `under_review` becomes non-canonical `Under Review`.
+
+Do not map unknown values to `Pending`.
+
+Do not silently convert null or missing status into a valid status.
+
+Unknown legacy values must remain identifiable for investigation and be handled safely in the UI.
+
+Do not perform bulk database normalization.
+
+## B2-2 — Define explicit status transition rules
+
+Use role-aware transitions.
+
+The intended operational flow is:
+
+`Pending → Assigned → In Progress → Submitted for Review`
+
+Review outcomes:
+
+- `Submitted for Review → Approved`
+- `Submitted for Review → Correction Required`
+- `Submitted for Review → Rejected`
+
+Correction loop:
+
+`Correction Required → In Progress → Submitted for Review`
+
+Cancellation must be an explicitly authorized operation.
+
+Completed and Rejected tasks must not silently return to Pending or In Progress.
+
+Approved and Completed must not be treated as interchangeable without a verified existing business rule.
+
+### Role restrictions
+
+**Volunteer**
+- Can accept/start an authorized assignment.
+- Can move an authorized task into In Progress.
+- Can submit work for review.
+- Can resume work after Correction Required.
+- Cannot approve, complete or reject their own work.
+
+**Campaign Manager**
+- Can manage authorized operational progress.
+- Cannot self-approve, self-complete or self-reject.
+- Cannot forge reviewer fields.
+
+**Candidate**
+- Can perform authorized review actions under the existing application workflow.
+
+**Super Admin**
+- Must still use canonical statuses and valid transition rules.
+- Administrative exceptions must be explicit and audited.
+
+Do not implement the advanced two-stage reviewer routing, immutable submissions or correction evidence history reserved for Batch 5.
+
+## B2-3 — Apply canonical statuses across all backend task routes
+
+Integrate the shared utility in:
+
+- `server.js`
+- `src/server/volunteerDashboardRoutes.js`
+- `src/server/campaignGovernanceRoutes.js`
+- `src/server/taskAutomationService.js`
+- `src/server/volunteerHierarchyAuthority.js`
+
+Inspect every task creation, update, submission, review, bulk-status and automation write.
+
+Requirements:
+
+1. Validate all incoming statuses server-side.
+2. Validate role-based transitions server-side.
+3. Do not allow Super Admin to bypass status validity.
+4. Store canonical status values consistently wherever the existing schema permits.
+5. Avoid writing snake_case status values into one table while another table stores title-case values.
+6. Preserve existing task IDs and task relationships.
+7. Do not silently ignore failed mirror synchronization.
+8. Do not mark a mutation successful if its authoritative persistence operation fails.
+9. Do not change the existing security boundary to make a status transition succeed.
+
+Fix automation queries so Cancelled and Rejected tasks are not treated as ordinary overdue active tasks.
+
+Automation must use canonical status comparisons and verified assignment relationships, not display-name joins.
+
+## B2-4 — Authoritative volunteer identity
+
+Inspect the actual schema and SQL relationships for:
+
+- `users`
+- `volunteers`
+- `scoped_team_members`
+- `campaign_manager_assignments`
+- `campaign_managers`
+- `tasks`
+- `scoped_tasks`
+
+Use verified relationships only.
+
+The audit found:
+
+- `tasks` contains `assigned_user_id`, `volunteer_id`, `assigned_to_id` and `assigned_to`.
+- `scoped_tasks` contains `assigned_to` and `manager_id`, but no authoritative volunteer ID column.
+- `volunteers`, `users` and `scoped_team_members` use different ID types and identifiers.
+
+Do not assume those columns are interchangeable.
+
+### Required identity rules
+
+1. Resolve the authenticated user from the verified database user record.
+2. Resolve the volunteer using an exact verified relationship.
+3. Verify candidate and campaign ownership.
+4. Verify active manager assignment when a Campaign Manager performs an operation.
+5. Detect ambiguous mappings.
+6. Reject unresolved identities.
+7. Reject multiple matching volunteer records rather than using arbitrary `LIMIT 1`.
+8. Do not use `LOWER(name)`, `ILIKE '%name%'` or display-name equality as authorization.
+9. Do not let client-supplied volunteer names or candidate IDs override authenticated identity.
+
+For `scoped_tasks`, if the existing schema cannot establish an authoritative volunteer relationship, do not fabricate one.
+
+Report the exact missing relationship and the minimum future schema change that would be needed. Do not add that schema change in Batch 2.
+
+## B2-5 — Candidate, Manager and Volunteer dashboard synchronization
+
+All three dashboards must display the same authoritative persisted status for the same task record.
+
+Inspect and repair:
+
+- `src/services/candidateDashboardService.js`
+- `src/services/campaignManagerService.js`
+- `src/services/volunteerDashboardService.js`
+- `src/services/volunteerTaskService.js`
+- `src/components/candidate/CandidateTasksTab.jsx`
+- `src/components/campaign_manager/CampaignManagerTasksView.jsx`
+- `src/components/volunteers/VolunteerDashboardRoot.jsx`
+- `src/components/volunteers/VolunteerTasksTab.jsx`
+- `src/components/volunteers/VolunteerTaskModal.jsx`
+- `src/components/volunteers/VolunteerOverviewTab.jsx`
+- `src/components/tasks/CampaignTaskManagementModule.jsx`
+
+### Eliminate false-success behavior
+
+`volunteerDashboardService.js` currently fabricates success objects after failed API calls.
+
+Correct all mutation helpers.
+
+- Check `response.ok`.
+- Parse actual API error responses.
+- Throw or return explicit failures.
+- Never return fabricated success objects.
+- Do not update UI as though a database write succeeded when the API failed.
+
+In `VolunteerDashboardRoot.jsx`:
+
+- Await asynchronous mutation calls.
+- Refresh authoritative server data after successful writes.
+- Preserve existing task data on failed writes.
+- Display meaningful errors.
+- Do not optimistically mark tasks completed.
+
+In `candidateDashboardService.js` and `campaignManagerService.js`:
+
+- Remove authoritative localStorage fallbacks.
+- Do not restore stale task data after API failures.
+- Empty arrays from the server must be treated as genuine empty results.
+- API failures must remain visible as failures.
+- Remove static/preset task data from operational views.
+
+Do not remove unrelated harmless UI preferences stored in localStorage.
+
+### Shared UI status vocabulary
+
+All task filters, counters, Kanban columns, modals and task telemetry must use the same canonical status utility.
+
+Remove inconsistent operational labels:
+
+- Under Review
+- In Review
+- Correction Requested
+- Overdue as a task status
+
+Overdue may remain a calculated alert or deadline condition, but must not become a canonical task status.
+
+Remove volunteer-facing direct Completed actions.
+
+Volunteer actions must respect the authorized status transition rules.
+
+Correct Campaign Manager controls so they do not send status values the backend rejects.
+
+Correct dashboard badge counts to derive from actual server data and canonical statuses.
+
+Do not count the same task twice because it appears in both task stores.
+
+## B2-6 — My Tasks and All Tasks
+
+Implement clear volunteer task views.
+
+**My Tasks**
+
+Shows the volunteer's current authorized assignments in these statuses:
+
+- Pending
+- Assigned
+- In Progress
+- Submitted for Review
+- Correction Required
+
+**All Tasks**
+
+Shows the volunteer's authorized task records and supported history:
+
+- Current assignments.
+- Submitted work.
+- Approved and completed work.
+- Rejected work.
+- Correction-required work.
+- Previously assigned tasks only where existing data can prove the historical assignment.
+
+Reassigned-away tasks must not appear as current My Tasks assignments.
+
+Do not expose another volunteer's private tasks.
+
+Do not invent reassignment history.
+
+### Important schema limitation
+
+The audit found that neither `tasks` nor `scoped_tasks` has a reliable normalized assignment-history relationship.
+
+The JSON history field is not currently a proven, consistently populated assignment history.
+
+Therefore:
+
+- Use only verifiable existing historical data.
+- Do not claim complete All Tasks history if the schema cannot prove it.
+- Report the exact limitation.
+- Do not add `task_assignments` or `task_assignment_history` tables in this batch.
+
+---
+
+# PHASE 3 — BATCH 2 TESTING
+
+Extend:
+
+`scripts/test-batch2-canonical-status.mjs`
+
+Tests must exercise actual backend routes where practical.
+
+## Status tests
+
+1. All nine canonical statuses validate.
+2. `under_review` maps to `Submitted for Review`.
+3. `correction_requested` maps to `Correction Required`.
+4. Unknown statuses are not silently mapped to Pending.
+5. Null status is not silently treated as Pending.
+6. Invalid transitions are rejected.
+7. Volunteer cannot self-approve.
+8. Volunteer cannot self-complete.
+9. Campaign Manager cannot self-approve.
+10. Super Admin cannot write an unsupported status.
+11. Cancelled and Rejected tasks are not counted as active overdue tasks.
+12. Status counters do not increment twice.
+
+## Identity tests
+
+13. Exact authenticated user maps to the correct volunteer.
+14. Verified candidate relationship is enforced.
+15. Same-name volunteers remain isolated.
+16. Cross-candidate tasks remain isolated.
+17. Ambiguous volunteer records fail closed.
+18. Missing volunteer identity fails closed.
+19. Client-supplied candidate ID cannot override authentication.
+20. Manager assignment scope is enforced.
+21. Reassigned-away tasks are not active My Tasks assignments where the current assignment is verifiable.
+
+## Dashboard/API tests
+
+22. Candidate sees the authoritative persisted task status.
+23. Campaign Manager sees the same persisted status within authorized scope.
+24. Volunteer sees the same persisted status within authorized scope.
+25. Successful mutation refreshes authoritative data.
+26. Empty API response does not restore stale localStorage.
+27. Failed API request does not show false success.
+28. Volunteer My Tasks excludes terminal tasks.
+29. All Tasks includes supported authorized history.
+30. Unauthorized task records are never exposed.
+
+Label mock database tests as simulated.
+
+Do not report live PostgreSQL verification unless an actual database connection and real read-only/write-test evidence exist.
+
+---
+
+# PHASE 4 — BUILD, REGRESSION AND FINAL ACCEPTANCE
+
+Run the actual project commands from `package.json`.
+
+At minimum, execute:
+
+- `node --check` on modified backend JavaScript files.
+- `node scripts/test-batch1-1-security.mjs`
+- `node scripts/test-batch2-canonical-status.mjs`
+- `npm run lint`
+- `npm run build`
+
+Do not substitute `lint_applet`, `compile_applet` or another invented command for the actual package scripts.
+
+If a command fails, investigate and fix the cause. Do not conceal failures or claim that a partial command passed.
+
+If the workspace disappears, build fails due to the environment, or dependencies are unavailable, report that honestly.
+
+If Neon is available, first verify schema and identity relationships using read-only queries. Do not mutate production records as part of these tests.
+
+---
+
+# PHASE 5 — REQUIRED FINAL REPORT
+
+Provide two separate acceptance reports.
+
+## A. Batch 1 P0 Security Remediation
+
+Include:
+
+1. Defects corrected.
+2. Exact modified files.
+3. Exact routes and functions corrected.
+4. Authentication behavior before and after.
+5. Candidate, Manager and Volunteer isolation verification.
+6. Terminal-status authorization verification.
+7. Security test results.
+8. Build and syntax command exit codes.
+9. Remaining security limitations.
+10. Batch 1 decision: ACCEPTED or REJECTED.
+
+## B. Batch 2 Task Workflow
+
+Include:
+
+1. Canonical status implementation.
+2. Transition rules.
+3. Backend routes using the shared utility.
+4. Volunteer identity resolution and exact SQL relationships.
+5. Candidate dashboard integration.
+6. Campaign Manager dashboard integration.
+7. Volunteer dashboard integration.
+8. My Tasks vs All Tasks implementation.
+9. LocalStorage and fake-success fallback removal.
+10. Database persistence and synchronization behavior.
+11. Test results.
+12. Schema limitations.
+13. Exact modified files.
+14. Build and lint command exit codes.
+15. Batch 2 decision: ACCEPTED or REJECTED.
+
+## Evidence classification
+
+For every major result, clearly classify it as:
+
+- Static source inspection.
+- Actual Express route test.
+- Mock/in-memory PostgreSQL test.
+- Live PostgreSQL verification.
+- Browser/manual verification.
+- Build verification.
+
+Never describe a mock result as live database proof.
+
+## FINAL GO/NO-GO RULE
+
+Batch 1 must pass all P0 security tests before Batch 2 implementation begins.
+
+Batch 2 must pass all mandatory status, identity, persistence, dashboard and privacy tests before acceptance.
+
+If either batch has unresolved P0 defects, reject it.
+
+If Batch 2 requires a schema change that was not authorized, stop that portion and report the exact blocker.
+
+Do not start Batch 3.
+
+**The objective is not to report that VOTERISE has been implemented. The objective is to make the actual application work securely, consistently and against authoritative persisted records.**

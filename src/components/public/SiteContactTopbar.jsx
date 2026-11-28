@@ -53,7 +53,7 @@ export function SiteContactTopbar({ branding: propBranding, onOpenElectionCalend
       role="region"
       aria-label="Official Campaign Contact and Social Channels"
     >
-      <div className="w-full max-w-[96rem] mx-auto px-3 sm:px-6 lg:px-8 py-1 sm:py-1.5 flex flex-wrap items-center justify-between gap-2 min-h-[32px]">
+      <div className="public-page-container py-1 sm:py-1.5 flex flex-wrap items-center justify-between gap-2 min-h-[32px]">
         {/* Left: Contact Info (Phone & Email) + Election Calendar Shortcut */}
         <div className="flex flex-wrap items-center gap-2.5 sm:gap-4 text-slate-300">
           {showPhone && (

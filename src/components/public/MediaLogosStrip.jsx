@@ -52,7 +52,7 @@ export function MediaLogosStrip() {
       style={{ minHeight: '110px', maxHeight: '140px' }}
       aria-label="Media Partners"
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center gap-2 sm:gap-6 h-full">
+      <div className="public-page-container flex flex-col sm:flex-row items-center gap-2 sm:gap-6 h-full">
         {/* Compact Heading */}
         <div className="shrink-0 flex items-center space-x-2 border-b sm:border-b-0 sm:border-r border-slate-200 pb-1 sm:pb-0 sm:pr-6 sm:py-1">
           <span className="w-2 h-2 rounded-full bg-indigo-600 animate-pulse" />

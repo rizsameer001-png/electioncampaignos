@@ -219,7 +219,7 @@ export function AboutPage({ onOpenOnboarding }) {
       {/* 2. DYNAMIC CONTENT SECTIONS (ORDERABLE EDITORIAL CARDS)                   */}
       {/* ------------------------------------------------------------------------ */}
       {sections.length > 0 && (
-        <section className="py-16 sm:py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-20 border-b border-slate-100">
+        <section className="py-16 sm:py-20 public-page-container space-y-20 border-b border-slate-100">
           {sections.map((sec, index) => {
             const isReversed = index % 2 === 1;
             return (

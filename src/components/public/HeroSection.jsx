@@ -238,7 +238,7 @@ export function HeroSection({
         )}
 
         {/* Main Content Hero Container - Positioned higher up with compact vertical padding */}
-        <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-16 sm:pt-10 sm:pb-20 md:pt-12 md:pb-24 relative z-10">
+        <div className="w-full public-page-container pt-8 pb-16 sm:pt-10 sm:pb-20 md:pt-12 md:pb-24 relative z-10">
           <div className="max-w-3xl space-y-3.5 sm:space-y-4 md:space-y-4.5 text-left">
 
             {/* EYEBROW / BADGE */}
@@ -335,7 +335,7 @@ export function HeroSection({
       {/* ======================================================================== */}
       {/* 2. MEDINOVA SIGNATURE OVERLAPPING FEATURE CARDS (4 ICON SERVICE BOXES)    */}
       {/* ======================================================================== */}
-      <section className="relative z-20 -mt-10 sm:-mt-14 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-12">
+      <section className="relative z-20 -mt-10 sm:-mt-14 public-page-container pb-12">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
           
           {/* CARD 1: BOOTH WAR ROOM */}

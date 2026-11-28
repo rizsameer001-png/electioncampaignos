@@ -263,5 +263,28 @@ body {
   }
 }
 
+/* ========================================================================== */
+/* GLOBAL UNIVERSAL FULL-WIDTH CMS PAGE CONTAINER ARCHITECTURE                */
+/* ========================================================================== */
+
+.public-page-container {
+  width: calc(100% - 48px);
+  max-width: 1280px;
+  margin-inline: auto;
+  box-sizing: border-box;
+}
+
+@media (max-width: 768px) {
+  .public-page-container {
+    width: calc(100% - 40px);
+  }
+}
+
+@media (max-width: 480px) {
+  .public-page-container {
+    width: calc(100% - 32px);
+  }
+}
+
 
 
