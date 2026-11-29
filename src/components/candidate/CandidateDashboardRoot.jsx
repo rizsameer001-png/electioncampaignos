@@ -57,6 +57,7 @@ import { CandidateCampaignReviewTab } from './CandidateCampaignReviewTab.jsx';
 import { CandidateNotificationsModal } from './CandidateNotificationsModal.jsx';
 import { CreateCandidateTaskModal } from './CreateCandidateTaskModal.jsx';
 import { CentralDashboard } from '../dashboard/CentralDashboard.jsx';
+import { FieldTelemetryDashboard } from '../telemetry/FieldTelemetryDashboard.jsx';
 import UserElectionCountdown from '../roadmap/UserElectionCountdown.jsx';
 
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -865,6 +866,16 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
           todayActivities={todayActivities}
           upcomingPrograms={[]}
           completedLog={completedLog}
+        />
+      )}
+
+      {activeTab === 'telemetry' && (
+        <FieldTelemetryDashboard
+          embeddedMode
+          scopedCandidateId={authorizedCandidateId}
+          scopedConstituencyName={constituency?.name || candidate?.constituency || ''}
+          onNavigateToTasks={() => setActiveTab('tasks')}
+          onNavigateToVoters={() => (setActiveView ? setActiveView('voters') : setActiveTab('constituency'))}
         />
       )}
 

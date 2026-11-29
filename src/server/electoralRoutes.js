@@ -7915,8 +7915,8 @@ export function registerElectoralRoutes(app, pool) {
       const enrichedDistricts = await Promise.all(districts.map(async (d, idx) => {
         const electors = d.registeredElectors !== null && d.registeredElectors !== undefined ? Number(d.registeredElectors) : null;
         const booths = d.totalBooths !== null && d.totalBooths !== undefined ? Number(d.totalBooths) : null;
-        const areaSqKm = 50.0;
-        const density = electors ? Math.round(electors / areaSqKm) : null;
+        const areaSqKm = null;
+        const density = null;
 
         // No direct stable FK relationship to district_id exists in volunteers schema (mostly has NULL constituency_id/FKs).
         // Therefore, we mark this metric as UNAVAILABLE rather than guessing via name-based matching.
@@ -7940,10 +7940,10 @@ export function registerElectoralRoutes(app, pool) {
           name: d.name || `District ${idx + 1}`,
           type: d.type || 'Constituency Belt',
           areaSqKm,
-          totalVoters: electors ? Math.round(electors * 1.04) : null,
+          totalVoters: electors,
           registeredElectors: electors,
           voterDensityPerSqKm: density,
-          densityTier: density ? (density > 10000 ? 'Very High' : density > 5000 ? 'High' : 'Medium') : null,
+          densityTier: null,
           turnoutLikelihood: null, // No historical turnout database source exists, marked as Unavailable
           pastMargin: null,
           totalBooths: booths,
@@ -7973,9 +7973,9 @@ export function registerElectoralRoutes(app, pool) {
               sourceReason: booths ? 'Direct query of total_booths from electoral_acs table' : 'No booth records found in electoral_acs'
             },
             voterDensityPerSqKm: {
-              value: density,
-              sourceStatus: density ? 'CALCULATED_FROM_AUTHORITATIVE_DATA' : 'UNAVAILABLE',
-              sourceReason: density ? 'Voters divided by district geographic area' : 'Unavailable due to missing elector data'
+              value: null,
+              sourceStatus: 'UNAVAILABLE',
+              sourceReason: 'Authoritative geographic area dataset unavailable'
             },
             activeVolunteers: {
               value: null,
@@ -7985,7 +7985,7 @@ export function registerElectoralRoutes(app, pool) {
             campaignActivity: {
               value: null,
               sourceStatus: 'UNAVAILABLE',
-              sourceReason: 'No matching records found in electoral_booths for log booth number 104'
+              sourceReason: 'No matching records found in electoral_booths'
             }
           },
           geoPolygon: null,
@@ -8018,7 +8018,7 @@ export function registerElectoralRoutes(app, pool) {
 
         livePings = (liveLogsRes || []).map((l, idx) => ({
           id: `ping-${l.id || idx}`,
-          districtName: enrichedDistricts[idx % enrichedDistricts.length]?.name || 'Constituency',
+          districtName: 'Constituency District',
           type: l.type || 'Doorstep Canvass',
           time: l.timestamp ? new Date(l.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : 'Recent'
         }));

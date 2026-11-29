@@ -9,6 +9,7 @@ import {
   BarChart3,
   Bell,
   Sparkles,
+  Radio,
   ChevronLeft,
   ChevronRight
 } from 'lucide-react';
@@ -18,6 +19,7 @@ export const CANDIDATE_TABS = [
   { id: 'tasks', label: 'Tasks & Assignments', icon: CheckSquare },
   { id: 'team', label: 'Campaign Team', icon: Users },
   { id: 'campaign', label: 'Campaign Activities', icon: Calendar },
+  { id: 'telemetry', label: 'Field Telemetry', icon: Radio },
   { id: 'review', label: 'Reports & Review', icon: Sparkles },
   { id: 'kpis', label: 'Performance', icon: BarChart3 },
   { id: 'constituency', label: 'Constituency', icon: Building },

@@ -1176,10 +1176,12 @@ function MainApp() {
       case 'telemetry':
       case 'field-map':
         return (
-          <FieldTelemetryDashboard
-            onNavigateToTasks={(wardId) => setActiveView('volunteer-tasks')}
-            onNavigateToVoters={(wardId) => setActiveView('voters')}
-          />
+          <PermissionGuard module="field_telemetry" allowedRoles={['super_admin', 'admin', 'candidate', 'campaign_manager']}>
+            <FieldTelemetryDashboard
+              onNavigateToTasks={(wardId) => setActiveView('volunteer-tasks')}
+              onNavigateToVoters={(wardId) => setActiveView('voters')}
+            />
+          </PermissionGuard>
         );
       case 'booth-canvassing':
       case 'booth_canvassing':

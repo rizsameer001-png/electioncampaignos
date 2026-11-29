@@ -53,6 +53,7 @@ import { CandidateAssignmentModal } from './CandidateAssignmentModal.jsx';
 import { AccessControlInspectorModal } from './AccessControlInspectorModal.jsx';
 import UserElectionCountdown from '../roadmap/UserElectionCountdown.jsx';
 import ConstituencyIntelModule from '../constituency/ConstituencyIntelModule.jsx';
+import { FieldTelemetryDashboard } from '../telemetry/FieldTelemetryDashboard.jsx';
 
 export const CampaignManagerHub = () => {
   const { currentUser, role } = useAuth();
@@ -506,6 +507,18 @@ export const CampaignManagerHub = () => {
         >
           <MapPin className="w-4 h-4" />
           <span>Constituency</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('telemetry')}
+          className={`flex items-center space-x-2 px-3.5 py-2.5 rounded-xl transition-all cursor-pointer whitespace-nowrap ${
+            activeTab === 'telemetry'
+              ? 'bg-blue-600 text-white shadow-2xs'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+          }`}
+        >
+          <Radio className="w-4 h-4" />
+          <span>Field Telemetry</span>
         </button>
 
         <button
@@ -1086,6 +1099,17 @@ export const CampaignManagerHub = () => {
             />
           </div>
         </div>
+      )}
+
+      {activeTab === 'telemetry' && (
+        <FieldTelemetryDashboard
+          embeddedMode
+          scopedCandidateId={activeAssignment?.candidateId}
+          scopedConstituencyName={cmConstituency?.acName || activeAssignment?.constituencyName || ''}
+          scopedAssignmentLabel={activeAssignment?.operationalScopeLabel || activeAssignment?.operationalScope || ''}
+          onNavigateToTasks={() => setActiveTab('tasks')}
+          onNavigateToVoters={() => setActiveTab('constituency')}
+        />
       )}
 
       {activeTab === 'profile' && (

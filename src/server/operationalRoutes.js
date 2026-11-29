@@ -893,9 +893,20 @@ export function registerOperationalRoutes(app, pool) {
     try {
       const user = req.user;
       const isSuper = isSuperAdmin(user);
+      const roleLower = String(user.role || '').toLowerCase().replace(/[\s-]+/g, '_');
       const { candidateId } = req.query;
 
-      if (!isSuper && user.role === 'candidate') {
+      if (!isSuper && !['admin', 'candidate', 'campaign_manager'].includes(roleLower)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Role not authorized for campaign field telemetry summary.',
+          code: 'FORBIDDEN_TELEMETRY_ROLE'
+        });
+      }
+
+      let scopedIds = [];
+
+      if (!isSuper && roleLower === 'candidate') {
         if (candidateId && !isOwnCandidate(user, candidateId)) {
           return res.status(403).json({
             success: false,
@@ -903,13 +914,49 @@ export function registerOperationalRoutes(app, pool) {
             code: 'FORBIDDEN_CANDIDATE_ACCESS'
           });
         }
+        scopedIds = [String(user.candidateId || user.userCode || user.userId || user.id)];
+      } else if (!isSuper && roleLower === 'admin') {
+        const adminCand = user.assignedCandidateId || user.candidateId;
+        if (!adminCand) {
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Admin lacks an assigned candidate scope.',
+            code: 'FORBIDDEN_CANDIDATE_CONTEXT'
+          });
+        }
+        if (candidateId && !isOwnCandidate(user, candidateId)) {
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Cross-candidate telemetry access denied.',
+            code: 'FORBIDDEN_CANDIDATE_ACCESS'
+          });
+        }
+        scopedIds = [String(adminCand)];
+      } else if (!isSuper && roleLower === 'campaign_manager') {
+        const mgrCtx = await resolveStrictManagerContext(pool, user);
+        if (mgrCtx.managerAccountDisabled || mgrCtx.ownedCandidateIds.length === 0) {
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Active campaign manager assignment required.',
+            code: 'FORBIDDEN_NO_ACTIVE_ASSIGNMENT'
+          });
+        }
+        if (candidateId) {
+          const ok = await Promise.all(mgrCtx.ownedCandidateIds.map(c => candidatesEquivalent(pool, c, candidateId)));
+          if (!ok.some(Boolean)) {
+            return res.status(403).json({
+              success: false,
+              error: 'Forbidden: Cross-candidate telemetry access denied.',
+              code: 'FORBIDDEN_CANDIDATE_ACCESS'
+            });
+          }
+        }
+        scopedIds = mgrCtx.ownedCandidateIds.map(String);
+      } else if (candidateId) {
+        scopedIds = [String(candidateId)];
       }
 
-      const scopedCandId = (!isSuper && user.role === 'candidate')
-        ? (user.candidateId || user.userId || String(user.id))
-        : (candidateId || user.assignedCandidateId || user.candidateId || null);
-
-      const teleSql = isSuper && !scopedCandId
+      const teleSql = isSuper && scopedIds.length === 0
         ? `SELECT 
              COUNT(*) AS total_volunteers,
              COUNT(CASE WHEN is_online = true THEN 1 END) AS online_volunteers,
@@ -924,9 +971,9 @@ export function registerOperationalRoutes(app, pool) {
              COALESCE(SUM(vt.voters_surveyed), 0) AS voters_surveyed,
              COALESCE(SUM(vt.today_distance_km), 0) AS distance_covered_km
            FROM volunteer_telemetries vt
-           LEFT JOIN volunteers v ON vt.volunteer_id = v.id
-           WHERE vt.candidate_id = $1 OR v.candidate_id = $1;`;
-      const teleRes = await safeQuery(teleSql, isSuper && !scopedCandId ? [] : [String(scopedCandId || '')]);
+           LEFT JOIN volunteers v ON (CAST(vt.volunteer_id AS TEXT) = CAST(v.id AS TEXT) OR CAST(vt.volunteer_id AS TEXT) = CAST(v.user_id AS TEXT))
+           WHERE CAST(vt.candidate_id AS TEXT) = ANY($1::text[]) OR CAST(v.candidate_id AS TEXT) = ANY($1::text[]);`;
+      const teleRes = await safeQuery(teleSql, isSuper && scopedIds.length === 0 ? [] : [scopedIds]);
 
       res.json({
         success: true,

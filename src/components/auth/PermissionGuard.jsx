@@ -93,12 +93,12 @@ export const RESTRICTED_MODULE_POLICIES = {
   },
   field_telemetry: {
     label: 'Field Telemetry Hub',
-    description: 'Deep operational telemetry and aggregate field analytics.',
-    allowedRoles: ['super_admin', 'admin'],
-    readRoles: ['super_admin', 'admin'],
-    writeRoles: ['super_admin', 'admin'],
+    description: 'Role-scoped field telemetry, D3 geospatial heatmap, and sector analytics.',
+    allowedRoles: ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+    readRoles: ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+    writeRoles: ['super_admin', 'admin', 'candidate', 'campaign_manager'],
     prohibitedRoles: ['volunteer', 'public'],
-    prohibitMessage: 'Central field telemetry is reserved for Campaign Admin & Super Admin.'
+    prohibitMessage: 'Field telemetry is reserved for SuperAdmin, Campaign Admin, Candidate, and Campaign Manager roles.'
   },
   campaign_admin_dashboard: {
     label: 'Campaign Admin Dashboard',

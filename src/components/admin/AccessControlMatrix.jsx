@@ -170,7 +170,7 @@ const DEFAULT_PERMISSIONS = [
     category: 'Constituency & Telemetry',
     feature: 'Field Telemetry & Heatmap',
     description: 'Live precinct heat signatures, canvasser density, door-to-door coverage indices, and real-time telemetry feeds.',
-    roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' }
+    roles: { super_admin: 'full', admin: 'full', candidate: 'full', campaign_manager: 'full', volunteer: 'none' }
   },
   {
     id: 'roll_ingestion',

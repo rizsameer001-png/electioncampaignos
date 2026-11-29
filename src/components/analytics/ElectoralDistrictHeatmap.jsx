@@ -240,19 +240,21 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
     // Heatmap Value Calculation helper per district
     const getDistrictHeatValue = (dist) => {
       if (activeMetric === 'density') {
-        return dist.voterDensityPerSqKm ? (dist.voterDensityPerSqKm / 13000) * 100 : 0;
+        return dist.voterDensityPerSqKm != null ? (dist.voterDensityPerSqKm / 13000) * 100 : null;
       }
       if (activeMetric === 'activity') {
-        return dist.campaignActivity?.activityScore || 0;
+        return dist.campaignActivity?.activityScore != null ? dist.campaignActivity.activityScore : null;
       }
       if (activeMetric === 'coverage') {
-        return dist.campaignActivity?.boothCoveragePct || 0;
+        return dist.campaignActivity?.boothCoveragePct != null ? dist.campaignActivity.boothCoveragePct : null;
       }
       if (activeMetric === 'swing') {
-        return dist.turnoutLikelihood || 0;
+        return dist.turnoutLikelihood != null ? dist.turnoutLikelihood : null;
       }
-      const normDensity = dist.voterDensityPerSqKm ? (dist.voterDensityPerSqKm / 13000) * 100 : 0;
-      return (normDensity * 0.45) + ((dist.campaignActivity?.activityScore || 0) * 0.55);
+      const normDensity = dist.voterDensityPerSqKm != null ? (dist.voterDensityPerSqKm / 13000) * 100 : null;
+      const actScore = dist.campaignActivity?.activityScore != null ? dist.campaignActivity.activityScore : null;
+      if (normDensity == null && actScore == null) return null;
+      return ((normDensity || 0) * 0.45) + ((actScore || 0) * 0.55);
     };
 
     // Draw District Polygons with D3
@@ -261,18 +263,22 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
     districtsWithPolygons.forEach((dist) => {
       const isSelected = selectedDistrict?.id === dist.id;
       const heatScore = getDistrictHeatValue(dist);
-      let fillColor = getColorScale(heatScore, 20, 98);
+      let fillColor = heatScore !== null ? getColorScale(heatScore, 20, 98) : '#cbd5e1';
 
       if (viewMode === 'gap') {
-        const densityNorm = dist.voterDensityPerSqKm ? (dist.voterDensityPerSqKm / 13000) * 100 : 0;
-        const actScore = dist.campaignActivity?.activityScore || 0;
-        const gap = densityNorm - actScore;
-        if (gap > 15) {
-          fillColor = '#ef4444';
-        } else if (gap < -10) {
-          fillColor = '#10b981';
+        if (dist.voterDensityPerSqKm == null || dist.campaignActivity?.activityScore == null) {
+          fillColor = '#cbd5e1';
         } else {
-          fillColor = '#f59e0b';
+          const densityNorm = (dist.voterDensityPerSqKm / 13000) * 100;
+          const actScore = dist.campaignActivity.activityScore;
+          const gap = densityNorm - actScore;
+          if (gap > 15) {
+            fillColor = '#ef4444';
+          } else if (gap < -10) {
+            fillColor = '#10b981';
+          } else {
+            fillColor = '#f59e0b';
+          }
         }
       }
 
@@ -455,13 +461,17 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
             <div className="px-3 py-1.5 bg-blue-50 rounded-xl border border-blue-200 text-xs">
               <span className="text-blue-600 font-medium">Active Volunteers:</span>{' '}
               <strong className="text-blue-900">
-                {districtsData.length > 0 ? districtsData.reduce((acc, d) => acc + (d.campaignActivity?.activeVolunteers || 0), 0) : 'Unavailable'}
+                {districtsData.length > 0 && districtsData.some(d => d.campaignActivity?.activeVolunteers != null)
+                  ? districtsData.reduce((acc, d) => acc + (d.campaignActivity?.activeVolunteers || 0), 0).toLocaleString()
+                  : 'Unavailable'}
               </strong>
             </div>
             <div className="px-3 py-1.5 bg-emerald-50 rounded-xl border border-emerald-200 text-xs">
               <span className="text-emerald-700 font-medium">Avg Booth Coverage:</span>{' '}
               <strong className="text-emerald-900">
-                {districtsData?.length > 0 ? `${Math.round(districtsData.reduce((acc, d) => acc + (d.campaignActivity?.boothCoveragePct || 0), 0) / districtsData.length)}%` : 'Unavailable'}
+                {districtsData?.length > 0 && districtsData.some(d => d.campaignActivity?.boothCoveragePct != null)
+                  ? `${Math.round(districtsData.reduce((acc, d) => acc + (d.campaignActivity?.boothCoveragePct || 0), 0) / districtsData.filter(d => d.campaignActivity?.boothCoveragePct != null).length)}%`
+                  : 'Unavailable'}
               </strong>
             </div>
           </div>

@@ -563,7 +563,7 @@ export const AuthProvider = ({ children }) => {
     { id: 'export_reports', label: 'Export Reports & Intelligence', category: 'Campaign & AI Operations', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'none' } },
     { id: 'booth_map_intel', label: 'Booth Map & GIS Intel', category: 'Constituency & Telemetry', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
     { id: 'gps_tracking', label: 'Volunteer GPS Tracking', category: 'Constituency & Telemetry', roles: { super_admin: 'full', admin: 'full', candidate: 'full', volunteer: 'full' } },
-    { id: 'field_telemetry', label: 'Field Telemetry & Heatmap', category: 'Constituency & Telemetry', roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' } },
+    { id: 'field_telemetry', label: 'Field Telemetry & Heatmap', category: 'Constituency & Telemetry', roles: { super_admin: 'full', admin: 'full', candidate: 'full', campaign_manager: 'full', volunteer: 'none' } },
     { id: 'roll_ingestion', label: 'Roll Ingestion Center', category: 'Constituency & Telemetry', roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' } },
     { id: 'voter_bulk_import', label: 'Bulk CSV / Excel Upload', category: 'Constituency & Telemetry', roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' } },
     { id: 'electoral_data_hub', label: 'Electoral Data Hub', category: 'Constituency & Telemetry', roles: { super_admin: 'full', admin: 'none', candidate: 'none', volunteer: 'none' } },
@@ -595,6 +595,15 @@ export const AuthProvider = ({ children }) => {
               // Ensure label and category metadata are preserved
               if (!existing.label) existing.label = def.label;
               if (!existing.category) existing.category = def.category;
+              // Migrate legacy locked field_telemetry permission cache to role-scoped matrix
+              if (
+                def.id === 'field_telemetry' &&
+                existing.roles &&
+                existing.roles.candidate === 'none' &&
+                existing.roles.campaign_manager === undefined
+              ) {
+                existing.roles = { ...def.roles };
+              }
             }
           });
           return merged;

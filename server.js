@@ -61,7 +61,8 @@ import { fetchAuthoritativeGeographyMapping, buildGeographyIndex, resolveAndVali
 import { CANONICAL_VOTER_FIELDS, matchHeaderToCanonical, buildAutoColumnMap, extractCanonicalValue, normalizeRelationType } from './src/utils/canonicalVoterSchema.js';
 import { normalizeTaskStatus, isValidTaskStatus, TERMINAL_STATUSES, CANONICAL_TASK_STATUSES } from './src/utils/canonicalTaskStatus.js';
 import { getSchemaCapabilities, validateGpsCoordinates, classifyTrackingFreshness, STALE_GPS_THRESHOLD_SECONDS, sanitizePlainText } from './src/server/schemaCapabilities.js';
-import { resolveStrictManagerContext, candidatesEquivalent } from './src/server/cmScopeAuth.js';
+import { resolveStrictManagerContext, candidatesEquivalent, operationalScopeCoversTask } from './src/server/cmScopeAuth.js';
+import { registerFieldTelemetryRoutes } from './src/server/fieldTelemetryRoutes.js';
 import {
   isVolunteerGpsRole,
   evaluateConsentAndTrackingState,
@@ -381,8 +382,8 @@ async function startServer() {
           'gps-tracking': ['super_admin', 'admin', 'candidate', 'campaign_manager', 'volunteer'],
           financial_dashboard: ['super_admin', 'admin', 'candidate'],
           'financial-dashboard': ['super_admin', 'admin', 'candidate'],
-          field_telemetry: ['super_admin', 'admin'],
-          'field-telemetry': ['super_admin', 'admin'],
+          field_telemetry: ['super_admin', 'admin', 'candidate', 'campaign_manager'],
+          'field-telemetry': ['super_admin', 'admin', 'candidate', 'campaign_manager'],
           electoral_data_hub: ['super_admin'],
           'electoral-data-hub': ['super_admin'],
           party_lifecycle: ['super_admin', 'admin'],
@@ -2920,6 +2921,9 @@ async function startServer() {
 
   // Mount Campaign Communications APIs (Batch 8: SMS & WhatsApp Broadcaster)
   registerCampaignCommunicationsRoutes(app, { getDbPool });
+
+  // Mount Unified Field Telemetry & Geospatial Intelligence APIs
+  registerFieldTelemetryRoutes(app, { getDbPool });
 
   // Mount Operational Routes (Phase 3F: Attendance, Phase 3G: Live Telemetry, Phase 3H: Dashboard KPIs)
   registerOperationalRoutes(app, {
@@ -7929,7 +7933,10 @@ Respond strictly in JSON matching:
       const isSuper = isSuperAdmin(user);
       let constituencyParam = (req.query.constituency || req.query.pc || req.query.constituency_name || '').trim();
 
-      // Multi-tenant check: Candidate cannot query other constituency hierarchy
+      const pool = getDbPool();
+      if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
+
+      // Multi-tenant check: Candidate & Campaign Manager strictly scoped server-side
       if (!isSuper && user.role === 'candidate') {
         if (constituencyParam && constituencyParam !== 'All') {
           if (!isOwnConstituency(user, constituencyParam)) {
@@ -7942,13 +7949,37 @@ Respond strictly in JSON matching:
         } else {
           constituencyParam = user.constituencyName || '';
         }
+      } else if (!isSuper && user.role === 'campaign_manager') {
+        const mgrCtx = await resolveStrictManagerContext(pool, user);
+        if (mgrCtx.managerAccountDisabled || mgrCtx.activeAssignments.length === 0) {
+          return res.status(403).json({
+            success: false,
+            error: 'Forbidden: Active campaign manager assignment required.',
+            code: 'MISSING_ASSIGNMENT_SCOPE'
+          });
+        }
+        const allowedConsts = Array.from(new Set(mgrCtx.activeAssignments.map(a => a.constituency_name).filter(Boolean)));
+        if (constituencyParam && constituencyParam !== 'All') {
+          const cleanReq = constituencyParam.replace(/\s*\((ac|pc)[-\s]*\d+\)/gi, '').trim().toLowerCase();
+          const okConst = allowedConsts.some(c => {
+            const cleanC = c.replace(/\s*\((ac|pc)[-\s]*\d+\)/gi, '').trim().toLowerCase();
+            return cleanC && cleanReq && (cleanC === cleanReq || cleanC.includes(cleanReq) || cleanReq.includes(cleanC));
+          });
+          if (!okConst) {
+            return res.status(403).json({
+              success: false,
+              error: `Forbidden: Access denied to other constituency hierarchy (${constituencyParam}).`,
+              code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+            });
+          }
+        } else {
+          constituencyParam = allowedConsts[0] || '';
+        }
       } else if (!isSuper && user.role === 'volunteer') {
         if (!constituencyParam || constituencyParam === 'All') {
           constituencyParam = user.constituencyName || '';
         }
       }
-
-      const pool = getDbPool();
 
       let totalVoters = 0;
       let supporters = 0;
@@ -10155,6 +10186,7 @@ Respond strictly in JSON matching:
       let ac = (req.query.ac || req.query.assembly || req.query.assembly_name || '').trim();
       let ward = (req.query.ward || '').trim();
 
+      let cmScopedAssignments = [];
       // Multi-tenant authorization check (Candidate & Campaign Manager strictly scoped server-side)
       if (!isSuper && user.role === 'candidate') {
         const target = constituency || pc || ac;
@@ -10186,6 +10218,7 @@ Respond strictly in JSON matching:
             code: 'MISSING_ASSIGNMENT_SCOPE'
           });
         }
+        cmScopedAssignments = ctx.activeAssignments;
         const candIds = ctx.ownedCandidateIds;
         const candRows = candIds.length > 0
           ? (await pool.query(
@@ -10308,8 +10341,14 @@ Respond strictly in JSON matching:
           ORDER BY booth_number, id DESC
         ) b ON eb.booth_number = b.booth_number
         LEFT JOIN voters v ON (
-          CAST(v.booth_number AS TEXT) = CAST(eb.booth_number AS TEXT) 
-          OR v.booth_id ILIKE '%-B' || LPAD(CAST(eb.booth_number AS TEXT), 3, '0') || '%'
+          (CAST(v.booth_number AS TEXT) = CAST(eb.booth_number AS TEXT) 
+           OR v.booth_id ILIKE '%-B' || LPAD(CAST(eb.booth_number AS TEXT), 3, '0') || '%')
+          AND (
+            COALESCE(ac.name, '') = ''
+            OR COALESCE(v.assembly_name, '') = ''
+            OR COALESCE(v.assembly_name, '') ILIKE '%' || REGEXP_REPLACE(ac.name, '\s*\(.*?\)', '', 'g') || '%'
+            OR COALESCE(v.constituency_name, '') ILIKE '%' || REGEXP_REPLACE(COALESCE(pc.name, ac.name), '\s*\(.*?\)', '', 'g') || '%'
+          )
         )
         ${whereClause}
         GROUP BY eb.id, eb.booth_code, eb.booth_number, eb.name, eb.building_name, eb.total_voters, b.total_voters,
@@ -10360,7 +10399,17 @@ Respond strictly in JSON matching:
         } catch (e) {}
       }
 
-      const allBooths = [...boothsRes.rows, ...standaloneRes.rows];
+      let allBooths = [...boothsRes.rows, ...standaloneRes.rows];
+      if (!isSuper && user.role === 'campaign_manager' && cmScopedAssignments.length > 0) {
+        allBooths = allBooths.filter(b =>
+          cmScopedAssignments.some(asg => operationalScopeCoversTask(asg, {
+            ac_name: b.assembly_name,
+            ward: b.ward_name,
+            assigned_booth: b.booth_number ? `Booth #${b.booth_number} ${b.name || ''}`.trim() : b.name,
+            booth_code: b.booth_code
+          }))
+        );
+      }
 
       // Calculate bounding box for dynamic relative coordinate projection
       let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
@@ -10411,10 +10460,11 @@ Respond strictly in JSON matching:
         }
 
         const wardName = b.ward_name || 'General Ward';
-        const wardId = b.ward_id || `w-${wardName.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
+        const wardId = b.ward_id ? `ward-${b.ward_id}` : `w-${wardName.toLowerCase().replace(/[^a-z0-9]/g, '-')}-${(b.assembly_name || 'gen').toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
+        const wardKey = `${b.ward_id || wardName}::${b.assembly_name || ''}`;
 
-        if (!wardMap.has(wardName)) {
-          wardMap.set(wardName, {
+        if (!wardMap.has(wardKey)) {
+          wardMap.set(wardKey, {
             id: wardId,
             name: wardName,
             totalVoters: 0,
@@ -10430,7 +10480,7 @@ Respond strictly in JSON matching:
             yCoords: []
           });
         }
-        const wObj = wardMap.get(wardName);
+        const wObj = wardMap.get(wardKey);
         wObj.totalVoters += (b.total_electorate || 0);
         wObj.contactedVoters += (b.registered_in_db || 0);
         wObj.supporterCount += supporters;
@@ -10479,11 +10529,12 @@ Respond strictly in JSON matching:
       // Format wards array for frontend D3 heatmap layers
       const mappedWards = [];
       let wardIdx = 0;
-      wardMap.forEach((w, name) => {
+      wardMap.forEach((w) => {
         wardIdx++;
-        const totalSample = w.supporterCount + w.undecidedCount + w.oppositionCount || 1;
-        const supportRate = totalSample > 0 ? Math.round((w.supporterCount / totalSample) * 100) : 0;
-        const coverageRate = w.totalVoters > 0 ? Number(((w.contactedVoters / w.totalVoters) * 100).toFixed(1)) : 0;
+        const name = w.name;
+        const totalSample = w.supporterCount + w.undecidedCount + w.oppositionCount;
+        const supportRate = totalSample > 0 ? Math.min(100, Math.max(0, Math.round((w.supporterCount / totalSample) * 100))) : 0;
+        const coverageRate = w.totalVoters > 0 ? Math.min(100, Math.max(0, Number(((w.contactedVoters / w.totalVoters) * 100).toFixed(1)))) : 0;
 
         const tier = supportRate >= 65 || coverageRate >= 65 ? 'hotspot' :
                      supportRate <= 35 || coverageRate <= 25 || w.activeVolunteers === 0 ? 'coldspot' : 'moderate';
@@ -21978,6 +22029,15 @@ Respond strictly in JSON matching:
         return res.status(403).json({ success: false, error: 'Forbidden: Only campaign leadership can dispatch volunteers.' });
       }
 
+      if (!volunteerId) {
+        return res.status(400).json({ success: false, error: 'Volunteer ID is required' });
+      }
+
+      const targetIdentity = await resolveVolunteerGpsIdentity(pool, volunteerId);
+      if (!targetIdentity.exists || targetIdentity.isDeleted) {
+        return res.status(404).json({ success: false, error: `Volunteer ${volunteerId} not found or inactive.` });
+      }
+
       if (!isSuper && roleLower === 'candidate') {
         if (targetWardName && !isOwnConstituency(user, targetWardName)) {
           await logSecurityAudit(pool, {
@@ -21997,28 +22057,24 @@ Respond strictly in JSON matching:
           });
         }
 
-        if (volunteerId) {
-          const targetIdentity = await resolveVolunteerGpsIdentity(pool, volunteerId);
-          if (targetIdentity.candidateId && !isOwnCandidate(user, targetIdentity.candidateId)) {
-            await logSecurityAudit(pool, {
-              userId: user.userId,
-              userEmail: user.email,
-              role: user.role,
-              action: 'GPS_DISPATCH_BLOCKED',
-              resource: req.originalUrl,
-              outcome: 'BLOCKED',
-              details: { reason: 'Cross-candidate volunteer dispatch', volunteerId },
-              ip: req.ip
-            });
-            return res.status(403).json({
-              success: false,
-              error: `Forbidden: Volunteer ${volunteerId} belongs to another candidate/constituency.`,
-              code: 'FORBIDDEN_VOLUNTEER_ACCESS'
-            });
-          }
+        if (!targetIdentity.candidateId || !isOwnCandidate(user, targetIdentity.candidateId)) {
+          await logSecurityAudit(pool, {
+            userId: user.userId,
+            userEmail: user.email,
+            role: user.role,
+            action: 'GPS_DISPATCH_BLOCKED',
+            resource: req.originalUrl,
+            outcome: 'BLOCKED',
+            details: { reason: 'Cross-candidate volunteer dispatch', volunteerId },
+            ip: req.ip
+          });
+          return res.status(403).json({
+            success: false,
+            error: `Forbidden: Volunteer ${volunteerId} belongs to another candidate/constituency.`,
+            code: 'FORBIDDEN_VOLUNTEER_ACCESS'
+          });
         }
-      } else if (!isSuper && roleLower === 'campaign_manager' && volunteerId) {
-        const targetIdentity = await resolveVolunteerGpsIdentity(pool, volunteerId);
+      } else if (!isSuper && roleLower === 'campaign_manager') {
         const mgrCtx = await resolveStrictManagerContext(pool, user);
         if (mgrCtx.managerAccountDisabled || mgrCtx.ownedCandidateIds.length === 0 || !targetIdentity.candidateId) {
           return res.status(403).json({ success: false, code: 'FORBIDDEN_VOLUNTEER_ACCESS', error: 'Forbidden: Cross-candidate dispatch blocked.' });
@@ -22029,42 +22085,52 @@ Respond strictly in JSON matching:
         if (!allowed.some(Boolean)) {
           return res.status(403).json({ success: false, code: 'FORBIDDEN_VOLUNTEER_ACCESS', error: 'Forbidden: Cross-candidate dispatch blocked.' });
         }
+        if ((targetWardName || targetBoothName) && !mgrCtx.activeAssignments.some(asg => operationalScopeCoversTask(asg, { ward: targetWardName, assigned_booth: targetBoothName }))) {
+          return res.status(403).json({ success: false, code: 'FORBIDDEN_WARD_ACCESS', error: 'Forbidden: Target sector is outside your CM operational scope.' });
+        }
       }
 
-      if (volunteerId) {
-        // Dispatch assignment updates ONLY territory/instructions — NEVER overrides consent/tracking status or last_ping_at
-        await pool.query(`
-          UPDATE volunteer_telemetries SET
-            assigned_booth_id = COALESCE($1, assigned_booth_id),
-            assigned_booth = COALESCE($2, assigned_booth),
-            ward_name = COALESCE($3, ward_name),
-            action_type = $4
-          WHERE volunteer_id = $5;
-        `, [
-          targetBoothId,
-          targetBoothName,
-          targetWardName,
-          `URGENT DISPATCH: ${instructions || 'Coldspot Reinforcement'} (${priority || 'High'})`,
-          volunteerId
-        ]);
+      const keys = targetIdentity.allKeys && targetIdentity.allKeys.length > 0 ? targetIdentity.allKeys : [String(volunteerId)];
+      // Dispatch assignment updates ONLY territory/instructions — NEVER overrides consent/tracking status or last_ping_at
+      await pool.query(`
+        UPDATE volunteer_telemetries SET
+          assigned_booth_id = COALESCE($1, assigned_booth_id),
+          assigned_booth = COALESCE($2, assigned_booth),
+          ward_name = COALESCE($3, ward_name),
+          action_type = $4
+        WHERE volunteer_id = ANY($5::text[]);
+      `, [
+        targetBoothId,
+        targetBoothName,
+        targetWardName,
+        `URGENT DISPATCH: ${instructions || 'Coldspot Reinforcement'} (${priority || 'High'})`,
+        keys
+      ]);
 
-        await logSecurityAudit(pool, {
-          userId: user.userId,
-          userEmail: user.email,
-          role: user.role,
-          action: 'GPS_VOLUNTEER_DISPATCHED',
-          resource: req.originalUrl,
-          outcome: 'SUCCESS',
-          details: { volunteerId, targetWardName, targetBoothName, priority, instructions },
-          ip: req.ip
-        });
-
-        return res.json({
-          success: true,
-          message: `Volunteer ${volunteerId} successfully dispatched to ${targetWardName || targetBoothName}`
-        });
+      if (targetIdentity.candidateId) {
+        realtimeHub.publishTelemetry(targetIdentity.candidateId, {
+          volunteerId: targetIdentity.primaryId || volunteerId,
+          wardName: targetWardName,
+          assignedBooth: targetBoothName,
+          dispatched: true
+        }, targetIdentity.campaignId);
       }
-      return res.status(400).json({ success: false, error: 'Volunteer ID is required' });
+
+      await logSecurityAudit(pool, {
+        userId: user.userId,
+        userEmail: user.email,
+        role: user.role,
+        action: 'GPS_VOLUNTEER_DISPATCHED',
+        resource: req.originalUrl,
+        outcome: 'SUCCESS',
+        details: { volunteerId, targetWardName, targetBoothName, priority, instructions },
+        ip: req.ip
+      });
+
+      return res.json({
+        success: true,
+        message: `Volunteer ${volunteerId} successfully dispatched to ${targetWardName || targetBoothName}`
+      });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }
