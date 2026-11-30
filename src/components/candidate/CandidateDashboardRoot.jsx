@@ -304,10 +304,14 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
     // Fetch real-time live metrics from PostgreSQL database tables
     try {
       const isMunicipal = activeCand?.electionType === 'municipal' || activeCandScope?.election_type === 'municipal';
-      const [liveMetricsRes, partiesRes] = await Promise.all([
+      const [liveMetricsRes, analyticsSummaryRes, partiesRes] = await Promise.all([
         electoralHubService.getLiveMetricsDashboard(),
+        electoralHubService.getElectoralAnalyticsSummary().catch(() => null),
         electoralHubService.getParties()
       ]);
+
+      let matchedAc = null;
+      let constResMatched = false;
 
       if (liveMetricsRes && liveMetricsRes.success) {
         if (!isMunicipal) {
@@ -315,7 +319,7 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
           const candConstName = (activeCand?.constituencyName || activeCand?.assemblyConstituency || activeCand?.parliamentaryConstituency || '').toLowerCase();
           
           // Find matching AC from database rows using authoritative IDs/codes first, NOT loose text matching alone
-          const matchedAc = (liveMetricsRes.acs || []).find(a => 
+          matchedAc = (liveMetricsRes.acs || []).find(a => 
             (candConstId && (String(a.id) === String(candConstId) || String(a.ac_code) === String(candConstId) || String(a.ac_number) === String(candConstId))) ||
             (candConstName && a.name && (a.name.toLowerCase() === candConstName || a.name.toLowerCase() === candConstName.replace(' assembly constituency', '').trim()))
           );
@@ -352,12 +356,19 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
               electoralStructure: {
                 ...prev?.electoralStructure,
                 totalBooths: booths,
-                coveredBooths: prev?.electoralStructure?.coveredBooths ?? 0,
-                partiallyCoveredBooths: prev?.electoralStructure?.partiallyCoveredBooths ?? 0,
+                coveredBooths: prev?.electoralStructure?.coveredBooths ?? null,
+                partiallyCoveredBooths: prev?.electoralStructure?.partiallyCoveredBooths ?? null,
                 uncoveredBooths: booths != null ? booths : (prev?.electoralStructure?.uncoveredBooths ?? null)
               },
+              analyticsSummary: analyticsSummaryRes?.summary || liveMetricsRes?.analyticsSummary || null,
               isVerified: true,
               requiresVerification: false
+            }));
+          } else {
+            setConstituency(prev => ({
+              ...prev,
+              analyticsSummary: analyticsSummaryRes?.summary || liveMetricsRes?.analyticsSummary || null,
+              requiresVerification: true
             }));
           }
         } else {
@@ -414,6 +425,7 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
           ) || constRes.data[0];
 
           if (matched) {
+            constResMatched = true;
             const detailRes = await getConstituencyByIdApi(matched.id).catch(() => null);
             const hierarchy = detailRes?.electoralHierarchy || null;
 
@@ -507,7 +519,21 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
                 }))
               }));
             }
+            setConstituency(prev => ({
+              ...prev,
+              isVerified: true,
+              requiresVerification: false,
+              analyticsSummary: analyticsSummaryRes?.summary || liveMetricsRes?.analyticsSummary || prev?.analyticsSummary || null
+            }));
           }
+        }
+        if (!isMunicipal && !matchedAc && !constResMatched) {
+          setConstituency(prev => ({
+            ...prev,
+            isVerified: false,
+            requiresVerification: true,
+            analyticsSummary: analyticsSummaryRes?.summary || liveMetricsRes?.analyticsSummary || prev?.analyticsSummary || null
+          }));
         }
       } catch (err) {
         console.warn('Error fetching 20-field constituency data:', err);

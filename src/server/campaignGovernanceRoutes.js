@@ -30,8 +30,10 @@ import {
   authorizeAdminForTask,
   candidatesEquivalent,
   isAssignmentRecordActive,
-  operationalScopeCoversTask
+  operationalScopeCoversTask,
+  classifyAssignmentScope
 } from './cmScopeAuth.js';
+import electoralAnalyticsService from './services/electoralAnalyticsService.js';
 import {
   normalizeTaskStatus,
   isValidTaskStatus,
@@ -322,18 +324,19 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         cm = cmRes.rows[0];
       }
 
-      // 3. Fetch scoped_team_member record if needed
+      // 3. Fetch scoped_team_member record(s) so all tm-* / member_id aliases are included
       let tm = null;
       const tmRes = await safeQuery(
-        'SELECT * FROM scoped_team_members WHERE (email IS NOT NULL AND LOWER(email) = $1) OR member_id = $2 OR member_id = $3 OR CAST(id AS TEXT) = $4 LIMIT 1;',
+        'SELECT * FROM scoped_team_members WHERE (email IS NOT NULL AND LOWER(email) = $1) OR member_id = $2 OR member_id = $3 OR CAST(id AS TEXT) = $4;',
         [email, cm?.id || '', dbUser.user_code || '', String(dbUser.id)]
       );
       if (tmRes.rows.length > 0) {
         tm = tmRes.rows[0];
       }
+      const tmIds = (tmRes.rows || []).flatMap((r) => [r.member_id, r.id]).filter(Boolean);
 
       // 4. Fetch ONLY active verified assignments from campaign_manager_assignments
-      const managerIds = [cm?.id, dbUser.user_code, tm?.member_id, tm?.id, String(dbUser.id), String(userId)].filter(Boolean);
+      const managerIds = Array.from(new Set([cm?.id, dbUser.user_code, ...tmIds, String(dbUser.id), String(userId)].filter(Boolean).map(String)));
       const asgRes = await safeQuery(
         `SELECT * FROM campaign_manager_assignments
          WHERE manager_id = ANY($1)
@@ -369,8 +372,9 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         let party = asg.candidate_party;
         let candName = asg.candidate_name;
         let candConst = asg.constituency_name;
-        let electType = asg.election_type || 'Vidhan Sabha';
-        let electTypeName = asg.election_type_name;
+        let electType = asg.election_type || null;
+        let electTypeName = asg.election_type_name || null;
+        const scopeLevel = classifyAssignmentScope(asg);
 
         if (asg.candidate_id) {
           // 1. Check candidate_candidacies table for active or primary candidacy scope (if table exists)
@@ -382,7 +386,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
             );
             if (candidacyRes.rows.length > 0) {
               const candC = candidacyRes.rows[0];
-              if (candC.constituency_name) candConst = candC.constituency_name;
+              if (candC.constituency_name || candC.ac_name) candConst = candC.constituency_name || candC.ac_name;
               if (candC.election_type) electType = candC.election_type;
               if (candC.election_type_name) electTypeName = candC.election_type_name;
             }
@@ -422,8 +426,8 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           }
         }
 
-        if (!electTypeName) {
-          const lowerEt = String(electType || '').toLowerCase();
+        if (!electTypeName && electType) {
+          const lowerEt = String(electType).toLowerCase();
           if (lowerEt.includes('vidhan') || lowerEt.includes('assembly') || lowerEt.includes('ac')) {
             electType = 'Vidhan Sabha';
             electTypeName = 'Vidhan Sabha (Assembly MLA)';
@@ -431,68 +435,115 @@ export function registerCampaignGovernanceRoutes(app, pool) {
             electType = 'Lok Sabha';
             electTypeName = 'Lok Sabha (Parliamentary)';
           } else {
-            electTypeName = electType || 'Vidhan Sabha (Assembly MLA)';
+            electTypeName = electType;
           }
         }
 
-        // Real counts for this assignment directly from PostgreSQL tables
-        const teamCountRes = await safeQuery(
-          'SELECT COUNT(*) as c FROM scoped_team_members WHERE (assignment_id = $1 OR candidate_id = $2) AND (is_deleted IS NULL OR is_deleted = false);',
-          [asg.id, asg.candidate_id]
-        );
-        const taskCountRes = await safeQuery(
-          'SELECT COUNT(*) as total, COUNT(CASE WHEN LOWER(status) = \'completed\' THEN 1 END) as completed, COUNT(CASE WHEN LOWER(status) != \'completed\' THEN 1 END) as active FROM scoped_tasks WHERE assignment_id = $1 OR candidate_id = $2;',
-          [asg.id, asg.candidate_id]
-        );
-        const boothCountRes = await safeQuery(
-          'SELECT COUNT(DISTINCT NULLIF(TRIM(bth), \'\')) as c FROM (SELECT assigned_booth_id as bth FROM scoped_team_members WHERE (assignment_id = $1 OR candidate_id = $2) UNION SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(target_booths) = \'array\' THEN target_booths ELSE \'[]\'::jsonb END) as bth FROM scoped_tasks WHERE (assignment_id = $1 OR candidate_id = $2)) s;',
-          [asg.id, asg.candidate_id]
-        );
-        const wardCountRes = await safeQuery(
-          'SELECT COUNT(DISTINCT NULLIF(TRIM(ward), \'\')) as c FROM scoped_team_members WHERE (assignment_id = $1 OR candidate_id = $2);',
-          [asg.id, asg.candidate_id]
-        );
-        const doorVisitsRes = await safeQuery(
-          'SELECT COALESCE(SUM(completed_doors), 0) as c FROM scoped_tasks WHERE assignment_id = $1 OR candidate_id = $2;',
-          [asg.id, asg.candidate_id]
-        );
-        const surveysRes = await safeQuery(
-          `SELECT COUNT(*)::int as c
-           FROM survey_responses sr
-           JOIN surveys s ON s.id = sr.survey_id
-           WHERE s.candidate_id = $1
-              OR s.campaign_id IN (SELECT id FROM campaigns WHERE candidate_id = $1);`,
-          [asg.candidate_id]
-        );
+        // Real assignment-scoped counts directly from PostgreSQL tables (no cross-manager leakage)
+        const [teamRowsRes, taskRowsRes, surveysRes] = await Promise.all([
+          safeQuery(
+            `SELECT id, assignment_id, manager_id, reporting_manager_id, ward, assigned_ward, assigned_booth, assigned_booth_id, assigned_area, sector, mandal, assigned_scope
+             FROM scoped_team_members
+             WHERE (assignment_id = $1 OR (assignment_id IS NULL AND candidate_id = $2))
+               AND (is_deleted IS NULL OR is_deleted = false);`,
+            [asg.id, asg.candidate_id]
+          ),
+          safeQuery(
+            `SELECT id, assignment_id, manager_id, status, completed_doors, target_booths, booths_related, operational_scope
+             FROM scoped_tasks
+             WHERE assignment_id = $1 OR (assignment_id IS NULL AND candidate_id = $2);`,
+            [asg.id, asg.candidate_id]
+          ),
+          safeQuery(
+            `SELECT sr.id, sr.ward_name, sr.booth_number
+             FROM survey_responses sr
+             JOIN surveys s ON s.id = sr.survey_id
+             WHERE s.candidate_id = $1
+                OR s.campaign_id IN (SELECT id FROM campaigns WHERE candidate_id = $1);`,
+            [asg.candidate_id]
+          )
+        ]);
 
-        const teamMembersCount = Number(teamCountRes.rows[0]?.c) || Number(asg.team_count) || 0;
-        const totalTasks = Number(taskCountRes.rows[0]?.total) || 0;
-        const completedTasks = Number(taskCountRes.rows[0]?.completed) || 0;
-        const activeTasks = Number(taskCountRes.rows[0]?.active) || 0;
-        const boothsCount = Number(boothCountRes.rows[0]?.c) || Number(asg.booths_count) || 0;
-        const wardsCount = Number(wardCountRes.rows[0]?.c) || Number(asg.wards_count) || 0;
-        const doorVisits = Number(doorVisitsRes.rows[0]?.c) || 0;
-        const surveysCount = Number(surveysRes.rows[0]?.c) || 0;
+        const scopedTeamRows = (teamRowsRes.rows || []).filter((r) => {
+          if (r.manager_id && !managerIds.includes(String(r.manager_id))) return false;
+          if (r.assignment_id) return String(r.assignment_id) === String(asg.id);
+          return operationalScopeCoversTask(asg, {
+            ward: r.ward || r.assigned_ward || '',
+            assigned_booth: r.assigned_booth || '',
+            zone: r.sector || '',
+            operational_scope: r.assigned_scope || '',
+            location: r.assigned_area || r.mandal || ''
+          });
+        });
+
+        const scopedTaskRows = (taskRowsRes.rows || []).filter((r) => {
+          if (r.manager_id && !managerIds.includes(String(r.manager_id))) return false;
+          if (r.assignment_id) return String(r.assignment_id) === String(asg.id);
+          return operationalScopeCoversTask(asg, {
+            operational_scope: r.operational_scope || '',
+            location: Array.isArray(r.booths_related) ? r.booths_related.join(', ') : (r.booths_related || '')
+          });
+        });
+
+        const scopedSurveyRows = ['PC', 'AC'].includes(scopeLevel)
+          ? (surveysRes.rows || [])
+          : (surveysRes.rows || []).filter((sr) => operationalScopeCoversTask(asg, {
+              ward: sr.ward_name || '',
+              assigned_booth: sr.booth_number != null ? String(sr.booth_number) : '',
+              booth_code: sr.booth_number != null ? String(sr.booth_number) : ''
+            }));
+
+        const distinctBooths = new Set();
+        const distinctWards = new Set();
+        for (const tmRow of scopedTeamRows) {
+          if (tmRow.assigned_booth_id && String(tmRow.assigned_booth_id).trim()) distinctBooths.add(String(tmRow.assigned_booth_id).trim());
+          else if (tmRow.assigned_booth && String(tmRow.assigned_booth).trim()) distinctBooths.add(String(tmRow.assigned_booth).trim());
+          const wVal = tmRow.ward || tmRow.assigned_ward;
+          if (wVal && String(wVal).trim()) distinctWards.add(String(wVal).trim());
+        }
+        let doorVisits = 0;
+        let completedTasks = 0;
+        let activeTasks = 0;
+        for (const tRow of scopedTaskRows) {
+          if (String(tRow.status || '').toLowerCase() === 'completed') completedTasks++;
+          else activeTasks++;
+          doorVisits += Number(tRow.completed_doors || 0);
+          if (Array.isArray(tRow.target_booths)) {
+            for (const b of tRow.target_booths) {
+              if (b && String(b).trim()) distinctBooths.add(String(b).trim());
+            }
+          }
+        }
+
+        const teamMembersCount = scopedTeamRows.length;
+        const totalTasks = scopedTaskRows.length;
+        const boothsCount = distinctBooths.size;
+        const wardsCount = distinctWards.size;
+        const surveysCount = scopedSurveyRows.length;
 
         return {
           id: asg.id,
           managerId: asg.manager_id || cm?.id,
           title: asg.title,
+          scopeLevel,
           electionType: electType,
-          electionTypeName: asg.election_type_name || (electType === 'lok_sabha' ? 'Lok Sabha (Parliamentary)' : 'Vidhan Sabha (Assembly MLA)'),
+          electionTypeName: electTypeName,
           candidateId: asg.candidate_id,
-          candidateName: candName || dbUser.assigned_candidate_name || 'Candidate',
-          candidateParty: party || 'Independent',
+          candidateName: candName || dbUser.assigned_candidate_name || null,
+          candidateParty: party || null,
           constituencyId: asg.constituency_id,
-          constituencyName: candConst || asg.constituency_name || dbUser.constituency_name || 'Constituency Scope',
-          operationalScope: asg.operational_scope || 'constituency',
-          operationalScopeLabel: asg.operational_scope_label || 'Constituency',
-          operationalScopeDetails: asg.operational_scope_details || 'Constituency Scope',
+          constituencyName: candConst || asg.constituency_name || dbUser.constituency_name || null,
+          operationalScope: asg.operational_scope || null,
+          operationalScopeLabel: asg.operational_scope_label || null,
+          operationalScopeDetails: asg.operational_scope_details || null,
           designation: asg.designation || cm?.primary_designation || tm?.designation || 'Campaign Manager',
           purpose: asg.purpose,
           boothsCount: boothsCount,
           wardsCount: wardsCount,
           teamCount: teamMembersCount,
+          configuredBoothsCount: asg.booths_count != null ? Number(asg.booths_count) : null,
+          configuredWardsCount: asg.wards_count != null ? Number(asg.wards_count) : null,
+          configuredTeamCount: asg.team_count != null ? Number(asg.team_count) : null,
           permissions: asg.permissions || [],
           metrics: {
             teamMembers: teamMembersCount,
@@ -572,11 +623,23 @@ export function registerCampaignGovernanceRoutes(app, pool) {
     try {
       const scope = await resolveCmHubScope(req);
       if (!scope.ok) return res.status(scope.status).json({ success: false, code: scope.code, error: scope.error });
-      const { ownershipIds, campaignId } = scope;
+      const { mgrCtx, ownershipIds, campaignId } = scope;
+
+      const isAllowedForCm = (rowScope, explicitManagerId = null, explicitAssignmentId = null) => {
+        if (!mgrCtx) return true;
+        if (explicitAssignmentId && !mgrCtx.ownedAssignmentIds.includes(String(explicitAssignmentId))) return false;
+        if (explicitManagerId && !mgrCtx.possibleManagerIds.includes(String(explicitManagerId))) return false;
+        return mgrCtx.activeAssignments.some(asg => {
+          if (explicitAssignmentId && String(asg.id) !== String(explicitAssignmentId)) return false;
+          return operationalScopeCoversTask(asg, rowScope);
+        });
+      };
 
       const [canvassRes, attRes, subRes, progRes] = await Promise.all([
         safeQuery(
-          `SELECT cl.*, COALESCE(v.name, 'Volunteer') AS volunteer_name, COALESCE(v.assigned_booth, CONCAT('Booth ', cl.booth_number)) AS booth_label
+          `SELECT cl.*, COALESCE(v.name, 'Volunteer') AS volunteer_name, COALESCE(v.assigned_booth, CONCAT('Booth ', cl.booth_number)) AS booth_label,
+                  v.manager_id AS vol_manager_id, v.reporting_manager_id AS vol_reporting_manager_id,
+                  v.ward AS vol_ward, v.assigned_booth AS vol_booth, v.region AS vol_region, v.constituency_name AS vol_constituency
            FROM canvass_logs cl
            LEFT JOIN volunteers v ON CAST(v.id AS TEXT) = CAST(cl.volunteer_id AS TEXT)
            WHERE (cl.candidate_id = ANY($1::text[]) OR v.candidate_id = ANY($1::text[]))
@@ -585,7 +648,9 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           [ownershipIds]
         ),
         safeQuery(
-          `SELECT a.*, COALESCE(v.name, a.volunteer_name, 'Volunteer') AS resolved_volunteer_name
+          `SELECT a.*, COALESCE(v.name, a.volunteer_name, 'Volunteer') AS resolved_volunteer_name,
+                  v.manager_id AS vol_manager_id, v.reporting_manager_id AS vol_reporting_manager_id,
+                  v.ward AS vol_ward, v.assigned_booth AS vol_booth, v.region AS vol_region, v.constituency_name AS vol_constituency
            FROM attendance a
            LEFT JOIN volunteers v ON CAST(v.id AS TEXT) = CAST(a.volunteer_id AS TEXT)
            WHERE (a.candidate_id = ANY($1::text[]) OR v.candidate_id = ANY($1::text[]))
@@ -595,7 +660,9 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         ),
         safeQuery(
           `SELECT ts.*, COALESCE(u.name, 'Volunteer') AS submitted_by_name,
-                  COALESCE(st.title, t.title) AS task_title
+                  COALESCE(st.title, t.title) AS task_title,
+                  st.assignment_id AS st_assignment_id, st.manager_id AS st_manager_id, st.operational_scope AS st_scope,
+                  t.assignment_id AS t_assignment_id, t.ward AS t_ward, t.zone AS t_zone, t.assigned_booth AS t_booth, t.booth_code AS t_booth_code, t.ac_name AS t_ac_name
            FROM task_submissions ts
            LEFT JOIN users u ON u.id = ts.submitted_by_user_id
            LEFT JOIN scoped_tasks st ON ts.task_source = 'scoped_tasks' AND st.id = ts.task_id
@@ -614,7 +681,18 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         )
       ]);
 
-      const canvassLogs = (canvassRes.rows || []).map(r => {
+      const filteredCanvassRows = (canvassRes.rows || []).filter(r =>
+        isAllowedForCm({
+          ward: r.vol_ward || '',
+          assigned_booth: r.vol_booth || (r.booth_number ? `Booth #${r.booth_number}` : ''),
+          booth_code: r.booth_number ? `Booth #${r.booth_number}` : '',
+          zone: r.vol_region || '',
+          ac_name: r.vol_constituency || '',
+          location: r.location_name || ''
+        }, r.vol_manager_id || r.vol_reporting_manager_id || null, null)
+      );
+
+      const canvassLogs = filteredCanvassRows.map(r => {
         const latVal = r.latitude !== null && r.latitude !== undefined ? Number(r.latitude) : null;
         const lngVal = r.longitude !== null && r.longitude !== undefined ? Number(r.longitude) : null;
         const hasGps = Number.isFinite(latVal) && Number.isFinite(lngVal) && !(Math.abs(latVal) < 0.0001 && Math.abs(lngVal) < 0.0001);
@@ -625,7 +703,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           volunteerName: r.volunteer_name,
           voterName: r.voter_name || null,
           boothNumber: r.booth_number,
-          wardName: r.ward_name || null,
+          wardName: r.vol_ward || r.ward_name || null,
           locationName: r.location_name || r.booth_label || null,
           notes: r.notes || '',
           evidenceUrl: r.evidence_url || null,
@@ -640,7 +718,18 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         };
       });
 
-      const attendance = (attRes.rows || []).map(a => ({
+      const filteredAttRows = (attRes.rows || []).filter(a =>
+        isAllowedForCm({
+          ward: a.vol_ward || '',
+          assigned_booth: a.booth_code || a.vol_booth || '',
+          booth_code: a.booth_code || '',
+          zone: a.vol_region || '',
+          ac_name: a.vol_constituency || '',
+          location: a.location_name || a.booth_name || ''
+        }, a.vol_manager_id || a.vol_reporting_manager_id || null, null)
+      );
+
+      const attendance = filteredAttRows.map(a => ({
         id: a.id,
         volunteerId: a.volunteer_id,
         volunteerName: a.resolved_volunteer_name,
@@ -653,7 +742,18 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         locationName: a.location_name
       }));
 
-      const submissions = (subRes.rows || []).map(s => ({
+      const filteredSubRows = (subRes.rows || []).filter(s =>
+        isAllowedForCm({
+          operational_scope: s.st_scope || '',
+          ward: s.t_ward || '',
+          zone: s.t_zone || '',
+          assigned_booth: s.t_booth || '',
+          booth_code: s.t_booth_code || '',
+          ac_name: s.t_ac_name || ''
+        }, s.st_manager_id || null, s.st_assignment_id || s.t_assignment_id || null)
+      );
+
+      const submissions = filteredSubRows.map(s => ({
         id: s.id,
         taskId: s.task_id,
         taskSource: s.task_source,
@@ -667,7 +767,10 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         createdAt: s.created_at
       }));
 
-      const programs = (progRes.rows || []).map(p => serializeCampaignProgram(p));
+      const filteredProgRows = (progRes.rows || []).filter(p =>
+        !mgrCtx || !p.responsible_manager_id || mgrCtx.possibleManagerIds.includes(String(p.responsible_manager_id))
+      );
+      const programs = filteredProgRows.map(p => serializeCampaignProgram(p));
 
       const feed = [
         ...canvassLogs.map(c => ({
@@ -737,6 +840,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         ),
         safeQuery(
           `SELECT v.id, v.name, v.designation, v.ward, v.assigned_booth, v.status, v.tasks_completed,
+                  v.manager_id, v.reporting_manager_id, v.region, v.constituency_name,
                   (SELECT COUNT(*)::int FROM task_assignments ta WHERE ta.volunteer_id = CAST(v.id AS TEXT) AND ta.status NOT IN ('Reassigned', 'Cancelled')) AS active_assignments,
                   (SELECT COUNT(*)::int FROM task_assignments ta WHERE ta.volunteer_id = CAST(v.id AS TEXT) AND ta.status IN ('Completed', 'Approved')) AS completed_assignments,
                   (SELECT COUNT(*)::int FROM canvass_logs cl WHERE CAST(cl.volunteer_id AS TEXT) = CAST(v.id AS TEXT)) AS field_logs_count,
@@ -752,7 +856,9 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         ),
         safeQuery(
           `SELECT ts.*, COALESCE(u.name, 'Volunteer') AS submitted_by_name,
-                  COALESCE(st.title, t.title) AS task_title
+                  COALESCE(st.title, t.title) AS task_title,
+                  st.assignment_id AS st_assignment_id, st.manager_id AS st_manager_id, st.operational_scope AS st_scope,
+                  t.assignment_id AS t_assignment_id, t.ward AS t_ward, t.zone AS t_zone, t.assigned_booth AS t_booth, t.booth_code AS t_booth_code, t.ac_name AS t_ac_name
            FROM task_submissions ts
            LEFT JOIN users u ON u.id = ts.submitted_by_user_id
            LEFT JOIN scoped_tasks st ON ts.task_source = 'scoped_tasks' AND st.id = ts.task_id
@@ -763,8 +869,44 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         )
       ]);
 
-      const mandates = mandatesRes.rows || [];
-      const childTasks = childRes.rows || [];
+      const mandates = (mandatesRes.rows || []).filter(m =>
+        !mgrCtx || (
+          (!m.assignment_id || mgrCtx.ownedAssignmentIds.includes(String(m.assignment_id))) &&
+          (!m.manager_id || mgrCtx.possibleManagerIds.includes(String(m.manager_id))) &&
+          mgrCtx.activeAssignments.some(asg => (!m.assignment_id || String(asg.id) === String(m.assignment_id)) && operationalScopeCoversTask(asg, m))
+        )
+      );
+      const childTasks = (childRes.rows || []).filter(t =>
+        !mgrCtx || (
+          (!t.assignment_id || mgrCtx.ownedAssignmentIds.includes(String(t.assignment_id))) &&
+          mgrCtx.activeAssignments.some(asg => (!t.assignment_id || String(asg.id) === String(t.assignment_id)) && operationalScopeCoversTask(asg, t))
+        )
+      );
+      const scopedVolRows = (volRes.rows || []).filter(v => {
+        if (!mgrCtx) return true;
+        const vMgr = v.manager_id || v.reporting_manager_id;
+        if (vMgr && !mgrCtx.possibleManagerIds.includes(String(vMgr))) return false;
+        return mgrCtx.activeAssignments.some(asg => operationalScopeCoversTask(asg, {
+          ward: v.ward || '',
+          assigned_booth: v.assigned_booth || '',
+          zone: v.region || '',
+          ac_name: v.constituency_name || ''
+        }));
+      });
+      const scopedSubRows = (subRes.rows || []).filter(s => {
+        if (!mgrCtx) return true;
+        const explicitAsg = s.st_assignment_id || s.t_assignment_id;
+        if (explicitAsg && !mgrCtx.ownedAssignmentIds.includes(String(explicitAsg))) return false;
+        if (s.st_manager_id && !mgrCtx.possibleManagerIds.includes(String(s.st_manager_id))) return false;
+        return mgrCtx.activeAssignments.some(asg => (!explicitAsg || String(asg.id) === String(explicitAsg)) && operationalScopeCoversTask(asg, {
+          operational_scope: s.st_scope || '',
+          ward: s.t_ward || '',
+          zone: s.t_zone || '',
+          assigned_booth: s.t_booth || '',
+          booth_code: s.t_booth_code || '',
+          ac_name: s.t_ac_name || ''
+        }));
+      });
       const summarize = (list) => ({
         total: list.length,
         pending: list.filter(x => ['Pending', 'Assigned', 'Accepted'].includes(normalizeTaskStatus(x.status))).length,
@@ -779,7 +921,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         data: {
           mandateSummary: summarize(mandates),
           childTaskSummary: summarize(childTasks),
-          volunteerLeaderboard: (volRes.rows || []).map(v => ({
+          volunteerLeaderboard: scopedVolRows.map(v => ({
             id: v.id,
             name: v.name,
             designation: v.designation || 'Field Volunteer',
@@ -791,7 +933,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
             fieldLogsCount: Number(v.field_logs_count || 0),
             attendanceCount: Number(v.attendance_count || 0)
           })),
-          submissions: (subRes.rows || []).map(s => formatSubmissionRow({ ...s, submitted_by_name: s.submitted_by_name, task_title: s.task_title })),
+          submissions: scopedSubRows.map(s => formatSubmissionRow({ ...s, submitted_by_name: s.submitted_by_name, task_title: s.task_title })),
           reviewHistory: revRes.rows || []
         }
       });
@@ -805,20 +947,124 @@ export function registerCampaignGovernanceRoutes(app, pool) {
     try {
       const scope = await resolveCmHubScope(req);
       if (!scope.ok) return res.status(scope.status).json({ success: false, code: scope.code, error: scope.error });
-      const { candCtx, ownershipIds } = scope;
+      const { mgrCtx, candCtx, ownershipIds } = scope;
       const ec = candCtx?.electoralContext || {};
-      const acId = ec.acId || (/^\d+$/.test(String(candCtx?.candRow?.ac_id || '')) ? parseInt(candCtx.candRow.ac_id, 10) : null);
+      const cmScope = mgrCtx
+        ? await electoralAnalyticsService.resolveCampaignManagerElectoralScope(pool, req.user)
+        : null;
+      const candScope = !mgrCtx
+        ? await electoralAnalyticsService.resolveCandidateElectoralScope(pool, req.user)
+        : null;
+      const activeScope = cmScope || candScope;
+      const scopeLevel = activeScope?.scopeLevel || (mgrCtx ? classifyAssignmentScope(mgrCtx.activeAssignments?.[0]) : 'AC');
+      const requiresVerification = Boolean(activeScope?.requiresVerification || activeScope?.hasScopeConflict);
+      const hasScopeConflict = Boolean(activeScope?.hasScopeConflict);
+      const unmappedReason = activeScope?.unmappedReason || null;
+      const isSubAc = ['WARD', 'BOOTH', 'ZONE', 'ZONE_UNSPECIFIED'].includes(scopeLevel);
+      const isRollScopeAuthorized = !requiresVerification && !isSubAc && ['PC', 'AC'].includes(scopeLevel);
 
-      const [wardsRes, boothsRes, volsRes, logsRes] = await Promise.all([
+      const acId = requiresVerification
+        ? null
+        : ((activeScope?.acIds?.length > 0 ? activeScope.acIds[0] : null)
+          || ec.acId
+          || (/^\d+$/.test(String(candCtx?.candRow?.ac_id || '')) ? parseInt(candCtx.candRow.ac_id, 10) : null));
+
+      const [acRowRes, wardsRes, boothsRes, volsRes, logsRes] = await Promise.all([
+        acId
+          ? safeQuery(
+              `SELECT a.id, a.ac_number, a.name, a.total_electors, a.total_booths, a.district_id,
+                      p.name AS pc_name, d.name AS district_name, s.name AS state_name
+               FROM electoral_acs a
+               LEFT JOIN electoral_pcs p ON a.pc_id = p.id
+               LEFT JOIN electoral_districts d ON a.district_id = d.id
+               LEFT JOIN electoral_states s ON a.state_id = s.id
+               WHERE a.id = $1 LIMIT 1;`,
+              [acId]
+            )
+          : Promise.resolve({ rows: [] }),
         acId ? safeQuery(`SELECT * FROM electoral_wards WHERE ac_id = $1 ORDER BY ward_number ASC, id ASC;`, [acId]) : Promise.resolve({ rows: [] }),
         acId ? safeQuery(`SELECT * FROM electoral_booths WHERE ac_id = $1 ORDER BY booth_number ASC, id ASC;`, [acId]) : Promise.resolve({ rows: [] }),
-        safeQuery(`SELECT id, name, ward, assigned_booth, assigned_booth_id, status FROM volunteers WHERE candidate_id = ANY($1::text[]) AND (is_deleted IS NULL OR is_deleted = false);`, [ownershipIds]),
-        safeQuery(`SELECT booth_number, COUNT(*)::int AS log_count FROM canvass_logs WHERE candidate_id = ANY($1::text[]) GROUP BY booth_number;`, [ownershipIds])
+        safeQuery(
+          `SELECT id, name, ward, assigned_booth, assigned_booth_id, status, manager_id, reporting_manager_id, region, constituency_name
+           FROM volunteers
+           WHERE candidate_id = ANY($1::text[]) AND (is_deleted IS NULL OR is_deleted = false);`,
+          [ownershipIds]
+        ),
+        safeQuery(
+          `SELECT cl.booth_number, cl.location_name, cl.volunteer_id,
+                  v.ward AS vol_ward, v.assigned_booth AS vol_booth, v.region AS vol_region, v.constituency_name AS vol_constituency,
+                  v.manager_id AS vol_manager_id, v.reporting_manager_id AS vol_reporting_manager_id
+           FROM canvass_logs cl
+           LEFT JOIN volunteers v ON CAST(v.id AS TEXT) = CAST(cl.volunteer_id AS TEXT)
+           WHERE cl.candidate_id = ANY($1::text[]);`,
+          [ownershipIds]
+        )
       ]);
 
-      const logByBooth = new Map((logsRes.rows || []).map(l => [String(l.booth_number), Number(l.log_count || 0)]));
-      const volunteers = volsRes.rows || [];
-      const booths = (boothsRes.rows || []).map(b => {
+      const acRow = acRowRes.rows?.[0] || null;
+      const distIdsForAnalytics = isRollScopeAuthorized
+        ? (activeScope?.districtIds?.length > 0
+            ? activeScope.districtIds
+            : (acRow?.district_id ? [Number(acRow.district_id)] : (ec.districtId ? [Number(ec.districtId)] : [])))
+        : [];
+      const scopedDistricts = distIdsForAnalytics.length > 0
+        ? await electoralAnalyticsService.getScopedDistrictHeatmap(pool, distIdsForAnalytics)
+        : [];
+      const districtSummary = electoralAnalyticsService.computeElectoralSummary(scopedDistricts, {
+        isSubAc,
+        scopeLevel,
+        unmappedReason
+      });
+
+      const volunteers = requiresVerification ? [] : (volsRes.rows || []).filter((v) => {
+        if (!mgrCtx) return true;
+        const vMgr = v.manager_id || v.reporting_manager_id;
+        if (vMgr && !mgrCtx.possibleManagerIds.includes(String(vMgr))) return false;
+        return mgrCtx.activeAssignments.some((asg) => operationalScopeCoversTask(asg, {
+          ward: v.ward || '',
+          assigned_booth: v.assigned_booth || '',
+          zone: v.region || '',
+          ac_name: v.constituency_name || acRow?.name || ''
+        }));
+      });
+
+      const logByBooth = new Map();
+      if (!requiresVerification) {
+        for (const l of (logsRes.rows || [])) {
+          if (mgrCtx) {
+            const vMgr = l.vol_manager_id || l.vol_reporting_manager_id;
+            if (vMgr && !mgrCtx.possibleManagerIds.includes(String(vMgr))) continue;
+            const allowed = mgrCtx.activeAssignments.some((asg) => operationalScopeCoversTask(asg, {
+              ward: l.vol_ward || '',
+              assigned_booth: l.vol_booth || (l.booth_number ? `Booth #${l.booth_number}` : ''),
+              booth_code: l.booth_number ? `Booth #${l.booth_number}` : '',
+              zone: l.vol_region || '',
+              ac_name: l.vol_constituency || acRow?.name || '',
+              location: l.location_name || ''
+            }));
+            if (!allowed) continue;
+          }
+          const key = String(l.booth_number || '');
+          if (key) logByBooth.set(key, (logByBooth.get(key) || 0) + 1);
+        }
+      }
+
+      const wardMapById = new Map((wardsRes.rows || []).map(w => [Number(w.id), w]));
+
+      const rawBooths = requiresVerification ? [] : (boothsRes.rows || []).filter((b) => {
+        if (!mgrCtx) return true;
+        const wObj = wardMapById.get(Number(b.ward_id));
+        const wardLabel = wObj ? (wObj.name || `Ward #${wObj.ward_number || wObj.id}`) : '';
+        return mgrCtx.activeAssignments.some((asg) => operationalScopeCoversTask(asg, {
+          ward: wardLabel,
+          assigned_booth: b.booth_code || (b.booth_number ? `Booth #${b.booth_number}` : ''),
+          booth_code: b.booth_code || (b.booth_number ? `Booth #${b.booth_number}` : ''),
+          ac_name: acRow?.name || ec.acName || '',
+          location: b.name || ''
+        }));
+      });
+
+      const booths = rawBooths.map(b => {
         const assignedVols = volunteers.filter(v =>
           String(v.assigned_booth_id || '') === String(b.id) ||
           String(v.assigned_booth || '').toLowerCase() === String(b.booth_code || '').toLowerCase() ||
@@ -831,7 +1077,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           name: b.name,
           wardId: b.ward_id,
           isSensitive: Boolean(b.is_sensitive),
-          totalVoters: Number(b.total_voters || 0),
+          totalVoters: b.total_voters != null ? Number(b.total_voters) : null,
           assignedVolunteersCount: assignedVols.length,
           assignedVolunteers: assignedVols.map(v => ({ id: v.id, name: v.name, status: v.status })),
           canvassLogsCount: logByBooth.get(String(b.booth_number)) || 0,
@@ -839,8 +1085,20 @@ export function registerCampaignGovernanceRoutes(app, pool) {
         };
       });
 
-      const wards = (wardsRes.rows || []).map(w => {
+      const rawWards = requiresVerification ? [] : (wardsRes.rows || []).filter((w) => {
+        if (!mgrCtx) return true;
+        const wardLabel = w.name || (w.ward_number != null ? `Ward #${w.ward_number}` : '');
+        return mgrCtx.activeAssignments.some((asg) => operationalScopeCoversTask(asg, {
+          ward: wardLabel,
+          ac_name: acRow?.name || ec.acName || '',
+          location: w.name || ''
+        }));
+      });
+
+      const wards = rawWards.map(w => {
         const wardBooths = booths.filter(b => Number(b.wardId) === Number(w.id));
+        const wNum = w.ward_number != null ? String(w.ward_number) : '';
+        const wNameLower = String(w.name || '').toLowerCase();
         return {
           id: w.id,
           wardCode: w.ward_code,
@@ -848,25 +1106,60 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           name: w.name,
           boothsCount: wardBooths.length,
           coveredBoothsCount: wardBooths.filter(b => b.covered).length,
-          volunteersCount: volunteers.filter(v => String(v.ward || '').toLowerCase() === String(w.name || '').toLowerCase()).length
+          volunteersCount: volunteers.filter(v => {
+            const vw = String(v.ward || '').toLowerCase().trim();
+            if (!vw) return false;
+            if (wNameLower && vw === wNameLower) return true;
+            if (wNum) {
+              const m = vw.match(/\bward\s*#?\s*0*(\d+)\b/i);
+              if (m && String(Number(m[1])) === String(Number(wNum))) return true;
+            }
+            return false;
+          }).length
         };
       });
+
+      const masterReportedElectors = isRollScopeAuthorized && acRow?.total_electors != null ? Number(acRow.total_electors) : null;
+      const masterReportedBooths = isRollScopeAuthorized && acRow?.total_booths != null ? Number(acRow.total_booths) : null;
 
       res.json({
         success: true,
         data: {
           acId,
-          acName: ec.acName || candCtx?.candRow?.constituency_name || '',
-          acNumber: ec.acNumber || null,
-          stateName: ec.stateName || candCtx?.candRow?.state || '',
-          districtName: ec.districtName || '',
-          pcName: ec.pcName || '',
+          acName: requiresVerification ? null : (acRow?.name || ec.acName || candCtx?.candRow?.constituency_name || null),
+          acNumber: requiresVerification ? null : (acRow?.ac_number ?? ec.acNumber ?? null),
+          stateName: requiresVerification ? null : (acRow?.state_name || ec.stateName || candCtx?.candRow?.state || null),
+          districtName: requiresVerification ? null : (acRow?.district_name || ec.districtName || null),
+          pcName: requiresVerification ? null : (acRow?.pc_name || ec.pcName || null),
+          scopeLevel,
+          requiresVerification,
+          hasScopeConflict,
+          unmappedReason,
+          conflictDetails: activeScope?.conflictDetails || null,
           totalWards: wards.length,
           totalBooths: booths.length,
+          assignedBooths: booths.length,
+          assignedWards: wards.length,
           coveredBooths: booths.filter(b => b.covered).length,
           sensitiveBooths: booths.filter(b => b.isSensitive).length,
           wards,
-          booths
+          booths,
+          electoralAnalytics: {
+            acId,
+            scopeLevel,
+            requiresVerification,
+            hasScopeConflict,
+            unmappedReason,
+            masterReportedElectors,
+            masterReportedBooths,
+            registeredElectors: masterReportedElectors,
+            acTotalBooths: masterReportedBooths,
+            ingestedBoothRecords: booths.length,
+            ingestedBoothsCount: booths.length,
+            assignedBooths: booths.length,
+            assignedWards: wards.length,
+            districtSummary
+          }
         }
       });
     } catch (err) {
@@ -2204,7 +2497,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           campaign_name: cd.title || `[${(cd.election_type || 'ELECTION').toUpperCase()}] ${cd.ac_name || cd.pc_name || 'Constituency'} Campaign`,
           party_name: resolvePartyName(cd.party_name),
           constituency_name: resolveConstituencyName(cd.ac_name || cd.pc_name),
-          state_name: cd.state || 'Uttar Pradesh',
+          state_name: cd.state || null,
           election_year: 2026,
           target_voters: 150000,
           budget: 1500000,
@@ -5203,13 +5496,14 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       const isSuper = isSuperAdmin(user);
 
       let authorizedCandidateId = null;
+      let mgrCtx = null;
 
       // Check campaign/assignment ownership and resolve candidate scope
       if (!isSuper) {
         if (user.role === 'candidate') {
           authorizedCandidateId = user.userCode || user.candidateId || `usr-cand-${user.id}`;
         } else if (user.role === 'campaign_manager') {
-          const mgrCtx = await resolveStrictManagerContext(pool, user);
+          mgrCtx = await resolveStrictManagerContext(pool, user);
           if (mgrCtx.managerAccountDisabled || mgrCtx.activeAssignments.length === 0) {
             return res.status(403).json({
               success: false,
@@ -5235,18 +5529,28 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       const params = [];
 
       if (assignmentId) {
-        const asgRes = await safeQuery('SELECT candidate_id FROM campaign_manager_assignments WHERE id = $1 LIMIT 1;', [assignmentId]);
-        const candId = asgRes.rows[0]?.candidate_id || authorizedCandidateId;
+        const asgRes = await safeQuery('SELECT id, candidate_id, manager_id FROM campaign_manager_assignments WHERE id = $1 LIMIT 1;', [assignmentId]);
+        const asgRow = asgRes.rows[0];
+        const candId = asgRow?.candidate_id || authorizedCandidateId;
         if (candId) {
           const canonicalCandidate = await resolveCanonicalCandidate(pool, candId);
           const candIdentifiers = canonicalCandidate?.allIdentifiers || [candId];
           params.push(assignmentId);
           params.push(candIdentifiers);
-          sql += ` AND (assignment_id = $${params.length - 1} OR (candidate_id IS NOT NULL AND candidate_id = ANY($${params.length})))`;
+          if (asgRow?.manager_id) {
+            params.push(asgRow.manager_id);
+            sql += ` AND (assignment_id = $${params.length - 2} OR (assignment_id IS NULL AND manager_id = $${params.length} AND candidate_id = ANY($${params.length - 1})))`;
+          } else {
+            sql += ` AND (assignment_id = $${params.length - 1} OR (assignment_id IS NULL AND candidate_id IS NOT NULL AND candidate_id = ANY($${params.length})))`;
+          }
         } else {
           params.push(assignmentId);
           sql += ` AND assignment_id = $${params.length}`;
         }
+      } else if (mgrCtx) {
+        params.push(mgrCtx.ownedAssignmentIds);
+        params.push(mgrCtx.ownedCandidateIds);
+        sql += ` AND (assignment_id = ANY($${params.length - 1}::text[]) OR (assignment_id IS NULL AND candidate_id = ANY($${params.length}::text[])))`;
       } else if (authorizedCandidateId) {
         const canonicalCandidate = await resolveCanonicalCandidate(pool, authorizedCandidateId);
         const candIdentifiers = canonicalCandidate?.allIdentifiers || [authorizedCandidateId];
@@ -5262,7 +5566,27 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       sql += ' AND (is_deleted IS NULL OR is_deleted = false) ORDER BY created_at ASC;';
 
       const result = await safeQuery(sql, params);
-      res.json({ success: true, count: result.rows.length, data: result.rows });
+      let rows = result.rows || [];
+      if (mgrCtx) {
+        const targetAsgs = assignmentId
+          ? mgrCtx.activeAssignments.filter(a => String(a.id) === String(assignmentId))
+          : mgrCtx.activeAssignments;
+        rows = rows.filter((r) => {
+          if (r.assignment_id && !targetAsgs.some(a => String(a.id) === String(r.assignment_id))) return false;
+          if (r.manager_id && !mgrCtx.possibleManagerIds.includes(String(r.manager_id))) return false;
+          return targetAsgs.some((asg) =>
+            (r.assignment_id && String(r.assignment_id) === String(asg.id)) ||
+            operationalScopeCoversTask(asg, {
+              ward: r.ward || r.assigned_ward || '',
+              assigned_booth: r.assigned_booth || '',
+              zone: r.sector || '',
+              operational_scope: r.assigned_scope || '',
+              location: r.assigned_area || r.mandal || ''
+            })
+          );
+        });
+      }
+      res.json({ success: true, count: rows.length, data: rows });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
@@ -9021,8 +9345,8 @@ export function registerCampaignGovernanceRoutes(app, pool) {
                  rawStateLower.includes(sName);
         });
 
-        const stateId = matchedState ? String(matchedState.id) : (row.state_id || '1');
-        const stateName = matchedState ? matchedState.name : (row.state || 'Uttar Pradesh');
+        const stateId = matchedState ? String(matchedState.id) : (row.state_id || null);
+        const stateName = matchedState ? matchedState.name : (row.state || null);
 
         // 2. Resolve Party
         const rawParty = String(row.party_name || row.party_id || '').trim();
@@ -9040,10 +9364,10 @@ export function registerCampaignGovernanceRoutes(app, pool) {
                  rawPartyLower.includes(pAbbr);
         });
 
-        const partyId = matchedParty ? String(matchedParty.id) : (row.party_id || '6');
-        const partyName = matchedParty ? matchedParty.name : (row.party_name || 'Independent Contenders & Alliances');
-        const partySymbol = matchedParty ? matchedParty.symbol_url : (row.symbol_url || 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?auto=format&fit=crop&w=200&q=80');
-        const partySymbolName = matchedParty ? matchedParty.symbol_name : (row.symbol_name || 'Free Symbols List (ECI)');
+        const partyId = matchedParty ? String(matchedParty.id) : (row.party_id || null);
+        const partyName = matchedParty ? matchedParty.name : (row.party_name || null);
+        const partySymbol = matchedParty ? matchedParty.symbol_url : (row.symbol_url || null);
+        const partySymbolName = matchedParty ? matchedParty.symbol_name : (row.symbol_name || null);
 
         // 3. Resolve Constituency
         const rawConst = String(row.title || row.constituency_name || row.pc_name || row.ac_name || row.ward_name || row.constituency_id || '').trim();
@@ -9086,8 +9410,8 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           });
         }
 
-        const constituencyId = matchedConst ? String(matchedConst.id) : (row.constituency_id || '3');
-        const constituencyName = matchedConst ? matchedConst.name : (rawConst || 'Prayagraj');
+        const constituencyId = matchedConst ? String(matchedConst.id) : (row.constituency_id || null);
+        const constituencyName = matchedConst ? matchedConst.name : (rawConst || null);
 
         return {
           ...row,

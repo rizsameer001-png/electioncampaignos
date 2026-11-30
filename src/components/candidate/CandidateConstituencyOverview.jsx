@@ -33,19 +33,23 @@ export const CandidateConstituencyOverview = ({
   const electoral = constituency?.electoralStructure || {};
   const demographics = constituency?.demographics || {};
 
-  const totalVoters = Number(demographics.registeredVoters) || 0;
-  const maleVoters = Number(demographics.maleVoters) || 0;
-  const femaleVoters = Number(demographics.femaleVoters) || 0;
-  const otherVoters = Number(demographics.otherVoters) || 0;
-  const genderRatio = Number(demographics.genderRatio) || 0;
+  const toOptNum = (v) => (v !== null && v !== undefined && v !== '' && !Number.isNaN(Number(v)) ? Number(v) : null);
 
-  const totalBooths = Number(electoral.totalBooths) || 0;
-  const coveredBooths = Number(electoral.coveredBooths) || 0;
-  const partialBooths = Number(electoral.partiallyCoveredBooths) || 0;
-  const uncoveredBooths = Number(electoral.uncoveredBooths) || 0;
-  const rawCoverage = totalBooths > 0 ? Math.round((coveredBooths / totalBooths) * 100) : 0;
-  const coveragePercent = isNaN(rawCoverage) ? 0 : Math.min(100, rawCoverage);
-  const avgVoters = Number(electoral.avgVotersPerBooth) || (totalBooths > 0 && totalVoters > 0 ? Math.round(totalVoters / totalBooths) : 0);
+  const totalVoters = toOptNum(demographics.registeredVoters);
+  const maleVoters = toOptNum(demographics.maleVoters);
+  const femaleVoters = toOptNum(demographics.femaleVoters);
+  const otherVoters = toOptNum(demographics.otherVoters);
+  const genderRatio = toOptNum(demographics.genderRatio);
+
+  const totalBooths = toOptNum(electoral.totalBooths);
+  const coveredBooths = toOptNum(electoral.coveredBooths);
+  const partialBooths = toOptNum(electoral.partiallyCoveredBooths);
+  const uncoveredBooths = toOptNum(electoral.uncoveredBooths);
+  const rawCoverage = (totalBooths != null && totalBooths > 0 && coveredBooths != null)
+    ? Math.round((coveredBooths / totalBooths) * 100)
+    : null;
+  const coveragePercent = rawCoverage != null && !Number.isNaN(rawCoverage) ? Math.min(100, rawCoverage) : null;
+  const avgVoters = toOptNum(electoral.avgVotersPerBooth) ?? ((totalBooths != null && totalBooths > 0 && totalVoters != null && totalVoters > 0) ? Math.round(totalVoters / totalBooths) : null);
 
   const assemblySegments = constituency?.assemblySegments || [];
   const zones = electoral.zones || [];
@@ -108,15 +112,15 @@ export const CandidateConstituencyOverview = ({
             <Users className="w-4 h-4 text-slate-500" />
           </div>
           <p className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-            {totalVoters.toLocaleString('en-IN')}
+            {totalVoters != null ? totalVoters.toLocaleString('en-IN') : 'Unavailable'}
           </p>
           <div className="flex items-center space-x-2 text-[11px] font-semibold text-slate-500 pt-1">
             <span className="text-blue-700 font-bold">
-              M: {maleVoters.toLocaleString('en-IN')}
+              M: {maleVoters != null ? maleVoters.toLocaleString('en-IN') : 'Unavailable'}
             </span>
             <span>•</span>
             <span className="text-rose-700 font-bold">
-              F: {femaleVoters.toLocaleString('en-IN')}
+              F: {femaleVoters != null ? femaleVoters.toLocaleString('en-IN') : 'Unavailable'}
             </span>
           </div>
         </div>
@@ -130,10 +134,10 @@ export const CandidateConstituencyOverview = ({
             <Building className="w-4 h-4 text-slate-500" />
           </div>
           <p className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-            {totalBooths.toLocaleString('en-IN')}
+            {totalBooths != null ? totalBooths.toLocaleString('en-IN') : 'Unavailable'}
           </p>
           <p className="text-[11px] font-semibold text-slate-500 pt-1">
-            Avg. {avgVoters.toLocaleString()} voters / booth
+            {avgVoters != null ? `Avg. ${avgVoters.toLocaleString()} voters / booth` : 'Avg. voters / booth: Unavailable'}
           </p>
         </div>
 
@@ -147,16 +151,16 @@ export const CandidateConstituencyOverview = ({
           </div>
           <div className="flex items-baseline space-x-1.5">
             <p className="text-xl sm:text-2xl font-black text-emerald-700 tracking-tight">
-              {coveragePercent}%
+              {coveragePercent != null ? `${coveragePercent}%` : 'Unavailable'}
             </p>
             <span className="text-[11px] font-bold text-slate-500">
-              ({coveredBooths}/{totalBooths})
+              ({coveredBooths != null ? coveredBooths : '—'}/{totalBooths != null ? totalBooths : '—'})
             </span>
           </div>
           <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden mt-1">
             <div
               className="bg-emerald-500 h-full rounded-full transition-all duration-500"
-              style={{ width: `${coveragePercent}%` }}
+              style={{ width: `${coveragePercent ?? 0}%` }}
             />
           </div>
         </div>
@@ -170,7 +174,7 @@ export const CandidateConstituencyOverview = ({
             <PieChart className="w-4 h-4 text-purple-600" />
           </div>
           <p className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-            {genderRatio} <span className="text-xs font-semibold text-slate-400">F/1000M</span>
+            {genderRatio != null ? genderRatio : 'Unavailable'} {genderRatio != null && <span className="text-xs font-semibold text-slate-400">F/1000M</span>}
           </p>
           <p className="text-[11px] font-semibold text-slate-500 pt-1">
             Literacy: <span className="font-bold text-slate-700">{demographics.literacyRate != null ? `${demographics.literacyRate}%` : 'Unavailable'}</span> • Urban: {demographics.urbanPercent != null ? `${demographics.urbanPercent}%` : 'Unavailable'}
@@ -186,7 +190,7 @@ export const CandidateConstituencyOverview = ({
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-black uppercase tracking-wider text-slate-600 flex items-center">
               <Landmark className="w-3.5 h-3.5 mr-1.5 text-amber-600" />
-              Covered Assembly Constituencies ({assemblySegments.length || 5} Segments)
+              Covered Assembly Constituencies ({assemblySegments.length} Segments)
             </h3>
             <span className="text-[11px] text-slate-500 font-semibold">
               District: {candidate.district || constituency?.district || 'District HQ'}
@@ -319,7 +323,9 @@ export const CandidateConstituencyOverview = ({
             </div>
             <div className="p-3 bg-white rounded-lg border border-slate-200">
               <span className="text-slate-400 font-bold block text-[10px] uppercase">Electoral Strength</span>
-              <span className="text-sm font-black text-slate-900 mt-0.5 block">{totalVoters.toLocaleString()} Voters • {totalBooths} Booths</span>
+              <span className="text-sm font-black text-slate-900 mt-0.5 block">
+                {totalVoters != null ? `${totalVoters.toLocaleString()} Voters` : 'Voters Unavailable'} • {totalBooths != null ? `${totalBooths} Booths` : 'Booths Unavailable'}
+              </span>
             </div>
           </div>
         </div>

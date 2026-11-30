@@ -18,27 +18,39 @@ export async function resolveCanonicalCandidate(db, rawIdentifier) {
 
   const queryFn = typeof db.query === 'function' ? db.query.bind(db) : db;
 
-  // 1. Query candidates table
+  // 1. Query candidates table (prefer active + approved rows when multiple records exist)
   const cRes = await queryFn(
     `SELECT id, user_id, candidate_code, candidate_name, constituency_name, campaign_id, approval_status, profile_status 
      FROM candidates 
-     WHERE id = $1 OR user_id = $1 OR candidate_code = $1;`,
+     WHERE id = $1 OR user_id = $1 OR candidate_code = $1
+     ORDER BY
+       CASE WHEN LOWER(COALESCE(profile_status, '')) = 'active' AND LOWER(COALESCE(approval_status, '')) = 'approved' THEN 0 ELSE 1 END,
+       CASE WHEN id = $1 THEN 0 ELSE 1 END,
+       id ASC;`,
     [target]
   );
 
   let candRow = null;
+  const extraAliasIds = [];
   if (cRes.rows && cRes.rows.length === 1) {
     candRow = cRes.rows[0];
   } else if (cRes.rows && cRes.rows.length > 1) {
     // Check for ambiguity across distinct candidate names
-    const distinctNames = Array.from(new Set(cRes.rows.map(r => (r.candidate_name || '').trim().toLowerCase())));
+    const distinctNames = Array.from(new Set(cRes.rows.map(r => (r.candidate_name || '').trim().toLowerCase()).filter(Boolean)));
     if (distinctNames.length > 1) {
       const err = new Error(`Ambiguous candidate mapping: multiple distinct candidates match identifier "${target}"`);
       err.code = 'AMBIGUOUS_CANDIDATE_MAPPING';
       throw err;
     }
-    // Prefer exact ID match if present, else primary row
-    candRow = cRes.rows.find(r => r.id === target) || cRes.rows[0];
+    candRow = cRes.rows.find(r =>
+      String(r.profile_status || '').toLowerCase() === 'active' &&
+      String(r.approval_status || '').toLowerCase() === 'approved'
+    ) || cRes.rows.find(r => r.id === target) || cRes.rows[0];
+    for (const r of cRes.rows) {
+      if (r.id) extraAliasIds.push(r.id);
+      if (r.user_id) extraAliasIds.push(r.user_id);
+      if (r.candidate_code) extraAliasIds.push(r.candidate_code);
+    }
   }
 
   // 2. If not found in candidates, query users table
@@ -107,7 +119,7 @@ export async function resolveCanonicalCandidate(db, rawIdentifier) {
 
   // Collect verified database identifiers
   const identifiers = Array.from(
-    new Set([candRow.id, candRow.user_id, candRow.candidate_code, ...extraUserIds].filter(Boolean).map(String))
+    new Set([candRow.id, candRow.user_id, candRow.candidate_code, ...extraAliasIds, ...extraUserIds].filter(Boolean).map(String))
   );
 
   return {

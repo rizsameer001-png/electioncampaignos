@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import * as d3 from 'd3';
 import { useAuth } from '../../context/AuthContext.jsx';
+import electoralHubService from '../../services/electoralHubService.js';
 import {
   MapPin,
   Layers,
@@ -40,8 +41,9 @@ export const ELECTORAL_DISTRICTS_DATA = [];
 
 // Activity matrix metric definitions
 export const MATRIX_METRICS = [
-  { id: 'voterDensity', label: 'Voter Density (per km²)', short: 'Density', max: 13000, unit: ' voters/km²' },
+  { id: 'voterDensityPerSqKm', label: 'Voter Density (per km²)', short: 'Density', max: 13000, unit: ' voters/km²' },
   { id: 'registeredElectors', label: 'Registered Electors', short: 'Electors', max: 450000, unit: ' voters' },
+  { id: 'totalBooths', label: 'Total Polling Booths', short: 'Booths', max: 4000, unit: ' booths' },
   { id: 'turnoutLikelihood', label: 'Turnout Likelihood %', short: 'Turnout %', max: 80, unit: '%' },
   { id: 'activityScore', label: 'Overall Activity Index', short: 'Act. Index', max: 100, unit: '/100' },
   { id: 'doorstepCanvasses', label: 'Door-to-Door Canvassing', short: 'Doors Hit', max: 30000, unit: ' homes' },
@@ -70,26 +72,24 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
   const [zoomScale, setZoomScale] = useState(1);
   const [showGridOverlay, setShowGridOverlay] = useState(true);
   const [livePings, setLivePings] = useState([]);
+  const [analyticsSummary, setAnalyticsSummary] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState(null);
   const [toastMessage, setToastMessage] = useState(null);
 
-  // Fetch Authoritative PostgreSQL Heatmap Aggregates & Persisted Activity
+  // Fetch Authoritative PostgreSQL Heatmap Aggregates & Shared Analytics Summary
   useEffect(() => {
     async function loadHeatmapData() {
       setIsLoading(true);
+      setErrorMessage(null);
       try {
-        const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || localStorage.getItem('token');
-        const res = await fetch('/api/electoral/districts-heatmap', {
-          headers: {
-            'Authorization': `Bearer ${token}`,
-            'x-user-role': role || 'super_admin'
-          }
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}: Failed to fetch heatmap aggregates`);
-        const json = await res.json();
-        if (json.success && Array.isArray(json.districts)) {
+        const [json, summaryJson] = await Promise.all([
+          electoralHubService.getDistrictsHeatmap(),
+          electoralHubService.getElectoralAnalyticsSummary().catch(() => null)
+        ]);
+        if (json?.success && Array.isArray(json.districts)) {
           setDistrictsData(json.districts);
+          setAnalyticsSummary(summaryJson?.summary || json.summary || null);
           if (json.districts.length > 0) {
             if (isCandidate && candidateScopeConstituency) {
               const match = json.districts.find(d =>
@@ -98,11 +98,13 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
               );
               setSelectedDistrict(match || json.districts[0]);
             } else {
-              setSelectedDistrict(json.districts[0]);
+              // Prioritize a district with verified elector rolls for initial view, while preserving full selection list
+              const verifiedDistrict = json.districts.find(d => d.registeredElectors !== null && d.registeredElectors !== undefined);
+              setSelectedDistrict(verifiedDistrict || json.districts[0]);
             }
           }
         }
-        if (Array.isArray(json.livePings)) {
+        if (Array.isArray(json?.livePings)) {
           setLivePings(json.livePings);
         }
       } catch (err) {
@@ -125,7 +127,10 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
       if (districtFilter === 'all') return true;
       if (districtFilter === 'urban') return dist.type.toLowerCase().includes('urban');
       if (districtFilter === 'rural') return dist.type.toLowerCase().includes('rural');
-      if (districtFilter === 'battleground') return dist.pastMargin.includes('Battleground') || dist.pastMargin.includes('Swing') || dist.pastMargin.includes('Opportunity');
+      if (districtFilter === 'battleground') {
+        const margin = dist.pastMargin || '';
+        return margin.includes('Battleground') || margin.includes('Swing') || margin.includes('Opportunity');
+      }
       return true;
     });
   }, [districtsData, searchQuery, districtFilter]);
@@ -455,23 +460,31 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
             <div className="px-3 py-1.5 bg-slate-50 rounded-xl border border-slate-200 text-xs">
               <span className="text-slate-500">Total Electorate:</span>{' '}
               <strong className="text-slate-900">
-                {districtsData.length > 0 ? districtsData.reduce((acc, d) => acc + (d.registeredElectors || 0), 0).toLocaleString() : 'Unavailable'}
+                {analyticsSummary?.totalElectors != null
+                  ? Number(analyticsSummary.totalElectors).toLocaleString()
+                  : (districtsData.some(d => d.registeredElectors != null)
+                      ? districtsData.reduce((acc, d) => acc + (d.registeredElectors || 0), 0).toLocaleString()
+                      : 'Unavailable')}
               </strong>
             </div>
             <div className="px-3 py-1.5 bg-blue-50 rounded-xl border border-blue-200 text-xs">
-              <span className="text-blue-600 font-medium">Active Volunteers:</span>{' '}
+              <span className="text-blue-600 font-medium">Total Booths (Rolls):</span>{' '}
               <strong className="text-blue-900">
-                {districtsData.length > 0 && districtsData.some(d => d.campaignActivity?.activeVolunteers != null)
-                  ? districtsData.reduce((acc, d) => acc + (d.campaignActivity?.activeVolunteers || 0), 0).toLocaleString()
-                  : 'Unavailable'}
+                {analyticsSummary?.totalBooths != null
+                  ? Number(analyticsSummary.totalBooths).toLocaleString()
+                  : (districtsData.some(d => d.totalBooths != null)
+                      ? districtsData.reduce((acc, d) => acc + (d.totalBooths || 0), 0).toLocaleString()
+                      : 'Unavailable')}
               </strong>
             </div>
             <div className="px-3 py-1.5 bg-emerald-50 rounded-xl border border-emerald-200 text-xs">
-              <span className="text-emerald-700 font-medium">Avg Booth Coverage:</span>{' '}
+              <span className="text-emerald-700 font-medium">Verified Districts:</span>{' '}
               <strong className="text-emerald-900">
-                {districtsData?.length > 0 && districtsData.some(d => d.campaignActivity?.boothCoveragePct != null)
-                  ? `${Math.round(districtsData.reduce((acc, d) => acc + (d.campaignActivity?.boothCoveragePct || 0), 0) / districtsData.filter(d => d.campaignActivity?.boothCoveragePct != null).length)}%`
-                  : 'Unavailable'}
+                {analyticsSummary?.totalDistricts != null
+                  ? `${analyticsSummary.districtsWithElectorsCount}/${analyticsSummary.totalDistricts}`
+                  : (districtsData.length > 0
+                      ? `${districtsData.filter(d => d.registeredElectors != null).length}/${districtsData.length}`
+                      : 'Unavailable')}
               </strong>
             </div>
           </div>
@@ -570,6 +583,13 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
           </div>
         </div>
       </div>
+
+      {/* Error Banner */}
+      {errorMessage && (
+        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold">
+          {errorMessage}
+        </div>
+      )}
 
       {/* Notification Toast */}
       {toastMessage && (
@@ -713,14 +733,25 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
                           }`}
                         >
                           <td className="p-2.5 font-bold text-slate-900 flex items-center space-x-2">
-                            <span className="w-2 h-2 rounded-full" style={{ backgroundColor: getColorScale(dist.campaignActivity.activityScore) }} />
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: dist.campaignActivity?.activityScore != null ? getColorScale(dist.campaignActivity.activityScore) : '#94a3b8' }}
+                            />
                             <span>{dist.name}</span>
                             <span className="text-[10px] text-slate-400 font-mono">({dist.code})</span>
                           </td>
                           {MATRIX_METRICS.map(m => {
                             let val = dist[m.id];
-                            if (val === undefined && dist.campaignActivity[m.id] !== undefined) {
+                            if (val === undefined && dist.campaignActivity && dist.campaignActivity[m.id] !== undefined) {
                               val = dist.campaignActivity[m.id];
+                            }
+                            const isNumeric = typeof val === 'number' && !isNaN(val);
+                            if (!isNumeric) {
+                              return (
+                                <td key={m.id} className="p-2 text-center">
+                                  <span className="text-slate-400 font-mono text-[11px]">—</span>
+                                </td>
+                              );
                             }
                             const tVal = (val / m.max) * 100;
                             const bg = getColorScale(tVal);
@@ -730,7 +761,7 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
                                   className="py-1 px-2 rounded-lg text-white font-bold text-[11px] shadow-2xs inline-block min-w-[56px]"
                                   style={{ backgroundColor: bg }}
                                 >
-                                  {typeof val === 'number' ? (val > 1000 ? `${(val / 1000).toFixed(1)}k` : val) : val}
+                                  {val > 1000 ? `${(val / 1000).toFixed(1)}k` : val}
                                 </div>
                               </td>
                             );
@@ -755,81 +786,98 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
             )}
 
             {/* District Ranking & Density Comparison View */}
-            {viewMode === 'ranking' && (
-              <div className="p-5 space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* Density Ranking Card */}
-                  <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center space-x-1.5">
-                      <Users className="w-4 h-4 text-blue-600" />
-                      <span>Voter Density Ranking (voters / km²)</span>
-                    </h3>
-                    <div className="space-y-2">
-                      {[...filteredDistricts]
-                        .sort((a, b) => b.voterDensityPerSqKm - a.voterDensityPerSqKm)
-                        .map((d, idx) => (
-                          <div
-                            key={d.id}
-                            onClick={() => setSelectedDistrict(d)}
-                            className={`p-2 rounded-lg text-xs flex items-center justify-between cursor-pointer border ${
-                              selectedDistrict?.id === d.id ? 'bg-white border-blue-400 shadow-xs' : 'bg-white border-slate-100 hover:border-slate-300'
-                            }`}
-                          >
-                            <div className="flex items-center space-x-2">
-                              <span className="font-bold text-slate-400 font-mono w-4">#{idx + 1}</span>
-                              <span className="font-bold text-slate-800">{d.name}</span>
-                            </div>
-                            <div className="flex items-center space-x-2">
-                              <span className="font-mono font-bold text-blue-700">{d.voterDensityPerSqKm.toLocaleString()}</span>
-                              <div className="w-16 bg-slate-200 h-2 rounded-full overflow-hidden">
-                                <div
-                                  className="h-full bg-blue-600"
-                                  style={{ width: `${(d.voterDensityPerSqKm / 13000) * 100}%` }}
-                                />
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                    </div>
-                  </div>
+            {viewMode === 'ranking' && (() => {
+              const densityRankings = filteredDistricts
+                .filter(d => typeof d.voterDensityPerSqKm === 'number' && !isNaN(d.voterDensityPerSqKm))
+                .sort((a, b) => b.voterDensityPerSqKm - a.voterDensityPerSqKm);
+              const activityRankings = filteredDistricts
+                .filter(d => typeof d.campaignActivity?.activityScore === 'number' && !isNaN(d.campaignActivity.activityScore))
+                .sort((a, b) => b.campaignActivity.activityScore - a.campaignActivity.activityScore);
 
-                  {/* Campaign Activity Ranking Card */}
-                  <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center space-x-1.5">
-                      <Activity className="w-4 h-4 text-emerald-600" />
-                      <span>Campaign Activity Index (Out of 100)</span>
-                    </h3>
-                    <div className="space-y-2">
-                      {[...filteredDistricts]
-                        .sort((a, b) => b.campaignActivity.activityScore - a.campaignActivity.activityScore)
-                        .map((d, idx) => (
-                          <div
-                            key={d.id}
-                            onClick={() => setSelectedDistrict(d)}
-                            className={`p-2 rounded-lg text-xs flex items-center justify-between cursor-pointer border ${
-                              selectedDistrict?.id === d.id ? 'bg-white border-emerald-400 shadow-xs' : 'bg-white border-slate-100 hover:border-slate-300'
-                            }`}
-                          >
-                            <div className="flex items-center space-x-2">
-                              <span className="font-bold text-slate-400 font-mono w-4">#{idx + 1}</span>
-                              <span className="font-bold text-slate-800">{d.name}</span>
-                            </div>
-                            <div className="flex items-center space-x-2">
-                              <span className="font-mono font-bold text-emerald-700">{d.campaignActivity.activityScore}/100</span>
-                              <div className="w-16 bg-slate-200 h-2 rounded-full overflow-hidden">
-                                <div
-                                  className="h-full bg-emerald-600"
-                                  style={{ width: `${d.campaignActivity.activityScore}%` }}
-                                />
+              return (
+                <div className="p-5 space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* Density Ranking Card */}
+                    <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center space-x-1.5">
+                        <Users className="w-4 h-4 text-blue-600" />
+                        <span>Voter Density Ranking (voters / km²)</span>
+                      </h3>
+                      {densityRankings.length > 0 ? (
+                        <div className="space-y-2">
+                          {densityRankings.map((d, idx) => (
+                            <div
+                              key={d.id}
+                              onClick={() => setSelectedDistrict(d)}
+                              className={`p-2 rounded-lg text-xs flex items-center justify-between cursor-pointer border ${
+                                selectedDistrict?.id === d.id ? 'bg-white border-blue-400 shadow-xs' : 'bg-white border-slate-100 hover:border-slate-300'
+                              }`}
+                            >
+                              <div className="flex items-center space-x-2">
+                                <span className="font-bold text-slate-400 font-mono w-4">#{idx + 1}</span>
+                                <span className="font-bold text-slate-800">{d.name}</span>
+                              </div>
+                              <div className="flex items-center space-x-2">
+                                <span className="font-mono font-bold text-blue-700">{d.voterDensityPerSqKm.toLocaleString()}</span>
+                                <div className="w-16 bg-slate-200 h-2 rounded-full overflow-hidden">
+                                  <div
+                                    className="h-full bg-blue-600"
+                                    style={{ width: `${(d.voterDensityPerSqKm / 13000) * 100}%` }}
+                                  />
+                                </div>
                               </div>
                             </div>
-                          </div>
-                        ))}
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="p-4 bg-white rounded-lg border border-slate-100 text-center text-xs text-slate-500">
+                          Voter density rankings unavailable. Authoritative GIS area datasets are not yet mapped for these districts in PostgreSQL.
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Campaign Activity Ranking Card */}
+                    <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center space-x-1.5">
+                        <Activity className="w-4 h-4 text-emerald-600" />
+                        <span>Campaign Activity Index (Out of 100)</span>
+                      </h3>
+                      {activityRankings.length > 0 ? (
+                        <div className="space-y-2">
+                          {activityRankings.map((d, idx) => (
+                            <div
+                              key={d.id}
+                              onClick={() => setSelectedDistrict(d)}
+                              className={`p-2 rounded-lg text-xs flex items-center justify-between cursor-pointer border ${
+                                selectedDistrict?.id === d.id ? 'bg-white border-emerald-400 shadow-xs' : 'bg-white border-slate-100 hover:border-slate-300'
+                              }`}
+                            >
+                              <div className="flex items-center space-x-2">
+                                <span className="font-bold text-slate-400 font-mono w-4">#{idx + 1}</span>
+                                <span className="font-bold text-slate-800">{d.name}</span>
+                              </div>
+                              <div className="flex items-center space-x-2">
+                                <span className="font-mono font-bold text-emerald-700">{d.campaignActivity.activityScore}/100</span>
+                                <div className="w-16 bg-slate-200 h-2 rounded-full overflow-hidden">
+                                  <div
+                                    className="h-full bg-emerald-600"
+                                    style={{ width: `${d.campaignActivity.activityScore}%` }}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="p-4 bg-white rounded-lg border border-slate-100 text-center text-xs text-slate-500">
+                          Campaign activity rankings unavailable. No field campaign activity scores recorded in PostgreSQL.
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
 
           {/* Quick Sub-Zone Breakdown Bar */}
@@ -844,21 +892,27 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
                   {selectedDistrict.subZones?.length || 0} Micro-Clusters Tracked
                 </span>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                {selectedDistrict.subZones?.map((sz, idx) => (
-                  <div key={idx} className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1">
-                    <div className="font-bold text-slate-800 truncate" title={sz.name}>{sz.name}</div>
-                    <div className="flex justify-between text-[11px] text-slate-500">
-                      <span>Density:</span>
-                      <strong className="text-slate-900">{sz.density.toLocaleString()}/km²</strong>
+              {Array.isArray(selectedDistrict.subZones) && selectedDistrict.subZones.length > 0 ? (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {selectedDistrict.subZones.map((sz, idx) => (
+                    <div key={idx} className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1">
+                      <div className="font-bold text-slate-800 truncate" title={sz.name}>{sz.name}</div>
+                      <div className="flex justify-between text-[11px] text-slate-500">
+                        <span>Density:</span>
+                        <strong className="text-slate-900">{typeof sz.density === 'number' ? `${sz.density.toLocaleString()}/km²` : 'Unavailable'}</strong>
+                      </div>
+                      <div className="flex justify-between text-[11px] text-slate-500">
+                        <span>Activity:</span>
+                        <strong className="text-emerald-700">{typeof sz.activity === 'number' ? `${sz.activity}%` : 'Unavailable'}</strong>
+                      </div>
                     </div>
-                    <div className="flex justify-between text-[11px] text-slate-500">
-                      <span>Activity:</span>
-                      <strong className="text-emerald-700">{sz.activity}%</strong>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500 italic py-1">
+                  No sub-ward micro-cluster boundaries or telemetry mapped for this district in PostgreSQL.
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -874,12 +928,12 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
                     {selectedDistrict.code} • {selectedDistrict.type}
                   </span>
                   <span className="text-xs font-bold text-slate-700">
-                    {selectedDistrict.pastMargin}
+                    {selectedDistrict.pastMargin || 'Margin: Unavailable'}
                   </span>
                 </div>
                 <h2 className="text-lg font-bold text-slate-900">{selectedDistrict.name}</h2>
                 <p className="text-xs text-slate-500">
-                  Area: <strong>{selectedDistrict.areaSqKm} km²</strong> • Total Polling Booths: <strong>{selectedDistrict.totalBooths}</strong>
+                  Area: <strong>{selectedDistrict.areaSqKm !== null && selectedDistrict.areaSqKm !== undefined ? `${selectedDistrict.areaSqKm.toLocaleString()} km²` : 'Unavailable'}</strong> • Total Polling Booths: <strong>{selectedDistrict.totalBooths !== null && selectedDistrict.totalBooths !== undefined ? selectedDistrict.totalBooths.toLocaleString() : (selectedDistrict.acCount === 0 ? 'Unavailable (No AC records)' : 'Unavailable')}</strong>
                 </p>
               </div>
 
@@ -901,7 +955,7 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
                 <div className="p-3 bg-emerald-50/70 border border-emerald-100 rounded-xl space-y-0.5">
                   <span className="text-[10px] font-bold text-emerald-600 uppercase">Campaign Activity</span>
                   <div className="text-base font-extrabold text-emerald-900">
-                    {selectedDistrict.campaignActivity.activityScore !== null && selectedDistrict.campaignActivity.activityScore !== undefined ? (
+                    {selectedDistrict.campaignActivity?.activityScore !== null && selectedDistrict.campaignActivity?.activityScore !== undefined ? (
                       <>
                         {selectedDistrict.campaignActivity.activityScore}
                         <span className="text-[10px] font-normal text-emerald-700">/100</span>
@@ -909,14 +963,16 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
                     ) : 'Unavailable'}
                   </div>
                   <span className="text-[10px] text-emerald-600 block">
-                    {selectedDistrict.campaignActivity.boothCoveragePct !== null && selectedDistrict.campaignActivity.boothCoveragePct !== undefined ? `${selectedDistrict.campaignActivity.boothCoveragePct}% Booth Coverage` : 'Unavailable'}
+                    {selectedDistrict.campaignActivity?.boothCoveragePct !== null && selectedDistrict.campaignActivity?.boothCoveragePct !== undefined ? `${selectedDistrict.campaignActivity.boothCoveragePct}% Booth Coverage` : 'Unavailable'}
                   </span>
                 </div>
 
                 <div className="p-3 bg-purple-50/70 border border-purple-100 rounded-xl space-y-0.5">
                   <span className="text-[10px] font-bold text-purple-600 uppercase">Electors</span>
                   <div className="text-base font-extrabold text-purple-900">
-                    {selectedDistrict?.registeredElectors ? `${(Number(selectedDistrict.registeredElectors) / 1000).toFixed(1)}k` : 'Unavailable'}
+                    {selectedDistrict?.registeredElectors !== null && selectedDistrict?.registeredElectors !== undefined
+                      ? `${(Number(selectedDistrict.registeredElectors) / 1000).toFixed(1)}k`
+                      : (selectedDistrict.acCount === 0 ? 'Unavailable (No AC records)' : 'Unavailable')}
                   </div>
                   <span className="text-[10px] text-purple-600 block">
                     {selectedDistrict?.turnoutLikelihood ? `${selectedDistrict.turnoutLikelihood}% Turnout Rate` : 'Unavailable'}
@@ -926,7 +982,7 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
                 <div className="p-3 bg-amber-50/70 border border-amber-100 rounded-xl space-y-0.5">
                   <span className="text-[10px] font-bold text-amber-600 uppercase">Ground Force</span>
                   <div className="text-base font-extrabold text-amber-900">
-                    {selectedDistrict.campaignActivity.activeVolunteers !== null && selectedDistrict.campaignActivity.activeVolunteers !== undefined ? (
+                    {selectedDistrict.campaignActivity?.activeVolunteers !== null && selectedDistrict.campaignActivity?.activeVolunteers !== undefined ? (
                       <>
                         {selectedDistrict.campaignActivity.activeVolunteers}
                         <span className="text-[10px] font-normal text-amber-700"> Active</span>
@@ -934,7 +990,7 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
                     ) : 'Unavailable'}
                   </div>
                   <span className="text-[10px] text-amber-600 block">
-                    {selectedDistrict.campaignActivity.volunteerHours !== null && selectedDistrict.campaignActivity.volunteerHours !== undefined ? `${selectedDistrict.campaignActivity.volunteerHours} Total Hours` : 'Unavailable'}
+                    {selectedDistrict.campaignActivity?.volunteerHours !== null && selectedDistrict.campaignActivity?.volunteerHours !== undefined ? `${selectedDistrict.campaignActivity.volunteerHours} Total Hours` : 'Unavailable'}
                   </span>
                 </div>
               </div>
@@ -946,31 +1002,31 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
                   <div className="flex justify-between">
                     <span className="text-slate-600">Doorstep Canvasses:</span>
                     <strong className="text-slate-900">
-                      {selectedDistrict.campaignActivity.doorstepCanvasses !== null && selectedDistrict.campaignActivity.doorstepCanvasses !== undefined ? selectedDistrict.campaignActivity.doorstepCanvasses.toLocaleString() : 'Unavailable'}
+                      {selectedDistrict.campaignActivity?.doorstepCanvasses !== null && selectedDistrict.campaignActivity?.doorstepCanvasses !== undefined ? selectedDistrict.campaignActivity.doorstepCanvasses.toLocaleString() : 'Unavailable'}
                     </strong>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-600">Rallies & Townhalls:</span>
                     <strong className="text-slate-900">
-                      {selectedDistrict.campaignActivity.ralliesHeld !== null && selectedDistrict.campaignActivity.ralliesHeld !== undefined ? `${selectedDistrict.campaignActivity.ralliesHeld} events` : 'Unavailable'}
+                      {selectedDistrict.campaignActivity?.ralliesHeld !== null && selectedDistrict.campaignActivity?.ralliesHeld !== undefined ? `${selectedDistrict.campaignActivity.ralliesHeld} events` : 'Unavailable'}
                     </strong>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-600">Flyers / Manifestos:</span>
                     <strong className="text-slate-900">
-                      {selectedDistrict.campaignActivity.pamphletsDistributed !== null && selectedDistrict.campaignActivity.pamphletsDistributed !== undefined ? selectedDistrict.campaignActivity.pamphletsDistributed.toLocaleString() : 'Unavailable'}
+                      {selectedDistrict.campaignActivity?.pamphletsDistributed !== null && selectedDistrict.campaignActivity?.pamphletsDistributed !== undefined ? selectedDistrict.campaignActivity.pamphletsDistributed.toLocaleString() : 'Unavailable'}
                     </strong>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-600">Phone Outreach Completed:</span>
                     <strong className="text-slate-900">
-                      {selectedDistrict.campaignActivity.phoneCallsCompleted !== null && selectedDistrict.campaignActivity.phoneCallsCompleted !== undefined ? selectedDistrict.campaignActivity.phoneCallsCompleted.toLocaleString() : 'Unavailable'}
+                      {selectedDistrict.campaignActivity?.phoneCallsCompleted !== null && selectedDistrict.campaignActivity?.phoneCallsCompleted !== undefined ? selectedDistrict.campaignActivity.phoneCallsCompleted.toLocaleString() : 'Unavailable'}
                     </strong>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-600">Lawn Signs & Hoardings:</span>
                     <strong className="text-slate-900">
-                      {selectedDistrict.campaignActivity.lawnSignsPlaced !== null && selectedDistrict.campaignActivity.lawnSignsPlaced !== undefined ? selectedDistrict.campaignActivity.lawnSignsPlaced : 'Unavailable'}
+                      {selectedDistrict.campaignActivity?.lawnSignsPlaced !== null && selectedDistrict.campaignActivity?.lawnSignsPlaced !== undefined ? selectedDistrict.campaignActivity.lawnSignsPlaced : 'Unavailable'}
                     </strong>
                   </div>
                 </div>
@@ -979,31 +1035,47 @@ export default function ElectoralDistrictHeatmap({ onNavigateToTasks, onNavigate
               {/* Key Issues & Demographics */}
               <div className="space-y-2 text-xs">
                 <strong className="text-slate-800 block">Top Voter Demands & Civic Issues:</strong>
-                <div className="flex flex-wrap gap-1.5">
-                  {selectedDistrict.topCivicIssues?.map((issue, idx) => (
-                    <span key={idx} className="px-2.5 py-1 bg-slate-100 text-slate-700 font-medium rounded-lg text-[11px]">
-                      {issue}
-                    </span>
-                  ))}
-                </div>
+                {Array.isArray(selectedDistrict.topCivicIssues) && selectedDistrict.topCivicIssues.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedDistrict.topCivicIssues.map((issue, idx) => (
+                      <span key={idx} className="px-2.5 py-1 bg-slate-100 text-slate-700 font-medium rounded-lg text-[11px]">
+                        {issue}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-400 italic">No surveyed civic issues recorded in PostgreSQL</p>
+                )}
               </div>
 
-              {/* Action Buttons */}
+              {/* Operational Telemetry Notice & Authorized Dispatch Navigation */}
               <div className="space-y-2 pt-2 border-t border-slate-100">
-                <button
-                  onClick={() => handleQuickDeploy('Volunteer Reinforcements (10 Staff)')}
-                  className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition-all shadow-xs flex items-center justify-center space-x-1.5"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>Surge 10 Volunteers to {selectedDistrict.name}</span>
-                </button>
-                <button
-                  onClick={() => handleQuickDeploy('Emergency Townhall Sabre Scheduling')}
-                  className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs transition-all shadow-xs flex items-center justify-center space-x-1.5"
-                >
-                  <Calendar className="w-3.5 h-3.5" />
-                  <span>Schedule Public Sabha / Canvass Blitz</span>
-                </button>
+                <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200 text-[11px] text-slate-600 space-y-1">
+                  <span className="font-semibold text-slate-700 block">Operational Telemetry Status:</span>
+                  <p>
+                    {selectedDistrict.registeredElectors !== null
+                      ? `Authoritative roll records active (${Number(selectedDistrict.registeredElectors).toLocaleString()} electors across ${selectedDistrict.acCount || 1} ACs). Field team deployments managed via Volunteer OS.`
+                      : 'Constituency records not populated in PostgreSQL. Field operations and tactical surge actions are unavailable.'}
+                  </p>
+                </div>
+                {typeof onNavigateToVolunteers === 'function' && (
+                  <button
+                    onClick={() => onNavigateToVolunteers()}
+                    className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition-all shadow-xs flex items-center justify-center space-x-1.5"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Open Volunteer Dispatch & Telemetry</span>
+                  </button>
+                )}
+                {typeof onNavigateToTasks === 'function' && (
+                  <button
+                    onClick={() => onNavigateToTasks()}
+                    className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs transition-all shadow-xs flex items-center justify-center space-x-1.5"
+                  >
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span>View Active Campaign Tasks</span>
+                  </button>
+                )}
               </div>
             </div>
           ) : (

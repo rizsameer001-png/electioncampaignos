@@ -163,6 +163,18 @@ function extractScopedNumbers(text, keywordRe) {
   return nums;
 }
 
+function extractBoothCodes(text) {
+  const codes = new Set();
+  if (!text) return codes;
+  const s = String(text).toUpperCase();
+  const codeRe = /\b(?:BTH|BOOTH|[A-Z]{2,5})[-_][A-Z0-9]+(?:[-_][A-Z0-9]+)*\b/g;
+  let m;
+  while ((m = codeRe.exec(s)) !== null) {
+    codes.add(m[0]);
+  }
+  return codes;
+}
+
 function extractZoneTokens(text) {
   const zones = new Set();
   if (!text) return zones;
@@ -187,6 +199,50 @@ function setsIntersect(setA, setB) {
 }
 
 /**
+ * Classifies an active assignment's true operational granularity:
+ * PC | AC | WARD | BOOTH | ZONE | ZONE_UNSPECIFIED
+ */
+export function classifyAssignmentScope(asg) {
+  if (!asg || typeof asg !== 'object') return 'UNMAPPED';
+  const rawScope = cleanStr(asg.operational_scope).toLowerCase();
+  const rawLabel = cleanStr(asg.operational_scope_label).toLowerCase();
+  const rawDetails = cleanStr(asg.operational_scope_details);
+  const combined = [rawScope, rawLabel, rawDetails].filter(Boolean).join(' • ');
+
+  const wards = extractScopedNumbers(combined, /\bwards?\b/);
+  const booths = extractScopedNumbers(combined, /\bbooths?\b/);
+  const boothCodes = extractBoothCodes(combined);
+  const zones = extractZoneTokens(combined);
+
+  if (booths.size > 0 || boothCodes.size > 0 || rawScope.includes('booth') || rawLabel.includes('booth')) {
+    return 'BOOTH';
+  }
+  if (wards.size > 0 || rawScope.includes('ward') || rawLabel.includes('ward')) {
+    return 'WARD';
+  }
+  if (zones.size > 0 || rawScope.includes('zone')) {
+    return zones.size > 0 ? 'ZONE' : 'ZONE_UNSPECIFIED';
+  }
+  if (rawLabel.includes('zone') || rawScope.includes('zone')) {
+    return 'ZONE_UNSPECIFIED';
+  }
+  if (rawScope === 'pc_apex' || rawScope === 'parliamentary_constituency' || rawScope === 'pc' || rawLabel === 'pc') {
+    return 'PC';
+  }
+  if (
+    rawScope === 'assembly_segment' ||
+    rawScope === 'ac' ||
+    rawScope === 'constituency' ||
+    rawScope === 'constituency scope' ||
+    rawLabel === 'ac' ||
+    (!rawScope && !rawLabel && !rawDetails)
+  ) {
+    return 'AC';
+  }
+  return 'ZONE_UNSPECIFIED';
+}
+
+/**
  * Compares assignment operational scope vs task operational scope / ward / booth / zone / location.
  */
 export function operationalScopeCoversTask(asg, task) {
@@ -198,26 +254,28 @@ export function operationalScopeCoversTask(asg, task) {
   const combinedAsgText = [rawScope, rawLabel, rawDetails].filter(Boolean).join(' • ');
   const asgWards = extractScopedNumbers(combinedAsgText, /\bwards?\b/);
   const asgBooths = extractScopedNumbers(combinedAsgText, /\bbooths?\b/);
+  const asgBoothCodes = extractBoothCodes(combinedAsgText);
   const asgZones = extractZoneTokens(combinedAsgText);
 
   const lowerScope = rawScope.toLowerCase();
   const lowerLabel = rawLabel.toLowerCase();
+  const scopeClass = classifyAssignmentScope(asg);
 
   const hasSubRestrictions =
     asgWards.size > 0 ||
     asgBooths.size > 0 ||
+    asgBoothCodes.size > 0 ||
     asgZones.size > 0 ||
     lowerScope.includes('ward') ||
     lowerScope.includes('booth') ||
-    lowerScope.includes('zone');
+    lowerScope.includes('zone') ||
+    lowerLabel.includes('ward') ||
+    lowerLabel.includes('booth') ||
+    lowerLabel.includes('zone');
 
   const isPureApex =
     (!rawScope && !rawLabel && !rawDetails) ||
-    (APEX_SCOPE_TYPES.has(lowerScope) &&
-      !hasSubRestrictions &&
-      !lowerLabel.includes('ward') &&
-      !lowerLabel.includes('booth') &&
-      !lowerLabel.includes('zone'));
+    (APEX_SCOPE_TYPES.has(lowerScope) && !hasSubRestrictions);
 
   const taskScopeText = [
     cleanStr(task?.operational_scope),
@@ -242,10 +300,13 @@ export function operationalScopeCoversTask(asg, task) {
     return true;
   }
 
+  if (scopeClass === 'ZONE_UNSPECIFIED') {
+    return false;
+  }
+
   // Narrow / AC-bounded / Ward / Booth / Zone assignment
   if (!taskScopeText) {
-    // Assignment has sub-restrictions, task has no scope text -> fail closed unless AC-level assembly_segment
-    if (lowerScope === 'assembly_segment' && !asgWards.size && !asgBooths.size && !asgZones.size) {
+    if (lowerScope === 'assembly_segment' && !hasSubRestrictions) {
       return true;
     }
     return false;
@@ -253,40 +314,53 @@ export function operationalScopeCoversTask(asg, task) {
 
   const taskWards = extractScopedNumbers(taskScopeText, /\bwards?\b/);
   const taskBooths = extractScopedNumbers(taskScopeText, /\bbooths?\b/);
+  const taskBoothCodes = extractBoothCodes(taskScopeText);
   const taskZones = extractZoneTokens(taskScopeText);
 
-  // 1. Ward restriction enforcement
-  if (asgWards.size > 0) {
-    if (taskWards.size > 0) {
-      if (!setsIntersect(asgWards, taskWards)) return false;
+  // 1. Booth code / booth number restriction enforcement (most granular)
+  if (asgBoothCodes.size > 0) {
+    if (taskBoothCodes.size > 0) {
+      if (!setsIntersect(asgBoothCodes, taskBoothCodes)) return false;
     } else if (asgBooths.size > 0 && taskBooths.size > 0) {
       if (!setsIntersect(asgBooths, taskBooths)) return false;
-    } else if (lowerScope !== 'assembly_segment') {
-      // Narrow ward/zone assignment cannot cover tasks whose ward is missing or non-matching
+    } else {
       return false;
     }
   }
 
-  // 2. Booth restriction enforcement
+  // 2. Ward restriction enforcement
+  if (asgWards.size > 0) {
+    if (taskWards.size > 0) {
+      if (!setsIntersect(asgWards, taskWards)) return false;
+    } else if ((asgBooths.size > 0 && taskBooths.size > 0) || (asgBoothCodes.size > 0 && taskBoothCodes.size > 0)) {
+      if (asgBoothCodes.size > 0 && taskBoothCodes.size > 0 && !setsIntersect(asgBoothCodes, taskBoothCodes)) return false;
+      if (asgBooths.size > 0 && taskBooths.size > 0 && !setsIntersect(asgBooths, taskBooths)) return false;
+    } else {
+      return false;
+    }
+  }
+
+  // 3. Numeric booth restriction enforcement
   if (asgBooths.size > 0 && taskBooths.size > 0) {
     if (!setsIntersect(asgBooths, taskBooths)) return false;
-  } else if (asgBooths.size > 0 && asgWards.size === 0 && lowerScope.includes('booth') && taskBooths.size === 0) {
+  } else if (asgBooths.size > 0 && asgWards.size === 0 && asgBoothCodes.size === 0 && lowerScope.includes('booth') && taskBooths.size === 0) {
     return false;
   }
 
-  // 3. Zone restriction enforcement
+  // 4. Zone restriction enforcement
   if (asgZones.size > 0 && taskZones.size > 0) {
     if (!setsIntersect(asgZones, taskZones)) return false;
   } else if (asgZones.size > 0 && taskZones.size === 0 && asgWards.size === 0) {
     return false;
   }
 
-  // 4. Explicit custom non-standard scope string comparison (e.g. "sector_alpha" vs "sector_beta")
+  // 5. Explicit custom non-standard scope string comparison (e.g. "sector_alpha" vs "sector_beta")
   if (
     rawScope &&
     !APEX_SCOPE_TYPES.has(lowerScope) &&
     asgWards.size === 0 &&
     asgBooths.size === 0 &&
+    asgBoothCodes.size === 0 &&
     asgZones.size === 0
   ) {
     const taskLower = taskScopeText.toLowerCase();
@@ -363,9 +437,28 @@ export async function resolveStrictManagerContext(pool, user) {
     };
   }
 
+  // Also include scoped_team_members identity (tm-*.id / member_id) for subordinates linked via team member row ID
+  let tmIds = [];
+  try {
+    const cmIdList = activeCmRows.map(r => cleanStr(r.id)).filter(Boolean);
+    const tmRes = await pool.query(
+      `SELECT id, member_id
+       FROM scoped_team_members
+       WHERE ($1 <> '' AND email IS NOT NULL AND LOWER(TRIM(email)) = $1)
+          OR member_id = ANY($2::text[])
+          OR CAST(id AS TEXT) = ANY($2::text[]);`,
+      [sessionEmail, Array.from(new Set([...expandedIds, ...cmIdList]))]
+    );
+    for (const r of (tmRes?.rows || [])) {
+      if (r.id) tmIds.push(cleanStr(r.id));
+      if (r.member_id) tmIds.push(cleanStr(r.member_id));
+    }
+  } catch (_) {}
+
   const mgrIds = Array.from(new Set([
     ...expandedIds,
-    ...activeCmRows.map(r => cleanStr(r.id)).filter(Boolean)
+    ...activeCmRows.map(r => cleanStr(r.id)).filter(Boolean),
+    ...tmIds
   ]));
 
   // Query ONLY valid columns on campaign_manager_assignments (NEVER reference email column!)

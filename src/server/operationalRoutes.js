@@ -12,7 +12,8 @@ import { Router } from 'express';
 import { requireAuth, isSuperAdmin, isOwnCandidate, isOwnCampaign, isOwnConstituency } from './authMiddleware.js';
 import { realtimeHub, EVENT_TYPES } from './realtimeHub.js';
 import { getSchemaCapabilities, validateGpsCoordinates, classifyTrackingFreshness } from './schemaCapabilities.js';
-import { resolveStrictManagerContext, candidatesEquivalent } from './cmScopeAuth.js';
+import { resolveStrictManagerContext, candidatesEquivalent, operationalScopeCoversTask, classifyAssignmentScope } from './cmScopeAuth.js';
+import electoralAnalyticsService from './services/electoralAnalyticsService.js';
 import {
   isVolunteerGpsRole,
   resolveVolunteerGpsIdentity,
@@ -579,186 +580,203 @@ export function registerOperationalRoutes(app, pool) {
   // PHASE 3H: DASHBOARD KPIS & CAMPAIGN INTELLIGENCE SQL AGGREGATION
   // ==========================================================================
 
+  async function resolveDashboardScope(req, res) {
+    const user = req.user;
+    const isSuper = isSuperAdmin(user);
+    const roleLower = String(user?.role || '').toLowerCase().replace(/[\s-]+/g, '_');
+    const { candidateId, campaignId } = req.query;
+
+    if (!isSuper && !['admin', 'candidate', 'campaign_manager'].includes(roleLower)) {
+      res.status(403).json({
+        success: false,
+        error: 'Forbidden: Role not authorized for campaign operational dashboard.',
+        code: 'FORBIDDEN_DASHBOARD_ROLE'
+      });
+      return null;
+    }
+
+    let mgrCtx = null;
+    let scopedIds = [];
+
+    if (!isSuper && roleLower === 'candidate') {
+      if (candidateId && !isOwnCandidate(user, candidateId)) {
+        res.status(403).json({ success: false, error: `Forbidden: Access denied to other candidate dashboard (${candidateId}).`, code: 'FORBIDDEN_CANDIDATE_ACCESS' });
+        return null;
+      }
+      if (campaignId && !isOwnCampaign(user, campaignId)) {
+        res.status(403).json({ success: false, error: `Forbidden: Access denied to other campaign dashboard (${campaignId}).`, code: 'FORBIDDEN_CAMPAIGN_ACCESS' });
+        return null;
+      }
+      scopedIds = [String(user.candidateId || user.userCode || user.userId || user.id)];
+    } else if (!isSuper && roleLower === 'admin') {
+      const adminCand = user.assignedCandidateId || user.candidateId;
+      if (!adminCand) {
+        res.status(403).json({ success: false, error: 'Forbidden: Admin lacks an assigned candidate scope.', code: 'FORBIDDEN_CANDIDATE_CONTEXT' });
+        return null;
+      }
+      if (candidateId && !isOwnCandidate(user, candidateId)) {
+        res.status(403).json({ success: false, error: 'Forbidden: Cross-candidate access denied.', code: 'FORBIDDEN_CANDIDATE_ACCESS' });
+        return null;
+      }
+      scopedIds = [String(adminCand)];
+    } else if (!isSuper && roleLower === 'campaign_manager') {
+      mgrCtx = await resolveStrictManagerContext(pool, user);
+      if (mgrCtx.managerAccountDisabled || mgrCtx.ownedCandidateIds.length === 0) {
+        res.status(403).json({ success: false, error: 'Forbidden: Active campaign manager assignment required.', code: 'FORBIDDEN_NO_ACTIVE_ASSIGNMENT' });
+        return null;
+      }
+      if (candidateId) {
+        const ok = await Promise.all(mgrCtx.ownedCandidateIds.map(c => candidatesEquivalent(pool, c, candidateId)));
+        if (!ok.some(Boolean)) {
+          res.status(403).json({ success: false, error: 'Forbidden: Cross-candidate access denied.', code: 'FORBIDDEN_CANDIDATE_ACCESS' });
+          return null;
+        }
+      }
+      scopedIds = mgrCtx.ownedCandidateIds.map(String);
+    } else if (candidateId) {
+      scopedIds = [String(candidateId)];
+    }
+
+    const targetCandidateId = scopedIds[0] || null;
+    const isSubAcCm = Boolean(mgrCtx && !(mgrCtx.activeAssignments || []).some(a => ['PC', 'AC'].includes(classifyAssignmentScope(a))));
+    return { isSuper, mgrCtx, isSubAcCm, scopedIds, targetCandidateId };
+  }
+
   // GET /api/dashboard/summary
   app.get('/api/dashboard/summary', requireAuth, async (req, res) => {
     try {
-      const user = req.user;
-      const isSuper = isSuperAdmin(user);
-      const { candidateId, campaignId, period = 'today' } = req.query;
+      const scope = await resolveDashboardScope(req, res);
+      if (!scope) return;
+      const { isSuper, mgrCtx, isSubAcCm, scopedIds, targetCandidateId } = scope;
+      const { period = 'today' } = req.query;
+      const usePlatformWide = isSuper && scopedIds.length === 0;
 
-      // Candidate multi-tenant isolation
-      if (!isSuper && user.role === 'candidate') {
-        if (candidateId && !isOwnCandidate(user, candidateId)) {
-          return res.status(403).json({
-            success: false,
-            error: `Forbidden: Access denied to other candidate dashboard (${candidateId}).`,
-            code: 'FORBIDDEN_CANDIDATE_ACCESS'
-          });
-        }
-        if (campaignId && !isOwnCampaign(user, campaignId)) {
-          return res.status(403).json({
-            success: false,
-            error: `Forbidden: Access denied to other campaign dashboard (${campaignId}).`,
-            code: 'FORBIDDEN_CAMPAIGN_ACCESS'
-          });
-        }
+      // 1. Volunteer & Attendance Counts (with Sub-AC CM filtering when applicable)
+      let totalVolunteers = 0, activeVolunteers = 0, onlineVolunteers = 0;
+      let totalTasks = 0, completedTasks = 0, pendingTasks = 0, overdueTasks = 0;
+      let totalCheckins = 0, todayCheckins = 0;
+
+      if (isSubAcCm) {
+        const [vRows, tRows, attRows, teleRows] = await Promise.all([
+          safeQuery(`SELECT id, status, is_active, manager_id, reporting_manager_id, ward, assigned_booth, region, constituency_name FROM volunteers WHERE candidate_id = ANY($1::text[]) AND (is_deleted IS NULL OR is_deleted = false);`, [scopedIds]),
+          safeQuery(`SELECT id, status, is_overdue, manager_id, ward, zone, assigned_booth, booth_code, ac_name FROM tasks WHERE candidate_id = ANY($1::text[]) AND COALESCE(task_route, 'direct_volunteer') != 'scoped_mirror';`, [scopedIds]),
+          safeQuery(`SELECT a.id, a.check_in_at, v.manager_id, v.reporting_manager_id, v.ward, v.assigned_booth, v.region, v.constituency_name FROM attendance a LEFT JOIN volunteers v ON CAST(v.id AS TEXT) = CAST(a.volunteer_id AS TEXT) WHERE a.candidate_id = ANY($1::text[]);`, [scopedIds]),
+          safeQuery(`SELECT vt.id, vt.is_online, v.manager_id, v.reporting_manager_id, v.ward, v.assigned_booth, v.region, v.constituency_name FROM volunteer_telemetries vt LEFT JOIN volunteers v ON CAST(v.id AS TEXT) = CAST(vt.volunteer_id AS TEXT) WHERE vt.candidate_id = ANY($1::text[]) OR v.candidate_id = ANY($1::text[]);`, [scopedIds])
+        ]);
+
+        const matchCm = (r, scopeObj) => {
+          const m = r.manager_id || r.reporting_manager_id;
+          if (m && !mgrCtx.possibleManagerIds.includes(String(m))) return false;
+          return mgrCtx.activeAssignments.some(asg => operationalScopeCoversTask(asg, scopeObj));
+        };
+
+        const scopedVols = (vRows.rows || []).filter(v => matchCm(v, { ward: v.ward || '', assigned_booth: v.assigned_booth || '', zone: v.region || '', ac_name: v.constituency_name || '' }));
+        const scopedTasks = (tRows.rows || []).filter(t => matchCm(t, { ward: t.ward || '', zone: t.zone || '', assigned_booth: t.assigned_booth || '', booth_code: t.booth_code || '', ac_name: t.ac_name || '' }));
+        const scopedAtt = (attRows.rows || []).filter(a => matchCm(a, { ward: a.ward || '', assigned_booth: a.assigned_booth || '', zone: a.region || '', ac_name: a.constituency_name || '' }));
+        const scopedTele = (teleRows.rows || []).filter(vt => matchCm(vt, { ward: vt.ward || '', assigned_booth: vt.assigned_booth || '', zone: vt.region || '', ac_name: vt.constituency_name || '' }));
+
+        totalVolunteers = scopedVols.length;
+        activeVolunteers = scopedVols.filter(v => v.is_active === true || v.status === null || /active/i.test(String(v.status || ''))).length;
+        onlineVolunteers = scopedTele.filter(vt => vt.is_online === true).length;
+        totalTasks = scopedTasks.length;
+        completedTasks = scopedTasks.filter(t => /(complete|approved)/i.test(String(t.status || ''))).length;
+        pendingTasks = scopedTasks.filter(t => /(in progress|pending|accepted)/i.test(String(t.status || ''))).length;
+        overdueTasks = scopedTasks.filter(t => t.is_overdue === true).length;
+        totalCheckins = scopedAtt.length;
+        const todayStart = new Date();
+        todayStart.setHours(0, 0, 0, 0);
+        todayCheckins = scopedAtt.filter(a => a.check_in_at && new Date(a.check_in_at) >= todayStart).length;
+      } else {
+        const volSql = usePlatformWide
+          ? `SELECT COUNT(*) AS total_volunteers, COUNT(CASE WHEN status ILIKE '%active%' OR is_active = true OR status IS NULL THEN 1 END) AS active_volunteers, (SELECT COUNT(*) FROM volunteer_telemetries WHERE is_online = true) AS online_volunteers FROM volunteers WHERE (is_deleted IS NULL OR is_deleted = false);`
+          : `SELECT COUNT(*) AS total_volunteers, COUNT(CASE WHEN status ILIKE '%active%' OR is_active = true OR status IS NULL THEN 1 END) AS active_volunteers, (SELECT COUNT(*) FROM volunteer_telemetries WHERE is_online = true AND (candidate_id = ANY($1::text[]) OR user_id = ANY($1::text[]))) AS online_volunteers FROM volunteers WHERE (is_deleted IS NULL OR is_deleted = false) AND (candidate_id = ANY($1::text[]) OR user_id = ANY($1::text[]));`;
+        const volRes = await safeQuery(volSql, usePlatformWide ? [] : [scopedIds]);
+        totalVolunteers = parseInt(volRes.rows[0]?.total_volunteers || '0', 10);
+        activeVolunteers = parseInt(volRes.rows[0]?.active_volunteers || '0', 10);
+        onlineVolunteers = parseInt(volRes.rows[0]?.online_volunteers || '0', 10);
+
+        const taskSql = usePlatformWide
+          ? `SELECT COUNT(*) AS total_tasks, COUNT(CASE WHEN status ILIKE '%complete%' OR status ILIKE '%approved%' THEN 1 END) AS completed_tasks, COUNT(CASE WHEN status ILIKE '%in progress%' OR status ILIKE '%pending%' OR status ILIKE '%accepted%' THEN 1 END) AS pending_tasks, COUNT(CASE WHEN is_overdue = true THEN 1 END) AS overdue_tasks FROM tasks WHERE COALESCE(task_route, 'direct_volunteer') != 'scoped_mirror';`
+          : `SELECT COUNT(*) AS total_tasks, COUNT(CASE WHEN status ILIKE '%complete%' OR status ILIKE '%approved%' THEN 1 END) AS completed_tasks, COUNT(CASE WHEN status ILIKE '%in progress%' OR status ILIKE '%pending%' OR status ILIKE '%accepted%' THEN 1 END) AS pending_tasks, COUNT(CASE WHEN is_overdue = true THEN 1 END) AS overdue_tasks FROM tasks WHERE COALESCE(task_route, 'direct_volunteer') != 'scoped_mirror' AND candidate_id = ANY($1::text[]);`;
+        const taskRes = await safeQuery(taskSql, usePlatformWide ? [] : [scopedIds]);
+        totalTasks = parseInt(taskRes.rows[0]?.total_tasks || '0', 10);
+        completedTasks = parseInt(taskRes.rows[0]?.completed_tasks || '0', 10);
+        pendingTasks = parseInt(taskRes.rows[0]?.pending_tasks || '0', 10);
+        overdueTasks = parseInt(taskRes.rows[0]?.overdue_tasks || '0', 10);
+
+        const attSql = usePlatformWide
+          ? `SELECT COUNT(*) AS total_checkins, COUNT(CASE WHEN check_in_at >= CURRENT_DATE THEN 1 END) AS today_checkins FROM attendance;`
+          : `SELECT COUNT(*) AS total_checkins, COUNT(CASE WHEN check_in_at >= CURRENT_DATE THEN 1 END) AS today_checkins FROM attendance WHERE candidate_id = ANY($1::text[]);`;
+        const attRes = await safeQuery(attSql, usePlatformWide ? [] : [scopedIds]);
+        totalCheckins = parseInt(attRes.rows[0]?.total_checkins || '0', 10);
+        todayCheckins = parseInt(attRes.rows[0]?.today_checkins || '0', 10);
       }
-
-      const targetCandidateId = (!isSuper)
-        ? (candidateId || user.assignedCandidateId || user.assigned_candidate_id || user.candidateId || (user.role === 'candidate' ? (user.candidateId || user.userId) : null))
-        : candidateId;
-
-      // 1. Volunteer Counts (SQL Aggregation)
-      const volSql = isSuper
-        ? `SELECT 
-             COUNT(*) AS total_volunteers,
-             COUNT(CASE WHEN status ILIKE '%active%' OR is_active = true OR status IS NULL THEN 1 END) AS active_volunteers,
-             (SELECT COUNT(*) FROM volunteer_telemetries WHERE is_online = true) AS online_volunteers
-           FROM volunteers
-           WHERE (is_deleted IS NULL OR is_deleted = false);`
-        : `SELECT 
-             COUNT(*) AS total_volunteers,
-             COUNT(CASE WHEN status ILIKE '%active%' OR is_active = true OR status IS NULL THEN 1 END) AS active_volunteers,
-             (SELECT COUNT(*) FROM volunteer_telemetries WHERE is_online = true AND (candidate_id = $1 OR user_id = $1)) AS online_volunteers
-           FROM volunteers
-           WHERE (is_deleted IS NULL OR is_deleted = false)
-             AND (candidate_id = $1 OR user_id = $1);`;
-
-      const volRes = await safeQuery(volSql, isSuper ? [] : [targetCandidateId]);
-      const volStats = volRes.rows[0] || {};
-      const totalVolunteers = parseInt(volStats.total_volunteers || '0', 10);
-      const activeVolunteers = parseInt(volStats.active_volunteers || '0', 10);
-      const onlineVolunteers = parseInt(volStats.online_volunteers || '0', 10);
-
-      // 2. Team Counts (SQL Aggregation)
-      const teamSql = isSuper
-        ? `SELECT COUNT(*) AS total_teams FROM teams WHERE status IS NULL OR status != 'deleted';`
-        : `SELECT COUNT(*) AS total_teams FROM teams WHERE (status IS NULL OR status != 'deleted') AND (candidate_id = $1 OR candidate_id = (SELECT id FROM candidates WHERE id = $1 OR user_id = $1 OR candidate_code = $1 LIMIT 1));`;
-      const teamRes = await safeQuery(teamSql, isSuper ? [] : [targetCandidateId]);
-      const totalTeams = parseInt(teamRes.rows[0]?.total_teams || '0', 10);
-
-      // 3. Campaign Managers Counts (SQL Aggregation)
-      const cmSql = isSuper
-        ? `SELECT COUNT(*) AS total_managers FROM campaign_managers WHERE is_active IS NULL OR is_active = true;`
-        : `SELECT COUNT(DISTINCT manager_id) AS total_managers FROM campaign_manager_assignments WHERE (is_active = true OR status = 'active') AND (candidate_id = $1 OR candidate_id = (SELECT id FROM candidates WHERE id = $1 OR user_id = $1 OR candidate_code = $1 LIMIT 1));`;
-      const cmRes = await safeQuery(cmSql, isSuper ? [] : [targetCandidateId]);
-      const totalManagers = parseInt(cmRes.rows[0]?.total_managers || '0', 10);
-
-      // 4. Tasks Metrics (SQL Aggregation — excludes scoped_mirror rows to prevent double-counting)
-      const taskSql = isSuper
-        ? `SELECT 
-             COUNT(*) AS total_tasks,
-             COUNT(CASE WHEN status ILIKE '%complete%' OR status ILIKE '%approved%' THEN 1 END) AS completed_tasks,
-             COUNT(CASE WHEN status ILIKE '%in progress%' OR status ILIKE '%pending%' OR status ILIKE '%accepted%' THEN 1 END) AS pending_tasks,
-             COUNT(CASE WHEN is_overdue = true THEN 1 END) AS overdue_tasks
-           FROM tasks
-           WHERE COALESCE(task_route, 'direct_volunteer') != 'scoped_mirror';`
-        : `SELECT 
-             COUNT(*) AS total_tasks,
-             COUNT(CASE WHEN status ILIKE '%complete%' OR status ILIKE '%approved%' THEN 1 END) AS completed_tasks,
-             COUNT(CASE WHEN status ILIKE '%in progress%' OR status ILIKE '%pending%' OR status ILIKE '%accepted%' THEN 1 END) AS pending_tasks,
-             COUNT(CASE WHEN is_overdue = true THEN 1 END) AS overdue_tasks
-           FROM tasks
-           WHERE COALESCE(task_route, 'direct_volunteer') != 'scoped_mirror'
-             AND (candidate_id = $1 OR candidate_id = (SELECT id FROM candidates WHERE id = $1 OR user_id = $1 OR candidate_code = $1 LIMIT 1));`;
-      const taskRes = await safeQuery(taskSql, isSuper ? [] : [targetCandidateId]);
-      const tStats = taskRes.rows[0] || {};
-      const totalTasks = parseInt(tStats.total_tasks || '0', 10);
-      const completedTasks = parseInt(tStats.completed_tasks || '0', 10);
-      const pendingTasks = parseInt(tStats.pending_tasks || '0', 10);
-      const overdueTasks = parseInt(tStats.overdue_tasks || '0', 10);
       const taskCompletionPct = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
 
-      // 5. Attendance Metrics
-      const attSql = isSuper
-        ? `SELECT 
-             COUNT(*) AS total_checkins,
-             COUNT(CASE WHEN check_in_at >= CURRENT_DATE THEN 1 END) AS today_checkins,
-             COUNT(CASE WHEN status = 'completed' THEN 1 END) AS completed_sessions
-           FROM attendance;`
-        : `SELECT 
-             COUNT(*) AS total_checkins,
-             COUNT(CASE WHEN check_in_at >= CURRENT_DATE THEN 1 END) AS today_checkins,
-             COUNT(CASE WHEN status = 'completed' THEN 1 END) AS completed_sessions
-           FROM attendance
-           WHERE candidate_id = $1;`;
-      const attRes = await safeQuery(attSql, isSuper ? [] : [targetCandidateId]);
-      const attStats = attRes.rows[0] || {};
+      // 2. Team & Campaign Managers Counts
+      const teamSql = usePlatformWide
+        ? `SELECT COUNT(*) AS total_teams FROM teams WHERE status IS NULL OR status != 'deleted';`
+        : `SELECT COUNT(*) AS total_teams FROM teams WHERE (status IS NULL OR status != 'deleted') AND candidate_id = ANY($1::text[]);`;
+      const teamRes = await safeQuery(teamSql, usePlatformWide ? [] : [scopedIds]);
+      const totalTeams = parseInt(teamRes.rows[0]?.total_teams || '0', 10);
 
-      // 6. Booth Coverage (Calculated strictly from database)
-      const boothSql = isSuper
-        ? `SELECT 
-             (SELECT COUNT(*) FROM electoral_booths) as total_booths,
-             (SELECT COUNT(DISTINCT assigned_booth_id) FROM volunteers WHERE assigned_booth_id IS NOT NULL AND (is_deleted IS NULL OR is_deleted = false)) as covered_booths;`
-        : `SELECT 
-             (SELECT COUNT(*) FROM electoral_booths 
-              WHERE ac_id IN (
-                SELECT ea.id FROM electoral_acs ea 
-                JOIN candidates c ON (CAST(ea.id AS TEXT) = CAST(c.ac_id AS TEXT) OR c.ac_id = ea.ac_code OR LOWER(c.constituency_name) = LOWER(ea.name))
-                WHERE c.id = $1 OR c.user_id = $1 OR c.candidate_code = $1
-              )
-             ) as total_booths,
-             (SELECT COUNT(DISTINCT assigned_booth_id) FROM volunteers WHERE (candidate_id = $1 OR user_id = $1) AND assigned_booth_id IS NOT NULL AND (is_deleted IS NULL OR is_deleted = false)) as covered_booths;`;
-      const boothRes = await safeQuery(boothSql, isSuper ? [] : [targetCandidateId]);
-      const bStats = boothRes.rows[0] || {};
-      const totalBooths = parseInt(bStats.total_booths || '0', 10);
-      const coveredBooths = parseInt(bStats.covered_booths || '0', 10);
-      const boothCoveragePct = totalBooths > 0 ? Math.round((coveredBooths / totalBooths) * 1000) / 10 : 0;
+      const cmSql = usePlatformWide
+        ? `SELECT COUNT(*) AS total_managers FROM campaign_managers WHERE is_active IS NULL OR is_active = true;`
+        : `SELECT COUNT(DISTINCT manager_id) AS total_managers FROM campaign_manager_assignments WHERE (is_active = true OR status = 'active') AND candidate_id = ANY($1::text[]);`;
+      const cmRes = await safeQuery(cmSql, usePlatformWide ? [] : [scopedIds]);
+      const totalManagers = isSubAcCm ? 1 : parseInt(cmRes.rows[0]?.total_managers || '0', 10);
 
-      // 7. Financial budget & expenses calculation from PostgreSQL
-      const campBudgetSql = isSuper
+      // 3. Booth Coverage strictly from Universal Electoral Data Hub (null if unmapped or sub-AC)
+      let totalBooths = null;
+      let coveredBooths = 0;
+      if (usePlatformWide) {
+        const bRes = await safeQuery(`SELECT (SELECT SUM(total_booths) FROM electoral_acs) AS total_booths, (SELECT COUNT(DISTINCT assigned_booth_id) FROM volunteers WHERE assigned_booth_id IS NOT NULL AND (is_deleted IS NULL OR is_deleted = false)) AS covered_booths;`);
+        totalBooths = bRes.rows[0]?.total_booths != null ? parseInt(bRes.rows[0].total_booths, 10) : null;
+        coveredBooths = parseInt(bRes.rows[0]?.covered_booths || '0', 10);
+      } else {
+        const authScope = await electoralAnalyticsService.resolveAuthorizedDistrictsForUser(pool, req.user);
+        if (!authScope.requiresVerification && !authScope.hasScopeConflict && ['PC', 'AC'].includes(authScope.scopeLevel) && authScope.acIds?.length > 0) {
+          const bRes = await safeQuery(
+            `SELECT (SELECT SUM(total_booths) FROM electoral_acs WHERE id = ANY($1::int[])) AS total_booths,
+                    (SELECT COUNT(DISTINCT assigned_booth_id) FROM volunteers WHERE (candidate_id = ANY($2::text[]) OR user_id = ANY($2::text[])) AND assigned_booth_id IS NOT NULL AND (is_deleted IS NULL OR is_deleted = false)) AS covered_booths;`,
+            [authScope.acIds, scopedIds]
+          );
+          totalBooths = bRes.rows[0]?.total_booths != null ? parseInt(bRes.rows[0].total_booths, 10) : null;
+          coveredBooths = parseInt(bRes.rows[0]?.covered_booths || '0', 10);
+        }
+      }
+      const boothCoveragePct = totalBooths && totalBooths > 0 ? Math.round((coveredBooths / totalBooths) * 1000) / 10 : null;
+
+      // 4. Financial budget & expenses
+      const campBudgetSql = usePlatformWide
         ? `SELECT COALESCE(SUM(CAST(budget_allocated AS NUMERIC)), 0) as total_budget, COALESCE(SUM(CAST(budget AS NUMERIC)), 0) as budget FROM campaigns WHERE (campaign_status IS NULL OR campaign_status != 'deleted');`
-        : `SELECT COALESCE(SUM(CAST(budget_allocated AS NUMERIC)), 0) as total_budget, COALESCE(SUM(CAST(budget AS NUMERIC)), 0) as budget FROM campaigns WHERE (campaign_status IS NULL OR campaign_status != 'deleted') AND (candidate_id = $1 OR candidate_id = (SELECT id FROM candidates WHERE id = $1 OR user_id = $1 OR candidate_code = $1 LIMIT 1));`;
-      const campBudgetRes = await safeQuery(campBudgetSql, isSuper ? [] : [targetCandidateId]);
+        : `SELECT COALESCE(SUM(CAST(budget_allocated AS NUMERIC)), 0) as total_budget, COALESCE(SUM(CAST(budget AS NUMERIC)), 0) as budget FROM campaigns WHERE (campaign_status IS NULL OR campaign_status != 'deleted') AND candidate_id = ANY($1::text[]);`;
+      const campBudgetRes = await safeQuery(campBudgetSql, usePlatformWide ? [] : [scopedIds]);
       const totalBudget = Number(campBudgetRes.rows[0]?.total_budget || campBudgetRes.rows[0]?.budget || 0);
-      const expSql = isSuper
+      const expSql = usePlatformWide
         ? `SELECT COALESCE(SUM(amount), 0) AS spent FROM expenses;`
-        : `SELECT COALESCE(SUM(amount), 0) AS spent FROM expenses WHERE (candidate_id = $1 OR candidate_id = (SELECT id FROM candidates WHERE id = $1 OR user_id = $1 OR candidate_code = $1 LIMIT 1));`;
-      const expRes = await safeQuery(expSql, isSuper ? [] : [targetCandidateId]).catch(() => ({ rows: [{ spent: 0 }] }));
+        : `SELECT COALESCE(SUM(amount), 0) AS spent FROM expenses WHERE candidate_id = ANY($1::text[]);`;
+      const expRes = await safeQuery(expSql, usePlatformWide ? [] : [scopedIds]).catch(() => ({ rows: [{ spent: 0 }] }));
       const spentBudget = Number(expRes.rows[0]?.spent || 0);
 
-      // 8. Recent Activity Trail (strictly scoped to candidate when not super_admin)
-      const auditSql = isSuper
+      // 5. Recent Activity Trail
+      const auditSql = usePlatformWide
         ? `SELECT * FROM permissions_audit_logs ORDER BY id DESC LIMIT 5;`
         : `SELECT * FROM permissions_audit_logs WHERE target_user = $1 OR details::text ILIKE '%' || $1 || '%' ORDER BY id DESC LIMIT 5;`;
-      const auditRes = await safeQuery(auditSql, isSuper ? [] : [String(targetCandidateId || '')]);
+      const auditRes = await safeQuery(auditSql, usePlatformWide ? [] : [String(targetCandidateId || '')]);
 
       res.json({
         success: true,
-        candidateId: targetCandidateId || (isSuper ? 'SUPER_ADMIN_PLATFORM' : null),
+        candidateId: targetCandidateId || (usePlatformWide ? 'SUPER_ADMIN_PLATFORM' : null),
         period,
         data: {
-          volunteers: {
-            total: totalVolunteers,
-            active: activeVolunteers,
-            online: onlineVolunteers
-          },
-          teams: {
-            total: totalTeams
-          },
-          campaignManagers: {
-            total: totalManagers
-          },
-          tasks: {
-            total: totalTasks,
-            completed: completedTasks,
-            pending: pendingTasks,
-            overdue: overdueTasks,
-            completionPercentage: taskCompletionPct
-          },
-          booths: {
-            coveragePercentage: boothCoveragePct,
-            totalBooths: totalBooths,
-            coveredBooths: coveredBooths
-          },
-          financial: {
-            totalBudget: totalBudget,
-            spentBudget: spentBudget
-          },
-          attendance: {
-            todayCheckins: parseInt(attStats.today_checkins || '0', 10),
-            totalCheckins: parseInt(attStats.total_checkins || '0', 10)
-          },
+          volunteers: { total: totalVolunteers, active: activeVolunteers, online: onlineVolunteers },
+          teams: { total: totalTeams },
+          campaignManagers: { total: totalManagers },
+          tasks: { total: totalTasks, completed: completedTasks, pending: pendingTasks, overdue: overdueTasks, completionPercentage: taskCompletionPct },
+          booths: { coveragePercentage: boothCoveragePct, totalBooths, coveredBooths },
+          financial: { totalBudget, spentBudget },
+          attendance: { todayCheckins, totalCheckins },
           recentActivity: auditRes.rows || []
         }
       });
@@ -770,47 +788,56 @@ export function registerOperationalRoutes(app, pool) {
   // GET /api/dashboard/kpis
   app.get('/api/dashboard/kpis', requireAuth, async (req, res) => {
     try {
-      const user = req.user;
-      const isSuper = isSuperAdmin(user);
-      const { candidateId } = req.query;
+      const scope = await resolveDashboardScope(req, res);
+      if (!scope) return;
+      const { isSuper, mgrCtx, isSubAcCm, scopedIds, targetCandidateId } = scope;
+      const usePlatformWide = isSuper && scopedIds.length === 0;
 
-      if (!isSuper && user.role === 'candidate') {
-        if (candidateId && !isOwnCandidate(user, candidateId)) {
-          return res.status(403).json({
-            success: false,
-            error: 'Forbidden: Access denied to other candidate KPIs.',
-            code: 'FORBIDDEN_CANDIDATE_ACCESS'
-          });
-        }
+      let totalVol = 0, totalTasks = 0, compTasks = 0;
+      if (isSubAcCm) {
+        const [vRows, tRows] = await Promise.all([
+          safeQuery(`SELECT id, manager_id, reporting_manager_id, ward, assigned_booth, region, constituency_name FROM volunteers WHERE (is_deleted = false OR is_deleted IS NULL) AND candidate_id = ANY($1::text[]);`, [scopedIds]),
+          safeQuery(`SELECT id, status, manager_id, ward, zone, assigned_booth, booth_code, ac_name FROM tasks WHERE COALESCE(task_route, 'direct_volunteer') != 'scoped_mirror' AND candidate_id = ANY($1::text[]);`, [scopedIds])
+        ]);
+        totalVol = (vRows.rows || []).filter(v => (!v.manager_id || mgrCtx.possibleManagerIds.includes(String(v.manager_id))) && mgrCtx.activeAssignments.some(asg => operationalScopeCoversTask(asg, { ward: v.ward || '', assigned_booth: v.assigned_booth || '', zone: v.region || '', ac_name: v.constituency_name || '' }))).length;
+        const scopedTasks = (tRows.rows || []).filter(t => (!t.manager_id || mgrCtx.possibleManagerIds.includes(String(t.manager_id))) && mgrCtx.activeAssignments.some(asg => operationalScopeCoversTask(asg, { ward: t.ward || '', zone: t.zone || '', assigned_booth: t.assigned_booth || '', booth_code: t.booth_code || '', ac_name: t.ac_name || '' })));
+        totalTasks = scopedTasks.length;
+        compTasks = scopedTasks.filter(t => /(complete|approved)/i.test(String(t.status || ''))).length;
+      } else {
+        const volSql = usePlatformWide
+          ? `SELECT COUNT(*) AS count FROM volunteers WHERE is_deleted = false OR is_deleted IS NULL;`
+          : `SELECT COUNT(*) AS count FROM volunteers WHERE (is_deleted = false OR is_deleted IS NULL) AND candidate_id = ANY($1::text[]);`;
+        const volRes = await safeQuery(volSql, usePlatformWide ? [] : [scopedIds]);
+        totalVol = parseInt(volRes.rows[0]?.count || '0', 10);
+
+        const taskSql = usePlatformWide
+          ? `SELECT COUNT(*) AS total, COUNT(CASE WHEN status ILIKE '%complete%' OR status ILIKE '%approved%' THEN 1 END) AS comp FROM tasks WHERE COALESCE(task_route, 'direct_volunteer') != 'scoped_mirror';`
+          : `SELECT COUNT(*) AS total, COUNT(CASE WHEN status ILIKE '%complete%' OR status ILIKE '%approved%' THEN 1 END) AS comp FROM tasks WHERE COALESCE(task_route, 'direct_volunteer') != 'scoped_mirror' AND candidate_id = ANY($1::text[]);`;
+        const taskRes = await safeQuery(taskSql, usePlatformWide ? [] : [scopedIds]);
+        totalTasks = parseInt(taskRes.rows[0]?.total || '0', 10);
+        compTasks = parseInt(taskRes.rows[0]?.comp || '0', 10);
       }
 
-      const targetId = (!isSuper && user.role === 'candidate')
-        ? (user.candidateId || user.userId)
-        : candidateId;
-
-      const volSql = isSuper
-        ? `SELECT COUNT(*) AS count FROM volunteers WHERE is_deleted = false OR is_deleted IS NULL;`
-        : `SELECT COUNT(*) AS count FROM volunteers WHERE (is_deleted = false OR is_deleted IS NULL) AND candidate_id = $1;`;
-      const volRes = await safeQuery(volSql, isSuper ? [] : [targetId]);
-
-      const taskSql = isSuper
-        ? `SELECT COUNT(*) AS total, COUNT(CASE WHEN status ILIKE '%complete%' OR status ILIKE '%approved%' THEN 1 END) AS comp FROM tasks WHERE COALESCE(task_route, 'direct_volunteer') != 'scoped_mirror';`
-        : `SELECT COUNT(*) AS total, COUNT(CASE WHEN status ILIKE '%complete%' OR status ILIKE '%approved%' THEN 1 END) AS comp FROM tasks WHERE COALESCE(task_route, 'direct_volunteer') != 'scoped_mirror' AND candidate_id = $1;`;
-      const taskRes = await safeQuery(taskSql, isSuper ? [] : [targetId]);
-
-      const boothSql = isSuper
-        ? `SELECT (SELECT COUNT(*) FROM electoral_booths) as total, (SELECT COUNT(DISTINCT assigned_booth_id) FROM volunteers WHERE assigned_booth_id IS NOT NULL AND (is_deleted IS NULL OR is_deleted = false)) as covered;`
-        : `SELECT (SELECT COUNT(*) FROM electoral_booths WHERE ac_id IN (SELECT ac_id FROM candidate_nominations WHERE candidate_id = $1)) as total, (SELECT COUNT(DISTINCT assigned_booth_id) FROM volunteers WHERE candidate_id = $1 AND assigned_booth_id IS NOT NULL) as covered;`;
-      const boothRes = await safeQuery(boothSql, isSuper ? [] : [targetId]);
-
-      const totalVol = parseInt(volRes.rows[0]?.count || '0', 10);
-      const totalTasks = parseInt(taskRes.rows[0]?.total || '0', 10);
-      const compTasks = parseInt(taskRes.rows[0]?.comp || '0', 10);
       const taskPct = totalTasks > 0 ? Math.round((compTasks / totalTasks) * 100) : 0;
 
-      const bTotal = parseInt(boothRes.rows[0]?.total || '0', 10);
-      const bCovered = parseInt(boothRes.rows[0]?.covered || '0', 10);
-      const bPct = bTotal > 0 ? Math.round((bCovered / bTotal) * 1000) / 10 : 0;
+      let bTotal = null;
+      let bCovered = 0;
+      if (usePlatformWide) {
+        const bRes = await safeQuery(`SELECT (SELECT SUM(total_booths) FROM electoral_acs) AS total, (SELECT COUNT(DISTINCT assigned_booth_id) FROM volunteers WHERE assigned_booth_id IS NOT NULL AND (is_deleted IS NULL OR is_deleted = false)) AS covered;`);
+        bTotal = bRes.rows[0]?.total != null ? parseInt(bRes.rows[0].total, 10) : null;
+        bCovered = parseInt(bRes.rows[0]?.covered || '0', 10);
+      } else {
+        const authScope = await electoralAnalyticsService.resolveAuthorizedDistrictsForUser(pool, req.user);
+        if (!authScope.requiresVerification && !authScope.hasScopeConflict && ['PC', 'AC'].includes(authScope.scopeLevel) && authScope.acIds?.length > 0) {
+          const bRes = await safeQuery(
+            `SELECT (SELECT SUM(total_booths) FROM electoral_acs WHERE id = ANY($1::int[])) AS total, (SELECT COUNT(DISTINCT assigned_booth_id) FROM volunteers WHERE candidate_id = ANY($2::text[]) AND assigned_booth_id IS NOT NULL) AS covered;`,
+            [authScope.acIds, scopedIds]
+          );
+          bTotal = bRes.rows[0]?.total != null ? parseInt(bRes.rows[0].total, 10) : null;
+          bCovered = parseInt(bRes.rows[0]?.covered || '0', 10);
+        }
+      }
+      const bPct = bTotal && bTotal > 0 ? Math.round((bCovered / bTotal) * 1000) / 10 : null;
 
       const kpis = [
         {
@@ -819,15 +846,15 @@ export function registerOperationalRoutes(app, pool) {
           value: totalVol,
           change: totalVol > 0 ? '+100%' : '0%',
           trend: 'up',
-          subtext: isSuper ? 'Total platform registered volunteers' : 'Across candidate assigned area'
+          subtext: usePlatformWide ? 'Total platform registered volunteers' : 'Across authorized campaign scope'
         },
         {
           id: 'kpi-booths',
           title: 'Booth Coverage Ratio',
-          value: `${bPct}%`,
-          change: `${bCovered}/${bTotal}`,
-          trend: bPct >= 50 ? 'up' : 'down',
-          subtext: `${bCovered} of ${bTotal} Polling Stations Assigned`
+          value: bPct !== null ? `${bPct}%` : 'Unavailable',
+          change: bTotal !== null ? `${bCovered}/${bTotal}` : 'Unavailable',
+          trend: bPct !== null && bPct >= 50 ? 'up' : 'down',
+          subtext: bTotal !== null ? `${bCovered} of ${bTotal} Polling Stations Assigned` : 'Constituency booth quota unavailable for current scope'
         },
         {
           id: 'kpi-tasks',
@@ -841,7 +868,7 @@ export function registerOperationalRoutes(app, pool) {
 
       res.json({
         success: true,
-        candidateId: targetId || (isSuper ? 'SUPER_ADMIN_PLATFORM' : null),
+        candidateId: targetCandidateId || (usePlatformWide ? 'SUPER_ADMIN_PLATFORM' : null),
         data: kpis
       });
     } catch (err) {
@@ -852,30 +879,17 @@ export function registerOperationalRoutes(app, pool) {
   // GET /api/dashboard/activity
   app.get('/api/dashboard/activity', requireAuth, async (req, res) => {
     try {
-      const user = req.user;
-      const isSuper = isSuperAdmin(user);
-      const { candidateId, limit = 20 } = req.query;
+      const scope = await resolveDashboardScope(req, res);
+      if (!scope) return;
+      const { isSuper, scopedIds, targetCandidateId } = scope;
+      const { limit = 20 } = req.query;
 
-      if (!isSuper && user.role === 'candidate') {
-        if (candidateId && !isOwnCandidate(user, candidateId)) {
-          return res.status(403).json({
-            success: false,
-            error: 'Forbidden: Access denied to other candidate activity logs.',
-            code: 'FORBIDDEN_CANDIDATE_ACCESS'
-          });
-        }
-      }
-
-      const scopedCandId = (!isSuper && user.role === 'candidate')
-        ? (user.candidateId || user.userId || String(user.id))
-        : (candidateId || user.assignedCandidateId || user.candidateId || null);
-
-      const logsSql = isSuper && !scopedCandId
+      const logsSql = isSuper && scopedIds.length === 0
         ? `SELECT * FROM permissions_audit_logs ORDER BY id DESC LIMIT $1;`
         : `SELECT * FROM permissions_audit_logs WHERE target_user = $1 OR details::text ILIKE '%' || $1 || '%' ORDER BY id DESC LIMIT $2;`;
       const logsRes = await safeQuery(
         logsSql,
-        isSuper && !scopedCandId ? [parseInt(limit, 10) || 20] : [String(scopedCandId || ''), parseInt(limit, 10) || 20]
+        isSuper && scopedIds.length === 0 ? [parseInt(limit, 10) || 20] : [String(targetCandidateId || ''), parseInt(limit, 10) || 20]
       );
 
       res.json({

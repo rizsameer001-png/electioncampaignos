@@ -90,12 +90,25 @@ export async function resolveAuthoritativeCandidateElectoralScope(db, candidateI
       }
     } else {
       // Vidhan Sabha / Municipal / Assembly / Panchayat
-      const acCheck = await db.query(
-        `SELECT id, name FROM electoral_acs WHERE id = $1 OR ac_code = $2 OR LOWER(name) = LOWER($3) LIMIT 1;`,
-        [cand.ac_id || -1, cand.ac_id || '', cand.constituency_name || '___']
-      );
-
-      const acId = acCheck.rows.length > 0 ? acCheck.rows[0].id : null;
+      let acId = null;
+      if (cand.ac_id) {
+        const acIdNum = /^\d+$/.test(String(cand.ac_id).trim()) ? parseInt(String(cand.ac_id).trim(), 10) : -1;
+        const acCheck = await db.query(
+          `SELECT id, name FROM electoral_acs WHERE id = $1 OR LOWER(ac_code) = LOWER($2) LIMIT 1;`,
+          [acIdNum, String(cand.ac_id).trim()]
+        );
+        if (acCheck.rows.length > 0) {
+          acId = acCheck.rows[0].id;
+        }
+      } else if (cand.constituency_name && cand.constituency_name.trim().toLowerCase() !== 'constituency scope') {
+        const acCheck = await db.query(
+          `SELECT id, name FROM electoral_acs WHERE LOWER(name) = LOWER($1);`,
+          [cand.constituency_name.trim()]
+        );
+        if (acCheck.rows.length === 1) {
+          acId = acCheck.rows[0].id;
+        }
+      }
 
       if (acId) {
         const wardRes = await db.query(
@@ -164,7 +177,7 @@ export function validateGeographyInCandidateScope(electoralScope, requestedWard,
       };
     }
   } else if (!resolvedWard) {
-    resolvedWard = validWards[0]?.name || `${parentScopeName} Zone`;
+    resolvedWard = null;
   }
 
   // 2. Validate Booth against Candidate Scope
@@ -189,7 +202,7 @@ export function validateGeographyInCandidateScope(electoralScope, requestedWard,
   return {
     valid: true,
     ward: resolvedWard,
-    assignedBooth: resolvedBooth || validBooths[0]?.name || null,
+    assignedBooth: resolvedBooth || null,
     constituencyName: electoralScope.constituencyName
   };
 }

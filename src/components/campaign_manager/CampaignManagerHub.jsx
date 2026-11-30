@@ -42,6 +42,7 @@ import {
 import { normalizeTaskStatus } from '../../utils/canonicalTaskStatus.js';
 import { fetchLiveGpsVolunteers } from '../../services/gpsTrackingService.js';
 import { fetchRealtimeStreamUrl } from '../../services/campaignSurveysAlertsService.js';
+import electoralHubService from '../../services/electoralHubService.js';
 import { CampaignManagerHeader } from './CampaignManagerHeader.jsx';
 import { CampaignManagerMetrics } from './CampaignManagerMetrics.jsx';
 import { CampaignManagerTeamView } from './CampaignManagerTeamView.jsx';
@@ -75,6 +76,7 @@ export const CampaignManagerHub = () => {
   const [cmReports, setCmReports] = useState({ mandateSummary: {}, childTaskSummary: {}, volunteerLeaderboard: [], submissions: [], reviewHistory: [] });
   const [cmConstituency, setCmConstituency] = useState(null);
   const [cmAlerts, setCmAlerts] = useState({ alerts: [], notifications: [] });
+  const [electoralSummary, setElectoralSummary] = useState(null);
   const [liveGpsRoster, setLiveGpsRoster] = useState([]);
   const [cmHubLoading, setCmHubLoading] = useState(false);
   const [cmHubError, setCmHubError] = useState(null);
@@ -94,12 +96,13 @@ export const CampaignManagerHub = () => {
     setCmHubLoading(true);
     setCmHubError(null);
     try {
-      const [actData, repData, constData, alertData, gpsData] = await Promise.all([
+      const [actData, repData, constData, alertData, gpsData, summaryRes] = await Promise.all([
         fetchCmHubActivityApi(scopedCandId).catch(() => null),
         fetchCmHubReportsApi().catch(() => null),
         fetchCmHubConstituencyApi().catch(() => null),
         fetchCmHubAlertsApi().catch(() => null),
-        fetchLiveGpsVolunteers(scopedCandId ? { candidateId: scopedCandId } : {}).catch(() => [])
+        fetchLiveGpsVolunteers(scopedCandId ? { candidateId: scopedCandId } : {}).catch(() => []),
+        electoralHubService.getElectoralAnalyticsSummary().catch(() => null)
       ]);
       if (actData) setCmActivity(actData);
       if (repData) setCmReports(repData);
@@ -109,6 +112,7 @@ export const CampaignManagerHub = () => {
         notifications: Array.isArray(alertData.notifications) ? alertData.notifications : []
       });
       if (Array.isArray(gpsData)) setLiveGpsRoster(gpsData);
+      if (summaryRes?.summary) setElectoralSummary(summaryRes.summary);
     } catch (err) {
       setCmHubError(err?.message || 'Failed to load operational telemetry.');
     } finally {
@@ -1013,24 +1017,45 @@ export const CampaignManagerHub = () => {
             </button>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             <div className="p-4 bg-slate-50 rounded-xl border border-slate-200">
               <span className="font-bold text-slate-500 uppercase text-[10px]">Constituency</span>
               <div className="text-base font-black text-slate-900 mt-1">{cmConstituency?.acName || activeAssignment?.constituencyName || 'Assigned Scope'}</div>
             </div>
             <div className="p-4 bg-slate-50 rounded-xl border border-slate-200">
+              <span className="font-bold text-slate-500 uppercase text-[10px]">Registered Electors</span>
+              <div className="text-base font-black text-purple-900 mt-1">
+                {cmConstituency?.electoralAnalytics?.registeredElectors != null
+                  ? Number(cmConstituency.electoralAnalytics.registeredElectors).toLocaleString()
+                  : (electoralSummary?.totalElectors != null ? Number(electoralSummary.totalElectors).toLocaleString() : 'Unavailable')}
+              </div>
+              {cmConstituency?.electoralAnalytics?.acTotalBooths != null && (
+                <div className="text-[10px] text-slate-500 mt-0.5">
+                  AC Roll Booths: {Number(cmConstituency.electoralAnalytics.acTotalBooths).toLocaleString()}
+                </div>
+              )}
+            </div>
+            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200">
               <span className="font-bold text-slate-500 uppercase text-[10px]">Wards in Scope</span>
-              <div className="text-base font-black text-blue-900 mt-1">{cmConstituency?.totalWards ?? activeAssignment?.wardsCount ?? 0} Wards</div>
+              <div className="text-base font-black text-blue-900 mt-1">
+                {cmConstituency?.totalWards != null
+                  ? `${cmConstituency.totalWards} Wards`
+                  : (activeAssignment?.wardsCount != null ? `${activeAssignment.wardsCount} Wards` : 'Unavailable')}
+              </div>
             </div>
             <div className="p-4 bg-slate-50 rounded-xl border border-slate-200">
               <span className="font-bold text-slate-500 uppercase text-[10px]">Booths Covered</span>
               <div className="text-base font-black text-emerald-700 mt-1">
-                {cmConstituency ? `${cmConstituency.coveredBooths} / ${cmConstituency.totalBooths}` : `${activeAssignment?.metrics?.booths ?? 0} Booths`}
+                {cmConstituency
+                  ? `${cmConstituency.coveredBooths} / ${cmConstituency.totalBooths}`
+                  : (activeAssignment?.metrics?.booths != null ? `${activeAssignment.metrics.booths} Booths` : 'Unavailable')}
               </div>
             </div>
             <div className="p-4 bg-slate-50 rounded-xl border border-slate-200">
               <span className="font-bold text-slate-500 uppercase text-[10px]">Sensitive Booths</span>
-              <div className="text-base font-black text-amber-700 mt-1">{cmConstituency?.sensitiveBooths ?? 0} Booths</div>
+              <div className="text-base font-black text-amber-700 mt-1">
+                {cmConstituency?.sensitiveBooths != null ? `${cmConstituency.sensitiveBooths} Booths` : 'Unavailable'}
+              </div>
             </div>
           </div>
 
@@ -1073,7 +1098,7 @@ export const CampaignManagerHub = () => {
                             <span className="ml-2 px-1.5 py-0.2 rounded bg-rose-100 text-rose-700 text-[10px] font-bold">Sensitive</span>
                           )}
                         </td>
-                        <td className="p-2.5">{Number(b.totalVoters || 0).toLocaleString()}</td>
+                        <td className="p-2.5">{b.totalVoters != null ? Number(b.totalVoters).toLocaleString() : 'Unavailable'}</td>
                         <td className="p-2.5 font-semibold text-slate-700">
                           {b.assignedVolunteers?.length > 0 ? b.assignedVolunteers.map((v) => v.name).join(', ') : 'Unassigned'}
                         </td>

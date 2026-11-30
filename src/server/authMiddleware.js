@@ -165,123 +165,77 @@ export function createAuthMiddleware(pool) {
       let operationalScope = (role === 'candidate' || role === 'campaign_manager') ? 'constituency' : (role === 'coordinator' ? 'ward' : 'booth');
 
       if (role === 'candidate') {
-        candidateId = resolveCanonicalCandidateId(dbUser.user_code || dbUser.id, dbEmail) || dbUser.assigned_candidate_id || dbUser.candidate_id || dbUser.user_code || String(dbUser.id);
+        const lookupTokens = Array.from(new Set([
+          dbUser.user_code,
+          dbUser.assigned_candidate_id,
+          dbUser.candidate_id,
+          String(dbUser.id)
+        ].filter(Boolean).map(String)));
+        let candQuery = { rows: [] };
+        if (lookupTokens.length > 0) {
+          try {
+            candQuery = await pool.query(
+              `SELECT * FROM candidates
+               WHERE id = ANY($1::text[]) OR user_id = ANY($1::text[]) OR candidate_code = ANY($1::text[])
+               ORDER BY
+                 CASE WHEN LOWER(COALESCE(profile_status, 'active')) = 'active' AND LOWER(COALESCE(approval_status, 'approved')) = 'approved' THEN 0 ELSE 1 END ASC,
+                 CASE WHEN id = $2 THEN 0 WHEN candidate_code = $2 THEN 1 WHEN user_id = $2 THEN 2 ELSE 3 END ASC,
+                 id ASC
+               LIMIT 1;`,
+              [lookupTokens, String(dbUser.user_code || dbUser.id || '')]
+            );
+          } catch (_) {}
+        }
+
+        if (candQuery.rows && candQuery.rows.length > 0) {
+          const dbCand = candQuery.rows[0];
+          candidateId = dbCand.id;
+          candidateName = dbCand.candidate_name || candidateName;
+          constituencyName = dbCand.constituency_name || constituencyName;
+          constituencyId = dbCand.constituency_id || constituencyId;
+          campaignId = dbCand.campaign_id || null;
+          electionType = dbCand.election_type || electionType;
+          stateId = dbCand.state_id || stateId;
+          districtId = dbCand.district_id || districtId;
+          pcId = dbCand.pc_id || pcId;
+          acId = dbCand.ac_id || acId;
+          wardId = dbCand.ward_id || wardId;
+          const profSt = String(dbCand.profile_status || '').toLowerCase().trim();
+          const appSt = String(dbCand.approval_status || '').toLowerCase().trim();
+          if (profSt === 'deleted') {
+            userStatus = 'deleted';
+          } else if (profSt === 'rejected' || appSt === 'rejected') {
+            userStatus = 'rejected';
+          } else if (profSt === 'suspended' || appSt === 'suspended') {
+            userStatus = 'suspended';
+          } else if (dbCand.approval_status) {
+            userStatus = dbCand.approval_status;
+          }
+        } else {
+          let candProfileQuery = { rows: [] };
+          try {
+            candProfileQuery = await pool.query(
+              `SELECT * FROM candidate_profiles WHERE user_id = ANY($1::text[]) OR CAST(id AS TEXT) = ANY($1::text[]) LIMIT 1;`,
+              [lookupTokens]
+            );
+          } catch (_) {}
+          if (candProfileQuery.rows && candProfileQuery.rows.length > 0) {
+            const dbProf = candProfileQuery.rows[0];
+            candidateId = dbProf.id;
+            candidateName = dbProf.name || candidateName;
+            constituencyName = dbProf.constituency_name || dbProf.assembly_constituency || constituencyName;
+            constituencyId = dbProf.constituency_id || constituencyId;
+            campaignId = null;
+          }
+          if (!candidateId) {
+            candidateId = resolveCanonicalCandidateId(dbUser.user_code || dbUser.id, dbEmail) || dbUser.user_code || `usr-cand-${dbUser.id}`;
+          }
+        }
       } else {
         const dbAssignedCand = dbUser.assigned_candidate_id || dbUser.candidate_id || null;
         candidateId = resolveCanonicalCandidateId(dbAssignedCand, null) || dbAssignedCand;
-      }
-
-      // Authoritative master identity check for Candidate A and Candidate B (DB-verified candidate role only)
-      const isCandA = role === 'candidate' && (
-        dbEmail === '563@voteris.in' ||
-        (dbEmail !== '540@voteris.in' && (
-          String(dbUser.id) === '563' ||
-          String(dbUser.user_code || '') === 'usr-cand-1789852392965' ||
-          candidateId === 'usr-cand-1789852392965'
-        ))
-      );
-      const isCandB = role === 'candidate' && (
-        dbEmail === '540@voteris.in' ||
-        (dbEmail !== '563@voteris.in' && (
-          String(dbUser.id) === '540' ||
-          String(dbUser.user_code || '') === 'usr-cand-1789853241511' ||
-          candidateId === 'usr-cand-1789853241511'
-        ))
-      );
-
-      if (isCandA) {
-        role = 'candidate';
-        candidateId = 'usr-cand-1789852392965';
-        candidateName = 'Z Basu';
-        constituencyName = 'Lucknow Central (AC-101)';
-        constituencyId = 'AC-UP-174';
-        campaignId = 'camp-lko-174';
-        electionType = 'Vidhan Sabha (Assembly Election)';
-        userStatus = dbUser.status || 'active';
-      } else if (isCandB) {
-        role = 'candidate';
-        candidateId = 'usr-cand-1789853241511';
-        candidateName = 'Z Basu';
-        constituencyName = 'Agra South';
-        constituencyId = 'AC-UP-087';
-        campaignId = 'camp-agr-087';
-        electionType = 'Vidhan Sabha (Assembly Election)';
-        userStatus = dbUser.status || 'active';
-      } else {
         try {
-          if (role === 'candidate') {
-            const canonicalId = resolveCanonicalCandidateId(candidateId || dbUser.user_code || dbUser.id);
-            candidateId = canonicalId || candidateId;
-
-            if (canonicalId === 'usr-cand-1789852392965') {
-              candidateId = 'usr-cand-1789852392965';
-              candidateName = 'Z Basu';
-              constituencyName = 'Lucknow Central (AC-101)';
-              constituencyId = 'AC-UP-174';
-              campaignId = 'camp-lko-174';
-              electionType = 'Vidhan Sabha (Assembly Election)';
-            } else if (canonicalId === 'usr-cand-1789853241511') {
-              candidateId = 'usr-cand-1789853241511';
-              candidateName = 'Z Basu';
-              constituencyName = 'Agra South';
-              constituencyId = 'AC-UP-087';
-              campaignId = 'camp-agr-087';
-              electionType = 'Vidhan Sabha (Assembly Election)';
-            } else {
-              const targetIdStr = String(candidateId || dbUser.user_code || dbUser.id || '');
-              let candQuery = { rows: [] };
-              if (targetIdStr) {
-                try {
-                  candQuery = await pool.query(
-                    `SELECT * FROM candidates 
-                     WHERE id = $1 OR user_id = $1 OR CAST(id AS TEXT) = $1 OR candidate_code = $1
-                     ORDER BY CASE WHEN id = $1 THEN 1 WHEN user_id = $1 THEN 2 ELSE 3 END ASC
-                     LIMIT 1;`,
-                    [targetIdStr]
-                  );
-                } catch (_) {}
-              }
-
-              if (candQuery.rows && candQuery.rows.length > 0) {
-                const dbCand = candQuery.rows[0];
-                candidateId = dbCand.id;
-                candidateName = dbCand.candidate_name || candidateName;
-                constituencyName = dbCand.constituency_name || constituencyName;
-                constituencyId = dbCand.constituency_id || constituencyId;
-                campaignId = dbCand.campaign_id || null;
-                electionType = dbCand.election_type || electionType;
-                stateId = dbCand.state_id || stateId;
-                districtId = dbCand.district_id || districtId;
-                pcId = dbCand.pc_id || pcId;
-                acId = dbCand.ac_id || acId;
-                wardId = dbCand.ward_id || wardId;
-                if (dbCand.profile_status === 'deleted') {
-                  userStatus = 'deleted';
-                } else if (dbCand.approval_status) {
-                  userStatus = dbCand.approval_status;
-                }
-              } else {
-                let candProfileQuery = { rows: [] };
-                try {
-                  candProfileQuery = await pool.query(
-                    `SELECT * FROM candidate_profiles WHERE user_id = $1 OR CAST(id AS TEXT) = $1 LIMIT 1;`,
-                    [String(dbUser.user_code || dbUser.id || candidateId || '')]
-                  );
-                } catch (_) {}
-                if (candProfileQuery.rows && candProfileQuery.rows.length > 0) {
-                  const dbProf = candProfileQuery.rows[0];
-                  candidateId = dbProf.id;
-                  candidateName = dbProf.name || candidateName;
-                  constituencyName = dbProf.constituency_name || dbProf.assembly_constituency || constituencyName;
-                  constituencyId = dbProf.constituency_id || constituencyId;
-                  campaignId = null;
-                }
-              }
-            }
-            if (!candidateId) {
-              candidateId = resolveCanonicalCandidateId(dbUser.user_code || dbUser.id, dbEmail) || `usr-cand-${dbUser.id}`;
-            }
-          } else if (role === 'campaign_manager') {
+          if (role === 'campaign_manager') {
             const dbUserIdStr = String(dbUser.id);
             const userCode = dbUser.user_code || '';
             const cmQuery = await pool.query(
@@ -458,7 +412,7 @@ export function createAuthMiddleware(pool) {
         assignedCandidateId: dbUser.assigned_candidate_id || effectiveCandidateId || null,
         candidateName: candidateName || (role === 'candidate' ? (dbUser.name || '') : ''),
         campaignId: campaignId || (effectiveCandidateId ? `camp-${effectiveCandidateId}` : null),
-        electionType: electionType || 'Lok Sabha (Parliamentary)',
+        electionType: electionType || null,
         constituencyId: constituencyId || null,
         constituencyName: constituencyName || null,
         stateId: stateId || null,
@@ -836,20 +790,13 @@ export function resolveCanonicalCandidateId(rawId, email = null) {
   const lowerStr = str.toLowerCase();
   const emailStr = String(email || '').trim().toLowerCase();
 
-  if (emailStr === '563@voteris.in' || lowerStr === '563@voteris.in' || lowerStr === 'usr-cand-z-basu' || lowerStr === 'cand-z-basu' || lowerStr === 'z-basu' || lowerStr === 'zbasu' || lowerStr === '563' || lowerStr === 'usr-cand-1789852392965' || lowerStr === 'cand-1789852392965') {
-    return 'usr-cand-1789852392965';
-  }
-  if (emailStr === '540@voteris.in' || lowerStr === '540@voteris.in' || lowerStr === '540' || lowerStr === 'usr-cand-1789853241511' || lowerStr === 'cand-1789853241511') {
-    return 'usr-cand-1789853241511';
-  }
   if (emailStr === 'aazuo007@gmail.com' || lowerStr.includes('1794062171646_1704fb')) {
     return 'cand_1794062171646_1704fb';
   }
   if (emailStr === 'jamun.can@voterise.in' || lowerStr.includes('1794341790652_c57af7')) {
     return 'cand_1794341790652_c57af7';
   }
-  
-  // Return canonical ID
+
   return str || null;
 }
 

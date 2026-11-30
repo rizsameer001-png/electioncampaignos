@@ -45,17 +45,15 @@ import {
 export function AdminDashboard({ onNavigate, onApproveCandidate }) {
   const [loadingMetrics, setLoadingMetrics] = useState(true);
   const [liveMetrics, setLiveMetrics] = useState({
-    totalCandidates: 128,
-    activeCampaigns: 104,
-    totalVolunteers: 14820,
-    aiRequests: 1630,
-    pendingApprovals: 3,
-    recentSignups: 18,
-    totalPcs: 7,
-    totalAcs: 7,
-    totalBooths: 5,
-    totalParties: 6,
-    estimatedElectorate: 580000000
+    totalCandidates: null,
+    totalDistricts: null,
+    districtsCovered: null,
+    totalPcs: null,
+    totalAcs: null,
+    totalBooths: null,
+    ingestedBooths: null,
+    totalParties: null,
+    totalElectors: null
   });
 
   const [notificationFeed] = useState([
@@ -66,7 +64,7 @@ export function AdminDashboard({ onNavigate, onApproveCandidate }) {
   ]);
 
   // Dynamic Trend Data for 30-day Signups
-  const [signupTrendData, setSignupTrendData] = useState([
+  const [signupTrendData] = useState([
     { day: 'Jul 8', signups: 12, volunteers: 45 },
     { day: 'Jul 13', signups: 18, volunteers: 72 },
     { day: 'Jul 18', signups: 25, volunteers: 110 },
@@ -77,7 +75,7 @@ export function AdminDashboard({ onNavigate, onApproveCandidate }) {
   ]);
 
   // AI usage by tool pie data
-  const [aiUsageByTool, setAiUsageByTool] = useState([
+  const [aiUsageByTool] = useState([
     { name: 'Speech Generator', value: 420, color: '#3b82f6' },
     { name: 'Manifesto Writer', value: 280, color: '#8b5cf6' },
     { name: 'Social Media AI', value: 510, color: '#10b981' },
@@ -85,13 +83,8 @@ export function AdminDashboard({ onNavigate, onApproveCandidate }) {
     { name: 'Strategy Planner', value: 230, color: '#ec4899' }
   ]);
 
-  // Dynamic Heatmap Data
-  const [heatmapData, setHeatmapData] = useState([
-    { state: 'Uttar Pradesh', activeCampaigns: 42, activityLevel: 'High (89%)' },
-    { state: 'Bihar', activeCampaigns: 28, activityLevel: 'Medium (64%)' },
-    { state: 'Madhya Pradesh', activeCampaigns: 19, activityLevel: 'High (78%)' },
-    { state: 'Rajasthan', activeCampaigns: 15, activityLevel: 'Low (42%)' }
-  ]);
+  // Dynamic State Electoral Breakdown (populated strictly from PostgreSQL)
+  const [heatmapData, setHeatmapData] = useState([]);
 
   useEffect(() => {
     fetchLiveMetrics();
@@ -100,36 +93,57 @@ export function AdminDashboard({ onNavigate, onApproveCandidate }) {
   const fetchLiveMetrics = async () => {
     setLoadingMetrics(true);
     try {
-      const [metricsRes, nationalRes] = await Promise.all([
+      const [metricsRes, analyticsSummaryRes, nationalRes] = await Promise.all([
         electoralHubService.getLiveMetricsDashboard().catch(() => null),
+        electoralHubService.getElectoralAnalyticsSummary().catch(() => null),
         electoralHubService.getNationalSummary().catch(() => null)
       ]);
 
-      if (metricsRes && metricsRes.success) {
-        const totalPcs = metricsRes.summary?.totalPcs || 7;
-        const totalAcs = metricsRes.summary?.totalAcs || 7;
-        const totalBooths = metricsRes.summary?.totalBooths || 5;
-        const totalParties = metricsRes.summary?.totalParties || 6;
-        const candidatesCount = metricsRes.politicalParties?.reduce((acc, p) => acc + (parseInt(p.total_nominations, 10) || 0), 0) || 128;
+      const summary = analyticsSummaryRes?.summary || metricsRes?.analyticsSummary || null;
 
-        setLiveMetrics(prev => ({
-          ...prev,
+      if (metricsRes && metricsRes.success) {
+        const totalPcs = metricsRes.summary?.totalPcs ?? null;
+        const totalAcs = metricsRes.summary?.totalAcs ?? null;
+        const totalBooths = summary?.totalBooths ?? metricsRes.summary?.totalAcBooths ?? null;
+        const ingestedBooths = metricsRes.summary?.totalBooths ?? null;
+        const totalParties = metricsRes.summary?.totalParties ?? null;
+        const candidatesCount = Array.isArray(metricsRes.politicalParties)
+          ? metricsRes.politicalParties.reduce((acc, p) => acc + (parseInt(p.total_nominations, 10) || 0), 0)
+          : null;
+
+        setLiveMetrics({
           totalPcs,
           totalAcs,
           totalBooths,
+          ingestedBooths,
           totalParties,
-          totalCandidates: candidatesCount > 0 ? candidatesCount : prev.totalCandidates,
-          estimatedElectorate: nationalRes?.country?.estimatedElectorate || 580000000
-        }));
+          totalCandidates: candidatesCount,
+          totalDistricts: summary?.totalDistricts ?? metricsRes.summary?.totalDistricts ?? null,
+          districtsCovered: summary ? `${summary.districtsWithElectorsCount}/${summary.totalDistricts}` : null,
+          totalElectors: summary?.totalElectors ?? metricsRes.summary?.totalElectors ?? nationalRes?.country?.estimatedElectorate ?? null
+        });
 
-        if (metricsRes.assemblyConstituencies && metricsRes.assemblyConstituencies.length > 0) {
-          const upAcs = metricsRes.assemblyConstituencies.filter(a => (a.state_name || '').includes('Uttar Pradesh')).length;
-          setHeatmapData([
-            { state: 'Uttar Pradesh', activeCampaigns: upAcs > 0 ? upAcs * 6 : 42, activityLevel: 'High (89%)' },
-            { state: 'Bihar', activeCampaigns: 28, activityLevel: 'Medium (64%)' },
-            { state: 'Madhya Pradesh', activeCampaigns: 19, activityLevel: 'High (78%)' },
-            { state: 'Rajasthan', activeCampaigns: 15, activityLevel: 'Low (42%)' }
-          ]);
+        const acList = metricsRes.assemblyConstituencies || metricsRes.acs || [];
+        if (Array.isArray(acList) && acList.length > 0) {
+          const byState = new Map();
+          for (const a of acList) {
+            const st = a.state_name || 'Unmapped State';
+            if (!byState.has(st)) byState.set(st, { state: st, acCount: 0, electors: 0 });
+            const entry = byState.get(st);
+            entry.acCount += 1;
+            if (a.total_electors != null) entry.electors += Number(a.total_electors);
+          }
+          const topStates = Array.from(byState.values())
+            .sort((x, y) => y.acCount - x.acCount)
+            .slice(0, 6)
+            .map((s) => ({
+              state: s.state,
+              activeCampaigns: s.acCount,
+              activityLevel: s.electors > 0 ? `${(s.electors / 1000000).toFixed(2)}M Electors` : 'Electors Unavailable'
+            }));
+          setHeatmapData(topStates);
+        } else {
+          setHeatmapData([]);
         }
       }
     } catch (err) {
@@ -195,40 +209,54 @@ export function AdminDashboard({ onNavigate, onApproveCandidate }) {
       {/* Metric Cards (AD-D-001) with Real Database Driven Data */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-1">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Total Candidates</span>
-          <p className="text-2xl font-black text-slate-900">{liveMetrics.totalCandidates}</p>
+          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Verified Electors</span>
+          <p className="text-xl font-black text-slate-900">
+            {liveMetrics.totalElectors != null ? `${(Number(liveMetrics.totalElectors) / 1000000).toFixed(2)}M` : 'Unavailable'}
+          </p>
           <span className="text-emerald-600 font-semibold text-[11px] flex items-center">
-            <TrendingUp className="w-3 h-3 mr-0.5" /> Live Nominations
+            <TrendingUp className="w-3 h-3 mr-0.5" /> {liveMetrics.districtsCovered ? `${liveMetrics.districtsCovered} Districts` : 'PostgreSQL Rolls'}
           </span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-1">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Active Campaigns</span>
-          <p className="text-2xl font-black text-blue-600">{liveMetrics.activeCampaigns}</p>
-          <span className="text-slate-500 font-medium text-[11px]">81.2% active rate</span>
+          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Nominations</span>
+          <p className="text-2xl font-black text-blue-600">
+            {liveMetrics.totalCandidates != null ? liveMetrics.totalCandidates.toLocaleString() : 'Unavailable'}
+          </p>
+          <span className="text-slate-500 font-medium text-[11px]">PostgreSQL Master</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-1">
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Lok Sabha (PCs)</span>
-          <p className="text-2xl font-black text-indigo-600">{liveMetrics.totalPcs}</p>
+          <p className="text-2xl font-black text-indigo-600">
+            {liveMetrics.totalPcs != null ? liveMetrics.totalPcs.toLocaleString() : 'Unavailable'}
+          </p>
           <span className="text-indigo-600 font-semibold text-[11px]">Master Seats</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-1">
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Vidhan Sabha (ACs)</span>
-          <p className="text-2xl font-black text-purple-600">{liveMetrics.totalAcs}</p>
+          <p className="text-2xl font-black text-purple-600">
+            {liveMetrics.totalAcs != null ? liveMetrics.totalAcs.toLocaleString() : 'Unavailable'}
+          </p>
           <span className="text-purple-600 font-semibold text-[11px]">Constituencies</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-1">
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Polling Booths</span>
-          <p className="text-2xl font-black text-amber-600">{liveMetrics.totalBooths}</p>
-          <span className="text-amber-800 font-semibold text-[11px]">Station Direct</span>
+          <p className="text-2xl font-black text-amber-600">
+            {liveMetrics.totalBooths != null ? liveMetrics.totalBooths.toLocaleString() : 'Unavailable'}
+          </p>
+          <span className="text-amber-800 font-semibold text-[11px]">
+            {liveMetrics.ingestedBooths != null ? `${liveMetrics.ingestedBooths.toLocaleString()} Ingested` : 'AC Rolls'}
+          </span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-1">
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">ECI Parties</span>
-          <p className="text-2xl font-black text-emerald-600">{liveMetrics.totalParties}</p>
+          <p className="text-2xl font-black text-emerald-600">
+            {liveMetrics.totalParties != null ? liveMetrics.totalParties.toLocaleString() : 'Unavailable'}
+          </p>
           <span className="text-slate-500 text-[11px]">Registered Org</span>
         </div>
       </div>
@@ -394,20 +422,23 @@ export function AdminDashboard({ onNavigate, onApproveCandidate }) {
           </div>
 
           <div className="space-y-3">
-            {heatmapData.map((h, i) => (
-              <div key={i} className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex justify-between items-center text-xs">
-                <div>
-                  <strong className="text-slate-900 text-sm block">{h.state}</strong>
-                  <span className="text-slate-500">{h.activeCampaigns} Active Campaigns</span>
-                </div>
-                <span className={`px-2.5 py-1 rounded-lg font-bold ${
-                  h.activityLevel.includes('High') ? 'bg-emerald-100 text-emerald-800' :
-                  h.activityLevel.includes('Medium') ? 'bg-blue-100 text-blue-800' : 'bg-slate-200 text-slate-700'
-                }`}>
-                  {h.activityLevel}
-                </span>
+            {heatmapData.length === 0 ? (
+              <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-500">
+                State breakdown unavailable or loading from PostgreSQL.
               </div>
-            ))}
+            ) : (
+              heatmapData.map((h, i) => (
+                <div key={i} className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex justify-between items-center text-xs">
+                  <div>
+                    <strong className="text-slate-900 text-sm block">{h.state}</strong>
+                    <span className="text-slate-500">{h.activeCampaigns} Assembly Constituencies</span>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-lg font-bold bg-blue-100 text-blue-800">
+                    {h.activityLevel}
+                  </span>
+                </div>
+              ))
+            )}
           </div>
         </div>
 

@@ -587,7 +587,7 @@ export const electoralHubService = {
 
   // 18. Live Metrics Dashboard for PCs, ACs, Booths, and Parties (100% Database Table Backed)
   async getLiveMetricsDashboard() {
-    return await fetchJson('/api/electoral/metrics/dashboard');
+    return await fetchJson('/api/electoral/dashboard/live-metrics');
   },
 
   // 19. Constituency-Wise Dataset Direct Export
@@ -642,6 +642,16 @@ export const electoralHubService = {
     const query = new URLSearchParams();
     if (params.entity) query.append('entity', params.entity);
     return await fetchJson(`/api/electoral/ingestion/status?${query.toString()}`);
+  },
+
+  // 23. Authoritative Electoral Districts Heatmap Engine (PostgreSQL Aggregates & Geo-Scoping)
+  async getDistrictsHeatmap() {
+    return await fetchJson('/api/electoral/districts-heatmap');
+  },
+
+  // 24. Shared Cross-Dashboard Authoritative Electoral Analytics Summary
+  async getElectoralAnalyticsSummary() {
+    return await fetchJson('/api/electoral/analytics/summary');
   }
 };
 

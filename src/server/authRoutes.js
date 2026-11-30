@@ -81,7 +81,7 @@ async function resolveCandidateProperties(user, pool) {
              (et.includes('ward') && code === 'municipal') ||
              (et.includes('panchayat') && code === 'panchayat');
     });
-    const electionTypeName = matchedType ? matchedType.label : 'Vidhan Sabha (Assembly)';
+    const electionTypeName = matchedType ? matchedType.label : (user.election_type || user.electionType || null);
 
     // Match state
     const rawState = String(user.state || user.state_id || '').trim();
@@ -91,7 +91,7 @@ async function resolveCandidateProperties(user, pool) {
       const sName = String(s.name || '').toLowerCase();
       return rawState === sId || rawState.toLowerCase() === sCode || rawState.toLowerCase() === sName || rawState.toLowerCase().includes(sName);
     });
-    const stateName = matchedState ? matchedState.name : (user.state || 'Uttar Pradesh');
+    const stateName = matchedState ? matchedState.name : (user.state || null);
 
     // Match party
     const rawParty = String(user.party || user.party_affiliation || '').trim();
@@ -103,7 +103,7 @@ async function resolveCandidateProperties(user, pool) {
       return rawParty === pId || rawParty.toLowerCase() === pCode || rawParty.toLowerCase() === pName || rawParty.toLowerCase() === pAbbr ||
              rawParty.toLowerCase().includes(pCode) || rawParty.toLowerCase().includes(pAbbr);
     });
-    const partyName = matchedParty ? matchedParty.name : (user.party || user.party_affiliation || 'Independent');
+    const partyName = matchedParty ? matchedParty.name : (user.party || user.party_affiliation || null);
     const symbolUrl = matchedParty ? matchedParty.symbol_url : (user.symbol_url || user.symbolUrl || '');
     const symbolName = matchedParty ? matchedParty.symbol_name : (user.symbol_name || user.symbol || '');
 
@@ -133,7 +133,7 @@ async function resolveCandidateProperties(user, pool) {
         return rawConst === wId || rawConst.toLowerCase() === wName || rawConst.toLowerCase().includes(wName) || wName.includes(rawConst.toLowerCase());
       });
     }
-    const constituencyName = matchedConst ? matchedConst.name : (rawConst || 'Prayagraj');
+    const constituencyName = matchedConst ? matchedConst.name : (rawConst || null);
 
     return {
       ...user,
@@ -290,8 +290,8 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
           END,
           c.id,
           c.party_name,
-          COALESCE(c.state, 'Uttar Pradesh'),
-          COALESCE(c.constituency_name, 'Constituency Scope'),
+          c.state,
+          c.constituency_name,
           c.id,
           c.candidate_name,
           '$2b$10$7v2oTRDlxrLJN/IknRQEweR25LkLzb3pXHoiPuNXWtJ73ryA7.YJm',
@@ -325,8 +325,8 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
           'active',
           'cand_nom_' || n.id,
           n.party_name,
-          'Uttar Pradesh',
-          COALESCE(n.nomination_number, 'Constituency Scope'),
+          NULL,
+          n.nomination_number,
           'cand_nom_' || n.id,
           n.candidate_name,
           n.symbol_allocated,
@@ -801,10 +801,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       }
 
       // 5. Server-Authoritative Identity & Scope Resolution
-      const isCandA = cleanEmail === '563@voteris.in' || (cleanEmail !== '540@voteris.in' && (String(user.id) === '563' || user.user_code === 'usr-cand-1789852392965' || user.user_code === 'usr-cand-z-basu'));
-      const isCandB = cleanEmail === '540@voteris.in' || (cleanEmail !== '563@voteris.in' && (String(user.id) === '540' || user.user_code === 'usr-cand-1789853241511'));
-
-      const userId = isCandA ? 'usr-cand-1789852392965' : isCandB ? 'usr-cand-1789853241511' : (user.user_code || `usr_${user.id}`);
+      const userId = user.user_code || `usr_${user.id}`;
       let candidateId = null;
       let candidateName = null;
       let constituencyName = user.constituency_name || null;
@@ -814,21 +811,10 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       let assignedScope = null;
       let volunteerDesignation = null;
 
-      if (isCandA) {
-        candidateId = 'usr-cand-1789852392965';
-        candidateName = 'Z Basu';
-        constituencyName = 'Lucknow Central (AC-101)';
-        constituencyId = 'AC-UP-174';
-      } else if (isCandB) {
-        candidateId = 'usr-cand-1789853241511';
-        candidateName = 'Z Basu';
-        constituencyName = 'Agra South';
-        constituencyId = 'AC-UP-087';
-      } else if (user.role === 'candidate') {
-        // Resolve canonical candidate ID through authoritative candidate records
+      if (user.role === 'candidate') {
         candidateId = resolveCanonicalCandidateId(candRecord?.id || candRecord?.candidate_code || (user.user_code && user.user_code !== 'self' ? user.user_code : null) || user.cand_profile_id || (user.assigned_candidate_id && user.assigned_candidate_id !== 'none' && user.assigned_candidate_id !== 'self' ? user.assigned_candidate_id : userId), cleanEmail);
         candidateName = candRecord?.candidate_name || user.cand_profile_name || user.name;
-        constituencyName = candRecord?.constituency_name || user.cand_constituency_name || user.constituency_name || 'Constituency HQ';
+        constituencyName = candRecord?.constituency_name || user.cand_constituency_name || user.constituency_name || null;
         constituencyId = candRecord?.constituency_id ? String(candRecord.constituency_id) : (user.cand_constituency_id ? String(user.cand_constituency_id) : constituencyId);
       } else if (user.role === 'volunteer') {
         try {
@@ -859,11 +845,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
 
       // Resolve campaignId strictly from verified existing campaign association
       let campaignId = null;
-      if (isCandA) {
-        campaignId = 'camp-lko-174';
-      } else if (isCandB) {
-        campaignId = 'camp-agr-087';
-      } else if (candidateId) {
+      if (candidateId) {
         if (candRecord?.campaign_id) {
           campaignId = candRecord.campaign_id;
         } else {
@@ -1035,16 +1017,16 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         assigned_booth: assignedBooth || undefined,
         assigned_scope: assignedScope || undefined,
         status: user.status || 'active',
-        party: isCandA ? 'Aam Aadmi Party' : isCandB ? 'Indian National Congress' : (user.party_affiliation || (user.is_independent ? 'Independent' : (user.party || 'Independent'))),
-        party_affiliation: isCandA ? 'Aam Aadmi Party' : isCandB ? 'Indian National Congress' : user.party_affiliation,
-        partyName: isCandA ? 'Aam Aadmi Party' : isCandB ? 'Indian National Congress' : (user.party_affiliation || (user.is_independent ? 'Independent' : (user.party || 'Independent'))),
-        symbol: isCandA ? 'Broom' : isCandB ? 'Hand' : user.symbol_name,
-        symbolName: isCandA ? 'Broom' : isCandB ? 'Hand' : user.symbol_name,
+        party: user.party_affiliation || (user.is_independent ? 'Independent' : (user.party || null)),
+        party_affiliation: user.party_affiliation || null,
+        partyName: user.party_affiliation || (user.is_independent ? 'Independent' : (user.party || null)),
+        symbol: user.symbol_name,
+        symbolName: user.symbol_name,
         symbolUrl: user.symbol_url,
         isIndependent: Boolean(user.is_independent || (user.party_affiliation && user.party_affiliation.toLowerCase() === 'independent')),
         submittedDocuments: user.submitted_documents || [],
         dossierData: user.dossier_data || {},
-        electionType: isCandA || isCandB ? 'Vidhan Sabha (Assembly Election)' : (user.election_type || 'Vidhan Sabha (Assembly)'),
+        electionType: user.election_type || null,
         constituencyName,
         constituency: constituencyName,
         constituencyId,
@@ -1052,7 +1034,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
         pcId: candRecord?.pc_id || user.pc_id || null,
         districtId: candRecord?.district_id || user.district_id || null,
         stateId: candRecord?.state_id || user.state_id || null,
-        state: user.state || 'Uttar Pradesh',
+        state: user.state || null,
         candidateId,
         candidateName,
         campaignId,
@@ -1349,7 +1331,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       isIndependent: dbUser ? Boolean(dbUser.is_independent || (dbUser.party_affiliation && dbUser.party_affiliation.toLowerCase() === 'independent')) : Boolean(user.isIndependent),
       submittedDocuments: dbUser ? (dbUser.submitted_documents || []) : (user.submittedDocuments || []),
       dossierData: dbUser ? (dbUser.dossier_data || {}) : (user.dossierData || {}),
-      electionType: dbUser ? (dbUser.election_type || 'Vidhan Sabha (Assembly)') : (user.electionType || 'Vidhan Sabha (Assembly)'),
+      electionType: dbUser ? (dbUser.election_type || null) : (user.electionType || null),
       constituencyName: dbUser ? (dbUser.cand_constituency_name || dbUser.constituency_name || user.constituencyName) : user.constituencyName,
       constituency: dbUser ? (dbUser.cand_constituency_name || dbUser.constituency_name || user.constituencyName) : user.constituencyName,
       constituencyId: dbUser ? (dbUser.cand_constituency_id || dbUser.constituency_id || user.constituencyId) : user.constituencyId,
@@ -1357,7 +1339,7 @@ export function registerAuthRoutes(app, { getDbPool, serverEmailLogs = [], getMa
       pcId: volunteerScope.pcId || user.pcId || null,
       districtId: volunteerScope.districtId || user.districtId || null,
       stateId: volunteerScope.stateId || user.stateId || null,
-      state: dbUser ? dbUser.state : (user.state || 'Uttar Pradesh'),
+      state: dbUser ? (dbUser.state || null) : (user.state || null),
       candidateId: volunteerScope.candidateId || user.candidateId,
       candidateName: volunteerScope.candidateName || user.candidateName || (dbUser?.role === 'candidate' ? dbUser.name : (dbUser?.assigned_candidate_name || user.candidateName)),
       campaignId: volunteerScope.campaignId || user.campaignId,
