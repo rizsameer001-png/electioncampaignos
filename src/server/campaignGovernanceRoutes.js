@@ -949,13 +949,7 @@ export function registerCampaignGovernanceRoutes(app, pool) {
       if (!scope.ok) return res.status(scope.status).json({ success: false, code: scope.code, error: scope.error });
       const { mgrCtx, candCtx, ownershipIds } = scope;
       const ec = candCtx?.electoralContext || {};
-      const cmScope = mgrCtx
-        ? await electoralAnalyticsService.resolveCampaignManagerElectoralScope(pool, req.user)
-        : null;
-      const candScope = !mgrCtx
-        ? await electoralAnalyticsService.resolveCandidateElectoralScope(pool, req.user)
-        : null;
-      const activeScope = cmScope || candScope;
+      const activeScope = await electoralAnalyticsService.resolveAuthorizedDistrictsForUser(pool, req.user);
       const scopeLevel = activeScope?.scopeLevel || (mgrCtx ? classifyAssignmentScope(mgrCtx.activeAssignments?.[0]) : 'AC');
       const requiresVerification = Boolean(activeScope?.requiresVerification || activeScope?.hasScopeConflict);
       const hasScopeConflict = Boolean(activeScope?.hasScopeConflict);
@@ -1003,17 +997,37 @@ export function registerCampaignGovernanceRoutes(app, pool) {
 
       const acRow = acRowRes.rows?.[0] || null;
       const distIdsForAnalytics = isRollScopeAuthorized
-        ? (activeScope?.districtIds?.length > 0
-            ? activeScope.districtIds
+        ? (activeScope?.authorizedDistrictIds?.length > 0
+            ? activeScope.authorizedDistrictIds
             : (acRow?.district_id ? [Number(acRow.district_id)] : (ec.districtId ? [Number(ec.districtId)] : [])))
         : [];
-      const scopedDistricts = distIdsForAnalytics.length > 0
-        ? await electoralAnalyticsService.getScopedDistrictHeatmap(pool, distIdsForAnalytics)
-        : [];
+      const acTotals = isRollScopeAuthorized && scopeLevel === 'AC' && acRow
+        ? {
+            electors: acRow.total_electors != null ? Number(acRow.total_electors) : null,
+            booths: acRow.total_booths != null ? Number(acRow.total_booths) : null
+          }
+        : null;
+
+      const [scopedDistricts, boothToVoterIntegrity, gisCoverage, campaignActivitySummary] = await Promise.all([
+        distIdsForAnalytics.length > 0
+          ? electoralAnalyticsService.getScopedDistrictHeatmap(pool, distIdsForAnalytics, { authScope: activeScope, includeSubZones: false })
+          : Promise.resolve([]),
+        electoralAnalyticsService.getBoothToVoterIntegrity(pool, activeScope),
+        electoralAnalyticsService.getGisCoverageMatrix(pool, activeScope),
+        electoralAnalyticsService.getScopedCampaignActivitySummary(pool, activeScope, {
+          masterBooths: isRollScopeAuthorized && acRow?.total_booths != null ? Number(acRow.total_booths) : null
+        })
+      ]);
+
       const districtSummary = electoralAnalyticsService.computeElectoralSummary(scopedDistricts, {
+        scopeId: activeScope?.scopeId || null,
+        scopeName: activeScope?.scopeName || null,
         isSubAc,
         scopeLevel,
-        unmappedReason
+        scopeStatus: activeScope?.scopeStatus || null,
+        unmappedReason,
+        acTotals,
+        campaignActivitySummary
       });
 
       const volunteers = requiresVerification ? [] : (volsRes.rows || []).filter((v) => {
@@ -1076,7 +1090,10 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           boothNumber: b.booth_number,
           name: b.name,
           wardId: b.ward_id,
+          latitude: b.latitude != null ? Number(b.latitude) : null,
+          longitude: b.longitude != null ? Number(b.longitude) : null,
           isSensitive: Boolean(b.is_sensitive),
+          isModelBooth: Boolean(b.is_model_booth),
           totalVoters: b.total_voters != null ? Number(b.total_voters) : null,
           assignedVolunteersCount: assignedVols.length,
           assignedVolunteers: assignedVols.map(v => ({ id: v.id, name: v.name, status: v.status })),
@@ -1121,6 +1138,8 @@ export function registerCampaignGovernanceRoutes(app, pool) {
 
       const masterReportedElectors = isRollScopeAuthorized && acRow?.total_electors != null ? Number(acRow.total_electors) : null;
       const masterReportedBooths = isRollScopeAuthorized && acRow?.total_booths != null ? Number(acRow.total_booths) : null;
+      const lastUpdatedAt = new Date().toISOString();
+      const scopeStatus = activeScope?.scopeStatus || (hasScopeConflict ? 'CONFLICT' : (requiresVerification ? 'UNMAPPED' : 'VERIFIED'));
 
       res.json({
         success: true,
@@ -1131,7 +1150,13 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           stateName: requiresVerification ? null : (acRow?.state_name || ec.stateName || candCtx?.candRow?.state || null),
           districtName: requiresVerification ? null : (acRow?.district_name || ec.districtName || null),
           pcName: requiresVerification ? null : (acRow?.pc_name || ec.pcName || null),
+          scopeId: activeScope?.scopeId || null,
+          scopeName: activeScope?.scopeName || null,
           scopeLevel,
+          scopeStatus,
+          metricSource: 'PostgreSQL / Universal Electoral Data Hub',
+          dataStatus: requiresVerification ? 'UNMAPPED' : (booths.length > 0 || wards.length > 0 ? 'VERIFIED' : 'NO_RECORDS'),
+          lastUpdatedAt,
           requiresVerification,
           hasScopeConflict,
           unmappedReason,
@@ -1144,9 +1169,15 @@ export function registerCampaignGovernanceRoutes(app, pool) {
           sensitiveBooths: booths.filter(b => b.isSensitive).length,
           wards,
           booths,
+          boothToVoterIntegrity,
+          gisCoverage,
+          campaignActivitySummary,
           electoralAnalytics: {
             acId,
+            scopeId: activeScope?.scopeId || null,
+            scopeName: activeScope?.scopeName || null,
             scopeLevel,
+            scopeStatus,
             requiresVerification,
             hasScopeConflict,
             unmappedReason,
@@ -1154,10 +1185,16 @@ export function registerCampaignGovernanceRoutes(app, pool) {
             masterReportedBooths,
             registeredElectors: masterReportedElectors,
             acTotalBooths: masterReportedBooths,
+            totalDistrictElectors: districtSummary.totalDistrictElectors,
+            totalDistrictBooths: districtSummary.totalDistrictBooths,
             ingestedBoothRecords: booths.length,
             ingestedBoothsCount: booths.length,
             assignedBooths: booths.length,
             assignedWards: wards.length,
+            boothToVoterIntegrity,
+            gisCoverage,
+            campaignActivitySummary,
+            lastUpdatedAt,
             districtSummary
           }
         }

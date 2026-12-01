@@ -182,6 +182,56 @@ export const CandidateConstituencyOverview = ({
         </div>
       </div>
 
+      {/* District Context & Data Integrity / GIS Strip */}
+      {(constituency?.liveMetricsSummary?.totalDistrictElectors != null || constituency?.boothToVoterIntegrity || constituency?.gisCoverage) && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          {constituency?.liveMetricsSummary?.totalDistrictElectors != null && (
+            <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200/80 flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-black uppercase text-amber-800 block">District Roll Context</span>
+                <span className="text-sm font-black text-amber-950">
+                  {Number(constituency.liveMetricsSummary.totalDistrictElectors).toLocaleString()} Electors
+                </span>
+              </div>
+              <span className="text-[11px] font-bold text-amber-800">
+                {constituency.liveMetricsSummary.totalDistrictBooths != null ? `${Number(constituency.liveMetricsSummary.totalDistrictBooths).toLocaleString()} Booths` : ''}
+              </span>
+            </div>
+          )}
+          {constituency?.boothToVoterIntegrity && (
+            <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80 flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-black uppercase text-emerald-800 block">Booth-to-Voter Integrity</span>
+                <span className="text-sm font-black text-emerald-950">
+                  {constituency.boothToVoterIntegrity.validMatchedRecords != null
+                    ? `${constituency.boothToVoterIntegrity.validMatchedRecords.toLocaleString()}/${(constituency.boothToVoterIntegrity.totalVoterRecords ?? 0).toLocaleString()} matched`
+                    : 'Unavailable'}
+                </span>
+              </div>
+              <span className="px-2 py-0.5 rounded bg-white border border-emerald-200 text-[10px] font-black text-emerald-800">
+                {constituency.boothToVoterIntegrity.mappingStatus}
+              </span>
+            </div>
+          )}
+          {constituency?.gisCoverage && (
+            <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200/80 flex items-center justify-between">
+              <div className="min-w-0 pr-2">
+                <span className="text-[10px] font-black uppercase text-blue-800 block">GIS Boundary & Coords</span>
+                <span className="text-[11px] font-bold text-blue-950 truncate block">
+                  {constituency.gisCoverage.missingDatasetExplanation ||
+                    (constituency.gisCoverage.polygonBoundariesAvailable
+                      ? 'Polygon Boundaries & GPS Coords Available'
+                      : '0 Polygon Boundaries • GPS Booth Points')}
+                </span>
+              </div>
+              <span className="px-2 py-0.5 rounded bg-white border border-blue-200 text-[10px] font-black text-blue-800 shrink-0">
+                {constituency.gisCoverage.coordinatePointsAvailable ? 'GPS Points' : 'No GIS'}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* SPECIFIC ELECTION TYPE VIEWS */}
 
       {/* 1. LOK SABHA: Assembly Constituencies Breakdown */}

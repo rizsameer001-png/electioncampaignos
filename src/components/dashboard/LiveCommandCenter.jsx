@@ -80,58 +80,39 @@ export const LiveCommandCenter = ({ setActiveView }) => {
     contestCount: isSuper ? 'All' : '1'
   });
 
-  // Dynamic Metrics loaded from DB Summary & Electoral APIs
+  // Dynamic Metrics loaded from DB Summary & Electoral APIs (never initialize with fabricated defaults)
   const [metrics, setMetrics] = useState({
-    totalVolunteers: 342,
-    activeVolunteers24h: 186,
-    onlineVolunteers: 45,
-    totalBooths: 150,
-    checkedInBooths: 122,
-    boothCoveragePct: 81.3,
-    sentimentScore: 42,
-    sentimentBreakdown: { positivePct: 74, neutralPct: 17, negativePct: 9 },
-    surveyResponsesCount: 4280,
-    socialMediaReach: 185000,
-    totalBudget: 1500000,
-    spentBudget: 963000,
-    totalTasks: 48,
-    completedTasks: 36,
-    pendingTasks: 12
+    totalVolunteers: null,
+    activeVolunteers24h: null,
+    onlineVolunteers: null,
+    totalBooths: null,
+    checkedInBooths: null,
+    boothCoveragePct: null,
+    ingestedVoterRecords: null,
+    masterReportedElectors: null,
+    totalBudget: null,
+    spentBudget: null,
+    totalTasks: null,
+    completedTasks: null,
+    pendingTasks: null
   });
 
   // System & Platform Health status
   const [systemHealth, setSystemHealth] = useState({
-    status: 'healthy',
-    uptimeSeconds: 3600,
-    database: { status: 'connected', latencyMs: 5, engine: 'PostgreSQL' },
-    realtime: { status: 'active', activeConnections: 3 },
-    backgroundWorkers: { isRunning: true, lastExecutionTime: new Date().toISOString() },
-    metrics: { totalRequestsServed: 1204, authRejections: 0, memoryUsageMB: 124 }
+    status: 'checking',
+    uptimeSeconds: null,
+    database: { status: 'checking', latencyMs: null, engine: 'PostgreSQL' },
+    realtime: { status: 'checking', activeConnections: null },
+    backgroundWorkers: { isRunning: false, lastExecutionTime: null },
+    metrics: { totalRequestsServed: null, authRejections: null, memoryUsageMB: null }
   });
 
   // Live Activity Audit Log from database
   const [activitiesFeed, setActivitiesFeed] = useState([]);
 
-  // TimeSeries Trends
-  const [volunteerTrend, setVolunteerTrend] = useState([
-    { day: 'Mon', active: 110, checkins: 85 },
-    { day: 'Tue', active: 135, checkins: 102 },
-    { day: 'Wed', active: 142, checkins: 118 },
-    { day: 'Thu', active: 160, checkins: 130 },
-    { day: 'Fri', active: 175, checkins: 148 },
-    { day: 'Sat', active: 195, checkins: 172 },
-    { day: 'Sun', active: 186, checkins: 164 }
-  ]);
-
-  const [sentimentTrend, setSentimentTrend] = useState([
-    { date: 'Aug 01', sentiment: 18 },
-    { date: 'Aug 02', sentiment: 22 },
-    { date: 'Aug 03', sentiment: 28 },
-    { date: 'Aug 04', sentiment: 35 },
-    { date: 'Aug 05', sentiment: 32 },
-    { date: 'Aug 06', sentiment: 40 },
-    { date: 'Aug 07', sentiment: 42 }
-  ]);
+  // TimeSeries Trends (populated strictly from PostgreSQL /api/performance/trends & activity)
+  const [volunteerTrend, setVolunteerTrend] = useState([]);
+  const [sentimentTrend, setSentimentTrend] = useState([]);
 
   // Mode: Campaign view or Admin Aggregated View (LCC-M-009)
   const [viewMode, setViewMode] = useState('campaign');
@@ -284,56 +265,86 @@ export const LiveCommandCenter = ({ setActiveView }) => {
   // Fetch PostgreSQL booth reports & real-time metrics
   const loadDatabaseMetrics = async () => {
     try {
-      const token = localStorage.getItem('campaign_os_token') || localStorage.getItem('auth_token') || '';
+      const token =
+        localStorage.getItem('campaign_os_token') ||
+        localStorage.getItem('auth_token') ||
+        localStorage.getItem('token') ||
+        localStorage.getItem('campaign_os_jwt_token') ||
+        '';
       const authHeaders = token ? { 'Authorization': `Bearer ${token}` } : {};
       const targetCandId = !isSuper ? (currentUser?.assigned_candidate_id || currentUser?.assignedCandidateId || currentUser?.candidateId) : null;
       const candParam = targetCandId ? `?candidateId=${encodeURIComponent(targetCandId)}` : '';
 
-      // 1. Fetch Booth Reports
-      const reportsRes = await fetch('/api/booths/reports', { headers: authHeaders }).then(r => r.json()).catch(() => ({}));
+      // 1. Fetch Booth Reports, Live Summary, Electoral Live Metrics, System Health, Activity & Trends
+      const [reportsRes, summaryRes, lccMetricsRes, healthRes, activityRes, trendsRes] = await Promise.all([
+        fetch('/api/booths/reports', { headers: authHeaders }).then(r => r.json()).catch(() => ({})),
+        fetch(`/api/dashboard/summary${candParam}`, { headers: authHeaders }).then(r => r.json()).catch(() => ({})),
+        electoralHubService.getLiveMetricsDashboard().catch(() => ({})),
+        fetch('/api/system/health', { headers: authHeaders }).then(r => r.json()).catch(() => ({})),
+        fetch('/api/dashboard/activity?limit=15', { headers: authHeaders }).then(r => r.json()).catch(() => ({})),
+        fetch(`/api/performance/trends${candParam}`, { headers: authHeaders }).then(r => r.json()).catch(() => ({}))
+      ]);
+
       if (reportsRes.success && Array.isArray(reportsRes.reports)) {
         setBoothReportsList(reportsRes.reports);
       }
 
-      // 2. Fetch Live Summary metrics from database
-      const summaryRes = await fetch(`/api/dashboard/summary${candParam}`, { headers: authHeaders }).then(r => r.json()).catch(() => ({}));
-      const lccMetricsRes = await electoralHubService.getLiveMetricsDashboard().catch(() => ({}));
-
-      // 3. System Health Check
-      const healthRes = await fetch('/api/system/health', { headers: authHeaders }).then(r => r.json()).catch(() => ({}));
       if (healthRes && healthRes.service) {
         setSystemHealth(healthRes);
       }
 
-      // 4. Live activities/audit log feed
-      const activityRes = await fetch('/api/dashboard/activity?limit=15', { headers: authHeaders }).then(r => r.json()).catch(() => ({}));
       if (activityRes && activityRes.success && Array.isArray(activityRes.data)) {
         setActivitiesFeed(activityRes.data);
       }
 
-      // Merge backend database counts into metrics state
-      if (summaryRes && summaryRes.success && summaryRes.data) {
-        const s = summaryRes.data;
-        const totalB = s.booths?.totalBooths || metrics.totalBooths;
-        const covB = s.booths?.coveredBooths || metrics.checkedInBooths;
-        const covPct = s.booths?.coveragePercentage || metrics.boothCoveragePct;
-
-        setMetrics(prev => ({
-          ...prev,
-          totalVolunteers: s.volunteers?.total !== undefined ? s.volunteers.total : prev.totalVolunteers,
-          activeVolunteers24h: s.volunteers?.active !== undefined ? s.volunteers.active : prev.activeVolunteers24h,
-          onlineVolunteers: s.volunteers?.online !== undefined ? s.volunteers.online : prev.onlineVolunteers,
-          totalBooths: totalB,
-          checkedInBooths: covB,
-          boothCoveragePct: covPct,
-          totalBudget: s.financial?.totalBudget || prev.totalBudget,
-          spentBudget: s.financial?.spentBudget || prev.spentBudget,
-          totalTasks: s.tasks?.total !== undefined ? s.tasks.total : prev.totalTasks,
-          completedTasks: s.tasks?.completed !== undefined ? s.tasks.completed : prev.completedTasks,
-          pendingTasks: s.tasks?.pending !== undefined ? s.tasks.pending : prev.pendingTasks,
-          surveyResponsesCount: lccMetricsRes?.summary?.sampleVotersCount || prev.surveyResponsesCount
-        }));
+      if (trendsRes && trendsRes.success && Array.isArray(trendsRes.data)) {
+        setVolunteerTrend(
+          trendsRes.data.map(row => ({
+            day: row.date_str,
+            checkins: Number(row.checkins_count) || 0,
+            active: Number(row.checkins_count) || 0
+          }))
+        );
+      } else {
+        setVolunteerTrend([]);
       }
+
+      // Derive sentiment/survey summary only from real DB survey data if available
+      const dbSurveysCount = lccMetricsRes?.campaignActivitySummary?.surveysCompleted
+        ?? lccMetricsRes?.analyticsSummary?.campaignActivitySummary?.surveysCompleted
+        ?? lccMetricsRes?.analyticsSummary?.campaignActivitySummary?.surveyResponsesCount
+        ?? null;
+      if (dbSurveysCount != null && Number(dbSurveysCount) > 0) {
+        setSentimentTrend([
+          {
+            date: new Date().toISOString().slice(0, 10),
+            responses: Number(dbSurveysCount)
+          }
+        ]);
+      } else {
+        setSentimentTrend([]);
+      }
+
+      // Merge real PostgreSQL counts without falling back to fake defaults
+      const s = summaryRes?.success ? summaryRes.data : null;
+      const lccSum = lccMetricsRes?.summary || lccMetricsRes?.analyticsSummary || {};
+      const actSum = lccMetricsRes?.campaignActivitySummary || lccMetricsRes?.analyticsSummary?.campaignActivitySummary || {};
+
+      setMetrics({
+        totalVolunteers: s?.volunteers?.total ?? actSum?.volunteersAssigned ?? actSum?.scopedVolunteersCount ?? null,
+        activeVolunteers24h: s?.volunteers?.active ?? null,
+        onlineVolunteers: s?.volunteers?.online ?? null,
+        totalBooths: s?.booths?.totalBooths ?? lccSum.ingestedBoothRecords ?? lccSum.totalBooths ?? null,
+        checkedInBooths: s?.booths?.coveredBooths ?? null,
+        boothCoveragePct: s?.booths?.coveragePercentage ?? null,
+        totalBudget: s?.financial?.totalBudget ?? null,
+        spentBudget: s?.financial?.spentBudget ?? null,
+        totalTasks: s?.tasks?.total ?? null,
+        completedTasks: s?.tasks?.completed ?? null,
+        pendingTasks: s?.tasks?.pending ?? null,
+        ingestedVoterRecords: lccSum.ingestedVoterRecords ?? lccSum.sampleVotersCount ?? null,
+        masterReportedElectors: lccSum.masterReportedElectors ?? lccSum.totalElectors ?? null
+      });
 
       setLastSyncTime(new Date());
     } catch (err) {
@@ -837,12 +848,16 @@ export const LiveCommandCenter = ({ setActiveView }) => {
                 <Users className="w-5 h-5 text-blue-600" />
               </div>
               <div className="flex items-baseline space-x-2">
-                <span className="text-2xl font-black text-slate-900">{metrics.totalVolunteers}</span>
-                <span className="text-xs text-slate-500 font-medium">({metrics.onlineVolunteers} online)</span>
+                <span className="text-2xl font-black text-slate-900">
+                  {metrics.totalVolunteers != null ? Number(metrics.totalVolunteers).toLocaleString() : 'Unavailable'}
+                </span>
+                <span className="text-xs text-slate-500 font-medium">
+                  ({metrics.onlineVolunteers != null ? `${metrics.onlineVolunteers} online` : 'Online count N/A'})
+                </span>
               </div>
               <div className="flex items-center space-x-1 text-[11px] text-emerald-600 font-bold">
                 <TrendingUp className="w-3.5 h-3.5" />
-                <span>{metrics.activeVolunteers24h} active task workers</span>
+                <span>{metrics.activeVolunteers24h != null ? `${metrics.activeVolunteers24h} active task workers` : 'PostgreSQL live tally'}</span>
               </div>
             </div>
 
@@ -853,8 +868,12 @@ export const LiveCommandCenter = ({ setActiveView }) => {
                 <MapPin className="w-5 h-5 text-rose-600" />
               </div>
               <div className="flex items-baseline space-x-2">
-                <span className="text-2xl font-black text-slate-900">{metrics.boothCoveragePct}%</span>
-                <span className="text-xs text-slate-500 font-medium">({metrics.checkedInBooths} of {metrics.totalBooths} Booths)</span>
+                <span className="text-2xl font-black text-slate-900">
+                  {metrics.boothCoveragePct != null ? `${metrics.boothCoveragePct}%` : 'Unavailable'}
+                </span>
+                <span className="text-xs text-slate-500 font-medium">
+                  ({metrics.checkedInBooths ?? 0} of {metrics.totalBooths != null ? metrics.totalBooths : 'Unavailable'} Booths)
+                </span>
               </div>
               <p className="text-[10px] text-slate-500 font-mono">
                 Formula: (Manned Booths / Total Scoped) * 100
@@ -869,85 +888,102 @@ export const LiveCommandCenter = ({ setActiveView }) => {
               </div>
               <div className="flex items-baseline space-x-2">
                 <span className="text-2xl font-black text-slate-900">
-                  {Math.round((metrics.completedTasks / (metrics.totalTasks || 1)) * 100)}%
+                  {metrics.totalTasks != null
+                    ? (metrics.totalTasks > 0 ? `${Math.round(((metrics.completedTasks || 0) / metrics.totalTasks) * 100)}%` : '0%')
+                    : 'Unavailable'}
                 </span>
-                <span className="text-xs text-slate-500 font-medium">({metrics.completedTasks}/{metrics.totalTasks} Done)</span>
+                <span className="text-xs text-slate-500 font-medium">
+                  ({metrics.completedTasks ?? 0}/{metrics.totalTasks ?? 0} Done)
+                </span>
               </div>
               <div className="text-[11px] text-slate-500 font-semibold flex justify-between">
-                <span className="text-blue-600">{metrics.pendingTasks} pending tasks</span>
+                <span className="text-blue-600">{metrics.pendingTasks != null ? `${metrics.pendingTasks} pending tasks` : 'Pending N/A'}</span>
               </div>
             </div>
 
-            {/* Surveys & Electors Tally */}
+            {/* Ingested Voters & Roll Electors Tally */}
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-2">
               <div className="flex justify-between items-center text-slate-500">
                 <span className="text-xs font-bold uppercase tracking-wider">Electorate & Ingest</span>
                 <MessageSquare className="w-5 h-5 text-amber-600" />
               </div>
               <div className="flex items-baseline space-x-2">
-                <span className="text-2xl font-black text-slate-900">{metrics.surveyResponsesCount.toLocaleString()}</span>
-                <span className="text-xs text-slate-500 font-medium">Sample Voters</span>
+                <span className="text-2xl font-black text-slate-900">
+                  {metrics.ingestedVoterRecords != null ? Number(metrics.ingestedVoterRecords).toLocaleString() : 'Unavailable'}
+                </span>
+                <span className="text-xs text-slate-500 font-medium">Ingested Voters</span>
               </div>
               <div className="text-[11px] text-blue-600 font-bold flex items-center space-x-1">
                 <Share2 className="w-3.5 h-3.5" />
-                <span>Real database record sync verified</span>
+                <span>
+                  {metrics.masterReportedElectors != null
+                    ? `Master Roll: ${Number(metrics.masterReportedElectors).toLocaleString()}`
+                    : 'Authoritative DB sync'}
+                </span>
               </div>
             </div>
           </div>
 
-          {/* Time Series Recharts Trend Data */}
+          {/* Time Series Recharts Trend Data (Strictly DB-Backed) */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
               <h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2 border-b border-slate-100 pb-2">
                 <Users className="w-4 h-4 text-blue-600" />
-                <span>Field Cadre Ground Activity (Authoritative DB)</span>
+                <span>Field Cadre Attendance Check-ins (7-Day DB)</span>
               </h3>
-              <div className="h-64 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={volunteerTrend} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
-                    <XAxis dataKey="day" tick={{ fontSize: 11 }} />
-                    <YAxis tick={{ fontSize: 11 }} />
-                    <Tooltip />
-                    <Legend wrapperStyle={{ fontSize: '11px' }} />
-                    <Bar dataKey="active" name="Scoped Active Volunteers" fill="#3B82F6" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="checkins" name="Daily Check-ins" fill="#10B981" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
+              <div className="h-64 w-full flex items-center justify-center">
+                {volunteerTrend.length === 0 ? (
+                  <p className="text-xs font-semibold text-slate-400">No attendance check-in records in the last 7 days.</p>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={volunteerTrend} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
+                      <XAxis dataKey="day" tick={{ fontSize: 11 }} />
+                      <YAxis tick={{ fontSize: 11 }} />
+                      <Tooltip />
+                      <Legend wrapperStyle={{ fontSize: '11px' }} />
+                      <Bar dataKey="checkins" name="Daily Check-ins" fill="#10B981" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
               </div>
             </div>
 
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
               <h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2 border-b border-slate-100 pb-2">
                 <TrendingUp className="w-4 h-4 text-purple-600" />
-                <span>Central Voter Sentiment Trajectory (PostgreSQL Log)</span>
+                <span>Voter Survey Submissions (PostgreSQL Log)</span>
               </h3>
-              <div className="h-64 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={sentimentTrend} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                    <defs>
-                      <linearGradient id="sentimentGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#8B5CF6" stopOpacity={0.4} />
-                        <stop offset="95%" stopColor="#8B5CF6" stopOpacity={0.0} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
-                    <XAxis dataKey="date" tick={{ fontSize: 11 }} />
-                    <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
-                    <Tooltip />
-                    <Area type="monotone" dataKey="sentiment" name="Average Sentiment Index" stroke="#8B5CF6" strokeWidth={3} fillOpacity={1} fill="url(#sentimentGrad)" />
-                  </AreaChart>
-                </ResponsiveContainer>
+              <div className="h-64 w-full flex items-center justify-center">
+                {sentimentTrend.length === 0 ? (
+                  <p className="text-xs font-semibold text-slate-400">No time-series sentiment trajectory data logged in PostgreSQL.</p>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={sentimentTrend} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id="sentimentGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#8B5CF6" stopOpacity={0.4} />
+                          <stop offset="95%" stopColor="#8B5CF6" stopOpacity={0.0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
+                      <XAxis dataKey="date" tick={{ fontSize: 11 }} />
+                      <YAxis tick={{ fontSize: 11 }} />
+                      <Tooltip />
+                      <Area type="monotone" dataKey="responses" name="Logged Survey Responses" stroke="#8B5CF6" strokeWidth={3} fillOpacity={1} fill="url(#sentimentGrad)" />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                )}
               </div>
             </div>
           </div>
 
-          {/* Social Connections Status & Dynamic Ground Feed */}
+          {/* External Webhook Status & Dynamic Ground Feed */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="lg:col-span-1 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
               <h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2 border-b border-slate-100 pb-2">
                 <Share2 className="w-4 h-4 text-blue-600" />
-                <span>Platform API Webhook Status</span>
+                <span>External API Integrations Status</span>
               </h3>
               <div className="space-y-3 text-xs">
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex justify-between items-center">
@@ -955,7 +991,7 @@ export const LiveCommandCenter = ({ setActiveView }) => {
                     <strong className="text-slate-900 font-bold block">Twitter/X Firehose v2</strong>
                     <span className="text-[10px] text-slate-500">Live Mentions Listener</span>
                   </div>
-                  <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-extrabold rounded text-[10px]">Active</span>
+                  <span className="px-2 py-0.5 bg-slate-200 text-slate-700 font-extrabold rounded text-[10px]">Not Configured</span>
                 </div>
 
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex justify-between items-center">
@@ -963,7 +999,7 @@ export const LiveCommandCenter = ({ setActiveView }) => {
                     <strong className="text-slate-900 font-bold block">Meta Pages Comment API</strong>
                     <span className="text-[10px] text-slate-500">Facebook & Insta Sync</span>
                   </div>
-                  <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-extrabold rounded text-[10px]">Active</span>
+                  <span className="px-2 py-0.5 bg-slate-200 text-slate-700 font-extrabold rounded text-[10px]">Not Configured</span>
                 </div>
 
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex justify-between items-center">
@@ -971,7 +1007,7 @@ export const LiveCommandCenter = ({ setActiveView }) => {
                     <strong className="text-slate-900 font-bold block">Central SMS Gateway</strong>
                     <span className="text-[10px] text-slate-500">Panna Pramukh OTP Dispatch</span>
                   </div>
-                  <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-extrabold rounded text-[10px]">Active</span>
+                  <span className="px-2 py-0.5 bg-slate-200 text-slate-700 font-extrabold rounded text-[10px]">Not Configured</span>
                 </div>
               </div>
             </div>

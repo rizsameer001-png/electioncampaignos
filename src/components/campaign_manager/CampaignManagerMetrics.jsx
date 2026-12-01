@@ -12,18 +12,19 @@ import {
   Zap
 } from 'lucide-react';
 
-export const CampaignManagerMetrics = ({ activeAssignment }) => {
-  const metrics = activeAssignment?.metrics || {
-    teamMembers: 0,
-    activeTasks: 0,
-    completedTasks: 0,
-    pendingTasks: 0,
-    booths: 0,
-    volunteers: 0,
-    performancePercent: 0,
-    doorVisits: 0,
-    surveysCompleted: 0
-  };
+export const CampaignManagerMetrics = ({ activeAssignment, campaignActivitySummary, cmConstituency }) => {
+  const raw = activeAssignment?.metrics || {};
+  const formatVal = (val) => (val == null ? 'Unavailable' : Number(val).toLocaleString());
+
+  const teamMembers = raw.teamMembers ?? campaignActivitySummary?.volunteersAssigned ?? campaignActivitySummary?.scopedVolunteersCount ?? null;
+  const activeTasks = raw.activeTasks ?? (campaignActivitySummary?.tasksTotal != null && campaignActivitySummary?.tasksApproved != null ? Math.max(0, campaignActivitySummary.tasksTotal - campaignActivitySummary.tasksApproved) : null);
+  const completedTasks = raw.completedTasks ?? campaignActivitySummary?.tasksApproved ?? campaignActivitySummary?.completedTasksCount ?? null;
+  const pendingTasks = raw.pendingTasks ?? (campaignActivitySummary?.tasksTotal != null && campaignActivitySummary?.tasksSubmitted != null ? Math.max(0, campaignActivitySummary.tasksTotal - campaignActivitySummary.tasksSubmitted) : null);
+  const booths = cmConstituency?.totalBooths ?? raw.booths ?? null;
+  const volunteers = raw.volunteers ?? campaignActivitySummary?.volunteersAssigned ?? campaignActivitySummary?.scopedVolunteersCount ?? null;
+  const performancePercent = raw.performancePercent ?? campaignActivitySummary?.activityScore ?? null;
+  const doorVisits = raw.doorVisits ?? campaignActivitySummary?.doorstepCanvasses ?? campaignActivitySummary?.canvassLogsCount ?? null;
+  const surveysCompleted = raw.surveysCompleted ?? campaignActivitySummary?.surveysCompleted ?? campaignActivitySummary?.surveyResponsesCount ?? null;
 
   return (
     <div className="space-y-4">
@@ -38,7 +39,7 @@ export const CampaignManagerMetrics = ({ activeAssignment }) => {
             </div>
           </div>
           <div className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-            {metrics.teamMembers}
+            {formatVal(teamMembers)}
           </div>
         </div>
 
@@ -51,7 +52,7 @@ export const CampaignManagerMetrics = ({ activeAssignment }) => {
             </div>
           </div>
           <div className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-            {metrics.activeTasks}
+            {formatVal(activeTasks)}
           </div>
         </div>
 
@@ -64,7 +65,7 @@ export const CampaignManagerMetrics = ({ activeAssignment }) => {
             </div>
           </div>
           <div className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-            {metrics.completedTasks}
+            {formatVal(completedTasks)}
           </div>
         </div>
 
@@ -77,7 +78,7 @@ export const CampaignManagerMetrics = ({ activeAssignment }) => {
             </div>
           </div>
           <div className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-            {metrics.pendingTasks}
+            {formatVal(pendingTasks)}
           </div>
         </div>
       </div>
@@ -93,7 +94,7 @@ export const CampaignManagerMetrics = ({ activeAssignment }) => {
             </div>
           </div>
           <div className="text-2xl sm:text-3xl font-black text-purple-900 tracking-tight">
-            {metrics.booths}
+            {formatVal(booths)}
           </div>
         </div>
 
@@ -106,7 +107,7 @@ export const CampaignManagerMetrics = ({ activeAssignment }) => {
             </div>
           </div>
           <div className="text-2xl sm:text-3xl font-black text-blue-900 tracking-tight">
-            {metrics.volunteers}
+            {formatVal(volunteers)}
           </div>
         </div>
 
@@ -119,14 +120,16 @@ export const CampaignManagerMetrics = ({ activeAssignment }) => {
             </div>
           </div>
           <div className="text-2xl sm:text-3xl font-black text-emerald-700 tracking-tight flex items-baseline space-x-1">
-            <span>{metrics.performancePercent}%</span>
+            <span>{performancePercent == null ? 'Unavailable' : `${performancePercent}%`}</span>
           </div>
-          <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-            <div
-              className="bg-emerald-500 h-1.5 rounded-full"
-              style={{ width: `${metrics.performancePercent}%` }}
-            />
-          </div>
+          {performancePercent != null && (
+            <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+              <div
+                className="bg-emerald-500 h-1.5 rounded-full"
+                style={{ width: `${Math.min(100, Math.max(0, Number(performancePercent)))}%` }}
+              />
+            </div>
+          )}
         </div>
 
         {/* Door Visits Tracked */}
@@ -138,7 +141,7 @@ export const CampaignManagerMetrics = ({ activeAssignment }) => {
             </div>
           </div>
           <div className="text-2xl sm:text-3xl font-black text-amber-900 tracking-tight">
-            {Number(metrics.doorVisits || 0).toLocaleString()}
+            {formatVal(doorVisits)}
           </div>
         </div>
 
@@ -151,7 +154,7 @@ export const CampaignManagerMetrics = ({ activeAssignment }) => {
             </div>
           </div>
           <div className="text-2xl sm:text-3xl font-black text-indigo-900 tracking-tight">
-            {Number(metrics.surveysCompleted || 0).toLocaleString()}
+            {formatVal(surveysCompleted)}
           </div>
         </div>
       </div>

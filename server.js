@@ -62,6 +62,7 @@ import { CANONICAL_VOTER_FIELDS, matchHeaderToCanonical, buildAutoColumnMap, ext
 import { normalizeTaskStatus, isValidTaskStatus, TERMINAL_STATUSES, CANONICAL_TASK_STATUSES } from './src/utils/canonicalTaskStatus.js';
 import { getSchemaCapabilities, validateGpsCoordinates, classifyTrackingFreshness, STALE_GPS_THRESHOLD_SECONDS, sanitizePlainText } from './src/server/schemaCapabilities.js';
 import { resolveStrictManagerContext, candidatesEquivalent, operationalScopeCoversTask } from './src/server/cmScopeAuth.js';
+import electoralAnalyticsService from './src/server/services/electoralAnalyticsService.js';
 import { registerFieldTelemetryRoutes } from './src/server/fieldTelemetryRoutes.js';
 import {
   isVolunteerGpsRole,
@@ -10962,66 +10963,110 @@ Respond strictly in JSON matching:
     }
   });
 
-  app.get('/api/campaign/booth-reports', async (req, res) => {
+  app.get('/api/campaign/booth-reports', requireAuth, async (req, res) => {
     try {
       const pool = getDbPool();
-      if (pool) {
-        const dbRes = await pool.query('SELECT * FROM booth_reports ORDER BY id DESC LIMIT 100;');
-        const reports = dbRes.rows.map(r => ({
-          id: `br-${r.id}`,
-          boothId: r.booth_id,
-          volunteerName: r.volunteer_name,
-          turnoutPct: Number(r.turnout_pct) || 0,
-          issueCategory: r.issue_category || 'None',
-          issueDetails: r.issue_details || '',
-          geotag: r.geotag || '',
-          timestamp: r.timestamp ? new Date(r.timestamp).toISOString() : new Date().toISOString()
-        }));
-        return res.json({ success: true, count: reports.length, data: reports });
+      if (!pool) return res.json({ success: true, count: 0, data: [] });
+      const authScope = await electoralAnalyticsService.resolveAuthorizedDistrictsForUser(pool, req.user);
+      if (!authScope.isSuperAdmin && (authScope.requiresVerification || authScope.hasScopeConflict || authScope.scopeLevel === 'UNMAPPED' || authScope.acIds.length === 0)) {
+        return res.json({ success: true, count: 0, data: [], scopeStatus: authScope.scopeStatus });
       }
-      return res.json({ success: true, count: 0, data: [] });
+      const dbRes = await pool.query('SELECT * FROM booth_reports ORDER BY id DESC LIMIT 100;');
+      let rows = dbRes.rows || [];
+      if (!authScope.isSuperAdmin) {
+        const bRes = await pool.query(
+          `SELECT b.id, b.booth_code, b.booth_number, b.name, w.name AS ward_name, a.name AS ac_name
+           FROM electoral_booths b
+           LEFT JOIN electoral_wards w ON b.ward_id = w.id
+           LEFT JOIN electoral_acs a ON b.ac_id = a.id
+           WHERE b.ac_id = ANY($1::int[]);`,
+          [authScope.acIds]
+        );
+        let allowedBooths = bRes.rows || [];
+        if (authScope.role === 'campaign_manager' && authScope.activeAssignments?.length > 0) {
+          allowedBooths = allowedBooths.filter(b =>
+            authScope.activeAssignments.some(asg => operationalScopeCoversTask(asg, {
+              ward: b.ward_name || '',
+              assigned_booth: b.booth_code || (b.booth_number != null ? `Booth #${b.booth_number}` : ''),
+              booth_code: b.booth_code || (b.booth_number != null ? `Booth #${b.booth_number}` : ''),
+              ac_name: b.ac_name || '',
+              location: b.name || ''
+            }))
+          );
+        }
+        const allowedKeys = new Set();
+        for (const b of allowedBooths) {
+          if (b.id != null) allowedKeys.add(String(b.id).toLowerCase());
+          if (b.booth_code) allowedKeys.add(String(b.booth_code).trim().toLowerCase());
+          if (b.booth_number != null) allowedKeys.add(String(b.booth_number).trim().toLowerCase());
+        }
+        rows = rows.filter(r => allowedKeys.has(String(r.booth_id || '').trim().toLowerCase()));
+      }
+      const reports = rows.map(r => ({
+        id: `br-${r.id}`,
+        boothId: r.booth_id,
+        volunteerName: r.volunteer_name,
+        turnoutPct: Number(r.turnout_pct) || 0,
+        issueCategory: r.issue_category || 'None',
+        issueDetails: r.issue_details || '',
+        geotag: r.geotag || '',
+        timestamp: r.timestamp ? new Date(r.timestamp).toISOString() : new Date().toISOString()
+      }));
+      return res.json({ success: true, count: reports.length, data: reports });
     } catch (err) {
       return res.json({ success: true, count: 0, data: [] });
     }
   });
 
-  app.post('/api/campaign/booth-reports', async (req, res) => {
-    const { boothId, volunteerName, turnoutPct, issueCategory, issueDetails } = req.body;
-    const now = new Date();
-    const oneHourAgo = new Date(now.getTime() - 3600000);
-
-    // LCC-D-005 Check for duplicate submission within 1 hour
-    const isDuplicate = serverBoothReports.some(
-      r => r.boothId === boothId && r.volunteerName === volunteerName && new Date(r.timestamp) > oneHourAgo
-    );
-
-    const report = {
-      id: `br-${Date.now()}`,
-      boothId: boothId || '',
-      volunteerName: volunteerName || '',
-      turnoutPct: Number(turnoutPct) || 0,
-      issueCategory: issueCategory || 'None',
-      issueDetails: issueDetails || '',
-      geotag: req.body.geotag || '',
-      timestamp: now.toISOString(),
-      isFlaggedDuplicate: isDuplicate
-    };
-
-    serverBoothReports.unshift(report);
-
+  app.post('/api/campaign/booth-reports', requireAuth, async (req, res) => {
     try {
+      const { boothId, volunteerName, turnoutPct, issueCategory, issueDetails } = req.body || {};
       const pool = getDbPool();
+      if (pool) {
+        const authScope = await electoralAnalyticsService.resolveAuthorizedDistrictsForUser(pool, req.user);
+        if (!authScope.isSuperAdmin) {
+          if (authScope.requiresVerification || authScope.hasScopeConflict || authScope.scopeLevel === 'UNMAPPED' || authScope.acIds.length === 0) {
+            return res.status(403).json({ success: false, error: 'Forbidden: Verified electoral scope required to submit booth reports.' });
+          }
+          const bCheck = await pool.query(
+            `SELECT b.id FROM electoral_booths b
+             WHERE b.ac_id = ANY($1::int[])
+               AND (CAST(b.id AS TEXT) = $2 OR LOWER(b.booth_code) = LOWER($2) OR CAST(b.booth_number AS TEXT) = $2)
+             LIMIT 1;`,
+            [authScope.acIds, String(boothId || '').trim()]
+          );
+          if (bCheck.rows.length === 0) {
+            return res.status(403).json({ success: false, error: 'Forbidden: Target booth is outside your authorized constituency scope.' });
+          }
+        }
+      }
+      const now = new Date();
+      const oneHourAgo = new Date(now.getTime() - 3600000);
+      const isDuplicate = serverBoothReports.some(
+        r => r.boothId === boothId && r.volunteerName === volunteerName && new Date(r.timestamp) > oneHourAgo
+      );
+      const report = {
+        id: `br-${Date.now()}`,
+        boothId: boothId || '',
+        volunteerName: volunteerName || req.user?.name || '',
+        turnoutPct: Number(turnoutPct) || 0,
+        issueCategory: issueCategory || 'None',
+        issueDetails: issueDetails || '',
+        geotag: req.body?.geotag || '',
+        timestamp: now.toISOString(),
+        isFlaggedDuplicate: isDuplicate
+      };
+      serverBoothReports.unshift(report);
       if (pool) {
         await pool.query(`
           INSERT INTO booth_reports (booth_id, volunteer_name, turnout_pct, issue_category, issue_details, timestamp)
           VALUES ($1, $2, $3, $4, $5, NOW());
         `, [report.boothId, report.volunteerName, report.turnoutPct, report.issueCategory, report.issueDetails]);
       }
+      return res.json({ success: true, isDuplicate, report });
     } catch (err) {
-      console.warn('Neon booth report save warning:', err.message);
+      return res.status(500).json({ success: false, error: err.message });
     }
-
-    res.json({ success: true, isDuplicate, report });
   });
 
   // 6. Global Constituency Intelligence Engine REST APIs
@@ -12451,8 +12496,9 @@ Respond strictly in JSON matching:
       }
 
       const hierarchy = await resolveConstituencyHierarchy(pool, constituency);
-      const boundaryGeoJson = dbRes.rows[0].boundary_geojson || null;
-      const boundaryAvailable = Boolean(boundaryGeoJson);
+      const authScope = await electoralAnalyticsService.resolveAuthorizedDistrictsForUser(pool, req.user);
+      const gisCoverage = await electoralAnalyticsService.getGisCoverageMatrix(pool, authScope);
+      const boundaryAvailable = false;
 
       return res.json({
         success: true,
@@ -12460,8 +12506,14 @@ Respond strictly in JSON matching:
         constituencyName: constituency.name,
         state: constituency.state,
         boundaryAvailable,
-        boundaryMessage: boundaryAvailable ? null : 'GIS boundary data is not available for this geographic scope.',
-        boundaryGeoJson,
+        polygonBoundariesAvailable: false,
+        coordinatePointsAvailable: hierarchy.mappedBoothsCount > 0,
+        areaSqKm: null,
+        areaStatus: 'UNAVAILABLE',
+        boundaryMessage: 'Polygon boundary GeoJSON layers and sq.km area datasets are not stored in PostgreSQL; polling booth GPS point coordinates are served instead.',
+        missingDatasetExplanation: gisCoverage.missingDatasetExplanation,
+        gisCoverage,
+        boundaryGeoJson: null,
         centerLat: constituency.centerLat,
         centerLng: constituency.centerLng,
         ac: hierarchy.ac,
@@ -22143,76 +22195,130 @@ Respond strictly in JSON matching:
   // --------------------------------------------------------------------------
   serverBoothReports = [];
 
-  app.get('/api/booths/reports', async (req, res) => {
+  app.get('/api/booths/reports', requireAuth, async (req, res) => {
     try {
       const pool = getDbPool();
-      if (pool) {
-        const dbRes = await pool.query('SELECT * FROM field_booth_reports ORDER BY created_at DESC LIMIT 100;');
-        const formatted = (dbRes.rows || []).map(r => ({
-          id: r.id,
-          boothId: r.booth_id || (r.booth_number ? String(r.booth_number) : ''),
-          volunteerName: r.observer_name || r.volunteer_name || '',
-          turnoutPct: Number(r.turnout_pct) || 0,
-          issueCategory: r.incident_type || r.issue_category || 'None',
-          issueDetails: r.notes || r.issue_details || '',
-          photoUrl: r.photo_url || '',
-          voiceUrl: r.voice_url || '',
-          videoUrl: r.video_url || '',
-          geotag: r.geotag || 'Sector Polling Station Area',
-          isFlaggedDuplicate: Boolean(r.is_flagged_duplicate),
-          timestamp: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString()
-        }));
-        return res.json({ success: true, reports: formatted });
+      if (!pool) return res.json({ success: true, reports: [] });
+      const authScope = await electoralAnalyticsService.resolveAuthorizedDistrictsForUser(pool, req.user);
+      if (!authScope.isSuperAdmin && (authScope.requiresVerification || authScope.hasScopeConflict || authScope.scopeLevel === 'UNMAPPED' || authScope.acIds.length === 0)) {
+        return res.json({ success: true, reports: [], scopeStatus: authScope.scopeStatus });
       }
-      return res.json({ success: true, reports: [] });
+      const dbRes = await pool.query('SELECT * FROM field_booth_reports ORDER BY created_at DESC LIMIT 100;');
+      let rows = dbRes.rows || [];
+      if (!authScope.isSuperAdmin) {
+        const bRes = await pool.query(
+          `SELECT b.id, b.booth_code, b.booth_number, b.name, w.name AS ward_name, a.name AS ac_name
+           FROM electoral_booths b
+           LEFT JOIN electoral_wards w ON b.ward_id = w.id
+           LEFT JOIN electoral_acs a ON b.ac_id = a.id
+           WHERE b.ac_id = ANY($1::int[]);`,
+          [authScope.acIds]
+        );
+        let allowedBooths = bRes.rows || [];
+        if (authScope.role === 'campaign_manager' && authScope.activeAssignments?.length > 0) {
+          allowedBooths = allowedBooths.filter(b =>
+            authScope.activeAssignments.some(asg => operationalScopeCoversTask(asg, {
+              ward: b.ward_name || '',
+              assigned_booth: b.booth_code || (b.booth_number != null ? `Booth #${b.booth_number}` : ''),
+              booth_code: b.booth_code || (b.booth_number != null ? `Booth #${b.booth_number}` : ''),
+              ac_name: b.ac_name || '',
+              location: b.name || ''
+            }))
+          );
+        }
+        const allowedKeys = new Set();
+        const allowedNums = new Set();
+        for (const b of allowedBooths) {
+          if (b.id != null) allowedKeys.add(String(b.id).toLowerCase());
+          if (b.booth_code) allowedKeys.add(String(b.booth_code).trim().toLowerCase());
+          if (b.booth_number != null) {
+            allowedKeys.add(String(b.booth_number).trim().toLowerCase());
+            allowedNums.add(Number(b.booth_number));
+          }
+        }
+        rows = rows.filter(r =>
+          (r.booth_id && allowedKeys.has(String(r.booth_id).trim().toLowerCase())) ||
+          (r.booth_number != null && allowedNums.has(Number(r.booth_number)))
+        );
+      }
+      const formatted = rows.map(r => ({
+        id: r.id,
+        boothId: r.booth_id || (r.booth_number ? String(r.booth_number) : ''),
+        volunteerName: r.observer_name || r.volunteer_name || '',
+        turnoutPct: Number(r.turnout_pct) || 0,
+        issueCategory: r.incident_type || r.issue_category || 'None',
+        issueDetails: r.notes || r.issue_details || '',
+        photoUrl: r.photo_url || '',
+        voiceUrl: r.voice_url || '',
+        videoUrl: r.video_url || '',
+        geotag: r.geotag || 'Polling Station Scope',
+        isFlaggedDuplicate: Boolean(r.is_flagged_duplicate),
+        timestamp: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString()
+      }));
+      return res.json({ success: true, reports: formatted });
     } catch (err) {
       console.warn('Field booth reports fetch error:', err.message);
       return res.json({ success: true, reports: [] });
     }
   });
 
-  app.post('/api/booths/reports', async (req, res) => {
+  app.post('/api/booths/reports', requireAuth, async (req, res) => {
     try {
-      const r = req.body;
+      const r = req.body || {};
+      const pool = getDbPool();
+      if (pool) {
+        const authScope = await electoralAnalyticsService.resolveAuthorizedDistrictsForUser(pool, req.user);
+        if (!authScope.isSuperAdmin) {
+          if (authScope.requiresVerification || authScope.hasScopeConflict || authScope.scopeLevel === 'UNMAPPED' || authScope.acIds.length === 0) {
+            return res.status(403).json({ success: false, error: 'Forbidden: Verified electoral scope required to submit field booth reports.' });
+          }
+          const rawBoothRef = String(r.boothId || r.booth_id || '').trim();
+          const bCheck = await pool.query(
+            `SELECT b.id FROM electoral_booths b
+             WHERE b.ac_id = ANY($1::int[])
+               AND (CAST(b.id AS TEXT) = $2 OR LOWER(b.booth_code) = LOWER($2) OR CAST(b.booth_number AS TEXT) = $2)
+             LIMIT 1;`,
+            [authScope.acIds, rawBoothRef]
+          );
+          if (bCheck.rows.length === 0) {
+            return res.status(403).json({ success: false, error: 'Forbidden: Booth report target is outside your authorized constituency scope.' });
+          }
+        }
+      }
       const newReport = {
         id: r.id || `br-${Date.now()}`,
         boothId: r.boothId || r.booth_id || '',
-        volunteerName: r.volunteerName || r.observerName || '',
+        volunteerName: r.volunteerName || r.observerName || req.user?.name || '',
         turnoutPct: Number(r.turnoutPct ?? r.turnout_pct) || 0,
         issueCategory: r.issueCategory || r.incidentType || 'None',
         issueDetails: r.issueDetails || r.notes || '',
         photoUrl: r.photoUrl || r.photo_url || '',
         voiceUrl: r.voiceUrl || '',
         videoUrl: r.videoUrl || '',
-        geotag: r.geotag || 'Sector Polling Station Area',
+        geotag: r.geotag || 'Polling Station Scope',
         isFlaggedDuplicate: !!r.isFlaggedDuplicate,
         timestamp: r.timestamp || new Date().toISOString()
       };
 
-      try {
-        const pool = getDbPool();
-        if (pool) {
-          await pool.query(`
-            INSERT INTO field_booth_reports (id, booth_id, observer_name, turnout_pct, incident_type, notes, photo_url, created_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-            ON CONFLICT (id) DO UPDATE SET
-              turnout_pct = EXCLUDED.turnout_pct,
-              incident_type = EXCLUDED.incident_type,
-              notes = EXCLUDED.notes,
-              photo_url = EXCLUDED.photo_url;
-          `, [
-            newReport.id,
-            newReport.boothId,
-            newReport.volunteerName,
-            newReport.turnoutPct,
-            newReport.issueCategory,
-            newReport.issueDetails,
-            newReport.photoUrl,
-            new Date(newReport.timestamp)
-          ]);
-        }
-      } catch (dbErr) {
-        console.warn('Field booth report DB save warning:', dbErr.message);
+      if (pool) {
+        await pool.query(`
+          INSERT INTO field_booth_reports (id, booth_id, observer_name, turnout_pct, incident_type, notes, photo_url, created_at)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          ON CONFLICT (id) DO UPDATE SET
+            turnout_pct = EXCLUDED.turnout_pct,
+            incident_type = EXCLUDED.incident_type,
+            notes = EXCLUDED.notes,
+            photo_url = EXCLUDED.photo_url;
+        `, [
+          newReport.id,
+          newReport.boothId,
+          newReport.volunteerName,
+          newReport.turnoutPct,
+          newReport.issueCategory,
+          newReport.issueDetails,
+          newReport.photoUrl,
+          new Date(newReport.timestamp)
+        ]);
       }
 
       return res.json({ success: true, message: 'Report saved to database', report: newReport });

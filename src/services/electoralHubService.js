@@ -652,6 +652,15 @@ export const electoralHubService = {
   // 24. Shared Cross-Dashboard Authoritative Electoral Analytics Summary
   async getElectoralAnalyticsSummary() {
     return await fetchJson('/api/electoral/analytics/summary');
+  },
+
+  // 25. Scoped Polling Booth GPS Coordinates for GIS Point Plotting
+  async getBoothCoordinates(params = {}) {
+    const query = new URLSearchParams();
+    if (params.districtId) query.append('districtId', params.districtId);
+    if (params.limit) query.append('limit', params.limit);
+    const qs = query.toString();
+    return await fetchJson(`/api/electoral/booth-coordinates${qs ? `?${qs}` : ''}`);
   }
 };
 

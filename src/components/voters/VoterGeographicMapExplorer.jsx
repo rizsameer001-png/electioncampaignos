@@ -26,7 +26,7 @@ import {
   Building,
   Vote
 } from 'lucide-react';
-import { ELECTORAL_DISTRICTS_DATA } from '../analytics/ElectoralDistrictHeatmap.jsx';
+import electoralHubService from '../../services/electoralHubService.js';
 import { fetchVoterHierarchySummary, canUserExportVoters, fetchVotersMapIntelligence } from '../../services/voterService';
 import { useAuth } from '../../context/AuthContext.jsx';
 
@@ -42,7 +42,7 @@ export default function VoterGeographicMapExplorer({
   const authStatus = canUserExportVoters(userRole);
 
   // Hierarchical Filter State
-  const [selectedPc, setSelectedPc] = useState('');
+  const [selectedPc, setSelectedPc] = useState('All');
   const [activeAc, setActiveAc] = useState(selectedAssembly !== 'All' ? selectedAssembly : 'All');
   const [activeWard, setActiveWard] = useState('All');
   const [activeBooth, setActiveBooth] = useState(selectedBooth !== 'All' ? selectedBooth : 'All');
@@ -51,10 +51,8 @@ export default function VoterGeographicMapExplorer({
   const [showDensityLayer, setShowDensityLayer] = useState(true);
   const [showBoothMarkers, setShowBoothMarkers] = useState(true);
   const [showBoundaries, setShowBoundaries] = useState(true);
-  const [showTurnoutMetric, setShowTurnoutMetric] = useState(false);
 
   // Interactive Hover & Inspection
-  const [hoveredDistrict, setHoveredDistrict] = useState(null);
   const [selectedDistrict, setSelectedDistrict] = useState(null);
   const [selectedBoothInfo, setSelectedBoothInfo] = useState(null);
   const [zoomLevel, setZoomLevel] = useState(1);
@@ -62,6 +60,11 @@ export default function VoterGeographicMapExplorer({
   // Live Hierarchy & Map Intelligence Data
   const [hierarchyData, setHierarchyData] = useState(null);
   const [mapIntelligence, setMapIntelligence] = useState(null);
+  const [liveSummary, setLiveSummary] = useState(null);
+  const [boothCoordsData, setBoothCoordsData] = useState([]);
+  const [pcsOptions, setPcsOptions] = useState([]);
+  const [acsOptions, setAcsOptions] = useState([]);
+  const [wardsOptions, setWardsOptions] = useState([]);
   const [loadingMapData, setLoadingMapData] = useState(false);
 
   // Load Hierarchy & Live GIS Map Intelligence Meta
@@ -81,17 +84,89 @@ export default function VoterGeographicMapExplorer({
   const loadHierarchyAndMapData = async () => {
     setLoadingMapData(true);
     try {
-      const [hier, mapData] = await Promise.all([
-        fetchVoterHierarchySummary(selectedConstituency || '').catch(() => null),
-        fetchVotersMapIntelligence({ constituency: selectedConstituency || '', ac: activeAc }).catch(() => null)
+      const effectiveConstituency =
+        selectedPc && selectedPc !== 'All'
+          ? selectedPc
+          : (selectedConstituency || '');
+
+      const [hier, mapData, heatmapRes, coordsRes] = await Promise.all([
+        fetchVoterHierarchySummary(effectiveConstituency).catch(() => null),
+        fetchVotersMapIntelligence({
+          constituency: effectiveConstituency,
+          pc: selectedPc !== 'All' ? selectedPc : '',
+          ac: activeAc
+        }).catch(() => null),
+        electoralHubService.getDistrictsHeatmap().catch(() => null),
+        electoralHubService.getBoothCoordinates({ limit: 500 }).catch(() => null)
       ]);
+
       if (hier) {
         setHierarchyData(hier);
-        if (!selectedPc && hier.parliamentaryConstituency) {
-          setSelectedPc(hier.parliamentaryConstituency);
-        }
       }
-      if (mapData) setMapIntelligence(mapData);
+      if (mapData) {
+        setMapIntelligence(mapData);
+      }
+      if (heatmapRes?.summary) {
+        setLiveSummary(heatmapRes.summary);
+      }
+      if (Array.isArray(coordsRes?.booths)) {
+        setBoothCoordsData(coordsRes.booths);
+      }
+
+      // Derive PC, AC, and Ward lists dynamically from authoritative PostgreSQL data
+      const acsFromHier = Array.isArray(hier?.assemblies) ? hier.assemblies : [];
+      const acsFromHeatmap = Array.isArray(heatmapRes?.districts)
+        ? heatmapRes.districts.flatMap((d) =>
+            (d.assemblySegments || []).map((seg) => ({
+              name: seg.name,
+              code: seg.code || seg.acCode,
+              pcName: seg.pcName || d.pcName || '',
+              electors: seg.electors,
+              booths: seg.booths
+            }))
+          )
+        : [];
+      const acsFromMap = Array.isArray(mapData?.booths)
+        ? Array.from(
+            new Set(mapData.booths.map((b) => b.ac).filter(Boolean))
+          ).map((name) => ({ name }))
+        : [];
+
+      const mergedAcsMap = new Map();
+      [...acsFromHeatmap, ...acsFromHier, ...acsFromMap].forEach((item) => {
+        const name = item?.name || item?.assembly_name;
+        if (!name) return;
+        if (!mergedAcsMap.has(name)) {
+          mergedAcsMap.set(name, {
+            id: item.code || name,
+            name,
+            code: item.code || '',
+            pcName: item.pcName || ''
+          });
+        }
+      });
+      setAcsOptions(Array.from(mergedAcsMap.values()));
+
+      const pcSet = new Set();
+      if (hier?.parliamentaryConstituency) pcSet.add(hier.parliamentaryConstituency);
+      if (heatmapRes?.scopeName && heatmapRes?.scopeLevel === 'PC') pcSet.add(heatmapRes.scopeName);
+      acsFromHeatmap.forEach((a) => {
+        if (a.pcName) pcSet.add(a.pcName);
+      });
+      setPcsOptions(Array.from(pcSet));
+
+      const wardSet = new Set();
+      if (Array.isArray(mapData?.wards)) {
+        mapData.wards.forEach((w) => {
+          if (w?.name) wardSet.add(w.name);
+        });
+      }
+      if (Array.isArray(mapData?.booths)) {
+        mapData.booths.forEach((b) => {
+          if (b?.ward) wardSet.add(b.ward);
+        });
+      }
+      setWardsOptions(Array.from(wardSet));
     } catch (e) {
       console.warn('Hierarchy/Map fetch error:', e);
     } finally {
@@ -106,87 +181,106 @@ export default function VoterGeographicMapExplorer({
     }
   }, [selectedAssembly]);
 
-  // Comprehensive Assembly Boundaries for the Selected PC
-  const districts = useMemo(() => {
-    return ELECTORAL_DISTRICTS_DATA;
-  }, []);
-
-  // Filtered District matching the active selection
+  // Filtered District matching the active selection (polygons unavailable in PostgreSQL currently)
+  const districts = useMemo(() => [], []);
   const currentDistrict = useMemo(() => {
     if (activeAc === 'All') return null;
-    return districts.find(
-      (d) =>
-        d.name.toLowerCase().includes(activeAc.toLowerCase()) ||
-        activeAc.toLowerCase().includes(d.name.toLowerCase()) ||
-        d.code.toLowerCase().includes(activeAc.toLowerCase())
+    return acsOptions.find(
+      (a) =>
+        a.name.toLowerCase().includes(activeAc.toLowerCase()) ||
+        activeAc.toLowerCase().includes(a.name.toLowerCase()) ||
+        (a.code && a.code.toLowerCase().includes(activeAc.toLowerCase()))
     ) || null;
-  }, [districts, activeAc]);
+  }, [acsOptions, activeAc]);
 
   // Polling Booths dataset for the map (Live PostgreSQL Priority)
   const activeBoothsList = useMemo(() => {
-    if (mapIntelligence?.booths?.length) {
-      // Map live booths from PostgreSQL
-      return mapIntelligence.booths.map((b, idx) => ({
-        id: b.id || `BOOTH-${b.number}`,
-        number: b.number,
-        name: b.name,
-        ac: b.ac,
-        ward: b.ward,
-        x: b.x || (150 + ((idx * 67) % 320)),
-        y: b.y || (130 + ((idx * 53) % 360)),
-        voters: b.registeredVoters || b.totalElectors || 0,
-        totalElectors: b.totalElectors || 0,
-        supporters: b.supporters || 0,
-        undecided: b.undecided || 0,
-        opposition: b.opposition || 0,
-        density: b.density || 'Normal',
-        status: b.isSensitive ? 'Sensitive' : (b.isModel ? 'Model' : 'Normal'),
-        bloName: b.bloName || '',
-        bloMobile: b.bloMobile || '',
-        latitude: b.latitude,
-        longitude: b.longitude
-      }));
-    }
+    const rawBooths = mapIntelligence?.booths?.length
+      ? mapIntelligence.booths
+      : boothCoordsData;
 
-    return [];
-  }, [mapIntelligence, activeAc]);
+    if (!rawBooths || rawBooths.length === 0) return [];
 
-  // Aggregate stats based on active boundaries
-  const boundaryStats = useMemo(() => {
-    if (currentDistrict) {
+    // Filter by selected Ward/AC if needed
+    const filtered = rawBooths.filter((b) => {
+      if (activeAc !== 'All') {
+        const bAc = (b.ac || b.acName || '').toLowerCase();
+        if (bAc && !bAc.includes(activeAc.toLowerCase()) && !activeAc.toLowerCase().includes(bAc)) {
+          return false;
+        }
+      }
+      if (activeWard !== 'All') {
+        const bWard = (b.ward || b.wardName || '').toLowerCase();
+        if (bWard && bWard !== activeWard.toLowerCase()) return false;
+      }
+      return true;
+    });
+
+    // Compute dynamic lat/lng projection bounding box when x/y not supplied
+    let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180, validCoords = 0;
+    filtered.forEach((b) => {
+      const lat = Number(b.latitude);
+      const lng = Number(b.longitude);
+      if (Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && lng !== 0) {
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+        if (lng < minLng) minLng = lng;
+        if (lng > maxLng) maxLng = lng;
+        validCoords++;
+      }
+    });
+    const latSpan = maxLat > minLat ? maxLat - minLat : 0.05;
+    const lngSpan = maxLng > minLng ? maxLng - minLng : 0.05;
+
+    return filtered.map((b, idx) => {
+      const lat = Number(b.latitude);
+      const lng = Number(b.longitude);
+      const hasGps = Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && lng !== 0;
+      const projX = b.x || (hasGps && validCoords > 0 ? Math.round(60 + ((lng - minLng) / lngSpan) * 420) : 80 + ((idx * 67) % 380));
+      const projY = b.y || (hasGps && validCoords > 0 ? Math.round(60 + ((maxLat - lat) / latSpan) * 380) : 80 + ((idx * 53) % 380));
+
       return {
-        name: currentDistrict.name,
-        code: currentDistrict.code,
-        type: currentDistrict.type,
-        totalElectors: currentDistrict.registeredElectors || 0,
-        areaSqKm: currentDistrict.areaSqKm,
-        densityPerKm: currentDistrict.voterDensityPerSqKm,
-        densityTier: currentDistrict.densityTier,
-        turnoutLikelihood: currentDistrict.turnoutLikelihood,
-        totalBooths: currentDistrict.totalBooths,
-        keyDemographics: currentDistrict.keyDemographics,
-        topCivicIssues: currentDistrict.topCivicIssues
+        id: b.id || `BOOTH-${b.number || b.boothNumber}`,
+        number: b.number || b.boothNumber,
+        name: b.name || b.boothName || `Booth #${b.number || b.boothNumber}`,
+        ac: b.ac || b.acName || '',
+        ward: b.ward || b.wardName || '',
+        x: projX,
+        y: projY,
+        voters: b.registeredVoters ?? b.totalElectors ?? b.totalVoters ?? null,
+        totalElectors: b.totalElectors ?? b.totalVoters ?? null,
+        supporters: b.supporters ?? 0,
+        undecided: b.undecided ?? 0,
+        opposition: b.opposition ?? 0,
+        status: b.isSensitive ? 'Sensitive' : (b.isModel || b.isModelBooth ? 'Model' : 'Normal'),
+        latitude: hasGps ? lat : null,
+        longitude: hasGps ? lng : null
       };
-    }
+    });
+  }, [mapIntelligence, boothCoordsData, activeAc, activeWard]);
+
+  // Aggregate stats based on active authoritative data
+  const boundaryStats = useMemo(() => {
+    const scopeTitle =
+      activeAc !== 'All'
+        ? activeAc
+        : (selectedPc !== 'All' ? selectedPc : (liveSummary?.scopeName || selectedConstituency || hierarchyData?.constituencyName || 'Authorized Scope'));
+
     return {
-      name: selectedPc || selectedConstituency || 'All Constituencies',
-      code: '',
-      type: 'Constituency',
-      totalElectors: hierarchyData?.totalVoters ?? (mapIntelligence?.summary?.totalVoters || 0),
-      areaSqKm: 0,
-      densityPerKm: 0,
-      densityTier: 'Normal',
-      turnoutLikelihood: 0,
-      totalBooths: hierarchyData?.totalBooths || (mapIntelligence?.booths?.length || 0),
-      keyDemographics: {
-        youthPct: 0,
-        workingClassPct: 0,
-        seniorPct: 0,
-        dominantGroup: 'Constituents'
-      },
-      topCivicIssues: []
+      name: scopeTitle,
+      code: currentDistrict?.code || liveSummary?.scopeLevel || '',
+      type: activeAc !== 'All' ? 'Assembly Constituency' : (selectedPc !== 'All' ? 'Parliamentary Constituency' : 'Electoral Scope'),
+      totalElectors: liveSummary?.masterReportedElectors ?? liveSummary?.totalElectors ?? hierarchyData?.totalVoters ?? mapIntelligence?.summary?.totalElectors ?? null,
+      ingestedVoters: liveSummary?.ingestedVoterRecords ?? hierarchyData?.totalVoters ?? mapIntelligence?.summary?.registeredDbVoters ?? null,
+      areaSqKm: null,
+      densityPerKm: null,
+      densityTier: 'Area Unavailable',
+      turnoutLikelihood: null,
+      totalBooths: activeBoothsList.length || liveSummary?.ingestedBoothRecords || hierarchyData?.totalBooths || mapIntelligence?.summary?.totalStations || null,
+      polygonBoundariesCount: liveSummary?.gisCoverage?.polygonBoundariesCount ?? 0,
+      gpsBoothsCount: activeBoothsList.filter((b) => b.latitude != null && b.longitude != null).length
     };
-  }, [currentDistrict, selectedPc, selectedConstituency, hierarchyData, mapIntelligence]);
+  }, [currentDistrict, activeAc, selectedPc, selectedConstituency, hierarchyData, mapIntelligence, liveSummary, activeBoothsList]);
 
   // Helper for polygon SVG path
   const getPolygonPath = (coords) => {
@@ -278,18 +372,21 @@ export default function VoterGeographicMapExplorer({
           <select
             value={selectedPc}
             onChange={(e) => {
-              setSelectedPc(e.target.value);
+              const pcVal = e.target.value;
+              setSelectedPc(pcVal);
               setActiveAc('All');
               setActiveWard('All');
               setActiveBooth('All');
-              onApplyFilter({ constituency: 'Varanasi', ac: 'All', ward: 'All', booth: 'All' });
+              onApplyFilter({ constituency: pcVal !== 'All' ? pcVal : selectedConstituency, ac: 'All', ward: 'All', booth: 'All' });
             }}
             className="w-full text-xs font-semibold px-3 py-2 bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none cursor-pointer"
           >
-            <option value="Varanasi Lok Sabha (PC-77)">Varanasi Lok Sabha (PC-77)</option>
-            <option value="Lucknow Lok Sabha (PC-35)">Lucknow Lok Sabha (PC-35)</option>
-            <option value="Gorakhpur Lok Sabha (PC-64)">Gorakhpur Lok Sabha (PC-64)</option>
-            <option value="New Delhi (PC-04)">New Delhi (PC-04)</option>
+            <option value="All">All Authorized Constituencies</option>
+            {pcsOptions.map((pcName) => (
+              <option key={pcName} value={pcName}>
+                {pcName}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -307,7 +404,7 @@ export default function VoterGeographicMapExplorer({
               setActiveWard('All');
               setActiveBooth('All');
               onApplyFilter({
-                constituency: 'Varanasi',
+                constituency: selectedPc !== 'All' ? selectedPc : selectedConstituency,
                 ac: val !== 'All' ? val : 'All',
                 ward: 'All',
                 booth: 'All'
@@ -315,10 +412,10 @@ export default function VoterGeographicMapExplorer({
             }}
             className="w-full text-xs font-semibold px-3 py-2 bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none cursor-pointer"
           >
-            <option value="All">All Assembly Segments (5 ACs)</option>
-            {districts.map((d) => (
+            <option value="All">All Assembly Segments ({acsOptions.length} ACs)</option>
+            {acsOptions.map((d) => (
               <option key={d.id} value={d.name}>
-                {d.name} ({d.code}) - {d.densityTier} Density
+                {d.name}{d.code ? ` (${d.code})` : ''}
               </option>
             ))}
           </select>
@@ -328,7 +425,7 @@ export default function VoterGeographicMapExplorer({
         <div>
           <label className="text-[11px] font-bold text-slate-700 block mb-1 flex items-center gap-1">
             <Building className="w-3.5 h-3.5 text-slate-600" />
-            <span>3. Municipal Ward</span>
+            <span>3. Municipal / Electoral Ward</span>
           </label>
           <select
             value={activeWard}
@@ -336,7 +433,7 @@ export default function VoterGeographicMapExplorer({
               const val = e.target.value;
               setActiveWard(val);
               onApplyFilter({
-                constituency: 'Varanasi',
+                constituency: selectedPc !== 'All' ? selectedPc : selectedConstituency,
                 ac: activeAc,
                 ward: val !== 'All' ? val : 'All',
                 booth: activeBooth
@@ -344,14 +441,12 @@ export default function VoterGeographicMapExplorer({
             }}
             className="w-full text-xs font-semibold px-3 py-2 bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none cursor-pointer"
           >
-            <option value="All">All Municipal Wards</option>
-            <option value="Ward #12 Sigra">Ward #12 Sigra</option>
-            <option value="Ward #14 Dashaswamedh">Ward #14 Dashaswamedh</option>
-            <option value="Ward #15 Nadesar">Ward #15 Nadesar</option>
-            <option value="Ward #08 Godowlia">Ward #08 Godowlia</option>
-            <option value="Ward #22 Lanka">Ward #22 Lanka</option>
-            <option value="Ward #25 Sarnath">Ward #25 Sarnath</option>
-            <option value="Ward #31 Cantt">Ward #31 Cantt</option>
+            <option value="All">All Wards ({wardsOptions.length})</option>
+            {wardsOptions.map((wName) => (
+              <option key={wName} value={wName}>
+                {wName}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -367,7 +462,7 @@ export default function VoterGeographicMapExplorer({
               const val = e.target.value;
               setActiveBooth(val);
               onApplyFilter({
-                constituency: 'Varanasi',
+                constituency: selectedPc !== 'All' ? selectedPc : selectedConstituency,
                 ac: activeAc,
                 ward: activeWard,
                 booth: val !== 'All' ? val : 'All'
@@ -378,7 +473,7 @@ export default function VoterGeographicMapExplorer({
             <option value="All">All Polling Booths ({activeBoothsList.length} mapped)</option>
             {activeBoothsList.map((b) => (
               <option key={b.id} value={b.name}>
-                {b.name} ({b.voters} electors)
+                {b.name}{b.voters != null ? ` (${b.voters.toLocaleString()} electors)` : ''}
               </option>
             ))}
           </select>
@@ -388,10 +483,10 @@ export default function VoterGeographicMapExplorer({
       {/* Breadcrumb Hierarchy Summary */}
       <div className="px-4 py-1.5 flex items-center justify-between text-xs text-slate-600 border-b border-slate-100">
         <div className="flex items-center space-x-1.5 overflow-x-auto">
-          <span className="font-bold text-slate-900">{selectedPc}</span>
+          <span className="font-bold text-slate-900">{selectedPc === 'All' ? boundaryStats.name : selectedPc}</span>
           <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
           <span className={activeAc !== 'All' ? 'font-bold text-indigo-700' : 'text-slate-500'}>
-            {activeAc === 'All' ? 'All 5 AC Segments' : activeAc}
+            {activeAc === 'All' ? `All ${acsOptions.length} AC Segments` : activeAc}
           </span>
           {activeWard !== 'All' && (
             <>
@@ -414,7 +509,7 @@ export default function VoterGeographicMapExplorer({
               setActiveWard('All');
               setActiveBooth('All');
               setSelectedDistrict(null);
-              onApplyFilter({ constituency: 'Varanasi', ac: 'All', ward: 'All', booth: 'All' });
+              onApplyFilter({ constituency: selectedPc !== 'All' ? selectedPc : selectedConstituency, ac: 'All', ward: 'All', booth: 'All' });
             }}
             className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 cursor-pointer"
           >
@@ -522,7 +617,7 @@ export default function VoterGeographicMapExplorer({
                           setSelectedDistrict(district);
                           setActiveAc(district.name);
                           onApplyFilter({
-                            constituency: 'Varanasi',
+                            constituency: selectedPc !== 'All' ? selectedPc : selectedConstituency,
                             ac: district.name,
                             ward: 'All',
                             booth: 'All'
@@ -545,11 +640,25 @@ export default function VoterGeographicMapExplorer({
                         textAnchor="middle"
                         className="text-[9px] font-mono font-bold fill-indigo-300 pointer-events-none select-none"
                       >
-                        {district.code} • {district.densityTier}
+                        {district.code}
                       </text>
                     </g>
                   );
                 })}
+
+              {/* Honest No Polygon Boundaries Overlay when 0 GeoJSON/Polygon geometries exist in DB */}
+              {districts.length === 0 && (
+                <text
+                  x="270"
+                  y="38"
+                  textAnchor="middle"
+                  className="text-[10px] font-mono font-bold fill-slate-400 pointer-events-none select-none"
+                >
+                  {activeBoothsList.length > 0
+                    ? `0 Polygon Boundaries in DB • Plotting ${boundaryStats.gpsBoothsCount} Real GPS Booth Pins`
+                    : (loadingMapData ? 'Loading geospatial booth coordinates...' : 'No Booth Coordinates Available in Current Scope')}
+                </text>
+              )}
 
               {/* Polling Booth Markers */}
               {showBoothMarkers &&
@@ -564,7 +673,7 @@ export default function VoterGeographicMapExplorer({
                         setSelectedBoothInfo(booth);
                         setActiveBooth(booth.name);
                         onApplyFilter({
-                          constituency: 'Varanasi',
+                          constituency: selectedPc !== 'All' ? selectedPc : selectedConstituency,
                           ac: activeAc,
                           ward: booth.ward,
                           booth: booth.name
@@ -579,49 +688,45 @@ export default function VoterGeographicMapExplorer({
                       {/* Main Marker Pin */}
                       <circle
                         r={isSelected ? 7 : 5}
-                        fill={booth.status === 'Critical' ? '#ef4444' : booth.status === 'Sensitive' ? '#f59e0b' : '#a855f7'}
+                        fill={booth.status === 'Sensitive' ? '#f59e0b' : booth.status === 'Model' ? '#10b981' : '#a855f7'}
                         stroke="#ffffff"
                         strokeWidth="1.5"
                         className="transition-transform group-hover:scale-125"
                       />
 
                       {/* Hover Tooltip in SVG */}
-                      <title>{`${booth.name}\nElectors: ${booth.voters}\nSupporters: ${booth.supporters} | Undecided: ${booth.undecided}`}</title>
+                      <title>{`${booth.name}\nElectors: ${booth.voters ?? 'Unavailable'}\n${booth.latitude != null ? `GPS: ${Number(booth.latitude).toFixed(4)}, ${Number(booth.longitude).toFixed(4)}` : 'GPS: Not recorded'}`}</title>
                     </g>
                   );
                 })}
             </svg>
           </div>
 
-          {/* Density Heatmap Legend Bar */}
+          {/* Honest Booth Point Legend Bar */}
           <div className="px-4 py-2 bg-slate-900/90 border-t border-slate-800 flex flex-wrap items-center justify-between text-[11px] text-slate-300 gap-2">
             <div className="flex items-center space-x-3">
-              <span className="font-bold text-white text-[10px] uppercase">Density Tiers:</span>
+              <span className="font-bold text-white text-[10px] uppercase">Booth Markers:</span>
               <div className="flex items-center space-x-1">
-                <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block" />
-                <span className="text-slate-300">Very High (&gt;11k/km²)</span>
+                <span className="w-2.5 h-2.5 rounded-full bg-purple-500 inline-block" />
+                <span className="text-slate-300">Standard Booth</span>
               </div>
               <div className="flex items-center space-x-1">
                 <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block" />
-                <span className="text-slate-300">High (6-11k)</span>
-              </div>
-              <div className="flex items-center space-x-1">
-                <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block" />
-                <span className="text-slate-300">Medium (3-6k)</span>
+                <span className="text-slate-300">Sensitive Booth</span>
               </div>
               <div className="flex items-center space-x-1">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
-                <span className="text-slate-300">Low (&lt;3k)</span>
+                <span className="text-slate-300">Model Booth</span>
               </div>
             </div>
 
             <span className="text-slate-400 font-mono text-[10px]">
-              Click any AC sector on the map to filter
+              Polygon boundaries: 0 in DB (Area N/A)
             </span>
           </div>
         </div>
 
-        {/* Live Boundary Telemetry & Export Panel (5 cols on lg) */}
+        {/* Live Boundary Telemetry & Export Panel */}
         <div className="lg:col-span-4 space-y-4">
           {/* Active Boundary Overview Card */}
           <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3">
@@ -634,11 +739,11 @@ export default function VoterGeographicMapExplorer({
                   {boundaryStats.name}
                 </h3>
                 <span className="text-xs font-semibold text-indigo-700">
-                  {boundaryStats.code} • {boundaryStats.type}
+                  {[boundaryStats.code, boundaryStats.type].filter(Boolean).join(' • ')}
                 </span>
               </div>
-              <span className="px-2 py-1 bg-indigo-100 text-indigo-800 text-[11px] font-bold rounded-lg">
-                {boundaryStats.densityTier} Density
+              <span className="px-2 py-1 bg-slate-200 text-slate-700 text-[10px] font-bold rounded-lg">
+                {boundaryStats.polygonBoundariesCount} Polygons
               </span>
             </div>
 
@@ -647,49 +752,49 @@ export default function VoterGeographicMapExplorer({
               <div className="bg-white p-2.5 rounded-xl border border-slate-200">
                 <span className="text-[10px] font-bold text-slate-400 uppercase block">Total Electorate</span>
                 <p className="text-base font-black text-slate-900 font-mono mt-0.5">
-                  {typeof boundaryStats.totalElectors === 'number'
-                    ? boundaryStats.totalElectors.toLocaleString()
-                    : boundaryStats.totalElectors}
+                  {boundaryStats.totalElectors != null
+                    ? Number(boundaryStats.totalElectors).toLocaleString()
+                    : 'Unavailable'}
                 </p>
               </div>
 
               <div className="bg-white p-2.5 rounded-xl border border-slate-200">
                 <span className="text-[10px] font-bold text-slate-400 uppercase block">Voter Density</span>
-                <p className="text-base font-black text-indigo-600 font-mono mt-0.5">
-                  {boundaryStats.densityPerKm.toLocaleString()} /km²
+                <p className="text-xs font-bold text-slate-500 font-mono mt-1">
+                  {boundaryStats.densityPerKm != null ? `${Number(boundaryStats.densityPerKm).toLocaleString()} /km²` : 'Unavailable (No Area)'}
                 </p>
               </div>
 
               <div className="bg-white p-2.5 rounded-xl border border-slate-200">
                 <span className="text-[10px] font-bold text-slate-400 uppercase block">Polling Stations</span>
                 <p className="text-base font-black text-purple-600 font-mono mt-0.5">
-                  {boundaryStats.totalBooths} Booths
+                  {boundaryStats.totalBooths != null ? `${Number(boundaryStats.totalBooths).toLocaleString()} Booths` : 'Unavailable'}
                 </p>
               </div>
 
               <div className="bg-white p-2.5 rounded-xl border border-slate-200">
-                <span className="text-[10px] font-bold text-slate-400 uppercase block">Turnout Projected</span>
+                <span className="text-[10px] font-bold text-slate-400 uppercase block">Ingested Voters</span>
                 <p className="text-base font-black text-emerald-600 font-mono mt-0.5">
-                  {boundaryStats.turnoutLikelihood}%
+                  {boundaryStats.ingestedVoters != null ? Number(boundaryStats.ingestedVoters).toLocaleString() : 'Unavailable'}
                 </p>
               </div>
             </div>
 
-            {/* Demographics Bar */}
-            <div className="pt-2 border-t border-slate-200 space-y-1.5">
-              <div className="flex items-center justify-between text-xs font-bold text-slate-700">
-                <span>Youth (18-24 Cohort)</span>
-                <span className="text-indigo-600 font-mono">{boundaryStats.keyDemographics?.youthPct || 42}%</span>
+            {/* Selected Booth / GPS Details */}
+            <div className="pt-2 border-t border-slate-200 space-y-1 text-xs">
+              <div className="flex items-center justify-between font-bold text-slate-700">
+                <span>GIS GPS Booth Pins</span>
+                <span className="text-indigo-600 font-mono">{boundaryStats.gpsBoothsCount} mapped</span>
               </div>
-              <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
-                <div
-                  className="bg-indigo-600 h-1.5 rounded-full"
-                  style={{ width: `${boundaryStats.keyDemographics?.youthPct || 42}%` }}
-                />
-              </div>
-              <p className="text-[11px] text-slate-500 font-medium pt-1">
-                <strong>Dominant Groups:</strong> {boundaryStats.keyDemographics?.dominantGroup}
-              </p>
+              {selectedBoothInfo ? (
+                <p className="text-[11px] text-slate-600">
+                  Selected: <strong>{selectedBoothInfo.name}</strong> • Electors: {selectedBoothInfo.voters ?? 'Unavailable'}
+                </p>
+              ) : (
+                <p className="text-[11px] text-slate-500">
+                  Click any GPS booth pin on the map to inspect station roll metrics.
+                </p>
+              )}
             </div>
           </div>
 

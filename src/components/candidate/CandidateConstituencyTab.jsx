@@ -123,7 +123,7 @@ export const CandidateConstituencyTab = ({
             }`}
           >
             <Layers className="w-4 h-4" />
-            <span>Electoral Structure & Booths ({structure?.totalBooths ?? 0})</span>
+            <span>Electoral Structure & Booths ({fmtNum(structure?.totalBooths)})</span>
           </button>
 
           <button
@@ -387,6 +387,35 @@ export const CandidateConstituencyTab = ({
               ))}
             </div>
           )}
+
+          {constituency?.boothToVoterIntegrity && (
+            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between">
+                <h4 className="font-black text-slate-800 uppercase text-[11px]">Booth-to-Voter Data Integrity</h4>
+                <span className="px-2 py-0.5 rounded bg-white border border-slate-200 font-bold text-[10px]">
+                  {constituency.boothToVoterIntegrity.mappingStatus}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="p-2.5 bg-white rounded-xl border border-slate-200">
+                  <span className="text-[10px] text-slate-400 font-bold block uppercase">Voters</span>
+                  <span className="font-black text-slate-900">{fmtNum(constituency.boothToVoterIntegrity.totalVoterRecords)}</span>
+                </div>
+                <div className="p-2.5 bg-white rounded-xl border border-slate-200">
+                  <span className="text-[10px] text-emerald-600 font-bold block uppercase">Valid Matched</span>
+                  <span className="font-black text-emerald-700">{fmtNum(constituency.boothToVoterIntegrity.validMatchedRecords)}</span>
+                </div>
+                <div className="p-2.5 bg-white rounded-xl border border-slate-200">
+                  <span className="text-[10px] text-amber-600 font-bold block uppercase">Ambiguous</span>
+                  <span className="font-black text-amber-700">{fmtNum(constituency.boothToVoterIntegrity.ambiguousRecords)}</span>
+                </div>
+                <div className="p-2.5 bg-white rounded-xl border border-slate-200">
+                  <span className="text-[10px] text-rose-600 font-bold block uppercase">Unmatched</span>
+                  <span className="font-black text-rose-700">{fmtNum(constituency.boothToVoterIntegrity.unmatchedRecords)}</span>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -569,7 +598,17 @@ export const CandidateConstituencyTab = ({
                 Authorized electoral map for {constituency?.name || candidate?.constituencyName || 'Assigned Constituency'} • Live GPS coordinates from PostgreSQL database
               </p>
             </div>
+            {constituency?.gisCoverage && (
+              <span className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded-xl text-[11px] font-bold shrink-0">
+                Area: Unavailable • Polygon Boundaries: 0
+              </span>
+            )}
           </div>
+          {constituency?.gisCoverage?.missingDatasetExplanation && (
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-600">
+              {constituency.gisCoverage.missingDatasetExplanation}
+            </div>
+          )}
           <CandidateCommandCenterMap
             candidate={candidate}
             constituency={constituency}

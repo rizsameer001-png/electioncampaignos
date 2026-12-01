@@ -790,18 +790,30 @@ export const ElectoralDataHub = () => {
                     <tbody className="divide-y divide-slate-100 text-slate-700 font-medium">
                       {paginatedAcs.map((ac) => (
                         <tr key={ac.id} className="hover:bg-slate-50/80">
-                          <td className="p-3 font-bold text-purple-700">#{ac.ac_number || ac.acNumber} ({ac.ac_code || ac.acCode || 'AC'})</td>
+                          <td className="p-3 font-bold text-purple-700">#{ac.ac_number || ac.acNumber || '—'} ({ac.ac_code || ac.acCode || 'AC'})</td>
                           <td className="p-3 font-bold text-slate-900">{ac.name}</td>
-                          <td className="p-3">{ac.pc_name || ac.pcName || 'Varanasi'}</td>
+                          <td className="p-3">{ac.pc_name || ac.pcName || 'Unmapped'}</td>
                           <td className="p-3">
                             <span className="px-2 py-0.5 bg-slate-100 text-slate-700 rounded font-bold">
                               {ac.category || 'GEN'}
                             </span>
                           </td>
-                          <td className="p-3 font-bold text-slate-900">{(ac.total_electors || ac.totalElectors || 0).toLocaleString()}</td>
-                          <td className="p-3 font-semibold text-emerald-600">{ac.total_booths || ac.totalBooths || ac.booth_count || 0}</td>
-                          <td className="p-3">{ac.urban_pct || 80}% / {ac.rural_pct || 20}%</td>
-                          <td className="p-3">{ac.literacy_rate || 82.5}%</td>
+                          <td className="p-3 font-bold text-slate-900">
+                            {(ac.total_electors ?? ac.totalElectors) != null
+                              ? Number(ac.total_electors ?? ac.totalElectors).toLocaleString()
+                              : 'Unavailable'}
+                          </td>
+                          <td className="p-3 font-semibold text-emerald-600">
+                            {(ac.total_booths ?? ac.totalBooths ?? ac.booth_count) != null
+                              ? Number(ac.total_booths ?? ac.totalBooths ?? ac.booth_count).toLocaleString()
+                              : 'Unavailable'}
+                          </td>
+                          <td className="p-3">
+                            {(ac.urban_pct != null || ac.rural_pct != null)
+                              ? `${ac.urban_pct ?? '—'}% / ${ac.rural_pct ?? '—'}%`
+                              : 'Unavailable'}
+                          </td>
+                          <td className="p-3">{ac.literacy_rate != null ? `${ac.literacy_rate}%` : 'Unavailable'}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -995,13 +1007,11 @@ export const ElectoralDataHub = () => {
                   className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-slate-800 font-bold focus:ring-2 focus:ring-indigo-500"
                 >
                   <option value="All">All Constituencies (Comprehensive Roll)</option>
-                  <option value="Varanasi Cantt">Varanasi Cantt (AC-388)</option>
-                  <option value="Varanasi South">Varanasi South (AC-389)</option>
-                  <option value="Varanasi North">Varanasi North (AC-390)</option>
-                  <option value="Rohaniya">Rohaniya (AC-387)</option>
-                  <option value="Sevapuri">Sevapuri (AC-391)</option>
-                  <option value="Gorakhpur Urban">Gorakhpur Urban (AC-322)</option>
-                  <option value="Lucknow Central">Lucknow Central (AC-174)</option>
+                  {(liveMetrics?.assemblyConstituencies || liveMetrics?.acs || acs || []).slice(0, 100).map((acItem) => (
+                    <option key={acItem.id || acItem.name} value={acItem.name}>
+                      {acItem.name}{acItem.ac_number ? ` (AC-${acItem.ac_number})` : ''}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -1013,11 +1023,14 @@ export const ElectoralDataHub = () => {
                   className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-slate-800 font-bold focus:ring-2 focus:ring-indigo-500"
                 >
                   <option value="All">All Booths in Constituency</option>
-                  <option value="101">Booth #101 - Primary School Sigra</option>
-                  <option value="102">Booth #102 - Queens Inter College</option>
-                  <option value="103">Booth #103 - Nagar Nigam Hall Godowlia</option>
-                  <option value="104">Booth #104 - Mahila Mahavidyalaya</option>
-                  <option value="105">Booth #105 - Govt Girls Inter College</option>
+                  {(booths || []).slice(0, 100).map((bItem) => {
+                    const num = bItem.boothNumber || bItem.booth_number;
+                    return (
+                      <option key={bItem.id || num} value={String(num)}>
+                        Booth #{num} - {bItem.name}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
 
@@ -1621,7 +1634,7 @@ export const ElectoralDataHub = () => {
                       </td>
 
                       <td className="py-3.5 px-4 text-slate-600">
-                        <span className="font-medium">{b.ward_name || selectedWard?.name || 'Varanasi Ward'}</span>
+                        <span className="font-medium">{b.ward_name || selectedWard?.name || 'Ward Not Recorded'}</span>
                       </td>
 
                       <td className="py-3.5 px-4 font-mono text-[11px] text-indigo-700 font-semibold">
@@ -1636,17 +1649,21 @@ export const ElectoralDataHub = () => {
                       </td>
 
                       <td className="py-3.5 px-4">
-                        <div className="font-bold text-slate-900">{b.totalVoters || b.total_voters || 0} Total</div>
-                        <div className="text-[10px] text-slate-500">
-                          {b.maleVoters || b.male_voters || 0} M • {b.femaleVoters || b.female_voters || 0} F {(b.thirdGenderVoters || b.third_gender_voters) > 0 && `• ${b.thirdGenderVoters || b.third_gender_voters} T`}
+                        <div className="font-bold text-slate-900">
+                          {(b.totalVoters ?? b.total_voters) != null ? `${Number(b.totalVoters ?? b.total_voters).toLocaleString()} Total` : 'Unavailable'}
                         </div>
+                        {(b.maleVoters ?? b.male_voters ?? b.femaleVoters ?? b.female_voters) != null && (
+                          <div className="text-[10px] text-slate-500">
+                            {b.maleVoters ?? b.male_voters ?? 0} M • {b.femaleVoters ?? b.female_voters ?? 0} F {(b.thirdGenderVoters || b.third_gender_voters) > 0 && `• ${b.thirdGenderVoters || b.third_gender_voters} T`}
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-3.5 px-4">
-                        <div className="font-bold text-slate-900">{b.bloName || b.blo_name || 'Assigned Officer'}</div>
+                        <div className="font-bold text-slate-900">{b.bloName || b.blo_name || 'Not Recorded'}</div>
                         <div className="text-[11px] text-slate-500 flex items-center gap-1">
                           <Phone className="w-3 h-3 text-slate-400" />
-                          <span>{b.bloPhone || b.blo_phone || '+91 94152 10000'}</span>
+                          <span>{b.bloPhone || b.blo_phone || 'Not Recorded'}</span>
                         </div>
                       </td>
 

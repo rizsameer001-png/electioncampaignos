@@ -52,36 +52,14 @@ export function AdminDashboard({ onNavigate, onApproveCandidate }) {
     totalAcs: null,
     totalBooths: null,
     ingestedBooths: null,
+    ingestedVoters: null,
     totalParties: null,
     totalElectors: null
   });
 
-  const [notificationFeed] = useState([
-    { id: 1, type: 'signup', message: 'New candidate registration: Priya Sharma (Varanasi)', time: '2 mins ago', severity: 'info' },
-    { id: 2, type: 'approval', message: 'Candidate approved: Rajesh Kumar (Gorakhpur)', time: '15 mins ago', severity: 'success' },
-    { id: 3, type: 'ai_alert', message: 'High AI usage alert: Candidate campaign #42 reached 85% daily limit', time: '1 hour ago', severity: 'warning' },
-    { id: 4, type: 'system', message: 'Database backup completed successfully (245 MB)', time: '3 hours ago', severity: 'info' }
-  ]);
-
-  // Dynamic Trend Data for 30-day Signups
-  const [signupTrendData] = useState([
-    { day: 'Jul 8', signups: 12, volunteers: 45 },
-    { day: 'Jul 13', signups: 18, volunteers: 72 },
-    { day: 'Jul 18', signups: 25, volunteers: 110 },
-    { day: 'Jul 23', signups: 32, volunteers: 160 },
-    { day: 'Jul 28', signups: 41, volunteers: 210 },
-    { day: 'Aug 2', signups: 55, volunteers: 340 },
-    { day: 'Aug 6', signups: 68, volunteers: 480 }
-  ]);
-
-  // AI usage by tool pie data
-  const [aiUsageByTool] = useState([
-    { name: 'Speech Generator', value: 420, color: '#3b82f6' },
-    { name: 'Manifesto Writer', value: 280, color: '#8b5cf6' },
-    { name: 'Social Media AI', value: 510, color: '#10b981' },
-    { name: 'Opposition Intel', value: 190, color: '#f59e0b' },
-    { name: 'Strategy Planner', value: 230, color: '#ec4899' }
-  ]);
+  const [notificationFeed, setNotificationFeed] = useState([]);
+  const [activityChartData, setActivityChartData] = useState([]);
+  const [aiUsageByTool, setAiUsageByTool] = useState([]);
 
   // Dynamic State Electoral Breakdown (populated strictly from PostgreSQL)
   const [heatmapData, setHeatmapData] = useState([]);
@@ -93,10 +71,21 @@ export function AdminDashboard({ onNavigate, onApproveCandidate }) {
   const fetchLiveMetrics = async () => {
     setLoadingMetrics(true);
     try {
-      const [metricsRes, analyticsSummaryRes, nationalRes] = await Promise.all([
+      const token =
+        localStorage.getItem('campaign_os_token') ||
+        localStorage.getItem('auth_token') ||
+        localStorage.getItem('token') ||
+        localStorage.getItem('campaign_os_jwt_token') ||
+        '';
+      const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
+
+      const [metricsRes, analyticsSummaryRes, nationalRes, activityRes, aiUsageRes, trendsRes] = await Promise.all([
         electoralHubService.getLiveMetricsDashboard().catch(() => null),
         electoralHubService.getElectoralAnalyticsSummary().catch(() => null),
-        electoralHubService.getNationalSummary().catch(() => null)
+        electoralHubService.getNationalSummary().catch(() => null),
+        fetch('/api/dashboard/activity?limit=6', { headers: authHeaders }).then((r) => r.json()).catch(() => null),
+        fetch('/api/ai/usage-logs-db', { headers: authHeaders }).then((r) => r.json()).catch(() => null),
+        fetch('/api/performance/trends', { headers: authHeaders }).then((r) => r.json()).catch(() => null)
       ]);
 
       const summary = analyticsSummaryRes?.summary || metricsRes?.analyticsSummary || null;
@@ -104,8 +93,9 @@ export function AdminDashboard({ onNavigate, onApproveCandidate }) {
       if (metricsRes && metricsRes.success) {
         const totalPcs = metricsRes.summary?.totalPcs ?? null;
         const totalAcs = metricsRes.summary?.totalAcs ?? null;
-        const totalBooths = summary?.totalBooths ?? metricsRes.summary?.totalAcBooths ?? null;
-        const ingestedBooths = metricsRes.summary?.totalBooths ?? null;
+        const totalBooths = summary?.masterReportedBooths ?? summary?.totalBooths ?? metricsRes.summary?.totalAcBooths ?? null;
+        const ingestedBooths = summary?.ingestedBoothRecords ?? metricsRes.summary?.totalBooths ?? null;
+        const ingestedVoters = summary?.ingestedVoterRecords ?? metricsRes.summary?.sampleVotersCount ?? null;
         const totalParties = metricsRes.summary?.totalParties ?? null;
         const candidatesCount = Array.isArray(metricsRes.politicalParties)
           ? metricsRes.politicalParties.reduce((acc, p) => acc + (parseInt(p.total_nominations, 10) || 0), 0)
@@ -116,11 +106,12 @@ export function AdminDashboard({ onNavigate, onApproveCandidate }) {
           totalAcs,
           totalBooths,
           ingestedBooths,
+          ingestedVoters,
           totalParties,
           totalCandidates: candidatesCount,
           totalDistricts: summary?.totalDistricts ?? metricsRes.summary?.totalDistricts ?? null,
           districtsCovered: summary ? `${summary.districtsWithElectorsCount}/${summary.totalDistricts}` : null,
-          totalElectors: summary?.totalElectors ?? metricsRes.summary?.totalElectors ?? nationalRes?.country?.estimatedElectorate ?? null
+          totalElectors: summary?.masterReportedElectors ?? summary?.totalElectors ?? metricsRes.summary?.totalElectors ?? nationalRes?.country?.estimatedElectorate ?? null
         });
 
         const acList = metricsRes.assemblyConstituencies || metricsRes.acs || [];
@@ -146,6 +137,49 @@ export function AdminDashboard({ onNavigate, onApproveCandidate }) {
           setHeatmapData([]);
         }
       }
+
+      if (activityRes?.success && Array.isArray(activityRes.data)) {
+        setNotificationFeed(
+          activityRes.data.slice(0, 6).map((item, idx) => ({
+            id: item.id || idx,
+            type: item.action_type || 'activity',
+            message: `${item.action_type || item.action || 'Action'}: ${item.details || item.module_name || 'Database Audit Log'}`,
+            time: item.created_at || item.timestamp ? new Date(item.created_at || item.timestamp).toLocaleString() : 'Recent',
+            severity: String(item.action_type || '').includes('FAIL') || String(item.action_type || '').includes('DENIED') ? 'warning' : 'info'
+          }))
+        );
+      } else {
+        setNotificationFeed([]);
+      }
+
+      if (trendsRes?.success && Array.isArray(trendsRes.data)) {
+        setActivityChartData(
+          trendsRes.data.map((r) => ({
+            day: r.date_str,
+            checkins: Number(r.checkins_count) || 0
+          }))
+        );
+      } else {
+        setActivityChartData([]);
+      }
+
+      if (aiUsageRes?.success && Array.isArray(aiUsageRes.data) && aiUsageRes.data.length > 0) {
+        const palette = ['#3b82f6', '#8b5cf6', '#10b981', '#f59e0b', '#ec4899'];
+        const counts = new Map();
+        for (const row of aiUsageRes.data) {
+          const tool = row.tool || 'AI Request';
+          counts.set(tool, (counts.get(tool) || 0) + 1);
+        }
+        setAiUsageByTool(
+          Array.from(counts.entries()).map(([name, value], idx) => ({
+            name,
+            value,
+            color: palette[idx % palette.length]
+          }))
+        );
+      } else {
+        setAiUsageByTool([]);
+      }
     } catch (err) {
       console.error('Failed to load live admin dashboard metrics:', err);
     } finally {
@@ -154,7 +188,8 @@ export function AdminDashboard({ onNavigate, onApproveCandidate }) {
   };
 
   const handleExportCSV = (metricName) => {
-    const data = metricName === 'Signups' ? signupTrendData : aiUsageByTool;
+    const data = metricName === 'Signups' ? activityChartData : aiUsageByTool;
+    if (!data || data.length === 0) return;
     const csvContent = '\uFEFF' +
       Object.keys(data[0]).join(',') + '\r\n' +
       data.map(e => Object.values(e).join(',')).join('\r\n');
@@ -209,12 +244,15 @@ export function AdminDashboard({ onNavigate, onApproveCandidate }) {
       {/* Metric Cards (AD-D-001) with Real Database Driven Data */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-1">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Verified Electors</span>
+          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Master Roll Electors</span>
           <p className="text-xl font-black text-slate-900">
             {liveMetrics.totalElectors != null ? `${(Number(liveMetrics.totalElectors) / 1000000).toFixed(2)}M` : 'Unavailable'}
           </p>
           <span className="text-emerald-600 font-semibold text-[11px] flex items-center">
-            <TrendingUp className="w-3 h-3 mr-0.5" /> {liveMetrics.districtsCovered ? `${liveMetrics.districtsCovered} Districts` : 'PostgreSQL Rolls'}
+            <TrendingUp className="w-3 h-3 mr-0.5" />
+            {liveMetrics.ingestedVoters != null
+              ? `${Number(liveMetrics.ingestedVoters).toLocaleString()} Ingested Voters`
+              : (liveMetrics.districtsCovered ? `${liveMetrics.districtsCovered} Districts` : 'PostgreSQL Rolls')}
           </span>
         </div>
 
@@ -280,7 +318,7 @@ export function AdminDashboard({ onNavigate, onApproveCandidate }) {
             <ArrowUpRight className="w-4 h-4 text-blue-600 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
           </div>
           <h3 className="font-bold text-slate-900 text-sm">Approve Candidates</h3>
-          <p className="text-xs text-slate-500 mt-0.5">Review 3 pending verification requests</p>
+          <p className="text-xs text-slate-500 mt-0.5">Review pending candidate verification queue</p>
         </button>
 
         <button
@@ -326,37 +364,45 @@ export function AdminDashboard({ onNavigate, onApproveCandidate }) {
         </button>
       </div>
 
-      {/* Analytics Charts (AD-D-002) */}
+      {/* Analytics Charts (AD-D-002) - Strictly Database-Backed */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* 30-Day Signups Trend Line Chart */}
+        {/* 7-Day Field Attendance Trend Line Chart */}
         <div className="lg:col-span-2 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
           <div className="flex justify-between items-center">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">30-Day Platform Growth & Signups</h3>
-              <p className="text-xs text-slate-500">Candidate onboarding & volunteer force accumulation</p>
+              <h3 className="text-sm font-bold text-slate-900">7-Day Field Cadre Check-in Trend</h3>
+              <p className="text-xs text-slate-500">PostgreSQL attendance activity across campaigns</p>
             </div>
-            <button
-              onClick={() => handleExportCSV('Signups')}
-              className="text-xs font-bold text-blue-600 hover:underline flex items-center space-x-1"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export CSV</span>
-            </button>
+            {activityChartData.length > 0 && (
+              <button
+                onClick={() => handleExportCSV('Signups')}
+                className="text-xs font-bold text-blue-600 hover:underline flex items-center space-x-1"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export CSV</span>
+              </button>
+            )}
           </div>
 
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={signupTrendData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
-                <Tooltip
-                  contentStyle={{ backgroundColor: '#1e293b', borderRadius: '10px', border: 'none', color: '#fff', fontSize: '12px' }}
-                />
-                <Line type="monotone" dataKey="signups" name="Candidates" stroke="#3b82f6" strokeWidth={3} dot={{ r: 4 }} />
-                <Line type="monotone" dataKey="volunteers" name="Volunteers" stroke="#10b981" strokeWidth={3} dot={{ r: 4 }} />
-              </LineChart>
-            </ResponsiveContainer>
+          <div className="h-64 w-full flex items-center justify-center">
+            {activityChartData.length === 0 ? (
+              <div className="text-center text-xs text-slate-400 space-y-1">
+                <p className="font-bold text-slate-500">No Check-In Records (Last 7 Days)</p>
+                <p>No fabricated trend line shown when attendance logs are empty.</p>
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={activityChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                  <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                  <Tooltip
+                    contentStyle={{ backgroundColor: '#1e293b', borderRadius: '10px', border: 'none', color: '#fff', fontSize: '12px' }}
+                  />
+                  <Line type="monotone" dataKey="checkins" name="Daily Check-ins" stroke="#3b82f6" strokeWidth={3} dot={{ r: 4 }} />
+                </LineChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </div>
 
@@ -365,42 +411,50 @@ export function AdminDashboard({ onNavigate, onApproveCandidate }) {
           <div className="flex justify-between items-center">
             <h3 className="text-sm font-bold text-slate-900">AI Tool Requests Distribution</h3>
             <span className="text-[10px] font-bold text-purple-600 bg-purple-50 px-2 py-0.5 rounded">
-              Gemini 3.6 API
+              PostgreSQL Logs
             </span>
           </div>
 
-          <div className="h-48 w-full relative">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={aiUsageByTool}
-                  innerRadius={50}
-                  outerRadius={75}
-                  paddingAngle={4}
-                  dataKey="value"
-                >
-                  {aiUsageByTool.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip
-                  contentStyle={{ backgroundColor: '#1e293b', borderRadius: '8px', border: 'none', color: '#fff', fontSize: '11px' }}
-                />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-
-          <div className="space-y-1.5 text-xs border-t border-slate-100 pt-3">
-            {aiUsageByTool.map((tool, idx) => (
-              <div key={idx} className="flex justify-between items-center">
-                <div className="flex items-center space-x-2">
-                  <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: tool.color }} />
-                  <span className="text-slate-700 font-medium">{tool.name}</span>
-                </div>
-                <span className="font-bold text-slate-900">{tool.value} reqs</span>
+          {aiUsageByTool.length === 0 ? (
+            <div className="h-56 flex items-center justify-center text-center text-xs text-slate-400">
+              <span>No AI usage log records found in database.</span>
+            </div>
+          ) : (
+            <>
+              <div className="h-48 w-full relative">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={aiUsageByTool}
+                      innerRadius={50}
+                      outerRadius={75}
+                      paddingAngle={4}
+                      dataKey="value"
+                    >
+                      {aiUsageByTool.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      contentStyle={{ backgroundColor: '#1e293b', borderRadius: '8px', border: 'none', color: '#fff', fontSize: '11px' }}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
               </div>
-            ))}
-          </div>
+
+              <div className="space-y-1.5 text-xs border-t border-slate-100 pt-3">
+                {aiUsageByTool.map((tool, idx) => (
+                  <div key={idx} className="flex justify-between items-center">
+                    <div className="flex items-center space-x-2">
+                      <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: tool.color }} />
+                      <span className="text-slate-700 font-medium">{tool.name}</span>
+                    </div>
+                    <span className="font-bold text-slate-900">{tool.value} reqs</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
         </div>
       </div>
 
@@ -456,19 +510,25 @@ export function AdminDashboard({ onNavigate, onApproveCandidate }) {
           </div>
 
           <div className="space-y-3">
-            {notificationFeed.map((item) => (
-              <div key={item.id} className="p-3 bg-slate-50/80 rounded-xl border border-slate-200 flex items-start space-x-3 text-xs">
-                <div className="mt-0.5 shrink-0">
-                  {item.severity === 'success' ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> :
-                   item.severity === 'warning' ? <AlertCircle className="w-4 h-4 text-amber-600" /> :
-                   <Activity className="w-4 h-4 text-blue-600" />}
-                </div>
-                <div className="flex-1">
-                  <p className="text-slate-800 font-medium">{item.message}</p>
-                  <span className="text-[10px] text-slate-400 font-bold">{item.time}</span>
-                </div>
+            {notificationFeed.length === 0 ? (
+              <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-500">
+                No recent audit notifications recorded in PostgreSQL.
               </div>
-            ))}
+            ) : (
+              notificationFeed.map((item) => (
+                <div key={item.id} className="p-3 bg-slate-50/80 rounded-xl border border-slate-200 flex items-start space-x-3 text-xs">
+                  <div className="mt-0.5 shrink-0">
+                    {item.severity === 'success' ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> :
+                     item.severity === 'warning' ? <AlertCircle className="w-4 h-4 text-amber-600" /> :
+                     <Activity className="w-4 h-4 text-blue-600" />}
+                  </div>
+                  <div className="flex-1">
+                    <p className="text-slate-800 font-medium">{item.message}</p>
+                    <span className="text-[10px] text-slate-400 font-bold">{item.time}</span>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
       </div>

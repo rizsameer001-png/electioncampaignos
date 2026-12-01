@@ -163,14 +163,29 @@ function extractScopedNumbers(text, keywordRe) {
   return nums;
 }
 
+const NON_BOOTH_SCOPE_TOKENS = new Set([
+  'PC_APEX',
+  'ASSEMBLY_SEGMENT',
+  'ZONE_CLUSTER',
+  'CONSTITUENCY_SCOPE',
+  'VIDHAN_SABHA',
+  'LOK_SABHA',
+  'GRAM_PANCHAYAT',
+  'ZILLA_PARISHAD',
+  'MUNICIPAL_WARD',
+  'PLATFORM_WIDE'
+]);
+
 function extractBoothCodes(text) {
   const codes = new Set();
   if (!text) return codes;
   const s = String(text).toUpperCase();
-  const codeRe = /\b(?:BTH|BOOTH|[A-Z]{2,5})[-_][A-Z0-9]+(?:[-_][A-Z0-9]+)*\b/g;
+  const codeRe = /\b(?:BTH|BOOTH)[-_][A-Z0-9]+(?:[-_][A-Z0-9]+)*\b/g;
   let m;
   while ((m = codeRe.exec(s)) !== null) {
-    codes.add(m[0]);
+    if (!NON_BOOTH_SCOPE_TOKENS.has(m[0])) {
+      codes.add(m[0]);
+    }
   }
   return codes;
 }
@@ -656,3 +671,72 @@ export async function authorizeAdminForTask(pool, user, task) {
   }
   return { authorized: true };
 }
+
+/**
+ * Builds transparent 4-stage Campaign Manager assignment & scope verification breakdown.
+ */
+export function buildAssignmentVerificationSummary(mgrCtx, authScope, counts = {}) {
+  const activeAsgs = Array.isArray(mgrCtx?.activeAssignments) ? mgrCtx.activeAssignments : (Array.isArray(authScope?.activeAssignments) ? authScope.activeAssignments : []);
+  const primaryAsg = activeAsgs[0] || null;
+  const managerDisabled = Boolean(mgrCtx?.managerAccountDisabled);
+  const assignmentIdentityVerified = !managerDisabled && activeAsgs.length > 0;
+  const scopeLevel = authScope?.scopeLevel || (primaryAsg ? classifyAssignmentScope(primaryAsg) : 'UNMAPPED');
+  const requiresVerification = Boolean(authScope?.requiresVerification);
+  const hasScopeConflict = Boolean(authScope?.hasScopeConflict);
+  const assignmentScopeVerified = assignmentIdentityVerified && !requiresVerification && !hasScopeConflict && scopeLevel !== 'UNMAPPED';
+
+  const boothsCount = counts.boothsCount !== undefined && counts.boothsCount !== null ? Number(counts.boothsCount) : null;
+  const wardsCount = counts.wardsCount !== undefined && counts.wardsCount !== null ? Number(counts.wardsCount) : null;
+  const teamCount = counts.teamCount !== undefined && counts.teamCount !== null ? Number(counts.teamCount) : null;
+  const tasksCount = counts.tasksCount !== undefined && counts.tasksCount !== null ? Number(counts.tasksCount) : null;
+  const canvassLogsCount = counts.canvassLogsCount !== undefined && counts.canvassLogsCount !== null ? Number(counts.canvassLogsCount) : null;
+
+  const operationalDataAvailable = Boolean(
+    (boothsCount || 0) > 0 ||
+    (wardsCount || 0) > 0 ||
+    (teamCount || 0) > 0 ||
+    (tasksCount || 0) > 0 ||
+    (canvassLogsCount || 0) > 0
+  );
+
+  let status = 'VERIFIED';
+  let reason = 'Active assignment identity, constituency scope, and operational granularity verified.';
+  if (managerDisabled) {
+    status = 'INACTIVE';
+    reason = 'Campaign Manager account is inactive or disabled.';
+  } else if (!assignmentIdentityVerified) {
+    status = 'NO_ACTIVE_ASSIGNMENT';
+    reason = 'No active verified record found in campaign_manager_assignments.';
+  } else if (hasScopeConflict) {
+    status = 'CONFLICT';
+    reason = authScope?.unmappedReason || 'Cross-table constituency conflict detected on assigned candidate.';
+  } else if (!assignmentScopeVerified) {
+    status = 'UNMAPPED';
+    reason = authScope?.unmappedReason || 'Assigned constituency or candidate lacks verified Universal Electoral Data Hub foreign key.';
+  } else if (scopeLevel === 'ZONE_UNSPECIFIED') {
+    status = 'ZONE_UNSPECIFIED';
+    reason = `Assignment identity and candidate constituency (${authScope?.scopeName || primaryAsg?.constituency_name || 'AC'}) verified, but Zone sub-scope ("${primaryAsg?.operational_scope_details || primaryAsg?.operational_scope_label || 'unspecified'}") specifies no explicit ward/booth/zone geography. Fail-closed: 0 booths/wards exposed.`;
+  } else if (!operationalDataAvailable) {
+    status = 'NO_SCOPED_RECORDS';
+    reason = `Assignment and geographic scope (${scopeLevel}) verified, with 0 operational booth/ward/team records found inside this scope.`;
+  }
+
+  return {
+    assignmentIdentityVerified,
+    assignmentScopeVerified,
+    geographicSubScopeSpecified: !['UNMAPPED', 'ZONE_UNSPECIFIED'].includes(scopeLevel),
+    scopeGranularity: scopeLevel,
+    assignmentId: primaryAsg?.id || null,
+    managerId: primaryAsg?.manager_id || mgrCtx?.cmRecord?.id || null,
+    operationalScopeRaw: primaryAsg?.operational_scope || null,
+    operationalScopeLabel: primaryAsg?.operational_scope_label || null,
+    operationalScopeDetails: primaryAsg?.operational_scope_details || null,
+    scopedBoothRecordsFound: assignmentScopeVerified ? boothsCount : null,
+    scopedWardRecordsFound: assignmentScopeVerified ? wardsCount : null,
+    scopedTeamRecordsFound: assignmentScopeVerified ? teamCount : null,
+    operationalDataAvailable,
+    status,
+    reason
+  };
+}
+

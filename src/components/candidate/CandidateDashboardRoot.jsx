@@ -361,14 +361,25 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
                 uncoveredBooths: booths != null ? booths : (prev?.electoralStructure?.uncoveredBooths ?? null)
               },
               analyticsSummary: analyticsSummaryRes?.summary || liveMetricsRes?.analyticsSummary || null,
-              isVerified: true,
-              requiresVerification: false
+              liveMetricsSummary: liveMetricsRes?.summary || null,
+              boothToVoterIntegrity: liveMetricsRes?.boothToVoterIntegrity || analyticsSummaryRes?.boothToVoterIntegrity || null,
+              gisCoverage: liveMetricsRes?.gisCoverage || analyticsSummaryRes?.gisCoverage || null,
+              campaignActivitySummary: liveMetricsRes?.campaignActivitySummary || analyticsSummaryRes?.campaignActivitySummary || null,
+              lastUpdatedAt: liveMetricsRes?.lastUpdatedAt || analyticsSummaryRes?.lastUpdatedAt || null,
+              isVerified: !liveMetricsRes?.requiresVerification && !liveMetricsRes?.hasScopeConflict,
+              requiresVerification: Boolean(liveMetricsRes?.requiresVerification || liveMetricsRes?.hasScopeConflict || analyticsSummaryRes?.requiresVerification)
             }));
           } else {
             setConstituency(prev => ({
               ...prev,
               analyticsSummary: analyticsSummaryRes?.summary || liveMetricsRes?.analyticsSummary || null,
-              requiresVerification: true
+              liveMetricsSummary: liveMetricsRes?.summary || null,
+              boothToVoterIntegrity: liveMetricsRes?.boothToVoterIntegrity || analyticsSummaryRes?.boothToVoterIntegrity || null,
+              gisCoverage: liveMetricsRes?.gisCoverage || analyticsSummaryRes?.gisCoverage || null,
+              campaignActivitySummary: liveMetricsRes?.campaignActivitySummary || analyticsSummaryRes?.campaignActivitySummary || null,
+              lastUpdatedAt: liveMetricsRes?.lastUpdatedAt || analyticsSummaryRes?.lastUpdatedAt || null,
+              requiresVerification: true,
+              verificationMessage: liveMetricsRes?.unmappedReason || analyticsSummaryRes?.unmappedReason || prev?.verificationMessage
             }));
           }
         } else {
@@ -417,7 +428,8 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
 
       // 3. Fetch 20-field PostgreSQL constituency intelligence & real electoral hierarchy
       try {
-        const targetQ = activeCand?.assemblyConstituency || activeCand?.constituencyName || activeCandScope?.ac_name || '';
+        const isLockedUnmapped = Boolean(liveMetricsRes?.requiresVerification || liveMetricsRes?.hasScopeConflict || analyticsSummaryRes?.requiresVerification);
+        const targetQ = isLockedUnmapped ? '' : (activeCand?.assemblyConstituency || activeCand?.constituencyName || activeCandScope?.ac_name || '');
         const constRes = targetQ ? await getConstituenciesApi({ q: targetQ }).catch(() => null) : null;
         if (constRes && constRes.success && Array.isArray(constRes.data) && constRes.data.length > 0) {
           const matched = constRes.data.find(c =>
@@ -429,15 +441,19 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
             const detailRes = await getConstituencyByIdApi(matched.id).catch(() => null);
             const hierarchy = detailRes?.electoralHierarchy || null;
 
-            const voterNum = matched.voterCount != null ? Number(matched.voterCount) : null;
+            const voterNum = matchedAc
+              ? (matchedAc.total_electors != null ? Number(matchedAc.total_electors) : null)
+              : (matched.voterCount != null ? Number(matched.voterCount) : null);
             const popNum = matched.population != null ? Number(matched.population) : null;
-            const boothsNum = hierarchy?.boothsCount != null
-              ? Number(hierarchy.boothsCount)
-              : (matched.totalBooths != null ? Number(matched.totalBooths) : null);
+            const boothsNum = matchedAc && (matchedAc.total_booths != null || matchedAc.booth_count != null)
+              ? Number(matchedAc.total_booths ?? matchedAc.booth_count)
+              : (hierarchy?.boothsCount != null
+                  ? Number(hierarchy.boothsCount)
+                  : (matched.totalBooths != null ? Number(matched.totalBooths) : null));
             const mappedBooths = hierarchy?.mappedBoothsCount != null ? Number(hierarchy.mappedBoothsCount) : 0;
             const wardsList = Array.isArray(hierarchy?.wards) ? hierarchy.wards : [];
 
-            const dynamicZones = wardsList.map((w, idx) => {
+            const dynamicZones = wardsList.map((w) => {
               const wBooths = w.boothsCount != null ? Number(w.boothsCount) : null;
               const wCovered = w.coveredBooths != null ? Number(w.coveredBooths) : null;
               return {
@@ -456,9 +472,9 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
 
             setConstituency(prev => ({
               ...prev,
-              id: matched.id || prev?.id,
-              name: matched.name || prev?.name,
-              state: matched.state || prev?.state,
+              id: matchedAc?.id || matched.id || prev?.id,
+              name: matchedAc?.name || matched.name || prev?.name,
+              state: matchedAc?.state_name || matched.state || prev?.state,
               demographics: {
                 ...prev?.demographics,
                 totalPopulation: popNum ?? prev?.demographics?.totalPopulation ?? null,
@@ -521,13 +537,13 @@ export const CandidateDashboardRoot = ({ setActiveView, requestedTab, onClearReq
             }
             setConstituency(prev => ({
               ...prev,
-              isVerified: true,
-              requiresVerification: false,
+              isVerified: !isLockedUnmapped,
+              requiresVerification: isLockedUnmapped,
               analyticsSummary: analyticsSummaryRes?.summary || liveMetricsRes?.analyticsSummary || prev?.analyticsSummary || null
             }));
           }
         }
-        if (!isMunicipal && !matchedAc && !constResMatched) {
+        if (!isMunicipal && ((!matchedAc && !constResMatched) || isLockedUnmapped)) {
           setConstituency(prev => ({
             ...prev,
             isVerified: false,

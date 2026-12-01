@@ -575,7 +575,7 @@ export const CandidateCommandCenterMap = ({
               }`}
             >
               <Flame className="w-3 h-3" />
-              <span>Density</span>
+              <span>Elector Load</span>
             </button>
           </div>
 

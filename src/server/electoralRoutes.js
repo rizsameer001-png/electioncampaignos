@@ -7733,65 +7733,131 @@ export function registerElectoralRoutes(app, pool) {
       }
 
       const role = (req.user.role || '').toLowerCase().trim();
-      // Enforce Role Tier: Reject volunteers, survey agents, and unauthorized roles with HTTP 403
       if (['volunteer', 'ground_canvasser', 'booth_incharge', 'survey', 'public', 'unauthenticated'].includes(role)) {
         return res.status(403).json({ success: false, error: 'Forbidden: Volunteers and unauthorized users cannot access strategic electoral heatmap intelligence.' });
       }
 
+      const authScope = await electoralAnalyticsService.resolveAuthorizedDistrictsForUser(pool, req.user);
       const {
         isSuperAdmin: isSuper,
         authorizedDistrictIds,
+        acIds,
+        canonicalCandidateIds = [],
+        activeAssignments = [],
+        managerContext = null,
+        scopeId,
+        scopeName,
         scopeLevel,
+        scopeStatus,
         requiresVerification,
         hasScopeConflict,
         conflictDetails,
         unmappedReason
-      } = await electoralAnalyticsService.resolveAuthorizedDistrictsForUser(pool, req.user);
+      } = authScope;
+
       const isSubAc = ['WARD', 'BOOTH', 'ZONE', 'ZONE_UNSPECIFIED'].includes(scopeLevel);
       const allowDistrictRoll = isSuper || (!requiresVerification && !hasScopeConflict && !isSubAc && authorizedDistrictIds.length > 0);
-      let districts = [];
 
+      let acTotals = null;
+      if (!isSuper && scopeLevel === 'AC' && Array.isArray(acIds) && acIds.length > 0) {
+        const acRes = await pool.query(
+          `SELECT SUM(total_electors)::bigint as electors, SUM(total_booths)::int as booths FROM electoral_acs WHERE id = ANY($1::int[]);`,
+          [acIds]
+        );
+        if (acRes.rows?.[0]) {
+          acTotals = {
+            electors: acRes.rows[0].electors != null ? Number(acRes.rows[0].electors) : null,
+            booths: acRes.rows[0].booths != null ? Number(acRes.rows[0].booths) : null
+          };
+        }
+      }
+
+      const masterBoothsForActivity = isSuper
+        ? Number((await pool.query(`SELECT COALESCE(SUM(total_booths), 0)::int AS b FROM electoral_acs;`)).rows?.[0]?.b || 0)
+        : (allowDistrictRoll && acTotals?.booths != null ? acTotals.booths : null);
+
+      const [campaignActivitySummary, gisCoverage, boothToVoterIntegrity, boothCoordinates] = await Promise.all([
+        electoralAnalyticsService.getScopedCampaignActivitySummary(pool, authScope, { masterBooths: masterBoothsForActivity }),
+        electoralAnalyticsService.getGisCoverageMatrix(pool, authScope),
+        electoralAnalyticsService.getBoothToVoterIntegrity(pool, authScope),
+        !isSuper && !requiresVerification && !hasScopeConflict
+          ? electoralAnalyticsService.getScopedBoothCoordinates(pool, authScope, { limit: 1000 })
+          : Promise.resolve([])
+      ]);
+
+      let districts = [];
       if (isSuper) {
-        districts = await electoralAnalyticsService.getPlatformDistrictHeatmap(pool);
+        districts = await electoralAnalyticsService.getPlatformDistrictHeatmap(pool, {
+          includeSubZones: true,
+          activityByDistrictId: campaignActivitySummary.byDistrictId
+        });
       } else if (allowDistrictRoll) {
-        districts = await electoralAnalyticsService.getScopedDistrictHeatmap(pool, authorizedDistrictIds);
+        districts = await electoralAnalyticsService.getScopedDistrictHeatmap(pool, authorizedDistrictIds, {
+          authScope,
+          includeSubZones: true,
+          activitySummary: campaignActivitySummary
+        });
       }
 
       const summary = electoralAnalyticsService.computeElectoralSummary(districts, {
+        scopeId,
+        scopeName,
         scopeLevel,
+        scopeStatus,
         unmappedReason,
-        isSubAc
+        isSubAc,
+        acTotals,
+        campaignActivitySummary
       });
 
       let livePings = [];
-      if (allowDistrictRoll) {
+      const canFetchLivePings = isSuper || (!requiresVerification && !hasScopeConflict && scopeLevel !== 'UNMAPPED' && canonicalCandidateIds.length > 0);
+      if (canFetchLivePings) {
         try {
           let liveLogsQuery = `
-            SELECT 
-              id,
-              voter_name AS "voterName",
-              booth_number AS "boothNumber",
-              response_type AS "type",
-              created_at AS "timestamp"
-            FROM canvass_logs
+            SELECT
+              cl.id,
+              cl.voter_name AS "voterName",
+              cl.booth_number AS "boothNumber",
+              cl.response_type AS "type",
+              cl.location_name AS "locationName",
+              cl.created_at AS "timestamp",
+              v.ward AS "volWard",
+              v.assigned_booth AS "volBooth",
+              v.region AS "volRegion",
+              v.constituency_name AS "volConst",
+              v.manager_id AS "volMgr",
+              v.reporting_manager_id AS "volRepMgr"
+            FROM canvass_logs cl
+            LEFT JOIN volunteers v ON CAST(v.id AS TEXT) = CAST(cl.volunteer_id AS TEXT)
           `;
           let liveLogsParams = [];
-          if (!isSuper && authorizedDistrictIds.length > 0) {
-            const scopedCand = req.user.candidateId || req.user.assignedCandidateId || req.user.userId || '';
-            if (scopedCand) {
-              liveLogsQuery += ` WHERE candidate_id = $1 AND booth_number IN (SELECT booth_number FROM electoral_booths WHERE district_id = ANY($2::int[]) AND booth_number IS NOT NULL)`;
-              liveLogsParams = [String(scopedCand), authorizedDistrictIds];
-            } else {
-              liveLogsQuery += ` WHERE booth_number IN (SELECT booth_number FROM electoral_booths WHERE district_id = ANY($1::int[]) AND booth_number IS NOT NULL)`;
-              liveLogsParams = [authorizedDistrictIds];
-            }
+          if (!isSuper) {
+            liveLogsQuery += ` WHERE cl.candidate_id = ANY($1::text[])`;
+            liveLogsParams = [canonicalCandidateIds];
           }
-          liveLogsQuery += ` ORDER BY created_at DESC LIMIT 15;`;
-          const liveLogsRes = await safeQuery(liveLogsQuery, liveLogsParams);
+          liveLogsQuery += ` ORDER BY cl.created_at DESC LIMIT 40;`;
+          let liveLogsRes = await safeQuery(liveLogsQuery, liveLogsParams);
 
-          livePings = (liveLogsRes || []).map((l, idx) => ({
+          if (!isSuper && role === 'campaign_manager' && activeAssignments.length > 0) {
+            const mgrIds = new Set(managerContext?.possibleManagerIds || []);
+            liveLogsRes = (liveLogsRes || []).filter((l) => {
+              const m = l.volMgr || l.volRepMgr;
+              if (m && mgrIds.size > 0 && !mgrIds.has(String(m))) return false;
+              return activeAssignments.some(asg => operationalScopeCoversTask(asg, {
+                ward: l.volWard || '',
+                assigned_booth: l.volBooth || (l.boothNumber != null ? `Booth #${l.boothNumber}` : ''),
+                booth_code: l.boothNumber != null ? `Booth #${l.boothNumber}` : '',
+                zone: l.volRegion || '',
+                ac_name: l.volConst || '',
+                location: l.locationName || ''
+              }));
+            });
+          }
+
+          livePings = (liveLogsRes || []).slice(0, 15).map((l, idx) => ({
             id: `ping-${l.id || idx}`,
-            districtName: 'Constituency District',
+            districtName: l.volConst || l.locationName || scopeName || 'Constituency District',
             type: l.type || 'Doorstep Canvass',
             time: l.timestamp ? new Date(l.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : 'Recent'
           }));
@@ -7801,22 +7867,64 @@ export function registerElectoralRoutes(app, pool) {
         }
       }
 
+      const lastUpdatedAt = new Date().toISOString();
       res.json({
         success: true,
         role,
         scope: isSuper ? 'PLATFORM_WIDE' : 'SCOPED',
+        scopeId,
+        scopeName,
         scopeLevel,
+        scopeStatus,
+        metricSource: 'PostgreSQL / Universal Electoral Data Hub',
+        dataStatus: summary.dataStatus,
+        lastUpdatedAt,
         requiresVerification: Boolean(requiresVerification),
         hasScopeConflict: Boolean(hasScopeConflict),
         conflictDetails: conflictDetails || null,
         unmappedReason: unmappedReason || null,
         summary,
         districts,
+        boothCoordinates,
+        gisCoverage,
+        boothToVoterIntegrity,
+        campaignActivitySummary,
         livePings
       });
     } catch (err) {
       console.error('[Electoral Heatmap API Error]', err);
       res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Scoped Polling Booth GPS Coordinates for GIS Map Point Plotting
+  app.get('/api/electoral/booth-coordinates', requireAuth, async (req, res) => {
+    try {
+      if (!req.user || req.authError) {
+        return res.status(401).json({ success: false, error: 'Unauthorized: Authentication required.' });
+      }
+      const role = (req.user.role || '').toLowerCase().trim();
+      if (['volunteer', 'ground_canvasser', 'booth_incharge', 'survey', 'public', 'unauthenticated'].includes(role)) {
+        return res.status(403).json({ success: false, error: 'Forbidden: Insufficient privileges.' });
+      }
+      const authScope = await electoralAnalyticsService.resolveAuthorizedDistrictsForUser(pool, req.user);
+      const booths = await electoralAnalyticsService.getScopedBoothCoordinates(pool, authScope, {
+        districtId: req.query.districtId,
+        limit: req.query.limit
+      });
+      return res.json({
+        success: true,
+        scopeId: authScope.scopeId,
+        scopeName: authScope.scopeName,
+        scopeLevel: authScope.scopeLevel,
+        scopeStatus: authScope.scopeStatus,
+        count: booths.length,
+        booths,
+        lastUpdatedAt: new Date().toISOString()
+      });
+    } catch (err) {
+      console.error('[Electoral Booth Coordinates API Error]', err);
+      return res.status(500).json({ success: false, error: err.message });
     }
   });
 
@@ -7832,40 +7940,84 @@ export function registerElectoralRoutes(app, pool) {
         return res.status(403).json({ success: false, error: 'Forbidden: Insufficient privileges.' });
       }
 
+      const authScope = await electoralAnalyticsService.resolveAuthorizedDistrictsForUser(pool, req.user);
       const {
         isSuperAdmin: isSuper,
         authorizedDistrictIds,
+        acIds,
+        scopeId,
+        scopeName,
         scopeLevel,
+        scopeStatus,
         requiresVerification,
         hasScopeConflict,
         conflictDetails,
         unmappedReason
-      } = await electoralAnalyticsService.resolveAuthorizedDistrictsForUser(pool, req.user);
+      } = authScope;
       const isSubAc = ['WARD', 'BOOTH', 'ZONE', 'ZONE_UNSPECIFIED'].includes(scopeLevel);
       const allowDistrictRoll = isSuper || (!requiresVerification && !hasScopeConflict && !isSubAc && authorizedDistrictIds.length > 0);
       let districts = [];
 
       if (isSuper) {
-        districts = await electoralAnalyticsService.getPlatformDistrictHeatmap(pool);
+        districts = await electoralAnalyticsService.getPlatformDistrictHeatmap(pool, { includeSubZones: false });
       } else if (allowDistrictRoll) {
-        districts = await electoralAnalyticsService.getScopedDistrictHeatmap(pool, authorizedDistrictIds);
+        districts = await electoralAnalyticsService.getScopedDistrictHeatmap(pool, authorizedDistrictIds, { authScope, includeSubZones: false });
       }
 
+      let acTotals = null;
+      if (!isSuper && scopeLevel === 'AC' && Array.isArray(acIds) && acIds.length > 0) {
+        const acRes = await pool.query(
+          `SELECT SUM(total_electors)::bigint as electors, SUM(total_booths)::int as booths FROM electoral_acs WHERE id = ANY($1::int[]);`,
+          [acIds]
+        );
+        if (acRes.rows?.[0]) {
+          acTotals = {
+            electors: acRes.rows[0].electors != null ? Number(acRes.rows[0].electors) : null,
+            booths: acRes.rows[0].booths != null ? Number(acRes.rows[0].booths) : null
+          };
+        }
+      }
+
+      const masterBoothsForActivity = isSuper
+        ? Number((await pool.query(`SELECT COALESCE(SUM(total_booths), 0)::int AS b FROM electoral_acs;`)).rows?.[0]?.b || 0)
+        : (allowDistrictRoll && acTotals?.booths != null ? acTotals.booths : null);
+
+      const [campaignActivitySummary, gisCoverage, boothToVoterIntegrity] = await Promise.all([
+        electoralAnalyticsService.getScopedCampaignActivitySummary(pool, authScope, { masterBooths: masterBoothsForActivity }),
+        electoralAnalyticsService.getGisCoverageMatrix(pool, authScope),
+        electoralAnalyticsService.getBoothToVoterIntegrity(pool, authScope)
+      ]);
+
       const summary = electoralAnalyticsService.computeElectoralSummary(districts, {
+        scopeId,
+        scopeName,
         scopeLevel,
+        scopeStatus,
         unmappedReason,
-        isSubAc
+        isSubAc,
+        acTotals,
+        campaignActivitySummary
       });
+      const lastUpdatedAt = new Date().toISOString();
       res.json({
         success: true,
         role,
         scope: isSuper ? 'PLATFORM_WIDE' : 'SCOPED',
+        scopeId,
+        scopeName,
         scopeLevel,
+        scopeStatus,
+        metricSource: summary.metricSource,
+        dataStatus: summary.dataStatus,
+        lastUpdatedAt,
         requiresVerification: Boolean(requiresVerification),
         hasScopeConflict: Boolean(hasScopeConflict),
         conflictDetails: conflictDetails || null,
         unmappedReason: unmappedReason || null,
-        summary
+        summary,
+        boothToVoterIntegrity,
+        gisCoverage,
+        campaignActivitySummary
       });
     } catch (err) {
       console.error('[Electoral Analytics Summary API Error]', err);

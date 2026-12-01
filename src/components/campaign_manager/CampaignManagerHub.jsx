@@ -420,7 +420,11 @@ export const CampaignManagerHub = () => {
       />
 
       {/* Scoped Metrics Grid */}
-      <CampaignManagerMetrics activeAssignment={activeAssignment} />
+      <CampaignManagerMetrics
+        activeAssignment={activeAssignment}
+        cmConstituency={cmConstituency}
+        campaignActivitySummary={electoralSummary?.campaignActivitySummary || cmConstituency?.campaignActivitySummary}
+      />
 
       {/* Main Tab Navigation */}
       <div className="flex border-b border-slate-200 bg-white rounded-2xl shadow-2xs p-1.5 px-3 overflow-x-auto text-xs font-bold gap-1">
@@ -566,6 +570,19 @@ export const CampaignManagerHub = () => {
       {/* Render Active View Tab */}
       {activeTab === 'overview' && (
         <div className="space-y-5">
+          {cmHubError && (
+            <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl flex items-center justify-between gap-3 text-xs">
+              <span className="font-semibold">{cmHubError}</span>
+              <button
+                type="button"
+                onClick={() => loadCmOperationalFeeds(activeAssignment?.candidateId)}
+                className="px-3 py-1 bg-white border border-rose-300 text-rose-700 font-bold rounded-lg hover:bg-rose-100 cursor-pointer shrink-0"
+              >
+                Retry Sync
+              </button>
+            </div>
+          )}
+
           {/* Live Command Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-xs">
             <div className="p-3.5 bg-white rounded-2xl border border-slate-200 shadow-2xs">
@@ -587,7 +604,9 @@ export const CampaignManagerHub = () => {
             <div className="p-3.5 bg-white rounded-2xl border border-slate-200 shadow-2xs">
               <span className="text-[10px] font-bold text-emerald-600 uppercase block">Booth Coverage</span>
               <span className="text-xl font-black text-emerald-700">
-                {cmConstituency ? `${cmConstituency.coveredBooths}/${cmConstituency.totalBooths}` : `${activeAssignment?.metrics?.booths ?? 0}`}
+                {cmConstituency
+                  ? `${cmConstituency.coveredBooths}/${cmConstituency.totalBooths}`
+                  : (activeAssignment?.metrics?.booths != null ? `${activeAssignment.metrics.booths}` : 'Unavailable')}
               </span>
             </div>
             <div className="p-3.5 bg-white rounded-2xl border border-slate-200 shadow-2xs">
@@ -1003,24 +1022,48 @@ export const CampaignManagerHub = () => {
         <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 text-xs">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <div>
-              <h3 className="text-sm font-black text-slate-900">Constituency & Booth Coverage</h3>
-              <p className="text-[11px] text-slate-500">
-                {[cmConstituency?.acName || activeAssignment?.constituencyName, cmConstituency?.pcName, cmConstituency?.districtName, cmConstituency?.stateName].filter(Boolean).join(' • ') || 'Authorized Constituency Scope'}
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-black text-slate-900">Constituency & Booth Coverage</h3>
+                {cmConstituency?.scopeStatus && (
+                  <span className="px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-[10px] font-black text-blue-800 uppercase">
+                    {cmConstituency.scopeLevel || cmConstituency.operationalScopeLevel || 'SCOPED'} • {cmConstituency.scopeStatus}
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                {[cmConstituency?.scopeName || cmConstituency?.acName || activeAssignment?.constituencyName, cmConstituency?.pcName, cmConstituency?.districtName, cmConstituency?.stateName].filter(Boolean).join(' • ') || 'Authorized Constituency Scope'}
+                {cmConstituency?.lastUpdatedAt ? ` • Synced ${new Date(cmConstituency.lastUpdatedAt).toLocaleTimeString()}` : ''}
               </p>
             </div>
             <button
               type="button"
-              onClick={loadCmOperationalFeeds}
+              onClick={() => loadCmOperationalFeeds(activeAssignment?.candidateId)}
               className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl cursor-pointer self-start"
             >
-              Refresh Coverage
+              {cmHubLoading ? 'Refreshing...' : 'Refresh Coverage'}
             </button>
           </div>
 
+          {cmHubError && (
+            <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl flex items-center justify-between gap-3">
+              <span className="font-semibold">{cmHubError}</span>
+              <button
+                type="button"
+                onClick={() => loadCmOperationalFeeds(activeAssignment?.candidateId)}
+                className="px-2.5 py-1 bg-white border border-rose-300 text-rose-700 font-bold rounded-lg hover:bg-rose-100 cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             <div className="p-4 bg-slate-50 rounded-xl border border-slate-200">
-              <span className="font-bold text-slate-500 uppercase text-[10px]">Constituency</span>
-              <div className="text-base font-black text-slate-900 mt-1">{cmConstituency?.acName || activeAssignment?.constituencyName || 'Assigned Scope'}</div>
+              <span className="font-bold text-slate-500 uppercase text-[10px]">Authorized Scope</span>
+              <div className="text-base font-black text-slate-900 mt-1">{cmConstituency?.scopeName || cmConstituency?.acName || activeAssignment?.constituencyName || 'Assigned Scope'}</div>
+              {activeAssignment?.operationalScopeLabel && (
+                <div className="text-[10px] text-slate-500 mt-0.5 truncate">{activeAssignment.operationalScopeLabel}</div>
+              )}
             </div>
             <div className="p-4 bg-slate-50 rounded-xl border border-slate-200">
               <span className="font-bold text-slate-500 uppercase text-[10px]">Registered Electors</span>
@@ -1058,6 +1101,61 @@ export const CampaignManagerHub = () => {
               </div>
             </div>
           </div>
+
+          {(cmConstituency?.electoralAnalytics?.totalDistrictElectors != null || cmConstituency?.boothToVoterIntegrity || cmConstituency?.gisCoverage) && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {cmConstituency?.scopeLevel === 'AC' && cmConstituency?.electoralAnalytics?.totalDistrictElectors != null && (
+                <div className="p-3.5 bg-amber-50/70 rounded-xl border border-amber-200 space-y-1">
+                  <span className="text-[10px] font-black uppercase text-amber-800 block">District Roll Context ({cmConstituency.districtName || 'District'})</span>
+                  <div className="text-sm font-black text-amber-950">
+                    {Number(cmConstituency.electoralAnalytics.totalDistrictElectors).toLocaleString()} District Electors
+                  </div>
+                  {cmConstituency.electoralAnalytics.totalDistrictBooths != null && (
+                    <div className="text-[11px] text-amber-800 font-semibold">
+                      District AC Booths: {Number(cmConstituency.electoralAnalytics.totalDistrictBooths).toLocaleString()}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {cmConstituency?.boothToVoterIntegrity && (
+                <div className="p-3.5 bg-emerald-50/70 rounded-xl border border-emerald-200 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-black uppercase text-emerald-800">Booth-to-Voter Integrity</span>
+                    <span className="px-1.5 py-0.5 bg-white border border-emerald-200 rounded text-[10px] font-black text-emerald-800">
+                      {cmConstituency.boothToVoterIntegrity.mappingStatus}
+                    </span>
+                  </div>
+                  <div className="text-sm font-black text-emerald-950">
+                    {cmConstituency.boothToVoterIntegrity.validMatchedRecords != null
+                      ? `${cmConstituency.boothToVoterIntegrity.validMatchedRecords.toLocaleString()} / ${(cmConstituency.boothToVoterIntegrity.totalVoterRecords ?? 0).toLocaleString()} matched`
+                      : 'Unavailable'}
+                    {cmConstituency.boothToVoterIntegrity.mappingPercentage != null ? ` (${cmConstituency.boothToVoterIntegrity.mappingPercentage}%)` : ''}
+                  </div>
+                  <div className="text-[10px] text-emerald-800">
+                    Unmatched: {cmConstituency.boothToVoterIntegrity.unmatchedRecords ?? 0} • Ambiguous: {cmConstituency.boothToVoterIntegrity.ambiguousRecords ?? 0}
+                  </div>
+                </div>
+              )}
+
+              {cmConstituency?.gisCoverage && (
+                <div className="p-3.5 bg-blue-50/70 rounded-xl border border-blue-200 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-black uppercase text-blue-800">GIS Boundary & Coords</span>
+                    <span className="px-1.5 py-0.5 bg-white border border-blue-200 rounded text-[10px] font-black text-blue-800">
+                      {cmConstituency.gisCoverage.coordinatePointsAvailable ? 'GPS Points' : 'No GIS'}
+                    </span>
+                  </div>
+                  <div className="text-sm font-black text-blue-950">
+                    {cmConstituency.gisCoverage.polygonBoundariesCount ?? 0} Polygons • {cmConstituency.gisCoverage.boothsWithGpsCount ?? 0}/{cmConstituency.gisCoverage.totalBoothsCount ?? 0} Booths GPS
+                  </div>
+                  <div className="text-[10px] text-blue-800 truncate">
+                    {cmConstituency.gisCoverage.missingDatasetExplanation || 'Area / Boundary Polygons Unavailable'}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {(cmConstituency?.wards || []).length > 0 && (
             <div className="space-y-2">
