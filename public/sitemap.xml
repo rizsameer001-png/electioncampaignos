@@ -1,24 +1,39 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>https://voterise.in/</loc>
-  </url>
-  <url>
-    <loc>https://voterise.in/about</loc>
-  </url>
-  <url>
-    <loc>https://voterise.in/services</loc>
-  </url>
-  <url>
-    <loc>https://voterise.in/blogs</loc>
-  </url>
-  <url>
-    <loc>https://voterise.in/privacy-policy</loc>
-  </url>
-  <url>
-    <loc>https://voterise.in/cookies-policy</loc>
-  </url>
-  <url>
-    <loc>https://voterise.in/terms-and-conditions</loc>
-  </url>
+﻿<?xml version="1.0" encoding="UTF-8"?>
+		<!--	created with www.mysitemapgenerator.com	-->
+		<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url>
+	<loc>https://voterise.in/</loc>
+	<lastmod>2026-12-01T12:22:13+01:00</lastmod>
+	<priority>1.0</priority>
+</url>
+<url>
+	<loc>https://voterise.in/about</loc>
+	<lastmod>2026-12-01T12:22:13+01:00</lastmod>
+	<priority>1.0</priority>
+</url>
+<url>
+	<loc>https://voterise.in/privacy-policy</loc>
+	<lastmod>2026-12-01T12:22:13+01:00</lastmod>
+	<priority>1.0</priority>
+</url>
+<url>
+	<loc>https://voterise.in/cookies-policy</loc>
+	<lastmod>2026-12-01T12:22:13+01:00</lastmod>
+	<priority>1.0</priority>
+</url>
+<url>
+	<loc>https://voterise.in/terms-and-conditions</loc>
+	<lastmod>2026-12-01T12:22:13+01:00</lastmod>
+	<priority>1.0</priority>
+</url>
+<url>
+	<loc>https://voterise.in/policies</loc>
+	<lastmod>2026-12-01T12:22:13+01:00</lastmod>
+	<priority>1.0</priority>
+</url>
+<url>
+	<loc>https://voterise.in/contact</loc>
+	<lastmod>2026-12-01T12:22:17+01:00</lastmod>
+	<priority>1.0</priority>
+</url>
 </urlset>
