@@ -39,7 +39,7 @@ export const KpiMetricCards = ({
 
   const compositeIndex = Number(campaignVelocity.compositeIndex) || 0;
   const boothsCovered = Number(campaignVelocity.boothsCovered) || 0;
-  const totalBooths = Number(campaignVelocity.totalBooths) || 384;
+  const totalBooths = Number(campaignVelocity.totalBooths) || 0;
   const boothCoveragePercent = Number(campaignVelocity.boothCoveragePercent) || (totalBooths > 0 ? Math.min(100, Math.round((boothsCovered / totalBooths) * 100)) : 0);
 
   const cards = [
@@ -73,7 +73,7 @@ export const KpiMetricCards = ({
       icon: Footprints,
       color: 'emerald',
       secondaryMetrics: [
-        { label: 'Favorable Sentiment', val: totalContacted > 0 ? `${Number(voterOutreach.favorableSentimentPercent) || 72}%` : 'Pending Data' },
+        { label: 'Favorable Sentiment', val: totalContacted > 0 && voterOutreach.favorableSentimentPercent != null ? `${Number(voterOutreach.favorableSentimentPercent)}%` : 'Pending Data' },
         { label: 'Households Canvassed', val: (Number(voterOutreach.totalHouseholdsVisited) || 0).toLocaleString() },
         { label: 'Electorate Contacted', val: `${Number(voterOutreach.overallCoveragePercent) || 0}%` }
       ],
@@ -110,7 +110,7 @@ export const KpiMetricCards = ({
       color: 'indigo',
       secondaryMetrics: [
         { label: 'Polling Day', val: campaignVelocity.pollingDate || 'Approaching' },
-        { label: 'Volunteer Ratio', val: totalRegistered > 0 ? `1:${Math.round(284000 / totalRegistered)}` : '0:0' },
+        { label: 'Volunteer Ratio', val: totalRegistered > 0 && Number(voterOutreach.targetGoal || campaignVelocity.totalElectors || 0) > 0 ? `1:${Math.round(Number(voterOutreach.targetGoal || campaignVelocity.totalElectors) / totalRegistered)}` : (totalRegistered > 0 ? `${totalRegistered} Active` : '0:0') },
         { label: 'Overall Pace', val: compositeIndex >= 70 ? 'Optimal' : compositeIndex >= 40 ? 'Moderate' : 'Needs Action' }
       ],
       description: 'Holistic victory preparedness index across all metrics'

@@ -111,9 +111,9 @@ const AiHubView = () => {
   const [platform, setPlatform] = useState('Twitter / X & WhatsApp');
 
   // Opposition state
-  const [opponentName, setOpponentName] = useState('Rajesh Sharma');
-  const [opponentParty, setOpponentParty] = useState('Janata Vikas Party');
-  const [recentClaims, setRecentClaims] = useState('Promising unfeasible tax waivers and criticizing recent ward road paving');
+  const [opponentName, setOpponentName] = useState('');
+  const [opponentParty, setOpponentParty] = useState('');
+  const [recentClaims, setRecentClaims] = useState('');
 
   const handleGenerateSpeech = async () => {
     setLoading(true);

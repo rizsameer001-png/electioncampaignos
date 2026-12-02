@@ -470,18 +470,7 @@ export const AuthProvider = ({ children }) => {
   // System notifications state for SuperAdmin & Platform Alerts
   const [systemNotifications, setSystemNotifications] = useState(() => {
     const saved = localStorage.getItem('campaign_os_notifications');
-    return saved ? JSON.parse(saved) : [
-      {
-        id: 'notif-init-1',
-        type: 'candidate_signup',
-        title: 'Candidate Registration',
-        message: 'Dr. Ananya Verma registered for Varanasi (Independent)',
-        time: '1 hour ago',
-        timestamp: new Date(Date.now() - 3600000).toISOString(),
-        unread: false,
-        severity: 'info'
-      }
-    ];
+    return saved ? JSON.parse(saved) : [];
   });
 
   useEffect(() => {

@@ -98,13 +98,14 @@ export const AssignManagerModal = ({
   const [campaignName, setCampaignName] = useState(candidate?.campaignName || `${candidate?.name || 'Candidate'} Official Campaign`);
   
   // Step 3: PC/AC & Scope
-  const [constituencyName, setConstituencyName] = useState(candidate?.constituencyName || 'Okhla Assembly Constituency');
+  const [constituencyName] = useState(candidate?.constituencyName || '');
   const [scopeType, setScopeType] = useState('wards');
-  const [wardSelection, setWardSelection] = useState('Ward 12');
-  const [boothRange, setBoothRange] = useState('Booths 101–110');
-  const [scopeLabel, setScopeLabel] = useState('Ward 12: Zakir Nagar & Batla House Cluster (Booths 101–110)');
-  const [boothsCount, setBoothsCount] = useState(10);
-  const [wardsCount, setWardsCount] = useState(1);
+  const [wardSelection, setWardSelection] = useState('');
+  const [boothRange, setBoothRange] = useState('');
+  const [scopeLabel, setScopeLabel] = useState(candidate?.constituencyName ? `${candidate.constituencyName} Operational Scope` : '');
+  const [boothsCount, setBoothsCount] = useState(0);
+  const [wardsCount, setWardsCount] = useState(0);
+  const [stepError, setStepError] = useState('');
   
   // Step 4: Designation & Permissions
   const [designation, setDesignation] = useState('Ground Operations Manager');
@@ -135,13 +136,6 @@ export const AssignManagerModal = ({
     } else {
       setSelectedPermissions([...selectedPermissions, permId]);
     }
-  };
-
-  const handleScopePreset = (ward, booths, count, label) => {
-    setWardSelection(ward);
-    setBoothRange(booths);
-    setBoothsCount(count);
-    setScopeLabel(label);
   };
 
   const handleSubmitAssignment = async () => {
@@ -461,27 +455,9 @@ export const AssignManagerModal = ({
                 </div>
               </div>
 
-              {/* Scope Preset Quick Buttons */}
-              <div className="space-y-2">
-                <label className="block font-bold text-slate-700">Quick Territory Scope Presets:</label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleScopePreset('Ward 12', 'Booths 101–110', 10, 'Ward 12 - Booths 101–110 (Zakir Nagar & Batla House)')}
-                    className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 text-left transition-colors cursor-pointer"
-                  >
-                    <span className="font-bold text-slate-900 text-xs block">📍 Ward 12, Booths 101–110</span>
-                    <span className="text-[10px] text-slate-500">Zakir Nagar Core • 10 Polling Booths</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleScopePreset('Ward 14', 'Booths 121–135', 15, 'Ward 14 - Booths 121–135 (Abul Fazal Enclave & Jamia)')}
-                    className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 text-left transition-colors cursor-pointer"
-                  >
-                    <span className="font-bold text-slate-900 text-xs block">📍 Ward 14, Booths 121–135</span>
-                    <span className="text-[10px] text-slate-500">Abul Fazal Sector • 15 Polling Booths</span>
-                  </button>
-                </div>
+              {/* Territory Scope Helper Note */}
+              <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 text-[11px] text-slate-600">
+                Specify the assigned ward(s) or polling booth range within <strong>{constituencyName || 'the authorized constituency'}</strong>.
               </div>
 
               {/* Operational Scope Details */}
@@ -759,14 +735,18 @@ export const AssignManagerModal = ({
           </button>
 
           <div className="flex items-center space-x-2">
+            {stepError && (
+              <span className="text-[11px] font-bold text-rose-600 mr-2">{stepError}</span>
+            )}
             {currentStep < 5 ? (
               <button
                 type="button"
                 onClick={() => {
                   if (currentStep === 1 && !selectedManagerId) {
-                    alert('Please select an existing Campaign Manager from the roster.');
+                    setStepError('Please select an existing Campaign Manager from the roster.');
                     return;
                   }
+                  setStepError('');
                   setCurrentStep(currentStep + 1);
                 }}
                 className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition-all shadow-xs flex items-center space-x-1.5 cursor-pointer active:scale-95"

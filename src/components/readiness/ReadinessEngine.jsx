@@ -45,17 +45,17 @@ export const ReadinessEngine = () => {
       }
     }
     return {
-      userId: currentUser?.id || 'usr-cand1',
-      candidateName: currentUser?.name || 'Candidate Leader',
-      state: currentUser?.state || 'Uttar Pradesh',
-      constituency: currentUser?.constituencyName || 'Varanasi',
+      userId: currentUser?.id || '',
+      candidateName: currentUser?.name || '',
+      state: currentUser?.state || '',
+      constituency: currentUser?.constituencyName || currentUser?.constituency || '',
       electionType: 'Assembly',
-      budget: 2500000,
+      budget: 0,
       party: currentUser?.party || currentUser?.party_affiliation || 'Independent',
-      socialMediaScore: 7,
-      volunteerCount: 342,
-      pastVictory: true,
-      pastVictoryDetails: 'Won municipal election in 2022 by 12,000 margin'
+      socialMediaScore: 0,
+      volunteerCount: 0,
+      pastVictory: false,
+      pastVictoryDetails: ''
     };
   });
 
@@ -89,8 +89,8 @@ export const ReadinessEngine = () => {
     return [
       {
         ...INITIAL_READINESS_REPORT,
-        candidateName: currentUser?.name || 'Candidate Leader',
-        constituency: 'Varanasi',
+        candidateName: currentUser?.name || '',
+        constituency: currentUser?.constituencyName || currentUser?.constituency || '',
         createdAt: new Date(Date.now() - 86400000 * 2).toISOString()
       }
     ];
@@ -535,7 +535,7 @@ export const ReadinessEngine = () => {
                 value={form.constituency}
                 onChange={(e) => setForm({ ...form, constituency: e.target.value })}
                 className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:ring-2 focus:ring-blue-500 outline-hidden"
-                placeholder="e.g. Varanasi, Lucknow Central..."
+                placeholder="Enter constituency or ward name..."
               />
             </div>
 

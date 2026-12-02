@@ -800,7 +800,7 @@ export const CampaignSetupWizard = ({ campaign = {}, onUpdateCampaign, onNavigat
                   </div>
                 </div>
                 <p className="text-slate-500 text-[11px]">
-                  {coveredBooths} of {totalBooths} canonical booths currently have verified non-test Bathinda Urban field assignments. {inactiveBooths > 0 ? `${inactiveBooths} booths require volunteer/captain deployment.` : 'All booths are covered.'}
+                  {coveredBooths} of {totalBooths} canonical booths currently have verified non-test field assignments. {inactiveBooths > 0 ? `${inactiveBooths} booths require volunteer/captain deployment.` : 'All booths are covered.'}
                 </p>
               </>
             )}

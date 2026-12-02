@@ -169,22 +169,22 @@ export const ElectoralCascadingExplorer = () => {
     ward_number: '',
     name: '',
     local_body_type: 'Municipal Corporation',
-    total_voters: 2500
+    total_voters: 0
   });
 
   const [districtForm, setDistrictForm] = useState({
     name: '',
     district_code: '',
     headquarters: '',
-    total_population: 1500000
+    total_population: 0
   });
 
   const [acForm, setAcForm] = useState({
     ac_number: '',
     name: '',
     category: 'GEN',
-    total_electors: 350000,
-    total_booths: 350
+    total_electors: 0,
+    total_booths: 0
   });
 
   // Helper notification
@@ -513,20 +513,20 @@ export const ElectoralCascadingExplorer = () => {
       // Normalize records with current geographic context
       const normalized = parsedRecords.map((r, i) => ({
         name: r.name || r.full_name || `Imported Elector ${i + 1}`,
-        epic_no: r.epic_no || r.epic || r.epicNumber || `UP/${Date.now().toString().slice(-4)}/${i + 1000}`,
-        age: parseInt(r.age, 10) || 35,
-        gender: r.gender || 'Male',
+        epic_no: r.epic_no || r.epic || r.epicNumber || '',
+        age: parseInt(r.age, 10) || null,
+        gender: r.gender || '',
         phone: r.phone || r.mobile || '',
         email: r.email || '',
-        state: r.state || currentState?.name || 'Uttar Pradesh',
-        constituency_name: r.district || r.constituency_name || currentDistrict?.name || 'Varanasi',
-        parliamentary_constituency: r.pc || r.parliamentary_constituency || currentPc?.name || 'Varanasi Lok Sabha (PC-77)',
-        assembly_name: r.ac || r.assembly_name || currentAc?.name || 'Varanasi Cantt (AC-388)',
-        ward: r.ward || currentWard?.name || 'Sigra Ward',
-        booth_number: parseInt(r.booth_number || currentBooth?.booth_number || 101, 10),
-        status_tag: r.status_tag || r.status || 'Supporter',
-        support_likelihood: r.support_likelihood || 'Strong Support',
-        address: r.address || r.locality || 'Civil Lines'
+        state: r.state || currentState?.name || '',
+        constituency_name: r.district || r.constituency_name || currentDistrict?.name || '',
+        parliamentary_constituency: r.pc || r.parliamentary_constituency || currentPc?.name || '',
+        assembly_name: r.ac || r.assembly_name || currentAc?.name || '',
+        ward: r.ward || currentWard?.name || '',
+        booth_number: r.booth_number ? parseInt(r.booth_number, 10) : (currentBooth?.booth_number || null),
+        status_tag: r.status_tag || r.status || 'Neutral',
+        support_likelihood: r.support_likelihood || '',
+        address: r.address || r.locality || ''
       }));
 
       const res = await electoralHubService.bulkImportVoters(normalized);

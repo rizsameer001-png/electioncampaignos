@@ -8,6 +8,7 @@ export const DEFAULT_ROLE_VIEWS = {
   candidate: 'dashboard',
   campaign_manager: 'campaign-manager',
   volunteer: 'dashboard',
+  booth_incharge: 'booth-canvassing',
   public: 'public-landing'
 };
 
@@ -419,7 +420,8 @@ export const FEATURE_PERMISSIONS = {
  * Utility to check if a role is permitted for a specific view or feature
  */
 export function checkPermission({ role = 'public', requiredView, requiredFeature, allowedRoles }) {
-  const normRole = (role || 'public').toLowerCase();
+  const rawRole = (role || 'public').toLowerCase();
+  const normRole = ['booth_incharge', 'booth_captain', 'booth_adhyaksh'].includes(rawRole) ? 'volunteer' : rawRole;
   if (normRole === 'super_admin' || normRole === 'superadmin') return true;
 
   const SUPER_ADMIN_ONLY_KEYS = new Set([

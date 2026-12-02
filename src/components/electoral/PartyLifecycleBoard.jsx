@@ -345,7 +345,7 @@ export const PartyLifecycleBoard = ({ onNavigateToModule }) => {
                     <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100 space-y-1 text-xs">
                       <div className="flex justify-between text-slate-600">
                         <span>Constituency:</span>
-                        <strong className="text-slate-900">{nom.ac_name || 'Varanasi Cantt'} ({nom.election_type})</strong>
+                        <strong className="text-slate-900">{nom.ac_name || 'Unassigned Constituency'} ({nom.election_type})</strong>
                       </div>
                       <div className="flex justify-between text-slate-600">
                         <span>Symbol:</span>

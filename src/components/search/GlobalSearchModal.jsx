@@ -393,7 +393,7 @@ export const GlobalSearchModal = ({ onNavigateGlobal }) => {
               </div>
               <p className="text-sm font-bold text-slate-800">No results found for "{searchQuery}"</p>
               <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                Try searching by module name (e.g. "Voters", "GPS"), manager name (e.g. "Mohd. Tariq"), constituency (e.g. "Okhla"), or booth (e.g. "Booth #42").
+                Try searching by module name (e.g. "Voters", "GPS"), team member, constituency, or polling booth number.
               </p>
             </div>
           ) : (

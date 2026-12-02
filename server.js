@@ -1694,9 +1694,9 @@ async function startServer() {
       const userCode = `cand_${Date.now()}`;
       const candidateStatus = status || 'pending_approval';
       const cleanParty = (party || 'Independent').trim();
-      const cleanConstituency = (constituency || 'Varanasi Cantt.').trim();
-      const cleanState = (state || 'Uttar Pradesh').trim();
-      const cleanElectionType = (electionType || election_type || 'Vidhan Sabha (Assembly)').trim();
+      const cleanConstituency = constituency.trim();
+      const cleanState = (state || '').trim();
+      const cleanElectionType = (electionType || election_type || '').trim();
 
       const userQuery = `
         INSERT INTO users (
@@ -2581,8 +2581,8 @@ async function startServer() {
           const email = (item.email || '').trim().toLowerCase();
           const name = (item.name || item.candidateName || 'Candidate Lead').trim();
           const phone = (item.phone || '+91 90000 00000').trim();
-          const constituency = (item.constituency || item.constituencyName || 'Varanasi Cantt.').trim();
-          const state = (item.state || 'Uttar Pradesh').trim();
+          const constituency = (item.constituency || item.constituencyName || '').trim();
+          const state = (item.state || '').trim();
           const party = (item.party || item.partyAffiliation || 'Independent').trim();
           const role = item.role || 'candidate';
           const status = item.status || 'active';
@@ -4175,7 +4175,7 @@ async function startServer() {
           citizen_email VARCHAR(255),
           is_anonymous BOOLEAN DEFAULT false,
           category VARCHAR(100) NOT NULL,
-          constituency VARCHAR(255) DEFAULT 'Varanasi',
+          constituency VARCHAR(255),
           ward VARCHAR(255) NOT NULL,
           booth_no VARCHAR(100),
           landmark VARCHAR(255),
@@ -4432,59 +4432,17 @@ async function startServer() {
   // --------------------------------------------------------------------------
   // AI Tools Hub Usage Tracking & Quota Engine (AIH-U-001 to AIH-U-004)
   // --------------------------------------------------------------------------
-  let serverAiQuotas = {
-    'cand-001': { maxQuota: 30, usedQuota: 24, tier: 'Candidate Pro' }
-  };
+  let serverAiQuotas = {};
 
-  let serverAiLogs = [
-    {
-      id: 'log-101',
-      userId: 'usr-cand-verma',
-      candidateName: 'Dr. Ananya Verma',
-      toolType: 'Speech Generator',
-      inputTokens: 420,
-      outputTokens: 780,
-      totalTokens: 1200,
-      costInr: 0.54,
-      model: 'gemini-3.7-flash',
-      timestamp: new Date(Date.now() - 3600000 * 5).toISOString(),
-      status: 'success'
-    },
-    {
-      id: 'log-102',
-      userId: 'usr-cand-verma',
-      candidateName: 'Dr. Ananya Verma',
-      toolType: 'Manifesto Builder',
-      inputTokens: 610,
-      outputTokens: 1150,
-      totalTokens: 1760,
-      costInr: 0.79,
-      model: 'gemini-3.7-flash',
-      timestamp: new Date(Date.now() - 3600000 * 3).toISOString(),
-      status: 'success'
-    },
-    {
-      id: 'log-103',
-      userId: 'usr-cand-verma',
-      candidateName: 'Dr. Ananya Verma',
-      toolType: 'Social Media Generator',
-      inputTokens: 310,
-      outputTokens: 520,
-      totalTokens: 830,
-      costInr: 0.37,
-      model: 'gemini-3.7-flash',
-      timestamp: new Date(Date.now() - 3600000 * 1).toISOString(),
-      status: 'success'
-    }
-  ];
+  let serverAiLogs = [];
 
   // Auxiliary function to record AI Usage Logs in Memory and PostgreSQL Database
-  async function recordAiUsageLog(toolType, candidateName = 'Dr. Ananya Verma', inputEst = 400, outputEst = 800, status = 'success', promptSummary = '') {
+  async function recordAiUsageLog(toolType, candidateName = 'Candidate', inputEst = 400, outputEst = 800, status = 'success', promptSummary = '') {
     const total = inputEst + outputEst;
     const cost = Math.round((total * 0.00045) * 100) / 100;
     const log = {
       id: `log-${Date.now()}`,
-      userId: 'usr-cand-verma',
+      userId: null,
       candidateName,
       toolType,
       inputTokens: inputEst,
@@ -6883,7 +6841,7 @@ The requested language is ${language || 'English'}. Write appropriately in the r
       }
 
       const prompt = `You are a high-level political speechwriter and strategist in India.
-Write a powerful campaign speech for candidate ${candidateName} contesting in ${constituency || 'Varanasi'}.
+Write a powerful campaign speech for candidate ${candidateName} contesting in ${constituency || 'the constituency'}.
 Details:
 - Topic / Key Theme: ${topic || 'Local Development, Youth Employment & Infrastructure'}
 - Target Audience: ${audience || 'Public Rally & Ground Workers'}
@@ -6917,35 +6875,35 @@ Provide a well-structured response in JSON format with fields:
         let fallbackSpeech;
         if (isHindiDevanagari) {
           fallbackSpeech = {
-            title: `${constituency || 'वाराणसी'} के समग्र विकास, स्वाभिमान एवं रोजगार का संकल्प भाषण (${topic || 'क्षेत्रीय विकास'})`,
-            greeting: `मेरे आदरणीय बुजुर्गों, माताओं, बहनों, ऊर्जावान युवा साथियों एवं ${constituency || 'वाराणसी'} की देवतुल्य जनता!`,
+            title: `${constituency || 'निर्वाचन क्षेत्र'} के समग्र विकास, स्वाभिमान एवं रोजगार का संकल्प भाषण (${topic || 'क्षेत्रीय विकास'})`,
+            greeting: `मेरे आदरणीय बुजुर्गों, माताओं, बहनों, ऊर्जावान युवा साथियों एवं ${constituency || 'निर्वाचन क्षेत्र'} की देवतुल्य जनता!`,
             openingHook: `आज हम एक ऐसे ऐतिहासिक मोड़ पर खड़े हैं जहाँ हमारी आने वाली पीढ़ियों की खुशहाली और क्षेत्र का विकास हमारे एक-एक पवित्र वोट पर निर्भर करता है।`,
             keyPoints: [
-              `प्रथम: हमारे बुनकर भाइयों, हस्तशिल्प कारीगरों और छोटे व्यापारियों के कल्याण हेतु हम प्रत्यक्ष निर्यात केंद्र बनाएंगे ताकि बिचौलियों का शोषण समाप्त हो सके।`,
+              `प्रथम: हमारे कारीगरों, किसानों और छोटे व्यापारियों के कल्याण हेतु हम प्रत्यक्ष सहायता केंद्र बनाएंगे ताकि बिचौलियों का शोषण समाप्त हो सके।`,
               `द्वितीय: हमारे युवा साथियों को आधुनिक कौशल प्रशिक्षण, पारदर्शी भर्ती प्रक्रिया एवं हर वार्ड में स्वच्छ पेयजल आपूर्ति का अटूट संकल्प है।`,
               `तृतीय: हम एक ऐसी जवाबदेह और सुलभ सरकार की गारंटी देते हैं जहाँ आपका जन-प्रतिनिधि 24 घंटे आपके सुख-दुख में हर बूथ पर तत्पर रहेगा।`
             ],
             callToAction: `चुनाव के दिन प्रगति, ईमानदारी और विकास के चुनाव चिह्न पर बटन दबाकर प्रचंड बहुमत से विजयी बनाएं!`,
             suggestedSlogans: [
               `विकास हमारा संकल्प, प्रगति ही एकमात्र विकल्प!`,
-              `हर बूथ पर एक ही नारा - विकसित ${constituency || 'वाराणसी'} अधिकार हमारा!`,
+              `हर बूथ पर एक ही नारा - विकसित ${constituency || 'क्षेत्र'} अधिकार हमारा!`,
               `काम किया है, काम करेंगे - जन-जन का सम्मान करेंगे!`
             ]
           };
         } else {
           fallbackSpeech = {
-            title: `Transforming ${constituency || 'Varanasi'}: Growth, Dignity & Jobs for All (${topic || 'Local Development'})`,
-            greeting: `My respected elders, sisters, energetic youth friends, and mothers of ${constituency || 'Varanasi'}!`,
+            title: `Transforming ${constituency || 'Our Constituency'}: Growth, Dignity & Jobs for All (${topic || 'Local Development'})`,
+            greeting: `My respected elders, sisters, energetic youth friends, and families of ${constituency || 'this constituency'}!`,
             openingHook: `Today, we stand at a critical crossroads. The future of our families and the prosperity of our constituency depends on the decision we make at the ballot box.`,
             keyPoints: [
-              `First, look at our weavers, handloom artisans, and local merchants. We will establish a direct export facilitation hub so every family earns fair value without middleman exploitation.`,
+              `First, look at our artisans, farmers, and local merchants. We will establish direct market facilitation so every family earns fair value without middleman exploitation.`,
               `Second, our youth deserve modern skills, fast public transport, and clean municipal water in every single ward and rural booth cluster.`,
               `Third, we guarantee transparent governance where your candidate is accessible 24/7 at booth-level community centers.`
             ],
             callToAction: `On election day, cast your vote for progress, accountability, and empowerment. Press the button for local prosperity!`,
             suggestedSlogans: [
               `Vikas Sabka, Adhikar Humara!`,
-              `Har Booth Par Ek Hi Naara - Vikasit ${constituency || 'Varanasi'} Adhikar Humara!`,
+              `Har Booth Par Ek Hi Naara - Vikasit ${constituency || 'Constituency'} Adhikar Humara!`,
               `Kaam Bolta Hai, Sangathan Jeet-ta Hai!`
             ]
           };
@@ -6966,7 +6924,7 @@ Provide a well-structured response in JSON format with fields:
 
   // 2. AI Manifesto Generator Endpoint
   app.post('/api/ai/manifesto', async (req, res) => {
-    const candidateName = req.body.candidateName || 'Dr. Ananya Verma';
+    const candidateName = req.body.candidateName || 'Candidate';
     recordAiUsageLog('Manifesto Builder', candidateName, 600, 1200, 'success', req.body.constituency || 'Manifesto Creation');
     try {
       const { constituency, party, focusAreas, customIssues, language } = req.body;
@@ -6983,7 +6941,7 @@ Provide a well-structured response in JSON format with fields:
         scriptInstruction = `
 CRITICAL SCRIPT & LANGUAGE REQUIREMENT (AIH-M-001):
 The requested language is Hindi in Devanagari script (देवनागरी लिपि).
-YOU MUST WRITE ALL FIELDS (title, visionStatement, pillars, headline, commitments, guarantees) STRICTLY IN DEVANAGARI SCRIPT (देवनागरी लिपि) e.g. "${constituency || 'वाराणसी'} जन-संकल्प घोषणा पत्र 2026", "बुनकर बंधुओं एवं युवाओं का सर्वांगीण विकास".
+YOU MUST WRITE ALL FIELDS (title, visionStatement, pillars, headline, commitments, guarantees) STRICTLY IN DEVANAGARI SCRIPT (देवनागरी लिपि) e.g. "${constituency || 'निर्वाचन क्षेत्र'} जन-संकल्प घोषणा पत्र 2026", "स्थानीय विकास एवं युवाओं का सर्वांगीण विकास".
 DO NOT write in Roman script or English transliteration. Write pure authentic Devanagari Hindi.`;
       } else if (langLower.includes('hinglish')) {
         scriptInstruction = `
@@ -6995,10 +6953,10 @@ SCRIPT & LANGUAGE REQUIREMENT:
 The requested language is ${language || 'English'}. Write appropriately in the requested language.`;
       }
 
-      const prompt = `Create a comprehensive 7-point political campaign manifesto for an election candidate in ${constituency || 'Varanasi'}.
+      const prompt = `Create a comprehensive 7-point political campaign manifesto for an election candidate in ${constituency || 'the constituency'}.
 Party / Banner: ${party || 'Independent Progressive Front'}
 Focus Areas: ${focusAreas?.join(', ') || 'Youth Jobs, Infrastructure, Women Safety, Healthcare, Agriculture'}
-Custom Local Issues: ${customIssues || 'Water clogging in monsoon, handloom worker insurance'}
+Custom Local Issues: ${customIssues || 'Water clogging in monsoon, local livelihood support'}
 Language Requested: ${language || 'English'}
 
 ${scriptInstruction}
@@ -7027,15 +6985,15 @@ Respond in JSON with schema:
         let fallbackManifesto;
         if (isHindiDevanagari) {
           fallbackManifesto = {
-            title: `${constituency || 'वाराणसी'} जन-घोषणा पत्र एवं प्रगति संकल्प 2026`,
-            visionStatement: `${constituency || 'वाराणसी'} को एक आधुनिक, सुरक्षित और समृद्ध क्षेत्र बनाना जहाँ हमारी प्राचीन विरासत के साथ-साथ युवाओं को विश्वस्तरीय रोजगार एवं उत्तम स्वास्थ्य-शिक्षा प्राप्त हो।`,
+            title: `${constituency || 'निर्वाचन क्षेत्र'} जन-घोषणा पत्र एवं प्रगति संकल्प 2026`,
+            visionStatement: `${constituency || 'निर्वाचन क्षेत्र'} को एक आधुनिक, सुरक्षित और समृद्ध क्षेत्र बनाना जहाँ युवाओं को रोजगार एवं उत्तम स्वास्थ्य-शिक्षा प्राप्त हो।`,
             pillars: [
               {
                 category: 'स्थानीय अर्थव्यवस्था एवं व्यापारी कल्याण',
-                headline: 'बुनकर भाइयों, हस्तशिल्पियों एवं छोटे व्यापारियों का सशक्तिकरण',
+                headline: 'कारीगरों, किसानों एवं छोटे व्यापारियों का सशक्तिकरण',
                 commitments: [
-                  'छोटे व्यापारियों व बुनकरों हेतु शून्य जीएसटी क्रेडिट सुविधा केंद्र।',
-                  '₹50 करोड़ का हस्तशिल्प प्रोत्साहन व प्रत्यक्ष निर्यात ऋण कोष।'
+                  'छोटे व्यापारियों व कारीगरों हेतु शून्य जीएसटी क्रेडिट सुविधा केंद्र।',
+                  'स्थानीय उद्यम प्रोत्साहन व प्रत्यक्ष निर्यात ऋण कोष।'
                 ]
               },
               {
@@ -7043,7 +7001,7 @@ Respond in JSON with schema:
                 headline: 'जलभराव से मुक्ति, 24/7 स्वच्छ पेयजल व पक्की सड़कें',
                 commitments: [
                   'मानसून के दौरान जलभराव समाप्त करने हेतु संपूर्ण भूमिगत नाला तंत्र।',
-                  'हर परिवार को प्रतिदिन 200 लीटर निःशुल्क शुद्ध पेयजल आपूर्ति।'
+                  'हर परिवार को नियमित शुद्ध पेयजल आपूर्ति।'
                 ]
               },
               {
@@ -7051,50 +7009,50 @@ Respond in JSON with schema:
                 headline: 'आईटी स्किल हब एवं पारदर्शी भर्ती मेले',
                 commitments: [
                   'विश्वविद्यालयों के समीप एआई व आईटी स्किल इंक्यूबेशन सेंटर।',
-                  'द्विमासिक रोजगार मेले द्वारा 5,000 युवाओं को अप्रेंटिसशिप गारंटी।'
+                  'द्विमासिक रोजगार मेले द्वारा स्थानीय युवाओं को अप्रेंटिसशिप गारंटी।'
                 ]
               }
             ],
             guarantees: [
               '100% वार्ड कार्यालयों में पारदर्शी कार्यप्रणाली',
               'वरिष्ठ नागरिकों व असंगठित श्रमिकों हेतु रियायती स्वास्थ्य बीमा',
-              '100% मतदान बूथों पर सोलर स्ट्रीट लाइट एवं सुरक्षा कैमरे'
+              'सभी मतदान केंद्रों पर बुनियादी सुविधाएं एवं सुरक्षा'
             ]
           };
         } else {
           fallbackManifesto = {
-            title: `${constituency || 'Varanasi'} People's Charter & Progress Manifesto 2026`,
-            visionStatement: `Building a modern, sustainable, and inclusive ${constituency || 'Varanasi'} where heritage thrives alongside world-class infrastructure and youth opportunities.`,
+            title: `${constituency || 'Constituency'} People's Charter & Progress Manifesto 2026`,
+            visionStatement: `Building a modern, sustainable, and inclusive ${constituency || 'constituency'} with world-class infrastructure and youth opportunities.`,
             pillars: [
               {
                 category: 'Economy & Local Traders',
-                headline: 'Empowering Silk Artisans & Small Businesses',
+                headline: 'Empowering Artisans, Farmers & Small Businesses',
                 commitments: [
-                  'Zero GST credit refund support center for small weavers & shopkeepers.',
-                  '₹50 Crore local innovation & handicraft export credit scheme.'
+                  'Dedicated GST & credit facilitation center for small businesses.',
+                  'Local innovation & livelihood export credit scheme.'
                 ]
               },
               {
-                category: 'Urban Infrastructure',
+                category: 'Urban & Civic Infrastructure',
                 headline: 'Clean Drainage, 24/7 Water & Smooth Mobility',
                 commitments: [
                   'Complete underground storm drainage network to eliminate monsoon waterlogging.',
-                  'Free 200 liters of purified drinking water daily per household.'
+                  'Reliable purified drinking water daily per household.'
                 ]
               },
               {
                 category: 'Youth & Employment',
                 headline: 'Skills Hub & Public Job Fairs',
                 commitments: [
-                  'Establishment of an AI & IT Skill Incubation Center near local universities.',
-                  'Bi-monthly Job Fairs guaranteeing 5,000 local private & government apprenticeships.'
+                  'Establishment of an AI & IT Skill Incubation Center near local institutions.',
+                  'Bi-monthly Job Fairs connecting local graduates with employers.'
                 ]
               }
             ],
             guarantees: [
               '100% Ward Community Office Transparency',
               'Subsidized Health Insurance for Elderly & Unorganized Workers',
-              'Solar Streetlighting across 100% Electoral Booths'
+              'Solar Streetlighting across Electoral Booths'
             ]
           };
         }
@@ -7114,7 +7072,7 @@ Respond in JSON with schema:
 
   // 3. AI Social Post Generator Endpoint
   app.post('/api/ai/social', async (req, res) => {
-    const candidateName = req.body.candidateName || 'Dr. Ananya Verma';
+    const candidateName = req.body.candidateName || 'Candidate';
     recordAiUsageLog('Social Media Generator', candidateName, 350, 650, 'success', req.body.topic || 'Social Media Generation');
     try {
       const { topic, platform, tone, language } = req.body;
@@ -7128,7 +7086,7 @@ Respond in JSON with schema:
 
       const prompt = `Generate 3 high-converting social media posts for an election campaign.
 Platform: ${platform || 'Twitter / X'}
-Topic / Event Announcement: ${topic || 'Youth employment drive & weaver grant announcement'}
+Topic / Event Announcement: ${topic || 'Youth employment drive & local welfare announcement'}
 Tone: ${tone || 'High Energy & Action-Oriented'}
 Language Requested: ${language || 'Hinglish'}
 
@@ -7162,45 +7120,45 @@ Return JSON format:
           posts = [
             {
               variantName: 'विकल्प A - उच्च ऊर्जा एवं आह्वान (Hindi Devanagari)',
-              content: `🚩 साथियों, बदलाव की शुरुआत हमारे स्थानीय बूथ से होती है! 🚩\n\nयुवा रोज़गार, बुनकर कल्याण और स्वच्छ पेयजल केवल वादे नहीं — यह हमारा अधिकार है! आज ही ${candidateName} से गोदौलिया चौक पर जुड़ें। एक साथ मिलकर इतिहास रचें! ✌️\n\nस्थान: गोदौलिया चौक | समय: शाम 5:00 बजे`,
+              content: `🚩 साथियों, बदलाव की शुरुआत हमारे स्थानीय बूथ से होती है! 🚩\n\nयुवा रोज़गार, किसान कल्याण और स्वच्छ पेयजल केवल वादे नहीं — यह हमारा अधिकार है! आज ही ${candidateName} के जनसंपर्क अभियान से जुड़ें। एक साथ मिलकर इतिहास रचें! ✌️`,
               hashtags: ['#विकास_की_ओर', '#युवा_शक्ति', '#बूथ_सुपरपावर', `#${candidateName.replace(/\s+/g, '')}`],
-              imagePrompt: 'High resolution photo of energetic young voters gathered with candidate holding tricolor banners at a historic Indian plaza.'
+              imagePrompt: 'High resolution photo of energetic young voters gathered with candidate holding banners at a community plaza.'
             },
             {
               variantName: 'विकल्प B - तथ्य एवं नीति केंद्रित (Hindi Devanagari)',
-              content: `क्या आप जानते हैं? 40% से अधिक हथकरघा कारीगर प्रत्यक्ष डिजिटल बाज़ार के बिना संघर्ष कर रहे हैं।\n\nहमारा 7-सूत्रीय संकल्प पत्र ₹50 करोड़ के निर्यात सहायता क्रेडिट फंड की गारंटी देता है। आज ही पूरा घोषणापत्र पढ़ें! 📑`,
-              hashtags: ['#बुनकर_कल्याण', '#स्थानीय_अर्थव्यवस्था', '#संकल्प_पत्र_2026'],
-              imagePrompt: 'Professional graphic flyer depicting handloom weavers with growth stats and candidate logo.'
+              content: `स्थानीय कारीगर व व्यापारी बेहतर बाजार पहुंच और आसान ऋण के हकदार हैं।\n\nहमारा संकल्प पत्र स्थानीय अर्थव्यवस्था को मजबूत करने की ठोस योजना प्रस्तुत करता है। आज ही पूरा घोषणापत्र पढ़ें! 📑`,
+              hashtags: ['#स्थानीय_अर्थव्यवस्था', '#संकल्प_पत्र_2026'],
+              imagePrompt: 'Professional graphic flyer depicting local economy growth stats and campaign branding.'
             }
           ];
         } else if (language && language.includes('English') && !language.includes('Hindi')) {
           posts = [
             {
               variantName: 'Variant A - High Energy Call to Action (English)',
-              content: `🚩 Friends, real change starts at our local booth! 🚩\n\nYouth employment, weaver welfare, and clean water are NOT mere promises—they are OUR RIGHT! Join ${candidateName} today at Godowlia Chowk. Together, we make history! ✌️\n\nVenue: Godowlia Chowk | Time: 5:00 PM`,
-              hashtags: ['#VaranasiDevelopment', '#YouthForChange', '#BoothSuperpower', `#${candidateName.replace(/\s+/g, '')}`],
-              imagePrompt: 'High resolution photo of energetic young voters gathered with candidate holding tricolor banners at a historic Indian plaza.'
+              content: `🚩 Friends, real change starts at our local booth! 🚩\n\nYouth employment, public services, and clean water are NOT mere promises—they are OUR RIGHT! Join ${candidateName} today in our local outreach drive. Together, we make history! ✌️`,
+              hashtags: ['#LocalDevelopment', '#YouthForChange', '#BoothSuperpower', `#${candidateName.replace(/\s+/g, '')}`],
+              imagePrompt: 'High resolution photo of energetic young voters gathered with candidate at a community square.'
             },
             {
               variantName: 'Variant B - Factual & Policy Focus (English)',
-              content: `Did you know? Over 40% of handloom artisans struggle without direct digital market access.\n\nOur 7-point Manifesto guarantees a ₹50Cr Export Support Credit Fund. Read the full charter now! 📑`,
-              hashtags: ['#ArtisanWelfare', '#LocalEconomy', '#Manifesto2026'],
-              imagePrompt: 'Professional graphic flyer depicting handloom weavers with growth stats and candidate logo.'
+              content: `Small businesses and artisans deserve direct digital market access and transparent credit.\n\nOur Manifesto commits concrete policy milestones for local growth. Read the full charter now! 📑`,
+              hashtags: ['#LocalEconomy', '#Manifesto2026'],
+              imagePrompt: 'Professional graphic flyer depicting local growth stats and campaign logo.'
             }
           ];
         } else {
           posts = [
             {
               variantName: 'Variant A - High Energy Call to Action (Hinglish)',
-              content: `🚩 Sathiyo, badlaav ki shuruat hamare local booth se hoti hai! 🚩\n\nYouth employment, weaver welfare aur clean water waade nahi—yeh HAMAARA HAK HAI! Aaj hi ${candidateName} se Godowlia Chowk par judein. Together, we make history! ✌️\n\nVenue: Godowlia Chowk | Time: 5:00 PM`,
-              hashtags: ['#VaranasiDevelopment', '#YouthForChange', '#BoothSuperpower', `#${candidateName.replace(/\s+/g, '')}`],
-              imagePrompt: 'High resolution photo of energetic young voters gathered with candidate holding tricolor banners at a historic Indian plaza.'
+              content: `🚩 Sathiyo, badlaav ki shuruat hamare local booth se hoti hai! 🚩\n\nYouth employment, artisan welfare aur clean water waade nahi—yeh HAMAARA HAK HAI! Aaj hi ${candidateName} ki booth yatra se judein. Together, we make history! ✌️`,
+              hashtags: ['#LocalDevelopment', '#YouthForChange', '#BoothSuperpower', `#${candidateName.replace(/\s+/g, '')}`],
+              imagePrompt: 'High resolution photo of energetic young voters gathered with candidate at a community plaza.'
             },
             {
               variantName: 'Variant B - Factual & Policy Focus (Hinglish)',
-              content: `Did you know? 40% se zyada handloom artisans direct digital market ke bina struggle kar rahe hain.\n\nHamara 7-point Manifesto ₹50Cr Export Support Credit Fund ki guarantee deta hai. Read full charter now! 📑`,
-              hashtags: ['#ArtisanWelfare', '#LocalEconomy', '#Manifesto2026'],
-              imagePrompt: 'Professional graphic flyer depicting handloom weavers with growth stats and candidate logo.'
+              content: `Hamara Manifesto local artisans, farmers aur youth employment ke liye concrete commitments lekar aaya hai. Read full charter now! 📑`,
+              hashtags: ['#LocalEconomy', '#Manifesto2026'],
+              imagePrompt: 'Professional graphic flyer depicting local growth stats and campaign logo.'
             }
           ];
         }
@@ -7221,7 +7179,7 @@ Return JSON format:
 
   // 4. AI Campaign Plan Generator Endpoint
   app.post('/api/ai/campaign-plan', async (req, res) => {
-    recordAiUsageLog('Campaign Planner', req.body.candidateName, 500, 1000);
+    recordAiUsageLog('Campaign Planner', req.body.candidateName || 'Candidate', 500, 1000);
     try {
       const { budget, electionType, state, constituency, daysUntilElection } = req.body;
       const prompt = `Generate a 4-week tactical election campaign plan for a candidate in ${constituency}, ${state}.
@@ -7261,7 +7219,7 @@ Return JSON format:
         res.json({
           success: true,
           plan: {
-            title: `4-Week Victory Blueprint for ${constituency || 'Varanasi'}`,
+            title: `4-Week Victory Blueprint for ${constituency || 'Constituency'}`,
             allocatedBudgetCategories: {
               ground: (budget || 1500000) * 0.4,
               digital: (budget || 1500000) * 0.3,
@@ -7273,29 +7231,29 @@ Return JSON format:
                 weekNumber: 1,
                 theme: 'Booth Activation & Data Mobilization',
                 digitalActions: ['Launch official WhatsApp candidate line', 'Targeted Instagram video ads on youth employment'],
-                groundActions: ['Deploy 200 volunteers across 100 core booths', 'Complete door-to-door pamphlet drop in Wards 1 to 15'],
-                milestones: ['100% Booth Captain Appointment', '5,000 Voter Contacts Logged']
+                groundActions: ['Deploy volunteers across core booths', 'Complete door-to-door pamphlet drop across wards'],
+                milestones: ['Booth Pramukh Appointment', 'Voter Contacts Logged']
               },
               {
                 weekNumber: 2,
                 theme: 'Manifesto Launch & Corner Meetings',
-                digitalActions: ['Release interactive digital manifesto', 'Live Q&A on Facebook with local trade leaders'],
-                groundActions: ['Conduct 15 ward-level nukkad sabhas (corner meetings)', 'Distribute local weaver welfare promise cards'],
-                milestones: ['Manifesto reached 50,000 voters', '15 Ward meetings completed']
+                digitalActions: ['Release interactive digital manifesto', 'Live Q&A on social media with local leaders'],
+                groundActions: ['Conduct ward-level nukkad sabhas (corner meetings)', 'Distribute local manifesto guarantee cards'],
+                milestones: ['Manifesto outreach milestone', 'Ward meetings completed']
               },
               {
                 weekNumber: 3,
                 theme: 'Mass Rally & Opposition Rebuttal Blitz',
-                digitalActions: ['Run daily video shorts tackling opponent claims', 'WhatsApp broadcast to 25,000 opted-in voters'],
-                groundActions: ['Organize Central Bike Rally with 500+ supporters', 'Deploy mobile audio vans in rural outskirts'],
-                milestones: ['Central Rally covered 25km route', 'Opposition smear campaign neutralized']
+                digitalActions: ['Run daily video shorts tackling opponent claims', 'WhatsApp broadcast to opted-in voters'],
+                groundActions: ['Organize constituency rally', 'Deploy mobile outreach vans across segments'],
+                milestones: ['Central Rally route covered', 'Campaign messaging synchronized']
               },
               {
                 weekNumber: 4,
                 theme: 'GOTV (Get Out The Vote) & Booth Day Blitz',
                 digitalActions: ['Send personalized "Vote Today" reminder SMS/WhatsApp', 'Live status updates from booth captains'],
-                groundActions: ['Booth slip distribution at voter doorsteps', 'Assign 2 dedicated agents per polling booth'],
-                milestones: ['100% Booth slip delivery', 'Achieve target 75%+ voter turnout in favorable booths']
+                groundActions: ['Booth slip distribution at voter doorsteps', 'Confirm dedicated agents per polling booth'],
+                milestones: ['Booth slip delivery', 'GOTV voter mobilization drive']
               }
             ]
           }
@@ -7308,7 +7266,7 @@ Return JSON format:
 
   // 5. AI Opposition Tracker Endpoint
   app.post('/api/ai/opposition', async (req, res) => {
-    const candidateName = req.body.candidateName || 'Dr. Ananya Verma';
+    const candidateName = req.body.candidateName || 'Candidate';
     recordAiUsageLog('Opposition Tracker', candidateName, 450, 850, 'success', req.body.opponentName || 'Opposition Analysis');
     try {
       const { opponentName, party, constituency, recentClaims, language = 'Hindi (Pure Devanagari Script)' } = req.body;
@@ -7320,7 +7278,7 @@ Return JSON format:
         langInstruction = 'Write all generated content in clean professional English.';
       }
 
-      const prompt = `Analyze political opposition candidate ${opponentName || 'Opponent Leader'} from ${party || 'Opposing Party'} contesting in ${constituency || 'Varanasi'}.
+      const prompt = `Analyze political opposition candidate ${opponentName || 'Opponent Leader'} from ${party || 'Opposing Party'} contesting in ${constituency || 'the constituency'}.
 Recent Claims / Speeches: ${recentClaims || 'Promising unfeasible tax cuts and attacking infrastructure progress.'}
 Requested Language / Script: ${language}
 
@@ -7354,56 +7312,56 @@ Provide a structured AI opposition intelligence analysis in JSON format matching
         let keyWeaknesses = [
           'पिछले 3 वर्षों में नगर बैठकों में अत्यंत कम उपस्थिति।',
           'बिना कर राजस्व योजना के अवास्तविक बजट दावे।',
-          '2025 में क्षेत्र में आई बाढ़ राहत कार्यों से अनुपस्थिति।'
+          'स्थानीय बाढ़ व संकट राहत कार्यों से अनुपस्थिति।'
         ];
         let recentControversies = [
-          'बुनकर सब्सिडी पर बार-बार बदलते बयान।',
-          'नगरपालिका चुनाव में स्मार्ट रोड परियोजना का विरोध।'
+          'स्थानीय सब्सिडी पर बार-बार बदलते बयान।',
+          'बुनियादी सड़क परियोजना का विरोध।'
         ];
         let counterNarratives = [
-          `डॉ. अनन्या वर्मा की 100% बूथ उपस्थिति और विकास कार्यों को उजागर करें।`,
-          'खाली दावों और हमारे 7-सूत्रीय गारंटी पत्र का अंतर जनता को दिखाएं।'
+          `${candidateName} की बूथ उपस्थिति और विकास कार्यों को उजागर करें।`,
+          'खाली दावों और हमारे संकल्प पत्र का अंतर जनता को दिखाएं।'
         ];
         let rallyRebuttals = [
-          'जब विपक्षी कहें कुछ नहीं हुआ: हमारे द्वारा बनाई गई 45 किमी पक्की सड़कों का उल्लेख करें।',
-          'जब विपक्षी मुफ्त बिजली का वादा करें: पूछें कि पिछले साल सोलर सब्सिडी का विरोध क्यों किया था?'
+          'जब विपक्षी कहें कुछ नहीं हुआ: हमारे द्वारा किए गए सड़क व पेयजल कार्यों का उल्लेख करें।',
+          'जब विपक्षी अवास्तविक वादे करें: उनके पिछले कार्यकाल का विवरण सामने रखें।'
         ];
 
         if (language.includes('Hinglish') || language.includes('Roman')) {
           keyWeaknesses = [
             'Past 3 years me civic meetings me low attendance record.',
             'Tax revenue plan ke bina unrealistic budget claims.',
-            '2025 flood relief activities me ground absence.'
+            'Local relief activities me ground absence.'
           ];
           recentControversies = [
-            'Handloom worker subsidies par inconsistent statements.',
-            'Municipal voting me local smart road project oppose kiya.'
+            'Local worker subsidies par inconsistent statements.',
+            'Municipal voting me local road project oppose kiya.'
           ];
           counterNarratives = [
             `Candidate ki 100% booth attendance aur verifiable work record highlight karein.`,
-            'Empty promises vs hamare 7-point signed guarantee charter ka contrast batayein.'
+            'Empty promises vs hamare signed guarantee charter ka contrast batayein.'
           ];
           rallyRebuttals = [
-            'Jab opponent kahe kuch nahi hua: 45km new paved roads dikhayein.',
-            'Jab opponent free electricity promise kare: Pucho pichle saal solar subsidy ko reject kyu kiya tha?'
+            'Jab opponent kahe kuch nahi hua: local road aur civic works dikhayein.',
+            'Jab opponent freebies promise kare: Pucho pichle saal development proposals ko reject kyu kiya tha?'
           ];
         } else if (language.includes('English') && !language.includes('Hindi')) {
           keyWeaknesses = [
             'Poor attendance record in civic meetings over last 3 years.',
             'Unrealistic budget claims without clear tax revenue plans.',
-            'Absence from ground flood relief activities in 2025.'
+            'Absence from ground relief activities.'
           ];
           recentControversies = [
-            'Inconsistent statements on handloom worker subsidies.',
-            'Opposed local smart road project during municipal voting.'
+            'Inconsistent statements on local worker subsidies.',
+            'Opposed local civic project during municipal voting.'
           ];
           counterNarratives = [
-            `Highlight candidate's 100% booth attendance & verifiable ground delivery record.`,
-            'Expose contrast between empty rally promises vs our 7-point signed guarantee charter.'
+            `Highlight candidate's booth attendance & verifiable ground delivery record.`,
+            'Expose contrast between empty rally promises vs our signed guarantee charter.'
           ];
           rallyRebuttals = [
-            'When opponent claims nothing changed: Point to 45km new paved ward roads completed under our tenure.',
-            'When opponent promises free electricity: Ask why their party voted against local solar subsidies last year.'
+            'When opponent claims nothing changed: Point to completed ward works under our tenure.',
+            'When opponent promises unrealistic subsidies: Ask why they opposed previous local budgets.'
           ];
         }
 
@@ -7454,7 +7412,7 @@ Provide a structured AI opposition intelligence analysis in JSON format matching
 
       const prompt = `You are a high-precision Political Campaign Sentiment & Voter Intent Analyst.
 Analyze the following public social media comment, telephone canvassing call transcript, or doorstep voter interaction text.
-Determine the constituent's political sentiment towards candidate "${candidateName || 'Rajesh Kumar Sharma'}" contesting in "${constituency || 'Varanasi'}".
+Determine the constituent's political sentiment towards candidate "${candidateName || 'Candidate'}" contesting in "${constituency || 'Constituency'}".
 
 INTERACTION CONTEXT:
 - Channel / Source: ${channel || 'Public Social Media / Call Transcript'}
@@ -7707,8 +7665,8 @@ Respond ONLY with valid JSON matching this schema:
         keyLocalIssues
       } = req.body;
 
-      const cName = candidateName || 'Rajesh Kumar Sharma';
-      const constName = constituency || 'Varanasi';
+      const cName = candidateName || 'Candidate';
+      const constName = constituency || 'Constituency';
 
       const prompt = `You are the Field Operations Campaign Director for political candidate "${cName}" contesting in "${constName}".
 Generate an action-ready, field-tested briefing and script for ground volunteers assigned to:
@@ -7808,23 +7766,42 @@ Respond strictly in JSON matching:
   let serverBoothReports = [];
   let serverSurveys = [];
 
-  app.get('/api/campaign/metrics', (req, res) => {
+  app.get('/api/campaign/metrics', async (req, res) => {
     const { from, to } = req.query;
+    const pool = getDbPool();
+    let totalVolunteers = 0;
+    let totalBooths = 0;
+    let checkedInBooths = 0;
+    let surveyResponsesCount = serverSurveys.length;
+    if (pool) {
+      try {
+        const [vRes, bRes, rRes, sRes] = await Promise.all([
+          pool.query('SELECT COUNT(*)::int AS cnt FROM volunteers WHERE (is_deleted IS NULL OR is_deleted = false);').catch(() => ({ rows: [{ cnt: 0 }] })),
+          pool.query('SELECT COUNT(*)::int AS cnt FROM electoral_booths;').catch(() => ({ rows: [{ cnt: 0 }] })),
+          pool.query('SELECT COUNT(DISTINCT booth_id)::int AS cnt FROM field_booth_reports;').catch(() => ({ rows: [{ cnt: 0 }] })),
+          pool.query('SELECT COUNT(*)::int AS cnt FROM survey_responses;').catch(() => ({ rows: [{ cnt: 0 }] }))
+        ]);
+        totalVolunteers = vRes.rows[0]?.cnt || 0;
+        totalBooths = bRes.rows[0]?.cnt || 0;
+        checkedInBooths = rRes.rows[0]?.cnt || 0;
+        surveyResponsesCount = (sRes.rows[0]?.cnt || 0) + serverSurveys.length;
+      } catch (_) {}
+    }
     res.json({
       success: true,
       timestamp: new Date().toISOString(),
-      dateRange: { from: from || '2026-08-01', to: to || '2026-08-07' },
+      dateRange: { from: from || null, to: to || null },
       metrics: {
-        totalVolunteers: 342,
-        activeVolunteers24h: 186,
-        totalBooths: 342,
-        checkedInBooths: 289,
-        boothCoveragePct: Math.round((289 / 342) * 1000) / 10,
-        sentimentScore: 42,
-        sentimentBreakdown: { positivePct: 74, neutralPct: 17, negativePct: 9 },
-        surveyResponsesCount: 4280 + serverSurveys.length,
-        socialMediaReach: 185000,
-        fundsUtilizedPct: 64.2
+        totalVolunteers,
+        activeVolunteers24h: 0,
+        totalBooths,
+        checkedInBooths,
+        boothCoveragePct: totalBooths > 0 ? Math.round((checkedInBooths / totalBooths) * 1000) / 10 : 0,
+        sentimentScore: 0,
+        sentimentBreakdown: { positivePct: 0, neutralPct: 0, negativePct: 0 },
+        surveyResponsesCount,
+        socialMediaReach: 0,
+        fundsUtilizedPct: 0
       }
     });
   });
@@ -8154,7 +8131,14 @@ Respond strictly in JSON matching:
 
       const page = Math.max(1, parseInt(req.query.page, 10) || 1);
       const isExportAll = req.query.all === 'true' || req.query.export === 'true' || parseInt(req.query.limit, 10) >= 1000;
-      const limit = isExportAll ? 10000 : Math.max(1, Math.min(500, parseInt(req.query.limit, 10) || 10));
+      if (isExportAll && !canUserExport(user)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Bulk voter export is restricted to authorized administrative principals.',
+          code: 'FORBIDDEN_EXPORT_ACCESS'
+        });
+      }
+      const limit = isExportAll ? 10000 : Math.max(1, Math.min(200, parseInt(req.query.limit, 10) || 10));
 
       const search = (req.query.search || '').trim().toLowerCase();
       const epicNo = (req.query.epicNo || req.query.epic_no || '').trim().toLowerCase();
@@ -8165,25 +8149,192 @@ Respond strictly in JSON matching:
       const constituency = (req.query.constituency || req.query.constituency_name || req.query.constituencyId || '').trim();
       const district = (req.query.district || req.query.district_name || req.query.districtId || '').trim();
       const pc = (req.query.pc || req.query.parliamentary_constituency || '').trim();
+      const pcIdParam = (req.query.pcId || req.query.pc_id || '').trim();
       const ac = (req.query.ac || req.query.assembly || req.query.assembly_name || '').trim();
+      const acIdParam = (req.query.acId || req.query.ac_id || '').trim();
+      const wardIdParam = (req.query.wardId || req.query.ward_id || '').trim();
       const ward = (req.query.ward || '').trim();
-      const booth = (req.query.booth || req.query.booth_id || '').trim();
+      const booth = (req.query.booth || req.query.booth_id || req.query.boothId || '').trim();
+      const candidateIdParam = (req.query.candidateId || req.query.candidate_id || '').trim();
+      const campaignIdParam = (req.query.campaignId || req.query.campaign_id || '').trim();
       const statusTag = (req.query.statusTag || req.query.status_tag || '').trim();
       const gender = (req.query.gender || '').trim();
       const casteCommunity = (req.query.casteCommunity || req.query.caste_community_tag || '').trim();
       const interest = (req.query.interest || req.query.key_interest || '').trim();
       const state = (req.query.state || '').trim();
 
-      // Multi-tenant check: Candidate attempting to access other constituency voter roll -> 403 Forbidden
-      if (!isSuper && user.role === 'candidate') {
-        const targetConstituency = constituency || pc || ac;
-        if (targetConstituency && targetConstituency !== 'All') {
-          if (!isOwnConstituency(user, targetConstituency)) {
+      // Multi-tenant check: enforce 403 on cross-tenant query spoofing for all non-SuperAdmin roles
+      const roleLower = String(user?.role || '').toLowerCase().trim();
+      let resolvedAuthScope = null;
+      let ownPramukhVoterBoothRef = null;
+      let ownPramukhAcId = null;
+
+      if (!isSuper) {
+        if (['candidate', 'campaign_manager', 'admin', 'party_admin'].includes(roleLower)) {
+          resolvedAuthScope = await electoralAnalyticsService.resolveAuthorizedDistrictsForUser(pool, user);
+
+          if (candidateIdParam) {
+            const allowedCands = new Set((resolvedAuthScope?.canonicalCandidateIds || []).map(String));
+            if (resolvedAuthScope?.candidateRow?.id) allowedCands.add(String(resolvedAuthScope.candidateRow.id));
+            if (!allowedCands.has(candidateIdParam) && !isOwnCandidate(user, candidateIdParam)) {
+              return res.status(403).json({
+                success: false,
+                error: 'Forbidden: Requested candidate voter roll is outside your authorized tenant scope.',
+                code: 'FORBIDDEN_CANDIDATE_ACCESS'
+              });
+            }
+          }
+          if (acIdParam && acIdParam !== 'All' && /^\d+$/.test(acIdParam)) {
+            if (!resolvedAuthScope?.acIds?.includes(parseInt(acIdParam, 10))) {
+              return res.status(403).json({
+                success: false,
+                error: 'Forbidden: Requested Assembly Constituency voter roll is outside your authorized scope.',
+                code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+              });
+            }
+          }
+          if (pcIdParam && pcIdParam !== 'All' && /^\d+$/.test(pcIdParam)) {
+            if (!resolvedAuthScope?.pcIds?.includes(parseInt(pcIdParam, 10))) {
+              return res.status(403).json({
+                success: false,
+                error: 'Forbidden: Requested Parliamentary Constituency voter roll is outside your authorized scope.',
+                code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+              });
+            }
+          }
+          if (wardIdParam && wardIdParam !== 'All' && /^\d+$/.test(wardIdParam)) {
+            const reqWard = parseInt(wardIdParam, 10);
+            if (resolvedAuthScope?.requiresVerification || (resolvedAuthScope?.wardIds?.length > 0 && !resolvedAuthScope.wardIds.includes(reqWard))) {
+              return res.status(403).json({
+                success: false,
+                error: 'Forbidden: Requested Ward voter roll is outside your authorized scope.',
+                code: 'FORBIDDEN_WARD_ACCESS'
+              });
+            }
+          }
+          if (campaignIdParam && campaignIdParam !== 'All') {
+            const campRes = await pool.query(
+              `SELECT id, candidate_id FROM campaigns WHERE CAST(id AS TEXT) = $1 OR LOWER(COALESCE(campaign_code, '')) = LOWER($1) LIMIT 1;`,
+              [campaignIdParam]
+            ).catch(() => ({ rows: [] }));
+            const campCand = campRes.rows[0]?.candidate_id ? String(campRes.rows[0].candidate_id) : null;
+            const allowedCands = new Set((resolvedAuthScope?.canonicalCandidateIds || []).map(String));
+            const campAllowed = campCand ? (allowedCands.has(campCand) || isOwnCandidate(user, campCand)) : isOwnCampaign(user, campaignIdParam);
+            if (!campAllowed) {
+              return res.status(403).json({
+                success: false,
+                error: 'Forbidden: Requested campaign voter roll is outside your authorized scope.',
+                code: 'FORBIDDEN_CAMPAIGN_ACCESS'
+              });
+            }
+          }
+          if (booth && booth !== 'All') {
+            const bNumId = /^\d+$/.test(booth) ? parseInt(booth, 10) : -1;
+            const bCheck = await pool.query(
+              `SELECT b.id, b.ac_id, b.ward_id, COALESCE(b.district_id, a.district_id) AS district_id
+               FROM electoral_booths b LEFT JOIN electoral_acs a ON b.ac_id = a.id
+               WHERE b.id = $1 OR LOWER(COALESCE(b.booth_code, '')) = LOWER($2) LIMIT 1;`,
+              [bNumId, booth]
+            ).catch(() => ({ rows: [] }));
+            if (bCheck.rows.length > 0) {
+              const bRow = bCheck.rows[0];
+              const inAc = bRow.ac_id && resolvedAuthScope?.acIds?.includes(Number(bRow.ac_id));
+              const inWard = bRow.ward_id && resolvedAuthScope?.wardIds?.includes(Number(bRow.ward_id));
+              const inDist = bRow.district_id && resolvedAuthScope?.authorizedDistrictIds?.includes(Number(bRow.district_id));
+              if (resolvedAuthScope?.requiresVerification || (!inAc && !inWard && !inDist)) {
+                return res.status(403).json({
+                  success: false,
+                  error: 'Forbidden: Requested polling booth voter roll is outside your authorized scope.',
+                  code: 'FORBIDDEN_BOOTH_ACCESS'
+                });
+              }
+            }
+          }
+
+          if (roleLower === 'candidate') {
+            if (resolvedAuthScope.requiresVerification || resolvedAuthScope.hasScopeConflict) {
+              return res.status(403).json({
+                success: false,
+                error: 'Forbidden: Authoritative candidate electoral scope verification required.',
+                code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+              });
+            }
+            const targetConstituency = constituency || pc || ac;
+            if (targetConstituency && targetConstituency !== 'All' && !isOwnConstituency(user, targetConstituency)) {
+              return res.status(403).json({
+                success: false,
+                error: `Forbidden: Access denied to other constituency voter rolls (${targetConstituency}). Multi-tenant isolation enforced.`,
+                code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+              });
+            }
+          } else if (roleLower === 'campaign_manager') {
+            const targetConstituency = constituency || pc || ac;
+            if (targetConstituency && targetConstituency !== 'All') {
+              const normTarget = targetConstituency.toLowerCase();
+              const acMatch = (resolvedAuthScope?.acNames || []).some(n => normTarget.includes(n.toLowerCase()) || n.toLowerCase().includes(normTarget));
+              const pcMatch = (resolvedAuthScope?.pcNames || []).some(n => normTarget.includes(n.toLowerCase()) || n.toLowerCase().includes(normTarget));
+              const scopeNameMatch = resolvedAuthScope?.scopeName && (normTarget.includes(resolvedAuthScope.scopeName.toLowerCase()) || resolvedAuthScope.scopeName.toLowerCase().includes(normTarget));
+              if (!acMatch && !pcMatch && !scopeNameMatch && !isOwnConstituency(user, targetConstituency)) {
+                return res.status(403).json({
+                  success: false,
+                  error: `Forbidden: Access denied to other constituency voter rolls (${targetConstituency}).`,
+                  code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+                });
+              }
+            }
+          }
+        } else {
+          // Verify actual Booth Pramukh designation from DB before allowing scoped booth voter reads
+          const bpRes = await pool.query(
+            `SELECT id, user_id, candidate_id, assigned_booth_id, assigned_booth, constituency_id
+             FROM volunteers
+             WHERE is_deleted IS NOT TRUE
+               AND (LOWER(COALESCE(role, '')) = 'booth_incharge' OR designation ILIKE '%Booth Pramukh%' OR designation ILIKE '%Booth Captain%' OR designation ILIKE '%Booth Incharge%')
+               AND (
+                 ($1 <> '' AND (id = $1 OR user_id = $1))
+                 OR ($2 <> '' AND (id = $2 OR user_id = $2))
+                 OR ($3 <> '' AND LOWER(email) = $3)
+               )
+             ORDER BY is_verified DESC, updated_at DESC LIMIT 1;`,
+            [String(user?.userId || user?.id || ''), String(user?.userCode || ''), String(user?.email || '').toLowerCase()]
+          ).catch(() => ({ rows: [] }));
+          const bp = bpRes.rows[0] || null;
+          if (!bp) {
             return res.status(403).json({
               success: false,
-              error: `Forbidden: Access denied to other constituency voter rolls (${targetConstituency}). Multi-tenant isolation enforced.`,
-              code: 'FORBIDDEN_CONSTITUENCY_ACCESS'
+              error: 'Forbidden: Verified electoral leadership or Booth Pramukh designation required to query voter rolls.',
+              code: 'FORBIDDEN_VOTER_ACCESS'
             });
+          }
+          ownPramukhVoterBoothRef = bp.assigned_booth_id || bp.assigned_booth || '';
+          ownPramukhAcId = bp.constituency_id && /^\d+$/.test(String(bp.constituency_id)) ? parseInt(String(bp.constituency_id), 10) : null;
+          if (candidateIdParam && bp.candidate_id && String(bp.candidate_id) !== candidateIdParam) {
+            const cCheck = await pool.query(`SELECT id, user_id, candidate_code FROM candidates WHERE id = $1 OR user_id = $1 OR candidate_code = $1 LIMIT 1;`, [String(bp.candidate_id)]).catch(() => ({ rows: [] }));
+            const cr = cCheck.rows[0];
+            if (!cr || ![cr.id, cr.user_id, cr.candidate_code].filter(Boolean).map(String).includes(candidateIdParam)) {
+              return res.status(403).json({ success: false, error: 'Forbidden: Candidate outside Booth Pramukh scope.' });
+            }
+          }
+          if (acIdParam && acIdParam !== 'All' && /^\d+$/.test(acIdParam)) {
+            const bAcRes = await pool.query(
+              `SELECT ac_id FROM electoral_booths WHERE booth_code = $1 OR CAST(id AS TEXT) = $1 LIMIT 1;`,
+              [ownPramukhVoterBoothRef]
+            ).catch(() => ({ rows: [] }));
+            const actualAc = bAcRes.rows[0]?.ac_id || ownPramukhAcId;
+            if (!actualAc || Number(actualAc) !== parseInt(acIdParam, 10)) {
+              return res.status(403).json({ success: false, error: 'Forbidden: Assembly Constituency outside Booth Pramukh scope.' });
+            }
+          }
+          if (booth && booth !== 'All' && ownPramukhVoterBoothRef) {
+            const bReqRes = await pool.query(
+              `SELECT id, booth_code FROM electoral_booths WHERE CAST(id AS TEXT) = $1 OR LOWER(COALESCE(booth_code, '')) = LOWER($1) LIMIT 1;`,
+              [booth]
+            ).catch(() => ({ rows: [] }));
+            const targetCode = bReqRes.rows[0]?.booth_code || '';
+            const targetId = bReqRes.rows[0]?.id ? String(bReqRes.rows[0].id) : '';
+            if (booth.toLowerCase() !== ownPramukhVoterBoothRef.toLowerCase() && targetCode.toLowerCase() !== ownPramukhVoterBoothRef.toLowerCase() && targetId !== ownPramukhVoterBoothRef) {
+              return res.status(403).json({ success: false, error: 'Forbidden: Target booth is outside your assigned Booth Pramukh scope.' });
+            }
           }
         }
       }
@@ -8192,17 +8343,54 @@ Respond strictly in JSON matching:
       const whereConditions = [];
       const queryParams = [];
 
-      // If Candidate and no specific constituency param was given, scope to Candidate's own constituency
-      if (!isSuper && user.role === 'candidate' && (!constituency || constituency === 'All') && (!pc || pc === 'All') && (!ac || ac === 'All')) {
-        const candidateConst = user.constituencyName || 'Okhla';
-        const cleanConst = candidateConst.replace(/\s*\(PC[-\s]*\d+\)/gi, '').replace(/\s*assembly/gi, '').trim();
-        queryParams.push(`%${cleanConst.toLowerCase()}%`);
-        const cIdx = queryParams.length;
-        whereConditions.push(`(
-          LOWER(v.constituency_name) LIKE $${cIdx} OR 
-          LOWER(COALESCE(c.name, '')) LIKE $${cIdx} OR
-          LOWER(v.parliamentary_constituency) LIKE $${cIdx}
-        )`);
+      // If non-SuperAdmin, bind authoritative tenant scope
+      if (!isSuper && ownPramukhVoterBoothRef !== null) {
+        if (!ownPramukhVoterBoothRef) {
+          whereConditions.push('1 = 0');
+        } else {
+          queryParams.push(ownPramukhVoterBoothRef);
+          const bRefIdx = queryParams.length;
+          if (ownPramukhAcId) {
+            queryParams.push(ownPramukhAcId);
+            const bAcIdx = queryParams.length;
+            whereConditions.push(`(
+              v.booth_id = $${bRefIdx} OR
+              (v.booth_number::text = REGEXP_REPLACE($${bRefIdx}, '\\D', '', 'g') AND v.constituency_id = $${bAcIdx})
+            )`);
+          } else {
+            whereConditions.push(`(v.booth_id = $${bRefIdx} OR UPPER(TRIM(COALESCE(v.booth_id, ''))) = UPPER(TRIM($${bRefIdx})))`);
+          }
+        }
+      } else if (!isSuper && resolvedAuthScope) {
+        if (resolvedAuthScope.role === 'candidate' || resolvedAuthScope.role === 'campaign_manager' || ['admin', 'party_admin'].includes(resolvedAuthScope.role)) {
+          if (resolvedAuthScope.requiresVerification || resolvedAuthScope.hasScopeConflict || resolvedAuthScope.scopeLevel === 'UNMAPPED') {
+            whereConditions.push('1 = 0');
+          } else if (resolvedAuthScope.acIds && resolvedAuthScope.acIds.length > 0) {
+            queryParams.push(resolvedAuthScope.acIds);
+            const acIdsIdx = queryParams.length;
+            queryParams.push((resolvedAuthScope.acNames || []).map(n => n.toLowerCase()));
+            const acNamesIdx = queryParams.length;
+            whereConditions.push(`(
+              v.constituency_id = ANY($${acIdsIdx}::int[]) OR
+              LOWER(COALESCE(v.assembly_name, '')) = ANY($${acNamesIdx}::text[]) OR
+              LOWER(COALESCE(v.constituency_name, '')) = ANY($${acNamesIdx}::text[])
+            )`);
+          } else if (resolvedAuthScope.wardIds && resolvedAuthScope.wardIds.length > 0) {
+            queryParams.push(resolvedAuthScope.wardIds);
+            whereConditions.push(`LOWER(COALESCE(v.ward, '')) ILIKE ANY(SELECT '%' || LOWER(name) || '%' FROM electoral_wards WHERE id = ANY($${queryParams.length}::int[]))`);
+          } else if (resolvedAuthScope.pcNames && resolvedAuthScope.pcNames.length > 0) {
+            queryParams.push(resolvedAuthScope.pcNames.map(n => n.toLowerCase()));
+            const pcNamesIdx = queryParams.length;
+            whereConditions.push(`(
+              LOWER(COALESCE(v.parliamentary_constituency, '')) = ANY($${pcNamesIdx}::text[]) OR
+              LOWER(COALESCE(v.constituency_name, '')) = ANY($${pcNamesIdx}::text[])
+            )`);
+          } else {
+            whereConditions.push('1 = 0');
+          }
+        } else {
+          whereConditions.push('1 = 0');
+        }
       }
 
       // Global multi-field search (EPIC, name, email, phone, booth, ward, locality)
@@ -8289,6 +8477,14 @@ Respond strictly in JSON matching:
         )`);
       }
 
+      if (acIdParam && acIdParam !== 'All') {
+        const numericAcId = parseInt(acIdParam, 10);
+        if (!Number.isNaN(numericAcId)) {
+          queryParams.push(numericAcId);
+          whereConditions.push(`v.constituency_id = $${queryParams.length}`);
+        }
+      }
+
       if (ac && ac !== 'All') {
         const acNumMatch = ac.match(/AC[-\s]*(\d+)/i) || ac.match(/\b(\d{3})\b/);
         const acNum = acNumMatch ? acNumMatch[1] : null;
@@ -8332,42 +8528,48 @@ Respond strictly in JSON matching:
 
       if (booth && booth !== 'All') {
         const rawBooth = booth.trim();
-        // Check for booth ID pattern like VNS-390-B001, VNS-AC388-B119, BTH-01, etc.
-        const idMatch = rawBooth.match(/([A-Za-z0-9]+(?:-[A-Za-z0-9]+)+)/);
-        const extractedId = idMatch ? idMatch[1] : null;
+        // Resolve canonical booth when PK / booth_code supplied to avoid cross-AC booth_number collisions
+        let resolvedBoothRow = null;
+        try {
+          const br = await pool.query(
+            `SELECT id, booth_code, booth_number, ac_id FROM electoral_booths
+             WHERE CAST(id AS TEXT) = $1 OR LOWER(COALESCE(booth_code, '')) = LOWER($1)
+             LIMIT 1;`,
+            [rawBooth]
+          );
+          if (br.rows.length > 0) resolvedBoothRow = br.rows[0];
+        } catch (_) {}
 
-        // Check for booth number like "Booth #18", "-B001", "18"
-        const numMatch = rawBooth.match(/Booth\s*#?\s*(\d+)/i) || rawBooth.match(/-B0*(\d+)/i) || rawBooth.match(/^(\d+)$/);
-        const extractedNum = numMatch ? String(parseInt(numMatch[1], 10)) : null;
-
-        queryParams.push(rawBooth);
-        const b1 = queryParams.length;
-
-        let boothConditions = [
-          `v.booth_id = $${b1}`,
-          `LOWER(v.booth_id) = LOWER($${b1})`,
-          `CAST(v.booth_number AS TEXT) = $${b1}`,
-          `STRPOS(LOWER($${b1}), LOWER(v.booth_id)) > 0`,
-          `v.booth_id ILIKE '%' || $${b1} || '%'`
-        ];
-
-        if (extractedId) {
-          queryParams.push(extractedId);
-          const b2 = queryParams.length;
-          boothConditions.push(`v.booth_id ILIKE $${b2}`);
-          boothConditions.push(`STRPOS(LOWER($${b2}), LOWER(v.booth_id)) > 0`);
-          boothConditions.push(`STRPOS(LOWER(v.booth_id), LOWER($${b2})) > 0`);
+        if (resolvedBoothRow) {
+          queryParams.push(String(resolvedBoothRow.id));
+          const idIdx = queryParams.length;
+          queryParams.push(String(resolvedBoothRow.booth_code || ''));
+          const codeIdx = queryParams.length;
+          queryParams.push(resolvedBoothRow.booth_number != null ? String(resolvedBoothRow.booth_number) : '');
+          const numIdx = queryParams.length;
+          if (resolvedBoothRow.ac_id != null) {
+            queryParams.push(Number(resolvedBoothRow.ac_id));
+            const bAcIdx = queryParams.length;
+            whereConditions.push(`(
+              v.booth_id = $${idIdx} OR
+              UPPER(TRIM(COALESCE(v.booth_id, ''))) = UPPER(TRIM($${codeIdx})) OR
+              (CAST(v.booth_number AS TEXT) = $${numIdx} AND v.constituency_id = $${bAcIdx})
+            )`);
+          } else {
+            whereConditions.push(`(
+              v.booth_id = $${idIdx} OR
+              UPPER(TRIM(COALESCE(v.booth_id, ''))) = UPPER(TRIM($${codeIdx}))
+            )`);
+          }
+        } else {
+          queryParams.push(rawBooth);
+          const b1 = queryParams.length;
+          whereConditions.push(`(
+            v.booth_id = $${b1} OR
+            UPPER(TRIM(COALESCE(v.booth_id, ''))) = UPPER(TRIM($${b1})) OR
+            CAST(v.booth_number AS TEXT) = $${b1}
+          )`);
         }
-
-        if (extractedNum) {
-          queryParams.push(extractedNum);
-          const b3 = queryParams.length;
-          boothConditions.push(`CAST(v.booth_number AS TEXT) = $${b3}`);
-          boothConditions.push(`v.booth_id ILIKE '%-B' || LPAD($${b3}, 3, '0') || '%'`);
-          boothConditions.push(`v.booth_id ILIKE '%-B' || $${b3} || '%'`);
-        }
-
-        whereConditions.push(`(${boothConditions.join(' OR ')})`);
       }
 
       // Categorization filters
@@ -8392,10 +8594,11 @@ Respond strictly in JSON matching:
       }
 
       const whereClause = whereConditions.length > 0 ? `WHERE ${whereConditions.join(' AND ')}` : '';
+      const distinctKeyExpr = `COALESCE(NULLIF(UPPER(TRIM(v.epic_no)), ''), v.id::text)`;
 
-      // Count Query for server-side pagination total
+      // Count Query for server-side pagination total (deduplicated)
       const countSql = `
-        SELECT COUNT(*) as total
+        SELECT COUNT(DISTINCT ${distinctKeyExpr})::int as total
         FROM voters v
         LEFT JOIN constituencies c ON (v.constituency_id = c.id OR LOWER(v.constituency_name) = LOWER(c.name))
         ${whereClause};
@@ -8406,7 +8609,7 @@ Respond strictly in JSON matching:
 
       // Data Query with LIMIT and OFFSET
       let dataSql = `
-        SELECT 
+        SELECT DISTINCT ON (${distinctKeyExpr})
           v.*,
           c.name as mapped_constituency_name,
           c.constituency_mp,
@@ -8416,7 +8619,7 @@ Respond strictly in JSON matching:
         FROM voters v
         LEFT JOIN constituencies c ON (v.constituency_id = c.id OR LOWER(v.constituency_name) = LOWER(c.name))
         ${whereClause}
-        ORDER BY v.id DESC
+        ORDER BY ${distinctKeyExpr}, v.id DESC
       `;
 
       let queryDataParams = [...queryParams];
@@ -8430,15 +8633,15 @@ Respond strictly in JSON matching:
       const dbRes = await pool.query(dataSql, queryDataParams);
       const voters = dbRes.rows.map(mapDbRowToVoter);
 
-      // Aggregated Telemetry for the active filter/scope
+      // Aggregated Telemetry for the active filter/scope (deduplicated)
       const statsSql = `
         SELECT
-          COUNT(*) as total_count,
-          COUNT(*) FILTER (WHERE v.status_tag = 'Supporter' OR v.support_likelihood LIKE '%Supporter%' OR v.support_status = 'Supporter') as supporters_count,
-          COUNT(*) FILTER (WHERE v.status_tag = 'Undecided' OR v.support_likelihood = 'Undecided' OR v.support_status = 'Undecided') as undecided_count,
-          COUNT(*) FILTER (WHERE v.status_tag = 'Opposition' OR v.support_likelihood LIKE '%Opposition%' OR v.support_status = 'Opposition') as opposition_count,
-          COUNT(*) FILTER (WHERE v.status_tag = 'First-Time Voter' OR v.age BETWEEN 18 AND 24) as first_time_count,
-          COUNT(*) FILTER (WHERE v.status_tag = 'Influencer') as influencer_count
+          COUNT(DISTINCT ${distinctKeyExpr})::int as total_count,
+          COUNT(DISTINCT ${distinctKeyExpr}) FILTER (WHERE v.status_tag = 'Supporter' OR v.support_likelihood LIKE '%Supporter%' OR v.support_status = 'Supporter')::int as supporters_count,
+          COUNT(DISTINCT ${distinctKeyExpr}) FILTER (WHERE v.status_tag = 'Undecided' OR v.support_likelihood = 'Undecided' OR v.support_status = 'Undecided')::int as undecided_count,
+          COUNT(DISTINCT ${distinctKeyExpr}) FILTER (WHERE v.status_tag = 'Opposition' OR v.support_likelihood LIKE '%Opposition%' OR v.support_status = 'Opposition')::int as opposition_count,
+          COUNT(DISTINCT ${distinctKeyExpr}) FILTER (WHERE v.status_tag = 'First-Time Voter' OR v.age BETWEEN 18 AND 24)::int as first_time_count,
+          COUNT(DISTINCT ${distinctKeyExpr}) FILTER (WHERE v.status_tag = 'Influencer')::int as influencer_count
         FROM voters v
         LEFT JOIN constituencies c ON (v.constituency_id = c.id OR LOWER(v.constituency_name) = LOWER(c.name))
         ${whereClause};
@@ -8452,43 +8655,43 @@ Respond strictly in JSON matching:
       const firstTime = parseInt(st.first_time_count || 0, 10);
       const influencers = parseInt(st.influencer_count || 0, 10);
 
-      // Fetch active constituency reference stats
+      // Fetch active constituency reference stats from authoritative electoral tables or constituencies
       let constituencyInfo = {
-        name: constituency && constituency !== 'All' ? constituency : 'Varanasi',
-        state: 'Uttar Pradesh',
-        mpConstituency: 'Varanasi Lok Sabha (PC-77)',
-        mlaConstituency: 'Varanasi Cantt Assembly (AC-388)',
-        electoralVoters: 1150000,
-        totalBooths: 1250,
+        name: (constituency && constituency !== 'All' ? constituency : null) || (ac && ac !== 'All' ? ac : null) || (resolvedAuthScope?.acNames?.[0] || null),
+        state: null,
+        mpConstituency: null,
+        mlaConstituency: null,
+        electoralVoters: null,
+        totalBooths: null,
         registeredVotersInDb: totalRecords
       };
 
       try {
-        const cRes = await pool.query(`
-          SELECT * FROM constituencies 
-          WHERE LOWER(name) = LOWER($1) 
-          LIMIT 1;
-        `, [constituencyInfo.name]);
-        if (cRes.rows.length > 0) {
-          const crow = cRes.rows[0];
-          constituencyInfo = {
-            id: crow.id,
-            name: crow.name,
-            state: crow.state || 'Uttar Pradesh',
-            mpConstituency: crow.constituency_mp || `${crow.name} Lok Sabha`,
-            mlaConstituency: crow.constituency_mla || `${crow.name} Cantt Assembly`,
-            electoralVoters: crow.electoral_voters || 850000,
-            totalBooths: crow.total_booths || 850,
-            registeredVotersInDb: totalRecords
-          };
+        if (constituencyInfo.name) {
+          const cRes = await pool.query(`
+            SELECT * FROM constituencies 
+            WHERE LOWER(name) = LOWER($1) 
+            LIMIT 1;
+          `, [constituencyInfo.name]);
+          if (cRes.rows.length > 0) {
+            const crow = cRes.rows[0];
+            constituencyInfo = {
+              id: crow.id,
+              name: crow.name,
+              state: crow.state || null,
+              mpConstituency: crow.constituency_mp || null,
+              mlaConstituency: crow.constituency_mla || null,
+              electoralVoters: crow.electoral_voters != null ? Number(crow.electoral_voters) : null,
+              totalBooths: crow.total_booths != null ? Number(crow.total_booths) : null,
+              registeredVotersInDb: totalRecords
+            };
+          }
         }
-      } catch (cErr) {
-        // Fallback info retained
-      }
+      } catch (_) {}
 
       return res.json({
         success: true,
-        source: 'Neon PostgreSQL (Server-Side Paginated)',
+        source: 'PostgreSQL (Server-Side Paginated)',
         data: voters,
         pagination: {
           page,
@@ -9429,15 +9632,20 @@ Respond strictly in JSON matching:
 
       // If Candidate and no specific constituency param was given, scope to Candidate's own constituency
       if (!isSuper && user.role === 'candidate' && (!constituency || constituency === 'All') && (!pc || pc === 'All') && (!ac || ac === 'All')) {
-        const candidateConst = user.constituencyName || 'Okhla';
-        const cleanConst = candidateConst.replace(/\s*\(PC[-\s]*\d+\)/gi, '').replace(/\s*assembly/gi, '').trim();
-        queryParams.push(`%${cleanConst.toLowerCase()}%`);
-        const cIdx = queryParams.length;
-        whereConditions.push(`(
-          LOWER(v.constituency_name) LIKE $${cIdx} OR 
-          LOWER(COALESCE(c.name, '')) LIKE $${cIdx} OR
-          LOWER(v.parliamentary_constituency) LIKE $${cIdx}
-        )`);
+        const candidateConst = user.constituencyName || '';
+        const cleanConst = candidateConst.replace(/\s*\((PC|AC)[-\s]*\d+\)/gi, '').replace(/\s*(assembly|lok\s*sabha)/gi, '').trim();
+        if (cleanConst) {
+          queryParams.push(`%${cleanConst.toLowerCase()}%`);
+          const cIdx = queryParams.length;
+          whereConditions.push(`(
+            LOWER(v.constituency_name) LIKE $${cIdx} OR 
+            LOWER(COALESCE(c.name, '')) LIKE $${cIdx} OR
+            LOWER(v.parliamentary_constituency) LIKE $${cIdx} OR
+            LOWER(v.assembly_name) LIKE $${cIdx}
+          )`);
+        } else {
+          whereConditions.push('1 = 0');
+        }
       }
 
       // Global multi-field search (EPIC, name, email, phone, booth, ward, locality)
@@ -10674,29 +10882,66 @@ Respond strictly in JSON matching:
     }
   });
 
-  // GET /api/voters/canvass-history - Real canvassing transcripts and interaction logs from PostgreSQL
+  // GET /api/voters/canvass-history - Real canvassing transcripts and interaction logs from PostgreSQL (Tenant Scoped)
   app.get('/api/voters/canvass-history', requireAuth, async (req, res) => {
     try {
       const pool = getDbPool();
       if (!pool) return res.status(500).json({ success: false, error: 'Database pool unavailable' });
 
-      const limit = parseInt(req.query.limit, 10) || 50;
+      const user = req.user || {};
+      const isSuper = isSuperAdmin(user);
+      const roleLower = String(user.role || '').toLowerCase();
+      const limit = Math.min(100, parseInt(req.query.limit, 10) || 50);
       const voterName = (req.query.voterName || '').trim();
 
-      let query = `
+      let whereClause = 'WHERE 1=1';
+      const params = [];
+
+      if (!isSuper) {
+        if (['volunteer', 'survey', 'coordinator', 'booth_incharge'].includes(roleLower)) {
+          const seedIds = [user.volunteerId, user.userId, user.dbId, user.id, user.user_code, user.userCode, user.email]
+            .filter((v) => v !== undefined && v !== null && String(v).trim() !== '')
+            .map((v) => String(v).trim());
+          params.push(seedIds);
+          whereClause += ` AND volunteer_id = ANY($${params.length}::text[])`;
+        } else if (roleLower === 'candidate') {
+          const aliases = getCandidateScopeAliases(user.candidateId, user);
+          params.push(aliases);
+          whereClause += ` AND (candidate_id = ANY($${params.length}::text[]))`;
+        } else if (roleLower === 'campaign_manager') {
+          const mgrCtx = await resolveStrictManagerContext(pool, user);
+          if (mgrCtx.managerAccountDisabled || mgrCtx.ownedCandidateIds.length === 0) {
+            return res.json({ success: true, count: 0, data: [] });
+          }
+          const allAliases = new Set();
+          mgrCtx.ownedCandidateIds.forEach(id => getCandidateScopeAliases(id).forEach(a => allAliases.add(a)));
+          params.push(Array.from(allAliases));
+          whereClause += ` AND (candidate_id = ANY($${params.length}::text[]))`;
+        } else if (roleLower === 'admin') {
+          const adminCand = user.candidateId || user.assignedCandidateId;
+          if (!adminCand) return res.json({ success: true, count: 0, data: [] });
+          params.push(getCandidateScopeAliases(adminCand));
+          whereClause += ` AND (candidate_id = ANY($${params.length}::text[]))`;
+        } else {
+          return res.status(403).json({ success: false, error: 'Forbidden: Role cannot access canvass history.' });
+        }
+      }
+
+      if (voterName) {
+        params.push(`%${voterName.toLowerCase()}%`);
+        whereClause += ` AND LOWER(voter_name) LIKE $${params.length}`;
+      }
+
+      params.push(limit);
+      const query = `
         SELECT 
-          id, volunteer_id, voter_id, voter_name, booth_number,
+          id, volunteer_id, candidate_id, voter_id, voter_name, booth_number,
           response_type, sentiment_score, key_issues, notes,
           latitude, longitude, created_at
         FROM canvass_logs
+        ${whereClause}
+        ORDER BY created_at DESC LIMIT $${params.length};
       `;
-      const params = [];
-      if (voterName) {
-        params.push(`%${voterName.toLowerCase()}%`);
-        query += ` WHERE LOWER(voter_name) LIKE $1`;
-      }
-      params.push(limit);
-      query += ` ORDER BY created_at DESC LIMIT $${params.length};`;
 
       const result = await pool.query(query, params);
       return res.json({ success: true, count: result.rows.length, data: result.rows });
@@ -10735,12 +10980,12 @@ Respond strictly in JSON matching:
         ) VALUES ($1, $2, $3, $4, $5, $6, NOW())
         RETURNING *;
       `, [
-        volunteerId || req.user?.id || 'vol-001',
+        volunteerId || req.user?.userId || req.user?.id || null,
         voterName || 'Constituent',
-        parseInt(boothNumber, 10) || 42,
+        boothNumber != null && !Number.isNaN(parseInt(boothNumber, 10)) ? parseInt(boothNumber, 10) : null,
         sentiment || 'Undecided',
         JSON.stringify(issuesNoted),
-        feedbackNotes || rawText || 'AI Sentiment Transcript Logged'
+        feedbackNotes || rawText || 'Canvass Transcript Logged'
       ]);
 
       // 2. Update the voter in voters table if ID or EPIC provided
@@ -10943,12 +11188,12 @@ Respond strictly in JSON matching:
       if (voters.length > 0) {
         const matches = voters.map(v => ({
           name: v.name,
-          epicNo: v.epic_No || v.epic_card_no || 'UP/54/218/100001',
-          boothNo: v.booth_id || 'Booth #42 - Govt Primary School, Assi Ghat',
-          ward: v.ward || 'Ward #14 Assi',
-          constituency: v.assembly_name || v.constituency_name || 'Varanasi South (AC-388)',
-          serialNo: v.dbId ? String(v.dbId) : '101',
-          genderAge: `${v.gender || 'Elector'} • Age ${v.age || '30'}`
+          epicNo: v.epic_No || v.epic_card_no || null,
+          boothNo: v.booth_id || (v.booth_number ? `Booth #${v.booth_number}` : null),
+          ward: v.ward || null,
+          constituency: v.assembly_name || v.constituency_name || null,
+          serialNo: v.dbId ? String(v.dbId) : null,
+          genderAge: [v.gender, v.age ? `Age ${v.age}` : null].filter(Boolean).join(' • ') || null
         }));
         return res.json({ success: true, found: true, matches });
       }
@@ -14143,8 +14388,8 @@ Respond strictly in JSON matching:
               candCode,
               candItem.name.trim(),
               candItem.party || candItem.partyName || 'Independent',
-              candItem.state || 'Uttar Pradesh',
-              candItem.constituency || 'Varanasi Cantt.',
+              candItem.state || '',
+              candItem.constituency || '',
               isApproved ? 'approved' : 'pending',
               isApproved ? 'active' : 'pending_approval'
             ]);
@@ -14195,8 +14440,8 @@ Respond strictly in JSON matching:
         const userCode = row.id || row.userCode || `usr_cand_bulk_${Date.now()}_${i + 1}`;
         const candCode = `cand_${userCode.replace(/[^a-zA-Z0-9_-]/g, '')}`;
         const party = (row.party || row.partyName || row.party_name || 'Independent').trim();
-        const constituency = (row.constituency || row.constituencyName || row.assemblyConstituency || 'Varanasi Cantt.').trim();
-        const state = (row.state || 'Uttar Pradesh').trim();
+        const constituency = (row.constituency || row.constituencyName || row.assemblyConstituency || '').trim();
+        const state = (row.state || '').trim();
         const electionType = (row.electionType || row.election_type || 'Vidhan Sabha (Assembly)').trim();
         
         // CRITICAL REQUIREMENT: Bulk-uploaded candidates must start as Pending Approval, never automatically Approved
@@ -14706,22 +14951,22 @@ Respond strictly in JSON matching:
           id VARCHAR(100) PRIMARY KEY,
           user_id VARCHAR(100),
           candidate_id VARCHAR(100),
-          candidate_name VARCHAR(255) DEFAULT 'Rajesh Sharma',
+          candidate_name VARCHAR(255),
           name VARCHAR(255) NOT NULL,
           phone VARCHAR(50),
           email VARCHAR(255),
           address TEXT,
           role VARCHAR(100) DEFAULT 'volunteer',
-          designation VARCHAR(100) DEFAULT 'Booth Captain',
-          region VARCHAR(255) DEFAULT 'Ward #12 - Godowlia',
-          assigned_booth_id VARCHAR(100) DEFAULT 'BTH-104',
-          assigned_booth VARCHAR(255) DEFAULT 'Booth #104 (Godowlia Girls School)',
+          designation VARCHAR(100) DEFAULT 'Booth Volunteer',
+          region VARCHAR(255),
+          assigned_booth_id VARCHAR(100),
+          assigned_booth VARCHAR(255),
           booth_preference VARCHAR(255),
           skills JSONB DEFAULT '["Door Canvassing", "Community Outreach"]'::jsonb,
           total_hours NUMERIC(10, 2) DEFAULT 0,
           tasks_completed INTEGER DEFAULT 0,
           tasks_total INTEGER DEFAULT 0,
-          attendance_rate INTEGER DEFAULT 95,
+          attendance_rate INTEGER DEFAULT 0,
           status VARCHAR(50) DEFAULT 'Approved',
           joined_at VARCHAR(50) DEFAULT CURRENT_DATE::text,
           avatar TEXT,
@@ -14972,14 +15217,14 @@ Respond strictly in JSON matching:
             candidateId: r.candidate_id,
             candidateName: r.candidate_name || (user.role === 'candidate' ? user.candidateName : ''),
             constituencyId: r.constituency_id || '',
-            constituencyName: (r.constituency_name === 'Varanasi Lok Sabha Constituency' ? '' : (r.constituency_name || '')),
+            constituencyName: r.constituency_name || '',
             name: r.name,
             phone: (user.role === 'volunteer' && String(r.user_id) !== String(user.userId) && String(r.id) !== String(user.userId)) ? '' : (r.phone || ''),
             email: (user.role === 'volunteer' && String(r.user_id) !== String(user.userId) && String(r.id) !== String(user.userId)) ? '' : (r.email || ''),
             address: (user.role === 'volunteer' && String(r.user_id) !== String(user.userId) && String(r.id) !== String(user.userId)) ? '' : (r.address || ''),
             role: r.role || 'volunteer',
             designation: r.designation || 'Field Volunteer',
-            region: (r.region === 'Ward #12 - Godowlia' ? '' : (r.region || r.ward || '')),
+            region: r.region || r.ward || '',
             assignedBoothId: r.assigned_booth_id || '',
             assignedBooth: r.assigned_booth || '',
             boothPreference: r.booth_preference || r.assigned_booth || '',
@@ -15333,24 +15578,24 @@ Respond strictly in JSON matching:
         if (emailKey) existingIdentifiers.set(emailKey, { name, campaign: user.candidateName || 'This Batch', field: 'email' });
 
         const volId = v.id || v.volunteerId || v.volunteer_id || `vol-${Date.now()}-${insertedCount + 1}-${Math.random().toString(36).slice(2, 6)}`;
-        const address = v.address || v.locality || v.ward_name || 'Varanasi';
+        const address = v.address || v.locality || v.ward_name || null;
         const region = targetRegion || (user.role === 'candidate' ? (user.constituencyName || null) : null);
-        const boothNum = v.booth_number || v.booth_no || 104;
-        const assignedBoothId = v.assignedBoothId || v.assigned_booth_id || (boothNum ? `BTH-${boothNum}` : 'BTH-104');
-        const assignedBooth = v.assignedBooth || v.assigned_booth || (boothNum ? `Booth #${boothNum}` : 'Booth #104 (Godowlia Girls School)');
-        const boothPreference = v.boothPreference || v.booth_preference || assignedBooth;
+        const boothNum = v.booth_number || v.booth_no || null;
+        const assignedBoothId = v.assignedBoothId || v.assigned_booth_id || (boothNum ? `BTH-${boothNum}` : null);
+        const assignedBooth = v.assignedBooth || v.assigned_booth || (boothNum ? `Booth #${boothNum}` : null);
+        const boothPreference = v.boothPreference || v.booth_preference || assignedBooth || null;
         const skills = Array.isArray(v.skills) ? v.skills : ['Door Canvassing', 'Community Outreach'];
         const totalHours = parseFloat(v.totalHours || v.total_hours || v.hours_logged || 0) || 0;
         const tasksCompleted = parseInt(v.tasksCompleted || v.tasks_completed || v.voters_contacted || 0, 10) || 0;
-        const tasksTotal = parseInt(v.tasksTotal || v.tasks_total || (tasksCompleted + 10), 10) || 25;
-        const attendanceRate = parseInt(v.attendanceRate || v.attendance_rate || 95, 10) || 95;
+        const tasksTotal = parseInt(v.tasksTotal || v.tasks_total || tasksCompleted, 10) || 0;
+        const attendanceRate = v.attendanceRate != null || v.attendance_rate != null ? parseInt(v.attendanceRate || v.attendance_rate, 10) : 0;
         const status = v.status || 'Approved';
         const joinedDate = v.joinedDate || v.joined_at || new Date().toISOString().split('T')[0];
         const avatar = v.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`;
-        const candidateId = user.role === 'candidate' ? (user.candidateId || user.userId) : (v.candidate_id || v.candidateId || 'cand-101');
-        const candidateName = user.role === 'candidate' ? (user.candidateName || user.name) : (v.candidate_name || v.candidateName || 'Rajesh Sharma');
-        const constituencyId = user.constituencyId || v.constituency_id || 'ac-up-01';
-        const constituencyName = user.constituencyName || v.constituency_name || region;
+        const candidateId = user.role === 'candidate' ? (user.candidateId || user.userId) : (v.candidate_id || v.candidateId || user.candidateId || null);
+        const candidateName = user.role === 'candidate' ? (user.candidateName || user.name) : (v.candidate_name || v.candidateName || null);
+        const constituencyId = user.constituencyId || v.constituency_id || null;
+        const constituencyName = user.constituencyName || v.constituency_name || region || null;
 
         if (pool) {
           try {
@@ -15486,9 +15731,9 @@ Respond strictly in JSON matching:
 
       const v = req.body;
       const volId = v.id || `vol-${Date.now()}`;
-      const candidateId = user.role === 'candidate' ? (user.candidateId || user.userId) : (v.candidateId || v.candidate_id || user.candidateId || 'cand-101');
-      const candidateName = user.role === 'candidate' ? (user.candidateName || user.name) : (v.candidateName || user.candidateName || 'Rajesh Sharma');
-      const constituencyId = user.constituencyId || v.constituencyId || 'ac-up-01';
+      const candidateId = user.role === 'candidate' ? (user.candidateId || user.userId) : (v.candidateId || v.candidate_id || user.candidateId || null);
+      const candidateName = user.role === 'candidate' ? (user.candidateName || user.name) : (v.candidateName || user.candidateName || null);
+      const constituencyId = user.constituencyId || v.constituencyId || null;
       const constituencyName = user.constituencyName || v.constituencyName || v.region || null;
 
       // Hierarchy validation: Candidate / Manager / Coordinator hierarchy rules
@@ -16037,7 +16282,7 @@ Respond strictly in JSON matching:
         email: r.email || '',
         phone: r.phone || '',
         address: r.address || '',
-        candidateId: r.candidate_id || 'cand-101',
+        candidateId: r.candidate_id || null,
         candidateName: r.candidate_name || 'Candidate',
         boothPreference: r.assigned_booth || r.booth_preference || '',
         role: r.role || 'volunteer',
@@ -19021,7 +19266,7 @@ Respond strictly in JSON matching:
       const finalStatus = status || 'New';
       const finalSeverity = severity || 'Medium';
       const finalCategory = category || 'Roads & Lighting';
-      const finalConstituency = constituency || 'Varanasi';
+      const finalConstituency = constituency || null;
       const finalName = isAnonymous ? 'Anonymous Citizen' : (citizenName?.trim() || 'Ward Resident');
       const finalTitle = title?.trim() || `${finalCategory} grievance in ${ward}`;
 
@@ -20225,7 +20470,7 @@ Respond strictly in JSON matching:
 
       const pool = getDbPool();
       if (pool) {
-        const dbRes = await pool.query('SELECT * FROM campaign_telemetry ORDER BY updated_at DESC;');
+        const dbRes = await pool.query('SELECT * FROM campaign_telemetry ORDER BY recorded_at DESC;');
         let mapped = dbRes.rows.map(r => ({
           id: r.id,
           candidateName: r.candidate_name,
@@ -22649,23 +22894,23 @@ Respond strictly in JSON matching:
           ALTER TABLE voters ADD COLUMN IF NOT EXISTS epic_card_no VARCHAR(100);
           ALTER TABLE voters ADD COLUMN IF NOT EXISTS phone VARCHAR(50);
           ALTER TABLE voters ADD COLUMN IF NOT EXISTS email VARCHAR(255);
-          ALTER TABLE voters ADD COLUMN IF NOT EXISTS age INTEGER DEFAULT 35;
-          ALTER TABLE voters ADD COLUMN IF NOT EXISTS gender VARCHAR(50) DEFAULT 'Male';
-          ALTER TABLE voters ADD COLUMN IF NOT EXISTS state VARCHAR(150) DEFAULT 'Uttar Pradesh';
+          ALTER TABLE voters ADD COLUMN IF NOT EXISTS age INTEGER;
+          ALTER TABLE voters ADD COLUMN IF NOT EXISTS gender VARCHAR(50);
+          ALTER TABLE voters ADD COLUMN IF NOT EXISTS state VARCHAR(150);
           ALTER TABLE voters ADD COLUMN IF NOT EXISTS constituency_id INTEGER;
-          ALTER TABLE voters ADD COLUMN IF NOT EXISTS constituency_name VARCHAR(255) DEFAULT 'Varanasi';
-          ALTER TABLE voters ADD COLUMN IF NOT EXISTS parliamentary_constituency VARCHAR(255) DEFAULT 'Varanasi Lok Sabha (PC-77)';
-          ALTER TABLE voters ADD COLUMN IF NOT EXISTS assembly_name VARCHAR(255) DEFAULT 'Varanasi Cantt Assembly (AC-388)';
-          ALTER TABLE voters ADD COLUMN IF NOT EXISTS ward VARCHAR(100) DEFAULT 'Ward #14 Dashaswamedh';
-          ALTER TABLE voters ADD COLUMN IF NOT EXISTS booth_id VARCHAR(150) DEFAULT 'Booth #42 - Govt Inter College';
-          ALTER TABLE voters ADD COLUMN IF NOT EXISTS booth_number INTEGER DEFAULT 42;
+          ALTER TABLE voters ADD COLUMN IF NOT EXISTS constituency_name VARCHAR(255);
+          ALTER TABLE voters ADD COLUMN IF NOT EXISTS parliamentary_constituency VARCHAR(255);
+          ALTER TABLE voters ADD COLUMN IF NOT EXISTS assembly_name VARCHAR(255);
+          ALTER TABLE voters ADD COLUMN IF NOT EXISTS ward VARCHAR(100);
+          ALTER TABLE voters ADD COLUMN IF NOT EXISTS booth_id VARCHAR(150);
+          ALTER TABLE voters ADD COLUMN IF NOT EXISTS booth_number INTEGER;
           ALTER TABLE voters ADD COLUMN IF NOT EXISTS locality VARCHAR(255);
-          ALTER TABLE voters ADD COLUMN IF NOT EXISTS pincode VARCHAR(20) DEFAULT '221001';
-          ALTER TABLE voters ADD COLUMN IF NOT EXISTS caste_community_tag VARCHAR(100) DEFAULT 'General / Resident';
+          ALTER TABLE voters ADD COLUMN IF NOT EXISTS pincode VARCHAR(20);
+          ALTER TABLE voters ADD COLUMN IF NOT EXISTS caste_community_tag VARCHAR(100);
           ALTER TABLE voters ADD COLUMN IF NOT EXISTS status_tag VARCHAR(50) DEFAULT 'Undecided';
           ALTER TABLE voters ADD COLUMN IF NOT EXISTS support_likelihood VARCHAR(50) DEFAULT 'Undecided';
           ALTER TABLE voters ADD COLUMN IF NOT EXISTS voter_status VARCHAR(50) DEFAULT 'Active';
-          ALTER TABLE voters ADD COLUMN IF NOT EXISTS key_interests JSONB DEFAULT '["🧵 Handloom & Small Business", "⚡ Power & Solar Subsidy"]'::jsonb;
+          ALTER TABLE voters ADD COLUMN IF NOT EXISTS key_interests JSONB DEFAULT '[]'::jsonb;
           ALTER TABLE voters ADD COLUMN IF NOT EXISTS key_demands TEXT;
           ALTER TABLE voters ADD COLUMN IF NOT EXISTS last_contacted_date VARCHAR(50);
 
@@ -22700,54 +22945,6 @@ Respond strictly in JSON matching:
           ALTER TABLE voter_backups ADD COLUMN IF NOT EXISTS created_by VARCHAR(150) DEFAULT 'SuperAdmin';
           ALTER TABLE voter_backups ADD COLUMN IF NOT EXISTS meta JSONB DEFAULT '{}'::jsonb;
         `);
-
-        // Check if voter_backups has initial records
-        try {
-          const bkCheck = await initPool.query('SELECT COUNT(*) FROM voter_backups;');
-          if (parseInt(bkCheck.rows[0]?.count || 0, 10) === 0) {
-            const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-            const twoDaysAgo = new Date(Date.now() - 172800000).toISOString().slice(0, 10);
-            await initPool.query(`
-              INSERT INTO voter_backups (backup_code, file_name, format, total_records, constituency_scope, backup_date, created_by, meta)
-              VALUES 
-              ('VBK-SEED-001', 'Voter_Electorate_Backup_Varanasi_PC_${yesterday}.xlsx', 'xlsx', 42, 'Varanasi', '${yesterday}', 'SuperAdmin', '{"source": "Daily Scheduled Archive", "pc": "PC-77 Varanasi", "ac": "AC-388 Varanasi Cantt"}'::jsonb),
-              ('VBK-SEED-002', 'Voter_Electorate_Backup_All_Constituencies_${twoDaysAgo}.csv', 'csv', 42, 'All', '${twoDaysAgo}', 'SuperAdmin', '{"source": "Full Electorate Snapshot"}'::jsonb)
-              ON CONFLICT DO NOTHING;
-            `);
-          }
-        } catch (bkErr) {
-          console.warn('Voter backups initialization notice:', bkErr.message);
-        }
-
-        // Check if voters table is empty, seed rich mapped records
-        const voterCountRes = await initPool.query('SELECT COUNT(*) FROM voters;');
-        if (parseInt(voterCountRes.rows[0]?.count || 0, 10) === 0) {
-          await initPool.query(`
-            INSERT INTO voters (
-              voter_code, name, epic_no, epic_card_no, age, gender, phone, email,
-              state, constituency_name, parliamentary_constituency, assembly_name, ward,
-              booth_id, booth_number, locality, pincode, caste_community_tag,
-              status_tag, support_likelihood, voter_status, key_interests,
-              last_contacted_date, key_demands
-            ) VALUES
-            ('VTR-1001', 'Rajesh Kumar Verma', 'UP/54/218/100001', 'CARD-UP-10001', 38, 'Male', '+91 98123 45671', 'rajesh.verma@example.com', 'Uttar Pradesh', 'Varanasi', 'Varanasi Lok Sabha (PC-77)', 'Varanasi Cantt Assembly (AC-388)', 'Ward #14 Dashaswamedh', 'Booth #42 - Govt Inter College', 42, 'Dashaswamedh Market', '221001', 'Handloom Weaver / OBC', 'Supporter', 'Strong Supporter', 'Active', '["🧵 Handloom & Small Business", "⚡ Power & Solar Subsidy"]'::jsonb, '2026-08-12', 'Yarn subsidy scheme & subsidized solar loom power'),
-            ('VTR-1002', 'Pooja Devi Sharma', 'UP/54/218/100002', 'CARD-UP-10002', 31, 'Female', '+91 98123 45672', 'pooja.sharma@example.com', 'Uttar Pradesh', 'Varanasi', 'Varanasi Lok Sabha (PC-77)', 'Varanasi Cantt Assembly (AC-388)', 'Ward #14 Dashaswamedh', 'Booth #42 - Govt Inter College', 42, 'Madanpura Weavers Lane', '221001', 'General / Resident', 'Undecided', 'Undecided', 'Active', '["🚰 Clean Water & Ganga Cleanliness", "🛡️ Women Safety & Streetlights"]'::jsonb, '2026-08-14', 'Clean tap water pipelines and CCTV on street corner'),
-            ('VTR-1003', 'Mohammad Tariq Ansari', 'UP/54/218/100003', 'CARD-UP-10003', 46, 'Male', '+91 98123 45673', 'tariq.ansari@example.com', 'Uttar Pradesh', 'Varanasi', 'Varanasi Lok Sabha (PC-77)', 'Varanasi South Assembly (AC-389)', 'Ward #09 Chowk', 'Booth #18 - Anglo Bengali Inter College', 18, 'Chowk Thana Road', '221001', 'Artisan Community / Muslim', 'Opposition', 'Lean Opposition', 'Active', '["🧵 Handloom & Small Business", "🏥 Health Center Access"]'::jsonb, '2026-08-10', 'Better GST rebate processing for Banarasi silk saree exporters'),
-            ('VTR-1004', 'Amitabh Sengupta', 'UP/54/218/100004', 'CARD-UP-10004', 54, 'Male', '+91 98123 45674', 'amitabh.sengupta@example.com', 'Uttar Pradesh', 'Varanasi', 'Varanasi Lok Sabha (PC-77)', 'Varanasi Cantt Assembly (AC-388)', 'Ward #03 Bhelupur', 'Booth #08 - CMS Convent School', 8, 'Bhelupur Water Tank Road', '221005', 'Bengali Cultural Association', 'Influencer', 'Strong Supporter', 'Active', '["🏛️ Heritage & Tourism Promotion", "🛣️ Roads & Traffic Decongestion"]'::jsonb, '2026-08-15', 'Preservation of heritage cultural buildings around Assi'),
-            ('VTR-1005', 'Ananya Singh', 'UP/54/218/100005', 'CARD-UP-10005', 21, 'Female', '+91 98123 45675', 'ananya.singh@example.com', 'Uttar Pradesh', 'Varanasi', 'Varanasi Lok Sabha (PC-77)', 'Varanasi North Assembly (AC-390)', 'Ward #22 Shivpur', 'Booth #55 - Primary Balika Vidyalaya', 55, 'Shivpur Railway Crossing', '221003', 'Youth / Rajput', 'First-Time Voter', 'Leaning Supporter', 'Active', '["🎓 Youth Employment & Tech Hubs", "🛡️ Women Safety & Streetlights"]'::jsonb, '2026-08-13', 'New public library with free Wi-Fi and bus transport pass'),
-            ('VTR-1006', 'Dinesh Chandra Maurya', 'UP/54/218/100006', 'CARD-UP-10006', 42, 'Male', '+91 98123 45676', 'dinesh.maurya@example.com', 'Uttar Pradesh', 'Varanasi', 'Varanasi Lok Sabha (PC-77)', 'Varanasi Cantt Assembly (AC-388)', 'Ward #11 Sigra', 'Booth #29 - Nagar Nigam Balika Inter College', 29, 'Sigra Stadium Road', '221002', 'OBC / Business Trader', 'Supporter', 'Strong Supporter', 'Active', '["🛣️ Roads & Traffic Decongestion", "⚡ Power & Solar Subsidy"]'::jsonb, '2026-08-11', 'Underground electrical cabling completion in Sigra'),
-            ('VTR-1007', 'Sunita Tripathi', 'UP/54/218/100007', 'CARD-UP-10007', 39, 'Female', '+91 98123 45677', 'sunita.tripathi@example.com', 'Uttar Pradesh', 'Varanasi', 'Varanasi Lok Sabha (PC-77)', 'Varanasi South Assembly (AC-389)', 'Ward #07 Assi', 'Booth #14 - Govt Basic Primary School Assi', 14, 'Assi Ghat Nagwa Marg', '221005', 'Brahmin / Teacher', 'Supporter', 'Strong Supporter', 'Active', '["🚰 Clean Water & Ganga Cleanliness", "🏛️ Heritage & Tourism Promotion"]'::jsonb, '2026-08-15', 'Ganga Ghat pollution control and clean toilet facilities'),
-            ('VTR-1008', 'Vikramaditya Yadav', 'UP/54/218/100008', 'CARD-UP-10008', 29, 'Male', '+91 98123 45678', 'vikram.yadav@example.com', 'Uttar Pradesh', 'Varanasi', 'Varanasi Lok Sabha (PC-77)', 'Varanasi North Assembly (AC-390)', 'Ward #18 Pandeypur', 'Booth #61 - Saraswati Shishu Mandir', 61, 'Pandeypur Chauraha', '221002', 'Yadav / Agriculture Trader', 'Undecided', 'Undecided', 'Active', '["🌾 MSP & Mandi Modernization", "🎓 Youth Employment & Tech Hubs"]'::jsonb, '2026-08-08', 'Direct mandi purchase center and vegetable cold storage'),
-            ('VTR-1009', 'Rameshwar Lal Patel', 'UP/54/218/100009', 'CARD-UP-10009', 61, 'Male', '+91 98123 45679', 'rameshwar.patel@example.com', 'Uttar Pradesh', 'Varanasi', 'Varanasi Lok Sabha (PC-77)', 'Varanasi Cantt Assembly (AC-388)', 'Ward #14 Dashaswamedh', 'Booth #42 - Govt Inter College', 42, 'Luxa Road', '221010', 'Kurmi / Senior Citizen', 'Supporter', 'Strong Supporter', 'Active', '["👴 Senior Citizen Pension & Healthcare", "🏥 Health Center Access"]'::jsonb, '2026-08-09', 'Ayushman Bharat card renewal desk in ward office'),
-            ('VTR-1010', 'Shalini Srivastava', 'UP/54/218/100010', 'CARD-UP-10010', 23, 'Female', '+91 98123 45680', 'shalini.sri@example.com', 'Uttar Pradesh', 'Varanasi', 'Varanasi Lok Sabha (PC-77)', 'Varanasi South Assembly (AC-389)', 'Ward #05 Godowlia', 'Booth #19 - Sanatan Dharma College', 19, 'Godowlia Crossing', '221001', 'Kayastha / Student', 'First-Time Voter', 'Strong Supporter', 'Active', '["🎓 Youth Employment & Tech Hubs", "🛡️ Women Safety & Streetlights"]'::jsonb, '2026-08-14', 'Skill development center and startup incubation lab'),
-            ('VTR-1011', 'Arvind Kumar Rawat', 'UP/54/218/100011', 'CARD-UP-10011', 36, 'Male', '+91 98123 45681', 'arvind.rawat@example.com', 'Uttar Pradesh', 'Lucknow', 'Lucknow Lok Sabha (PC-35)', 'Lucknow Central Assembly (AC-171)', 'Ward #02 Hazratganj', 'Booth #12 - St Francis College', 12, 'Hazratganj Main Market', '226001', 'SC / Resident', 'Undecided', 'Undecided', 'Active', '["🛣️ Roads & Traffic Decongestion", "🎓 Youth Employment & Tech Hubs"]'::jsonb, '2026-08-10', 'Smart parking lots in Hazratganj and streetlight upgrades'),
-            ('VTR-1012', 'Meenakshi Mishra', 'UP/54/218/100012', 'CARD-UP-10012', 45, 'Female', '+91 98123 45682', 'meenakshi.mishra@example.com', 'Uttar Pradesh', 'Lucknow', 'Lucknow Lok Sabha (PC-35)', 'Lucknow Cantt Assembly (AC-175)', 'Ward #08 Alambagh', 'Booth #33 - Railway Primary School', 33, 'Alambagh Bus Stand Colony', '226005', 'Brahmin / Social Worker', 'Supporter', 'Strong Supporter', 'Active', '["🛡️ Women Safety & Streetlights", "🏥 Health Center Access"]'::jsonb, '2026-08-12', 'Round-the-clock emergency clinic in Alambagh'),
-            ('VTR-1013', 'Gopal Krishna Jha', 'UP/54/218/100013', 'CARD-UP-10013', 52, 'Male', '+91 98123 45683', 'gopal.jha@example.com', 'Uttar Pradesh', 'Gorakhpur', 'Gorakhpur Lok Sabha (PC-64)', 'Gorakhpur Urban Assembly (AC-322)', 'Ward #05 Golghar', 'Booth #21 - MP Inter College', 21, 'Golghar Cinema Road', '273001', 'Maithil / Trader', 'Supporter', 'Strong Supporter', 'Active', '["🛣️ Roads & Traffic Decongestion", "🏥 Health Center Access"]'::jsonb, '2026-08-11', 'Drainage desilting to prevent monsoon waterlogging in Golghar'),
-            ('VTR-1014', 'Priyanka Nishad', 'UP/54/218/100014', 'CARD-UP-10014', 27, 'Female', '+91 98123 45684', 'priyanka.nishad@example.com', 'Uttar Pradesh', 'Gorakhpur', 'Gorakhpur Lok Sabha (PC-64)', 'Gorakhpur Rural Assembly (AC-323)', 'Ward #12 Ramgarh Taal', 'Booth #40 - Primary School Ramgarh', 40, 'Ramgarh Taal Ring Road', '273016', 'Nishad / Fisherfolk', 'Undecided', 'Undecided', 'Active', '["🌾 MSP & Mandi Modernization", "🧵 Handloom & Small Business"]'::jsonb, '2026-08-13', 'Subsidized fish seeds and cold storage transport support'),
-            ('VTR-1015', 'Hemanta Kalita', 'AS/01/007/100015', 'CARD-AS-10015', 41, 'Male', '+91 98123 45685', 'hemanta.kalita@example.com', 'Assam', 'Guwahati East', 'Gauhati Lok Sabha (PC-07)', 'Dispur Assembly (AC-52)', 'Ward #06 Dispur Supermarket', 'Booth #15 - Dispur Govt Higher Secondary School', 15, 'Dispur Secretariat Area', '781006', 'Assamese / Govt Officer', 'Supporter', 'Strong Supporter', 'Active', '["🛣️ Roads & Traffic Decongestion", "🚰 Clean Water & Ganga Cleanliness"]'::jsonb, '2026-08-14', 'Storm water drainage and smart flyover bypass in Dispur'),
-            ('VTR-1016', 'Sanjay Baburao Patil', 'MH/12/024/100016', 'CARD-MH-10016', 49, 'Male', '+91 98123 45686', 'sanjay.patil@example.com', 'Maharashtra', 'Kalyan West', 'Kalyan Lok Sabha (PC-24)', 'Kalyan West Assembly (AC-138)', 'Ward #10 Gandhinagar', 'Booth #28 - Subhash High School Kalyan', 28, 'Kalyan Station West', '421301', 'Maratha / Commuter Leader', 'Influencer', 'Strong Supporter', 'Active', '["🛣️ Roads & Traffic Decongestion", "🚰 Clean Water & Ganga Cleanliness"]'::jsonb, '2026-08-15', 'AC local train frequency and station skywalk extension');
-          `);
-        }
 
         // Check if contact_messages table is empty, seed realistic campaign inquiries
         const msgCountRes = await initPool.query('SELECT COUNT(*) FROM contact_messages;');

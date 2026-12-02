@@ -61,7 +61,7 @@ export function CampaignRoadmapTimeline({ compact = false, activeViewId = 'campa
   const { role, currentUser, authorizedConstituency, isCandidateRestricted } = useAuth();
   const isCandidate = role === 'candidate' || isCandidateRestricted;
   const isSuperAdmin = role === 'super_admin' || role === 'superadmin';
-  const candidateScopeConstituency = authorizedConstituency || currentUser?.constituencyName || 'Varanasi';
+  const candidateScopeConstituency = authorizedConstituency || currentUser?.constituencyName || currentUser?.constituency || '';
 
   // Determine initial tab from activeViewId
   const getInitialTab = (viewId) => {

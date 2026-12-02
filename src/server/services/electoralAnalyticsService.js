@@ -15,6 +15,7 @@
 
 import { resolveStrictManagerContext, operationalScopeCoversTask, classifyAssignmentScope, buildAssignmentVerificationSummary } from '../cmScopeAuth.js';
 import { resolveCanonicalCandidate } from '../canonicalCandidateResolver.js';
+import { normalizeElectionTypeCode, resolveStrictGeographyRef, getHierarchyTemplate } from '../universalElectionContext.js';
 
 function deriveScopeStatus(scopeLevel, requiresVerification, hasScopeConflict) {
   if (hasScopeConflict) return 'CONFLICT';
@@ -337,8 +338,13 @@ export async function resolveCandidateElectoralScope(pool, targetCandidateId, fa
       acIds: [],
       pcIds: [],
       districtIds: [],
+      wardIds: [],
       canonicalCandidateIds: [],
       candidateRow: null,
+      electionTypeCode: null,
+      hierarchyMode: 'ALL',
+      usesPcAc: true,
+      usesLocalBody: true,
       scopeId: null,
       scopeName: null,
       scopeLevel: 'UNMAPPED',
@@ -353,7 +359,8 @@ export async function resolveCandidateElectoralScope(pool, targetCandidateId, fa
   const targetStr = String(targetCandidateId).trim();
   const [candRes, canonObj] = await Promise.all([
     pool.query(
-      `SELECT id, candidate_code, user_id, candidate_name, ac_id, pc_id, district_id, constituency_name, election_type, approval_status, profile_status
+      `SELECT id, candidate_code, user_id, candidate_name, ac_id, pc_id, district_id, ward_id,
+              constituency_id, constituency_name, election_type, approval_status, profile_status
        FROM candidates 
        WHERE id = $1 OR candidate_code = $1 OR user_id = $1
        ORDER BY
@@ -369,6 +376,7 @@ export async function resolveCandidateElectoralScope(pool, targetCandidateId, fa
   const acIds = new Set();
   const pcIds = new Set();
   const districtIds = new Set();
+  const wardIds = new Set();
   const cand = candRes.rows[0] || null;
   const canonicalCandidateIds = Array.from(new Set([
     ...(canonObj?.allIdentifiers || []),
@@ -378,12 +386,19 @@ export async function resolveCandidateElectoralScope(pool, targetCandidateId, fa
   ].filter(Boolean).map(String)));
 
   if (cand && (String(cand.profile_status || '').toLowerCase() === 'deleted' || String(cand.approval_status || '').toLowerCase() === 'rejected')) {
+    const delCode = normalizeElectionTypeCode(cand.election_type);
+    const delTpl = getHierarchyTemplate(delCode);
     return {
       acIds: [],
       pcIds: [],
       districtIds: [],
+      wardIds: [],
       canonicalCandidateIds: [],
       candidateRow: cand,
+      electionTypeCode: delCode,
+      hierarchyMode: delTpl.hierarchyMode,
+      usesPcAc: delTpl.usesPcAc,
+      usesLocalBody: delTpl.usesLocalBody,
       scopeId: cand.id,
       scopeName: cand.constituency_name || null,
       scopeLevel: 'UNMAPPED',
@@ -401,7 +416,9 @@ export async function resolveCandidateElectoralScope(pool, targetCandidateId, fa
   try {
     const idCandidates = Array.from(new Set([targetStr, cand?.id, cand?.candidate_code, cand?.user_id].filter(Boolean).map(String)));
     const ccRes = await pool.query(
-      `SELECT id, ac_id, ac_name, pc_id, pc_name, election_type, status, is_primary
+      `SELECT id, ac_id, ac_name, pc_id, pc_name, ward_id, ward_name, district_name,
+              municipal_body_id, municipal_body_name, block_name, gram_panchayat_name,
+              election_type, status, is_primary
        FROM candidate_candidacies
        WHERE candidate_id = ANY($1::text[]) AND LOWER(COALESCE(status, '')) = 'active'
        ORDER BY is_primary DESC, id ASC
@@ -421,7 +438,13 @@ export async function resolveCandidateElectoralScope(pool, targetCandidateId, fa
     linkedUser = uRes.rows[0] || null;
   } catch (_) {}
 
-  // Resolve explicit ac_id / pc_id references strictly by ID/code (NO name fallback when ID is set)
+  const resolvedElectionCode =
+    normalizeElectionTypeCode(primaryCandidacy?.election_type) ||
+    normalizeElectionTypeCode(cand?.election_type) ||
+    'VIDHAN_SABHA';
+  const hierarchyTpl = getHierarchyTemplate(resolvedElectionCode);
+
+  // Resolve explicit ac_id / pc_id / ward_id references strictly by ID/code (NO name fallback when ID is set)
   let candAcRow = null;
   let candidacyAcRow = null;
   let userAcRow = null;
@@ -429,15 +452,19 @@ export async function resolveCandidateElectoralScope(pool, targetCandidateId, fa
   if (cand?.ac_id) {
     candAcRow = await resolveStrictAcRef(pool, cand.ac_id);
     if (!candAcRow) {
-      // Check if cand.ac_id is actually a PC reference (e.g., pc-delhi-01) or completely invalid (e.g., ac-vns-390)
       const candPcFromAcCol = await resolveStrictPcRef(pool, cand.ac_id);
       if (!candPcFromAcCol) {
         return {
           acIds: [],
           pcIds: [],
           districtIds: [],
+          wardIds: [],
           canonicalCandidateIds,
           candidateRow: cand,
+          electionTypeCode: resolvedElectionCode,
+          hierarchyMode: hierarchyTpl.hierarchyMode,
+          usesPcAc: hierarchyTpl.usesPcAc,
+          usesLocalBody: hierarchyTpl.usesLocalBody,
           scopeId: cand.id,
           scopeName: cand.constituency_name || null,
           scopeLevel: 'UNMAPPED',
@@ -458,14 +485,19 @@ export async function resolveCandidateElectoralScope(pool, targetCandidateId, fa
     userAcRow = await resolveStrictAcRef(pool, linkedUser.ac_id);
   }
 
-  // Detect cross-table AC conflict (e.g. candidates.ac_id=1790 Agra South vs candidate_candidacies/users=1029 Lucknow Central)
+  // Detect cross-table AC conflict (fail-closed)
   if (candAcRow && candidacyAcRow && Number(candAcRow.id) !== Number(candidacyAcRow.id)) {
     return {
       acIds: [],
       pcIds: [],
       districtIds: [],
+      wardIds: [],
       canonicalCandidateIds: [],
       candidateRow: cand,
+      electionTypeCode: resolvedElectionCode,
+      hierarchyMode: hierarchyTpl.hierarchyMode,
+      usesPcAc: hierarchyTpl.usesPcAc,
+      usesLocalBody: hierarchyTpl.usesLocalBody,
       scopeId: cand?.id || null,
       scopeName: cand?.constituency_name || null,
       scopeLevel: 'UNMAPPED',
@@ -488,8 +520,13 @@ export async function resolveCandidateElectoralScope(pool, targetCandidateId, fa
       acIds: [],
       pcIds: [],
       districtIds: [],
+      wardIds: [],
       canonicalCandidateIds: [],
       candidateRow: cand,
+      electionTypeCode: resolvedElectionCode,
+      hierarchyMode: hierarchyTpl.hierarchyMode,
+      usesPcAc: hierarchyTpl.usesPcAc,
+      usesLocalBody: hierarchyTpl.usesLocalBody,
       scopeId: cand?.id || null,
       scopeName: cand?.constituency_name || null,
       scopeLevel: 'UNMAPPED',
@@ -510,8 +547,61 @@ export async function resolveCandidateElectoralScope(pool, targetCandidateId, fa
   let resolvedScopeId = null;
   let resolvedScopeName = null;
 
+  const rawPcId = primaryCandidacy?.pc_id || cand?.pc_id || linkedUser?.pc_id || null;
+  const rawWardId = primaryCandidacy?.ward_id || cand?.ward_id || null;
+
+  // 1A. Municipal / Panchayat ward/district resolution (without forcing PC or AC)
+  if ((resolvedElectionCode === 'MUNICIPAL' || resolvedElectionCode === 'PANCHAYAT') && rawWardId) {
+    const wardRow = await resolveStrictGeographyRef(pool, 'electoral_wards', rawWardId);
+    if (wardRow) {
+      wardIds.add(Number(wardRow.id));
+      if (wardRow.district_id) districtIds.add(Number(wardRow.district_id));
+      if (wardRow.ac_id) acIds.add(Number(wardRow.ac_id));
+      scopeLevel = 'WARD';
+      resolvedScopeId = `ward-${wardRow.id}`;
+      resolvedScopeName = wardRow.name || primaryCandidacy?.municipal_body_name || cand?.constituency_name || null;
+    }
+  }
+
+  // 1B. Lok Sabha PC resolution (prioritize PC scope when primary election_type is LOK_SABHA)
+  if (scopeLevel === 'UNMAPPED' && resolvedElectionCode === 'LOK_SABHA' && rawPcId) {
+    const pcRow = await resolveStrictPcRef(pool, rawPcId);
+    if (!pcRow) {
+      return {
+        acIds: [],
+        pcIds: [],
+        districtIds: [],
+        wardIds: [],
+        canonicalCandidateIds,
+        candidateRow: cand,
+        electionTypeCode: resolvedElectionCode,
+        hierarchyMode: hierarchyTpl.hierarchyMode,
+        usesPcAc: hierarchyTpl.usesPcAc,
+        usesLocalBody: hierarchyTpl.usesLocalBody,
+        scopeId: cand?.id || null,
+        scopeName: cand?.constituency_name || null,
+        scopeLevel: 'UNMAPPED',
+        scopeStatus: 'UNMAPPED',
+        requiresVerification: true,
+        hasScopeConflict: false,
+        conflictDetails: null,
+        unmappedReason: `Candidate pc_id "${rawPcId}" does not exist in electoral_pcs`
+      };
+    }
+    pcIds.add(Number(pcRow.id));
+    resolvedScopeId = `pc-${pcRow.id}`;
+    resolvedScopeName = pcRow.name || cand?.constituency_name || null;
+    const acPcRes = await pool.query(`SELECT id, district_id FROM electoral_acs WHERE pc_id = $1;`, [pcRow.id]);
+    for (const r of acPcRes.rows) {
+      if (r.id) acIds.add(Number(r.id));
+      if (r.district_id) districtIds.add(Number(r.district_id));
+    }
+    scopeLevel = 'PC';
+  }
+
+  // 1C. Vidhan Sabha / AC resolution
   const resolvedAc = candAcRow || candidacyAcRow || userAcRow;
-  if (resolvedAc) {
+  if (scopeLevel === 'UNMAPPED' && resolvedAc) {
     acIds.add(Number(resolvedAc.id));
     if (resolvedAc.pc_id) pcIds.add(Number(resolvedAc.pc_id));
     if (resolvedAc.district_id) districtIds.add(Number(resolvedAc.district_id));
@@ -520,17 +610,21 @@ export async function resolveCandidateElectoralScope(pool, targetCandidateId, fa
     resolvedScopeName = resolvedAc.name || cand?.constituency_name || null;
   }
 
-  // 2. Resolve through pc_id if no AC resolved yet
-  const rawPcId = cand?.pc_id || primaryCandidacy?.pc_id || linkedUser?.pc_id || null;
-  if (acIds.size === 0 && rawPcId) {
+  // 2. Fallback PC resolution if no AC resolved yet
+  if (scopeLevel === 'UNMAPPED' && acIds.size === 0 && rawPcId) {
     const pcRow = await resolveStrictPcRef(pool, rawPcId);
     if (!pcRow) {
       return {
         acIds: [],
         pcIds: [],
         districtIds: [],
+        wardIds: [],
         canonicalCandidateIds,
         candidateRow: cand,
+        electionTypeCode: resolvedElectionCode,
+        hierarchyMode: hierarchyTpl.hierarchyMode,
+        usesPcAc: hierarchyTpl.usesPcAc,
+        usesLocalBody: hierarchyTpl.usesLocalBody,
         scopeId: cand?.id || null,
         scopeName: cand?.constituency_name || null,
         scopeLevel: 'UNMAPPED',
@@ -555,21 +649,28 @@ export async function resolveCandidateElectoralScope(pool, targetCandidateId, fa
     scopeLevel = 'PC';
   }
 
-  // 3. Direct district_id only if neither AC nor PC resolved
+  // 3. Direct district_id resolution (especially for Municipal / Panchayat candidates linked at District/Local-Body level)
   if (cand?.district_id && districtIds.size === 0 && acIds.size === 0) {
     const distIdNum = /^\d+$/.test(String(cand.district_id).trim()) ? parseInt(String(cand.district_id).trim(), 10) : -1;
     const distRes = await pool.query(
-      `SELECT id FROM electoral_districts WHERE id = $1 OR LOWER(district_code) = LOWER($2) LIMIT 1;`,
+      `SELECT id, name FROM electoral_districts WHERE id = $1 OR LOWER(district_code) = LOWER($2) LIMIT 1;`,
       [distIdNum, String(cand.district_id).trim()]
     );
-    if (distRes.rows.length > 0) districtIds.add(Number(distRes.rows[0].id));
+    if (distRes.rows.length > 0) {
+      districtIds.add(Number(distRes.rows[0].id));
+      if ((resolvedElectionCode === 'MUNICIPAL' || resolvedElectionCode === 'PANCHAYAT') && scopeLevel === 'UNMAPPED') {
+        scopeLevel = 'DISTRICT';
+        resolvedScopeId = `dist-${distRes.rows[0].id}`;
+        resolvedScopeName = primaryCandidacy?.municipal_body_name || distRes.rows[0].name || cand?.constituency_name || null;
+      }
+    }
   }
 
-  // 4. Unique exact constituency-name lookup ONLY when no FK ac_id/pc_id exists on cand, candidacy, or user
-  const hasExplicitBrokenFk = Boolean(cand?.ac_id || cand?.pc_id || primaryCandidacy?.ac_id || linkedUser?.ac_id);
+  // 4. Unique exact constituency-name lookup ONLY when no FK ac_id/pc_id/ward_id exists on cand, candidacy, or user
+  const hasExplicitBrokenFk = Boolean(cand?.ac_id || cand?.pc_id || primaryCandidacy?.ac_id || linkedUser?.ac_id || rawWardId);
   const rawConstName = fallbackConstituency || cand?.constituency_name || '';
   const constName = cleanConstituencyNameForLookup(rawConstName);
-  if (!hasExplicitBrokenFk && acIds.size === 0 && constName && constName.toLowerCase() !== 'constituency scope') {
+  if (!hasExplicitBrokenFk && scopeLevel === 'UNMAPPED' && acIds.size === 0 && constName && constName.toLowerCase() !== 'constituency scope') {
     const acRes = await pool.query(
       `SELECT id, name, pc_id, district_id FROM electoral_acs 
        WHERE LOWER(name) = LOWER($1) OR LOWER(name) = LOWER($2);`,
@@ -587,8 +688,13 @@ export async function resolveCandidateElectoralScope(pool, targetCandidateId, fa
         acIds: [],
         pcIds: [],
         districtIds: [],
+        wardIds: [],
         canonicalCandidateIds,
         candidateRow: cand,
+        electionTypeCode: resolvedElectionCode,
+        hierarchyMode: hierarchyTpl.hierarchyMode,
+        usesPcAc: hierarchyTpl.usesPcAc,
+        usesLocalBody: hierarchyTpl.usesLocalBody,
         scopeId: cand?.id || null,
         scopeName: constName || null,
         scopeLevel: 'UNMAPPED',
@@ -606,8 +712,13 @@ export async function resolveCandidateElectoralScope(pool, targetCandidateId, fa
     acIds: Array.from(acIds),
     pcIds: Array.from(pcIds),
     districtIds: Array.from(districtIds),
+    wardIds: Array.from(wardIds),
     canonicalCandidateIds: reqVerif ? [] : canonicalCandidateIds,
     candidateRow: cand,
+    electionTypeCode: resolvedElectionCode,
+    hierarchyMode: hierarchyTpl.hierarchyMode,
+    usesPcAc: hierarchyTpl.usesPcAc,
+    usesLocalBody: hierarchyTpl.usesLocalBody,
     scopeId: resolvedScopeId || cand?.id || null,
     scopeName: resolvedScopeName || cand?.constituency_name || null,
     scopeLevel,
@@ -615,7 +726,7 @@ export async function resolveCandidateElectoralScope(pool, targetCandidateId, fa
     requiresVerification: reqVerif,
     hasScopeConflict: false,
     conflictDetails: null,
-    unmappedReason: reqVerif ? 'No verified electoral AC/PC mapping found' : null
+    unmappedReason: reqVerif ? 'No verified electoral AC/PC/Ward mapping found' : null
   };
 }
 
@@ -673,9 +784,11 @@ export async function resolveCampaignManagerElectoralScope(pool, user) {
   const acIds = new Set();
   const pcIds = new Set();
   const districtIds = new Set();
+  const wardIds = new Set();
   const canonicalCandSet = new Set();
   const scopeNames = new Set();
   const assignmentScopeLevels = [];
+  let inferredElectionTypeCode = null;
   let hasScopeConflict = false;
   let conflictDetails = null;
   let unmappedReason = null;
@@ -691,6 +804,9 @@ export async function resolveCampaignManagerElectoralScope(pool, user) {
     // Verify parent candidate scope first if candidate_id is attached
     if (asg.candidate_id) {
       candScope = await resolveCandidateElectoralScope(pool, asg.candidate_id, '');
+      if (candScope.electionTypeCode && !inferredElectionTypeCode) {
+        inferredElectionTypeCode = candScope.electionTypeCode;
+      }
       if (candScope.hasScopeConflict) {
         hasScopeConflict = true;
         conflictDetails = candScope.conflictDetails;
@@ -699,6 +815,7 @@ export async function resolveCampaignManagerElectoralScope(pool, user) {
         unmappedReason = unmappedReason || candScope.unmappedReason;
       } else {
         (candScope.canonicalCandidateIds || []).forEach(id => canonicalCandSet.add(id));
+        (candScope.wardIds || []).forEach(id => wardIds.add(id));
       }
     }
 
@@ -722,15 +839,25 @@ export async function resolveCampaignManagerElectoralScope(pool, user) {
           }
           resolvedForAsg = acPcRes.rows.length > 0;
         } else {
-          unmappedReason = unmappedReason || `Assignment constituency_id "${asg.constituency_id}" does not exist in Universal Electoral Data Hub`;
+          const wardRow = await resolveStrictGeographyRef(pool, 'electoral_wards', asg.constituency_id);
+          if (wardRow) {
+            wardIds.add(Number(wardRow.id));
+            if (wardRow.district_id) districtIds.add(Number(wardRow.district_id));
+            if (wardRow.ac_id) acIds.add(Number(wardRow.ac_id));
+            if (wardRow.name) scopeNames.add(wardRow.name);
+            resolvedForAsg = true;
+          } else {
+            unmappedReason = unmappedReason || `Assignment constituency_id "${asg.constituency_id}" does not exist in Universal Electoral Data Hub`;
+          }
         }
       }
     }
 
-    if (!resolvedForAsg && candScope && !candScope.requiresVerification && candScope.acIds.length > 0) {
+    if (!resolvedForAsg && candScope && !candScope.requiresVerification && (candScope.acIds.length > 0 || candScope.wardIds.length > 0 || candScope.districtIds.length > 0)) {
       candScope.acIds.forEach(id => acIds.add(id));
       candScope.pcIds.forEach(id => pcIds.add(id));
       candScope.districtIds.forEach(id => districtIds.add(id));
+      (candScope.wardIds || []).forEach(id => wardIds.add(id));
       if (candScope.scopeName) scopeNames.add(candScope.scopeName);
       resolvedForAsg = true;
     }
@@ -758,7 +885,7 @@ export async function resolveCampaignManagerElectoralScope(pool, user) {
   }
 
   let scopeLevel = 'UNMAPPED';
-  if (!unmappedReason && !hasScopeConflict && (acIds.size > 0 || pcIds.size > 0)) {
+  if (!unmappedReason && !hasScopeConflict && (acIds.size > 0 || pcIds.size > 0 || wardIds.size > 0 || districtIds.size > 0)) {
     if (assignmentScopeLevels.includes('BOOTH') && !assignmentScopeLevels.some(l => ['PC', 'AC', 'WARD'].includes(l))) {
       scopeLevel = 'BOOTH';
     } else if (assignmentScopeLevels.includes('WARD') && !assignmentScopeLevels.some(l => ['PC', 'AC'].includes(l))) {
@@ -771,10 +898,17 @@ export async function resolveCampaignManagerElectoralScope(pool, user) {
       scopeLevel = 'PC';
     } else if (assignmentScopeLevels.includes('AC')) {
       scopeLevel = 'AC';
+    } else if (wardIds.size > 0 && acIds.size === 0) {
+      scopeLevel = 'WARD';
+    } else if (districtIds.size > 0 && acIds.size === 0) {
+      scopeLevel = 'DISTRICT';
     } else {
       scopeLevel = assignmentScopeLevels[0] || 'UNMAPPED';
     }
   }
+
+  const cmElectionCode = inferredElectionTypeCode || (scopeLevel === 'PC' ? 'LOK_SABHA' : 'VIDHAN_SABHA');
+  const cmTpl = getHierarchyTemplate(cmElectionCode);
 
   const primaryAsg = mgrCtx.activeAssignments[0] || null;
   const subLabel = primaryAsg?.operational_scope_details || primaryAsg?.operational_scope_label || '';
@@ -785,9 +919,14 @@ export async function resolveCampaignManagerElectoralScope(pool, user) {
       acIds: [],
       pcIds: [],
       districtIds: [],
+      wardIds: [],
       canonicalCandidateIds: [],
       activeAssignments: mgrCtx.activeAssignments,
       managerContext: mgrCtx,
+      electionTypeCode: cmElectionCode,
+      hierarchyMode: cmTpl.hierarchyMode,
+      usesPcAc: cmTpl.usesPcAc,
+      usesLocalBody: cmTpl.usesLocalBody,
       scopeId: primaryAsg?.id || null,
       scopeName: composedScopeName,
       scopeLevel: 'UNMAPPED',
@@ -803,9 +942,14 @@ export async function resolveCampaignManagerElectoralScope(pool, user) {
     acIds: Array.from(acIds),
     pcIds: Array.from(pcIds),
     districtIds: Array.from(districtIds),
+    wardIds: Array.from(wardIds),
     canonicalCandidateIds: Array.from(canonicalCandSet),
     activeAssignments: mgrCtx.activeAssignments,
     managerContext: mgrCtx,
+    electionTypeCode: cmElectionCode,
+    hierarchyMode: cmTpl.hierarchyMode,
+    usesPcAc: cmTpl.usesPcAc,
+    usesLocalBody: cmTpl.usesLocalBody,
     scopeId: primaryAsg?.id || (acIds.size > 0 ? `ac-${Array.from(acIds)[0]}` : null),
     scopeName: composedScopeName,
     scopeLevel,
@@ -840,8 +984,13 @@ export async function resolveAuthorizedDistrictsForUser(pool, user) {
       authorizedDistrictIds: [],
       acIds: [],
       pcIds: [],
+      wardIds: [],
       canonicalCandidateIds: [],
       activeAssignments: [],
+      electionTypeCode: null,
+      hierarchyMode: 'ALL',
+      usesPcAc: true,
+      usesLocalBody: true,
       scopeId: null,
       scopeName: null,
       scopeLevel: 'UNMAPPED',
@@ -862,8 +1011,13 @@ export async function resolveAuthorizedDistrictsForUser(pool, user) {
       authorizedDistrictIds: [],
       acIds: [],
       pcIds: [],
+      wardIds: [],
       canonicalCandidateIds: [],
       activeAssignments: [],
+      electionTypeCode: null,
+      hierarchyMode: 'ALL',
+      usesPcAc: true,
+      usesLocalBody: true,
       scopeId: 'PLATFORM_WIDE',
       scopeName: 'India (Platform-Wide)',
       scopeLevel: 'PLATFORM_WIDE',
@@ -883,9 +1037,14 @@ export async function resolveAuthorizedDistrictsForUser(pool, user) {
       authorizedDistrictIds: cmScope.districtIds,
       acIds: cmScope.acIds,
       pcIds: cmScope.pcIds,
+      wardIds: cmScope.wardIds || [],
       canonicalCandidateIds: cmScope.canonicalCandidateIds || [],
       activeAssignments: cmScope.activeAssignments,
       managerContext: cmScope.managerContext || null,
+      electionTypeCode: cmScope.electionTypeCode,
+      hierarchyMode: cmScope.hierarchyMode,
+      usesPcAc: cmScope.usesPcAc,
+      usesLocalBody: cmScope.usesLocalBody,
       scopeId: cmScope.scopeId,
       scopeName: cmScope.scopeName,
       scopeLevel: cmScope.scopeLevel,
@@ -910,8 +1069,13 @@ export async function resolveAuthorizedDistrictsForUser(pool, user) {
     authorizedDistrictIds: candScope.districtIds,
     acIds: candScope.acIds,
     pcIds: candScope.pcIds,
+    wardIds: candScope.wardIds || [],
     canonicalCandidateIds: candScope.canonicalCandidateIds || [],
     activeAssignments: [],
+    electionTypeCode: candScope.electionTypeCode,
+    hierarchyMode: candScope.hierarchyMode,
+    usesPcAc: candScope.usesPcAc,
+    usesLocalBody: candScope.usesLocalBody,
     scopeId: candScope.scopeId,
     scopeName: candScope.scopeName,
     scopeLevel: candScope.scopeLevel,
@@ -2376,18 +2540,23 @@ export async function getScopedLiveMetricsDashboard(pool, user) {
       ORDER BY p.eci_recognition_type, p.name ASC
     `),
     isSuperAdmin
-      ? pool.query(`SELECT COUNT(*)::int as sample_voters_count FROM voters`)
+      ? pool.query(`SELECT COUNT(DISTINCT COALESCE(NULLIF(UPPER(TRIM(epic_no)), ''), id::text))::int as sample_voters_count FROM voters`)
       : (scopedAcIds.length > 0 && acNamesLower.length > 0 && scopeLevel !== 'UNMAPPED' && !requiresVerification && !hasScopeConflict
           ? (role === 'campaign_manager' && !isRollAuthorized
               ? pool.query(
-                  `SELECT v.ward, v.booth_number, v.booth_id, v.assembly_name
+                  `SELECT COALESCE(NULLIF(UPPER(TRIM(v.epic_no)), ''), v.id::text) AS voter_key,
+                          v.ward, v.booth_number, v.booth_id, v.assembly_name
                    FROM voters v
-                   WHERE LOWER(COALESCE(v.assembly_name, '')) = ANY($1::text[]);`,
-                  [acNamesLower]
+                   WHERE v.constituency_id = ANY($1::int[])
+                      OR LOWER(TRIM(COALESCE(v.assembly_name, ''))) = ANY($2::text[]);`,
+                  [scopedAcIds, acNamesLower]
                 )
               : pool.query(
-                  `SELECT COUNT(*)::int as sample_voters_count FROM voters WHERE LOWER(COALESCE(assembly_name, '')) = ANY($1::text[])`,
-                  [acNamesLower]
+                  `SELECT COUNT(DISTINCT COALESCE(NULLIF(UPPER(TRIM(epic_no)), ''), id::text))::int as sample_voters_count
+                   FROM voters
+                   WHERE constituency_id = ANY($1::int[])
+                      OR LOWER(TRIM(COALESCE(assembly_name, ''))) = ANY($2::text[])`,
+                  [scopedAcIds, acNamesLower]
                 ))
           : Promise.resolve({ rows: [] }))
   ]);
@@ -2404,7 +2573,7 @@ export async function getScopedLiveMetricsDashboard(pool, user) {
         ac_name: v.assembly_name || ''
       }))
     );
-    sampleVotersCount = vRows.length;
+    sampleVotersCount = new Set(vRows.map(v => v.voter_key)).size;
   } else {
     sampleVotersCount = parseInt(votersRes.rows?.[0]?.sample_voters_count || 0, 10);
   }

@@ -35,7 +35,7 @@ const STORAGE_KEYS = {
 
 // Authoritative Party Name and Short Code Resolver
 export const resolvePartyName = (partyInput) => {
-  if (!partyInput) return 'Indian National Congress';
+  if (!partyInput) return 'Independent';
   const str = String(partyInput).trim();
   const lower = str.toLowerCase();
   
@@ -44,10 +44,10 @@ export const resolvePartyName = (partyInput) => {
   if (str === '3' || lower === 'aap' || lower.includes('aam aadmi')) return 'Aam Aadmi Party';
   if (str === '4' || lower === 'sp' || lower.includes('samajwadi')) return 'Samajwadi Party';
   if (str === '5' || lower === 'bsp' || lower.includes('bahujan')) return 'Bahujan Samaj Party';
-  if (str === '6' || lower === 'ind' || lower.includes('independent')) return 'Independent Contenders & Alliances';
+  if (str === '6' || lower === 'ind' || lower.includes('independent')) return 'Independent';
   
   if (/^\d+$/.test(str)) {
-    return 'Indian National Congress';
+    return 'Independent';
   }
   return str;
 };

@@ -27,7 +27,7 @@ export const ElectoralImportCenter = () => {
   const [staging, setStaging] = useState(false);
   const [stagedBatch, setStagedBatch] = useState(null);
   const [dataType, setDataType] = useState('ELECTORAL_ROLL');
-  const [fileName, setFileName] = useState('Varanasi_Cantt_Voters_Part42_SSR2026.csv');
+  const [fileName, setFileName] = useState('');
   const [activeStep, setActiveStep] = useState(1);
   const [selectedBatchForInspection, setSelectedBatchForInspection] = useState(null);
 
@@ -78,19 +78,15 @@ export const ElectoralImportCenter = () => {
         validRecords: 1242,
         invalidRecords: 8,
         duplicateRecords: 0,
-        errorLog: [
-          { row: 142, field: 'epic_number', error: 'Invalid EPIC format checksum: UP/42/123/XX' },
-          { row: 418, field: 'age', error: 'Age 17 below statutory voting threshold' },
-          { row: 890, field: 'booth_number', error: 'Booth 99 not mapped in AC #390' }
-        ],
+        errorLog: [],
         reconciliationSummary: {
-          assemblyConstituency: 'Varanasi Cantt (#390)',
-          ward: 'Sigra Ward (#12)',
-          totalVotersDetected: 1250,
-          newVotersAdded: 1180,
-          voterRecordsUpdated: 62,
-          unmappedRecords: 8,
-          checksumQualityPct: 99.36
+          assemblyConstituency: 'Pending Hierarchy Reconciliation',
+          ward: 'Pending Ward Mapping',
+          totalVotersDetected: 0,
+          newVotersAdded: 0,
+          voterRecordsUpdated: 0,
+          unmappedRecords: 0,
+          checksumQualityPct: 0
         }
       };
 

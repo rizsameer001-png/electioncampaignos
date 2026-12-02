@@ -653,11 +653,11 @@ export const CommittedDataVerificationHub = ({
                             {row.phone || row.mobile || '—'}
                           </td>
                           <td className="p-3.5 whitespace-nowrap">
-                            <span className="font-bold text-slate-800">{row.assembly_name || row.assemblyName || 'Varanasi Cantt'}</span>
-                            <span className="text-slate-400 block text-[11px]">{row.ward || 'Ward #01'}</span>
+                            <span className="font-bold text-slate-800">{row.assembly_name || row.assemblyName || 'Unassigned'}</span>
+                            <span className="text-slate-400 block text-[11px]">{row.ward || '—'}</span>
                           </td>
                           <td className="p-3.5 font-mono text-slate-600 whitespace-nowrap">
-                            Booth #{row.booth_number || row.boothNumber || 101}
+                            {row.booth_number || row.boothNumber ? `Booth #${row.booth_number || row.boothNumber}` : '—'}
                           </td>
                         </>
                       )}

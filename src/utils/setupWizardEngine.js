@@ -478,7 +478,7 @@ export function evaluateCampaignSetupGates({
     reason: g5Status === GATE_STATUS.COMPLETE
       ? `All ${totalBooths} polling booths mapped to wards with verified field coverage.`
       : g5Status === GATE_STATUS.PARTIAL
-        ? `${totalBooths} canonical booths mapped (${wardMappedCount} with wards), but only ${coveredBooths}/${totalBooths} have verified non-test Bathinda assignments.`
+        ? `${totalBooths} canonical booths mapped (${wardMappedCount} with wards), but only ${coveredBooths}/${totalBooths} have verified non-test field assignments.`
         : g5Missing.join('; '),
     missingItems: g5Missing,
     warnings: g5Warnings,

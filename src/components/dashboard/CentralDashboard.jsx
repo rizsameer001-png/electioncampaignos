@@ -82,23 +82,23 @@ export const CentralDashboard = ({
   const { currentUser } = useAuth();
   const { addToast } = useToast ? useToast() : { addToast: () => {} };
 
-  // Candidate identity fallback
+  // Authoritative candidate identity derived from props or authenticated session
   const candidate = propCandidate || {
-    id: currentUser?.candidateId || currentUser?.id || 'cand-001',
-    name: currentUser?.name || 'Dr. Ananya Verma',
-    party: currentUser?.party || 'Aam Aadmi Party (AAP)',
-    partyShort: 'AAP',
-    constituencyName: currentUser?.constituencyName || 'Varanasi',
-    state: currentUser?.state || 'Uttar Pradesh',
-    electionType: 'lok_sabha',
-    profilePhotoUrl: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=400&auto=format&fit=crop&q=80'
+    id: currentUser?.candidateId || currentUser?.id || '',
+    name: currentUser?.name || '',
+    party: currentUser?.party || currentUser?.party_affiliation || '',
+    partyShort: currentUser?.partyShort || '',
+    constituencyName: currentUser?.constituencyName || currentUser?.constituency || '',
+    state: currentUser?.state || '',
+    electionType: currentUser?.electionType || currentUser?.election_type || '',
+    profilePhotoUrl: currentUser?.profilePhotoUrl || ''
   };
 
   const constituency = propConstituency || {
-    name: candidate.constituencyName || 'Varanasi',
-    state: candidate.state || 'Uttar Pradesh',
-    totalBooths: 384,
-    voterCount: 284000
+    name: candidate.constituencyName || 'Unavailable',
+    state: candidate.state || '',
+    totalBooths: 0,
+    voterCount: 0
   };
 
   // State initialized with safe empty schema

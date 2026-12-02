@@ -36,15 +36,15 @@ import {
 export const AiCampaignPlanner = () => {
   const { currentUser, role, authorizedConstituency, authorizedState, isCandidateRestricted } = useAuth();
   const isCandidate = role === 'candidate' || isCandidateRestricted;
-  const candidateScopeConstituency = authorizedConstituency || currentUser?.constituencyName || 'Varanasi';
-  const candidateScopeState = authorizedState || currentUser?.state || 'Uttar Pradesh';
+  const candidateScopeConstituency = authorizedConstituency || currentUser?.constituencyName || currentUser?.constituency || '';
+  const candidateScopeState = authorizedState || currentUser?.state || '';
 
   // Inputs state (ACP-G-001)
   const [form, setForm] = useState({
-    budget: 1500000,
+    budget: 0,
     electionType: 'Assembly',
-    state: isCandidate ? candidateScopeState : (currentUser?.state || 'Uttar Pradesh'),
-    constituency: isCandidate ? candidateScopeConstituency : (currentUser?.constituencyName || 'Varanasi'),
+    state: isCandidate ? candidateScopeState : (currentUser?.state || ''),
+    constituency: isCandidate ? candidateScopeConstituency : (currentUser?.constituencyName || currentUser?.constituency || ''),
     daysUntilElection: 30,
     targetSegment: 'Youth & Small Business'
   });
@@ -84,100 +84,7 @@ export const AiCampaignPlanner = () => {
         // fallback
       }
     }
-    return [
-      {
-        id: 'plan-v1',
-        version: '1.0',
-        createdAt: new Date(Date.now() - 86400000 * 2).toISOString(),
-        title: `4-Week Victory Blueprint for Varanasi`,
-        inputs: {
-          budget: 1500000,
-          electionType: 'Assembly',
-          state: 'Uttar Pradesh',
-          constituency: 'Varanasi',
-          daysUntilElection: 30,
-          targetSegment: 'Youth & Small Business'
-        },
-        allocatedBudgetCategories: {
-          digital: 450000, // 30%
-          ground: 600000,  // 40%
-          events: 300000,  // 20%
-          misc: 150000     // 10%
-        },
-        optimalRallyLocations: [
-          { venue: 'Godowlia Chowk Crossing', rationale: 'High density footfall of merchants & handloom artisans', expectedVoters: '8,000+' },
-          { venue: 'BHU Gate Lanka', rationale: 'Youth hub for first-time voter mobilization', expectedVoters: '12,000+' },
-          { venue: 'Sarnath Ward 4 Community Center', rationale: 'Outer rural voter consolidation', expectedVoters: '5,000+' },
-          { venue: 'Cantonment Grounds', rationale: 'Central mass rally location for constituency finale', expectedVoters: '25,000+' }
-        ],
-        weeks: [
-          {
-            weekNumber: 1,
-            theme: 'Booth Activation & Data Mobilization',
-            budgetAllocation: 375000,
-            digitalActions: [
-              { id: 'd11', text: 'Launch official WhatsApp candidate broadcast line', status: 'Completed' },
-              { id: 'd12', text: 'Run targeted Meta ads for youth skill development manifesto', status: 'In Progress' }
-            ],
-            groundActions: [
-              { id: 'g11', text: 'Appoint 342 Booth Captains across core wards', status: 'Completed' },
-              { id: 'g12', text: 'Distribute 25,000 pamphlet drops in Wards 1 to 12', status: 'In Progress' }
-            ],
-            milestones: [
-              { id: 'm11', text: '100% Booth Captain Mapping', status: 'Completed' },
-              { id: 'm12', text: '5,000 Verified Voter Survey Entries', status: 'In Progress' }
-            ]
-          },
-          {
-            weekNumber: 2,
-            theme: 'Manifesto Launch & Corner Meetings',
-            budgetAllocation: 375000,
-            digitalActions: [
-              { id: 'd21', text: 'Release 2-minute video message on Weaver Welfare Scheme', status: 'Pending' },
-              { id: 'd22', text: 'Host Facebook Live Q&A with Local Traders Association', status: 'Pending' }
-            ],
-            groundActions: [
-              { id: 'g21', text: 'Conduct 15 Ward Nukkad Sabhas (Corner Meetings)', status: 'In Progress' },
-              { id: 'g22', text: 'Deploy 5 Audio Mobile Campaign Vans with Jingle Playback', status: 'Pending' }
-            ],
-            milestones: [
-              { id: 'm21', text: 'Manifesto Reached 50,000 Citizens', status: 'Pending' }
-            ]
-          },
-          {
-            weekNumber: 3,
-            theme: 'Mass Rally & Opposition Rebuttal Blitz',
-            budgetAllocation: 375000,
-            digitalActions: [
-              { id: 'd31', text: 'Publish daily video shorts debunking opponent tax claims', status: 'Pending' },
-              { id: 'd32', text: 'WhatsApp broadcast campaign to 25,000 opted-in voters', status: 'Pending' }
-            ],
-            groundActions: [
-              { id: 'g31', text: 'Organize Central Bike Rally covering 25km route', status: 'Pending' },
-              { id: 'g32', text: 'Town Hall Meeting with Women Self-Help Groups', status: 'Pending' }
-            ],
-            milestones: [
-              { id: 'm31', text: 'Central Rally Attendance > 10,000', status: 'Pending' }
-            ]
-          },
-          {
-            weekNumber: 4,
-            theme: 'GOTV (Get Out The Vote) & Polling Day Blitz',
-            budgetAllocation: 375000,
-            digitalActions: [
-              { id: 'd41', text: 'Send personalized "Vote Today" WhatsApp reminders', status: 'Pending' }
-            ],
-            groundActions: [
-              { id: 'g41', text: '100% Voter Slip Delivery at Doorsteps', status: 'Pending' },
-              { id: 'g42', text: 'Deploy 2 polling agents per booth with check-in app', status: 'Pending' }
-            ],
-            milestones: [
-              { id: 'm41', text: 'Achieve 75%+ Voter Turnout in Core Booths', status: 'Pending' }
-            ]
-          }
-        ]
-      }
-    ];
+    return [];
   });
 
   const [activePlanId, setActivePlanId] = useState(plans[0]?.id || '');
@@ -596,7 +503,7 @@ export const AiCampaignPlanner = () => {
                     required
                     value={form.constituency}
                     onChange={(e) => setForm({ ...form, constituency: e.target.value })}
-                    placeholder="e.g. Varanasi, Lucknow Central..."
+                    placeholder="Enter constituency or ward name..."
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 outline-hidden focus:ring-2 focus:ring-blue-500"
                   />
                 )}

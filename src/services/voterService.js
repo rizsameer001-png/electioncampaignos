@@ -67,56 +67,7 @@ export const STATUS_TAG_OPTIONS = [
   { id: 'Influencer', label: 'Influencer / Leader', color: 'blue', bg: 'bg-blue-600', text: 'text-blue-700', lightBg: 'bg-blue-50', border: 'border-blue-200' }
 ];
 
-export const SAMPLE_INTERACTION_PRESETS = [
-  {
-    id: 'preset-social-1',
-    title: 'Public X / Twitter Post: Handloom Weaver Praise',
-    channel: 'Social Media (Twitter/X)',
-    voterName: 'Rajesh Kumar Verma',
-    expectedSentiment: 'Supportive',
-    text: 'Attended the ward meeting today at Dashaswamedh. Very impressed with the candidate\'s clear 7-point commitment for handloom weavers and 24x7 solar power subsidies. Our weaver families are 100% with you this election! #VaranasiElections #Development'
-  },
-  {
-    id: 'preset-call-1',
-    title: 'Canvassing Call: Waterlogging Grievance & Skepticism',
-    channel: 'Phone Call Transcript',
-    voterName: 'Kavita Singh',
-    expectedSentiment: 'Neutral',
-    text: 'Volunteer: Namaste Kavita ji, calling on behalf of the campaign. Wanted to check if you received our manifesto brochure?\nVoter: Yes, got it. Look, we have been facing water pressure drops and dirty drainage water every monsoon on Luxa Road. Last corporator promised new pipelines but nothing happened. We are evaluating who actually has a timeline for drainage work before making up our minds.'
-  },
-  {
-    id: 'preset-social-2',
-    title: 'Facebook Community Post: Opposition Outcry on Parking & GST',
-    channel: 'Social Media (Facebook)',
-    voterName: 'Gurmeet Singh Dhillon',
-    expectedSentiment: 'Opposed',
-    text: 'Total hollow promises! The incumbent party did nothing for small traders facing heavy GST fines and high commercial parking fees. We are organizing the local market association to vote for the rival progressive alliance. No more empty speeches!'
-  },
-  {
-    id: 'preset-call-2',
-    title: 'Canvassing Call: First-Time Youth Job Inquiries',
-    channel: 'Phone Call Transcript',
-    voterName: 'Priya Sharma',
-    expectedSentiment: 'Neutral',
-    text: 'Volunteer: Hello Priya ji, this is Ajay from the election campaign team. As a college student, what is your top priority for our city?\nVoter: Honestly, jobs and skill centers. Most graduates here have to leave for Noida or Bengaluru. If the candidate can guarantee genuine IT training hubs and government exam transparency, young voters like my friends will definitely vote. Still watching the debates.'
-  },
-  {
-    id: 'preset-doorstep-1',
-    title: 'Doorstep Canvass: Ardent Community Elder Endorsement',
-    channel: 'Doorstep Canvass Notes',
-    voterName: 'Dr. Rameshwar Nath Pandey',
-    expectedSentiment: 'Supportive',
-    text: 'Met Dr. Pandey at his clinic near Godowlia. He expressed strong appreciation for our candidate\'s integrity and proposed civil hospital trauma center upgrade. Volunteered to host a parlor meeting with 30 senior doctors and residents next Tuesday. Marked as key community influencer.'
-  },
-  {
-    id: 'preset-whatsapp-1',
-    title: 'WhatsApp Audio Transcript: Electricity Tariff Complaint',
-    channel: 'WhatsApp Voice Note',
-    voterName: 'Mohd Farooq Ansari',
-    expectedSentiment: 'Supportive',
-    text: 'Bhaiya, we heard your rally speech regarding the special electricity slab for power looms. We really hope this is enacted immediately upon victory because our workshop electricity bills are eating into all our profits. You have our full mohalla\'s blessings and support.'
-  }
-];
+export const SAMPLE_INTERACTION_PRESETS = [];
 
 export const INITIAL_VOTERS = [];
 
@@ -148,14 +99,19 @@ export async function fetchVotersPaginated(params = {}) {
     phone = '',
     constituency = '',
     pc = '',
+    pcId = '',
     ac = '',
+    acId = '',
     ward = '',
+    wardId = '',
     booth = '',
+    boothId = '',
     statusTag = '',
     gender = '',
     casteCommunity = '',
     state = '',
-    district = ''
+    district = '',
+    districtId = ''
   } = params;
 
   const qParams = new URLSearchParams();
@@ -167,11 +123,16 @@ export async function fetchVotersPaginated(params = {}) {
   if (email) qParams.append('email', email);
   if (phone) qParams.append('phone', phone);
   if (state && state !== 'All') qParams.append('state', state);
-  if (district && district !== 'All') qParams.append('district', district);
+  if (districtId && districtId !== 'All') qParams.append('districtId', String(districtId));
+  else if (district && district !== 'All') qParams.append('district', district);
   if (constituency && constituency !== 'All') qParams.append('constituency', constituency);
+  if (pcId && pcId !== 'All') qParams.append('pcId', String(pcId));
   if (pc && pc !== 'All') qParams.append('pc', pc);
+  if (acId && acId !== 'All') qParams.append('acId', String(acId));
   if (ac && ac !== 'All') qParams.append('ac', ac);
+  if (wardId && wardId !== 'All') qParams.append('wardId', String(wardId));
   if (ward && ward !== 'All') qParams.append('ward', ward);
+  if (boothId && boothId !== 'All') qParams.append('boothId', String(boothId));
   if (booth && booth !== 'All') qParams.append('booth', booth);
   if (statusTag && statusTag !== 'All') qParams.append('statusTag', statusTag);
   if (gender && gender !== 'All') qParams.append('gender', gender);
@@ -187,7 +148,8 @@ export async function fetchVotersPaginated(params = {}) {
         const rawList = Array.isArray(json.data) ? json.data : (Array.isArray(json.voters) ? json.voters : []);
         const total = json.pagination?.totalRecords ?? json.pagination?.total ?? json.total ?? rawList.length;
         const computedLimit = json.pagination?.limit || limit || 10;
-        const totalPages = json.pagination?.totalPages ?? (computedLimit > 0 ? Math.ceil(total / computedLimit) : 1);
+        const totalPages = Math.max(1, json.pagination?.totalPages ?? (computedLimit > 0 ? Math.ceil(total / computedLimit) : 1));
+        const currentPage = json.pagination?.page || page;
 
         const mappedVoters = rawList.map(v => ({
           ...v,
@@ -219,10 +181,16 @@ export async function fetchVotersPaginated(params = {}) {
 
         return {
           voters: mappedVoters,
-          total: total,
-          page: json.pagination?.page || page,
+          total,
+          page: currentPage,
           limit: computedLimit,
-          totalPages: Math.max(1, totalPages),
+          totalPages,
+          pagination: {
+            totalRecords: total,
+            page: currentPage,
+            limit: computedLimit,
+            totalPages
+          },
           stats: json.stats || { total, supporters: 0, undecided: 0, opposition: 0, influencers: 0, firstTime: 0 },
           isDatabase: true
         };
@@ -239,6 +207,7 @@ export async function fetchVotersPaginated(params = {}) {
     page,
     limit,
     totalPages: 1,
+    pagination: { totalRecords: 0, page, limit, totalPages: 1 },
     stats: { total: 0, supporters: 0, undecided: 0, opposition: 0, influencers: 0, firstTime: 0 },
     isDatabase: true
   };
@@ -381,9 +350,9 @@ export function exportVotersToExcel(votersList = [], customFileName = null) {
     'Gender': v.gender || '',
     'Phone': v.phone || '',
     'Email': v.email || '',
-    'State': v.state || 'Uttar Pradesh',
-    'Parliamentary Constituency (PC)': v.parliamentary_constituency || v.pc || 'PC-77 Varanasi',
-    'Assembly Constituency (AC)': v.assembly_name || v.ac || 'AC-388 Varanasi Cantt',
+    'State': v.state || '',
+    'Parliamentary Constituency (PC)': v.parliamentary_constituency || v.pc || '',
+    'Assembly Constituency (AC)': v.assembly_name || v.ac || '',
     'Ward': v.ward || '',
     'Booth Number': v.booth_number || '',
     'Booth ID / Name': v.booth_id || '',
@@ -553,7 +522,7 @@ export function saveRecentExportJob(job) {
 export async function startBackgroundExportJob({
   format = 'xlsx', // 'xlsx' | 'csv'
   granularity = 'PC',
-  pc = 'Varanasi Lok Sabha (PC-77)',
+  pc = '',
   ac = '',
   booth = '',
   ward = '',
@@ -688,7 +657,7 @@ export function exportVotersToCsv(votersList = [], customFileName = null) {
     v.gender || '',
     v.phone || '',
     v.email || '',
-    v.state || 'Uttar Pradesh',
+    v.state || '',
     v.constituency_name || '',
     v.parliamentary_constituency || '',
     v.assembly_name || '',
@@ -1206,7 +1175,7 @@ export async function fetchVotersMapIntelligence(filters = {}) {
         return {
           booths: json.data || [],
           summary: json.summary || {},
-          constituency: json.constituency || 'Varanasi'
+          constituency: json.constituency || null
         };
       }
     }
@@ -1292,136 +1261,21 @@ export const saveCanvassLogToDb = logCanvassInteraction;
 
 const SYNC_QUEUE_STORAGE_KEY = 'electorate_sync_pending_queue_v2';
 
-const INITIAL_FAILING_SYNC_ITEMS = [
-  {
-    id: 'sync-err-001',
-    voterId: 'VTR-1042',
-    name: 'Amitabh Mukherjee',
-    epic_No: 'UP/01/042/98124',
-    operation: 'UPDATE_VOTER',
-    booth_number: 42,
-    booth_id: 'Booth #42 - Govt Inter College',
-    ward: 'Ward #14 Dashaswamedh',
-    assembly_name: 'Varanasi Cantt Assembly (AC-388)',
-    constituency_name: 'Varanasi',
-    attemptCount: 3,
-    lastAttempt: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
-    status: 'FAILED',
-    httpStatus: 409,
-    errorCode: 'EPIC_DUPLICATE_CONFLICT',
-    errorMessage: "HTTP 409 Conflict: EPIC Number 'UP/01/042/98124' already registered to an existing voter in Booth #42.",
-    diagnosisHint: "Duplicate Election Commission EPIC Number detected. The EPIC 'UP/01/042/98124' is already bound to another registered elector in table 'voters'. Rectify the EPIC card number or perform a merge in the inline editor.",
-    suggestedFix: "Change the EPIC Number suffix or verify constituent's physical EPIC card before resubmitting.",
-    payload: {
-      id: 'VTR-1042',
-      name: 'Amitabh Mukherjee',
-      epic_No: 'UP/01/042/98124',
-      epic_card_no: 'CARD-98124',
-      age: 44,
-      gender: 'Male',
-      phone: '+91 98390 12345',
-      ward: 'Ward #14 Dashaswamedh',
-      booth_number: 42,
-      booth_id: 'Booth #42 - Govt Inter College',
-      assembly_name: 'Varanasi Cantt Assembly (AC-388)',
-      constituency_name: 'Varanasi',
-      status_tag: 'Supporter',
-      support_likelihood: 'Strong Supporter',
-      key_demands: 'Ghat lighting and artisanal power subsidies'
-    }
-  },
-  {
-    id: 'sync-err-002',
-    voterId: 'VTR-1088',
-    name: 'Kavita Devi',
-    epic_No: 'UP/54/218/104921',
-    operation: 'CREATE_VOTER',
-    booth_number: 18,
-    booth_id: 'Booth #18 - Bengali Tola School',
-    ward: 'Ward #08 Godowlia',
-    assembly_name: 'Varanasi South Assembly (AC-389)',
-    constituency_name: 'Varanasi',
-    attemptCount: 2,
-    lastAttempt: new Date(Date.now() - 12 * 60 * 1000).toISOString(),
-    status: 'FAILED',
-    httpStatus: 422,
-    errorCode: 'INVALID_CONSTITUTIONAL_AGE',
-    errorMessage: "HTTP 422 Unprocessable Entity: Invalid age '17' for voter 'Kavita Devi'. Minimum constitutional voting age is 18.",
-    diagnosisHint: "Constitutional Validation Failure. Under Article 326 of the Constitution of India and Representation of the People Act, voting age must be 18 or above. The database constraint CHECK (age >= 18) rejected the insert.",
-    suggestedFix: "Edit the constituent's age to 18 or above to satisfy the database check constraint.",
-    payload: {
-      id: 'VTR-1088',
-      name: 'Kavita Devi',
-      epic_No: 'UP/54/218/104921',
-      epic_card_no: 'CARD-10492',
-      age: 17,
-      gender: 'Female',
-      phone: '+91 94150 99881',
-      ward: 'Ward #08 Godowlia',
-      booth_number: 18,
-      booth_id: 'Booth #18 - Bengali Tola School',
-      assembly_name: 'Varanasi South Assembly (AC-389)',
-      constituency_name: 'Varanasi',
-      status_tag: 'Undecided',
-      support_likelihood: 'Undecided',
-      key_demands: 'Women safety around market and youth skill center'
-    }
-  },
-  {
-    id: 'sync-err-003',
-    voterId: 'VTR-1192',
-    name: 'Farhan Qureshi',
-    epic_No: 'UP/54/218/772190',
-    operation: 'UPDATE_GEOGRAPHY',
-    booth_number: 112,
-    booth_id: 'Booth #112 - Luxa Girls High School',
-    ward: 'Ward #09 Luxa',
-    assembly_name: 'Varanasi South Assembly (AC-389)',
-    constituency_name: 'Varanasi',
-    attemptCount: 4,
-    lastAttempt: new Date(Date.now() - 19 * 60 * 1000).toISOString(),
-    status: 'FAILED',
-    httpStatus: 403,
-    errorCode: 'FORBIDDEN_CONSTITUENCY_ACCESS',
-    errorMessage: "HTTP 403 Forbidden: User role 'Candidate' is not authorized to modify voter records outside assigned Varanasi Cantt (AC-388) constituency boundaries.",
-    diagnosisHint: "Multi-Tenant Row-Level Boundary Violation. The candidate session token is strictly scoped to AC-388 (Varanasi Cantt). Booth #112 belongs to AC-389 (Varanasi South). Server authorization middleware blocked this modification.",
-    suggestedFix: "Reassign the voter back to your authorized Assembly (Varanasi Cantt / Booth #42) or request SuperAdmin boundary elevation.",
-    payload: {
-      id: 'VTR-1192',
-      name: 'Farhan Qureshi',
-      epic_No: 'UP/54/218/772190',
-      epic_card_no: 'CARD-77219',
-      age: 38,
-      gender: 'Male',
-      phone: '+91 97920 44321',
-      ward: 'Ward #09 Luxa',
-      booth_number: 112,
-      booth_id: 'Booth #112 - Luxa Girls High School',
-      assembly_name: 'Varanasi South Assembly (AC-389)',
-      constituency_name: 'Varanasi',
-      status_tag: 'Supporter',
-      support_likelihood: 'Lean Supporter',
-      key_demands: 'Drainage repair and street CCTV installation'
-    }
-  }
-];
+const INITIAL_FAILING_SYNC_ITEMS = [];
 
 /**
  * Retrieve the current pending sync queue from localStorage
  */
 export function getPendingSyncQueue() {
-  if (typeof window === 'undefined') return INITIAL_FAILING_SYNC_ITEMS;
+  if (typeof window === 'undefined') return [];
   try {
     const raw = localStorage.getItem(SYNC_QUEUE_STORAGE_KEY);
-    if (!raw) {
-      localStorage.setItem(SYNC_QUEUE_STORAGE_KEY, JSON.stringify(INITIAL_FAILING_SYNC_ITEMS));
-      return INITIAL_FAILING_SYNC_ITEMS;
-    }
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : INITIAL_FAILING_SYNC_ITEMS;
+    return Array.isArray(parsed) ? parsed : [];
   } catch (e) {
     console.warn('[SyncQueue] Load error:', e);
-    return INITIAL_FAILING_SYNC_ITEMS;
+    return [];
   }
 }
 
@@ -1465,7 +1319,6 @@ export function updatePendingSyncItem(id, updatedFields) {
         ward: mergedPayload.ward || item.ward,
         assembly_name: mergedPayload.assembly_name || item.assembly_name,
         payload: mergedPayload,
-        // Mark as edited so user sees it's ready for re-sync
         status: 'READY_TO_RETRY',
         statusNotice: 'Fields modified. Ready for database re-evaluation.'
       };
@@ -1484,11 +1337,10 @@ export async function retryPendingSyncItem(id) {
   const item = queue.find(it => it.id === id);
   if (!item) return { success: false, message: 'Item not found in sync queue' };
 
-  // Evaluate the item against the live rules:
-  const payload = item.payload;
+  const payload = item.payload || {};
 
   // Rule 1: Age validation (Article 326)
-  if (Number(payload.age) < 18) {
+  if (payload.age !== undefined && payload.age !== '' && Number(payload.age) < 18) {
     const errorMsg = `HTTP 422 Unprocessable Entity: Invalid age '${payload.age}' for voter '${payload.name}'. Minimum constitutional voting age is 18.`;
     item.attemptCount = (item.attemptCount || 0) + 1;
     item.lastAttempt = new Date().toISOString();
@@ -1503,39 +1355,7 @@ export async function retryPendingSyncItem(id) {
     };
   }
 
-  // Rule 2: Duplicate EPIC validation
-  if (payload.epic_No === 'UP/01/042/98124' && item.id === 'sync-err-001') {
-    const errorMsg = `HTTP 409 Conflict: EPIC Number '${payload.epic_No}' already registered to an existing voter in Booth #42.`;
-    item.attemptCount = (item.attemptCount || 0) + 1;
-    item.lastAttempt = new Date().toISOString();
-    item.errorMessage = errorMsg;
-    item.status = 'FAILED';
-    savePendingSyncQueue(queue);
-    return {
-      success: false,
-      httpStatus: 409,
-      errorCode: 'EPIC_DUPLICATE_CONFLICT',
-      message: errorMsg
-    };
-  }
-
-  // Rule 3: Cross-Constituency boundary check (if user is candidate and assembly is South without permission)
-  if (payload.assembly_name?.includes('South') && item.id === 'sync-err-003' && payload.assembly_name === 'Varanasi South Assembly (AC-389)') {
-    const errorMsg = `HTTP 403 Forbidden: User role 'Candidate' is not authorized to modify voter records outside assigned Varanasi Cantt (AC-388) constituency boundaries.`;
-    item.attemptCount = (item.attemptCount || 0) + 1;
-    item.lastAttempt = new Date().toISOString();
-    item.errorMessage = errorMsg;
-    item.status = 'FAILED';
-    savePendingSyncQueue(queue);
-    return {
-      success: false,
-      httpStatus: 403,
-      errorCode: 'FORBIDDEN_CONSTITUENCY_ACCESS',
-      message: errorMsg
-    };
-  }
-
-  // If constraints are satisfied, attempt live POST /api/voters
+  // Submit directly to live PostgreSQL /api/voters endpoint
   try {
     const res = await fetch('/api/voters', {
       method: 'POST',
@@ -1612,8 +1432,8 @@ export function addPendingSyncItem(voterData, errorMessage, httpStatus = 500, er
     operation: 'SAVE_VOTER',
     booth_number: voterData.booth_number || 1,
     ward: voterData.ward || 'General',
-    assembly_name: voterData.assembly_name || 'Varanasi Cantt',
-    constituency_name: voterData.constituency_name || 'Varanasi',
+    assembly_name: voterData.assembly_name || '',
+    constituency_name: voterData.constituency_name || '',
     attemptCount: 1,
     lastAttempt: new Date().toISOString(),
     status: 'FAILED',

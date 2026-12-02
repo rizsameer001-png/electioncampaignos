@@ -181,9 +181,9 @@ export const ElectoralDataHub = () => {
 
   const handleDownloadTemplate = (type) => {
     const template = getConstituencyTemplate(type, {
-      acNumber: 388,
-      acName: exportAcName !== 'All' ? exportAcName : 'Varanasi Cantt',
-      pcName: 'Varanasi'
+      acNumber: selectedAc?.acNumber || selectedAc?.ac_number || '',
+      acName: exportAcName !== 'All' ? exportAcName : (selectedAc?.name || ''),
+      pcName: selectedPc?.name || ''
     });
     triggerCsvDownload(template.fileName, template.csvContent);
     setExportSuccessMessage(`Downloaded ${type.toUpperCase()} schema template CSV ready for data entry.`);
@@ -1457,7 +1457,7 @@ export const ElectoralDataHub = () => {
                     <h3 className="text-base font-black text-slate-900 mt-2 group-hover:text-indigo-600 transition-colors">
                       {ac.name}
                     </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">District: {ac.district_name || 'Varanasi'}</p>
+                    <p className="text-xs text-slate-500 mt-0.5">District: {ac.district_name || 'Unavailable'}</p>
                   </div>
 
                   <div className="space-y-2 pt-3 border-t border-slate-100 text-xs">
@@ -1506,7 +1506,7 @@ export const ElectoralDataHub = () => {
                   {selectedAc.name} (AC #{selectedAc.acNumber || selectedAc.ac_number})
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  District: {selectedAc.district_name || 'Varanasi'} | Parent PC: {selectedAc.pc_name || selectedPc?.name || 'Varanasi'}
+                  District: {selectedAc.district_name || 'Unavailable'} | Parent PC: {selectedAc.pc_name || selectedPc?.name || 'N/A'}
                 </p>
               </div>
 

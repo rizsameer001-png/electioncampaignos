@@ -142,7 +142,9 @@ export const CandidateVolunteersTab = ({
                 </div>
                 <div className="h-6 w-px bg-slate-200" />
                 <div className="px-3 text-center">
-                  <span className="text-[10px] text-slate-400 font-bold block uppercase">Active (80%)</span>
+                  <span className="text-[10px] text-slate-400 font-bold block uppercase">
+                    Active ({totalVolunteers > 0 ? Math.round((activeVolunteers / totalVolunteers) * 100) : 0}%)
+                  </span>
                   <span className="text-base font-black text-emerald-600">{activeVolunteers.toLocaleString()}</span>
                 </div>
               </div>
@@ -154,7 +156,7 @@ export const CandidateVolunteersTab = ({
             <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-2xs space-y-1">
               <span className="text-[10px] font-bold text-slate-400 uppercase">Booth Volunteers</span>
               <div className="text-2xl font-black text-blue-600">{boothVolunteers.toLocaleString()}</div>
-              <span className="text-[11px] text-slate-500 font-medium">Stationed at 384 Polling Booths</span>
+              <span className="text-[11px] text-slate-500 font-medium">Stationed across {totalBooths.toLocaleString()} Polling Booths</span>
             </div>
 
             <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-2xs space-y-1">

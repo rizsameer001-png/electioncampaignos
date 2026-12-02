@@ -180,8 +180,8 @@ export async function provisionOrReconcileCampaign(pool, { candidateId, userCode
     const canonicalCandId = candidate ? candidate.id : (userRow.assigned_candidate_id || userRow.user_code);
     const candidateName = candidate ? candidate.candidate_name : userRow.name;
     const rawParty = (candidate ? candidate.party_name : null) || (userRow ? userRow.party_affiliation : null) || 'Independent';
-    const rawState = (candidate ? candidate.state : null) || (userRow ? userRow.state : null) || 'Punjab';
-    const rawConstituency = (candidate ? candidate.constituency_name : null) || (userRow ? userRow.constituency_name : null) || 'Bathinda Urban';
+    const rawState = (candidate ? candidate.state : null) || (userRow ? userRow.state : null) || null;
+    const rawConstituency = (candidate ? candidate.constituency_name : null) || (userRow ? userRow.constituency_name : null) || null;
 
     // Resolve canonical electoral entities from PostgreSQL master tables
     const resolved = await resolveCanonicalElectoralEntities(client, {
@@ -230,11 +230,11 @@ export async function provisionOrReconcileCampaign(pool, { candidateId, userCode
       );
     } else {
       // Insert new campaign
-      const title = `${candidateName} for ${resolved.acName || rawConstituency} 2026`;
+      const title = `${candidateName} ${resolved.acName || rawConstituency ? `for ${resolved.acName || rawConstituency}` : 'Campaign'} ${new Date().getFullYear()}`;
       const campaignCode = `camp-${canonicalCandId}`;
-      const electionYear = 2026;
-      const targetVoters = 50000;
-      const budget = 500000.00;
+      const electionYear = new Date().getFullYear();
+      const targetVoters = 0;
+      const budget = 0;
 
       const newCampRes = await client.query(
         `INSERT INTO campaigns (
@@ -255,10 +255,10 @@ export async function provisionOrReconcileCampaign(pool, { candidateId, userCode
           canonicalCandId,
           campaignCode,
           resolved.partyName || rawParty,
-          resolved.acName || rawConstituency,
+          resolved.acName || rawConstituency || 'Unassigned Constituency',
           resolved.stateName || rawState,
           electionYear,
-          'Vidhan Sabha',
+          (candidate?.election_type || userRow?.election_type || null),
           targetVoters,
           budget,
           budget,

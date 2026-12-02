@@ -55,7 +55,7 @@ export function PhaseConstituencyManagerModal({
     pc_code: '',
     pc_number: '',
     category: 'GEN',
-    total_electors: 1800000,
+    total_electors: 0,
     state_id: phaseForm.state_id || 1
   });
 
@@ -64,8 +64,8 @@ export function PhaseConstituencyManagerModal({
     ac_code: '',
     ac_number: '',
     category: 'GEN',
-    total_electors: 350000,
-    total_booths: 350,
+    total_electors: 0,
+    total_booths: 0,
     state_id: phaseForm.state_id || 1,
     district_id: '',
     pc_id: ''
@@ -299,7 +299,7 @@ export function PhaseConstituencyManagerModal({
       pc_code: `PC-${stateCode}-${String(nextNum).padStart(2, '0')}`,
       pc_number: nextNum,
       category: 'GEN',
-      total_electors: 1800000,
+      total_electors: 0,
       state_id: phaseForm.state_id || 1
     });
     setShowCreatePcModal(true);
@@ -323,7 +323,7 @@ export function PhaseConstituencyManagerModal({
         pc_code: newPcForm.pc_code.trim().toUpperCase(),
         pc_number: parseInt(newPcForm.pc_number, 10) || 1,
         category: newPcForm.category || 'GEN',
-        total_electors: parseInt(newPcForm.total_electors, 10) || 1800000,
+        total_electors: parseInt(newPcForm.total_electors, 10) || 0,
         state_id: parseInt(newPcForm.state_id || phaseForm.state_id, 10) || 1
       };
 
@@ -356,8 +356,8 @@ export function PhaseConstituencyManagerModal({
       ac_code: `AC-${stateCode}-${String(nextNum).padStart(3, '0')}`,
       ac_number: nextNum,
       category: 'GEN',
-      total_electors: 350000,
-      total_booths: 350,
+      total_electors: 0,
+      total_booths: 0,
       state_id: phaseForm.state_id || 1,
       district_id: defaultDistrict,
       pc_id: parentPcId
@@ -387,8 +387,8 @@ export function PhaseConstituencyManagerModal({
         ac_code: newAcForm.ac_code.trim().toUpperCase(),
         ac_number: parseInt(newAcForm.ac_number, 10) || 1,
         category: newAcForm.category || 'GEN',
-        total_electors: parseInt(newAcForm.total_electors, 10) || 350000,
-        total_booths: parseInt(newAcForm.total_booths, 10) || 350,
+        total_electors: parseInt(newAcForm.total_electors, 10) || 0,
+        total_booths: parseInt(newAcForm.total_booths, 10) || 0,
         state_id: parseInt(newAcForm.state_id || phaseForm.state_id, 10) || 1,
         district_id: newAcForm.district_id ? parseInt(newAcForm.district_id, 10) : null,
         pc_id: parseInt(newAcForm.pc_id, 10)
@@ -1049,7 +1049,7 @@ export function PhaseConstituencyManagerModal({
                       type="number"
                       min="10000"
                       value={newPcForm.total_electors}
-                      onChange={e => setNewPcForm({ ...newPcForm, total_electors: parseInt(e.target.value, 10) || 1800000 })}
+                      onChange={e => setNewPcForm({ ...newPcForm, total_electors: parseInt(e.target.value, 10) || 0 })}
                       className="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono text-slate-900"
                     />
                   </div>
@@ -1136,7 +1136,7 @@ export function PhaseConstituencyManagerModal({
                   <input
                     type="text"
                     required
-                    placeholder="e.g., Varanasi Cantonment"
+                    placeholder="Enter Assembly Constituency name"
                     value={newAcForm.name}
                     onChange={e => setNewAcForm({ ...newAcForm, name: e.target.value })}
                     className="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900"
@@ -1149,7 +1149,7 @@ export function PhaseConstituencyManagerModal({
                     <input
                       type="text"
                       required
-                      placeholder="e.g., AC-UP-390"
+                      placeholder="e.g., AC-CODE-001"
                       value={newAcForm.ac_code}
                       onChange={e => setNewAcForm({ ...newAcForm, ac_code: e.target.value })}
                       className="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-900 uppercase"
@@ -1188,7 +1188,7 @@ export function PhaseConstituencyManagerModal({
                     <input
                       type="number"
                       value={newAcForm.total_electors}
-                      onChange={e => setNewAcForm({ ...newAcForm, total_electors: parseInt(e.target.value, 10) || 350000 })}
+                      onChange={e => setNewAcForm({ ...newAcForm, total_electors: parseInt(e.target.value, 10) || 0 })}
                       className="w-full px-2 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono text-slate-900"
                     />
                   </div>
@@ -1198,7 +1198,7 @@ export function PhaseConstituencyManagerModal({
                     <input
                       type="number"
                       value={newAcForm.total_booths}
-                      onChange={e => setNewAcForm({ ...newAcForm, total_booths: parseInt(e.target.value, 10) || 350 })}
+                      onChange={e => setNewAcForm({ ...newAcForm, total_booths: parseInt(e.target.value, 10) || 0 })}
                       className="w-full px-2 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono text-slate-900"
                     />
                   </div>
